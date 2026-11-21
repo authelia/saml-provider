@@ -1335,6 +1335,11 @@ func (idp *IdentityProvider) ServeSSO(w http.ResponseWriter, r *http.Request) {
 	req, err := NewIdpAuthnRequest(idp, r)
 	if err != nil {
 		idp.observe(r, requestState{}.event(EventSSO, err))
+
+		if ToStatusError(err).HTTPStatus() == http.StatusMethodNotAllowed {
+			w.Header().Set("Allow", "GET, POST")
+		}
+
 		idp.writeHTTPError(w, r, err)
 
 		return
@@ -1607,18 +1612,9 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 		serviceProviderChosen: true,
 	}
 
-	session := idp.SessionProvider.GetSession(w, r, req)
-	if session == nil {
-		// If GetSession returns nil, it must have written an HTTP response, per the interface
-		// (this is probably because it drew a login form or something).
-		return
-	}
-
-	req.Session = session
-
-	// There is no request to answer, so every failure is an HTTP error and nothing is sent to the service
-	// provider. The service provider is the choice of the identity provider, so it is established once its
-	// metadata is found.
+	// There is no request to answer, so every failure here is an HTTP error and nothing is sent to the service
+	// provider, unless the SessionProvider refuses the principal with WriteErrorResponse. The service provider is
+	// the choice of the identity provider, so it is established once its metadata is found.
 	state := func() requestState {
 		return requestState{serviceProvider: serviceProviderID, verified: req.ServiceProviderMetadata != nil}
 	}
@@ -1631,7 +1627,7 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 	var err error
 
 	req.ServiceProviderMetadata, err = idp.serviceProvider(r, serviceProviderID)
-	if err == os.ErrNotExist {
+	if errors.Is(err, os.ErrNotExist) {
 		fail(ErrUnknownServiceProvider.WithHTTPStatus(http.StatusNotFound).
 			WithDebugf("cannot find service provider: %s", serviceProviderID))
 
@@ -1650,6 +1646,17 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 
 		return
 	}
+
+	// The session is looked up only for a service provider that can be answered, so that no one is asked to
+	// log in for a login that would then fail.
+	session := req.observeRefusal(EventIDPInitiatedSSO, idp.SessionProvider.GetSession(w, r, req))
+	if session == nil {
+		// If GetSession returns nil, it must have written an HTTP response, per the interface
+		// (this is probably because it drew a login form or something).
+		return
+	}
+
+	req.Session = session
 
 	assertionMaker := idp.AssertionMaker
 	if assertionMaker == nil {
@@ -1827,7 +1834,8 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 
 		req.RelayState = r.PostForm.Get("RelayState")
 	default:
-		return nil, fmt.Errorf("method not allowed")
+		return nil, ErrMalformedRequest.WithHTTPStatus(http.StatusMethodNotAllowed).
+			WithDebugf("the method %q is not GET or POST", r.Method)
 	}
 
 	return req, nil
@@ -1914,7 +1922,7 @@ func (req *IdpAuthnRequest) Validate() error {
 	serviceProviderID := req.Request.Issuer.Value
 
 	serviceProvider, err := req.IDP.serviceProvider(req.HTTPRequest, serviceProviderID)
-	if err == os.ErrNotExist {
+	if errors.Is(err, os.ErrNotExist) {
 		return ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", serviceProviderID)
 	} else if err != nil {
 		return ErrServerError.WithDebugf("cannot find service provider %s: %v", serviceProviderID, err).WithWrap(err)
@@ -2206,8 +2214,21 @@ func (req *IdpAuthnRequest) getACSEndpoint() error {
 func (req *IdpAuthnRequest) useRequestedACSEndpoint(index, location string) error {
 	bindings := req.acsBindings()
 
+	// The index is an xs:unsignedShort, so "01" and " 1 " name index 1. The plus sign is only in the lexical
+	// space of XSD 1.1, and not of the XSD 1.0 that SAML uses, but there is only one index "+1" can mean.
+	var number uint64
+
+	if index != "" {
+		var err error
+		if number, err = strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(index), "+"), 10, 16); err != nil {
+			return fmt.Errorf("the AssertionConsumerServiceIndex %q is not an unsigned short: %w", index, os.ErrNotExist)
+		}
+	}
+
 	for _, match := range []func(endpoint IndexedEndpoint) bool{
-		func(endpoint IndexedEndpoint) bool { return index != "" && strconv.Itoa(endpoint.Index) == index },
+		func(endpoint IndexedEndpoint) bool {
+			return index != "" && endpoint.Index >= 0 && uint64(endpoint.Index) == number
+		},
 		func(endpoint IndexedEndpoint) bool { return location != "" && endpoint.Location == location },
 	} {
 		for _, spssoDescriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
@@ -3689,7 +3710,8 @@ func (req *IdpAuthnRequest) MakeErrorResponse(failure error) error {
 // WriteErrorResponse writes a signed SAML response which reports failure to the assertion consumer
 // service of the service provider. See MakeErrorResponse for the status and when it can be used.
 // Nothing is written to w if it returns an error from MakeErrorResponse. A SessionProvider which refuses
-// a request of ServeSSO with it has the refusal reported as its EventSSO.
+// a request of ServeSSO with it has the refusal reported as its EventSSO, and one of ServeIDPInitiated as its
+// EventIDPInitiatedSSO.
 func (req *IdpAuthnRequest) WriteErrorResponse(w http.ResponseWriter, failure error) error {
 	if err := req.MakeErrorResponse(failure); err != nil {
 		return err
