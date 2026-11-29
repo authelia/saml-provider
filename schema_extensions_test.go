@@ -310,6 +310,9 @@ func TestAttributeExtensionsElement(t *testing.T) {
 	doc := etree.NewDocument()
 	doc.SetRoot(attribute.Element())
 
+	// An undeclared prefix is not the assertion namespace, so the root declares the one that Element writes.
+	doc.Root().CreateAttr("xmlns:saml", samlAssertionNamespace)
+
 	buf, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
