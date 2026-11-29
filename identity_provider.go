@@ -863,6 +863,19 @@ type IdentityProvider struct {
 	// encryption. The metadata lists them as alg:DigestMethod, as it does the SignatureMethods.
 	DigestMethods []string
 
+	// RequireExclusiveCanonicalization, when it is set, refuses an XML signature on what the identity provider
+	// receives (an AuthnRequest, LogoutRequest, LogoutResponse, ArtifactResolve, AttributeQuery, AuthnQuery,
+	// NameID management or mapping request, and any other message it verifies the enveloped signature of) unless
+	// it uses exclusive canonicalization, with or without comments: as the CanonicalizationMethod of its SignedInfo,
+	// and as the canonicalization transform of its Reference, which it must then have (SAMLCore §5.4.3 and
+	// §5.4.4, which have exclusive canonicalization only as a SHOULD). It also refuses content in the Transforms
+	// that the SAML profile has no use for. Unset, the inclusive canonicalizations of XML C14N 1.0 and 1.1 are also
+	// accepted. What SAMLCore §5.4 requires, a single Reference to the ID of the signed element and no transforms
+	// but the enveloped signature transform and canonicalization, is required whether it is set or not. It doesn't
+	// apply to a signature on the HTTP-Redirect binding, which isn't an XML signature, or to a MetadataVerifier,
+	// which has a field of its own.
+	RequireExclusiveCanonicalization bool
+
 	// LogoutNameIDValueOnly makes IdpLogoutRequest.MatchesSession compare only the NameID value and the session
 	// indexes of a LogoutRequest, as earlier versions did, for service providers that don't echo the Format and
 	// qualifiers of the NameID they were given. The value is compared with Session.NameID when

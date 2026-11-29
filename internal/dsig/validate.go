@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/beevik/etree"
 
@@ -23,8 +24,8 @@ var uriRegexp = regexp.MustCompile("^#[a-zA-Z_][\\w.-]*$")
 var whiteSpace = regexp.MustCompile("\\s+")
 
 var (
-	// ErrMissingSignature indicates that no enveloped signature was found referencing
-	// the top level element passed for signature verification.
+	// ErrMissingSignature indicates that the element passed for signature verification has no enveloped signature,
+	// or has no ID that one could reference. A signature which references something else is ErrInvalidSignature.
 	ErrMissingSignature = errors.New("Missing signature referencing the top-level element")
 	ErrInvalidSignature = errors.New("Invalid Signature")
 )
@@ -42,6 +43,13 @@ type ValidationContext struct {
 	// name. A signature is refused if any Reference of its SignedInfo names another, including a Reference that
 	// isn't to the element being validated.
 	DigestMethods []string
+
+	// RequireExclusiveCanonicalization, when it is set, refuses a signature unless both the CanonicalizationMethod
+	// of its SignedInfo and the canonicalization transform of its Reference, which it must have, are exclusive
+	// canonicalization, with or without comments (SAMLCore §5.4.3 and §5.4.4, which have it only as a SHOULD), and
+	// unless it has none of the content that the SAML profile has no use for. What SAMLCore requires of the
+	// signature is checked whether it is set or not. See checkReferenceProfile.
+	RequireExclusiveCanonicalization bool
 }
 
 func NewDefaultValidationContext(certificateStore X509CertificateStore) *ValidationContext {
@@ -288,26 +296,28 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 		}
 	}
 
-	idAttrEl := el.SelectAttr(ctx.IdAttribute)
-	idAttr := ""
-	if idAttrEl != nil {
-		idAttr = idAttrEl.Value
+	// The profile is checked on the SignedInfo that was verified, as that is what is used.
+	verifiedSignedInfo := etree.NewDocument()
+	if err = verifiedSignedInfo.ReadFromBytes(canonicalSignedInfoBytes); err != nil {
+		return nil, err
 	}
 
-	var ref *types.Reference
-
-	// Find the first reference which references the top-level element
-	for i := range signedInfo.References {
-		if signedInfo.References[i].URI == "" || signedInfo.References[i].URI[1:] == idAttr {
-			ref = &signedInfo.References[i]
-			break
-		}
+	if verifiedSignedInfo.Root() == nil {
+		return nil, errors.New("Missing SignedInfo")
 	}
 
-	// prevents null pointer deref
-	if ref == nil {
-		return nil, errors.New("Missing reference")
+	id := ctx.elementID(el)
+
+	if err = checkReferenceProfile(verifiedSignedInfo.Root(), id, ctx.RequireExclusiveCanonicalization); err != nil {
+		return nil, err
 	}
+
+	// What encoding/xml made of the same SignedInfo, which is what is used below, says the same.
+	if len(signedInfo.References) != 1 || signedInfo.References[0].URI != "#"+id {
+		return nil, profileError("the signature must have exactly one Reference, to %q", "#"+id)
+	}
+
+	ref := &signedInfo.References[0]
 
 	digestAlgorithmId := ref.DigestAlgo.Algorithm
 	signedDigestValue, err := base64.StdEncoding.DecodeString(ref.DigestValue)
@@ -391,112 +401,162 @@ func validateShape(signatureEl *etree.Element) error {
 	return nil
 }
 
-// findSignature searches for a Signature element referencing the passed root element.
-func (ctx *ValidationContext) findSignature(root *etree.Element) (*types.Signature, error) {
-	idAttrEl := root.SelectAttr(ctx.IdAttribute)
-	idAttr := ""
-	if idAttrEl != nil {
-		idAttr = idAttrEl.Value
+// elementID returns the value of the IdAttribute of el, or "" if it has none. An IdAttribute without a prefix is
+// only an attribute without one: etree would otherwise find the first attribute of that local name, which may be a
+// namespace declaration such as xmlns:ID, that exclusive canonicalization drops.
+func (ctx *ValidationContext) elementID(el *etree.Element) string {
+	if strings.Contains(ctx.IdAttribute, ":") {
+		return el.SelectAttrValue(ctx.IdAttribute, "")
 	}
 
-	var sig *types.Signature
-
-	// Traverse the tree looking for a Signature element
-	err := etreeutils.NSFindIterate(root, Namespace, SignatureTag, func(ctx etreeutils.NSContext, signatureEl *etree.Element) error {
-		err := validateShape(signatureEl)
-		if err != nil {
-			return err
+	for _, attr := range el.Attr {
+		if attr.Space == "" && attr.Key == ctx.IdAttribute {
+			return attr.Value
 		}
-		found := false
-		err = etreeutils.NSFindChildrenIterateCtx(ctx, signatureEl, Namespace, SignedInfoTag,
-			func(ctx etreeutils.NSContext, signedInfo *etree.Element) error {
-				detachedSignedInfo, err := etreeutils.NSDetatch(ctx, signedInfo)
-				if err != nil {
-					return err
-				}
+	}
 
-				c14NMethod, err := etreeutils.NSFindOneChildCtx(ctx, detachedSignedInfo, Namespace, CanonicalizationMethodTag)
-				if err != nil {
-					return err
-				}
+	return ""
+}
 
-				if c14NMethod == nil {
-					return errors.New("missing CanonicalizationMethod on Signature")
-				}
+// findSignature returns the Signature enveloped in the passed root element, which is its only Signature child
+// (SAMLCore §5.4.1), when that has a Reference whose URI is "#" and the ID of root. A Signature deeper in root is
+// enveloped in another element, and isn't one for root, whatever its Reference names. The error is ErrMissingSignature
+// if root has no Signature child, and ErrInvalidSignature if it has one which doesn't reference root.
+func (ctx *ValidationContext) findSignature(root *etree.Element) (*types.Signature, error) {
+	idAttr := ctx.elementID(root)
+	if idAttr == "" {
+		return nil, fmt.Errorf("%w: the signed element has no %s attribute for its signature to reference", ErrMissingSignature, ctx.IdAttribute)
+	}
 
-				c14NAlgorithm := c14NMethod.SelectAttrValue(AlgorithmAttr, "")
-
-				var canonicalSignedInfo *etree.Element
-
-				switch alg := AlgorithmID(c14NAlgorithm); alg {
-				case CanonicalXML10ExclusiveAlgorithmId, CanonicalXML10ExclusiveWithCommentsAlgorithmId:
-					err := etreeutils.TransformExcC14n(detachedSignedInfo, "", alg == CanonicalXML10ExclusiveWithCommentsAlgorithmId)
-					if err != nil {
-						return err
-					}
-
-					// NOTE: TransformExcC14n transforms the element in-place,
-					// while canonicalPrep isn't meant to. Once we standardize
-					// this behavior we can drop this, as well as the adding and
-					// removing of elements below.
-					canonicalSignedInfo = detachedSignedInfo
-
-				case CanonicalXML11AlgorithmId, CanonicalXML10RecAlgorithmId:
-					canonicalSignedInfo, err = canonicalPrep(detachedSignedInfo, true, false)
-					if err != nil {
-						return err
-					}
-
-				case CanonicalXML11WithCommentsAlgorithmId, CanonicalXML10WithCommentsAlgorithmId:
-					canonicalSignedInfo, err = canonicalPrep(detachedSignedInfo, true, true)
-					if err != nil {
-						return err
-					}
-
-				default:
-					return fmt.Errorf("invalid CanonicalizationMethod on Signature: %s", c14NAlgorithm)
-				}
-
-				signatureEl.InsertChildAt(signedInfo.Index(), canonicalSignedInfo)
-				signatureEl.RemoveChild(signedInfo)
-
-				found = true
-
-				return etreeutils.ErrTraversalHalted
-			})
-		if err != nil {
-			return err
-		}
-
-		if !found {
-			return errors.New("Missing SignedInfo")
-		}
-
-		// Unmarshal the signature into a structured Signature type
-		_sig := &types.Signature{}
-		err = etreeutils.NSUnmarshalElement(ctx, signatureEl, _sig)
-		if err != nil {
-			return err
-		}
-
-		// Traverse references in the signature to determine whether it has at least
-		// one reference to the top level element. If so, conclude the search.
-		for _, ref := range _sig.SignedInfo.References {
-			if ref.URI == "" || ref.URI[1:] == idAttr {
-				sig = _sig
-				return etreeutils.ErrTraversalHalted
-			}
-		}
-
-		return nil
-	})
-
+	rootCtx, err := etreeutils.NewDefaultNSContext().SubContext(root)
 	if err != nil {
 		return nil, err
 	}
 
-	if sig == nil {
+	var (
+		signatureEl  *etree.Element
+		signatureCtx etreeutils.NSContext
+	)
+
+	for _, child := range root.ChildElements() {
+		childCtx, err := rootCtx.SubContext(child)
+		if err != nil {
+			return nil, err
+		}
+
+		ns, err := childCtx.LookupPrefix(child.Space)
+		if err != nil {
+			return nil, err
+		}
+
+		if ns != Namespace || child.Tag != SignatureTag {
+			continue
+		}
+
+		if signatureEl != nil {
+			return nil, fmt.Errorf("%w: the signed element has more than one signature", ErrInvalidSignature)
+		}
+
+		signatureEl, signatureCtx = child, childCtx
+	}
+
+	if signatureEl == nil {
 		return nil, ErrMissingSignature
+	}
+
+	sig, err := canonicalizeSignature(signatureCtx, signatureEl)
+	if err != nil {
+		return nil, err
+	}
+
+	// The signature is only for root if it references it. Whether that is its only reference, and whether what
+	// it does with it is within the profile, is checked once the SignedInfo is verified.
+	for _, ref := range sig.SignedInfo.References {
+		if ref.URI == "#"+idAttr {
+			return sig, nil
+		}
+	}
+
+	return nil, profileError("the signature has no Reference to %q", "#"+idAttr)
+}
+
+// canonicalizeSignature replaces the SignedInfo of signatureEl, whose context is ctx, with its canonical form, and
+// returns the signature that signatureEl then holds.
+func canonicalizeSignature(ctx etreeutils.NSContext, signatureEl *etree.Element) (*types.Signature, error) {
+	err := validateShape(signatureEl)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	err = etreeutils.NSFindChildrenIterateCtx(ctx, signatureEl, Namespace, SignedInfoTag,
+		func(ctx etreeutils.NSContext, signedInfo *etree.Element) error {
+			detachedSignedInfo, err := etreeutils.NSDetatch(ctx, signedInfo)
+			if err != nil {
+				return err
+			}
+
+			c14NMethod, err := etreeutils.NSFindOneChildCtx(ctx, detachedSignedInfo, Namespace, CanonicalizationMethodTag)
+			if err != nil {
+				return err
+			}
+
+			if c14NMethod == nil {
+				return errors.New("missing CanonicalizationMethod on Signature")
+			}
+
+			c14NAlgorithm := c14NMethod.SelectAttrValue(AlgorithmAttr, "")
+
+			var canonicalSignedInfo *etree.Element
+
+			switch alg := AlgorithmID(c14NAlgorithm); alg {
+			case CanonicalXML10ExclusiveAlgorithmId, CanonicalXML10ExclusiveWithCommentsAlgorithmId:
+				err := etreeutils.TransformExcC14n(detachedSignedInfo, "", alg == CanonicalXML10ExclusiveWithCommentsAlgorithmId)
+				if err != nil {
+					return err
+				}
+
+				// NOTE: TransformExcC14n transforms the element in-place,
+				// while canonicalPrep isn't meant to. Once we standardize
+				// this behavior we can drop this, as well as the adding and
+				// removing of elements below.
+				canonicalSignedInfo = detachedSignedInfo
+
+			case CanonicalXML11AlgorithmId, CanonicalXML10RecAlgorithmId:
+				canonicalSignedInfo, err = canonicalPrep(detachedSignedInfo, true, false)
+				if err != nil {
+					return err
+				}
+
+			case CanonicalXML11WithCommentsAlgorithmId, CanonicalXML10WithCommentsAlgorithmId:
+				canonicalSignedInfo, err = canonicalPrep(detachedSignedInfo, true, true)
+				if err != nil {
+					return err
+				}
+
+			default:
+				return fmt.Errorf("invalid CanonicalizationMethod on Signature: %s", c14NAlgorithm)
+			}
+
+			signatureEl.InsertChildAt(signedInfo.Index(), canonicalSignedInfo)
+			signatureEl.RemoveChild(signedInfo)
+
+			found = true
+
+			return etreeutils.ErrTraversalHalted
+		})
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
+		return nil, errors.New("Missing SignedInfo")
+	}
+
+	// Unmarshal the signature into a structured Signature type
+	sig := &types.Signature{}
+	if err = etreeutils.NSUnmarshalElement(ctx, signatureEl, sig); err != nil {
+		return nil, err
 	}
 
 	return sig, nil
