@@ -99,6 +99,16 @@ type IdpLogoutRequest struct {
 // carries the NameID that was asserted to the requesting service provider for the session, as recorded in
 // its SessionParticipant: exactly, or only its value with LogoutNameIDValueOnly. An error loading the
 // participants is returned.
+//
+// The session authority processes a LogoutRequest from a participant of the session (SAMLProf §4.4.4.1, SAMLCore
+// §3.7.3.2). If the SessionProvider is a SessionParticipantProvider, a request from a service provider that has no
+// SessionParticipant in the session matches neither way, whatever its NameID and session indexes, so it doesn't
+// end the session or the logout of the other participants. Such a request is answered as one for a principal
+// with no session is. Without a SessionParticipantProvider the identity provider can't tell who took part in a
+// session, and the NameID alone decides: a NameID that is the same for every service provider, such as an email
+// address or one of the entity format, or any NameID with LogoutNameIDValueOnly, then lets any trusted service
+// provider that knows it end the session of the principal. Identity providers that assert such identifiers should
+// track the participants.
 func (req *IdpLogoutRequest) MatchesSession(r *http.Request, session *Session) error {
 	if session == nil {
 		return errors.New("there is no session")
@@ -125,25 +135,42 @@ func (req *IdpLogoutRequest) MatchesSession(r *http.Request, session *Session) e
 }
 
 // matchesSessionNameID returns an error unless nameID is that of the session or that asserted to the requesting
-// service provider for it.
+// service provider for it. When the participants of the session are tracked, the requesting service provider must
+// be one of them for either to match.
 func (req *IdpLogoutRequest) matchesSessionNameID(r *http.Request, session *Session, nameID *NameID) error {
+	provider, tracked := req.IDP.SessionProvider.(SessionParticipantProvider)
+
+	var participants []SessionParticipant
+
+	if tracked {
+		if req.ServiceProviderMetadata == nil {
+			return errors.New("the request has no service provider metadata, so it can't be found among the session participants")
+		}
+
+		var err error
+
+		if participants, err = provider.SessionParticipants(r, session); err != nil {
+			return fmt.Errorf("cannot load the participants of the session: %w", err)
+		}
+
+		// SAMLProf §4.4.4.1 and SAMLCore §3.7.3.2 have the session authority process a LogoutRequest from a
+		// session participant. A NameID that isn't bound to the requester, such as an email address, is otherwise
+		// enough for any trusted service provider to end the session of anyone, and the logout of every other
+		// participant with it.
+		if !slices.ContainsFunc(participants, func(p SessionParticipant) bool {
+			return p.ServiceProviderEntityID == req.ServiceProviderMetadata.EntityID
+		}) {
+			return fmt.Errorf("the service provider %q is not a participant of the session", req.ServiceProviderMetadata.EntityID)
+		}
+	}
+
 	err := errors.New("the session has no NameIDFormat, so only a NameID asserted to a session participant matches")
 	if session.NameIDFormat != "" {
 		err = req.matchesSessionNameIDValue(r, session, nameID)
 	}
 
-	if err == nil || req.ServiceProviderMetadata == nil {
+	if err == nil || !tracked {
 		return err
-	}
-
-	provider, ok := req.IDP.SessionProvider.(SessionParticipantProvider)
-	if !ok {
-		return err
-	}
-
-	participants, perr := provider.SessionParticipants(r, session)
-	if perr != nil {
-		return fmt.Errorf("cannot load the participants of the session: %w", perr)
 	}
 
 	matches, perr := req.matchesParticipantNameID(r, participants, nameID)
