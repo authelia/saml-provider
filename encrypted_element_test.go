@@ -622,10 +622,16 @@ func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
 			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
 			assert.EqualError(t, err, "xmlenc: decryption failed")
 
-			assertion, err := sp.parseEncryptedAssertion(encryptedAssertion, nil, TimeNow(), signatureRequired)
+			// As one in a Response whose signature verified: CBC is only decrypted when a signature covers it.
+			assertion, err := sp.parseEncryptedAssertion(encryptedAssertion, nil, TimeNow(), signatureRequired, true)
 			assert.Nil(t, assertion)
 			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
 			assert.EqualError(t, err, "failed to decrypt EncryptedAssertion: xmlenc: decryption failed")
+
+			// Uncovered, every one of them is refused the same way before it is decrypted.
+			assertion, err = sp.parseEncryptedAssertion(encryptedAssertion, nil, TimeNow(), signatureRequired, false)
+			assert.Nil(t, assertion)
+			assert.ErrorContains(t, err, "not covered by a verified signature")
 		})
 	}
 }

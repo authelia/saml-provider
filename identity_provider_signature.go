@@ -73,26 +73,6 @@ var (
 	supportedDigestMethods    = slices.Concat(defaultDigestMethods, sha1DigestMethods)
 )
 
-// anySignaturePolicy accepts every algorithm that can be verified. It is the policy of the ServiceProvider,
-// which has no setting for it. Its digest methods are left nil so that the digest of every Reference isn't
-// checked, and the service provider accepts what it did before there were policies.
-var anySignaturePolicy = &signaturePolicy{
-	signatureMethods: supportedSignatureMethods,
-}
-
-// signaturePolicy returns the policy that the service provider verifies an XML signature with, which is
-// anySignaturePolicy with its RequireExclusiveCanonicalization.
-func (sp *ServiceProvider) signaturePolicy() *signaturePolicy {
-	if !sp.RequireExclusiveCanonicalization {
-		return anySignaturePolicy
-	}
-
-	policy := *anySignaturePolicy
-	policy.requireExclusiveCanonicalization = true
-
-	return &policy
-}
-
 // newSignaturePolicy returns the policy of the lists of signature and digest methods, and of
 // requireExclusiveCanonicalization, which are the fields of the type named owner. An empty list means the default,
 // and an algorithm that can't be verified is an error.
@@ -124,6 +104,43 @@ func newSignaturePolicy(owner string, signatureMethods, digestMethods []string, 
 	}
 
 	return policy, nil
+}
+
+// acceptsSignatureAlgorithms returns an error unless the policy allows the SignatureMethod of sigEl, an XML
+// signature, and the DigestMethod of each of its References. It is for a signature that is verified by other means
+// than dsig, which holds a ValidationContext to the policy itself.
+func (policy *signaturePolicy) acceptsSignatureAlgorithms(sigEl *etree.Element) error {
+	signedInfoEl, err := findOneChild(sigEl, xmldsigNamespace, "SignedInfo")
+	if err != nil {
+		return err
+	}
+
+	methodEl, err := findOneChild(signedInfoEl, xmldsigNamespace, "SignatureMethod")
+	if err != nil {
+		return err
+	}
+
+	if algorithm := methodEl.SelectAttrValue("Algorithm", ""); !slices.Contains(policy.signatureMethods, algorithm) {
+		return fmt.Errorf("signature method %s is not allowed", algorithm)
+	}
+
+	referenceEls, err := findChildren(signedInfoEl, xmldsigNamespace, "Reference")
+	if err != nil {
+		return err
+	}
+
+	for _, referenceEl := range referenceEls {
+		digestEl, err := findOneChild(referenceEl, xmldsigNamespace, "DigestMethod")
+		if err != nil {
+			return err
+		}
+
+		if algorithm := digestEl.SelectAttrValue("Algorithm", ""); !slices.Contains(policy.digestMethods, algorithm) {
+			return fmt.Errorf("digest method %s is not allowed", algorithm)
+		}
+	}
+
+	return nil
 }
 
 // signaturePolicy returns the algorithms the identity provider accepts a signature with, or an error if it is

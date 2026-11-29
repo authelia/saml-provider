@@ -110,11 +110,22 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | RSA signatures (SHA-1/256/384/512)[^sha1]           | ✅  | ✅  |
 | ECDSA signatures (SHA-1/256/384/512)[^ecdsa][^sha1] | ✅  | ✅  |
 | Encrypt `Assertion`                          | ✅  | N/A |
-| Decrypt `EncryptedAssertion`                 | N/A | ✅  |
+| Decrypt `EncryptedAssertion`[^spdecrypt]     | N/A | ✅  |
 | `EncryptedID` and `EncryptedAttribute`       | ✅  | ✅  |
 
-[^sha1]: The IdP refuses a signature that it receives if its signature or digest algorithm is SHA-1, unless
-    `IdentityProvider.SignatureMethods` and `DigestMethods` list it. The SP accepts SHA-1.
+[^sha1]: The IdP and the SP refuse a signature that they receive if its signature or digest algorithm is SHA-1,
+    unless `SignatureMethods` and `DigestMethods` of the `IdentityProvider` or the `ServiceProvider` list it. The SP
+    holds every signature it verifies to them: of a `Response`, an `Assertion`, an `ArtifactResponse` and a
+    `LogoutResponse`, the `SigAlg` of the HTTP-Redirect binding, and a signature that a `SignatureVerifier` verifies.
+
+[^spdecrypt]: The SP decrypts an `EncryptedAssertion`, `EncryptedID` or `EncryptedAttribute` only with the
+    algorithms of `ServiceProvider.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,
+    which default to AES-128/192/256-GCM and -CBC, RSA-OAEP-MGF1P and RSA-OAEP, and SHA-1, SHA-256 and SHA-512, and
+    its metadata lists exactly those, GCM first. CBC is only decrypted when a signature that verified covers the
+    ciphertext, whether it is listed or not (errata E93): the signature of the `Response`, or of the
+    `ArtifactResponse` that holds it, for an `EncryptedAssertion`, and for an `EncryptedID` or `EncryptedAttribute`
+    also the signature of its assertion. Anything else is refused before any key is decrypted, so an IdP that signs
+    only an assertion that it encrypts must encrypt with GCM.
 
 [^algsupport]: The Metadata Profile for Algorithm Support. The IdP publishes the algorithms it accepts as
     `alg:SigningMethod` and `alg:DigestMethod`, and signs for each SP with the first algorithms its metadata lists
