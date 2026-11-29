@@ -57,10 +57,13 @@ var (
 	sha1DigestMethods    = []string{dsig.SHA1DigestMethod}
 )
 
-// signaturePolicy is the algorithms that a signature is accepted with.
+// signaturePolicy is the algorithms that a signature is accepted with, and whether its canonicalization must be
+// exclusive, which is the RequireExclusiveCanonicalization of dsig.ValidationContext.
 type signaturePolicy struct {
 	signatureMethods []string
 	digestMethods    []string
+
+	requireExclusiveCanonicalization bool
 }
 
 // supportedSignatureMethods and supportedDigestMethods are every algorithm that can be verified, which a list
@@ -77,10 +80,28 @@ var anySignaturePolicy = &signaturePolicy{
 	signatureMethods: supportedSignatureMethods,
 }
 
-// newSignaturePolicy returns the policy of the lists of signature and digest methods, which are the fields of the
-// type named owner. An empty list means the default, and an algorithm that can't be verified is an error.
-func newSignaturePolicy(owner string, signatureMethods, digestMethods []string) (*signaturePolicy, error) {
-	policy := &signaturePolicy{signatureMethods: defaultSignatureMethods, digestMethods: defaultDigestMethods}
+// signaturePolicy returns the policy that the service provider verifies an XML signature with, which is
+// anySignaturePolicy with its RequireExclusiveCanonicalization.
+func (sp *ServiceProvider) signaturePolicy() *signaturePolicy {
+	if !sp.RequireExclusiveCanonicalization {
+		return anySignaturePolicy
+	}
+
+	policy := *anySignaturePolicy
+	policy.requireExclusiveCanonicalization = true
+
+	return &policy
+}
+
+// newSignaturePolicy returns the policy of the lists of signature and digest methods, and of
+// requireExclusiveCanonicalization, which are the fields of the type named owner. An empty list means the default,
+// and an algorithm that can't be verified is an error.
+func newSignaturePolicy(owner string, signatureMethods, digestMethods []string, requireExclusiveCanonicalization bool) (*signaturePolicy, error) {
+	policy := &signaturePolicy{
+		signatureMethods:                 defaultSignatureMethods,
+		digestMethods:                    defaultDigestMethods,
+		requireExclusiveCanonicalization: requireExclusiveCanonicalization,
+	}
 
 	if len(signatureMethods) != 0 {
 		for _, algorithm := range signatureMethods {
@@ -108,7 +129,7 @@ func newSignaturePolicy(owner string, signatureMethods, digestMethods []string) 
 // signaturePolicy returns the algorithms the identity provider accepts a signature with, or an error if it is
 // configured with an algorithm it can't verify.
 func (idp *IdentityProvider) signaturePolicy() (*signaturePolicy, error) {
-	return newSignaturePolicy("IdentityProvider", idp.SignatureMethods, idp.DigestMethods)
+	return newSignaturePolicy("IdentityProvider", idp.SignatureMethods, idp.DigestMethods, idp.RequireExclusiveCanonicalization)
 }
 
 // verifyAuthnRequestSignature verifies any signature on the request, and returns an error if there is
