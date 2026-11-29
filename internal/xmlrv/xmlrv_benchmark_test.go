@@ -33,10 +33,11 @@ var benchmarkDocuments = []struct {
 	{"prefixed elements", func(size int) string {
 		return benchmarkWrap(size, func(budget int) string { return strings.Repeat("<a:a/>", budget/len("<a:a/>")) })
 	}},
+	// Elements nested as deep as MaxDepth lets them, one after another.
 	{"nested elements", func(size int) string {
-		depth := size / len("<a></a>")
+		nested := strings.Repeat("<a>", MaxDepth-1) + strings.Repeat("</a>", MaxDepth-1)
 
-		return strings.Repeat("<a>", depth) + strings.Repeat("</a>", depth)
+		return benchmarkWrap(size, func(budget int) string { return strings.Repeat(nested, budget/len(nested)) })
 	}},
 	{"elements with a prefixed attribute", func(size int) string {
 		return benchmarkWrap(size, func(budget int) string {
@@ -46,8 +47,21 @@ var benchmarkDocuments = []struct {
 	{"attributes", func(size int) string {
 		return benchmarkElement(size, func(i int) string { return " " + benchmarkName(i) + `=""` })
 	}},
+	// Elements with as many namespace declarations as MaxNamespacesInScope lets each have, as they are siblings.
 	{"namespace declarations", func(size int) string {
-		return benchmarkElement(size, func(i int) string { return " xmlns:" + benchmarkName(i) + `=""` })
+		var b strings.Builder
+
+		b.WriteString("<a")
+
+		for i := range MaxNamespacesInScope {
+			b.WriteString(" xmlns:" + benchmarkName(i) + `=""`)
+		}
+
+		b.WriteString("/>")
+
+		element := b.String()
+
+		return benchmarkWrap(size, func(budget int) string { return strings.Repeat(element, budget/len(element)) })
 	}},
 	{"attributes with one prefix", func(size int) string {
 		return benchmarkElement(size, func(i int) string { return " a:" + benchmarkName(i) + `=""` })
@@ -119,6 +133,34 @@ func BenchmarkValidateAdversarial(b *testing.B) {
 				benchmarkValidate(b, data)
 			})
 		}
+	}
+}
+
+// BenchmarkValidateOverLimits measures Validate on documents that are refused for being over MaxDepth or
+// MaxNamespacesInScope, which costs no more than the part of the document up to where it is over.
+func BenchmarkValidateOverLimits(b *testing.B) {
+	for _, document := range []struct {
+		name string
+		data string
+		err  error
+	}{
+		{"too deep", strings.Repeat("<a>", 16<<10/len("<a>")), ErrTooDeep},
+		{"too many namespaces", benchmarkElement(16<<10, func(i int) string { return " xmlns:" + benchmarkName(i) + `=""` }), ErrTooManyNamespaces},
+	} {
+		b.Run(document.name, func(b *testing.B) {
+			data := []byte(document.data)
+
+			require.ErrorIs(b, Validate(data), document.err)
+
+			b.ReportAllocs()
+			b.SetBytes(int64(len(data)))
+
+			for b.Loop() {
+				if err := Validate(data); err == nil {
+					b.Fatal("the document was not refused")
+				}
+			}
+		})
 	}
 }
 

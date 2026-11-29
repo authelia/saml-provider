@@ -954,7 +954,7 @@ func (sp *ServiceProvider) ParseXMLArtifactResponse(soapResponseXML []byte, poss
 
 	// ensure that the response XML is well-formed before we parse it.
 	if err := xmlrv.Validate(soapResponseXML); err != nil {
-		retErr.PrivateErr = fmt.Errorf("invalid xml: %s", err)
+		retErr.PrivateErr = fmt.Errorf("invalid xml: %w", err)
 		return nil, retErr
 	}
 
@@ -1080,7 +1080,7 @@ func (sp *ServiceProvider) ParseXMLResponse(decodedResponseXML []byte, possibleR
 
 	// ensure that the response XML is well-formed before we parse it.
 	if err := xmlrv.Validate(decodedResponseXML); err != nil {
-		retErr.PrivateErr = fmt.Errorf("invalid xml: %s", err)
+		retErr.PrivateErr = fmt.Errorf("invalid xml: %w", err)
 		return nil, retErr
 	}
 
@@ -1189,45 +1189,51 @@ func (sp *ServiceProvider) parseResponse(responseEl *etree.Element, possibleRequ
 		}
 	}
 
+	encryptedAssertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
+	if err != nil {
+		return nil, err
+	}
+
+	assertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "Assertion")
+	if err != nil {
+		return nil, err
+	}
+
+	// Nothing has authenticated a Response whose assertions still need a signature: neither a signature of its own
+	// nor one of an ArtifactResponse around it. Each of its assertions would be decrypted, which is an RSA
+	// decryption, and have its signature verified, all for a message that anyone can send. A Response carries one
+	// assertion in practice, and only the first that is valid is returned, so one with more is refused before any
+	// of them is looked at. SAMLProf §4.1.4.2 allows more, but other implementations refuse them unsigned too, and
+	// an assertion beside the one that is signed is a way to wrap a signature.
+	if signatureRequirement == signatureRequired {
+		if n := len(encryptedAssertionEls) + len(assertionEls); n > 1 {
+			return nil, fmt.Errorf("an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not %d", n)
+		}
+	}
+
 	var (
 		errs       []error
 		assertions []Assertion
 	)
 
-	// look for encrypted assertions.
-	{
-		encryptedAssertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
+	for _, encryptedAssertionEl := range encryptedAssertionEls {
+		assertion, err := sp.parseEncryptedAssertion(encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement)
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			continue
 		}
 
-		for _, encryptedAssertionEl := range encryptedAssertionEls {
-			assertion, err := sp.parseEncryptedAssertion(encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
-
-			assertions = append(assertions, *assertion)
-		}
+		assertions = append(assertions, *assertion)
 	}
 
-	// look for plaintext assertions.
-	{
-		assertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "Assertion")
+	for _, assertionEl := range assertionEls {
+		assertion, err := sp.parseAssertion(assertionEl, possibleRequestIDs, now, signatureRequirement)
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			continue
 		}
 
-		for _, assertionEl := range assertionEls {
-			assertion, err := sp.parseAssertion(assertionEl, possibleRequestIDs, now, signatureRequirement)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
-
-			assertions = append(assertions, *assertion)
-		}
+		assertions = append(assertions, *assertion)
 	}
 
 	if len(assertions) == 0 {
@@ -2010,7 +2016,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 
 	// TODO(ross): add test case for this (SLO does not have tests right now).
 	if err := xmlrv.Validate(rawResponseBuf); err != nil {
-		return fmt.Errorf("response contains invalid XML: %s", err)
+		return fmt.Errorf("response contains invalid XML: %w", err)
 	}
 
 	doc := etree.NewDocument()
