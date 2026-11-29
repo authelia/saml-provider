@@ -249,6 +249,10 @@ func (q *memoryReplayQueue) Pop() any {
 // which is Requester with RequestDenied, and ErrServerError if the store failed, which is Responder, in which
 // case the request must not be answered with an assertion either.
 func (req *IdpAuthnRequest) CheckReplay() error {
+	if req.Request.Issuer == nil {
+		return errors.New("the request has no issuer: call Validate first")
+	}
+
 	return req.IDP.checkReplay(requestContext(req.HTTPRequest), replayKindAuthnRequest, req.Request.Issuer.Value,
 		req.Request.ID, req.Request.IssueInstant.Add(req.IDP.maxAuthnRequestAge()))
 }

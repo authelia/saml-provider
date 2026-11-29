@@ -541,8 +541,9 @@ type ArtifactResponse struct {
 	Response   *Response           `xml:"urn:oasis:names:tc:SAML:2.0:protocol Response"`
 }
 
-// Element returns an etree.Element representing the object in XML form.
-func (r *ArtifactResponse) Element() *etree.Element {
+// Element returns an etree.Element representing the object in XML form. It returns the error of Assertion.Element
+// for the assertion of its Response.
+func (r *ArtifactResponse) Element() (*etree.Element, error) {
 	el := etree.NewElement("samlp:ArtifactResponse")
 	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
@@ -580,10 +581,15 @@ func (r *ArtifactResponse) Element() *etree.Element {
 	el.AddChild(r.Status.Element())
 
 	if r.Response != nil {
-		el.AddChild(r.Response.Element())
+		responseEl, err := r.Response.Element()
+		if err != nil {
+			return nil, err
+		}
+
+		el.AddChild(responseEl)
 	}
 
-	return el
+	return el, nil
 }
 
 // MarshalXML implements [xml.Marshaler].
@@ -645,8 +651,9 @@ type Response struct {
 	Assertion *Assertion `xml:"urn:oasis:names:tc:SAML:2.0:assertion Assertion"`
 }
 
-// Element returns an etree.Element representing the object in XML form.
-func (r *Response) Element() *etree.Element {
+// Element returns an etree.Element representing the object in XML form. It returns the error of Assertion.Element
+// for its Assertion.
+func (r *Response) Element() (*etree.Element, error) {
 	el := etree.NewElement("samlp:Response")
 	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
@@ -696,10 +703,15 @@ func (r *Response) Element() *etree.Element {
 	}
 
 	if r.Assertion != nil {
-		el.AddChild(r.Assertion.Element())
+		assertionEl, err := r.Assertion.Element()
+		if err != nil {
+			return nil, err
+		}
+
+		el.AddChild(assertionEl)
 	}
 
-	return el
+	return el, nil
 }
 
 // MarshalXML implements [xml.Marshaler].
@@ -973,8 +985,10 @@ type Assertion struct {
 	AttributeStatements []AttributeStatement `xml:"AttributeStatement"`
 }
 
-// Element returns an etree.Element representing the object in XML form.
-func (a *Assertion) Element() *etree.Element {
+// Element returns an etree.Element representing the object in XML form, in canonical form. It returns an error if
+// the assertion can't be canonicalized, such as when an element that the caller supplied, like the Signature or
+// the EncryptedID of the Subject, uses a namespace prefix that it doesn't declare.
+func (a *Assertion) Element() (*etree.Element, error) {
 	el := etree.NewElement("saml:Assertion")
 	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	el.CreateAttr("Version", "2.0")
@@ -1002,9 +1016,8 @@ func (a *Assertion) Element() *etree.Element {
 		el.AddChild(attributeStatement.Element())
 	}
 
-	err := etreeutils.TransformExcC14n(el, canonicalizerPrefixList, false)
-	if err != nil {
-		panic(err)
+	if err := etreeutils.TransformExcC14n(el, canonicalizerPrefixList, false); err != nil {
+		return nil, fmt.Errorf("cannot canonicalize the assertion: %w", err)
 	}
 	// Canonicalization removes the declaration of the xs prefix, because it is only used in the value
 	// of xsi:type, but an encrypted assertion stands alone once decrypted and must declare it. This
@@ -1013,7 +1026,7 @@ func (a *Assertion) Element() *etree.Element {
 		el.CreateAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema")
 	}
 
-	return el
+	return el, nil
 }
 
 // UnmarshalXML implements [xml.Unmarshaler].

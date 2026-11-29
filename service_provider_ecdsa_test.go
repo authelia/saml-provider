@@ -82,7 +82,7 @@ func TestGetSigningContextChecksKeyType(t *testing.T) {
 		{"ecdsa key with rsa method", ServiceProvider{Key: ecdsaKey, Certificate: ecdsaCert, SignatureMethod: dsig.RSASHA256SignatureMethod}, "requires an RSA key"},
 		{"rsa key with ecdsa method", ServiceProvider{Key: test.Key, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, "requires an ECDSA key"},
 		{"opaque rsa signer with ecdsa method", ServiceProvider{Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, "requires an ECDSA key"},
-		{"no key", ServiceProvider{Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "requires an RSA key"},
+		{"no key", ServiceProvider{Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
 		{"opaque rsa signer", ServiceProvider{Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, ""},
 		{"opaque ecdsa signer", ServiceProvider{Key: opaqueSigner{ecdsaKey}, Certificate: ecdsaCert, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, ""},
 	}
