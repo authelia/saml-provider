@@ -391,11 +391,15 @@ func plaintextAssertionResponse(t *testing.T, req *IdpAuthnRequest, mutate func(
 	signingContext, err := req.IDP.signingContext()
 	require.NoError(t, err)
 
-	signed, err := signingContext.SignEnveloped(sent.Element())
+	sentEl, err := sent.Element()
+	require.NoError(t, err)
+
+	signed, err := signingContext.SignEnveloped(sentEl)
 	require.NoError(t, err)
 
 	sent.Signature = signed.ChildElements()[len(signed.ChildElements())-1]
-	req.AssertionEl = sent.Element()
+	req.AssertionEl, err = sent.Element()
+	require.NoError(t, err)
 
 	require.NoError(t, req.MakeResponse())
 

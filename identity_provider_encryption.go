@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/ecdh"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/x509"
@@ -778,8 +779,9 @@ func (idp *IdentityProvider) signingKeyForDecryption() (decryptionKey, bool) {
 	return decryptionKey{certificate: idp.Certificate, key: key}, true
 }
 
-// isNilPrivateKey returns whether key is nil, or a nil *[rsa.PrivateKey], *[ecdsa.PrivateKey] or
-// *[ecdh.PrivateKey], which is not nil as an interface.
+// isNilPrivateKey returns whether key is nil, or a nil *[rsa.PrivateKey], *[ecdsa.PrivateKey], *[ecdh.PrivateKey]
+// or [ed25519.PrivateKey], which is not nil as an interface, and panics when it is used, such as by its Public
+// method. A failed parse can return one, such as the *[rsa.PrivateKey] of [x509.ParsePKCS1PrivateKey].
 func isNilPrivateKey(key crypto.PrivateKey) bool {
 	switch k := key.(type) {
 	case nil:
@@ -789,6 +791,8 @@ func isNilPrivateKey(key crypto.PrivateKey) bool {
 	case *ecdsa.PrivateKey:
 		return k == nil
 	case *ecdh.PrivateKey:
+		return k == nil
+	case ed25519.PrivateKey:
 		return k == nil
 	}
 

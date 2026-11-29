@@ -2868,6 +2868,10 @@ const canonicalizerPrefixList = ""
 // a whole: as it is sent, so signed if it is, and with any EncryptedID and EncryptedAttribute in place of their
 // plaintext.
 func (req *IdpAuthnRequest) MakeAssertionEl() error {
+	if req.Assertion == nil {
+		return errNoAssertion
+	}
+
 	issuance, err := req.Issuance(req.Session)
 	if err != nil {
 		return err
@@ -2890,26 +2894,10 @@ func (req *IdpAuthnRequest) MakeAssertionEl() error {
 		return err
 	}
 
-	// A signature that an AssertionMaker left is never sent.
-	req.Assertion.Signature, sent.Signature = nil, nil
-
-	if issuance.Sign != SignResponse {
-		signingContext, err := req.IDP.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod)
-		if err != nil {
-			return err
-		}
-
-		signedEl, err := signingContext.SignEnveloped(sent.Element())
-		if err != nil {
-			return err
-		}
-
-		sigEl := signedEl.Child[len(signedEl.Child)-1]
-		req.Assertion.Signature = sigEl.(*etree.Element)
-		sent.Signature = req.Assertion.Signature
+	signedAssertionEl, err := req.signAssertion(issuance, sent)
+	if err != nil {
+		return err
 	}
-
-	signedAssertionEl := sent.Element()
 
 	req.nameIDEncrypted = sent.Subject != nil && sent.Subject.EncryptedID != nil
 
@@ -2938,6 +2926,37 @@ func (req *IdpAuthnRequest) MakeAssertionEl() error {
 	req.AssertionEl, err = encrypter.encryptAssertion(signedAssertionEl)
 
 	return err
+}
+
+// signAssertion returns the element of sent, the assertion as it is sent, signed unless issuance only has the
+// Response signed, and sets the Signature of sent and of Assertion to that signature. A signature that an
+// AssertionMaker left is never sent. It returns an error if the assertion can't be canonicalized, as can happen
+// when an AssertionMaker leaves an element in it that uses a namespace prefix it doesn't declare.
+func (req *IdpAuthnRequest) signAssertion(issuance Issuance, sent *Assertion) (*etree.Element, error) {
+	req.Assertion.Signature, sent.Signature = nil, nil
+
+	if issuance.Sign != SignResponse {
+		signingContext, err := req.IDP.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod)
+		if err != nil {
+			return nil, err
+		}
+
+		assertionEl, err := sent.Element()
+		if err != nil {
+			return nil, err
+		}
+
+		signedEl, err := signingContext.SignEnveloped(assertionEl)
+		if err != nil {
+			return nil, err
+		}
+
+		sigEl := signedEl.Child[len(signedEl.Child)-1]
+		req.Assertion.Signature = sigEl.(*etree.Element)
+		sent.Signature = req.Assertion.Signature
+	}
+
+	return sent.Element()
 }
 
 // wholeAssertionEncrypter returns the encrypter that the assertion is encrypted with as a whole, or nil if it is sent
@@ -3125,6 +3144,14 @@ func (req *IdpAuthnRequest) sentAssertion(resolveEncrypter func() (*elementEncry
 	return &sent, nil
 }
 
+// errNoAssertion is returned when an assertion element or a response is to be made for an IdpAuthnRequest whose
+// Assertion is not set, because no AssertionMaker was called for it.
+var errNoAssertion = errors.New("the request has no assertion: call MakeAssertion first")
+
+// errNoACSEndpoint is returned when a response is to be made for an IdpAuthnRequest whose ACSEndpoint is not set,
+// typically because Validate was not called or failed.
+var errNoACSEndpoint = errors.New("the request has no assertion consumer service endpoint: call Validate first")
+
 // IdpAuthnRequestForm contans HTML form information to be submitted to the
 // SAML HTTP POST binding ACS.
 type IdpAuthnRequestForm struct {
@@ -3140,14 +3167,28 @@ type IdpAuthnRequestForm struct {
 // It returns an error which wraps ErrInsecureEndpoint, before any response is made, if ACSEndpoint is
 // insecure, as described by IdentityProvider.AllowInsecureServiceProviderEndpoints. That only
 // happens if ACSEndpoint was set other than by Validate or ServeIDPInitiated, which never select one.
+// It returns an error, also before any response is made, if ACSEndpoint is not set, such as because Validate was
+// not called or failed, or if it doesn't have the HTTP-POST binding, so nothing is signed or encrypted for a
+// response that can't be sent.
 func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 	var form IdpAuthnRequestForm
 
-	if req.ACSEndpoint != nil {
-		if err := req.IDP.CheckServiceProviderEndpoint(req.ACSEndpoint.Location); err != nil {
-			req.ResponseEl, req.responseParticipant = nil, nil
-			return form, err
+	if req.ACSEndpoint == nil {
+		return form, errNoACSEndpoint
+	}
+
+	if req.ACSEndpoint.Binding != HTTPPostBinding {
+		entityID := ""
+		if req.ServiceProviderMetadata != nil {
+			entityID = req.ServiceProviderMetadata.EntityID
 		}
+
+		return form, fmt.Errorf("%s: unsupported binding %s", entityID, req.ACSEndpoint.Binding)
+	}
+
+	if err := req.IDP.CheckServiceProviderEndpoint(req.ACSEndpoint.Location); err != nil {
+		req.ResponseEl, req.responseParticipant = nil, nil
+		return form, err
 	}
 
 	if req.ResponseEl == nil {
@@ -3162,12 +3203,6 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 	responseBuf, err := doc.WriteToBytes()
 	if err != nil {
 		return form, err
-	}
-
-	if req.ACSEndpoint.Binding != HTTPPostBinding {
-		return form, fmt.Errorf("%s: unsupported binding %s",
-			req.ServiceProviderMetadata.EntityID,
-			req.ACSEndpoint.Binding)
 	}
 
 	form.URL = req.ACSEndpoint.Location
@@ -3573,8 +3608,12 @@ func unmarshalEtreeHack(el *etree.Element, v interface{}) error {
 
 // MakeResponse creates and assigns a new SAML response in ResponseEl. `Assertion` must
 // be non-nil. If MakeAssertionEl() has not been called, this function calls it for
-// you.
+// you. It returns an error if ACSEndpoint is not set, such as because Validate was not called or failed.
 func (req *IdpAuthnRequest) MakeResponse() error {
+	if req.ACSEndpoint == nil {
+		return errNoACSEndpoint
+	}
+
 	if req.AssertionEl == nil {
 		if err := req.MakeAssertionEl(); err != nil {
 			return err
@@ -3685,7 +3724,11 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 
 	response.Extensions = issuance.ResponseExtensions.clone()
 
-	responseEl := response.Element()
+	responseEl, err := response.Element()
+	if err != nil {
+		return nil, err
+	}
+
 	if assertionEl != nil {
 		responseEl.AddChild(assertionEl)
 	}
@@ -3711,7 +3754,10 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 
 	response.Signature = signedResponseEl.ChildElements()[len(signedResponseEl.ChildElements())-1]
 
-	responseEl = response.Element()
+	if responseEl, err = response.Element(); err != nil {
+		return nil, err
+	}
+
 	if assertionEl != nil {
 		responseEl.AddChild(assertionEl)
 	}
@@ -3735,11 +3781,19 @@ func (idp *IdentityProvider) signingContextWith(signatureMethod, digestMethod st
 		return nil, err
 	}
 
+	if idp.Certificate == nil {
+		return nil, errors.New("cannot sign: IdentityProvider.Certificate is not set")
+	}
+
 	// Create a cert chain based off of the IDP cert and its intermediates.
 	certificates := make([][]byte, 0, 1+len(idp.Intermediates))
 
 	certificates = append(certificates, idp.Certificate.Raw)
-	for _, cert := range idp.Intermediates {
+	for i, cert := range idp.Intermediates {
+		if cert == nil {
+			return nil, fmt.Errorf("cannot sign: IdentityProvider.Intermediates[%d] is nil", i)
+		}
+
 		certificates = append(certificates, cert.Raw)
 	}
 

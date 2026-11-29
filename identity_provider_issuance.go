@@ -351,10 +351,16 @@ var issuanceDigestMethods = []string{
 	"http://www.w3.org/2001/04/xmlenc#sha512",
 }
 
-// signer returns what signs for the identity provider: its Signer, or else its Key.
+// signer returns what signs for the identity provider: its Signer, or else its Key. A Signer or Key that is a
+// typed nil, such as the *[rsa.PrivateKey] of a failed parse, is taken to be unset, as it would panic when signed
+// with.
 func (idp *IdentityProvider) signer() (crypto.Signer, error) {
-	if idp.Signer != nil {
+	if !isNilPrivateKey(idp.Signer) {
 		return idp.Signer, nil
+	}
+
+	if isNilPrivateKey(idp.Key) {
+		return nil, errors.New("the identity provider has no signing key: IdentityProvider.Key and IdentityProvider.Signer are not set")
 	}
 
 	signer, ok := idp.Key.(crypto.Signer)
