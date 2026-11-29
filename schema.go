@@ -60,20 +60,20 @@ func (r *RequestedAuthnContext) Element() *etree.Element {
 type AuthnRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AuthnRequest"`
 
-	ID           string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
 
 	Subject               *Subject
 	NameIDPolicy          *NameIDPolicy `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDPolicy"`
-	Conditions            *Conditions
+	Conditions            *Conditions   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Conditions"`
 	RequestedAuthnContext *RequestedAuthnContext
 
 	// Scoping is which identity providers the requester accepts and how far the request may be proxied (SAMLCore
@@ -96,14 +96,14 @@ type AuthnRequest struct {
 type LogoutRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol LogoutRequest"`
 
-	ID           string     `xml:",attr"`
-	Version      string     `xml:",attr"`
-	IssueInstant time.Time  `xml:",attr"`
-	NotOnOrAfter *time.Time `xml:",attr"`
-	Destination  string     `xml:",attr"`
-	Issuer       *Issuer    `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	NameID       *NameID
-	Signature    *etree.Element
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	NotOnOrAfter *time.Time     `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	NameID       *NameID        `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
@@ -419,13 +419,13 @@ func (a *NameIDPolicy) Element() *etree.Element {
 
 // ArtifactResolve represents the SAML object of the same name.
 type ArtifactResolve struct {
-	XMLName      xml.Name  `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResolve"`
-	ID           string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr,omitempty"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResolve"`
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr,omitempty"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
@@ -527,13 +527,13 @@ func (r *ArtifactResolve) UnmarshalXML(d *xml.Decoder, start xml.StartElement) e
 // ArtifactResponse represents the SAML object of the same name. The message that it returns is optional (SAMLCore
 // §3.5.2): Response is nil for an empty response, or when the message is not a Response.
 type ArtifactResponse struct {
-	XMLName      xml.Name  `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResponse"`
-	ID           string    `xml:",attr"`
-	InResponseTo string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResponse"`
+	ID           string         `xml:",attr"`
+	InResponseTo string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
@@ -630,15 +630,15 @@ func (r *ArtifactResponse) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf
 type Response struct {
-	XMLName      xml.Name  `xml:"urn:oasis:names:tc:SAML:2.0:protocol Response"`
-	ID           string    `xml:",attr"`
-	InResponseTo string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol Response"`
+	ID           string         `xml:",attr"`
+	InResponseTo string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
@@ -755,7 +755,7 @@ type Status struct {
 	XMLName       xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
 	StatusCode    StatusCode
 	StatusMessage *StatusMessage
-	StatusDetail  *StatusDetail
+	StatusDetail  *StatusDetail `xml:"urn:oasis:names:tc:SAML:2.0:protocol StatusDetail"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -970,19 +970,19 @@ func (sm *StatusDetail) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.3.3.
 type Assertion struct {
-	XMLName      xml.Name  `xml:"urn:oasis:names:tc:SAML:2.0:assertion Assertion"`
-	ID           string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Version      string    `xml:",attr"`
-	Issuer       Issuer    `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:assertion Assertion"`
+	ID           string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Version      string         `xml:",attr"`
+	Issuer       Issuer         `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 	Subject      *Subject
-	Conditions   *Conditions
+	Conditions   *Conditions `xml:"urn:oasis:names:tc:SAML:2.0:assertion Conditions"`
 	// Advice *Advice
 	// Statements []Statement.
-	AuthnStatements []AuthnStatement `xml:"AuthnStatement"`
+	AuthnStatements []AuthnStatement `xml:"urn:oasis:names:tc:SAML:2.0:assertion AuthnStatement"`
 	// AuthzDecisionStatements []AuthzDecisionStatement.
-	AttributeStatements []AttributeStatement `xml:"AttributeStatement"`
+	AttributeStatements []AttributeStatement `xml:"urn:oasis:names:tc:SAML:2.0:assertion AttributeStatement"`
 }
 
 // Element returns an etree.Element representing the object in XML form, in canonical form. It returns an error if
@@ -1054,14 +1054,14 @@ func (a *Assertion) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 type Subject struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:assertion Subject"`
 	// BaseID               *BaseID  ... TODO.
-	NameID *NameID
+	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which identifies the subject in place of the NameID (SAMLCore
 	// §2.2.4). Element writes it and not the NameID when it is set. It isn't unmarshalled: a service provider
 	// decrypts it, and the Subject it returns has the NameID.
 	EncryptedID *etree.Element `xml:"-"`
 
-	SubjectConfirmations []SubjectConfirmation `xml:"SubjectConfirmation"`
+	SubjectConfirmations []SubjectConfirmation `xml:"urn:oasis:names:tc:SAML:2.0:assertion SubjectConfirmation"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1145,13 +1145,13 @@ func (s *SessionIndex) Element() *etree.Element {
 type SubjectConfirmation struct {
 	Method string `xml:",attr"`
 	// BaseID               *BaseID  ... TODO.
-	NameID *NameID
+	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which identifies the confirming entity in place of the NameID
 	// (SAMLCore §2.4.1.1), as for Subject.
 	EncryptedID *etree.Element `xml:"-"`
 
-	SubjectConfirmationData *SubjectConfirmationData
+	SubjectConfirmationData *SubjectConfirmationData `xml:"urn:oasis:names:tc:SAML:2.0:assertion SubjectConfirmationData"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1250,9 +1250,9 @@ func (s *SubjectConfirmationData) UnmarshalXML(d *xml.Decoder, start xml.StartEl
 type Conditions struct {
 	NotBefore            time.Time             `xml:",attr"`
 	NotOnOrAfter         time.Time             `xml:",attr"`
-	AudienceRestrictions []AudienceRestriction `xml:"AudienceRestriction"`
-	OneTimeUse           *OneTimeUse
-	ProxyRestriction     *ProxyRestriction
+	AudienceRestrictions []AudienceRestriction `xml:"urn:oasis:names:tc:SAML:2.0:assertion AudienceRestriction"`
+	OneTimeUse           *OneTimeUse           `xml:"urn:oasis:names:tc:SAML:2.0:assertion OneTimeUse"`
+	ProxyRestriction     *ProxyRestriction     `xml:"urn:oasis:names:tc:SAML:2.0:assertion ProxyRestriction"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1323,7 +1323,7 @@ func (c *Conditions) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error 
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.5.1.4.
 type AudienceRestriction struct {
-	Audiences []Audience `xml:"Audience"`
+	Audiences []Audience `xml:"urn:oasis:names:tc:SAML:2.0:assertion Audience"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1371,14 +1371,14 @@ type ProxyRestriction struct {
 	Count *int `xml:",attr"`
 
 	// Audiences are those that an assertion may be issued to on the basis of this one. None is no restriction.
-	Audiences []Audience `xml:"Audience"`
+	Audiences []Audience `xml:"urn:oasis:names:tc:SAML:2.0:assertion Audience"`
 }
 
 // UnmarshalXML implements [xml.Unmarshaler]. It returns an error if the Count is not a non-negative integer.
 func (a *ProxyRestriction) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	aux := struct {
 		Count     *string    `xml:",attr"`
-		Audiences []Audience `xml:"Audience"`
+		Audiences []Audience `xml:"urn:oasis:names:tc:SAML:2.0:assertion Audience"`
 	}{}
 
 	if err := d.DecodeElement(&aux, &start); err != nil {
@@ -1435,11 +1435,11 @@ func (a *ProxyRestriction) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.7.2.
 type AuthnStatement struct {
-	AuthnInstant        time.Time  `xml:",attr"`
-	SessionIndex        string     `xml:",attr"`
-	SessionNotOnOrAfter *time.Time `xml:",attr,omitempty"`
-	SubjectLocality     *SubjectLocality
-	AuthnContext        AuthnContext
+	AuthnInstant        time.Time        `xml:",attr"`
+	SessionIndex        string           `xml:",attr"`
+	SessionNotOnOrAfter *time.Time       `xml:",attr,omitempty"`
+	SubjectLocality     *SubjectLocality `xml:"urn:oasis:names:tc:SAML:2.0:assertion SubjectLocality"`
+	AuthnContext        AuthnContext     `xml:"urn:oasis:names:tc:SAML:2.0:assertion AuthnContext"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1528,7 +1528,7 @@ func (a *SubjectLocality) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.7.2.2.
 type AuthnContext struct {
-	AuthnContextClassRef *AuthnContextClassRef
+	AuthnContextClassRef *AuthnContextClassRef `xml:"urn:oasis:names:tc:SAML:2.0:assertion AuthnContextClassRef"`
 	// AuthnContextDecl          *AuthnContextDecl        ... TODO
 	// AuthnContextDeclRef       *AuthnContextDeclRef     ... TODO
 	// AuthenticatingAuthorities []AuthenticatingAuthority... TODO.
@@ -1563,7 +1563,7 @@ func (a *AuthnContextClassRef) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.7.3.
 type AttributeStatement struct {
-	Attributes []Attribute `xml:"Attribute"`
+	Attributes []Attribute `xml:"urn:oasis:names:tc:SAML:2.0:assertion Attribute"`
 
 	// EncryptedAttributes are the EncryptedAttribute elements of the statement (SAMLCore §2.7.3.2), which
 	// Element writes after the Attributes. They aren't unmarshalled: a service provider decrypts them, and the
@@ -1608,7 +1608,7 @@ type Attribute struct {
 	// and namespace declarations are not kept.
 	Attrs []xml.Attr `xml:",any,attr"`
 
-	Values []AttributeValue `xml:"AttributeValue"`
+	Values []AttributeValue `xml:"urn:oasis:names:tc:SAML:2.0:assertion AttributeValue"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1643,9 +1643,9 @@ func (a *Attribute) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.7.3.1.1.
 type AttributeValue struct {
-	Type   string `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
-	Value  string `xml:",chardata"`
-	NameID *NameID
+	Type   string  `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+	Value  string  `xml:",chardata"`
+	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1671,15 +1671,15 @@ func (a *AttributeValue) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf
 type LogoutResponse struct {
-	XMLName      xml.Name  `xml:"urn:oasis:names:tc:SAML:2.0:protocol LogoutResponse"`
-	ID           string    `xml:",attr"`
-	InResponseTo string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol LogoutResponse"`
+	ID           string         `xml:",attr"`
+	InResponseTo string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
