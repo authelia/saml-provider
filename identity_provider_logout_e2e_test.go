@@ -839,7 +839,9 @@ func TestServeSLOResponderWhenPropagationCannotBeginAndTerminationFails(t *testi
 }
 
 // matchingLogoutSessionProvider returns only the sessions that the request matches through MatchesSession, as a
-// real LogoutSessionProvider does.
+// real LogoutSessionProvider does. A session that doesn't match is left out, also for a service provider that is
+// not a participant of it, and any other error that wraps another, which is a failure to load what the match needs,
+// such as the participants, is returned.
 type matchingLogoutSessionProvider struct {
 	*propagationSessionProvider
 }
@@ -849,7 +851,11 @@ func (p matchingLogoutSessionProvider) GetLogoutSessions(r *http.Request, req *I
 
 	for _, session := range p.sessions {
 		if err := req.MatchesSession(r, session); err != nil {
-			return nil, err
+			if errors.Unwrap(err) != nil && !errors.Is(err, ErrNotSessionParticipant) {
+				return nil, err
+			}
+
+			continue
 		}
 
 		matched = append(matched, session)

@@ -358,7 +358,8 @@ func (s *Server) sessionCookie(r *http.Request, value string, maxAge int) *http.
 
 // GetLogoutSessions implements saml.LogoutSessionProvider. It returns the session of the cookie in the
 // request, if the request names its principal and, when it lists any, its session index, and an error
-// if it doesn't. Sessions in other browsers are not found.
+// if it doesn't. A service provider that took no part in the session gets no session and no error.
+// Sessions in other browsers are not found.
 //
 // The cookie is SameSite=Lax, so a browser doesn't send it with the cross-site POST of the HTTP-POST
 // binding. That request gets an error rather than a success that would leave the session in place,
@@ -379,7 +380,10 @@ func (s *Server) GetLogoutSessions(r *http.Request, req *saml.IdpLogoutRequest) 
 
 	// A request that doesn't name the session is refused, as it is for the cross-site POST, rather than
 	// reported as a success.
-	if err := req.MatchesSession(r, session); err != nil {
+	if err := req.MatchesSession(r, session); errors.Is(err, saml.ErrNotSessionParticipant) {
+		// The session is none of the service provider's, so it is answered as if there were none.
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 
