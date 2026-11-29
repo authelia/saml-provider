@@ -22,14 +22,56 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/testsaml"
+	"authelia.com/provider/saml/xmlenc"
 )
 
 type ServiceProviderTest struct {
 	AuthnRequest []byte
+
+	// SamlResponse is CapturedSamlResponse with its EncryptedAssertion encrypted again with AES-128-GCM, which the
+	// service provider decrypts although the Response is not signed.
 	SamlResponse []byte
-	Key          *rsa.PrivateKey
-	Certificate  *x509.Certificate
-	IDPMetadata  []byte
+
+	// CapturedSamlResponse is a response from testshib, which signs the assertion and not the Response, and
+	// encrypts the assertion with AES-128-CBC. Nothing that verifies covers the ciphertext, so the service
+	// provider refuses it before it is decrypted (errata E93).
+	CapturedSamlResponse []byte
+
+	Key         *rsa.PrivateKey
+	Certificate *x509.Certificate
+	IDPMetadata []byte
+}
+
+// withGCMEncryptedAssertions returns response with each of its EncryptedAssertions decrypted with key and
+// encrypted again with AES-128-GCM to cert. The assertion is as it was, so its signature still verifies.
+func withGCMEncryptedAssertions(t *testing.T, response []byte, key *rsa.PrivateKey, cert *x509.Certificate) []byte {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromBytes(response))
+
+	sp := ServiceProvider{Key: key, Certificate: cert}
+
+	encrypter := xmlenc.OAEP()
+	encrypter.BlockCipher = xmlenc.AES128GCM
+
+	for _, encryptedEl := range doc.Root().FindElements("./EncryptedAssertion") {
+		assertionEl, err := sp.decryptElement(encryptedEl)
+		require.NoError(t, err)
+
+		reencrypted, err := (&elementEncrypter{certificate: cert, encrypter: encrypter}).encrypt("EncryptedAssertion", assertionEl)
+		require.NoError(t, err)
+
+		parent := encryptedEl.Parent()
+		index := encryptedEl.Index()
+		parent.RemoveChildAt(index)
+		parent.InsertChildAt(index, reencrypted)
+	}
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return buf
 }
 
 // Helper to decode SAML redirect binding requests
@@ -64,9 +106,10 @@ func NewServiceProviderTest(t *testing.T) *ServiceProviderTest {
 
 	test := ServiceProviderTest{}
 	test.AuthnRequest = golden.Get(t, "SP_AuthnRequest")
-	test.SamlResponse = golden.Get(t, "SP_SamlResponse")
+	test.CapturedSamlResponse = golden.Get(t, "SP_SamlResponse")
 	test.Key = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
 	test.Certificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
+	test.SamlResponse = withGCMEncryptedAssertions(t, test.CapturedSamlResponse, test.Key, test.Certificate)
 	test.IDPMetadata = golden.Get(t, "SP_IDPMetadata")
 
 	return &test
@@ -486,6 +529,9 @@ func TestSPCanHandleOneloginResponse(t *testing.T) {
 		MetadataURL: mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
 		AcsURL:      mustParseURL("https://29ee6d2e.ngrok.io/saml/acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -591,7 +637,10 @@ func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 	}, assertion.AttributeStatements[0].Attributes)
 }
 
-func TestSPCanHandleOktaResponseEncryptedSignedAssertion(t *testing.T) {
+// Okta signs only the assertion here, which is inside an EncryptedAssertion in AES-256-CBC, and doesn't sign the
+// Response. Nothing that verifies covers the ciphertext, so it is refused before it is decrypted (errata E93),
+// although the assertion in it is signed: an identity provider that signs only the assertion must encrypt with GCM.
+func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	// An actual response from okta - captured with trivial.go + test.Key/test.Certificate.
 	TimeNow = func() time.Time {
@@ -612,24 +661,16 @@ func TestSPCanHandleOktaResponseEncryptedSignedAssertion(t *testing.T) {
 	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
-	req.PostForm.Set("SAMLResponse", string(SamlResponse))
-	assertion, err := s.ParseResponse(&req, []string{"id-6d976cdde8e76df5df0a8ff58148fc0b7ec6796d"})
-	assert.NoError(t, err)
+	for _, content := range [][]string{nil, {"http://www.w3.org/2001/04/xmlenc#aes256-cbc"}} {
+		s.ContentEncryptionMethods = content
 
-	assert.Equal(t, "testuser@testrsc.com", assertion.Subject.NameID.Value)
-	assert.Equal(t, []Attribute{
-		{
-			Name:       "Username",
-			NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified",
-			Values: []AttributeValue{
-				{
-					Type:  "xs:string",
-					Value: "FixedValue",
-				},
-			},
-		},
-	}, assertion.AttributeStatements[0].Attributes)
+		req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+		req.PostForm.Set("SAMLResponse", string(SamlResponse))
+		assertion, err := s.ParseResponse(&req, []string{"id-6d976cdde8e76df5df0a8ff58148fc0b7ec6796d"})
+		require.Error(t, err)
+		assert.Nil(t, assertion)
+		assert.ErrorContains(t, err.(*InvalidResponseError).PrivateErr, "not covered by a verified signature")
+	}
 }
 
 func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
@@ -816,7 +857,16 @@ func TestSPCanParseResponse(t *testing.T) {
 	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
 
+	// The Response as testshib sent it is not signed, and its EncryptedAssertion is in CBC mode, so it is refused
+	// before it is decrypted.
 	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.CapturedSamlResponse))
+	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err.(*InvalidResponseError).PrivateErr, "not covered by a verified signature")
+
+	// The same assertion in GCM mode is decrypted, and its signature verified.
+	req = http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	assertion, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.NoError(t, err)
@@ -1748,6 +1798,9 @@ func TestXswPermutationOneIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
 		AcsURL:      mustParseURL("https://29ee6d2e.ngrok.io/saml/acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1775,6 +1828,9 @@ func TestXswPermutationTwoIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
 		AcsURL:      mustParseURL("https://29ee6d2e.ngrok.io/saml/acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1802,6 +1858,9 @@ func TestXswPermutationThreeIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1835,6 +1894,9 @@ func TestXswPermutationFourIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1865,6 +1927,9 @@ func TestXswPermutationFiveIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1893,6 +1958,9 @@ func TestXswPermutationSixIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1923,6 +1991,9 @@ func TestXswPermutationSevenIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1956,6 +2027,9 @@ func TestXswPermutationEightIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1989,6 +2063,9 @@ func TestXswPermutationNineIsRejected(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -2018,6 +2095,9 @@ func TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert(t *testing.T) {
 		MetadataURL: mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/metadata"),
 		AcsURL:      mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -2051,6 +2131,9 @@ func TestSPRealWorldAssertionSignedNotResponse(t *testing.T) {
 		MetadataURL: mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/metadata"),
 		AcsURL:      mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -2092,6 +2175,9 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 		MetadataURL: mustParseURL("http://sp.example.com/demo1/metadata.php"),
 		AcsURL:      mustParseURL("http://sp.example.com/demo1/index.php?acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -2163,8 +2249,9 @@ func TestSPResponseWithNoIssuer(t *testing.T) {
 
 	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
 
-	// Response with no <Issuer> (modified ServiceProviderTest.SamlResponse).
-	samlResponse := golden.Get(t, "TestSPResponseWithNoIssuer_response")
+	// Response with no <Issuer> (modified ServiceProviderTest.CapturedSamlResponse), with its assertion encrypted
+	// in GCM mode, as the Response is not signed.
+	samlResponse := withGCMEncryptedAssertions(t, golden.Get(t, "TestSPResponseWithNoIssuer_response"), test.Key, test.Certificate)
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(samlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.NoError(t, err)
@@ -2420,6 +2507,9 @@ func TestMultipleAssertions(t *testing.T) {
 		MetadataURL: mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/metadata"),
 		AcsURL:      mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/acs"),
 		IDPMetadata: &EntityDescriptor{},
+		// The identity provider signs with RSA-SHA1, which is only accepted when it is listed.
+		SignatureMethods: sha1SignatureFixtureMethods,
+		DigestMethods:    sha1DigestFixtureMethods,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)

@@ -60,10 +60,10 @@ func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
 	saml.RandReader = &testRandomReader{}
 
 	test.AuthnRequest = golden.Get(t, "authn_request.url")
-	test.SamlResponse = golden.Get(t, "saml_response.xml")
 	test.Key = mustParsePrivateKey(golden.Get(t, "key.pem")).(*rsa.PrivateKey)
 	test.JWTKey = mustParsePrivateKey(golden.Get(t, "jwt_key.pem")).(*rsa.PrivateKey)
 	test.Certificate = mustParseCertificate(golden.Get(t, "cert.pem"))
+	test.SamlResponse = withGCMEncryptedAssertion(t, golden.Get(t, "saml_response.xml"), test.Key, test.Certificate)
 	test.IDPMetadata = golden.Get(t, "idp_metadata.xml")
 
 	var metadata saml.EntityDescriptor

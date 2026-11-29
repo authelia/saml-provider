@@ -148,9 +148,11 @@ func TestSPTypedNilKeyDoesNotDecrypt(t *testing.T) {
 			sp := ServiceProvider{Key: key, Certificate: test.Certificate, MetadataURL: mustParseURL(encryptedElementRecipient)}
 
 			require.NotPanics(t, func() {
-				assert.Empty(t, sp.elementDecrypter().keys)
+				decrypter, err := sp.elementDecrypter(true)
+				require.NoError(t, err)
+				assert.Empty(t, decrypter.keys)
 
-				_, err := sp.elementDecrypter().decryptNameID(encrypted)
+				_, err = decrypter.decryptNameID(encrypted)
 				assert.Error(t, err)
 			})
 		})

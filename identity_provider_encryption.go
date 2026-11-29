@@ -142,61 +142,70 @@ type encryptionPolicy struct {
 // encryptionPolicy returns the algorithms the identity provider allows, or an error if it is configured with an
 // algorithm it does not support.
 func (idp *IdentityProvider) encryptionPolicy() (*encryptionPolicy, error) {
+	if idp == nil {
+		return newEncryptionPolicy("IdentityProvider", nil, nil, nil, nil)
+	}
+
+	return newEncryptionPolicy("IdentityProvider", idp.ContentEncryptionMethods, idp.KeyTransportMethods, idp.KeyTransportDigestMethods, idp.KeyWrapMethods)
+}
+
+// newEncryptionPolicy returns the policy of the lists of content encryption, key transport, key transport digest
+// and key wrap algorithms, which are the fields of the type named owner. An empty list means every supported
+// algorithm of its kind, in the order of contentEncryptionCiphers, keyTransportAlgorithms, keyTransportDigests and
+// keyWrapAlgorithms, and an algorithm that is not supported is an error.
+func newEncryptionPolicy(owner string, content, keyTransports, digests, keyWraps []string) (*encryptionPolicy, error) {
 	policy := &encryptionPolicy{
 		content:       contentEncryptionCiphers,
 		keyTransports: keyTransportAlgorithms,
 		digests:       keyTransportDigests,
 		keyWraps:      keyWrapAlgorithms,
 	}
-	if idp == nil {
-		return policy, nil
-	}
 
-	if len(idp.ContentEncryptionMethods) != 0 {
+	if len(content) != 0 {
 		policy.content = nil
 
-		for _, algorithm := range idp.ContentEncryptionMethods {
+		for _, algorithm := range content {
 			i := slices.IndexFunc(contentEncryptionCiphers, func(c xmlenc.BlockCipher) bool { return c.Algorithm() == algorithm })
 			if i < 0 {
-				return nil, fmt.Errorf("IdentityProvider.ContentEncryptionMethods: unsupported algorithm %q", algorithm)
+				return nil, fmt.Errorf("%s.ContentEncryptionMethods: unsupported algorithm %q", owner, algorithm)
 			}
 
 			policy.content = append(policy.content, contentEncryptionCiphers[i])
 		}
 	}
 
-	if len(idp.KeyTransportMethods) != 0 {
+	if len(keyTransports) != 0 {
 		policy.keyTransports = nil
 
-		for _, algorithm := range idp.KeyTransportMethods {
+		for _, algorithm := range keyTransports {
 			if !slices.Contains(keyTransportAlgorithms, algorithm) {
-				return nil, fmt.Errorf("IdentityProvider.KeyTransportMethods: unsupported algorithm %q", algorithm)
+				return nil, fmt.Errorf("%s.KeyTransportMethods: unsupported algorithm %q", owner, algorithm)
 			}
 
 			policy.keyTransports = append(policy.keyTransports, algorithm)
 		}
 	}
 
-	if len(idp.KeyTransportDigestMethods) != 0 {
+	if len(digests) != 0 {
 		policy.digests = nil
 
-		for _, algorithm := range idp.KeyTransportDigestMethods {
+		for _, algorithm := range digests {
 			digest, ok := lookupKeyTransportDigest(keyTransportDigests, algorithm)
 			if !ok {
-				return nil, fmt.Errorf("IdentityProvider.KeyTransportDigestMethods: unsupported algorithm %q", algorithm)
+				return nil, fmt.Errorf("%s.KeyTransportDigestMethods: unsupported algorithm %q", owner, algorithm)
 			}
 
 			policy.digests = append(policy.digests, digest)
 		}
 	}
 
-	if len(idp.KeyWrapMethods) != 0 {
+	if len(keyWraps) != 0 {
 		policy.keyWraps = nil
 
-		for _, algorithm := range idp.KeyWrapMethods {
+		for _, algorithm := range keyWraps {
 			i := slices.IndexFunc(keyWrapAlgorithms, func(w xmlenc.KeyWrap) bool { return w.Algorithm() == algorithm })
 			if i < 0 {
-				return nil, fmt.Errorf("IdentityProvider.KeyWrapMethods: unsupported algorithm %q", algorithm)
+				return nil, fmt.Errorf("%s.KeyWrapMethods: unsupported algorithm %q", owner, algorithm)
 			}
 
 			policy.keyWraps = append(policy.keyWraps, keyWrapAlgorithms[i])
@@ -917,11 +926,7 @@ func (idp *IdentityProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
 
 // encryptionMethods returns the EncryptionMethods of the encryption key in the metadata of the identity provider
 // (SAMLMeta §2.4.1.1), which are the algorithms it accepts an EncryptedID to be encrypted with, or nil if it has
-// no key to decrypt with or its algorithms are misconfigured. A peer that follows the Metadata Profile for
-// Algorithm Support §2.5 uses the first of each type that it supports, so the block ciphers in GCM mode, which
-// protect the integrity of what they encrypt, come before those in CBC mode, which don't (errata E93). A key
-// transport algorithm states its digest and mask generation function only when the default of SHA-1 isn't
-// accepted.
+// no key to decrypt with or its algorithms are misconfigured. See encryptionPolicy.encryptionMethods.
 func (idp *IdentityProvider) encryptionMethods() []EncryptionMethod {
 	published, _, err := idp.encryptionKeys()
 	if err != nil || published == nil {
@@ -933,6 +938,16 @@ func (idp *IdentityProvider) encryptionMethods() []EncryptionMethod {
 		return nil
 	}
 
+	return policy.encryptionMethods(published.agreesKeys())
+}
+
+// encryptionMethods returns the EncryptionMethods of an encryption key in metadata (SAMLMeta §2.4.1.1), which are
+// the algorithms that the policy accepts: for an elliptic curve key, which agreesKeys, ECDH-ES and the key wraps,
+// and for an RSA key the key transports. A peer that follows the Metadata Profile for Algorithm Support §2.5 uses
+// the first of each type that it supports, so the block ciphers in GCM mode, which protect the integrity of what
+// they encrypt, come before those in CBC mode, which don't (errata E93). A key transport algorithm states its
+// digest and mask generation function only when the default of SHA-1 isn't accepted.
+func (policy *encryptionPolicy) encryptionMethods(agreesKeys bool) []EncryptionMethod {
 	var gcm, cbc []EncryptionMethod
 
 	for _, cipher := range policy.content {
@@ -946,9 +961,9 @@ func (idp *IdentityProvider) encryptionMethods() []EncryptionMethod {
 
 	methods := slices.Concat(gcm, cbc)
 
-	// An elliptic curve key agrees a key by ECDH-ES, with ConcatKDF and the key wraps that the identity provider
-	// accepts, and no key is transported to it.
-	if published.agreesKeys() {
+	// An elliptic curve key agrees a key by ECDH-ES, with ConcatKDF and the key wraps that are accepted, and no
+	// key is transported to it.
+	if agreesKeys {
 		methods = append(methods, EncryptionMethod{Algorithm: algorithmECDHES})
 
 		for _, keyWrap := range policy.keyWraps {

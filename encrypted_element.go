@@ -126,6 +126,13 @@ type elementDecrypter struct {
 
 	// policy restricts the algorithms that are accepted. Nil accepts every algorithm registered with xmlenc.
 	policy *encryptionPolicy
+
+	// uncovered says that no verified signature covers the elements that are decrypted, and that they were not
+	// received from an authenticated peer. Only a block cipher in GCM mode, which protects the integrity of what it
+	// encrypts, is then decrypted, and one in CBC mode is refused before any key is decrypted (errata E93). A
+	// ciphertext that might have been tampered with then tells nothing about what it decrypts to, whatever error
+	// would follow its decryption.
+	uncovered bool
 }
 
 // decrypt returns the element that encryptedEl holds, parsed on its own. The key is taken from an EncryptedKey
@@ -145,6 +152,10 @@ func (d elementDecrypter) decrypt(encryptedEl *etree.Element) (*etree.Element, e
 		if err = d.policy.acceptsContentEncryption(encryptedDataEl); err != nil {
 			return nil, err
 		}
+	}
+
+	if d.uncovered && !isAuthenticatedEncryptionData(encryptedDataEl) {
+		return nil, errors.New("the EncryptedData is not encrypted with a block cipher in GCM mode, and is not covered by a verified signature")
 	}
 
 	// The content encryption key is decrypted here, with each of the keys of this entity that may hold it, and

@@ -45,6 +45,10 @@ func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
 
 	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
 
+	// The tests are of what the identity provider signs with, which may be SHA-1, so the service provider accepts
+	// every algorithm that it can verify.
+	test.SP.SignatureMethods, test.SP.DigestMethods = supportedSignatureMethods, supportedDigestMethods
+
 	return test
 }
 
@@ -631,6 +635,9 @@ func TestIssuanceQueryResponse(t *testing.T) {
 
 	issuanceMetadata(f.test, issuanceWantAssertionsSigned(nil))
 	issuanceFor(f.test, ServiceProviderIssuance{Sign: SignResponse, SignatureMethod: dsig.RSASHA1SignatureMethod})
+
+	// The response is signed with SHA-1, which the service provider then has to accept.
+	sp.SignatureMethods, sp.DigestMethods = supportedSignatureMethods, supportedDigestMethods
 
 	issued := e.sso(t)
 

@@ -52,12 +52,32 @@ func (e ErrIncorrectKeyType) Error() string {
 	return fmt.Sprintf("expected key to be %s", string(e))
 }
 
+// ErrKeyAlgorithmNotAllowed is returned by Decrypt for an xenc:EncryptedKey whose EncryptionMethod names an
+// algorithm that doesn't carry a key: anything but a key transport algorithm, such as RSA-OAEP (XML Encryption
+// §5.4), or a symmetric key wrap (§5.6), whose key encryption key may be agreed with ECDH-ES (XML Encryption 1.1
+// §5.6.4).
+//
+// A block cipher such as aes128-cbc or aes128-gcm is never one. Were it accepted, a sender could put a captured
+// EncryptedKey, which legitimately holds a content key, in the KeyInfo of an EncryptedKey of its own, and have the
+// recipient decrypt ciphertext of the sender's choosing under that content key: a CBC padding oracle, also when
+// the data that the content key belongs to is encrypted in GCM mode.
+type ErrKeyAlgorithmNotAllowed string
+
+// Error implements the error interface.
+func (e ErrKeyAlgorithmNotAllowed) Error() string {
+	return "algorithm is not allowed for an EncryptedKey: " + string(e)
+}
+
 // Decrypt decrypts the encrypted data using the provided key. If the
 // data are encrypted using AES or 3DEC, then the key should be a []byte.
 // If the data are encrypted with PKCS1v15, RSA-OAEP-MGF1P or RSA-OAEP then key should
 // be a *[rsa.PrivateKey], or another [crypto.Decrypter] with an RSA public key, which is given
 // *[rsa.OAEPOptions] with the digest and the hash of the mask generation function, or nil options for
 // PKCS1v15. PKCS1v15 is only supported after opting in, see PKCS1v15.
+//
+// The algorithm is the one that the EncryptionMethod of ciphertextEl names, of those registered with
+// RegisterDecrypter. For an xenc:EncryptedKey it must be an RSA key transport or a KeyWrap, which never follow
+// another EncryptedKey, or else ErrKeyAlgorithmNotAllowed is returned before anything is decrypted.
 func Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, error) {
 	encryptionMethodEl := ciphertextEl.FindElement("./EncryptionMethod")
 	if encryptionMethodEl == nil {
@@ -71,7 +91,26 @@ func Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, error) {
 		return nil, ErrAlgorithmNotImplemented(algorithm)
 	}
 
+	if ciphertextEl.Tag == "EncryptedKey" && !carriesKeys(decrypter) {
+		return nil, ErrKeyAlgorithmNotAllowed(algorithm)
+	}
+
 	return decrypter.Decrypt(key, ciphertextEl)
+}
+
+// carriesKeys reports whether decrypter is an algorithm that an EncryptedKey may name: an RSA key transport, or a
+// symmetric key wrap. A decrypter that is also a BlockCipher never is, whatever else it implements.
+func carriesKeys(decrypter Decrypter) bool {
+	if _, ok := decrypter.(BlockCipher); ok {
+		return false
+	}
+
+	switch decrypter.(type) {
+	case RSA, KeyWrap:
+		return true
+	}
+
+	return false
 }
 
 func getCiphertext(encryptedKey *etree.Element) ([]byte, error) {
