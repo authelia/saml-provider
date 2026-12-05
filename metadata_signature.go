@@ -88,6 +88,11 @@ type MetadataVerifier struct {
 	// algorithm that is not supported is an error, and metadata signed with one that isn't listed is refused.
 	SignatureMethods []string
 	DigestMethods    []string
+
+	// RequireExclusiveCanonicalization is the IdentityProvider field of the same name: when it is set, the
+	// signature of the metadata must use exclusive canonicalization (SAMLCore §5.4.3 and §5.4.4, which SAMLMeta
+	// §3.1 has metadata follow), and is refused otherwise.
+	RequireExclusiveCanonicalization bool
 }
 
 // Verify verifies the signature on the root element of metadata, an EntityDescriptor or an
@@ -102,7 +107,7 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 		return nil, errors.New("no certificates to verify the metadata with")
 	}
 
-	policy, err := newSignaturePolicy("MetadataVerifier", v.SignatureMethods, v.DigestMethods)
+	policy, err := newSignaturePolicy("MetadataVerifier", v.SignatureMethods, v.DigestMethods, v.RequireExclusiveCanonicalization)
 	if err != nil {
 		return nil, err
 	}
@@ -121,12 +126,12 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 		return nil, errors.New("metadata must be an EntityDescriptor or an EntitiesDescriptor")
 	}
 
-	if err := checkMetadataSignature(root); err != nil {
-		return nil, err
-	}
-
+	// The signature is held to SAMLMeta §3.1 by dsig, as every signature is: it must be the only one that is a
+	// child of the root, with a single Reference, to the ID of the root.
 	verified, err := verifyEnvelopedSignature(root, certificateVerificationKeys(v.Certificates), policy)
-	if err != nil {
+	if errors.Is(err, dsig.ErrMissingSignature) {
+		return nil, fmt.Errorf("metadata is not signed: %w", err)
+	} else if err != nil {
 		return nil, fmt.Errorf("cannot verify the signature of the metadata: %w", err)
 	}
 
@@ -138,51 +143,6 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 	out.SetRoot(verified)
 
 	return out.WriteToBytes()
-}
-
-// checkMetadataSignature returns an error unless root has an ID, and exactly one signature as its child, which has
-// exactly one reference, to that ID (SAMLMeta §3.1.2).
-func checkMetadataSignature(root *etree.Element) error {
-	id := root.SelectAttrValue("ID", "")
-	if id == "" {
-		return errors.New("signed metadata must have an ID")
-	}
-
-	var signatures []*etree.Element
-
-	for _, child := range root.ChildElements() {
-		if child.Tag == dsig.SignatureTag && child.NamespaceURI() == dsig.Namespace {
-			signatures = append(signatures, child)
-		}
-	}
-
-	switch len(signatures) {
-	case 0:
-		return errors.New("metadata is not signed")
-	case 1:
-	default:
-		return errors.New("metadata has more than one signature")
-	}
-
-	var references []*etree.Element
-
-	for _, signedInfo := range signatures[0].ChildElements() {
-		if signedInfo.Tag != dsig.SignedInfoTag || signedInfo.NamespaceURI() != dsig.Namespace {
-			continue
-		}
-
-		for _, reference := range signedInfo.ChildElements() {
-			if reference.Tag == dsig.ReferenceTag && reference.NamespaceURI() == dsig.Namespace {
-				references = append(references, reference)
-			}
-		}
-	}
-
-	if len(references) != 1 || references[0].SelectAttrValue(dsig.URIAttr, "") != "#"+id {
-		return errors.New("the signature of the metadata must have a single reference to its ID")
-	}
-
-	return nil
 }
 
 // checkValidUntil returns an error if the validUntil of the verified metadata has passed, or if MaxValidity is set

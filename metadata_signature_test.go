@@ -38,6 +38,13 @@ func metadataSigningTest(t *testing.T) (*IdentityProviderTest, *MetadataVerifier
 func signMetadataXML(t *testing.T, data string) string {
 	t.Helper()
 
+	return signMetadataXMLWith(t, data, dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(""))
+}
+
+// signMetadataXMLWith is signMetadataXML with the canonicalization of the signature given.
+func signMetadataXMLWith(t *testing.T, data string, canonicalizer dsig.Canonicalizer) string {
+	t.Helper()
+
 	key, cert := negotiationKey()
 
 	doc := etree.NewDocument()
@@ -46,7 +53,7 @@ func signMetadataXML(t *testing.T, data string) string {
 	signingContext, err := dsig.NewSigningContext(key, [][]byte{cert.Raw})
 	require.NoError(t, err)
 
-	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
+	signingContext.Canonicalizer = canonicalizer
 
 	signed, err := signingContext.SignEnveloped(doc.Root())
 	require.NoError(t, err)
@@ -185,15 +192,15 @@ func TestMetadataVerifierRefuses(t *testing.T) {
 		},
 		"no ID": {
 			data: signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.org/"/>`),
-			err:  "signed metadata must have an ID",
+			err:  "the signed element has no ID attribute for its signature to reference",
 		},
 		"two signatures": {
 			data: strings.Replace(signMetadataXML(t, unsignedEntity), "<ds:Signature", "<ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"/><ds:Signature", 1),
-			err:  "metadata has more than one signature",
+			err:  "the signed element has more than one signature",
 		},
 		"reference to the document": {
 			data: strings.Replace(signMetadataXML(t, unsignedEntity), `URI="#e"`, `URI=""`, 1),
-			err:  "the signature of the metadata must have a single reference to its ID",
+			err:  "metadata is not signed: Missing signature referencing the top-level element",
 		},
 		"signed element wrapped in an unsigned group": {
 			data: `<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="g">` + string(signed) + `</EntitiesDescriptor>`,
@@ -382,4 +389,24 @@ func TestMetadataVerifierAllowsClockSkew(t *testing.T) {
 			assert.ErrorContains(t, err, tc.err)
 		})
 	}
+}
+
+// Metadata signed with XML C14N 1.1 is accepted, as SAMLCore §5.4.3 and §5.4.4 have exclusive canonicalization
+// only as a SHOULD, unless the verifier sets RequireExclusiveCanonicalization.
+func TestMetadataVerifierRequireExclusiveCanonicalization(t *testing.T) {
+	_, verifier := metadataSigningTest(t)
+
+	inclusive := []byte(signMetadataXMLWith(t, testAggregate, dsig.MakeC14N11Canonicalizer()))
+	exclusive := []byte(signMetadataXML(t, testAggregate))
+
+	_, err := verifier.Verify(inclusive)
+	require.NoError(t, err)
+
+	verifier.RequireExclusiveCanonicalization = true
+
+	_, err = verifier.Verify(exclusive)
+	require.NoError(t, err)
+
+	_, err = verifier.Verify(inclusive)
+	assert.ErrorContains(t, err, "is not exclusive canonicalization")
 }

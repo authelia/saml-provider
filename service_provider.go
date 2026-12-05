@@ -157,6 +157,14 @@ type ServiceProvider struct {
 	// to verify signatures.
 	SignatureVerifier SignatureVerifier
 
+	// RequireExclusiveCanonicalization is the IdentityProvider field of the same name: when it is set, every XML
+	// signature that the service provider verifies (on a Response, Assertion, ArtifactResponse, LogoutRequest,
+	// LogoutResponse, and the rest) must use exclusive canonicalization (SAMLCore §5.4.3 and §5.4.4), and is
+	// refused otherwise. It is held to before a SignatureVerifier is used, as the rest of the SAML profile is. It
+	// doesn't apply to a signature on the HTTP-Redirect binding, which isn't an XML signature, or to the metadata
+	// of the identity provider, which a MetadataVerifier verifies with a field of its own.
+	RequireExclusiveCanonicalization bool
+
 	// SignatureMethod, if non-empty, authentication requests will be signed.
 	//
 	// The method specified here must be consistent with the type of Key.
@@ -1609,12 +1617,17 @@ func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, e
 		return nil, fmt.Errorf("cannot validate signature on %s: saml config not set up properly, specify either idp metadata url, fingerprints or actual certificate", el.Tag)
 	}
 
-	validationContext, detached, err := signatureValidationContext(el, certs, anySignaturePolicy)
+	validationContext, detached, err := signatureValidationContext(el, certs, sp.signaturePolicy())
 	if err != nil {
 		return nil, err
 	}
 
 	if sp.SignatureVerifier != nil {
+		// A SignatureVerifier needn't hold the signature to the SAML profile as Validate does, so it is done here.
+		if err := validationContext.CheckSignatureProfile(detached); err != nil {
+			return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
+		}
+
 		if err := sp.SignatureVerifier.VerifySignature(validationContext, detached); err != nil {
 			return nil, err
 		}
@@ -1642,6 +1655,7 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 	validationContext.IdAttribute = "ID"
 	validationContext.SignatureMethods = policy.signatureMethods
 	validationContext.DigestMethods = policy.digestMethods
+	validationContext.RequireExclusiveCanonicalization = policy.requireExclusiveCanonicalization
 
 	if Clock != nil {
 		validationContext.Clock = Clock

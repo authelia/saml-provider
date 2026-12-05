@@ -240,23 +240,17 @@ func TestValidateWithEmptySignatureReference(t *testing.T) {
 	require.NotEmpty(t, reference)
 	require.Empty(t, reference.SelectAttr(URIAttr).Value)
 
-	testValidateDoc(t, doc, oktaCert)
-}
-
-func testValidateDoc(t *testing.T, doc *etree.Document, certPEM string) {
-	block, _ := pem.Decode([]byte(certPEM))
+	// SAMLCore §5.4.2 has the Reference be to the ID of the signed element, so one to the whole document is refused,
+	// although the signature over it is valid.
+	block, _ := pem.Decode([]byte(oktaCert))
 	cert, err := x509.ParseCertificate(block.Bytes)
-	require.NoError(t, err, "couldn't parse cert pem block")
+	require.NoError(t, err)
 
-	certStore := MemoryX509CertificateStore{
-		Roots: []*x509.Certificate{cert},
-	}
-	vc := NewDefaultValidationContext(&certStore)
+	vc := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{cert}})
 	vc.Clock = NewFakeClockAt(cert.NotBefore)
 
-	el, err := vc.Validate(doc.Root())
-	require.NoError(t, err)
-	require.NotEmpty(t, el)
+	_, err = vc.Validate(doc.Root())
+	require.ErrorIs(t, err, ErrMissingSignature)
 }
 
 const (
