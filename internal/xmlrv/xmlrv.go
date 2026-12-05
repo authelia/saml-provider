@@ -1,6 +1,8 @@
 // Package xmlrv rejects an XML document with a token that encoding/xml doesn't read back unchanged once it has
 // written it. Such a token is one that parsers may disagree about, so rejecting it before the document is parsed is a
-// mitigation for some differences between parsers.
+// mitigation for some differences between parsers. It also rejects a document that nests its elements, or declares
+// namespaces in scope at an element, past limits that no SAML message comes near, as both make the work done on it
+// before its signature is verified grow faster than its size.
 package xmlrv
 
 import (
@@ -43,8 +45,37 @@ func (err ValidationError) Unwrap() error {
 	return err.err
 }
 
+const (
+	// MaxDepth is the deepest that Validate lets elements nest. The messages and metadata of the tests and of the
+	// implementations they were taken from nest a dozen deep at most. The parsers and the canonicalization that a
+	// document goes through before its signature is verified walk it recursively, and a document of a few
+	// kilobytes could otherwise nest thousands deep.
+	MaxDepth = 64
+
+	// MaxNamespacesInScope is the most namespace declarations that Validate lets be in scope at an element,
+	// counting a default namespace, and a prefix again each time an element within declares it again. The messages
+	// and metadata of the tests and of the implementations they were taken from have ten at most.
+	//
+	// The namespace context of an element is copied, before the signature of the document is verified, for each
+	// element that declares a namespace, so the cost of a document grows with its elements times the declarations
+	// in scope at each. Declarations repeated on sibling elements, as on each AttributeValue, are never in scope
+	// together, so they don't add up. internal/dsig refuses more than 64 distinct prefixes in scope, which this
+	// keeps, so that a document over the limit is refused before it is parsed.
+	MaxNamespacesInScope = 64
+)
+
+var (
+	// ErrTooDeep is an element nested deeper than MaxDepth.
+	ErrTooDeep = fmt.Errorf("elements nested more than %d deep", MaxDepth)
+
+	// ErrTooManyNamespaces is an element with more than MaxNamespacesInScope namespace declarations in scope.
+	ErrTooManyNamespaces = fmt.Errorf("more than %d namespace declarations in scope", MaxNamespacesInScope)
+)
+
 // Validate returns nil if every token of data survives a round trip through encoding/xml unchanged, a
-// ValidationError for the first token that doesn't, or the error of encoding/xml if data can't be read.
+// ValidationError for the first token that doesn't, or the error of encoding/xml if data can't be read. A start
+// tag deeper than MaxDepth, or with more than MaxNamespacesInScope declarations in scope, is a ValidationError
+// that wraps ErrTooDeep or ErrTooManyNamespaces.
 //
 // It runs on documents before their signature is verified, so what it allocates is a small multiple of the size
 // of data: the encoder and the decoder that check each token share their buffers with the tokens before.
@@ -56,6 +87,8 @@ func Validate(data []byte) error {
 	c := newChecker()
 	offset := int64(0)
 
+	var s scope
+
 	for {
 		token, err := decoder.RawToken()
 
@@ -66,7 +99,11 @@ func Validate(data []byte) error {
 			return err
 		}
 
-		if err = c.check(token); err != nil {
+		if err = s.update(token); err == nil {
+			err = c.check(token)
+		}
+
+		if err != nil {
 			line, column := position(data, offset)
 
 			return ValidationError{
@@ -80,6 +117,46 @@ func Validate(data []byte) error {
 
 		offset = decoder.InputOffset()
 	}
+}
+
+// scope is the elements that are open, and the namespace declarations in scope.
+type scope struct {
+	// declared is the number of namespaces that each open element declares, and inScope is their sum.
+	declared []int
+	inScope  int
+}
+
+// update opens or closes the element of token, and returns an error if an element it opens is over a limit.
+func (s *scope) update(token xml.Token) error {
+	switch t := token.(type) {
+	case xml.StartElement:
+		n := 0
+
+		// RawToken doesn't resolve prefixes, so a declaration is an attribute named xmlns or with the prefix xmlns.
+		for _, attr := range t.Attr {
+			if attr.Name.Space == "xmlns" || (attr.Name.Space == "" && attr.Name.Local == "xmlns") {
+				n++
+			}
+		}
+
+		s.declared = append(s.declared, n)
+		s.inScope += n
+
+		switch {
+		case len(s.declared) > MaxDepth:
+			return ErrTooDeep
+		case s.inScope > MaxNamespacesInScope:
+			return ErrTooManyNamespaces
+		}
+	case xml.EndElement:
+		// The decoder isn't strict, so an end tag may close nothing.
+		if last := len(s.declared) - 1; last >= 0 {
+			s.inScope -= s.declared[last]
+			s.declared = s.declared[:last]
+		}
+	}
+
+	return nil
 }
 
 // position returns the line and the column, counted from 1, of offset in data. A carriage return, a line feed, and a
