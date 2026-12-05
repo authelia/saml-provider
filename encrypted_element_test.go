@@ -10,6 +10,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/xmlenc"
 )
 
 const encryptedElementRecipient = "https://sp.example.com/saml2/metadata"
@@ -171,7 +173,7 @@ func TestElementDecrypterRejects(t *testing.T) {
 	}{
 		{name: "wrong key", content: aes128GCM, decrypter: func(d *elementDecrypter) { d.keys = []decryptionKey{{key: otherKey}} }, err: "certificate does not match provided key"},
 		{name: "no key", content: aes128GCM, decrypter: func(d *elementDecrypter) { d.keys = nil }, err: "there is no private key to decrypt with"},
-		{name: "tampered gcm ciphertext", content: aes128GCM, mutate: flip("./EncryptedData/CipherData/CipherValue"), err: "message authentication failed"},
+		{name: "tampered gcm ciphertext", content: aes128GCM, mutate: flip("./EncryptedData/CipherData/CipherValue"), err: "xmlenc: decryption failed"},
 		{
 			// CBC has no integrity protection, so a change is only found by what it does to the plaintext. One to the
 			// IV makes the same change to the first block and no other, which here turns the "<" that opens the
@@ -180,7 +182,7 @@ func TestElementDecrypterRejects(t *testing.T) {
 			mutate: func(t *testing.T, el *etree.Element) {
 				flipCipherValueBit(t, el, "./EncryptedData/CipherData/CipherValue", 0)
 			},
-			err: "cannot parse plaintext response",
+			err: "xmlenc: decryption failed",
 		},
 		{name: "tampered key", content: aes128GCM, mutate: flip("./EncryptedData/KeyInfo/EncryptedKey/CipherData/CipherValue"), err: "decryption error"},
 		{
@@ -207,6 +209,19 @@ func TestElementDecrypterRejects(t *testing.T) {
 				return el
 			}(),
 			err: "the EncryptedID holds a Issuer element, not a NameID of the SAML assertion namespace",
+		},
+		{
+			// CBC doesn't protect the integrity of the plaintext, so that it holds another element is not told
+			// apart from it being no element at all.
+			name: "cbc plaintext is not a name id", content: aes128CBC,
+			plaintext: func() *etree.Element {
+				el := etree.NewElement("saml:Issuer")
+				el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+				el.SetText("p-1234")
+
+				return el
+			}(),
+			err: "xmlenc: decryption failed",
 		},
 		{
 			name: "plaintext is a name id of another namespace", content: aes128GCM,
@@ -510,4 +525,107 @@ func TestEncryptedIDReplacesNameIDWhenSerialized(t *testing.T) {
 	assert.Equal(t, "Attribute", el.ChildElements()[0].Tag)
 	assert.Equal(t, "EncryptedAttribute", el.ChildElements()[1].Tag)
 	assert.False(t, strings.Contains(elementToString(el), "s3cret"))
+}
+
+// encryptRawCBC returns a SAML element named tag which holds plaintext, encrypted with AES-128 in CBC mode to the
+// negotiation key, whether or not plaintext is XML.
+func encryptRawCBC(t *testing.T, tag string, plaintext []byte) *etree.Element {
+	t.Helper()
+
+	encrypter := testElementEncrypter(t, method(aes128CBC))
+
+	encryptedDataEl, err := encrypter.encrypter.Encrypt(encrypter.certificate, plaintext, nil)
+	require.NoError(t, err)
+
+	encryptedDataEl.CreateAttr("Type", xmlencElementType)
+
+	el := etree.NewElement("saml:" + tag)
+	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.AddChild(encryptedDataEl)
+
+	return reparse(t, el)
+}
+
+// xorCipherValue changes the byte at index of the CipherValue of the EncryptedData of el by mask. A negative index
+// counts from the end. In CBC mode a change to a byte of the IV or of a block of the ciphertext makes the same
+// change to the same byte of the next block of the plaintext.
+func xorCipherValue(t *testing.T, el *etree.Element, index int, mask byte) {
+	t.Helper()
+
+	value := el.FindElement("./EncryptedData/CipherData/CipherValue")
+	require.NotNil(t, value)
+
+	buf, err := base64.StdEncoding.DecodeString(value.Text())
+	require.NoError(t, err)
+
+	if index < 0 {
+		index += len(buf)
+	}
+
+	buf[index] ^= mask
+	value.SetText(base64.StdEncoding.EncodeToString(buf))
+}
+
+// A sender of modified CBC ciphertexts must not learn from the error whether one failed on its padding or on what
+// it decrypted to (Jager and Somorovsky, 2011), neither from the identity provider, which decrypts an EncryptedID,
+// nor from the service provider, which decrypts an EncryptedAssertion of an unsigned Response. Each modification
+// here is deterministic: the identifier is a whole number of blocks, so the last block of its plaintext is the 16
+// bytes of padding that end in 16, and a change to the block before it makes the same change to that block.
+func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
+	nameID := testEncryptedNameID.Element()
+	nameID.CreateAttr("xmlns:saml", samlAssertionNamespace)
+
+	doc := etree.NewDocument()
+	doc.SetRoot(nameID)
+
+	plaintext, err := doc.WriteToBytes()
+	require.NoError(t, err)
+	require.Equal(t, 0, len(plaintext)%16, "the last block must hold only padding")
+
+	key, cert := negotiationKey()
+	sp := &ServiceProvider{Key: key, Certificate: cert, EntityID: encryptedElementRecipient}
+
+	for _, tc := range []struct {
+		name      string
+		plaintext []byte
+		mutate    func(*testing.T, *etree.Element)
+	}{
+		// The last byte of the plaintext, 16, becomes 0.
+		{"padding of zero bytes", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 16) }},
+		// The last byte of the plaintext, 16, becomes 32.
+		{"padding longer than a block", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 48) }},
+		// The "<" which opens the element becomes "=", and the padding is unchanged.
+		{"valid padding of junk", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, 0, 0x01) }},
+		// The last byte of the plaintext, 16, becomes 1, which leaves the zeros of the padding after the element.
+		{"valid padding after arbitrary bytes", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 17) }},
+		{"not xml", []byte("<a>\x01</a>"), nil},
+		{"unbalanced", []byte("<a>"), nil},
+		{"no element", []byte("<!-- nothing -->"), nil},
+		{"another element", []byte(`<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">p-1234</saml:Issuer>`), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			encryptedID := encryptRawCBC(t, "EncryptedID", tc.plaintext)
+			encryptedAssertion := encryptRawCBC(t, "EncryptedAssertion", tc.plaintext)
+
+			if tc.mutate != nil {
+				tc.mutate(t, encryptedID)
+				tc.mutate(t, encryptedAssertion)
+			}
+
+			nameID, err := testElementDecrypter().decryptNameID(encryptedID)
+			assert.Nil(t, nameID)
+			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
+			assert.EqualError(t, err, "xmlenc: decryption failed")
+
+			nameID, err = sp.DecryptNameID(encryptedID)
+			assert.Nil(t, nameID)
+			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
+			assert.EqualError(t, err, "xmlenc: decryption failed")
+
+			assertion, err := sp.parseEncryptedAssertion(encryptedAssertion, nil, TimeNow(), signatureRequired)
+			assert.Nil(t, assertion)
+			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
+			assert.EqualError(t, err, "failed to decrypt EncryptedAssertion: xmlenc: decryption failed")
+		})
+	}
 }

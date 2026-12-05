@@ -4,6 +4,7 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 
@@ -111,10 +112,9 @@ func TestCBCDecryptRejectsPaddingLongerThanABlock(t *testing.T) {
 				plaintext, err := tc.cipher.Decrypt(key, cbcElement(tc.cipher, ciphertext))
 
 				switch {
-				case last == 0:
-					assert.EqualError(t, err, "padding must be at least one byte")
-				case last > blockSize:
-					assert.EqualError(t, err, "padding must be at most one block", "padding of %d bytes: %q", last, plaintext)
+				case last == 0, last > blockSize:
+					assert.ErrorIs(t, err, ErrDecryptionFailed, "padding of %d bytes: %q", last, plaintext)
+					assert.EqualError(t, err, ErrDecryptionFailed.Error())
 				default:
 					require.NoError(t, err)
 					assert.Equal(t, content+string(make([]byte, blockSize-last)), string(plaintext))
@@ -122,4 +122,115 @@ func TestCBCDecryptRejectsPaddingLongerThanABlock(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Every padding that is not valid gives the same error, whatever is wrong with it, so that the error tells a
+// sender of modified ciphertexts nothing about the byte that was decrypted.
+func TestStripPaddingReportsOneError(t *testing.T) {
+	block := func(blockSize int, last byte) []byte {
+		buf := make([]byte, blockSize)
+		buf[blockSize-1] = last
+
+		return buf
+	}
+
+	for _, tc := range []struct {
+		name      string
+		buf       []byte
+		blockSize int
+	}{
+		{"empty", nil, 16},
+		{"not a whole number of blocks", []byte{1}, 16},
+		{"zero", block(16, 0), 16},
+		{"one more than a block", block(16, 17), 16},
+		{"two blocks", block(16, 32), 16},
+		{"largest", block(16, 255), 16},
+		{"zero in two blocks", append(block(16, 16), block(16, 0)...), 16},
+		{"one more than a block in two blocks", append(block(16, 16), block(16, 17)...), 16},
+		{"3des zero", block(8, 0), 8},
+		{"3des one more than a block", block(8, 9), 8},
+		{"3des one more than a block in two blocks", append(block(8, 8), block(8, 9)...), 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plaintext, err := stripPadding(tc.buf, tc.blockSize)
+			assert.Nil(t, plaintext)
+			assert.True(t, errors.Is(err, ErrDecryptionFailed), "%v", err)
+			assert.EqualError(t, err, ErrDecryptionFailed.Error())
+		})
+	}
+}
+
+// XML Encryption §5.2: the bytes of padding before the last are arbitrary, and the padding may be a whole block,
+// which it is when the plaintext is a whole number of blocks.
+func TestStripPaddingAcceptsEveryValidCount(t *testing.T) {
+	for _, blockSize := range []int{8, 16} {
+		for blocks := 1; blocks <= 3; blocks++ {
+			for n := 1; n <= blockSize; n++ {
+				buf := make([]byte, blocks*blockSize)
+				// The padding bytes before the last are arbitrary.
+				for i := range buf {
+					buf[i] = 0xa5
+				}
+
+				buf[len(buf)-1] = byte(n)
+
+				plaintext, err := stripPadding(buf, blockSize)
+				require.NoError(t, err)
+				assert.Equal(t, buf[:len(buf)-n], plaintext)
+			}
+		}
+	}
+}
+
+// An empty plaintext is padded to one whole block of padding, which XML Encryption §5.2 allows.
+func TestCBCRoundTripEmptyPlaintext(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cipher BlockCipher
+	}{
+		{"aes-128", AES128CBC},
+		{"aes-192", AES192CBC},
+		{"aes-256", AES256CBC},
+		{"3des", TripleDES},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := make([]byte, tc.cipher.KeySize())
+			for i := range key {
+				key[i] = byte(i * 7)
+			}
+
+			el, err := tc.cipher.Encrypt(key, []byte{}, nil)
+			require.NoError(t, err)
+
+			plaintext, err := tc.cipher.Decrypt(key, el)
+			require.NoError(t, err)
+			assert.Empty(t, plaintext)
+		})
+	}
+}
+
+// A ciphertext of only the IV holds no padding, which is told from its length and not from what it decrypts to.
+func TestCBCDecryptRejectsCiphertextOfOnlyTheIV(t *testing.T) {
+	_, err := AES128CBC.Decrypt(make([]byte, 16), cbcElement(AES128CBC, make([]byte, 16)))
+	assert.EqualError(t, err, "ciphertext too short")
+}
+
+// A GCM ciphertext which fails authentication gives the same error as a CBC ciphertext whose padding is not
+// valid.
+func TestGCMDecryptAuthenticationFailureIsDecryptionFailed(t *testing.T) {
+	key := make([]byte, AES128GCM.KeySize())
+
+	el, err := AES128GCM.Encrypt(key, []byte("<a/>"), nil)
+	require.NoError(t, err)
+
+	value := el.FindElement("./CipherData/CipherValue")
+	buf, err := base64.StdEncoding.DecodeString(value.Text())
+	require.NoError(t, err)
+
+	buf[len(buf)-1] ^= 1
+	value.SetText(base64.StdEncoding.EncodeToString(buf))
+
+	_, err = AES128GCM.Decrypt(key, el)
+	assert.ErrorIs(t, err, ErrDecryptionFailed)
+	assert.EqualError(t, err, ErrDecryptionFailed.Error())
 }

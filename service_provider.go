@@ -1269,9 +1269,11 @@ func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestI
 }
 
 func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
-	assertionEl, err := sp.decryptElement(encryptedAssertionEl)
+	// An EncryptedAssertion holds an Assertion (SAMLCore §2.3.4). Another element is refused as decryptElement
+	// describes, which for CBC is with the error of a ciphertext whose padding is not valid.
+	assertionEl, err := sp.elementDecrypter().decryptElement(encryptedAssertionEl, "Assertion")
 	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt EncryptedAssertion: %v", err)
+		return nil, fmt.Errorf("failed to decrypt EncryptedAssertion: %w", err)
 	}
 
 	return sp.parseAssertion(assertionEl, possibleRequestIDs, now, signatureRequirement)

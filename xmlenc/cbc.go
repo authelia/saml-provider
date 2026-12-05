@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/des" //nolint: gosec
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -114,7 +115,9 @@ func (e CBC) Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, erro
 		return nil, err
 	}
 
-	if len(ciphertext) < block.BlockSize() {
+	// The length of the ciphertext is public, so it is checked first and reported on its own. An IV alone holds
+	// no padding.
+	if len(ciphertext) < 2*block.BlockSize() {
 		return nil, errors.New("ciphertext too short")
 	}
 
@@ -182,24 +185,38 @@ func appendPadding(buf []byte, blockSize int) []byte {
 	return append(buf, padding...)
 }
 
+// ErrDecryptionFailed is returned for a ciphertext which does not decrypt to an acceptable plaintext: one in CBC
+// mode whose padding is not valid, or one in GCM mode which fails authentication. It carries no detail, so that a
+// caller which also rejects plaintext it can't parse, as the saml package does for CBC, can report that with the
+// same error, and a sender of modified ciphertexts can't tell the failures apart.
+//
+// CBC doesn't protect the integrity of what it encrypts, and remains malleable whatever the padding check: the
+// attacks on XML Encryption of Jager and Somorovsky (2011) need only learn whether a modified ciphertext decrypts
+// to well-formed XML. A CBC ciphertext must only be decrypted when a signature or the peer vouches for it, and
+// GCM should be used wherever the sender supports it.
+var ErrDecryptionFailed = errors.New("xmlenc: decryption failed")
+
 // stripPadding removes the padding of XML Encryption §5.2 from buf: the last byte is the number of bytes of
-// padding, which is from one to blockSize, and the bytes before it are arbitrary.
+// padding, which is from one to blockSize, and the bytes before it are arbitrary. They aren't checked, because
+// unlike PKCS #7 XML Encryption lets them take any value, and common senders such as Apache Santuario and .NET's
+// EncryptedXml pad with random bytes (ISO 10126). A plaintext that is a whole number of blocks has a whole block
+// of padding, so an empty one is a single block of it.
+//
+// The last byte is secret, so the check doesn't branch on it: whether it is in range is computed with constant
+// time comparisons, and only that one bit, which the error reveals anyway, is branched on. Every failure returns
+// ErrDecryptionFailed.
 func stripPadding(buf []byte, blockSize int) ([]byte, error) {
-	if len(buf) < 1 {
-		return nil, errors.New("buffer is too short for padding")
+	// The length of buf and blockSize are public, so branching on them reveals nothing.
+	if len(buf) == 0 || len(buf)%blockSize != 0 {
+		return nil, ErrDecryptionFailed
 	}
 
+	// buf holds at least one block, so a count of at most blockSize is never more than its length.
 	paddingBytes := int(buf[len(buf)-1])
-	if paddingBytes < 1 {
-		return nil, errors.New("padding must be at least one byte")
-	}
 
-	if paddingBytes > blockSize {
-		return nil, errors.New("padding must be at most one block")
-	}
-
-	if paddingBytes > len(buf)-1 {
-		return nil, errors.New("buffer is too short for padding")
+	valid := subtle.ConstantTimeLessOrEq(1, paddingBytes) & subtle.ConstantTimeLessOrEq(paddingBytes, blockSize)
+	if valid != 1 {
+		return nil, ErrDecryptionFailed
 	}
 
 	return buf[:len(buf)-paddingBytes], nil
