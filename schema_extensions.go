@@ -336,7 +336,7 @@ func (a Attribute) marshalXML(e *xml.Encoder, start xml.StartElement, extra []xm
 	start.Attr = append(start.Attr, extra...)
 
 	aux := struct {
-		Values []AttributeValue `xml:"AttributeValue"`
+		Values []AttributeValue `xml:"urn:oasis:names:tc:SAML:2.0:assertion AttributeValue"`
 	}{
 		Values: a.Values,
 	}
