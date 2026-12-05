@@ -126,7 +126,7 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 	}
 
 	if newEncryptedID := verified.FindElement("./NewEncryptedID"); newEncryptedID != nil {
-		el, err := sp.elementDecrypter().decrypt(newEncryptedID)
+		el, err := sp.decryptElement(newEncryptedID)
 		if err != nil {
 			return nil, err
 		}

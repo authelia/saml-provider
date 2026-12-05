@@ -425,9 +425,19 @@ func (idp *IdentityProvider) checkSubjectNameID(r *http.Request, nameID *NameID,
 }
 
 // isAuthenticatedEncryption reports whether the EncryptedData of encryptedEl is encrypted with a block cipher in
-// GCM mode, which protects the integrity of what it encrypts, unlike one in CBC mode (errata E93).
+// GCM mode, which protects the integrity of what it encrypts, unlike one in CBC mode (errata E93). The EncryptedData
+// is found as elementDecrypter.decrypt finds it, by its namespace, so that it is the one which is decrypted and not
+// an element of another namespace with the same name before it.
 func isAuthenticatedEncryption(encryptedEl *etree.Element) bool {
-	methodEl := encryptedEl.FindElement("./EncryptedData/EncryptionMethod")
+	encryptedDataEl, err := findOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
+
+	return err == nil && isAuthenticatedEncryptionData(encryptedDataEl)
+}
+
+// isAuthenticatedEncryptionData reports whether encryptedDataEl, an EncryptedData, names a block cipher in GCM mode
+// as its EncryptionMethod, which is found as xmlenc.Decrypt finds it.
+func isAuthenticatedEncryptionData(encryptedDataEl *etree.Element) bool {
+	methodEl := encryptedDataEl.FindElement("./EncryptionMethod")
 
 	return methodEl != nil && strings.HasSuffix(methodEl.SelectAttrValue("Algorithm", ""), "-gcm")
 }
