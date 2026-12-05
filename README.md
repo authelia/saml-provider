@@ -270,7 +270,11 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     match. `Session.NameID` is only compared when `Session.NameIDFormat` is set. It also matches the NameID that was
     recorded for the requesting SP in a `SessionParticipant`, which is how a transient NameID or one with an
     affiliation is found. Set `IdentityProvider.LogoutNameIDValueOnly` to compare only the value, with
-    `Session.NameID` and with the NameID of a `SessionParticipant` of the requesting SP. Its `SameSite=Lax` cookie
+    `Session.NameID` and with the NameID of a `SessionParticipant` of the requesting SP. With a `SessionProvider`
+    that implements `SessionParticipantProvider`, a request only matches a session that the requesting SP is a
+    participant of (SAMLProfiles §4.4.4.1), so an SP that knows a NameID shared by every SP, such as an email address,
+    can't end the session of a user who never logged in to it; it is answered `Success`, as a request for a user
+    with no session is. Without one any trusted SP that sends that NameID matches. Its `SameSite=Lax` cookie
     isn't sent with a cross-site POST, so SPs must use HTTP Redirect to end it. `POST /logout/start` calls
     `StartLogout` for the session of the cookie, and refuses with 403 a request that isn't from the same origin, so
     that another site can't log the user out.
