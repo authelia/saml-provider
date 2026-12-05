@@ -668,7 +668,8 @@ func TestAssertionElementBindsX500Prefix(t *testing.T) {
 	req := attributeReleaseRequest(t, test, "")
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, fullAttributeSession()))
 
-	el := req.Assertion.Element()
+	el, err := req.Assertion.Element()
+	require.NoError(t, err)
 
 	doc := etree.NewDocument()
 	doc.SetRoot(el)

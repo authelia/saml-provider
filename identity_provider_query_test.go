@@ -1445,7 +1445,10 @@ func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string
 	signingContext, err := f.test.IDP.signingContext()
 	require.NoError(t, err)
 
-	signed, err := signingContext.SignEnveloped(assertion.Element())
+	assertionEl, err := assertion.Element()
+	require.NoError(t, err)
+
+	signed, err := signingContext.SignEnveloped(assertionEl)
 	require.NoError(t, err)
 
 	if f.store.assertions == nil {

@@ -1045,7 +1045,20 @@ func (req *IdpLogoutRequest) MakeResponse(status Status) *LogoutResponse {
 // Validate assigns. On the HTTP-Redirect binding the signature is in the query, as SAMLBind §3.4.4.1
 // requires, and on the HTTP-POST binding it is enveloped. A request on the SOAP binding is answered on
 // w in a SOAP envelope, with an enveloped signature.
+//
+// It returns an error, before anything is signed or written, if SLOEndpoint is not set on a binding other than SOAP,
+// such as because Validate was not called or failed, or if it has a binding other than HTTP-Redirect or HTTP-POST.
 func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status) error {
+	if req.binding != SOAPBinding {
+		if req.SLOEndpoint == nil {
+			return errors.New("the request has no single logout service endpoint: call Validate first")
+		}
+
+		if binding := req.SLOEndpoint.Binding; binding != HTTPRedirectBinding && binding != HTTPPostBinding {
+			return fmt.Errorf("unsupported binding %s", binding)
+		}
+	}
+
 	response := req.MakeResponse(status)
 
 	signingContext, err := req.IDP.signingContextFor(req.HTTPRequest, req.ServiceProviderMetadata)

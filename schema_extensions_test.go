@@ -34,14 +34,25 @@ func extensionsTestValue() *ProtocolExtensions {
 
 // extensionsRoundTrip marshals msg with Element, checks that the Extensions follow the Issuer, unmarshals it again
 // and returns its Extensions.
-func extensionsRoundTrip[T any, PT interface {
-	*T
-	Element() *etree.Element
-}](t *testing.T, msg PT, extensions func(PT) *ProtocolExtensions,
+func extensionsRoundTrip[T any, PT interface{ *T }](t *testing.T, msg PT, extensions func(PT) *ProtocolExtensions,
 ) *ProtocolExtensions {
 	t.Helper()
 
-	el := msg.Element()
+	var el *etree.Element
+
+	switch m := any(msg).(type) {
+	case interface{ Element() *etree.Element }:
+		el = m.Element()
+	case interface {
+		Element() (*etree.Element, error)
+	}:
+		var err error
+
+		el, err = m.Element()
+		require.NoError(t, err)
+	default:
+		t.Fatalf("%T has no Element method", msg)
+	}
 
 	tags := make([]string, 0, len(el.ChildElements()))
 	for _, child := range el.ChildElements() {
@@ -142,7 +153,8 @@ func TestProtocolExtensionsRoundTripOnEveryMessage(t *testing.T) {
 }
 
 func TestProtocolExtensionsAbsentByDefault(t *testing.T) {
-	el := (&Response{ID: "id-1", Version: "2.0", Status: Status{StatusCode: StatusCode{Value: StatusSuccess}}}).Element()
+	el, err := (&Response{ID: "id-1", Version: "2.0", Status: Status{StatusCode: StatusCode{Value: StatusSuccess}}}).Element()
+	require.NoError(t, err)
 	assert.Nil(t, el.FindElement("./Extensions"))
 
 	var req AuthnRequest

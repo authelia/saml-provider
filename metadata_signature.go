@@ -27,6 +27,13 @@ func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
 		return nil, err
 	}
 
+	// The signing context is made first, so that a key or certificate which is not set is refused before Metadata
+	// reads the certificate.
+	signingContext, err := idp.signingContext()
+	if err != nil {
+		return nil, err
+	}
+
 	metadata := idp.Metadata()
 	metadata.ID = fmt.Sprintf("id-%x", randomBytes(20))
 
@@ -37,11 +44,6 @@ func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
 
 	doc := etree.NewDocument()
 	if err = doc.ReadFromBytes(buf); err != nil {
-		return nil, err
-	}
-
-	signingContext, err := idp.signingContext()
-	if err != nil {
 		return nil, err
 	}
 
