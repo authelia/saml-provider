@@ -384,7 +384,7 @@ func TestMetadataValidUntilAllowsClockSkew(t *testing.T) {
 
 	metadata := func(entity time.Time, role *time.Time) *EntityDescriptor {
 		descriptor := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: "https://sp.example.com/acs", Index: 1}}}
-		descriptor.ValidUntil = role
+		descriptor.ValidUntil = (*RelaxedTime)(role)
 
 		return &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: entity, SPSSODescriptors: []SPSSODescriptor{descriptor}}
 	}

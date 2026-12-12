@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"bytes"
 	"fmt"
 	"time"
 )
@@ -25,8 +26,11 @@ func (m RelaxedTime) String() string {
 	return time.Time(m).Round(time.Millisecond).UTC().Format(timeFormat)
 }
 
-// UnmarshalText implements [encoding.TextUnmarshaler].
+// UnmarshalText implements [encoding.TextUnmarshaler]. White space around the time is ignored, as xs:dateTime
+// collapses it.
 func (m *RelaxedTime) UnmarshalText(text []byte) error {
+	text = bytes.Trim(text, xmlWhiteSpace)
+
 	if len(text) == 0 {
 		*m = RelaxedTime(time.Time{})
 		return nil
@@ -81,6 +85,21 @@ func pastValidity(notOnOrAfter, now time.Time) bool {
 // SDP-G01), as pastValidity does for a NotOnOrAfter. The zero time counts as no validUntil.
 func expiredAt(validUntil, now time.Time) bool {
 	return !validUntil.IsZero() && pastValidity(validUntil, now)
+}
+
+// optionalTime returns t to be written as an optional attribute, or nil if it is zero, which is one that isn't set.
+// Written out it would be a time in the year 1, which says that something has long expired.
+func optionalTime(t time.Time) *RelaxedTime {
+	if t.IsZero() {
+		return nil
+	}
+
+	return (*RelaxedTime)(&t)
+}
+
+// roleExpiredAt is expiredAt for the validUntil of a role or an affiliation, which is nil if there is none.
+func roleExpiredAt(validUntil *RelaxedTime, now time.Time) bool {
+	return validUntil != nil && expiredAt(time.Time(*validUntil), now)
 }
 
 // validBeyond reports whether a validUntil is further than maxValidity after now, allowing for MaxClockSkew, as

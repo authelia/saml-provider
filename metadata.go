@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/beevik/etree"
@@ -107,6 +109,8 @@ func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 		m.CacheDuration = &d
 	}
 
+	m.resolveRoleTypes(start.Attr)
+
 	return nil
 }
 
@@ -130,7 +134,7 @@ type EntityDescriptor struct {
 	CacheDuration                 time.Duration `xml:"cacheDuration,attr,omitempty"`
 	Signature                     *etree.Element
 	Extensions                    *Extensions                    `xml:"Extensions,omitempty"`
-	RoleDescriptors               []RoleDescriptor               `xml:"RoleDescriptor"`
+	RoleDescriptors               []ExtensionRoleDescriptor      `xml:"RoleDescriptor"`
 	IDPSSODescriptors             []IDPSSODescriptor             `xml:"IDPSSODescriptor"`
 	SPSSODescriptors              []SPSSODescriptor              `xml:"SPSSODescriptor"`
 	AuthnAuthorityDescriptors     []AuthnAuthorityDescriptor     `xml:"AuthnAuthorityDescriptor"`
@@ -138,8 +142,31 @@ type EntityDescriptor struct {
 	PDPDescriptors                []PDPDescriptor                `xml:"PDPDescriptor"`
 	AffiliationDescriptor         *AffiliationDescriptor
 	Organization                  *Organization
-	ContactPeople                 []ContactPerson `xml:"ContactPerson"`
-	AdditionalMetadataLocations   []string        `xml:"AdditionalMetadataLocation"`
+	ContactPeople                 []ContactPerson              `xml:"ContactPerson"`
+	AdditionalMetadataLocations   []AdditionalMetadataLocation `xml:"AdditionalMetadataLocation"`
+}
+
+// AdditionalMetadataLocation represents the SAML element AdditionalMetadataLocation, which says where there is more
+// metadata of the entity.
+//
+// See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.3.2.3.
+type AdditionalMetadataLocation struct {
+	// Namespace is the XML namespace of the root element of the document at Location. It is required.
+	Namespace string `xml:"namespace,attr"`
+	Location  string `xml:",chardata"`
+}
+
+// UnmarshalXML implements [xml.Unmarshaler].
+func (m *AdditionalMetadataLocation) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias AdditionalMetadataLocation
+
+	if err := d.DecodeElement((*alias)(m), &start); err != nil {
+		return err
+	}
+
+	m.Namespace, m.Location = trimXMLSpace(m.Namespace), trimXMLSpace(m.Location)
+
+	return nil
 }
 
 // MarshalXML implements [xml.Marshaler].
@@ -147,11 +174,11 @@ func (m EntityDescriptor) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias EntityDescriptor
 
 	aux := &struct {
-		ValidUntil    RelaxedTime `xml:"validUntil,attr,omitempty"`
-		CacheDuration Duration    `xml:"cacheDuration,attr,omitempty"`
+		ValidUntil    *RelaxedTime `xml:"validUntil,attr,omitempty"`
+		CacheDuration Duration     `xml:"cacheDuration,attr,omitempty"`
 		*Alias
 	}{
-		ValidUntil:    RelaxedTime(m.ValidUntil),
+		ValidUntil:    optionalTime(m.ValidUntil),
 		CacheDuration: Duration(m.CacheDuration),
 		Alias:         (*Alias)(&m),
 	}
@@ -176,6 +203,8 @@ func (m *EntityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 
 	m.ValidUntil = time.Time(aux.ValidUntil)
 	m.CacheDuration = time.Duration(aux.CacheDuration)
+
+	m.resolveRoleTypes(start.Attr)
 
 	return nil
 }
@@ -251,16 +280,102 @@ func (m *ContactPerson) UnmarshalXML(d *xml.Decoder, start xml.StartElement) err
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.4.1.
 type RoleDescriptor struct {
-	ID                         string      `xml:",attr,omitempty"`
-	ValidUntil                 *time.Time  `xml:"validUntil,attr,omitempty"`
-	CacheDuration              XSDDuration `xml:"cacheDuration,attr,omitempty"`
-	ProtocolSupportEnumeration string      `xml:"protocolSupportEnumeration,attr"`
-	ErrorURL                   string      `xml:"errorURL,attr,omitempty"`
+	ID                         string       `xml:",attr,omitempty"`
+	ValidUntil                 *RelaxedTime `xml:"validUntil,attr,omitempty"`
+	CacheDuration              XSDDuration  `xml:"cacheDuration,attr,omitempty"`
+	ProtocolSupportEnumeration string       `xml:"protocolSupportEnumeration,attr"`
+	ErrorURL                   string       `xml:"errorURL,attr,omitempty"`
 	Signature                  *etree.Element
 	Extensions                 *Extensions     `xml:"Extensions,omitempty"`
 	KeyDescriptors             []KeyDescriptor `xml:"KeyDescriptor,omitempty"`
 	Organization               *Organization   `xml:"Organization,omitempty"`
 	ContactPeople              []ContactPerson `xml:"ContactPerson,omitempty"`
+}
+
+// ExtensionRoleDescriptor represents an element RoleDescriptor, which describes a role that SAML doesn't define. Its
+// type is one that extends the abstract RoleDescriptorType, whatever it adds to which is not kept.
+//
+// See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.4.1.
+type ExtensionRoleDescriptor struct {
+	RoleDescriptor
+
+	// Type is the type that the xsi:type of the element names. It is required, as the type of the element is
+	// abstract, and it is empty if the element had none, or one whose prefix wasn't declared.
+	Type xml.Name `xml:"-"`
+
+	// unresolvedType is the xsi:type of an element being read, while its prefix may still be declared by an element
+	// around it, as the decoder only resolves the names of elements and attributes.
+	unresolvedType string
+}
+
+// MarshalXML implements [xml.Marshaler].
+func (m ExtensionRoleDescriptor) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if m.Type.Space != "" && m.Type.Local != "" {
+		start.Attr = append(start.Attr,
+			xml.Attr{Name: xml.Name{Local: "xmlns:xsi"}, Value: xsiNamespace},
+			xml.Attr{Name: xml.Name{Local: "xmlns:role"}, Value: m.Type.Space},
+			xml.Attr{Name: xml.Name{Local: "xsi:type"}, Value: "role:" + m.Type.Local})
+	}
+
+	return e.EncodeElement(m.RoleDescriptor, start)
+}
+
+// UnmarshalXML implements [xml.Unmarshaler].
+func (m *ExtensionRoleDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	if err := d.DecodeElement(&m.RoleDescriptor, &start); err != nil {
+		return err
+	}
+
+	for _, attr := range start.Attr {
+		if attr.Name.Space == xsiNamespace && attr.Name.Local == "type" {
+			m.unresolvedType = trimXMLSpace(attr.Value)
+		}
+	}
+
+	m.resolveType(start.Attr)
+
+	return nil
+}
+
+// resolveType sets Type if it is still unresolved and one of the attributes, which are those of the element or of one
+// around it, declares its prefix. It must be called for the innermost element first.
+func (m *ExtensionRoleDescriptor) resolveType(attrs []xml.Attr) {
+	if m.unresolvedType == "" {
+		return
+	}
+
+	// A declaration of a prefix has the name xmlns:prefix, and that of the default namespace xmlns.
+	declaration, local := xml.Name{Local: "xmlns"}, m.unresolvedType
+	if prefix, name, ok := strings.Cut(m.unresolvedType, ":"); ok {
+		declaration, local = xml.Name{Space: "xmlns", Local: prefix}, name
+	}
+
+	for _, attr := range attrs {
+		if attr.Name == declaration {
+			m.Type, m.unresolvedType = xml.Name{Space: attr.Value, Local: local}, ""
+
+			return
+		}
+	}
+}
+
+// resolveRoleTypes resolves the types of the role descriptors of m with the namespace declarations among attrs.
+func (m *EntityDescriptor) resolveRoleTypes(attrs []xml.Attr) {
+	for i := range m.RoleDescriptors {
+		m.RoleDescriptors[i].resolveType(attrs)
+	}
+}
+
+// resolveRoleTypes resolves the types of the role descriptors of every entity in m with the namespace declarations
+// among attrs.
+func (m *EntitiesDescriptor) resolveRoleTypes(attrs []xml.Attr) {
+	for i := range m.EntitiesDescriptors {
+		m.EntitiesDescriptors[i].resolveRoleTypes(attrs)
+	}
+
+	for i := range m.EntityDescriptors {
+		m.EntityDescriptors[i].resolveRoleTypes(attrs)
+	}
 }
 
 // KeyDescriptor represents the md:KeyDescriptor element of SAMLMeta §2.4.1.1, which holds one key of an entity.
@@ -429,7 +544,11 @@ type Endpoint struct {
 	ResponseLocation string `xml:"ResponseLocation,attr,omitempty"`
 }
 
+// checkEndpointLocation returns the location of an endpoint with the binding, without the white space around it, which
+// the anyURI type of XML Schema collapses, or an error if it isn't one that the binding can have.
 func checkEndpointLocation(binding string, location string) (string, error) {
+	location = trimXMLSpace(location)
+
 	// Within the SAML standard, the complex type EndpointType describes a
 	// SAML protocol binding endpoint at which a SAML entity can be sent
 	// protocol messages. In particular, the location of an endpoint type is
@@ -487,6 +606,8 @@ func (m *Endpoint) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		return err
 	}
 
+	m.Binding = trimXMLSpace(m.Binding)
+
 	var err error
 
 	m.Location, err = checkEndpointLocation(m.Binding, m.Location)
@@ -515,9 +636,13 @@ type IndexedEndpoint struct {
 	IsDefault        *bool   `xml:"isDefault,attr"`
 }
 
-// UnmarshalXML implements [xml.Unmarshaler].
+// UnmarshalXML implements [xml.Unmarshaler]. An endpoint without a valid index is refused.
 func (m *IndexedEndpoint) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias IndexedEndpoint
+
+	if err := checkIndex(start); err != nil {
+		return err
+	}
 
 	aux := &struct {
 		*Alias
@@ -527,6 +652,8 @@ func (m *IndexedEndpoint) UnmarshalXML(d *xml.Decoder, start xml.StartElement) e
 	if err := d.DecodeElement(aux, &start); err != nil {
 		return err
 	}
+
+	m.Binding = trimXMLSpace(m.Binding)
 
 	var err error
 
@@ -589,6 +716,32 @@ type SPSSODescriptor struct {
 	AttributeConsumingServices []AttributeConsumingService `xml:"AttributeConsumingService"`
 }
 
+// checkIndex returns an error if the element has no index, or one that is not an xs:unsignedShort, as an indexed
+// endpoint and an AttributeConsumingService must have (SAMLMeta §2.2.3 and §2.4.4.1).
+func checkIndex(start xml.StartElement) error {
+	for _, attr := range start.Attr {
+		if attr.Name.Space != "" || attr.Name.Local != "index" {
+			continue
+		}
+
+		if _, err := parseUnsignedShort(attr.Value); err != nil {
+			return fmt.Errorf("the index %q of the %s is not an unsigned short", attr.Value, start.Name.Local)
+		}
+
+		return nil
+	}
+
+	return fmt.Errorf("the %s has no index", start.Name.Local)
+}
+
+// parseUnsignedShort returns the value of an xs:unsignedShort, in which "01" and " 1 " are 1. The plus sign is only in
+// the lexical space of XSD 1.1, and not of the XSD 1.0 that SAML uses, but there is only one number "+1" can mean.
+func parseUnsignedShort(value string) (int, error) {
+	number, err := strconv.ParseUint(strings.TrimPrefix(trimXMLSpace(value), "+"), 10, 16)
+
+	return int(number), err
+}
+
 // AttributeConsumingService represents the SAML AttributeConsumingService object.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.4.4.1.
@@ -598,6 +751,17 @@ type AttributeConsumingService struct {
 	ServiceNames        []LocalizedName      `xml:"ServiceName"`
 	ServiceDescriptions []LocalizedName      `xml:"ServiceDescription"`
 	RequestedAttributes []RequestedAttribute `xml:"RequestedAttribute"`
+}
+
+// UnmarshalXML implements [xml.Unmarshaler]. A service without a valid index is refused.
+func (m *AttributeConsumingService) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias AttributeConsumingService
+
+	if err := checkIndex(start); err != nil {
+		return err
+	}
+
+	return d.DecodeElement((*alias)(m), &start)
 }
 
 // RequestedAttribute represents the SAML RequestedAttribute object.
@@ -645,8 +809,8 @@ type AttributeAuthorityDescriptor struct {
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.5.
 type AffiliationDescriptor struct {
 	AffiliationOwnerID string       `xml:"affiliationOwnerID,attr"`
-	ID                 string       `xml:",attr"`
-	ValidUntil         time.Time    `xml:"validUntil,attr,omitempty"`
+	ID                 string       `xml:",attr,omitempty"`
+	ValidUntil         *RelaxedTime `xml:"validUntil,attr,omitempty"`
 	CacheDuration      *XSDDuration `xml:"cacheDuration,attr,omitempty"`
 	Signature          *etree.Element
 	Extensions         *Extensions     `xml:"Extensions,omitempty"`
