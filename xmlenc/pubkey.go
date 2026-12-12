@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"math/big"
 
 	"github.com/beevik/etree"
@@ -188,7 +189,7 @@ func (e RSA) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*et
 
 	// generate a key.
 	key := make([]byte, e.BlockCipher.KeySize())
-	if _, err := RandReader.Read(key); err != nil {
+	if _, err := io.ReadFull(RandReader, key); err != nil {
 		return nil, err
 	}
 
@@ -198,7 +199,7 @@ func (e RSA) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*et
 	encryptedKey := keyInfoEl.CreateElement("xenc:EncryptedKey")
 	{
 		randBuf := make([]byte, 16)
-		if _, err := RandReader.Read(randBuf); err != nil {
+		if _, err := io.ReadFull(RandReader, randBuf); err != nil {
 			return nil, err
 		}
 
@@ -281,12 +282,12 @@ func (e RSA) Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, erro
 		} else {
 			hashAlgorithmStr := digestMethodEl.SelectAttrValue("Algorithm", "")
 
-			digestMethod, ok := digestMethods[hashAlgorithmStr]
+			method, ok := digestMethodFor(hashAlgorithmStr)
 			if !ok {
 				return nil, ErrAlgorithmNotImplemented(hashAlgorithmStr)
 			}
 
-			e.DigestMethod = digestMethod
+			e.DigestMethod = method
 		}
 	}
 

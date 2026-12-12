@@ -7,6 +7,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"hash"
+	"sync"
 
 	"github.com/beevik/etree"
 )
@@ -46,20 +47,48 @@ type CryptoHasher interface {
 	CryptoHash() crypto.Hash
 }
 
+// The registries are guarded by registryMutex, as something may be registered while something else is decrypted.
 var (
+	registryMutex sync.RWMutex
 	decrypters    = map[string]Decrypter{}
 	digestMethods = map[string]DigestMethod{}
 )
 
+// decrypterFor returns the decrypter registered for the algorithm.
+func decrypterFor(algorithm string) (Decrypter, bool) {
+	registryMutex.RLock()
+	defer registryMutex.RUnlock()
+
+	decrypter, ok := decrypters[algorithm]
+
+	return decrypter, ok
+}
+
+// digestMethodFor returns the digest method registered for the algorithm.
+func digestMethodFor(algorithm string) (DigestMethod, bool) {
+	registryMutex.RLock()
+	defer registryMutex.RUnlock()
+
+	method, ok := digestMethods[algorithm]
+
+	return method, ok
+}
+
 // RegisterDecrypter registers the specified decrypter to that it can be
 // used with Decrypt().
 func RegisterDecrypter(d Decrypter) {
+	registryMutex.Lock()
+	defer registryMutex.Unlock()
+
 	decrypters[d.Algorithm()] = d
 }
 
 // RegisterDigestMethod registers the specified digest method to that it can be
 // used with Decrypt().
 func RegisterDigestMethod(dm DigestMethod) {
+	registryMutex.Lock()
+	defer registryMutex.Unlock()
+
 	digestMethods[dm.Algorithm()] = dm
 }
 

@@ -167,7 +167,7 @@ func (r *LogoutRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 
 	aux := &struct {
 		IssueInstant RelaxedTime  `xml:",attr"`
-		NotOnOrAfter *RelaxedTime `xml:",attr"`
+		NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
@@ -1179,9 +1179,9 @@ func (a *SubjectConfirmation) Element() *etree.Element {
 type SubjectConfirmationData struct {
 	NotBefore    time.Time `xml:",attr"`
 	NotOnOrAfter time.Time `xml:",attr"`
-	Recipient    string    `xml:",attr"`
-	InResponseTo string    `xml:",attr"`
-	Address      string    `xml:",attr"`
+	Recipient    string    `xml:",attr,omitempty"`
+	InResponseTo string    `xml:",attr,omitempty"`
+	Address      string    `xml:",attr,omitempty"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
@@ -1215,10 +1215,12 @@ func (s *SubjectConfirmationData) MarshalXML(e *xml.Encoder, start xml.StartElem
 	type Alias SubjectConfirmationData
 
 	aux := &struct {
-		NotOnOrAfter RelaxedTime `xml:",attr"`
+		NotBefore    *RelaxedTime `xml:",attr,omitempty"`
+		NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
 		*Alias
 	}{
-		NotOnOrAfter: RelaxedTime(s.NotOnOrAfter),
+		NotBefore:    optionalTime(s.NotBefore),
+		NotOnOrAfter: optionalTime(s.NotOnOrAfter),
 		Alias:        (*Alias)(s),
 	}
 
@@ -1230,6 +1232,7 @@ func (s *SubjectConfirmationData) UnmarshalXML(d *xml.Decoder, start xml.StartEl
 	type Alias SubjectConfirmationData
 
 	aux := &struct {
+		NotBefore    RelaxedTime `xml:",attr"`
 		NotOnOrAfter RelaxedTime `xml:",attr"`
 		*Alias
 	}{
@@ -1239,6 +1242,7 @@ func (s *SubjectConfirmationData) UnmarshalXML(d *xml.Decoder, start xml.StartEl
 		return err
 	}
 
+	s.NotBefore = time.Time(aux.NotBefore)
 	s.NotOnOrAfter = time.Time(aux.NotOnOrAfter)
 
 	return nil
@@ -1286,12 +1290,12 @@ func (c *Conditions) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	type Alias Conditions
 
 	aux := &struct {
-		NotBefore    RelaxedTime `xml:",attr"`
-		NotOnOrAfter RelaxedTime `xml:",attr"`
+		NotBefore    *RelaxedTime `xml:",attr,omitempty"`
+		NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
 		*Alias
 	}{
-		NotBefore:    RelaxedTime(c.NotBefore),
-		NotOnOrAfter: RelaxedTime(c.NotOnOrAfter),
+		NotBefore:    optionalTime(c.NotBefore),
+		NotOnOrAfter: optionalTime(c.NotOnOrAfter),
 		Alias:        (*Alias)(c),
 	}
 

@@ -435,7 +435,7 @@ func readConcatKDFParams(paramsEl *etree.Element) (params concatKDFParams, hash 
 
 	algorithm := digestEl.SelectAttrValue("Algorithm", "")
 
-	digest, ok := digestMethods[algorithm]
+	digest, ok := digestMethodFor(algorithm)
 	if !ok {
 		return params, 0, ErrAlgorithmNotImplemented(algorithm)
 	}
