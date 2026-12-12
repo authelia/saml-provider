@@ -482,15 +482,26 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 	})
 }
 
-// The lists are for what the identity provider receives. The service provider of this package is not changed.
-func TestServiceProviderSignaturePolicyIsNotRestricted(t *testing.T) {
+// The service provider has lists of its own, with the same defaults as the identity provider, and the flag of
+// RequireExclusiveCanonicalization. anySignaturePolicy, which accepts every algorithm, is only for tests.
+func TestServiceProviderSignaturePolicyDefaults(t *testing.T) {
+	policy, err := (&ServiceProvider{}).signaturePolicy()
+	require.NoError(t, err)
+	assert.Equal(t, defaultSignatureMethods, policy.signatureMethods)
+	assert.Equal(t, defaultDigestMethods, policy.digestMethods)
+	assert.False(t, slices.Contains(policy.signatureMethods, dsig.RSASHA1SignatureMethod))
+	assert.False(t, slices.Contains(policy.digestMethods, dsig.SHA1DigestMethod))
+	assert.False(t, policy.requireExclusiveCanonicalization)
+
+	policy, err = (&ServiceProvider{RequireExclusiveCanonicalization: true}).signaturePolicy()
+	require.NoError(t, err)
+	assert.True(t, policy.requireExclusiveCanonicalization)
+
 	for _, method := range []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod, dsig.RSASHA256SignatureMethod} {
 		assert.True(t, slices.Contains(anySignaturePolicy.signatureMethods, method))
 	}
 
-	// Left nil, so that the digest of every Reference isn't checked as it is for the identity provider.
 	assert.Nil(t, anySignaturePolicy.digestMethods)
-	assert.True(t, slices.Contains(supportedDigestMethods, dsig.SHA1DigestMethod))
 }
 
 // SAMLCore §5.4.4 has exclusive canonicalization only as a SHOULD, so the identity provider accepts a request
@@ -523,4 +534,11 @@ func TestIdentityProviderRequireExclusiveCanonicalization(t *testing.T) {
 	assert.NoError(t, validatePost(t, test, exclusive))
 	assert.Contains(t, errorText(validatePost(t, test, inclusive)), "is not exclusive canonicalization")
 	assert.Error(t, validatePost(t, test, documentReference))
+}
+
+// anySignaturePolicy accepts every algorithm that can be verified, for a test that checks a signature which this
+// library made with whatever algorithm it was configured with. Its digest methods are left nil so that the digest of
+// every Reference isn't checked.
+var anySignaturePolicy = &signaturePolicy{
+	signatureMethods: supportedSignatureMethods,
 }

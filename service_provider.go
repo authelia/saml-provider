@@ -131,6 +131,39 @@ type ServiceProvider struct {
 	// An EncryptedID or EncryptedAttribute in an assertion is always decrypted, whether this is set or not.
 	EncryptNameID bool
 
+	// ContentEncryptionMethods lists the identifiers of the block ciphers that the service provider decrypts an
+	// EncryptedAssertion, an EncryptedID or an EncryptedAttribute with, and anything encrypted with one that isn't
+	// listed is refused before any key is decrypted. The supported algorithms are AES-128, AES-192 and AES-256,
+	// each in GCM and in CBC mode, and empty means all of them. Triple DES is not supported.
+	//
+	// A block cipher in CBC mode doesn't protect the integrity of what it encrypts, so a tampered ciphertext is a
+	// chosen-ciphertext oracle (errata E93). Whether it is listed or not, CBC is therefore only decrypted when a
+	// signature that verified covers the ciphertext: that of the Response for an EncryptedAssertion, or of an
+	// ArtifactResponse that holds the Response, and for an EncryptedID or EncryptedAttribute also that of the
+	// assertion it is in (SAMLCore §6.2). The signature of an assertion inside an EncryptedAssertion doesn't cover
+	// the EncryptedAssertion, and an identity provider which signs only that assertion must encrypt with GCM.
+	//
+	// The metadata lists them as the md:EncryptionMethod of the encryption key, those in GCM mode first, so that an
+	// identity provider which follows the Metadata Profile for Algorithm Support §2.5 chooses GCM. An identifier
+	// that isn't supported is an error, which refuses everything that is encrypted, and the metadata then has no
+	// encryption key.
+	ContentEncryptionMethods []string
+
+	// KeyTransportMethods lists the identifiers of the key transport algorithms that the service provider decrypts
+	// the key of an encrypted element with, and is used like ContentEncryptionMethods. The supported algorithms are
+	// RSA-OAEP-MGF1P, "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p", and the RSA-OAEP of XML Encryption 1.1,
+	// "http://www.w3.org/2009/xmlenc11#rsa-oaep", and empty means both. RSA PKCS #1 v1.5 is not supported, as it
+	// is a padding oracle (Bleichenbacher), whether or not xmlenc.PKCS1v15 is registered. The key must be an RSA
+	// key, as the service provider doesn't agree keys with ECDH-ES.
+	KeyTransportMethods []string
+
+	// KeyTransportDigestMethods lists the identifiers of the digests that the service provider accepts for
+	// RSA-OAEP, and also limits the hash of the MGF1 mask generation function of the RSA-OAEP of XML Encryption
+	// 1.1 to those digests. The supported digests are SHA-1, SHA-256 and SHA-512, and empty means all of them.
+	// SHA-1 is safe in OAEP, and is the default of XML Encryption §5.4.2, which an identity provider that names no
+	// digest uses. When it is not listed, the metadata states the first digest that is.
+	KeyTransportDigestMethods []string
+
 	// MetadataValidDuration is a duration used to calculate validUntil
 	// attribute in the metadata endpoint.
 	MetadataValidDuration time.Duration
@@ -154,7 +187,8 @@ type ServiceProvider struct {
 	DefaultRedirectURI string
 
 	// SignatureVerifier, if non-nil, allows you to implement an alternative way
-	// to verify signatures.
+	// to verify signatures. A signature whose algorithms SignatureMethods and DigestMethods don't allow is
+	// refused before it is given one.
 	SignatureVerifier SignatureVerifier
 
 	// RequireExclusiveCanonicalization is the IdentityProvider field of the same name: when it is set, every XML
@@ -164,6 +198,27 @@ type ServiceProvider struct {
 	// doesn't apply to a signature on the HTTP-Redirect binding, which isn't an XML signature, or to the metadata
 	// of the identity provider, which a MetadataVerifier verifies with a field of its own.
 	RequireExclusiveCanonicalization bool
+
+	// SignatureMethods lists the identifiers of the signature algorithms that the service provider accepts on what
+	// it receives: the SignatureMethod of the XML signature of a Response, an Assertion, an ArtifactResponse and a
+	// LogoutResponse, and the SigAlg of a LogoutResponse signed on the HTTP-Redirect binding. A message signed with
+	// an algorithm that isn't listed is refused as one whose signature is invalid. The supported algorithms are RSA
+	// and ECDSA, each with SHA-1, SHA-256, SHA-384 or SHA-512, and empty means all of them but those with SHA-1,
+	// which is no longer collision resistant (RFC 6194). To accept SHA-1 from an identity provider that can't sign
+	// with anything else, list every algorithm to accept, with "http://www.w3.org/2000/09/xmldsig#rsa-sha1" or
+	// "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1" among them, and list the SHA-1 digest in DigestMethods.
+	// An identifier that isn't supported is an error, which refuses every signed message. They are the
+	// IdentityProvider fields of the same name, and have no effect on SignatureMethod, which is what the service
+	// provider signs with, or on the MetadataVerifier of a MetadataResolver, which has lists of its own.
+	SignatureMethods []string
+
+	// DigestMethods lists the identifiers of the digest algorithms that the service provider accepts in the XML
+	// signature of what it receives, and is used like SignatureMethods. Every Reference of a signature must name
+	// one of them. The supported digests are SHA-1, SHA-256, SHA-384 and SHA-512, and empty means all of them but
+	// SHA-1, which is "http://www.w3.org/2000/09/xmldsig#sha1". It doesn't apply to a signature on the
+	// HTTP-Redirect binding, which has no digest of its own, or to KeyTransportDigestMethods, which is for
+	// encryption.
+	DigestMethods []string
 
 	// SignatureMethod, if non-empty, authentication requests will be signed.
 	//
@@ -233,8 +288,10 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 		for _, intermediate := range sp.Intermediates {
 			certBytes = append(certBytes, intermediate.Raw...)
 		}
-		// Decryption requires RSA, so a certificate with any other type of key must not be advertised for it.
-		if _, ok := sp.Certificate.PublicKey.(*rsa.PublicKey); ok {
+		// Decryption requires RSA, so a certificate with any other type of key must not be advertised for it, and
+		// nor must one that nothing can be decrypted with, as the policy is not valid.
+		policy, policyErr := sp.encryptionPolicy()
+		if _, ok := sp.Certificate.PublicKey.(*rsa.PublicKey); ok && policyErr == nil {
 			keyDescriptors = append(keyDescriptors, KeyDescriptor{
 				Use: "encryption",
 				KeyInfo: KeyInfo{
@@ -244,13 +301,8 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 						},
 					},
 				},
-				EncryptionMethods: []EncryptionMethod{
-					{Algorithm: "http://www.w3.org/2009/xmlenc11#aes128-gcm"},
-					{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes128-cbc"},
-					{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes192-cbc"},
-					{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"},
-					{Algorithm: "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"},
-				},
+				// Exactly the algorithms that are decrypted, those in GCM mode first.
+				EncryptionMethods: policy.encryptionMethods(false),
 			})
 		}
 
@@ -1211,13 +1263,18 @@ func (sp *ServiceProvider) parseResponse(responseEl *etree.Element, possibleRequ
 		}
 	}
 
+	// The signature of the Response, or of the ArtifactResponse that holds it, has now verified if no signature
+	// is required of the assertions, and responseEl is then the content that it covers. Only then does a signature
+	// cover the EncryptedAssertions in it, as that of an assertion is inside the ciphertext.
+	covered := signatureRequirement == signatureNotRequired
+
 	var (
 		errs       []error
 		assertions []Assertion
 	)
 
 	for _, encryptedAssertionEl := range encryptedAssertionEls {
-		assertion, err := sp.parseEncryptedAssertion(encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement)
+		assertion, err := sp.parseEncryptedAssertion(encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement, covered)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1274,10 +1331,19 @@ func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestI
 	return nil
 }
 
-func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
+// parseEncryptedAssertion decrypts and parses the assertion of encryptedAssertionEl. With covered a signature that
+// verified covers encryptedAssertionEl: that of the Response it is in, or of the ArtifactResponse that holds the
+// Response. Otherwise only a block cipher in GCM mode is decrypted, as the signature of the assertion is inside the
+// ciphertext and can only be verified once it is decrypted.
+func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, covered bool) (*Assertion, error) {
+	decrypter, err := sp.elementDecrypter(covered)
+	if err != nil {
+		return nil, err
+	}
+
 	// An EncryptedAssertion holds an Assertion (SAMLCore §2.3.4). Another element is refused as decryptElement
 	// describes, which for CBC is with the error of a ciphertext whose padding is not valid.
-	assertionEl, err := sp.elementDecrypter().decryptElement(encryptedAssertionEl, "Assertion")
+	assertionEl, err := decrypter.decryptElement(encryptedAssertionEl, "Assertion")
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt EncryptedAssertion: %w", err)
 	}
@@ -1285,20 +1351,38 @@ func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.E
 	return sp.parseAssertion(assertionEl, possibleRequestIDs, now, signatureRequirement)
 }
 
-// elementDecrypter returns the decrypter of the elements which are encrypted to the service provider.
-func (sp *ServiceProvider) elementDecrypter() elementDecrypter {
-	decrypter := elementDecrypter{recipient: firstSet(sp.EntityID, sp.MetadataURL.String())}
+// encryptionPolicy returns the algorithms the service provider decrypts with, or an error if it is configured with
+// an algorithm that is not supported. No key wrap is allowed, as the service provider decrypts with an RSA key and
+// doesn't agree keys with ECDH-ES.
+func (sp *ServiceProvider) encryptionPolicy() (*encryptionPolicy, error) {
+	policy, err := newEncryptionPolicy("ServiceProvider", sp.ContentEncryptionMethods, sp.KeyTransportMethods, sp.KeyTransportDigestMethods, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	policy.keyWraps = nil
+
+	return policy, nil
+}
+
+// elementDecrypter returns the decrypter of the elements which are encrypted to the service provider, which only
+// accepts the algorithms of its encryptionPolicy. With covered a signature that verified covers what is decrypted,
+// or the caller has authenticated it otherwise; without it only a block cipher in GCM mode is decrypted (errata
+// E93). The policy must be valid.
+func (sp *ServiceProvider) elementDecrypter(covered bool) (elementDecrypter, error) {
+	policy, err := sp.encryptionPolicy()
+	if err != nil {
+		return elementDecrypter{}, err
+	}
+
+	decrypter := elementDecrypter{recipient: firstSet(sp.EntityID, sp.MetadataURL.String()), policy: policy, uncovered: !covered}
 
 	// xmlenc refuses a key that is not an RSA key.
 	if key, ok := sp.Key.(crypto.Decrypter); ok && !isNilPrivateKey(sp.Key) {
 		decrypter.keys = []decryptionKey{{certificate: sp.Certificate, key: key}}
 	}
 
-	return decrypter
-}
-
-func (sp *ServiceProvider) decryptElement(encryptedEl *etree.Element) (*etree.Element, error) {
-	return sp.elementDecrypter().decrypt(encryptedEl)
+	return decrypter, nil
 }
 
 func (sp *ServiceProvider) parseAssertion(assertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
@@ -1312,7 +1396,10 @@ func (sp *ServiceProvider) parseAssertion(assertionEl *etree.Element, possibleRe
 	}
 
 	// SAMLCore §6.2: an encrypted NameID or Attribute was encrypted before the assertion was signed, so it is
-	// decrypted after the signature is verified, from the content that the signature covers.
+	// decrypted after the signature is verified, from the content that the signature covers. A signature that
+	// verified now covers the whole of assertionEl: its own, or else that of the Response or ArtifactResponse, which
+	// covers it directly or through the ciphertext of the EncryptedAssertion it was decrypted from. So every part is
+	// covered, also one in CBC mode.
 	if err := sp.decryptAssertionParts(assertionEl); err != nil {
 		return nil, err
 	}
@@ -1335,9 +1422,9 @@ func (sp *ServiceProvider) parseAssertion(assertionEl *etree.Element, possibleRe
 // Attribute it holds (SAMLCore §2.7.3.2), in the same place. The assertion that is parsed from it is then the
 // same as one which was sent with them in plaintext. An EncryptedID which holds anything but a NameID isn't
 // supported.
+//
+// It must only be given an assertion that a verified signature covers, as parseAssertion does.
 func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) error {
-	decrypter := sp.elementDecrypter()
-
 	subjectEls, err := findChildren(assertionEl, samlAssertionNamespace, "Subject")
 	if err != nil {
 		return err
@@ -1350,7 +1437,7 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 		}
 
 		for _, parentEl := range append([]*etree.Element{subjectEl}, confirmationEls...) {
-			if err = decryptChildElements(decrypter, parentEl, "EncryptedID", "NameID", true); err != nil {
+			if err = sp.decryptChildElements(parentEl, "EncryptedID", "NameID", true); err != nil {
 				return err
 			}
 		}
@@ -1362,7 +1449,7 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 	}
 
 	for _, statementEl := range statementEls {
-		if err = decryptChildElements(decrypter, statementEl, "EncryptedAttribute", "Attribute", false); err != nil {
+		if err = sp.decryptChildElements(statementEl, "EncryptedAttribute", "Attribute", false); err != nil {
 			return err
 		}
 	}
@@ -1372,8 +1459,9 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 
 // decryptChildElements replaces each child of parentEl which is the SAML encrypted element named encryptedTag with
 // the element named tag that it holds. With single there may be only one, and no element named tag beside it, as
-// for the identifier of a subject, where the schema has a choice of one.
-func decryptChildElements(decrypter elementDecrypter, parentEl *etree.Element, encryptedTag, tag string, single bool) error {
+// for the identifier of a subject, where the schema has a choice of one. A parentEl with nothing to decrypt is
+// accepted whether or not the encryptionPolicy is valid.
+func (sp *ServiceProvider) decryptChildElements(parentEl *etree.Element, encryptedTag, tag string, single bool) error {
 	encryptedEls, err := findChildren(parentEl, samlAssertionNamespace, encryptedTag)
 	if err != nil || len(encryptedEls) == 0 {
 		return err
@@ -1388,6 +1476,11 @@ func decryptChildElements(decrypter elementDecrypter, parentEl *etree.Element, e
 		if len(encryptedEls)+len(plainEls) != 1 {
 			return fmt.Errorf("the %s has more than one of %s and %s", parentEl.Tag, tag, encryptedTag)
 		}
+	}
+
+	decrypter, err := sp.elementDecrypter(true)
+	if err != nil {
+		return err
 	}
 
 	for _, encryptedEl := range encryptedEls {
@@ -1407,14 +1500,20 @@ func decryptChildElements(decrypter elementDecrypter, parentEl *etree.Element, e
 // DecryptNameID returns the NameID that an EncryptedID element holds (SAMLCore §2.2.4), decrypted with Key. It is
 // for an EncryptedID that ParseResponse doesn't see, such as that of a LogoutRequest the identity provider sent
 // (SAMLCore §3.7.1). The caller must first verify the signature of the message, and pass the EncryptedID of the
-// content that the signature covers (SAMLCore §6.2, errata E93). The error may describe why decryption failed,
-// and must not be sent to the peer.
+// content that the signature covers (SAMLCore §6.2, errata E93), as it is decrypted as one that is covered, also in
+// CBC mode. Only the algorithms of ContentEncryptionMethods, KeyTransportMethods and KeyTransportDigestMethods are
+// decrypted. The error may describe why decryption failed, and must not be sent to the peer.
 func (sp *ServiceProvider) DecryptNameID(encryptedID *etree.Element) (*NameID, error) {
 	if encryptedID == nil {
 		return nil, errors.New("there is no EncryptedID")
 	}
 
-	return sp.elementDecrypter().decryptNameID(encryptedID)
+	decrypter, err := sp.elementDecrypter(true)
+	if err != nil {
+		return nil, err
+	}
+
+	return decrypter.decryptNameID(encryptedID)
 }
 
 // idpElementEncrypter returns the encrypter of elements to the identity provider: to the first key in its metadata
@@ -1573,6 +1672,12 @@ func (sp *ServiceProvider) validateAudienceRestriction(assertion *Assertion) err
 
 var errSignatureElementNotPresent = errors.New("signature element not present")
 
+// signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
+// exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
+func (sp *ServiceProvider) signaturePolicy() (*signaturePolicy, error) {
+	return newSignaturePolicy("ServiceProvider", sp.SignatureMethods, sp.DigestMethods, sp.RequireExclusiveCanonicalization)
+}
+
 // validateSignature returns nil iff the Signature embedded in the element is valid.
 func (sp *ServiceProvider) validateSignature(el *etree.Element) error {
 	_, err := sp.verifySignature(el)
@@ -1625,7 +1730,12 @@ func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, e
 		return nil, fmt.Errorf("cannot validate signature on %s: saml config not set up properly, specify either idp metadata url, fingerprints or actual certificate", el.Tag)
 	}
 
-	validationContext, detached, err := signatureValidationContext(el, certs, sp.signaturePolicy())
+	policy, err := sp.signaturePolicy()
+	if err != nil {
+		return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+	}
+
+	validationContext, detached, err := signatureValidationContext(el, certs, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -1634,6 +1744,11 @@ func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, e
 		// A SignatureVerifier needn't hold the signature to the SAML profile as Validate does, so it is done here.
 		if err := validationContext.CheckSignatureProfile(detached); err != nil {
 			return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
+		}
+
+		// A SignatureVerifier may not look at the algorithms of the context, so they are held to here.
+		if err := policy.acceptsSignatureAlgorithms(sigEl); err != nil {
+			return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
 		}
 
 		if err := sp.SignatureVerifier.VerifySignature(validationContext, detached); err != nil {
@@ -2071,7 +2186,13 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 			return retErr
 		}
 
-		if err := verifyRedirectSignature(u.RawQuery, "SAMLResponse", certificateVerificationKeys(certificates), anySignaturePolicy); err != nil {
+		policy, err := sp.signaturePolicy()
+		if err != nil {
+			retErr.PrivateErr = err
+			return retErr
+		}
+
+		if err := verifyRedirectSignature(u.RawQuery, "SAMLResponse", certificateVerificationKeys(certificates), policy); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
