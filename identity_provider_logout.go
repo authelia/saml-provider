@@ -1,7 +1,6 @@
 package saml
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -63,6 +62,9 @@ type IdpLogoutRequest struct {
 	// RedirectQuery is the raw query string of a request on the HTTP-Redirect binding which is signed
 	// in the query.
 	RedirectQuery string
+
+	// SimpleSignature is the signature of a request on the HTTP-POST-SimpleSign binding, or nil.
+	SimpleSignature *SimpleSignature
 
 	// NameIDEncrypted is whether the request identified the principal with an EncryptedID (SAMLCore §3.7.1),
 	// which Validate decrypted into Request.NameID.
@@ -729,21 +731,13 @@ func newIdpLogoutRequest(idp *IdentityProvider, r *http.Request) (*IdpLogoutRequ
 			return nil, err
 		}
 	case http.MethodPost:
-		req.binding = HTTPPostBinding
-
-		if r.Body != nil {
-			r.Body = http.MaxBytesReader(nil, r.Body, maxAuthnRequestBodySize)
-		}
-
-		if err := r.ParseForm(); err != nil {
+		posted, err := readPostedMessage(r, "SAMLRequest")
+		if err != nil {
 			return nil, err
 		}
 
-		if req.RequestBuffer, err = base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLRequest")); err != nil {
-			return nil, err
-		}
-
-		req.RelayState = r.PostForm.Get("RelayState")
+		req.RequestBuffer, req.RelayState, req.SimpleSignature = posted.buf, posted.relayState, posted.signature
+		req.binding = posted.binding()
 	default:
 		return nil, fmt.Errorf("method not allowed")
 	}
@@ -928,7 +922,9 @@ func (req *IdpLogoutRequest) verifySignature() error {
 		return err
 	}
 
-	if req.RedirectQuery == "" && signatureEl == nil {
+	detached := detachedSignature{redirectQuery: req.RedirectQuery, simple: req.SimpleSignature, message: req.RequestBuffer, relayState: req.RelayState}
+
+	if !detached.present() && signatureEl == nil {
 		return ErrSignatureRequired.WithDebug("request is not signed")
 	}
 
@@ -947,12 +943,12 @@ func (req *IdpLogoutRequest) verifySignature() error {
 		return ErrServerError.WithDebugError(err)
 	}
 
-	if req.RedirectQuery != "" {
-		if err := verifyRedirectSignature(req.RedirectQuery, "SAMLRequest", keys, policy); err != nil {
+	if detached.present() {
+		if err := detached.verify("SAMLRequest", keys, policy); err != nil {
 			return fmt.Errorf("invalid request signature: %w", err)
 		}
 
-		// The signature in the query covers the whole message.
+		// A signature in the query or the form covers the whole message.
 		req.verifiedEl = doc.Root()
 	}
 
@@ -1000,7 +996,7 @@ func (req *IdpLogoutRequest) useVerifiedRequest(verified *etree.Element) error {
 }
 
 // getSLOEndpoint finds the endpoint to deliver the response to. It prefers the binding of the request,
-// and otherwise HTTP-Redirect and then HTTP-POST, which are the only bindings supported.
+// and otherwise HTTP-Redirect, then HTTP-POST and then HTTP-POST-SimpleSign, which are the only bindings supported.
 //
 // An endpoint whose response location is insecure, as described by
 // IdentityProvider.AllowInsecureServiceProviderEndpoints, is skipped. If no other endpoint remains it
@@ -1009,7 +1005,7 @@ func (req *IdpLogoutRequest) useVerifiedRequest(verified *etree.Element) error {
 func (req *IdpLogoutRequest) getSLOEndpoint() error {
 	var insecure error
 
-	for _, binding := range []string{req.binding, HTTPRedirectBinding, HTTPPostBinding} {
+	for _, binding := range []string{req.binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding} {
 		for _, descriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
 			for _, endpoint := range descriptor.SingleLogoutServices {
 				if endpoint.Binding != binding {
@@ -1077,18 +1073,19 @@ func (req *IdpLogoutRequest) MakeResponse(status Status) *LogoutResponse {
 
 // WriteResponse writes a signed LogoutResponse with the given status to the SLOEndpoint, which
 // Validate assigns. On the HTTP-Redirect binding the signature is in the query, as SAMLBind §3.4.4.1
-// requires, and on the HTTP-POST binding it is enveloped. A request on the SOAP binding is answered on
-// w in a SOAP envelope, with an enveloped signature.
+// requires, and on the HTTP-POST binding it is enveloped. On the HTTP-POST-SimpleSign binding there is one in the
+// form as well as the enveloped one. A request on the SOAP binding is answered on w in a SOAP envelope, with an
+// enveloped signature.
 //
 // It returns an error, before anything is signed or written, if SLOEndpoint is not set on a binding other than SOAP,
-// such as because Validate was not called or failed, or if it has a binding other than HTTP-Redirect or HTTP-POST.
+// such as because Validate was not called or failed, or if it has another binding than those.
 func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status) error {
 	if req.binding != SOAPBinding {
 		if req.SLOEndpoint == nil {
 			return errors.New("the request has no single logout service endpoint: call Validate first")
 		}
 
-		if binding := req.SLOEndpoint.Binding; binding != HTTPRedirectBinding && binding != HTTPPostBinding {
+		if binding := req.SLOEndpoint.Binding; binding != HTTPRedirectBinding && binding != HTTPPostBinding && binding != HTTPPostSimpleSignBinding {
 			return fmt.Errorf("unsupported binding %s", binding)
 		}
 	}
@@ -1121,39 +1118,13 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 		http.Redirect(w, req.HTTPRequest, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 		return nil
-	case HTTPPostBinding:
+	case HTTPPostBinding, HTTPPostSimpleSignBinding:
 		el, err := signLogoutResponseEnveloped(signingContext, response)
 		if err != nil {
 			return err
 		}
 
-		doc := etree.NewDocument()
-		doc.SetRoot(el)
-
-		buf, err := doc.WriteToBytes()
-		if err != nil {
-			return err
-		}
-
-		tmpl := req.IDP.ResponseFormTemplate
-		if tmpl == nil {
-			tmpl = defaultResponseFormTemplate
-		}
-
-		form := IdpAuthnRequestForm{
-			URL:          response.Destination,
-			SAMLResponse: base64.StdEncoding.EncodeToString(buf),
-			RelayState:   req.RelayState,
-		}
-
-		var body bytes.Buffer
-		if err := tmpl.Execute(&body, form); err != nil {
-			return err
-		}
-
-		_, err = w.Write(body.Bytes())
-
-		return err
+		return req.IDP.writeResponseForm(w, signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
 	default:
 		return fmt.Errorf("unsupported binding %s", req.SLOEndpoint.Binding)
 	}

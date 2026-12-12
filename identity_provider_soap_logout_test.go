@@ -495,6 +495,7 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 	frontChannel := []Endpoint{
 		{Binding: HTTPRedirectBinding, Location: logoutTestSLOURL},
 		{Binding: HTTPPostBinding, Location: logoutTestSLOURL},
+		{Binding: HTTPPostSimpleSignBinding, Location: logoutTestSLOURL},
 	}
 
 	t.Run("listed", func(t *testing.T) {

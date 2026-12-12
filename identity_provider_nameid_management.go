@@ -120,6 +120,9 @@ type IdpManageNameIDRequest struct {
 	// query.
 	RedirectQuery string
 
+	// SimpleSignature is the signature of a request on the HTTP-POST-SimpleSign binding, or nil.
+	SimpleSignature *SimpleSignature
+
 	// NameIDEncrypted is whether the request identified the principal with an EncryptedID.
 	NameIDEncrypted bool
 
@@ -143,17 +146,19 @@ type IdpManageNameIDRequest struct {
 }
 
 // NewIdpManageNameIDRequest returns a new IdpManageNameIDRequest for the given HTTP request to the name
-// identifier management service, on the HTTP-Redirect or HTTP-POST binding.
+// identifier management service, on the HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign binding.
 //
 // The error is ErrMalformedRequest, and such a request is never answered with a SAML response.
 func NewIdpManageNameIDRequest(idp *IdentityProvider, r *http.Request) (*IdpManageNameIDRequest, error) {
 	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, Now: TimeNow()}
 
-	var err error
-
-	if req.RequestBuffer, req.RelayState, req.RedirectQuery, req.binding, err = readFrontChannelRequest(r); err != nil {
+	signature, binding, err := readFrontChannelRequest(r)
+	if err != nil {
 		return nil, ErrMalformedRequest.WithDebugf("failed to parse name identifier management request: %s", err).WithWrap(err)
 	}
+
+	req.RequestBuffer, req.RelayState, req.binding = signature.message, signature.relayState, binding
+	req.RedirectQuery, req.SimpleSignature = signature.redirectQuery, signature.simple
 
 	return req, nil
 }
@@ -278,7 +283,9 @@ func (req *IdpManageNameIDRequest) verifyRequester(root *etree.Element) (string,
 		return req.IDP.SOAPManageNameIDURL.String(), req.useVerifiedRequest()
 	}
 
-	if req.ServiceProviderMetadata, req.verifiedEl, err = req.IDP.verifyFrontChannelRequester(req.HTTPRequest, root, req.RedirectQuery, req.Request.Issuer.Value); err != nil {
+	detached := detachedSignature{redirectQuery: req.RedirectQuery, simple: req.SimpleSignature, message: req.RequestBuffer, relayState: req.RelayState}
+
+	if req.ServiceProviderMetadata, req.verifiedEl, err = req.IDP.verifyFrontChannelRequester(req.HTTPRequest, root, detached, req.Request.Issuer.Value); err != nil {
 		return "", err
 	}
 

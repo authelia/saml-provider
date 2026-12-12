@@ -1,7 +1,6 @@
 package saml
 
 import (
-	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -25,6 +24,9 @@ type IdpLogoutResponse struct {
 	// RedirectQuery is the raw query string of a response on the HTTP-Redirect binding which is signed
 	// in the query.
 	RedirectQuery string
+
+	// SimpleSignature is the signature of a response on the HTTP-POST-SimpleSign binding, or nil.
+	SimpleSignature *SimpleSignature
 
 	// binding is the binding the response arrived on. On SOAP it is the answer on the connection the identity
 	// provider opened to the service provider, so it has no Destination to check.
@@ -66,19 +68,12 @@ func NewIdpLogoutResponse(idp *IdentityProvider, r *http.Request) (*IdpLogoutRes
 			return nil, err
 		}
 	case http.MethodPost:
-		if r.Body != nil {
-			r.Body = http.MaxBytesReader(nil, r.Body, maxAuthnRequestBodySize)
-		}
-
-		if err := r.ParseForm(); err != nil {
+		posted, err := readPostedMessage(r, "SAMLResponse")
+		if err != nil {
 			return nil, err
 		}
 
-		if resp.ResponseBuffer, err = base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLResponse")); err != nil {
-			return nil, err
-		}
-
-		resp.RelayState = r.PostForm.Get("RelayState")
+		resp.ResponseBuffer, resp.RelayState, resp.SimpleSignature = posted.buf, posted.relayState, posted.signature
 	default:
 		return nil, fmt.Errorf("method not allowed")
 	}
@@ -172,7 +167,9 @@ func (resp *IdpLogoutResponse) verifySignature(state *LogoutState, entityID stri
 		return err
 	}
 
-	if resp.RedirectQuery == "" && signatureEl == nil {
+	detached := detachedSignature{redirectQuery: resp.RedirectQuery, simple: resp.SimpleSignature, message: resp.ResponseBuffer, relayState: resp.RelayState}
+
+	if !detached.present() && signatureEl == nil {
 		return resp.checkUnsigned()
 	}
 
@@ -190,10 +187,8 @@ func (resp *IdpLogoutResponse) verifySignature(state *LogoutState, entityID stri
 		return err
 	}
 
-	if resp.RedirectQuery != "" {
-		if err := verifyRedirectSignature(resp.RedirectQuery, "SAMLResponse", keys, policy); err != nil {
-			return fmt.Errorf("invalid response signature: %w", err)
-		}
+	if err := detached.verify("SAMLResponse", keys, policy); err != nil {
+		return fmt.Errorf("invalid response signature: %w", err)
 	}
 
 	if signatureEl != nil {

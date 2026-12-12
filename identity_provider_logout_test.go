@@ -587,6 +587,7 @@ func TestIdentityProviderLogoutMetadataAndHandler(t *testing.T) {
 	assert.Equal(t, services, []Endpoint{
 		{Binding: HTTPRedirectBinding, Location: logoutTestSLOURL},
 		{Binding: HTTPPostBinding, Location: logoutTestSLOURL},
+		{Binding: HTTPPostSimpleSignBinding, Location: logoutTestSLOURL},
 	})
 
 	r, _ := redirectLogoutRequest(t, &test.SP, nil)

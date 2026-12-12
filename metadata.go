@@ -21,6 +21,10 @@ const HTTPPostBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
 // HTTPRedirectBinding is the official URN for the HTTP-Redirect binding (transport).
 const HTTPRedirectBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
 
+// HTTPPostSimpleSignBinding is the URN for the HTTP-POST-SimpleSign binding, which is that of HTTP-POST with a signature
+// over the octets of the message, in place of one in its XML or in addition to it.
+const HTTPPostSimpleSignBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign"
+
 // HTTPArtifactBinding is the official URN for the HTTP-Artifact binding (transport).
 const HTTPArtifactBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact"
 
@@ -560,6 +564,7 @@ func checkEndpointLocation(binding string, location string) (string, error) {
 	//   on the protocol binding.
 	switch binding {
 	case HTTPPostBinding,
+		HTTPPostSimpleSignBinding,
 		HTTPRedirectBinding,
 		HTTPArtifactBinding,
 		SOAPBinding,

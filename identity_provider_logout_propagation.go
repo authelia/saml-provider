@@ -2,7 +2,6 @@ package saml
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,12 +16,17 @@ type IdpLogoutRequestForm struct {
 	URL         string
 	SAMLRequest string
 	RelayState  string
+
+	// SigAlg and Signature are fields that the form must have if Signature isn't empty, which it only is on the
+	// HTTP-POST-SimpleSign binding.
+	SigAlg    string
+	Signature string
 }
 
 var (
 	// frontChannelLogoutBindings are the bindings a LogoutRequest is sent on while the browser is at the identity
 	// provider, in order of preference. A request on the SOAP binding is still sent without the browser.
-	frontChannelLogoutBindings = []string{HTTPRedirectBinding, HTTPPostBinding, SOAPBinding}
+	frontChannelLogoutBindings = []string{HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding, SOAPBinding}
 
 	// backChannelLogoutBindings are the bindings a LogoutRequest is sent on without the browser.
 	backChannelLogoutBindings = []string{SOAPBinding}
@@ -331,16 +335,13 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 
 			return nil
 		}, nil
-	case HTTPPostBinding:
+	case HTTPPostBinding, HTTPPostSimpleSignBinding:
 		el, err := signLogoutRequestEnveloped(signingContext, request)
 		if err != nil {
 			return nil, err
 		}
 
-		doc := etree.NewDocument()
-		doc.SetRoot(el)
-
-		buf, err := doc.WriteToBytes()
+		message, signature, err := postBindingForm(signingContext, endpoint.Binding, "SAMLRequest", el, state.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -353,8 +354,10 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 		var body bytes.Buffer
 		if err = tmpl.Execute(&body, IdpLogoutRequestForm{
 			URL:         endpoint.Location,
-			SAMLRequest: base64.StdEncoding.EncodeToString(buf),
+			SAMLRequest: message,
 			RelayState:  state.ID,
+			SigAlg:      signature.SigAlg,
+			Signature:   signature.Signature,
 		}); err != nil {
 			return nil, err
 		}

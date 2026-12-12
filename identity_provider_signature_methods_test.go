@@ -188,7 +188,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 
 		el := signAsTestSP(t, test, unsignedTestLogoutRequest(t, test, logoutTestSLOURL), signature, digest)
 
-		_, _, err := test.IDP.verifyFrontChannelRequester(httptest.NewRequest(http.MethodPost, logoutTestSLOURL, nil), el, "", test.SP.MetadataURL.String())
+		_, _, err := test.IDP.verifyFrontChannelRequester(httptest.NewRequest(http.MethodPost, logoutTestSLOURL, nil), el, detachedSignature{}, test.SP.MetadataURL.String())
 
 		return err
 	},
@@ -335,7 +335,7 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			r, _ := redirectLogoutRequest(t, &test.SP, nil)
 			root := unsignedTestLogoutRequest(t, test, logoutTestSLOURL)
 
-			_, _, err := test.IDP.verifyFrontChannelRequester(r, root, r.URL.RawQuery, test.SP.MetadataURL.String())
+			_, _, err := test.IDP.verifyFrontChannelRequester(r, root, detachedSignature{redirectQuery: r.URL.RawQuery}, test.SP.MetadataURL.String())
 
 			return err
 		},
