@@ -1756,7 +1756,7 @@ func TestXswPermutationOneIsRejected(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", string(respStr))
 	_, err = s.ParseResponse(&req, []string{"id-d40c15c104b52691eccf0a2a5c8a15595be75423"})
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"cannot validate signature on Response: Missing signature referencing the top-level element")
+		"cannot validate signature on Response: Invalid Signature: the signature has no Reference to \"#_evil_response_ID\"")
 }
 
 func TestXswPermutationTwoIsRejected(t *testing.T) {
@@ -1783,7 +1783,7 @@ func TestXswPermutationTwoIsRejected(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", string(respStr))
 	_, err = s.ParseResponse(&req, []string{"id-d40c15c104b52691eccf0a2a5c8a15595be75423"})
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"cannot validate signature on Response: Missing signature referencing the top-level element")
+		"cannot validate signature on Response: Invalid Signature: the signature has no Reference to \"#_evil_response_ID\"")
 }
 
 func TestXswPermutationThreeIsRejected(t *testing.T) {
@@ -1872,7 +1872,7 @@ func TestXswPermutationFiveIsRejected(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", string(respStr))
 	_, err = s.ParseResponse(&req, []string{"ONELOGIN_4fee3b046395c4e751011e97f8900b5273d56685"})
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"cannot validate signature on Assertion: Missing signature referencing the top-level element")
+		"cannot validate signature on Assertion: Invalid Signature: the signature has no Reference to \"#_evil_assertion_ID\"")
 }
 
 func TestXswPermutationSixIsRejected(t *testing.T) {
@@ -1899,7 +1899,7 @@ func TestXswPermutationSixIsRejected(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", string(respStr))
 	_, err = s.ParseResponse(&req, []string{"ONELOGIN_4fee3b046395c4e751011e97f8900b5273d56685"})
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"cannot validate signature on Assertion: Missing signature referencing the top-level element")
+		"cannot validate signature on Assertion: Invalid Signature: the signature has no Reference to \"#_evil_assertion_ID\"")
 }
 
 func TestXswPermutationSevenIsRejected(t *testing.T) {
@@ -1998,7 +1998,7 @@ func TestXswPermutationNineIsRejected(t *testing.T) {
 	// signature check before the digest comparison, so the underlying
 	// crypto error surfaces instead of the generic "Signature could not be verified".
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"cannot validate signature on Assertion: Missing signature referencing the top-level element")
+		"cannot validate signature on Assertion: Invalid Signature: the signature has no Reference to \"#spoofed_assertion_id\"")
 }
 
 func TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert(t *testing.T) {

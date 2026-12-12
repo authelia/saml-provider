@@ -361,3 +361,122 @@ func TestRemoveUnusedNamespaceDeclarationsIgnoresSignatureContent(t *testing.T) 
 	assert.Equal(t, got, `<a:root xmlns:a="urn:a" xmlns:signed="urn:s">`+
 		`<ds:Signature><onlysig:x/><signed:x/></ds:Signature><signed:y/></a:root>`)
 }
+
+// acceptingVerifier is a SignatureVerifier which accepts every signature.
+type acceptingVerifier struct{}
+
+func (acceptingVerifier) VerifySignature(*ValidationContext, *etree.Element) error {
+	return nil
+}
+
+// SAMLCore §5.4.2 has the Reference of a signature be to the ID of the element it signs. A signature that the
+// identity provider made over the whole document, with URI="", is refused, though its value is correct.
+func TestParseResponseRefusesASignatureReferencingTheDocument(t *testing.T) {
+	test, body := signedResponseForSP(t)
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(body))
+
+	response := doc.Root()
+	signature := response.SelectElement("Signature")
+	require.NotNil(t, signature)
+
+	index := signature.Index()
+	response.RemoveChild(signature)
+
+	signingContext, err := test.IDP.signingContext()
+	require.NoError(t, err)
+
+	// The signer references the document when the element has no ID attribute of the name it is told to use.
+	signingContext.IdAttribute = "NoSuchAttribute"
+
+	forged, err := signingContext.ConstructSignature(response, true)
+	require.NoError(t, err)
+	require.Equal(t, "", forged.FindElement("./ds:SignedInfo/ds:Reference").SelectAttrValue("URI", "-"))
+
+	response.InsertChildAt(index, forged)
+
+	forgedBody, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	_, err = test.SP.ParseXMLResponse([]byte(forgedBody), []string{"id-request"}, test.SP.AcsURL)
+
+	var invalid *InvalidResponseError
+	require.True(t, errors.As(err, &invalid), "got %v", err)
+	assert.ErrorContains(t, invalid.PrivateErr, "cannot validate signature on Response")
+	assert.ErrorContains(t, invalid.PrivateErr, dsig.ErrInvalidSignature.Error())
+
+	// A SignatureVerifier isn't trusted to hold the signature to the profile, so it is refused before one is used.
+	test.SP.SignatureVerifier = acceptingVerifier{}
+
+	_, err = test.SP.ParseXMLResponse([]byte(forgedBody), []string{"id-request"}, test.SP.AcsURL)
+	require.True(t, errors.As(err, &invalid), "got %v", err)
+	assert.ErrorContains(t, invalid.PrivateErr, dsig.ErrInvalidSignature.Error())
+
+	test.SP.SignatureVerifier = nil
+
+	// The same signature over the ID of the response is accepted, so it is only the reference that is refused.
+	response.RemoveChild(forged)
+
+	signingContext.IdAttribute = "ID"
+
+	resigned, err := signingContext.ConstructSignature(response, true)
+	require.NoError(t, err)
+	response.InsertChildAt(index, resigned)
+
+	resignedBody, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	_, err = test.SP.ParseXMLResponse([]byte(resignedBody), []string{"id-request"}, test.SP.AcsURL)
+	require.NoError(t, err)
+}
+
+// A Response signed with XML C14N 1.1, both as the CanonicalizationMethod and as the transform of the Reference,
+// is accepted, as SAMLCore §5.4.3 and §5.4.4 have exclusive canonicalization only as a SHOULD, unless the service
+// provider sets RequireExclusiveCanonicalization, which a SignatureVerifier doesn't get around.
+func TestServiceProviderRequireExclusiveCanonicalization(t *testing.T) {
+	test, body := signedResponseForSP(t)
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(body))
+
+	response := doc.Root()
+	signature := response.SelectElement("Signature")
+	require.NotNil(t, signature)
+
+	index := signature.Index()
+	response.RemoveChild(signature)
+
+	signingContext, err := test.IDP.signingContext()
+	require.NoError(t, err)
+
+	signingContext.Canonicalizer = dsig.MakeC14N11Canonicalizer()
+
+	inclusive, err := signingContext.ConstructSignature(response, true)
+	require.NoError(t, err)
+	response.InsertChildAt(index, inclusive)
+
+	inclusiveBody, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	_, err = test.SP.ParseXMLResponse([]byte(inclusiveBody), []string{"id-request"}, test.SP.AcsURL)
+	require.NoError(t, err)
+
+	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	require.NoError(t, err)
+
+	test.SP.RequireExclusiveCanonicalization = true
+
+	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	require.NoError(t, err)
+
+	for _, verifier := range []SignatureVerifier{nil, acceptingVerifier{}} {
+		test.SP.SignatureVerifier = verifier
+
+		_, err = test.SP.ParseXMLResponse([]byte(inclusiveBody), []string{"id-request"}, test.SP.AcsURL)
+
+		var invalid *InvalidResponseError
+		require.True(t, errors.As(err, &invalid), "got %v", err)
+		assert.ErrorContains(t, invalid.PrivateErr, "is not exclusive canonicalization")
+	}
+}

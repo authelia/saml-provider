@@ -269,7 +269,8 @@ func TestEnvelopedSignatureMethods(t *testing.T) {
 }
 
 // The digest of every Reference is held to the list, and not only that of the Reference to the message, so that a
-// signature is never accepted on the strength of a SignedInfo that names an algorithm which was refused.
+// signature is never accepted on the strength of a SignedInfo that names an algorithm which was refused. A further
+// Reference is refused in any case, as SAMLCore §5.4.2 has a signature hold only the one to the message.
 func TestEnvelopedSignatureRefusesSHA1DigestOfAnotherReference(t *testing.T) {
 	test := signatureTestIDP(t)
 
@@ -290,7 +291,8 @@ func TestEnvelopedSignatureRefusesSHA1DigestOfAnotherReference(t *testing.T) {
 		}
 	}
 
-	assert.NoError(t, validatePost(t, test, sign(otherReference(dsig.SHA256DigestMethod))))
+	assert.NoError(t, validatePost(t, test, sign(nil)))
+	assert.Contains(t, errorText(validatePost(t, test, sign(otherReference(dsig.SHA256DigestMethod)))), "exactly one Reference")
 	assert.Contains(t, errorText(validatePost(t, test, sign(otherReference(dsig.SHA1DigestMethod)))), "is not allowed")
 }
 
@@ -489,4 +491,36 @@ func TestServiceProviderSignaturePolicyIsNotRestricted(t *testing.T) {
 	// Left nil, so that the digest of every Reference isn't checked as it is for the identity provider.
 	assert.Nil(t, anySignaturePolicy.digestMethods)
 	assert.True(t, slices.Contains(supportedDigestMethods, dsig.SHA1DigestMethod))
+}
+
+// SAMLCore §5.4.4 has exclusive canonicalization only as a SHOULD, so the identity provider accepts a request
+// whose Reference is canonicalized with XML C14N 1.0, unless RequireExclusiveCanonicalization is set.
+func TestIdentityProviderRequireExclusiveCanonicalization(t *testing.T) {
+	test := signatureTestIDP(t)
+
+	request, err := unsignedSP(test).MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	sign := func(mutate func(*etree.Element)) []byte {
+		return elementBytes(t, signElementWithMethods(t, request.Element(), test.SP.Key, test.SP.Certificate,
+			dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod, mutate))
+	}
+
+	exclusive := sign(nil)
+	inclusive := sign(func(signedInfo *etree.Element) {
+		signedInfo.FindElement("./Reference/Transforms").ChildElements()[1].CreateAttr("Algorithm", "http://www.w3.org/TR/2001/REC-xml-c14n-20010315")
+	})
+	documentReference := sign(func(signedInfo *etree.Element) {
+		signedInfo.FindElement("./Reference").CreateAttr("URI", "")
+	})
+
+	assert.NoError(t, validatePost(t, test, exclusive))
+	assert.NoError(t, validatePost(t, test, inclusive))
+	assert.Error(t, validatePost(t, test, documentReference))
+
+	test.IDP.RequireExclusiveCanonicalization = true
+
+	assert.NoError(t, validatePost(t, test, exclusive))
+	assert.Contains(t, errorText(validatePost(t, test, inclusive)), "is not exclusive canonicalization")
+	assert.Error(t, validatePost(t, test, documentReference))
 }
