@@ -1001,10 +1001,38 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     - **Bounds:** `MaxSize` (128 MiB) limits the document that is read, and `FetchTimeout` (1 minute) the whole
       request. `HTTPClient` makes the requests, and decides about redirects and which servers are trusted. `Clock`
       is a `MetadataClock` for tests; without it the time is that of `TimeNow`.
-    - **Not supported:** the Metadata Query Protocol (MDQ), where the metadata of each entity is fetched when it is
-      first needed, and keeping the cache across a restart.
+    - **Not supported:** keeping the cache across a restart.
     - `samlidp.Options.ServiceProviderProvider` takes a resolver for the service providers that aren't registered
       with the demo IdP.
+  - **Metadata of one service provider at a time:** `ServiceProviderMetadataQuery` is a `ServiceProviderProvider` that
+    asks a responder of the Metadata Query Protocol (MDQ) for the metadata of a service provider when it is first
+    needed, for a federation whose aggregate is too large to load. It follows `draft-young-md-query-21` and its SAML
+    profile `draft-young-md-query-saml-21`, which are Internet-Drafts and not standards.
+
+    ```go
+    query, err := saml.NewServiceProviderMetadataQuery(saml.ServiceProviderMetadataQueryOptions{
+        URL:      "https://mdq.federation.example/",
+        Verifier: &saml.MetadataVerifier{Certificates: anchors},
+    })
+    if err != nil { /* the options can't be used */ }
+
+    idp.ServiceProviderProvider = query
+    ```
+
+    - **Trust:** the same as for a source of a `ServiceProviderMetadataResolver`: a `Verifier`, or `AllowUnsigned` with
+      an https URL, which then may only redirect to https, and the same `MaxValidity`, `AllowMissingValidUntil` and
+      `Filter`. The answer must have an entity with exactly the entity ID that was asked for.
+    - **Keeping it:** the metadata is asked for again by the first lookup after its `cacheDuration`, within
+      `MinRefreshInterval` and `MaxRefreshInterval`, with `If-None-Match`. The caching headers of HTTP are not used. If
+      that fails, what was loaded is served until `MaxClockSkew` after its `validUntil`. If the answer is 404, the
+      service provider is no longer served.
+    - **Bounds:** the entity ID of a lookup is usually the `Issuer` of a message that can't be verified yet, so anyone
+      can cause a request to the responder. Lookups of one entity ID share a request, and one that failed or found
+      nothing is not repeated for `RetryInterval` (1 minute). `MaxRequests` (10) limits the requests at the same time,
+      `FetchTimeout` (10 seconds) how long a login waits, `MaxSize` (4 MiB) the answer, and `MaxEntities` (1000) the
+      metadata that is kept, which entity IDs that don't exist never displace.
+    - **Not supported:** the `{sha1}` form of an identifier, which is for a requester that doesn't have the entity ID,
+      and the query for all entities, for which a `MetadataSource` with the URL does.
 - **Accepted signature algorithms:** `IdentityProvider.SignatureMethods` and `DigestMethods` list the identifiers of
   the signature and digest algorithms the IdP accepts on every signature it verifies: the `SigAlg` of the HTTP Redirect
   binding and the XML signature of an `AuthnRequest`, a `LogoutRequest`, a `LogoutResponse`, a `ManageNameIDRequest` or

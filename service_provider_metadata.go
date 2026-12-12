@@ -84,21 +84,21 @@ func ParseServiceProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
 		XMLName xml.Name
 	}
 
-	if err := xml.Unmarshal(data, &root); err != nil {
+	if err := xml.Unmarshal(data, &root); err != nil { //nolint:gosec // G709: validated above, into a fixed type.
 		return nil, err
 	}
 
 	switch root.XMLName {
 	case xml.Name{Space: metadataNamespace, Local: "EntityDescriptor"}:
 		metadata := &EntityDescriptor{}
-		if err := xml.Unmarshal(data, metadata); err != nil {
+		if err := xml.Unmarshal(data, metadata); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}
 
 		return []*EntityDescriptor{metadata}, nil
 	case xml.Name{Space: metadataNamespace, Local: "EntitiesDescriptor"}:
 		group := &EntitiesDescriptor{}
-		if err := xml.Unmarshal(data, group); err != nil {
+		if err := xml.Unmarshal(data, group); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}
 
