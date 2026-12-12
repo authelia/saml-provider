@@ -177,19 +177,33 @@ func (d elementDecrypter) decrypt(encryptedEl *etree.Element) (*etree.Element, e
 	}
 
 	if err := xmlrv.Validate(plaintext); err != nil {
-		return nil, fmt.Errorf("plaintext response contains invalid XML: %s", err)
+		return nil, plaintextError(encryptedEl, fmt.Errorf("plaintext response contains invalid XML: %w", err))
 	}
 
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(plaintext); err != nil {
-		return nil, fmt.Errorf("cannot parse plaintext response %v", err)
+		return nil, plaintextError(encryptedEl, fmt.Errorf("cannot parse plaintext response: %w", err))
 	}
 
 	if doc.Root() == nil {
-		return nil, errors.New("plaintext response has no element")
+		return nil, plaintextError(encryptedEl, errors.New("plaintext response has no element"))
 	}
 
 	return doc.Root(), nil
+}
+
+// plaintextError returns err, which refuses the plaintext of encryptedEl, when encryptedEl is encrypted with a
+// block cipher in GCM mode, and xmlenc.ErrDecryptionFailed otherwise. CBC doesn't protect the integrity of what it
+// encrypts, so a sender of modified ciphertexts would learn from any other error that one decrypted to valid
+// padding, and from the reason the plaintext is refused, whether it is well-formed XML, which is what the attacks
+// on XML Encryption in CBC mode (Jager and Somorovsky, 2011) learn from. The plaintext of GCM is that of whoever
+// holds the key, so it is refused with the reason.
+func plaintextError(encryptedEl *etree.Element, err error) error {
+	if isAuthenticatedEncryption(encryptedEl) {
+		return err
+	}
+
+	return xmlenc.ErrDecryptionFailed
 }
 
 // encryptedKeys returns the EncryptedKey elements beside encryptedDataEl, in the order to try them. Errata E43
@@ -457,7 +471,7 @@ func (d elementDecrypter) decryptElement(encryptedEl *etree.Element, tag string)
 	}
 
 	if el.Tag != tag || el.NamespaceURI() != samlAssertionNamespace {
-		return nil, fmt.Errorf("the %s holds a %s element, not a %s of the SAML assertion namespace", encryptedEl.Tag, el.Tag, tag)
+		return nil, plaintextError(encryptedEl, fmt.Errorf("the %s holds a %s element, not a %s of the SAML assertion namespace", encryptedEl.Tag, el.Tag, tag))
 	}
 
 	return el, nil
@@ -474,15 +488,15 @@ func (d elementDecrypter) decryptNameID(encryptedIDEl *etree.Element) (*NameID, 
 
 	var nameID NameID
 	if err = unmarshalElement(el, &nameID); err != nil {
-		return nil, err
+		return nil, plaintextError(encryptedIDEl, err)
 	}
 
 	if nameID.Value == "" {
-		return nil, errors.New("the EncryptedID holds a NameID with no value")
+		return nil, plaintextError(encryptedIDEl, errors.New("the EncryptedID holds a NameID with no value"))
 	}
 
 	if nameID.Format == string(EncryptedNameIDFormat) {
-		return nil, errors.New("the EncryptedID holds a NameID of the encrypted format, which is not a format of an identifier")
+		return nil, plaintextError(encryptedIDEl, errors.New("the EncryptedID holds a NameID of the encrypted format, which is not a format of an identifier"))
 	}
 
 	return &nameID, nil

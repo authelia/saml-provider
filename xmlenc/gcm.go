@@ -133,9 +133,11 @@ func (e GCM) Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, erro
 	nonce := ciphertext[:aesgcm.NonceSize()]
 	text := ciphertext[aesgcm.NonceSize():]
 
+	// The error of crypto/cipher says no more than that the ciphertext failed authentication, which is what
+	// ErrDecryptionFailed says for every mode.
 	plainText, err := aesgcm.Open(nil, nonce, text, nil)
 	if err != nil {
-		return nil, err
+		return nil, ErrDecryptionFailed
 	}
 
 	return plainText, nil
