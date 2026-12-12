@@ -184,6 +184,33 @@ func TestLogoutRefusesNameIDOfAnotherServiceProvider(t *testing.T) {
 	assert.True(t, sessionStored(t, test, cookie))
 }
 
+// A service provider that took no part in the session is answered as it is for a user with no session, even when it
+// knows the NameID, and the session is left as it is.
+func TestLogoutOfNonParticipantIsAnsweredAsWithoutSession(t *testing.T) {
+	test := logoutTest(t)
+	test.Server.IDP.LogoutNameIDValueOnly = true
+	cookie := loggedInCookie(t, test)
+	nameID := issuedNameID(t, test, cookie)
+
+	session := saml.Session{}
+	require.NoError(t, test.Store.Get("/sessions/"+cookie.Value, &session))
+
+	participants, err := test.Server.SessionParticipants(nil, &session)
+	require.NoError(t, err)
+	require.Len(t, participants, 1)
+
+	participants[0].ServiceProviderEntityID = "https://other.example.com/saml2/metadata"
+	require.NoError(t, test.Store.Put("/session-participants/"+session.ID, participants))
+
+	w, id := logoutRedirect(t, test, nameID, cookie, nil)
+	assert.Equal(t, logoutStatus(t, test, w, id), saml.StatusSuccess)
+	assert.True(t, sessionStored(t, test, cookie))
+
+	for _, c := range w.Result().Cookies() {
+		assert.NotEqual(t, "session", c.Name, "the cookie must not be cleared")
+	}
+}
+
 // With LogoutNameIDValueOnly only the value of the NameID is compared.
 func TestLogoutValueOnlyOption(t *testing.T) {
 	test := logoutTest(t)

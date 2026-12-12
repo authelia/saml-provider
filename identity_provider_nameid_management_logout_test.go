@@ -147,7 +147,15 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 	t.Run("through the NameID of the session", func(t *testing.T) {
 		f := newManagedLogoutFixture(t)
 		f.session.NameIDFormat = string(PersistentNameIDFormat)
-		f.provider.participants[f.session.ID] = nil
+
+		// A is a participant, as it must be to log out, but was asserted another identifier, so only the NameID of
+		// the session can match.
+		f.provider.participants[f.session.ID] = []SessionParticipant{{
+			ServiceProviderEntityID: f.a.MetadataURL.String(),
+			NameID:                  NameID{Format: string(TransientNameIDFormat), Value: "transient-a"},
+			SessionIndex:            f.session.Index,
+			IssueInstant:            TimeNow(),
+		}}
 
 		nameID := NameID{
 			Format:          string(PersistentNameIDFormat),
