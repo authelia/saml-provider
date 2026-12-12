@@ -517,6 +517,10 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 			request: func(r *AuthnRequest) { r.Issuer = nil },
 		},
 		{
+			name:    "issuer of another format",
+			request: func(r *AuthnRequest) { r.Issuer.Format = string(UnspecifiedNameIDFormat) },
+		},
+		{
 			name:    "invalid request ID",
 			request: func(r *AuthnRequest) { r.ID = "an invalid id" },
 		},

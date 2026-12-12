@@ -247,6 +247,15 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		{
+			name: "issuer of another format",
+			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+				return soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
+					request.Issuer.Format = string(UnspecifiedNameIDFormat)
+				})
+			},
+			top: StatusRequester, second: StatusRequestDenied,
+		},
+		{
 			name: "signature over altered content",
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				el, id := soapLogoutRequestElement(t, &test.SP, nil)

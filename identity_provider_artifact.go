@@ -734,7 +734,7 @@ func (req *artifactResolveRequest) checkRequestStage() error {
 }
 
 // checkTrust makes the checks on the identity of the request that are needed before the service provider can be
-// looked up, as IdpLogoutRequest.checkTrust does. SAMLProf §5.4.1 requires the Issuer.
+// looked up, as IdpLogoutRequest.checkTrust does. SAMLProf §5.4.1 requires the Issuer, and that it is an entity.
 func (req *artifactResolveRequest) checkTrust() error {
 	if !isValidAuthnRequestID(req.Request.ID) {
 		// The value is not included: it is arbitrary text of a request that is not authenticated.
@@ -745,7 +745,7 @@ func (req *artifactResolveRequest) checkTrust() error {
 		return errors.New("request has no issuer")
 	}
 
-	return nil
+	return checkIssuerFormat("request", req.Request.Issuer)
 }
 
 // writeResponse answers the request on w with a signed ArtifactResponse of the status in a SOAP envelope, which
