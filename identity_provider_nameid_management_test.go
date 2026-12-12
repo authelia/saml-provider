@@ -1106,12 +1106,13 @@ func TestNameIDServiceMetadata(t *testing.T) {
 	assert.Equal(t, descriptor.ManageNameIDServices, []Endpoint{
 		{Binding: HTTPRedirectBinding, Location: manageNameIDTestURL},
 		{Binding: HTTPPostBinding, Location: manageNameIDTestURL},
+		{Binding: HTTPPostSimpleSignBinding, Location: manageNameIDTestURL},
 		{Binding: SOAPBinding, Location: soapManageNameIDTestURL},
 	})
 	assert.Len(t, descriptor.NameIDMappingServices, 0)
 
 	test.IDP.SOAPManageNameIDURL = url.URL{}
-	assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ManageNameIDServices, 2)
+	assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ManageNameIDServices, 3)
 
 	test.IDP.ManageNameIDURL = url.URL{}
 	assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ManageNameIDServices, 0)

@@ -706,10 +706,15 @@ type IdentityProvider struct {
 	AssertionMaker          AssertionMaker
 	SignatureMethod         string
 	ValidDuration           *time.Duration
-	ResponseFormTemplate    *template.Template
+
+	// ResponseFormTemplate renders the form of a message that is posted to a service provider in SAMLResponse, with an
+	// IdpAuthnRequestForm. It must post SAMLResponse and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and
+	// Signature, as IdpAuthnRequestForm describes. Defaults to a form which does.
+	ResponseFormTemplate *template.Template
 
 	// LogoutRequestFormTemplate renders the HTTP-POST form of a LogoutRequest, with an IdpLogoutRequestForm.
-	// Defaults to a form which posts SAMLRequest and RelayState.
+	// It must post SAMLRequest and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and Signature. Defaults to
+	// a form which does.
 	LogoutRequestFormTemplate *template.Template
 
 	// SOAPLogoutURL is the single logout service on the SOAP binding, which ServeSOAPLogout handles. When it is set
@@ -1199,6 +1204,10 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 						Binding:  HTTPPostBinding,
 						Location: idp.SSOURL.String(),
 					},
+					{
+						Binding:  HTTPPostSimpleSignBinding,
+						Location: idp.SSOURL.String(),
+					},
 				},
 			},
 		},
@@ -1225,6 +1234,10 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 			},
 			{
 				Binding:  HTTPPostBinding,
+				Location: idp.LogoutURL.String(),
+			},
+			{
+				Binding:  HTTPPostSimpleSignBinding,
 				Location: idp.LogoutURL.String(),
 			},
 		}
@@ -1284,7 +1297,8 @@ func (idp *IdentityProvider) nameIDServiceMetadata(descriptor *IDPSSODescriptor)
 		if location := idp.ManageNameIDURL.String(); location != "" {
 			descriptor.ManageNameIDServices = append(descriptor.ManageNameIDServices,
 				Endpoint{Binding: HTTPRedirectBinding, Location: location},
-				Endpoint{Binding: HTTPPostBinding, Location: location})
+				Endpoint{Binding: HTTPPostBinding, Location: location},
+				Endpoint{Binding: HTTPPostSimpleSignBinding, Location: location})
 		}
 
 		if location := idp.SOAPManageNameIDURL.String(); location != "" {
@@ -1842,6 +1856,11 @@ type IdpAuthnRequest struct {
 	// and a service provider that requires one is refused.
 	RedirectQuery string
 
+	// SimpleSignature is the signature of a request on the HTTP-POST-SimpleSign binding, or nil. A SessionProvider which
+	// shows a login form must send it in the fields SigAlg and Signature, as ResumeFormValues has it, for the reason
+	// given at RedirectQuery.
+	SimpleSignature *SimpleSignature
+
 	// binding is SOAPBinding for a request of the Enhanced Client or Proxy profile, which ServeECP received in a
 	// SOAP envelope and whose Response goes back on the same connection, for the PAOS endpoint of the service
 	// provider. It is empty for a request on a browser binding, whose Response is for an HTTP-POST endpoint.
@@ -1880,6 +1899,11 @@ func (req *IdpAuthnRequest) ResumeFormValues() url.Values {
 		values.Set(RedirectQueryFormField, req.RedirectQuery)
 	}
 
+	if req.SimpleSignature != nil {
+		values.Set(sigAlgFormField, req.SimpleSignature.SigAlg)
+		values.Set(signatureFormField, req.SimpleSignature.Signature)
+	}
+
 	return values
 }
 
@@ -1908,14 +1932,10 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 			return nil, err
 		}
 	case "POST":
-		// Limit what ParseForm reads, which is otherwise up to 10MB before any size check applies.
-		if r.Body != nil {
-			r.Body = http.MaxBytesReader(nil, r.Body, maxAuthnRequestBodySize)
-		}
-
-		if err := r.ParseForm(); err != nil {
+		if err := parsePostedForm(r); err != nil {
 			return nil, err
 		}
+
 		// A signed HTTP-Redirect request that was re-presented by a login form. The signature covers
 		// this query, so the unsigned SAMLRequest and RelayState fields are not used.
 		if rawQuery := r.PostForm.Get(RedirectQueryFormField); rawQuery != "" {
@@ -1926,14 +1946,12 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 			return req, nil
 		}
 
-		var err error
-
-		req.RequestBuffer, err = base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLRequest"))
+		posted, err := readPostedMessage(r, "SAMLRequest")
 		if err != nil {
 			return nil, err
 		}
 
-		req.RelayState = r.PostForm.Get("RelayState")
+		req.RequestBuffer, req.RelayState, req.SimpleSignature = posted.buf, posted.relayState, posted.signature
 	default:
 		return nil, ErrMalformedRequest.WithHTTPStatus(http.StatusMethodNotAllowed).
 			WithDebugf("the method %q is not GET or POST", r.Method)
@@ -2204,7 +2222,7 @@ func (req *IdpAuthnRequest) listsACSLocation(location string) bool {
 }
 
 // responseBindings returns the bindings of the AssertionConsumerService that the Response to the request can be
-// for. A request on a browser binding is answered through the browser with HTTP-POST, or with HTTP-Artifact if the
+// for. A request on a browser binding is answered through the browser with HTTP-POST or HTTP-POST-SimpleSign, or with HTTP-Artifact if the
 // identity provider has an ArtifactResolutionURL at which the artifact can be resolved. A request of the Enhanced
 // Client or Proxy profile is answered to the client, which delivers the Response with PAOS (SAMLProf §4.2.3.7, ECP
 // v2.0 §2.3.10), and never with a browser binding.
@@ -2213,9 +2231,9 @@ func (req *IdpAuthnRequest) responseBindings() []string {
 	case req.binding == SOAPBinding:
 		return []string{PAOSBinding}
 	case req.IDP.artifactEnabled():
-		return []string{HTTPPostBinding, HTTPArtifactBinding}
+		return []string{HTTPPostBinding, HTTPPostSimpleSignBinding, HTTPArtifactBinding}
 	default:
-		return []string{HTTPPostBinding}
+		return []string{HTTPPostBinding, HTTPPostSimpleSignBinding}
 	}
 }
 
@@ -3289,6 +3307,12 @@ type IdpAuthnRequestForm struct {
 	URL          string
 	SAMLResponse string
 	RelayState   string
+
+	// SigAlg and Signature are fields that the form must have if Signature isn't empty, which it only is on the
+	// HTTP-POST-SimpleSign binding. The form then has no RelayState field if RelayState is empty, as the signature
+	// covers the field if it is there.
+	SigAlg    string
+	Signature string
 }
 
 // PostBinding creates the HTTP POST form information for this
@@ -3299,7 +3323,7 @@ type IdpAuthnRequestForm struct {
 // insecure, as described by IdentityProvider.AllowInsecureServiceProviderEndpoints. That only
 // happens if ACSEndpoint was set other than by Validate or ServeIDPInitiated, which never select one.
 // It returns an error, also before any response is made, if ACSEndpoint is not set, such as because Validate was
-// not called or failed, or if it doesn't have the HTTP-POST binding, so nothing is signed or encrypted for a
+// not called or failed, or if it doesn't have the HTTP-POST or HTTP-POST-SimpleSign binding, so nothing is signed or encrypted for a
 // response that can't be sent.
 func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 	var form IdpAuthnRequestForm
@@ -3308,7 +3332,7 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 		return form, errNoACSEndpoint
 	}
 
-	if req.ACSEndpoint.Binding != HTTPPostBinding {
+	if binding := req.ACSEndpoint.Binding; binding != HTTPPostBinding && binding != HTTPPostSimpleSignBinding {
 		entityID := ""
 		if req.ServiceProviderMetadata != nil {
 			entityID = req.ServiceProviderMetadata.EntityID
@@ -3328,25 +3352,41 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 		}
 	}
 
-	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
+	// The signatures in the Response and the Assertion are the same on both bindings, as the IssuancePolicy has them.
+	// The one in the form doesn't replace them: an assertion that is kept after it was delivered no longer has it.
+	var signingContext *dsig.SigningContext
 
-	responseBuf, err := doc.WriteToBytes()
+	if req.ACSEndpoint.Binding == HTTPPostSimpleSignBinding {
+		issuance, err := req.Issuance(req.Session)
+		if err != nil {
+			return form, err
+		}
+
+		if signingContext, err = req.IDP.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod); err != nil {
+			return form, err
+		}
+	}
+
+	message, signature, err := postBindingForm(signingContext, req.ACSEndpoint.Binding, "SAMLResponse", req.ResponseEl, req.RelayState)
 	if err != nil {
 		return form, err
 	}
 
-	form.URL = req.ACSEndpoint.Location
-	form.SAMLResponse = base64.StdEncoding.EncodeToString(responseBuf)
-	form.RelayState = req.RelayState
-
-	return form, nil
+	return IdpAuthnRequestForm{
+		URL:          req.ACSEndpoint.Location,
+		SAMLResponse: message,
+		RelayState:   req.RelayState,
+		SigAlg:       signature.SigAlg,
+		Signature:    signature.Signature,
+	}, nil
 }
 
 var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").Parse(`<html>` +
 	`<form method="post" action="{{.URL}}" id="SAMLResponseForm">` +
 	`<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}" />` +
-	`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
+	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
+	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
+	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
 	`<input id="SAMLSubmitButton" type="submit" value="Continue" />` +
 	`</form>` +
 	`<script>document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
@@ -3356,7 +3396,9 @@ var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").P
 var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-request-form").Parse(`<html>` +
 	`<form method="post" action="{{.URL}}" id="SAMLRequestForm">` +
 	`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
-	`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
+	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
+	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
+	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
 	`<input id="SAMLSubmitButton" type="submit" value="Continue" />` +
 	`</form>` +
 	`<script>document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +

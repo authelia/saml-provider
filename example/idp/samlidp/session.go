@@ -221,6 +221,8 @@ var defaultLoginFormTemplate = template.Must(template.New("saml-post-form").Pars
 	`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
 	`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
 	`{{if .RedirectQuery}}<input type="hidden" name="SAMLRedirectQuery" value="{{.RedirectQuery}}" />{{end}}` +
+	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
+	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
 	`<input type="submit" value="Log In" />` +
 	`</form>` +
 	`</html>`))
@@ -240,12 +242,16 @@ func (s *Server) sendLoginForm(w http.ResponseWriter, req *saml.IdpAuthnRequest,
 		SAMLRequest   string
 		RelayState    string
 		RedirectQuery string
+		SigAlg        string
+		Signature     string
 	}{
 		Toast:         toast,
 		URL:           loginFormURL(req),
 		SAMLRequest:   values.Get("SAMLRequest"),
 		RelayState:    values.Get("RelayState"),
 		RedirectQuery: values.Get(saml.RedirectQueryFormField),
+		SigAlg:        values.Get("SigAlg"),
+		Signature:     values.Get("Signature"),
 	}
 
 	if err := tmpl.Execute(w, data); err != nil {

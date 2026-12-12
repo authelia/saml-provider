@@ -910,6 +910,7 @@ func TestECPMetadata(t *testing.T) {
 		assert.Equal(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, []Endpoint{
 			{Binding: HTTPRedirectBinding, Location: "https://idp.example.com/saml/sso"},
 			{Binding: HTTPPostBinding, Location: "https://idp.example.com/saml/sso"},
+			{Binding: HTTPPostSimpleSignBinding, Location: "https://idp.example.com/saml/sso"},
 			soapEndpoint,
 		})
 	})
@@ -918,14 +919,14 @@ func TestECPMetadata(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 		test.IDP.ECPURL = mustParseURL("")
 
-		assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, 2)
+		assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, 3)
 	})
 
 	t.Run("not advertised without an ECPSessionProvider", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 		test.IDP.SessionProvider = &mockSessionProvider{}
 
-		assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, 2)
+		assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, 3)
 	})
 }
 

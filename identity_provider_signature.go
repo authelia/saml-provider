@@ -157,7 +157,8 @@ func (idp *IdentityProvider) signaturePolicy() (*signaturePolicy, error) {
 // An enveloped signature covers the element that it verifies (HTTP-POST, and the SOAP binding of the Enhanced
 // Client or Proxy profile, whose message is taken out of its envelope first). The signature of the HTTP-Redirect
 // binding is over the SAMLRequest parameter as it was received (SAMLBind §3.4.4.1), so it covers every byte that
-// RequestBuffer was inflated from, and the whole of the document.
+// RequestBuffer was inflated from, and the whole of the document. That of the HTTP-POST-SimpleSign binding is over
+// RequestBuffer itself.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
@@ -177,7 +178,9 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 		return err
 	}
 
-	if req.RedirectQuery == "" && signatureEl == nil {
+	detached := detachedSignature{redirectQuery: req.RedirectQuery, simple: req.SimpleSignature, message: req.RequestBuffer, relayState: req.RelayState}
+
+	if !detached.present() && signatureEl == nil {
 		if req.IDP.WantAuthnRequestsSigned || req.serviceProviderSignsAuthnRequests() {
 			return ErrSignatureRequired.WithDebug("request is not signed")
 		}
@@ -200,10 +203,8 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 		return ErrServerError.WithDebugError(err)
 	}
 
-	if req.RedirectQuery != "" {
-		if err := verifyRedirectSignature(req.RedirectQuery, "SAMLRequest", keys, policy); err != nil {
-			return fmt.Errorf("invalid request signature: %w", err)
-		}
+	if err := detached.verify("SAMLRequest", keys, policy); err != nil {
+		return fmt.Errorf("invalid request signature: %w", err)
 	}
 
 	if signatureEl != nil {
@@ -219,7 +220,7 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 		req.requestEl = verified
 	}
 
-	// SAMLBind §3.4.5.2 and §3.5.5.2 require this of a signed message on the browser bindings. The value is
+	// SAMLBind §3.4.5.2 and §3.5.5.2 and SimpleSign §2.4 require this of a signed message on the browser bindings. The value is
 	// checked against the SSO URL later, by checkRequestStage. The SOAP binding has no such rule, and a request of
 	// the Enhanced Client or Proxy profile is signed before its destination is known (see checkRequestStage).
 	if req.Request.Destination == "" && req.binding != SOAPBinding {
@@ -492,6 +493,17 @@ func verifyRedirectSignature(rawQuery, messageParameter string, keys []signature
 		return errors.New("malformed SigAlg parameter")
 	}
 
+	encodedSignature, err := url.QueryUnescape(parameters["Signature"])
+	if err != nil {
+		return errors.New("malformed Signature parameter")
+	}
+
+	return verifyDetachedSignature(signed, algorithm, encodedSignature, keys, policy)
+}
+
+// verifyDetachedSignature verifies a signature over signed that is not an XML signature, with its algorithm and its
+// value in base64, which may be wrapped. An algorithm that the policy doesn't list is refused.
+func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []signatureVerificationKey, policy *signaturePolicy) error {
 	hash, ok := redirectSignatureHashes[algorithm]
 	if !ok {
 		return errors.New("unsupported signature algorithm")
@@ -501,12 +513,7 @@ func verifyRedirectSignature(rawQuery, messageParameter string, keys []signature
 		return fmt.Errorf("signature method %s is not allowed", algorithm)
 	}
 
-	encodedSignature, err := url.QueryUnescape(parameters["Signature"])
-	if err != nil {
-		return errors.New("malformed Signature parameter")
-	}
-
-	signature, err := base64.StdEncoding.DecodeString(encodedSignature)
+	signature, err := base64.StdEncoding.DecodeString(whitespaceRemover.Replace(encodedSignature))
 	if err != nil {
 		return errors.New("malformed Signature parameter")
 	}

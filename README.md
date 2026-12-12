@@ -73,7 +73,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | HTTP Artifact (`Response`)     | ✅  | ✅ |
 | SOAP                           | ✅  | ⚠️ |
 | SAML URI                       | ✅  | ❌ |
-| HTTP POST "SimpleSign"         | ❌  | ❌ |
+| HTTP POST "SimpleSign"         | ✅  | ❌ |
 | Reverse SOAP (PAOS)            | N/A | ❌ |
 
 #### Protocol
@@ -238,17 +238,17 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     caller that sends the form of `PostBinding` itself must send it from `PublishResponse`.
   - `StartLogout`, and a `LogoutRequest` from an SP, send the browser to each participant in turn, with the SP that sent
     the request left out. A participant is sent a signed `LogoutRequest` at its `SingleLogoutService`, HTTP Redirect
-    preferred and else HTTP POST, and answers at `IdentityProvider.LogoutURL`. A participant whose only usable
-    `SingleLogoutService` is on the SOAP binding is sent its `LogoutRequest` over SOAP instead, during the same
-    request, without the browser. The logout state is saved between requests by `LogoutStateProvider`, and expires
-    after `IdentityProvider.LogoutStateLifetime` (5 minutes by default). Each save carries the next
-    `LogoutState.Revision`, and `SaveLogoutState` must store it only if it follows the stored revision, atomically, so
-    that concurrent copies of one response can't overwrite newer progress or recreate a finished logout. The copy that
-    loses gets `409 Conflict`.
-    It finishes by redirecting to the return URL of `StartLogout`, or with `LogoutResultHandler` if the
-    `SessionProvider` implements it, or by sending the SP that started it a `LogoutResponse`. If the state can't be
-    saved, the logout still finishes, as partial, so that the browser isn't stranded. Without a working store
-    duplicate responses can't be told apart, so the finish may happen more than once.
+    preferred, then HTTP POST and then HTTP POST "SimpleSign", and answers at `IdentityProvider.LogoutURL`. A
+    participant whose only usable `SingleLogoutService` is on the SOAP binding is sent its `LogoutRequest` over SOAP
+    instead, during the same request, without the browser. The logout state is saved between requests by
+    `LogoutStateProvider`, and expires after `IdentityProvider.LogoutStateLifetime` (5 minutes by default). Each save
+    carries the next `LogoutState.Revision`, and `SaveLogoutState` must store it only if it follows the stored
+    revision, atomically, so that concurrent copies of one response can't overwrite newer progress or recreate a
+    finished logout. The copy that loses gets `409 Conflict`. It finishes by redirecting to the return URL of
+    `StartLogout`, or with `LogoutResultHandler` if the `SessionProvider` implements it, or by sending the SP that
+    started it a `LogoutResponse`. If the state can't be saved, the logout still finishes, as partial, so that the
+    browser isn't stranded. Without a working store duplicate responses can't be told apart, so the finish may happen
+    more than once.
   - A participant's `LogoutResponse` on the front channel must be signed. One to the outstanding request that is
     invalid or unsigned, or that has a status other than `Success`, or `Success` with a nested `PartialLogout`
     second-level status, counts as not logged out. One that can't be read, or isn't to the outstanding request from
@@ -272,8 +272,8 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     the sessions (`GetLogoutSessions` fails) or the session didn't end. Otherwise it is `Success`, with a
     `PartialLogout` second-level status (SAMLCore §3.2.2.2) if `TerminateSession` returned `ErrPartialLogout` or any
     participant didn't report success.
-  - A participant without a `SingleLogoutService` that is HTTP Redirect, HTTP POST or SOAP and passes the check of
-    insecure endpoints is skipped, and counts as not logged out.
+  - A participant without a `SingleLogoutService` that is HTTP Redirect, HTTP POST (or its "SimpleSign") or SOAP and
+    passes the check of insecure endpoints is skipped, and counts as not logged out.
   - `StartLogout` and an SP-started logout need a `SessionProvider` that implements all of `LogoutSessionProvider`,
     `SessionParticipantProvider` and `LogoutStateProvider`. Without them a request from an SP is only answered for the
     session at the IdP.
@@ -420,11 +420,23 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   sends a POST
   with a `text/xml` body to the SOAP service for the message in the `Body` of the envelope, which it reads within the
   64 KiB limit of a SOAP request, and anything else to the front-channel service of the path.
+- **HTTP POST "SimpleSign":** the endpoints at `SSOURL`, `LogoutURL` and `ManageNameIDURL` are also published with the
+  HTTP-POST-SimpleSign binding, whose signature is over the octets of the message and is in the `SigAlg` and `Signature`
+  fields of the form. A posted message with either field is taken to be on this binding (SimpleSign §2.10): it must have
+  both, and is refused if the signature isn't valid, even when none is required. The signature is held to
+  `SignatureMethods` as any other is, so the `rsa-sha1` that the binding has as mandatory is refused unless it is listed.
+  Keys are those of the metadata, and a `KeyInfo` field is ignored. An XML signature in the message is verified as well.
+  - A `Response`, `LogoutRequest`, `LogoutResponse` or `ManageNameIDResponse` is sent on this binding to an SP whose
+    endpoint has it, with the XML signatures it has on HTTP POST. A custom `ResponseFormTemplate` or
+    `LogoutRequestFormTemplate` must post `SigAlg` and `Signature` when `Signature` isn't empty, and leave the
+    `RelayState` field out when that is empty too, because the signature covers the field if it is there.
 - **Verify signed `AuthnRequest`:** any signature on the HTTP Redirect or HTTP POST bindings is verified, and one is
   required if the SP metadata sets `AuthnRequestsSigned` or `IdentityProvider.WantAuthnRequestsSigned` is set. The
   algorithms of the signature are held to `IdentityProvider.SignatureMethods` and `DigestMethods` (see **Accepted
   signature algorithms**). A custom login form must send `IdpAuthnRequest.RedirectQuery` in the `SAMLRedirectQuery`
-  field, because the signature of a redirect does not survive being re-presented as a POST.
+  field, because the signature of a redirect does not survive being re-presented as a POST. It must also send the
+  `SigAlg` and `Signature` of `IdpAuthnRequest.SimpleSignature` in fields of those names when it isn't nil.
+  `IdpAuthnRequest.ResumeFormValues` has every field.
   - The keys that this and every other signature of an SP is verified with are those of the `KeyDescriptor`s of its
     metadata with `use="signing"` or no `use`, in either form that the Metadata Interoperability Profile (§2.6.1)
     requires a consumer of metadata to support: its `X509Certificate`s, or when a descriptor has none a bare key in a
@@ -497,14 +509,14 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   as 2.1 or a version that isn't a number). A request that is expired, issued in the future, past its `NotOnOrAfter` (a
   `LogoutRequest`) or has the wrong `Destination` is `Requester` with `RequestDenied`. The `Destination` of an
   `AuthnRequest` is only checked when `IdentityProvider.WantAuthnRequestsSigned` is set or the request has one. A
-  `ProtocolBinding` other than HTTP POST, or HTTP Artifact when `ArtifactResolutionURL` is set, is `Responder` with
-  `UnsupportedBinding`, sent to the default endpoint of the metadata with a supported binding, provided any
-  `AssertionConsumerServiceURL` of the request is listed there. A failure of `AssertionMaker` is `Responder`, or
-  `Requester` with `InvalidNameIDPolicy` if it wraps `ErrInvalidNameIDPolicy`. A failure to sign or encrypt the response
-  or to render the template is `Responder`. An application with its own handler gets the same mapping from
-  `IdpAuthnRequest.Respondable` and `WriteErrorResponse` (see **Errors**), and `WriteResponse` wraps
-  `ErrResponseNotBuilt` when nothing has been written. IdP-initiated SSO has no request to answer, so its failures
-  are HTTP errors.
+  `ProtocolBinding` other than HTTP POST or HTTP POST "SimpleSign", or HTTP Artifact when `ArtifactResolutionURL` is
+  set, is `Responder` with `UnsupportedBinding`, sent to the default endpoint of the metadata with a supported
+  binding, provided any `AssertionConsumerServiceURL` of the request is listed there. A failure of `AssertionMaker` is
+  `Responder`, or `Requester` with `InvalidNameIDPolicy` if it wraps `ErrInvalidNameIDPolicy`. A failure to sign or
+  encrypt the response or to render the template is `Responder`. An application with its own handler gets the same
+  mapping from `IdpAuthnRequest.Respondable` and `WriteErrorResponse` (see **Errors**), and `WriteResponse` wraps
+  `ErrResponseNotBuilt` when nothing has been written. IdP-initiated SSO has no request to answer, so its failures are
+  HTTP errors.
 - **`ForceAuthn` / `IsPassive`:** a `SessionProvider` must also implement `ForceAuthnSessionProvider` or
   `PassiveSessionProvider` to serve these requests. Otherwise they receive an `AuthnFailed` or `NoPassive` status.
   `samlidp` implements both, resuming its login form with `IdpAuthnRequest.ResumeFormValues`, and returns `NoPassive`

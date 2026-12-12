@@ -254,6 +254,10 @@ func TestIDPCanProduceMetadata(t *testing.T) {
 						Binding:  "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
 						Location: "https://idp.example.com/saml/sso",
 					},
+					{
+						Binding:  "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign",
+						Location: "https://idp.example.com/saml/sso",
+					},
 				},
 			},
 		},

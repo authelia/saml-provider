@@ -214,7 +214,7 @@ func (idp *IdentityProvider) CheckServiceProviderMetadata(metadata *EntityDescri
 
 	for _, descriptor := range current.SPSSODescriptors {
 		for _, endpoint := range descriptor.AssertionConsumerServices {
-			if endpoint.Binding != HTTPPostBinding {
+			if endpoint.Binding != HTTPPostBinding && endpoint.Binding != HTTPPostSimpleSignBinding {
 				continue
 			}
 

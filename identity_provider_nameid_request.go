@@ -1,7 +1,6 @@
 package saml
 
 import (
-	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -97,38 +96,29 @@ func (h protocolRequestHeader) checkRequestStage(skew clockSkew, now time.Time, 
 	return nil
 }
 
-// readFrontChannelRequest returns the SAMLRequest of r, on the HTTP-Redirect binding for a GET and the HTTP-POST
-// binding for a POST, with its RelayState, and the query string if it carries a signature.
-func readFrontChannelRequest(r *http.Request) (buf []byte, relayState, redirectQuery, binding string, err error) {
+// readFrontChannelRequest returns the SAMLRequest of r and its RelayState, with the signature that isn't in it if there
+// is one, and its binding: HTTP-Redirect for a GET, and HTTP-POST or HTTP-POST-SimpleSign for a POST.
+func readFrontChannelRequest(r *http.Request) (signature detachedSignature, binding string, err error) {
 	switch r.Method {
 	case http.MethodGet:
-		buf, relayState, redirectQuery, err = readRedirectRequest(r.URL.RawQuery)
+		signature.message, signature.relayState, signature.redirectQuery, err = readRedirectRequest(r.URL.RawQuery)
 
-		return buf, relayState, redirectQuery, HTTPRedirectBinding, err
+		return signature, HTTPRedirectBinding, err
 	case http.MethodPost:
-		if r.Body != nil {
-			r.Body = http.MaxBytesReader(nil, r.Body, maxAuthnRequestBodySize)
-		}
+		posted, err := readPostedMessage(r, "SAMLRequest")
 
-		if err = r.ParseForm(); err != nil {
-			return nil, "", "", "", err
-		}
-
-		if buf, err = base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLRequest")); err != nil {
-			return nil, "", "", "", err
-		}
-
-		return buf, r.PostForm.Get("RelayState"), "", HTTPPostBinding, nil
+		return detachedSignature{simple: posted.signature, message: posted.buf, relayState: posted.relayState}, posted.binding(), err
 	default:
-		return nil, "", "", "", errors.New("method not allowed")
+		return detachedSignature{}, "", errors.New("method not allowed")
 	}
 }
 
 // verifyFrontChannelRequester looks up the service provider issuer and verifies the signature of the message
-// root, which is required: in the query on the HTTP-Redirect binding, enveloped on HTTP-POST. It returns the
+// root, which is required: in the query on the HTTP-Redirect binding, enveloped on HTTP-POST, and in the form on
+// HTTP-POST-SimpleSign, where it may be enveloped as well. It returns the
 // metadata and the element that the signature covers. The errors are those of verifySOAPRequester. Nothing can
 // be answered to a requester that isn't verified, so on the front channel they are answered with HTTP.
-func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *etree.Element, redirectQuery, issuer string) (*EntityDescriptor, *etree.Element, error) {
+func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *etree.Element, detached detachedSignature, issuer string) (*EntityDescriptor, *etree.Element, error) {
 	metadata, err := idp.serviceProvider(r, issuer)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", issuer)
@@ -141,7 +131,7 @@ func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *
 		return nil, nil, ErrInvalidSignature.WithDebugError(err)
 	}
 
-	if redirectQuery == "" && signatureEl == nil {
+	if !detached.present() && signatureEl == nil {
 		return nil, nil, ErrSignatureRequired.WithDebug("request is not signed")
 	}
 
@@ -162,12 +152,12 @@ func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *
 
 	var verified *etree.Element
 
-	if redirectQuery != "" {
-		if err = verifyRedirectSignature(redirectQuery, "SAMLRequest", keys, policy); err != nil {
+	if detached.present() {
+		if err = detached.verify("SAMLRequest", keys, policy); err != nil {
 			return nil, nil, ErrInvalidSignature.WithDebugf("invalid request signature: %s", err).WithWrap(err)
 		}
 
-		// The signature in the query covers the whole message.
+		// A signature in the query or the form covers the whole message.
 		verified = root
 	}
 
@@ -202,12 +192,12 @@ func parseRequestRoot(buf []byte, tag string) (*etree.Element, error) {
 
 // manageNameIDResponseEndpoint returns the ManageNameIDService of the service provider to deliver a response to
 // on the front channel (SAMLProfiles §4.5.3.2). It prefers the binding of the request, and otherwise
-// HTTP-Redirect and then HTTP-POST, which are the only bindings supported. An endpoint whose response location
+// HTTP-Redirect, then HTTP-POST and then HTTP-POST-SimpleSign, which are the only bindings supported. An endpoint whose response location
 // is insecure, as described by AllowInsecureServiceProviderEndpoints, is skipped.
 func (idp *IdentityProvider) manageNameIDResponseEndpoint(metadata *EntityDescriptor, binding string) (*Endpoint, error) {
 	var insecure error
 
-	for _, binding := range []string{binding, HTTPRedirectBinding, HTTPPostBinding} {
+	for _, binding := range []string{binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding} {
 		for i := range metadata.SPSSODescriptors {
 			endpoints := metadata.SPSSODescriptors[i].ManageNameIDServices
 
@@ -236,9 +226,9 @@ func (idp *IdentityProvider) manageNameIDResponseEndpoint(metadata *EntityDescri
 
 // writeFrontChannelResponse sends the signed message to destination through the browser, as a SAMLResponse on
 // binding. On the HTTP-Redirect binding the signature is in the query, as SAMLBind §3.4.4.1 requires, and on
-// the HTTP-POST binding it is enveloped. The destination must be an endpoint from metadata which passed
-// CheckServiceProviderEndpoint. It is signed with the algorithms that the IssuancePolicy gives for the service
-// provider with that metadata.
+// the HTTP-POST binding it is enveloped. On the HTTP-POST-SimpleSign binding there is one in the form as well as the
+// enveloped one. The destination must be an endpoint from metadata which passed CheckServiceProviderEndpoint. It is
+// signed with the algorithms that the IssuancePolicy gives for the service provider with that metadata.
 func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r *http.Request, metadata *EntityDescriptor, binding, destination, relayState string, message signableMessage) error {
 	signingContext, err := idp.signingContextFor(r, metadata)
 	if err != nil {
@@ -256,41 +246,13 @@ func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r 
 		http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 		return nil
-	case HTTPPostBinding:
+	case HTTPPostBinding, HTTPPostSimpleSignBinding:
 		el, err := signMessageEnveloped(signingContext, message)
 		if err != nil {
 			return err
 		}
 
-		doc := etree.NewDocument()
-		doc.SetRoot(el)
-
-		buf, err := doc.WriteToBytes()
-		if err != nil {
-			return err
-		}
-
-		tmpl := idp.ResponseFormTemplate
-		if tmpl == nil {
-			tmpl = defaultResponseFormTemplate
-		}
-
-		form := IdpAuthnRequestForm{
-			URL:          destination,
-			SAMLResponse: base64.StdEncoding.EncodeToString(buf),
-			RelayState:   relayState,
-		}
-
-		var body bytes.Buffer
-		if err = tmpl.Execute(&body, form); err != nil {
-			return err
-		}
-
-		setNoCacheHeaders(w)
-
-		_, err = w.Write(body.Bytes())
-
-		return err
+		return idp.writeResponseForm(w, signingContext, binding, destination, relayState, el)
 	default:
 		return fmt.Errorf("unsupported binding %s", binding)
 	}
