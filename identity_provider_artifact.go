@@ -769,13 +769,17 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 		response.InResponseTo = req.Request.ID
 	}
 
-	element := func() *etree.Element {
-		el := response.Element()
+	element := func() (*etree.Element, error) {
+		el, err := response.Element()
+		if err != nil {
+			return nil, err
+		}
+
 		if message != nil {
 			el.AddChild(message.Copy())
 		}
 
-		return el
+		return el, nil
 	}
 
 	signingContext, err := req.IDP.signingContextFor(req.HTTPRequest, req.metadata)
@@ -783,7 +787,12 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 		return err
 	}
 
-	signedEl, err := signingContext.SignEnveloped(element())
+	el, err := element()
+	if err != nil {
+		return err
+	}
+
+	signedEl, err := signingContext.SignEnveloped(el)
 	if err != nil {
 		return err
 	}
@@ -791,5 +800,9 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 	// SAMLCore requires the signature to follow the Issuer, rather than come last.
 	response.Signature = signedEl.ChildElements()[len(signedEl.ChildElements())-1]
 
-	return writeSOAPResponse(w, nil, element())
+	if el, err = element(); err != nil {
+		return err
+	}
+
+	return writeSOAPResponse(w, nil, el)
 }

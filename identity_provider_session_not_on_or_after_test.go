@@ -84,8 +84,11 @@ func TestIDPSessionNotOnOrAfterParsedBySP(t *testing.T) {
 	req, err := sessionNotOnOrAfterAssertion(t, true, &Session{ID: "f00d", NameID: "alice", ExpireTime: expire})
 	require.NoError(t, err)
 
+	el, err := req.Assertion.Element()
+	require.NoError(t, err)
+
 	doc := etree.NewDocument()
-	doc.SetRoot(req.Assertion.Element())
+	doc.SetRoot(el)
 	buf, err := doc.WriteToBytes()
 	require.NoError(t, err)
 

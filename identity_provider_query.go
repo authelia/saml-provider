@@ -978,13 +978,17 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 		response.InResponseTo = req.id
 	}
 
-	element := func() *etree.Element {
-		el := response.Element()
+	element := func() (*etree.Element, error) {
+		el, err := response.Element()
+		if err != nil {
+			return nil, err
+		}
+
 		for _, assertion := range assertions {
 			el.AddChild(assertion)
 		}
 
-		return el
+		return el, nil
 	}
 
 	signingContext, err := req.IDP.signingContextFor(req.HTTPRequest, req.ServiceProviderMetadata)
@@ -992,7 +996,12 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 		return err
 	}
 
-	signedEl, err := signingContext.SignEnveloped(element())
+	el, err := element()
+	if err != nil {
+		return err
+	}
+
+	signedEl, err := signingContext.SignEnveloped(el)
 	if err != nil {
 		return err
 	}
@@ -1000,7 +1009,11 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 	// SAMLCore requires the signature to follow the Issuer, rather than come last.
 	response.Signature = signedEl.ChildElements()[len(signedEl.ChildElements())-1]
 
-	return writeSOAPResponse(w, nil, element())
+	if el, err = element(); err != nil {
+		return err
+	}
+
+	return writeSOAPResponse(w, nil, el)
 }
 
 // saveAssertion saves the signed assertion of req in the AssertionStore of the identity provider, if it has

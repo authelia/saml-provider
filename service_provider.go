@@ -628,13 +628,20 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 
 // GetSigningContext returns a dsig.SigningContext initialized based on the Service Provider's configuration.
 func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
+	// A key that is a typed nil, such as the *rsa.PrivateKey of a failed parse, is not nil as an interface, and
+	// panics when it is used.
+	if isNilPrivateKey(sp.Key) {
+		return nil, errors.New("cannot sign: ServiceProvider.Key is not set")
+	}
+
+	if sp.Certificate == nil {
+		return nil, errors.New("cannot sign: ServiceProvider.Certificate is not set")
+	}
+
 	// TODO: add intermediates for SP.
 	chain := [][]byte{sp.Certificate.Raw}
 
-	var public crypto.PublicKey
-	if sp.Key != nil {
-		public = sp.Key.Public()
-	}
+	public := sp.Key.Public()
 
 	switch sp.SignatureMethod {
 	case dsig.RSASHA1SignatureMethod,
@@ -1267,7 +1274,7 @@ func (sp *ServiceProvider) elementDecrypter() elementDecrypter {
 	decrypter := elementDecrypter{recipient: firstSet(sp.EntityID, sp.MetadataURL.String())}
 
 	// xmlenc refuses a key that is not an RSA key.
-	if key, ok := sp.Key.(crypto.Decrypter); ok {
+	if key, ok := sp.Key.(crypto.Decrypter); ok && !isNilPrivateKey(sp.Key) {
 		decrypter.keys = []decryptionKey{{certificate: sp.Certificate, key: key}}
 	}
 

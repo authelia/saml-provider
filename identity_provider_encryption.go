@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -778,21 +779,20 @@ func (idp *IdentityProvider) signingKeyForDecryption() (decryptionKey, bool) {
 	return decryptionKey{certificate: idp.Certificate, key: key}, true
 }
 
-// isNilPrivateKey returns whether key is nil, or a nil *[rsa.PrivateKey], *[ecdsa.PrivateKey] or
-// *[ecdh.PrivateKey], which is not nil as an interface.
+// isNilPrivateKey returns whether key is nil, or a typed nil, such as a nil *[rsa.PrivateKey] or a nil pointer to a
+// custom [crypto.Signer], which is not nil as an interface, and panics when it is used, such as by its Public method.
+// A failed parse can return one, such as the *[rsa.PrivateKey] of [x509.ParsePKCS1PrivateKey].
 func isNilPrivateKey(key crypto.PrivateKey) bool {
-	switch k := key.(type) {
-	case nil:
+	if key == nil {
 		return true
-	case *rsa.PrivateKey:
-		return k == nil
-	case *ecdsa.PrivateKey:
-		return k == nil
-	case *ecdh.PrivateKey:
-		return k == nil
 	}
 
-	return false
+	switch v := reflect.ValueOf(key); v.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan:
+		return v.IsNil()
+	default:
+		return false
+	}
 }
 
 // allowsKeyAgreement returns whether cert may be used for key agreement: it has no key usage extension, or one with
