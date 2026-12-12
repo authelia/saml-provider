@@ -13,19 +13,19 @@ import (
 type ManageNameIDRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol ManageNameIDRequest"`
 
-	ID           string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
 
 	// NameID is the identifier of the principal, as the two providers know it before the request.
-	NameID *NameID
+	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which identifies the principal in place of the NameID. Element
 	// writes it and not the NameID when it is set. It isn't unmarshalled: the receiver decrypts it from the
@@ -129,15 +129,15 @@ func (r *ManageNameIDRequest) setSignature(signature *etree.Element) {
 // ManageNameIDResponse represents the SAML object of the same name, the answer to a ManageNameIDRequest
 // (SAMLCore §3.6.2).
 type ManageNameIDResponse struct {
-	XMLName      xml.Name  `xml:"urn:oasis:names:tc:SAML:2.0:protocol ManageNameIDResponse"`
-	ID           string    `xml:",attr"`
-	InResponseTo string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol ManageNameIDResponse"`
+	ID           string         `xml:",attr"`
+	InResponseTo string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
@@ -182,19 +182,19 @@ func (r *ManageNameIDResponse) setSignature(signature *etree.Element) {
 type NameIDMappingRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDMappingRequest"`
 
-	ID           string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
 
 	// NameID is the identifier of the principal, as the requester and the identity provider know it.
-	NameID *NameID
+	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which identifies the principal in place of the NameID. Element
 	// writes it and not the NameID when it is set. It isn't unmarshalled: the receiver decrypts it from the
@@ -276,22 +276,22 @@ func (r *NameIDMappingRequest) setSignature(signature *etree.Element) {
 // NameIDMappingResponse represents the SAML object of the same name, the answer to a NameIDMappingRequest
 // (SAMLCore §3.8.2).
 type NameIDMappingResponse struct {
-	XMLName      xml.Name  `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDMappingResponse"`
-	ID           string    `xml:",attr"`
-	InResponseTo string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDMappingResponse"`
+	ID           string         `xml:",attr"`
+	InResponseTo string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
 	Status     Status              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
 
 	// NameID is the mapped identifier in plaintext.
-	NameID *NameID
+	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which holds the mapped identifier. Element writes it and not the
 	// NameID when it is set, and it isn't unmarshalled: the entity it was encrypted to decrypts it, such as

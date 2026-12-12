@@ -261,7 +261,7 @@ func TestConditionsProxyRestrictionXMLRoundTrip(t *testing.T) {
 	// encoding/xml writes the attribute and the elements of the schema too.
 	marshalled, err := xml.Marshal(expected.ProxyRestriction)
 	require.NoError(t, err)
-	assert.Equal(t, string(marshalled), `<ProxyRestriction Count="1"><Audience>https://sp.example.com/</Audience></ProxyRestriction>`)
+	assert.Equal(t, string(marshalled), `<ProxyRestriction Count="1"><Audience xmlns="urn:oasis:names:tc:SAML:2.0:assertion">https://sp.example.com/</Audience></ProxyRestriction>`)
 }
 
 func TestProxyRestrictionUnmarshalRejectsMalformedCount(t *testing.T) {

@@ -23,9 +23,11 @@ func TestAttributeXMLRoundTrip(t *testing.T) {
 
 	doc := etree.NewDocument()
 	doc.SetRoot(expected.Element())
+	// An undeclared prefix is not the assertion namespace, so the root declares the one that Element writes.
+	doc.Root().CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	x, err := doc.WriteToBytes()
 	assert.NoError(t, err)
-	assert.Equal(t, "<saml:Attribute FriendlyName=\"TestFriendlyName\" Name=\"TestName\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:basic\"><saml:AttributeValue xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xsi:type=\"xs:string\">test</saml:AttributeValue></saml:Attribute>",
+	assert.Equal(t, "<saml:Attribute FriendlyName=\"TestFriendlyName\" Name=\"TestName\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:basic\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"><saml:AttributeValue xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xsi:type=\"xs:string\">test</saml:AttributeValue></saml:Attribute>",
 		string(x))
 
 	var actual Attribute
@@ -45,9 +47,10 @@ func TestAudienceRestrictionXMLRoundTrip(t *testing.T) {
 
 	doc := etree.NewDocument()
 	doc.SetRoot(expected.Element())
+	doc.Root().CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	x, err := doc.WriteToBytes()
 	require.NoError(t, err)
-	assert.Equal(t, "<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>", string(x))
+	assert.Equal(t, "<saml:AudienceRestriction xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>", string(x))
 
 	var actual AudienceRestriction
 	require.NoError(t, xml.Unmarshal(x, &actual))
@@ -79,9 +82,10 @@ func TestAuthnStatementXMLRoundTrip(t *testing.T) {
 
 	doc := etree.NewDocument()
 	doc.SetRoot(expected.Element())
+	doc.Root().CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	x, err := doc.WriteToBytes()
 	assert.NoError(t, err)
-	assert.Equal(t, `<saml:AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionIndex="index" SessionNotOnOrAfter="2020-07-22T15:00:00Z"><saml:AuthnContext/></saml:AuthnStatement>`,
+	assert.Equal(t, `<saml:AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionIndex="index" SessionNotOnOrAfter="2020-07-22T15:00:00Z" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><saml:AuthnContext/></saml:AuthnStatement>`,
 		string(x))
 
 	var actual AuthnStatement
@@ -92,7 +96,7 @@ func TestAuthnStatementXMLRoundTrip(t *testing.T) {
 
 	x, err = xml.Marshal(expected)
 	assert.NoError(t, err)
-	assert.Equal(t, `<AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionIndex="index" SessionNotOnOrAfter="2020-07-22T15:00:00Z"><AuthnContext></AuthnContext></AuthnStatement>`,
+	assert.Equal(t, `<AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionIndex="index" SessionNotOnOrAfter="2020-07-22T15:00:00Z"><AuthnContext xmlns="urn:oasis:names:tc:SAML:2.0:assertion"></AuthnContext></AuthnStatement>`,
 		string(x))
 }
 
@@ -106,9 +110,10 @@ func TestAuthnStatementMarshalWithoutSessionNotOnOrAfter(t *testing.T) {
 
 	doc := etree.NewDocument()
 	doc.SetRoot(expected.Element())
+	doc.Root().CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	x, err := doc.WriteToBytes()
 	assert.NoError(t, err)
-	assert.Equal(t, `<saml:AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionIndex="index"><saml:AuthnContext/></saml:AuthnStatement>`,
+	assert.Equal(t, `<saml:AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionIndex="index" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><saml:AuthnContext/></saml:AuthnStatement>`,
 		string(x))
 
 	var actual AuthnStatement
@@ -266,7 +271,7 @@ func TestLogoutRequestXMLRoundTrip(t *testing.T) {
 
 	x, err = xml.Marshal(expected)
 	assert.NoError(t, err)
-	assert.Equal(t, `<LogoutRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="request-id" Version="2.0" IssueInstant="2021-10-08T12:30:00Z" NotOnOrAfter="2021-10-08T12:35:00Z" Destination=""><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion" NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">uri:issuer</Issuer><NameID NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">name-id</NameID><SessionIndex xmlns="urn:oasis:names:tc:SAML:2.0:protocol">index</SessionIndex></LogoutRequest>`,
+	assert.Equal(t, `<LogoutRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="request-id" Version="2.0" IssueInstant="2021-10-08T12:30:00Z" NotOnOrAfter="2021-10-08T12:35:00Z" Destination=""><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion" NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">uri:issuer</Issuer><NameID xmlns="urn:oasis:names:tc:SAML:2.0:assertion" NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">name-id</NameID><SessionIndex xmlns="urn:oasis:names:tc:SAML:2.0:protocol">index</SessionIndex></LogoutRequest>`,
 		string(x))
 }
 

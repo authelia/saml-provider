@@ -14,13 +14,13 @@ import (
 type AttributeQuery struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AttributeQuery"`
 
-	ID           string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
@@ -88,13 +88,13 @@ func (r *AttributeQuery) UnmarshalXML(d *xml.Decoder, start xml.StartElement) er
 type AuthnQuery struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AuthnQuery"`
 
-	ID           string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
@@ -168,13 +168,13 @@ func (r *AuthnQuery) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error 
 type AssertionIDRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AssertionIDRequest"`
 
-	ID           string    `xml:",attr"`
-	Version      string    `xml:",attr"`
-	IssueInstant time.Time `xml:",attr"`
-	Destination  string    `xml:",attr"`
-	Consent      string    `xml:",attr"`
-	Issuer       *Issuer   `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element
+	ID           string         `xml:",attr"`
+	Version      string         `xml:",attr"`
+	IssueInstant time.Time      `xml:",attr"`
+	Destination  string         `xml:",attr"`
+	Consent      string         `xml:",attr"`
+	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
+	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
 	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
 	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
