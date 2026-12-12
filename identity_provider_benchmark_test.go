@@ -17,6 +17,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/xmlrv"
 )
 
 // benchmarkRequestSizes are the sizes of the requests that are made to cost the most, up to maxAuthnRequestSize. A
@@ -87,13 +88,18 @@ var benchmarkShapes = []benchmarkShape{
 		},
 	},
 	{
+		// Elements nested as deep as internal/xmlrv lets them under the root element, one after another, for as
+		// many elements as there can be.
 		name:      "nested elements",
 		signature: benchmarkSignatureReplayed,
 		refusal:   benchmarkRefusalDigest,
 		fill: func(budget int) (attrs, before, after string) {
-			depth := min(benchmarkElements, budget/len("<a></a>"))
+			const depth = xmlrv.MaxDepth - 1
 
-			return "", strings.Repeat("<a>", depth) + strings.Repeat("x", budget-depth*len("<a></a>")) + strings.Repeat("</a>", depth), ""
+			nested := strings.Repeat("<a>", depth) + strings.Repeat("</a>", depth)
+			before = strings.Repeat(nested, min(benchmarkElements/depth, budget/len(nested)))
+
+			return "", before + strings.Repeat("x", budget-len(before)), ""
 		},
 	},
 	{
@@ -145,6 +151,32 @@ var benchmarkShapes = []benchmarkShape{
 	},
 }
 
+// benchmarkOverLimitShapes are requests over the limits of internal/xmlrv, which it refuses before they are parsed,
+// so that what they cost doesn't grow with what follows where they are over.
+var benchmarkOverLimitShapes = []benchmarkShape{
+	{
+		// Elements nested deeper than internal/xmlrv lets them, which it refuses before the request is parsed.
+		name:      "too deep",
+		signature: benchmarkSignatureReplayed,
+		refusal:   xmlrv.ErrTooDeep.Error(),
+		fill: func(budget int) (attrs, before, after string) {
+			depth := budget / len("<a></a>")
+
+			return "", strings.Repeat("<a>", depth) + strings.Repeat("</a>", depth), ""
+		},
+	},
+	{
+		// More namespace declarations in scope than internal/xmlrv lets there be, which it refuses before the
+		// request is parsed.
+		name:      "too many namespaces",
+		signature: benchmarkSignatureReplayed,
+		refusal:   xmlrv.ErrTooManyNamespaces.Error(),
+		fill: func(budget int) (attrs, before, after string) {
+			return benchmarkRepeat(budget, benchmarkDeclaration), "", ""
+		},
+	},
+}
+
 // benchmarkFillNamespacesAndElements fills the request with namespaces and elements that each declare one more,
 // before the signature.
 func benchmarkFillNamespacesAndElements(budget int) (attrs, before, after string) {
@@ -152,8 +184,9 @@ func benchmarkFillNamespacesAndElements(budget int) (attrs, before, after string
 }
 
 // benchmarkDeclarations is the most namespace declarations that can be added to the root element of a request:
-// internal/dsig refuses a request with more than etreeutils.MaxPrefixes namespace prefixes in scope, and the
-// request has six in scope before any are added, with those of the signature, and an element added declares one.
+// internal/dsig refuses a request with more than etreeutils.MaxPrefixes namespace prefixes in scope, and
+// internal/xmlrv one with more than xmlrv.MaxNamespacesInScope declarations, which is as many. The request has six
+// in scope before any are added, with those of the signature, and an element added declares one.
 const benchmarkDeclarations = etreeutils.MaxPrefixes - 8
 
 // benchmarkFillNamespaces declares as many namespaces on the root element as can be in half of the budget, and gives
@@ -372,6 +405,14 @@ func BenchmarkIdpAuthnRequestValidateUnauthenticated(b *testing.B) {
 
 		benchmarkValidate(b, idp, benchmarkRedirect(b, request), len(request), shape.refusal)
 	})
+
+	for _, shape := range benchmarkOverLimitShapes {
+		b.Run(fmt.Sprintf("%s/%dKiB", shape.name, maxAuthnRequestSize>>10), func(b *testing.B) {
+			request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, maxAuthnRequestSize)
+
+			benchmarkValidate(b, idp, benchmarkPost(request), len(request), shape.refusal)
+		})
+	}
 }
 
 // BenchmarkIdpAuthnRequestValidate measures the same work for a request as the service provider makes it, which

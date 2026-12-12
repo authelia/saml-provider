@@ -1813,9 +1813,10 @@ func TestXswPermutationThreeIsRejected(t *testing.T) {
 	// This response contains two assertions. The first is missing a Signature element. The second is
 	// signed by a certificate that is not yet valid at the time of issue.
 	//
-	// When no assertions are valid, we return the first error encountered, which in this case is that
-	// there is no Signature on the element.
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr, "signature element not present")
+	// The Response is not signed, so it may carry only one assertion, and it is refused before either
+	// assertion is looked at.
+	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+		"an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not 2")
 }
 
 func TestXswPermutationFourIsRejected(t *testing.T) {
@@ -1871,8 +1872,9 @@ func TestXswPermutationFiveIsRejected(t *testing.T) {
 	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
 	req.PostForm.Set("SAMLResponse", string(respStr))
 	_, err = s.ParseResponse(&req, []string{"ONELOGIN_4fee3b046395c4e751011e97f8900b5273d56685"})
+	// The unsigned Response carries two assertions, so it is refused before either is looked at.
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"cannot validate signature on Assertion: Invalid Signature: the signature has no Reference to \"#_evil_assertion_ID\"")
+		"an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not 2")
 }
 
 func TestXswPermutationSixIsRejected(t *testing.T) {
@@ -2426,8 +2428,12 @@ func TestMultipleAssertions(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(respStr))
 	profile, err := s.ParseResponse(&req, []string{"id-3992f74e652d89c3cf1efd6c7e472abaac9bc917"})
 
-	assert.NoError(t, err)
-	assert.True(t, profile.Subject.NameID.Value != "admin@evil.com")
+	// The unsigned Response carries an injected, unsigned assertion for admin@evil.com beside the signed one. It
+	// was accepted, and the signed assertion returned, before an unsigned Response could carry only one.
+	require.Error(t, err)
+	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+		"an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not 2")
+	assert.Nil(t, profile)
 }
 
 func TestSPRejectsMalformedResponse(t *testing.T) {

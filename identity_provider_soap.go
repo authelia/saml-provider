@@ -59,7 +59,7 @@ type soapRequest struct {
 // document, the header blocks, and the one Body child detached with its in-scope namespaces.
 func parseSOAPEnvelope(buf []byte) (*etree.Document, []*etree.Element, *etree.Element, error) {
 	if err := xmlrv.Validate(buf); err != nil {
-		return nil, nil, nil, errSOAPNotXML
+		return nil, nil, nil, fmt.Errorf("%w: %w", errSOAPNotXML, err)
 	}
 
 	doc := etree.NewDocument()
