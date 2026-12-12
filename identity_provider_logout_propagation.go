@@ -117,7 +117,7 @@ func (idp *IdentityProvider) makeLogoutRequest(r *http.Request, state *LogoutSta
 }
 
 // continueLogout sends the browser to the next pending participant. A participant reached only on the SOAP binding
-// is logged out during this request instead, without saving state. It saves state before writing. When no
+// is logged out during this request instead, together with every later one, without saving state. It saves state before writing. When no
 // participant is pending it calls finishLogout. If the LogoutRequest to the next participant can't be signed or
 // rendered, or the state can't be saved, that participant and every other pending one are marked Failed with the
 // error as Reason, and the logout is finished at once, so that the origin is still answered. It returns an error only
@@ -156,7 +156,9 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 		}
 
 		if endpoint.Binding == SOAPBinding {
-			idp.sendSOAPLogoutRequest(r, state, current, metadata, endpoint)
+			exchange := &soapLogoutExchange{participant: current, metadata: metadata, endpoint: endpoint}
+
+			idp.sendSOAPLogoutRequests(r, state, append([]*soapLogoutExchange{exchange}, idp.laterSOAPLogoutExchanges(r, state, current)...))
 
 			continue
 		}
@@ -188,6 +190,33 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 
 		return write()
 	}
+}
+
+// laterSOAPLogoutExchanges returns an exchange for each pending participant after current that is only reached on the
+// SOAP binding, so that they are logged out together while the browser waits. Any other participant, such as one whose
+// metadata can't be found, is left for continueLogout to come to.
+func (idp *IdentityProvider) laterSOAPLogoutExchanges(r *http.Request, state *LogoutState, current int) []*soapLogoutExchange {
+	var exchanges []*soapLogoutExchange
+
+	for i := current + 1; i < len(state.Participants); i++ {
+		if state.Participants[i].Outcome != LogoutOutcomePending {
+			continue
+		}
+
+		metadata, err := idp.serviceProvider(r, state.Participants[i].ServiceProviderEntityID)
+		if err != nil {
+			continue
+		}
+
+		endpoint, err := idp.logoutRequestEndpoint(metadata, frontChannelLogoutBindings...)
+		if err != nil || endpoint.Binding != SOAPBinding {
+			continue
+		}
+
+		exchanges = append(exchanges, &soapLogoutExchange{participant: i, metadata: metadata, endpoint: endpoint})
+	}
+
+	return exchanges
 }
 
 // saveLogoutState saves the next revision of state. On failure state keeps its revision.

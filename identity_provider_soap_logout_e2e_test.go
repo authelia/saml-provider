@@ -121,7 +121,7 @@ func TestServeSOAPLogoutTerminationFailsStillPropagates(t *testing.T) {
 	assert.Equal(t, f.provider.calls, []string{"participants session-one", "terminate session-one", "logout B"})
 }
 
-func TestServeSOAPLogoutPropagatesToSOAPParticipantsInOrder(t *testing.T) {
+func TestServeSOAPLogoutPropagatesToEverySOAPParticipant(t *testing.T) {
 	f, recorder := newSOAPPropagationFixture(t, nil)
 
 	c := *f.b
@@ -129,11 +129,7 @@ func TestServeSOAPLogoutPropagatesToSOAPParticipantsInOrder(t *testing.T) {
 	c.AcsURL = mustParseURL("https://sp-c.example.com/saml2/acs")
 	c.Key, c.Certificate = propagationServiceProviderKey(t)
 
-	_, recorderC := soapLogoutSP(t, &c, func(http.ResponseWriter, *LogoutRequest, *LogoutResponse) bool {
-		f.provider.calls = append(f.provider.calls, "logout C")
-
-		return true
-	})
+	_, recorderC := soapLogoutSP(t, &c, nil)
 
 	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
@@ -147,7 +143,6 @@ func TestServeSOAPLogoutPropagatesToSOAPParticipantsInOrder(t *testing.T) {
 		},
 	}
 
-	// C joined the session before B, so it is logged out first.
 	participants := f.provider.participants[f.session.ID]
 	require.Len(t, participants, 2)
 
@@ -160,7 +155,7 @@ func TestServeSOAPLogoutPropagatesToSOAPParticipantsInOrder(t *testing.T) {
 	response := f.serveSOAPLogoutFromA(t)
 	assertLogoutStatus(t, response, StatusSuccess, "")
 
-	assert.Equal(t, f.provider.calls, []string{"participants session-one", "terminate session-one", "logout C", "logout B"})
+	assert.Equal(t, f.provider.calls, []string{"participants session-one", "terminate session-one", "logout B"})
 	assert.Len(t, recorder.Received(), 1)
 
 	receivedC := recorderC.Received()

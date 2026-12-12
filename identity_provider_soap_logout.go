@@ -38,69 +38,136 @@ func (idp *IdentityProvider) httpClient() *http.Client {
 	return client
 }
 
-// sendSOAPLogoutRequest logs participant state.Participants[i] out over SOAP at endpoint and records its
-// Outcome and Reason. A participant whose NameID must be encrypted and can't be is Skipped. It leaves
-// state.Current at -1 and PendingRequestID empty. The exchange is not cancelled with
-// r: the sessions are already ended and the participant records consumed, so a participant abandoned because the
-// client went away could never be retried. HTTPClient's timeout still bounds it.
-func (idp *IdentityProvider) sendSOAPLogoutRequest(r *http.Request, state *LogoutState, i int, metadata *EntityDescriptor, endpoint *Endpoint) {
+// soapLogoutExchange is the LogoutRequest to one participant of a logout over SOAP, and its answer.
+type soapLogoutExchange struct {
+	// participant is the index of the participant in LogoutState.Participants.
+	participant int
+	metadata    *EntityDescriptor
+	endpoint    *Endpoint
+
+	// requestID and el are the ID and the signed element of the request.
+	requestID string
+	el        *etree.Element
+
+	// message, overTLS and err are what postSOAPMessage returned, and received is when it did. They must only be read
+	// once done is closed.
+	message  []byte
+	overTLS  bool
+	err      error
+	received time.Time
+	done     chan struct{}
+}
+
+// sendSOAPLogoutRequests logs the participants of the exchanges, which have a participant, metadata and endpoint, out
+// over SOAP and records the Outcome and Reason of each. A participant whose NameID must be encrypted and can't be is
+// Skipped. It leaves state.Current at -1 and PendingRequestID empty.
+//
+// The requests are sent at the same time, so that each participant is contacted whatever becomes of the others, as
+// SAMLCore §3.7.3.2 says the session authority should, and so that the timeout of HTTPClient bounds them together.
+// Only the exchange of messages is concurrent: the requests are made and signed beforehand, and the answers are
+// validated and reported in the order of the exchanges, so nothing that the application provides is called
+// concurrently but HTTPClient.
+//
+// The exchanges are not cancelled with r: the sessions are already ended and the participant records consumed, so a
+// participant abandoned because the client went away could never be retried.
+func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *LogoutState, exchanges []*soapLogoutExchange) {
 	r = r.WithContext(context.WithoutCancel(r.Context()))
 
-	participant := &state.Participants[i]
+	sent := make([]*soapLogoutExchange, 0, len(exchanges))
 
-	request, err := idp.makeLogoutRequest(r, state, participant, metadata, endpoint)
+	for _, exchange := range exchanges {
+		if idp.prepareSOAPLogoutRequest(r, state, exchange) {
+			sent = append(sent, exchange)
+		}
+	}
+
+	for _, exchange := range sent {
+		exchange.done = make(chan struct{})
+
+		go func() {
+			defer close(exchange.done)
+
+			exchange.message, exchange.overTLS, exchange.err = idp.postSOAPMessage(r, exchange.endpoint.Location, exchange.el, "logout")
+			exchange.received = TimeNow()
+		}()
+	}
+
+	for _, exchange := range sent {
+		<-exchange.done
+
+		resp, err := idp.finishSOAPLogoutRequest(r, state, exchange)
+		if err != nil {
+			idp.failSOAPLogoutRequest(r, state, exchange, err)
+
+			continue
+		}
+
+		idp.observeLogoutParticipant(r, state, &state.Participants[exchange.participant], true, resp.statusError())
+	}
+
+	state.Current, state.PendingRequestID = -1, ""
+}
+
+// prepareSOAPLogoutRequest makes and signs the request of exchange, and reports whether it can be sent. If not, the
+// Outcome of the participant is recorded.
+func (idp *IdentityProvider) prepareSOAPLogoutRequest(r *http.Request, state *LogoutState, exchange *soapLogoutExchange) bool {
+	participant := &state.Participants[exchange.participant]
+
+	request, err := idp.makeLogoutRequest(r, state, participant, exchange.metadata, exchange.endpoint)
 	if err != nil {
 		idp.skipLogoutParticipant(r, state, participant, err)
 
-		return
+		return false
 	}
 
-	state.Current, state.PendingRequestID = i, request.ID
-
-	defer func() {
-		state.Current, state.PendingRequestID = -1, ""
-	}()
-
-	resp, err := idp.exchangeSOAPLogoutRequest(r, state, request, metadata, endpoint)
+	signingContext, err := idp.signingContextFor(r, exchange.metadata)
 	if err != nil {
-		participant.Outcome, participant.Reason = LogoutOutcomeFailed, err.Error()
+		idp.failSOAPLogoutRequest(r, state, exchange, fmt.Errorf("cannot sign the logout request: %w", err))
 
-		idp.observeLogoutParticipant(r, state, participant, false,
-			ErrInvalidResponse.WithDebugf("failed to log the session participant out over SOAP: %s", err).WithWrap(err))
-
-		return
+		return false
 	}
 
-	idp.observeLogoutParticipant(r, state, participant, true, resp.statusError())
+	if exchange.el, err = signLogoutRequestEnveloped(signingContext, request); err != nil {
+		idp.failSOAPLogoutRequest(r, state, exchange, fmt.Errorf("cannot sign the logout request: %w", err))
+
+		return false
+	}
+
+	exchange.requestID = request.ID
+
+	return true
 }
 
-// exchangeSOAPLogoutRequest signs request, posts it to endpoint in a SOAP envelope, validates the LogoutResponse
-// that comes back against the outstanding request of state, records its outcome, and returns it.
-func (idp *IdentityProvider) exchangeSOAPLogoutRequest(r *http.Request, state *LogoutState, request *LogoutRequest, metadata *EntityDescriptor, endpoint *Endpoint) (*IdpLogoutResponse, error) {
-	signingContext, err := idp.signingContextFor(r, metadata)
-	if err != nil {
-		return nil, fmt.Errorf("cannot sign the logout request: %w", err)
+// finishSOAPLogoutRequest validates the LogoutResponse that exchange was answered with against its request, records
+// the outcome of the participant, and returns the response.
+func (idp *IdentityProvider) finishSOAPLogoutRequest(r *http.Request, state *LogoutState, exchange *soapLogoutExchange) (*IdpLogoutResponse, error) {
+	if exchange.err != nil {
+		return nil, exchange.err
 	}
 
-	el, err := signLogoutRequestEnveloped(signingContext, request)
-	if err != nil {
-		return nil, fmt.Errorf("cannot sign the logout request: %w", err)
-	}
+	// Validate and outcome are of the outstanding request of the state.
+	state.Current, state.PendingRequestID = exchange.participant, exchange.requestID
 
-	message, overTLS, err := idp.postSOAPMessage(r, endpoint.Location, el, "logout")
-	if err != nil {
-		return nil, err
-	}
+	resp := newSOAPLogoutResponse(idp, r, exchange.message, exchange.overTLS)
+	// It may have waited for the answers of the participants before it.
+	resp.Now = exchange.received
 
-	resp := newSOAPLogoutResponse(idp, r, message, overTLS)
-
-	if err = resp.Validate(state); err != nil {
+	if err := resp.Validate(state); err != nil {
 		return nil, fmt.Errorf("invalid logout response: %w", err)
 	}
 
 	resp.outcome(state)
 
 	return resp, nil
+}
+
+// failSOAPLogoutRequest marks the participant of exchange Failed with err as Reason, and reports it.
+func (idp *IdentityProvider) failSOAPLogoutRequest(r *http.Request, state *LogoutState, exchange *soapLogoutExchange, err error) {
+	participant := &state.Participants[exchange.participant]
+	participant.Outcome, participant.Reason = LogoutOutcomeFailed, err.Error()
+
+	idp.observeLogoutParticipant(r, state, participant, false,
+		ErrInvalidResponse.WithDebugf("failed to log the session participant out over SOAP: %s", err).WithWrap(err))
 }
 
 // postSOAPMessage posts the signed message el to location in a SOAP envelope with HTTPClient, and returns the
@@ -116,7 +183,7 @@ func (idp *IdentityProvider) postSOAPMessage(r *http.Request, location string, e
 		return nil, false, fmt.Errorf("cannot serialize the %s request: %w", kind, err)
 	}
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, location, bytes.NewReader(buf)) //nolint:gosec // G704: the URL is from the service provider metadata and passed CheckServiceProviderBackChannelEndpoint.
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, location, bytes.NewReader(buf))
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot make the %s request: %w", kind, err)
 	}
@@ -125,7 +192,7 @@ func (idp *IdentityProvider) postSOAPMessage(r *http.Request, location string, e
 	// SOAP 1.1 §6.1.1 makes the value a quoted string.
 	req.Header.Set("SOAPAction", `"`+soapActionSAML+`"`)
 
-	res, err := idp.httpClient().Do(req) //nolint:gosec // G704: as above.
+	res, err := idp.httpClient().Do(req)
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot send the %s request: %w", kind, err)
 	}
@@ -266,9 +333,11 @@ func (idp *IdentityProvider) soapLogoutStatus(r *http.Request, req *IdpLogoutReq
 
 // backChannelLogout logs every pending participant of state out over SOAP; one without a usable SOAP endpoint, or
 // whose metadata can't be found, is Skipped. It is not cancelled with r, for the reason given at
-// sendSOAPLogoutRequest.
+// sendSOAPLogoutRequests.
 func (idp *IdentityProvider) backChannelLogout(r *http.Request, state *LogoutState) {
 	r = r.WithContext(context.WithoutCancel(r.Context()))
+
+	var exchanges []*soapLogoutExchange
 
 	for i := range state.Participants {
 		participant := &state.Participants[i]
@@ -291,8 +360,10 @@ func (idp *IdentityProvider) backChannelLogout(r *http.Request, state *LogoutSta
 			continue
 		}
 
-		idp.sendSOAPLogoutRequest(r, state, i, metadata, endpoint)
+		exchanges = append(exchanges, &soapLogoutExchange{participant: i, metadata: metadata, endpoint: endpoint})
 	}
+
+	idp.sendSOAPLogoutRequests(r, state, exchanges)
 }
 
 // newSOAPLogoutRequest returns the IdpLogoutRequest for the message of a SOAP request.
