@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"authelia.com/provider/jose"
 
@@ -39,6 +40,10 @@ type Options struct {
 	// EncryptNameID sets saml.ServiceProvider.EncryptNameID, which requests that the identity provider sends the
 	// name identifier as an EncryptedID, and sends it as one in a LogoutRequest.
 	EncryptNameID bool
+
+	// MaxClockSkew sets saml.ServiceProvider.MaxClockSkew, how far the clock of the identity provider may be behind or
+	// ahead. Zero means three minutes, and a negative value means none.
+	MaxClockSkew time.Duration
 }
 
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
@@ -156,6 +161,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		DefaultRedirectURI:    opts.DefaultRedirectURI,
 		LogoutBindings:        opts.LogoutBindings,
 		EncryptNameID:         opts.EncryptNameID,
+		MaxClockSkew:          opts.MaxClockSkew,
 	}
 }
 

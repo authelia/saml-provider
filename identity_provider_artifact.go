@@ -618,7 +618,7 @@ func (req *artifactResolveRequest) resolve() (*etree.Element, error) {
 	// response. The ReplayStore makes that hold between concurrent requests and across instances, which the
 	// ArtifactStore is not asked to. Only an authenticated service provider that holds a real artifact gets
 	// this far, so nobody else can add to the store.
-	switch err = idp.replayStore().Consume(ctx, key, entry.Expires.Add(MaxClockSkew)); {
+	switch err = idp.replayStore().Consume(ctx, key, entry.Expires.Add(time.Duration(idp.clockSkew()))); {
 	case errors.Is(err, ErrReplayed):
 		return nil, artifactNotResolved("%s sent an artifact that is already resolved: %w", req.requester, err)
 	case err != nil:
@@ -721,7 +721,7 @@ func (req *artifactResolveRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := checkIssueInstant("request", req.Request.IssueInstant, req.Now, MaxIssueDelay); err != nil {
+	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, MaxIssueDelay); err != nil {
 		return artifactNotResolved("%s sent a request that is not current: %w", issuer, err)
 	}
 

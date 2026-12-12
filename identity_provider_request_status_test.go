@@ -83,13 +83,13 @@ func TestServeSSOVersionMismatch(t *testing.T) {
 
 func TestServeSSOExpiredRequestDenied(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(-MaxIssueDelay - MaxClockSkew) })
+	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew) })
 	assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
 }
 
 func TestServeSSOFutureRequestDenied(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(2 * MaxClockSkew) })
+	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(2 * defaultMaxClockSkew) })
 	assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
 }
 

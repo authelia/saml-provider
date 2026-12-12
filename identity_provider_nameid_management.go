@@ -245,7 +245,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.Now, endpoint); err != nil {
+	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.Now, endpoint); err != nil {
 		return err
 	}
 

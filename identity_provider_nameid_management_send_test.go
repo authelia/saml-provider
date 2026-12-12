@@ -335,7 +335,7 @@ func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
 		},
 		"expired": {
 			respond: func(_ http.ResponseWriter, response *ManageNameIDResponse) bool {
-				response.IssueInstant = TimeNow().Add(-MaxIssueDelay - MaxClockSkew)
+				response.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
 
 				return true
 			},

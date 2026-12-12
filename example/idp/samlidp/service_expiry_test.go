@@ -42,7 +42,7 @@ func putExpiryService(test *ServerTest, metadata string) int {
 	return w.Code
 }
 
-// A validUntil has passed once it is saml.MaxClockSkew ago (SAML2Int SDP-G01), which is three minutes, so these
+// A validUntil has passed once it is the default MaxClockSkew ago (SAML2Int SDP-G01), which is three minutes, so these
 // are around three minutes before the time of the tests.
 const (
 	beforeNow = "2015-12-01T01:54:08Z"

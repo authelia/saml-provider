@@ -468,7 +468,7 @@ func (req *IdpQueryRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := checkIssueInstant("request", header.IssueInstant, req.Now, MaxIssueDelay); err != nil {
+	if err := req.IDP.clockSkew().checkIssueInstant("request", header.IssueInstant, req.Now, MaxIssueDelay); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -924,7 +924,7 @@ func (req *IdpQueryRequest) newAssertion(nameID *NameID) *Assertion {
 		},
 		Subject: &Subject{NameID: nameID},
 		Conditions: &Conditions{
-			NotBefore:    req.Now.Add(-1 * MaxClockSkew),
+			NotBefore:    req.Now.Add(-time.Duration(req.IDP.clockSkew())),
 			NotOnOrAfter: req.Now.Add(MaxIssueDelay),
 			AudienceRestrictions: []AudienceRestriction{
 				{Audiences: []Audience{{Value: req.ServiceProviderMetadata.EntityID}}},

@@ -17,19 +17,19 @@ import (
 // §2.4.1. A validUntil has passed once it is MaxClockSkew before now, as the clock of whoever published
 // the metadata may be behind (SAML2Int SDP-G01). The zero time counts as no validUntil, as earlier
 // versions of this package wrote it for a descriptor that had none.
-func CurrentMetadata(metadata *EntityDescriptor, now time.Time) *EntityDescriptor {
+func (idp *IdentityProvider) CurrentMetadata(metadata *EntityDescriptor, now time.Time) *EntityDescriptor {
 	if metadata == nil {
 		return nil
 	}
 
-	if expiredAt(metadata.ValidUntil, now) {
+	if idp.clockSkew().expiredAt(metadata.ValidUntil, now) {
 		return nil
 	}
 
 	current := *metadata
 
 	current.SPSSODescriptors = slices.DeleteFunc(slices.Clone(metadata.SPSSODescriptors), func(descriptor SPSSODescriptor) bool {
-		return roleExpiredAt(descriptor.ValidUntil, now)
+		return idp.clockSkew().roleExpiredAt(descriptor.ValidUntil, now)
 	})
 	if len(current.SPSSODescriptors) == 0 {
 		return nil
@@ -46,7 +46,7 @@ func (idp *IdentityProvider) serviceProvider(r *http.Request, serviceProviderID 
 		return nil, err
 	}
 
-	current := CurrentMetadata(metadata, TimeNow())
+	current := idp.CurrentMetadata(metadata, TimeNow())
 	if current == nil {
 		idp.observe(r, requestState{serviceProvider: serviceProviderID}.warning(EventMetadataExpired,
 			ErrUnknownServiceProvider.WithDebugf("the metadata of service provider %q has expired", serviceProviderID)))
@@ -205,7 +205,7 @@ func (idp *IdentityProvider) CheckServiceProviderMetadata(metadata *EntityDescri
 	}
 
 	// Only the descriptors that have not expired are served, so only their endpoints are checked.
-	current := CurrentMetadata(metadata, now)
+	current := idp.CurrentMetadata(metadata, now)
 	if current == nil {
 		return errors.New("the metadata has expired")
 	}

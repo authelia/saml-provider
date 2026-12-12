@@ -112,6 +112,11 @@ type ServiceProviderMetadataResolverOptions struct {
 
 	// MaxSize is the size in bytes of the largest document that is read. Zero means DefaultMetadataMaxSize.
 	MaxSize int64
+
+	// MaxClockSkew is how far the clock of a publisher may be behind or ahead, which is allowed for wherever a
+	// validUntil is checked (SAML2Int SDP-G01). Zero means three minutes, and a negative value means none. A
+	// Verifier whose MaxClockSkew is zero uses this one.
+	MaxClockSkew time.Duration
 }
 
 // MetadataSourceStatus is the state of a source of a ServiceProviderMetadataResolver.
@@ -154,6 +159,7 @@ type ServiceProviderMetadataResolver struct {
 	jitter      float64
 	timeout     time.Duration
 	maxSize     int64
+	skew        clockSkew
 
 	mu      sync.Mutex
 	started bool
@@ -167,6 +173,7 @@ type metadataSource struct {
 	MetadataSource
 
 	name string
+	skew clockSkew
 
 	// snapshot is what is served, or nil.
 	snapshot atomic.Pointer[metadataSnapshot]
@@ -249,6 +256,7 @@ func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOpti
 		jitter:      opts.RefreshJitter,
 		timeout:     opts.FetchTimeout,
 		maxSize:     opts.MaxSize,
+		skew:        newClockSkew(opts.MaxClockSkew),
 	}
 
 	if r.minInterval < 0 || r.maxInterval < 0 || r.timeout < 0 || r.maxSize < 0 {
@@ -270,7 +278,7 @@ func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOpti
 	}
 
 	for i, source := range opts.Sources {
-		s, err := newMetadataSource(i, source)
+		s, err := newMetadataSource(i, source, opts.MaxClockSkew)
 		if err != nil {
 			return nil, err
 		}
@@ -316,12 +324,12 @@ func (r *ServiceProviderMetadataResolver) setDefaults() {
 }
 
 // newMetadataSource returns the state of the source at index, or an error if the source can't be used.
-func newMetadataSource(index int, source MetadataSource) (*metadataSource, error) {
+func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration) (*metadataSource, error) {
 	if (source.URL == "") == (source.File == "") {
 		return nil, fmt.Errorf("metadata source %d must have either a URL or a File", index)
 	}
 
-	s := &metadataSource{MetadataSource: source, name: source.URL + source.File}
+	s := &metadataSource{MetadataSource: source, name: source.URL + source.File, skew: newClockSkew(maxClockSkew)}
 
 	if source.MaxValidity < 0 {
 		return nil, fmt.Errorf("metadata source %s has a negative MaxValidity", s.name)
@@ -333,6 +341,13 @@ func newMetadataSource(index int, source MetadataSource) (*metadataSource, error
 
 	if source.Verifier != nil && len(source.Verifier.Certificates) == 0 {
 		return nil, fmt.Errorf("metadata source %s has a Verifier with no certificates", s.name)
+	}
+
+	// The Verifier belongs to the caller, so it is copied and not changed.
+	if source.Verifier != nil && source.Verifier.MaxClockSkew == 0 {
+		verifier := *source.Verifier
+		verifier.MaxClockSkew = maxClockSkew
+		s.Verifier = &verifier
 	}
 
 	if source.URL != "" {
@@ -373,7 +388,7 @@ func (r *ServiceProviderMetadataResolver) GetServiceProvider(_ *http.Request, se
 
 	for _, s := range r.sources {
 		snapshot := s.snapshot.Load()
-		if snapshot == nil || expiredAt(snapshot.validUntil, now) {
+		if snapshot == nil || r.skew.expiredAt(snapshot.validUntil, now) {
 			continue
 		}
 
@@ -533,7 +548,7 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 
 		// What was loaded before is served until it expires. Once it has, it is dropped, and so is what would
 		// make the next request conditional on it.
-		if current := s.snapshot.Load(); current != nil && expiredAt(current.validUntil, now) {
+		if current := s.snapshot.Load(); current != nil && r.skew.expiredAt(current.validUntil, now) {
 			s.snapshot.Store(nil)
 			s.validators = metadataValidators{}
 		}
@@ -583,7 +598,7 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 
 	if data == nil {
 		// Not modified. That doesn't make the document valid for any longer than it says.
-		if expiredAt(current.validUntil, now) {
+		if r.skew.expiredAt(current.validUntil, now) {
 			return nil, validators, errors.New("metadata has expired, and the source has no newer")
 		}
 
@@ -736,9 +751,9 @@ func (s *metadataSource) checkValidUntil(validUntil, now time.Time) error {
 		}
 
 		return errors.New("metadata has no validUntil")
-	case expiredAt(validUntil, now):
+	case s.skew.expiredAt(validUntil, now):
 		return errors.New("metadata has expired")
-	case validBeyond(validUntil, now, s.MaxValidity):
+	case s.skew.validBeyond(validUntil, now, s.MaxValidity):
 		return fmt.Errorf("metadata is valid for longer than %s", s.MaxValidity)
 	}
 

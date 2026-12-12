@@ -108,7 +108,7 @@ func (idp *IdentityProvider) replayStore() ReplayStore {
 func (idp *IdentityProvider) checkReplay(ctx context.Context, kind, issuer, id string, expires time.Time) error {
 	key := replayKey(kind, idp.entityID(), issuer, id)
 
-	err := idp.replayStore().Consume(ctx, key, expires.Add(2*MaxClockSkew))
+	err := idp.replayStore().Consume(ctx, key, expires.Add(2*time.Duration(idp.clockSkew())))
 
 	switch {
 	case err == nil:

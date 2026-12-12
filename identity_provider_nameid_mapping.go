@@ -159,7 +159,7 @@ func (req *IdpNameIDMappingRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.Now, req.IDP.NameIDMappingURL.String()); err != nil {
+	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.Now, req.IDP.NameIDMappingURL.String()); err != nil {
 		return err
 	}
 

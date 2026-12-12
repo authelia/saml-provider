@@ -208,7 +208,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 
     | Requirement                   | Status     | Notes                                                                 |
     |:------------------------------|:-----------|:----------------------------------------------------------------------|
-    | SDP-G01 clock skew            | Default    | `MaxClockSkew` is three minutes, and is allowed for in either direction on every time that an SP or a metadata publisher states: an `IssueInstant` (with `MaxIssueDelay` or `MaxAuthnRequestAge`), the `NotOnOrAfter` of a `LogoutRequest`, and the `validUntil` of metadata, also against `MaxValidity`. It is not held to the three to five minutes of the profile |
+    | SDP-G01 clock skew            | Default    | `IdentityProvider.MaxClockSkew` defaults to three minutes, and is allowed for in either direction on every time that an SP or a metadata publisher states: an `IssueInstant` (with `MaxIssueDelay` or `MaxAuthnRequestAge`), the `NotOnOrAfter` of a `LogoutRequest`, and the `validUntil` of metadata, also against `MaxValidity`. It is not held to the three to five minutes of the profile |
     | SDP-G02 256 characters        | Deployment | Not checked for a `NameID` or attribute value of the `Session`; what the IdP generates is shorter |
     | SDP-G03 no DTD                | Enforced   | No message the IdP makes has one                                      |
     | SDP-G04 entity ID             | Enforced   | See **Entity ID**                                                     |
@@ -664,7 +664,8 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   bearer `SubjectConfirmationData` `NotOnOrAfter`. It is independent of `IdentityProvider.MaxAuthnRequestAge`, the
   oldest `AuthnRequest` accepted, which also defaults to `MaxIssueDelay`. A `LogoutRequest` older than `MaxIssueDelay`
   is refused, and so is one that is past its `NotOnOrAfter`.
-- **Clock skew:** `MaxClockSkew` is how far the clock of another party may be behind or ahead, and is allowed for in
+- **Clock skew:** `MaxClockSkew`, a setting of `IdentityProvider` and of `ServiceProvider` each, is how far the clock
+  of another party may be behind or ahead, and is allowed for in
   the same way wherever a time that another party stated is checked, by the IdP and by the SP (SAML2Int SDP-G01). A
   time is valid from `MaxClockSkew` before its `NotBefore`, inclusive, until `MaxClockSkew` after its `NotOnOrAfter`,
   exclusive. An `IssueInstant` with a maximum age is the validity period from the `IssueInstant` to the maximum age
@@ -674,8 +675,11 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   whose `IssueInstant` is more than `MaxClockSkew` in the future. A `validUntil` of metadata has passed
   `MaxClockSkew` after it, and is too far ahead when it is more than `MaxValidity` and `MaxClockSkew` ahead. The ID
   of a request stays in the `ReplayStore` for `MaxClockSkew` longer than the request is accepted. `MaxClockSkew`
-  defaults to three minutes. SDP-G01 requires between three and five, and the value is not held to that: zero makes
-  every check exact, and a deployment may need more, but outside the range it is outside the profile. The validity
+  defaults to three minutes. SDP-G01 requires between three and five, and the value is not held
+  to that: a negative one makes every check exact, and a deployment may need more, but outside the range it is outside
+  the profile. `MetadataVerifier` and `ServiceProviderMetadataResolverOptions` have a `MaxClockSkew` of their own, for
+  the clock of whoever publishes the metadata, with the same default; a `Verifier` of a resolver that sets none uses
+  that of the resolver. The validity
   of an X.509 certificate is not a time of this kind, and is checked as before.
 - **`SessionNotOnOrAfter`:** only stated when `IdentityProvider.IncludeSessionNotOnOrAfter` is set, as
   `Session.ExpireTime`, and omitted if that is zero. An SP that honours it ends its session when the IdP's ends. With
@@ -976,7 +980,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
       is `AllowUnsigned`, which requires an https URL, as the certificate of the server is then all that
       authenticates the metadata. A `File` needs no signature, and is verified if it has a `Verifier`.
     - **Validity (SDP-MD03):** metadata whose root element has no `validUntil`, one that has passed, or one further
-      ahead than `MetadataSource.MaxValidity` is refused, from a URL and from a file. `MaxClockSkew` is allowed for
+      ahead than `MetadataSource.MaxValidity` is refused, from a URL and from a file. The `MaxClockSkew` of the options is allowed for
       in both directions (SDP-G01), so a `validUntil` has passed three minutes after it, and a publisher whose
       clock is ahead may state exactly `MaxValidity`. `MaxValidity` defaults to 14
       days (`DefaultMetadataMaxValidity`), which is what large federations publish and is how long a key that was

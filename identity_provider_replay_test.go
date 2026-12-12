@@ -555,7 +555,7 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			}
 
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(issued.Add(maxAge).Add(2*MaxClockSkew)), "expires %s", store.expiries[0])
+			assert.True(t, store.expiries[0].Equal(issued.Add(maxAge).Add(2*defaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.contexts[0].Value(replayTestContextKey{}), "value")
 			assert.Equal(t, store.keys[0], replayKey(replayKindAuthnRequest,
 				test.IDP.MetadataURL.String(), test.SP.MetadataURL.String(), authnRequestID(t, body)))
@@ -815,7 +815,7 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 			assertLogoutStatus(t, soapLogoutResponse(t, serveSOAPLogout(test, r)), StatusSuccess, "")
 
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(issued.Add(tc.expires).Add(2*MaxClockSkew)), "expires %s", store.expiries[0])
+			assert.True(t, store.expiries[0].Equal(issued.Add(tc.expires).Add(2*defaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.keys[0], replayKey(replayKindLogoutRequest,
 				test.IDP.MetadataURL.String(), test.SP.MetadataURL.String(), id))
 		})
