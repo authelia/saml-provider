@@ -86,7 +86,7 @@ func Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, error) {
 
 	algorithm := encryptionMethodEl.SelectAttrValue("Algorithm", "")
 
-	decrypter, ok := decrypters[algorithm]
+	decrypter, ok := decrypterFor(algorithm)
 	if !ok {
 		return nil, ErrAlgorithmNotImplemented(algorithm)
 	}

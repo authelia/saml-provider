@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/beevik/etree"
 )
@@ -51,7 +52,7 @@ func (e CBC) Encrypt(key interface{}, plaintext []byte, _ []byte) (*etree.Elemen
 	encryptedDataEl.CreateAttr("xmlns:xenc", "http://www.w3.org/2001/04/xmlenc#")
 	{
 		randBuf := make([]byte, 16)
-		if _, err := RandReader.Read(randBuf); err != nil {
+		if _, err := io.ReadFull(RandReader, randBuf); err != nil {
 			return nil, err
 		}
 
@@ -67,7 +68,7 @@ func (e CBC) Encrypt(key interface{}, plaintext []byte, _ []byte) (*etree.Elemen
 	ciphertext := make([]byte, block.BlockSize()+len(plaintext))
 	iv := ciphertext[:block.BlockSize()]
 
-	if _, err := RandReader.Read(iv); err != nil {
+	if _, err := io.ReadFull(RandReader, iv); err != nil {
 		return nil, err
 	}
 
