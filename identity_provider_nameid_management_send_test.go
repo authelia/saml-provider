@@ -317,6 +317,14 @@ func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
 			},
 			err: "not from the service provider",
 		},
+		"from an issuer of another format": {
+			respond: func(_ http.ResponseWriter, response *ManageNameIDResponse) bool {
+				response.Issuer.Format = string(UnspecifiedNameIDFormat)
+
+				return true
+			},
+			err: "an issuer which is not of the entity format",
+		},
 		"another version": {
 			respond: func(_ http.ResponseWriter, response *ManageNameIDResponse) bool {
 				response.Version = "1.1"

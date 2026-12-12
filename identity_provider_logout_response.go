@@ -137,6 +137,11 @@ func (resp *IdpLogoutResponse) checkResponse(state *LogoutState, entityID string
 		return fmt.Errorf("%w: response is not from the service provider that was sent the logout request", ErrLogoutResponseUncorrelated)
 	}
 
+	// SAMLProfiles §4.4.4.2.
+	if err := checkIssuerFormat("response", resp.Response.Issuer); err != nil {
+		return err
+	}
+
 	if resp.Response.Version != "2.0" {
 		return fmt.Errorf("expected SAML response version 2.0 got %v", resp.Response.Version)
 	}

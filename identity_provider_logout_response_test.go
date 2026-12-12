@@ -108,6 +108,10 @@ func TestLogoutResponseRejects(t *testing.T) {
 		{name: "no InResponseTo", mutate: func(r *LogoutResponse) { r.InResponseTo = "" }, state: func(s *LogoutState) { s.PendingRequestID = "" }, expected: "response is not to the outstanding logout request", uncorrelated: true},
 		{name: "wrong issuer", mutate: func(r *LogoutResponse) { r.Issuer.Value = "https://other.example.com/metadata" }, expected: "response is not from the service provider that was sent the logout request", uncorrelated: true},
 		{name: "no issuer", mutate: func(r *LogoutResponse) { r.Issuer = nil }, expected: "response is not from the service provider that was sent the logout request", uncorrelated: true},
+		{name: "issuer of another format", mutate: func(r *LogoutResponse) { r.Issuer.Format = string(UnspecifiedNameIDFormat) }, expected: "an issuer which is not of the entity format"},
+		{name: "unrelated with an issuer of another format", mutate: func(r *LogoutResponse) {
+			r.InResponseTo, r.Issuer.Format = "id-other", string(UnspecifiedNameIDFormat)
+		}, expected: "response is not to the outstanding logout request", uncorrelated: true},
 		{name: "unrelated with version 1.0", mutate: func(r *LogoutResponse) { r.InResponseTo, r.Version = "id-other", "1.0" }, expected: "response is not to the outstanding logout request", uncorrelated: true},
 		{name: "wrong destination", mutate: func(r *LogoutResponse) { r.Destination = "https://idp.example.com/other" }, expected: `not "https://idp.example.com/other"`},
 		{name: "expired", mutate: func(r *LogoutResponse) { r.IssueInstant = r.IssueInstant.Add(-MaxIssueDelay - MaxClockSkew) }, expected: "response expired at"},

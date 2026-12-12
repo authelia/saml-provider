@@ -423,9 +423,12 @@ func TestServeSLORejectsInvalidRequests(t *testing.T) {
 		"invalid id":     func(r *LogoutRequest) { r.ID = "a b" },
 		"no issuer":      func(r *LogoutRequest) { r.Issuer = nil },
 		"unknown issuer": func(r *LogoutRequest) { r.Issuer.Value = "https://other.example.com/metadata" },
-		"no name id":     func(r *LogoutRequest) { r.NameID = nil },
-		"empty name id":  func(r *LogoutRequest) { r.NameID.Value = "" },
-		"oversized":      func(r *LogoutRequest) { r.NameID.Value = strings.Repeat("a", maxAuthnRequestSize) },
+		"issuer of another format": func(r *LogoutRequest) {
+			r.Issuer.Format = string(UnspecifiedNameIDFormat)
+		},
+		"no name id":    func(r *LogoutRequest) { r.NameID = nil },
+		"empty name id": func(r *LogoutRequest) { r.NameID.Value = "" },
+		"oversized":     func(r *LogoutRequest) { r.NameID.Value = strings.Repeat("a", maxAuthnRequestSize) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			for binding, request := range map[string]func(*testing.T, *ServiceProvider, func(*LogoutRequest)) (*http.Request, string){

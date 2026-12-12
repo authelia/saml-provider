@@ -1385,6 +1385,16 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assert.False(t, strings.Contains(logs.String(), artifact))
 	})
 
+	t.Run("issuer of another format", func(t *testing.T) {
+		test, _ := artifactTestIDP(t)
+		artifact, _ := issueTestArtifact(t, test, &test.SP)
+
+		r, id := artifactResolvePost(t, &test.SP, artifact, func(request *ArtifactResolve) {
+			request.Issuer.Format = string(UnspecifiedNameIDFormat)
+		})
+		assertArtifactResponseStatus(t, serveArtifactResolution(test, r), id, StatusRequester, "")
+	})
+
 	t.Run("invalid ID", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		artifact, _ := issueTestArtifact(t, test, &test.SP)

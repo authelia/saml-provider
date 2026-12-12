@@ -868,7 +868,8 @@ func (req *IdpLogoutRequest) checkTrust() error {
 		return fmt.Errorf("request has no issuer")
 	}
 
-	return nil
+	// SAMLProfiles §4.4.4.1.
+	return checkIssuerFormat("request", req.Request.Issuer)
 }
 
 // checkRequestStage makes the checks on the content of the request that are reported to the service

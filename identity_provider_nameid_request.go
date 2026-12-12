@@ -57,9 +57,19 @@ func (h protocolRequestHeader) checkTrust() error {
 		return errors.New("request has no issuer")
 	}
 
-	// SAMLProfiles §4.5.4.1: the Format MUST be omitted or be that of an entity.
-	if h.Issuer.Format != "" && h.Issuer.Format != string(EntityNameIDFormat) {
-		return errors.New("request has an issuer which is not of the entity format")
+	// SAMLProfiles §4.5.4.1.
+	return checkIssuerFormat("request", h.Issuer)
+}
+
+// checkIssuerFormat returns an error if the Issuer of a message, which what names in the error, has a Format other
+// than that of an entity, which is also the Format of an Issuer that has none (SAMLCore §2.2.5). The profiles for
+// single sign-on, single logout, artifact resolution and name identifier management each require this of their
+// messages (SAMLProfiles §4.1.4.1, §4.4.4.1, §4.4.4.2, §4.5.4.1, §4.5.4.2 and §5.4.1). That of the assertion query
+// and request protocol doesn't require it of a request (SAMLProfiles §6.4.1). White space around the Format is not
+// part of it, as it is an anyURI.
+func checkIssuerFormat(what string, issuer *Issuer) error {
+	if format := strings.Trim(issuer.Format, " \t\r\n"); format != "" && format != string(EntityNameIDFormat) {
+		return fmt.Errorf("%s has an issuer which is not of the entity format", what)
 	}
 
 	return nil

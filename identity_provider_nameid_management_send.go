@@ -245,6 +245,10 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 		return nil, errors.New("response is not from the service provider that was sent the request")
 	}
 
+	if err := checkIssuerFormat("response", response.Issuer); err != nil {
+		return nil, err
+	}
+
 	if response.Version != "2.0" {
 		return nil, fmt.Errorf("expected SAML response version 2.0 got %v", response.Version)
 	}
