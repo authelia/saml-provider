@@ -78,12 +78,12 @@ func checkIssuerFormat(what string, issuer *Issuer) error {
 // checkRequestStage makes the checks on the content of a request that are reported to the requester as a SAML
 // status: its version, its age, and its Destination, which must be the endpoint when it is present. The request
 // must have been verified, and the error is a StatusError.
-func (h protocolRequestHeader) checkRequestStage(now time.Time, endpoint string) error {
+func (h protocolRequestHeader) checkRequestStage(skew clockSkew, now time.Time, endpoint string) error {
 	if err := versionError(h.Version); err != nil {
 		return err
 	}
 
-	if err := checkIssueInstant("request", h.IssueInstant, now, MaxIssueDelay); err != nil {
+	if err := skew.checkIssueInstant("request", h.IssueInstant, now, MaxIssueDelay); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 

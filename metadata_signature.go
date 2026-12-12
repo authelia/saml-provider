@@ -82,6 +82,11 @@ type MetadataVerifier struct {
 	// than MaxValidity and MaxClockSkew ahead.
 	MaxValidity time.Duration
 
+	// MaxClockSkew is how far the clock of the publisher of the metadata may be behind or ahead. Zero means
+	// three minutes, or the MaxClockSkew of the ServiceProviderMetadataResolver that the verifier is used by,
+	// and a negative value means none.
+	MaxClockSkew time.Duration
+
 	// SignatureMethods and DigestMethods list the identifiers of the signature algorithms the metadata may be
 	// signed with, and of the digest algorithms the Reference of the signature may name. They are the
 	// IdentityProvider fields of the same names: empty means every supported algorithm but those of SHA-1, an
@@ -162,13 +167,13 @@ func (v *MetadataVerifier) checkValidUntil(verified *etree.Element) error {
 		return fmt.Errorf("signed metadata has an invalid validUntil: %w", err)
 	}
 
-	now := TimeNow()
+	now, skew := TimeNow(), newClockSkew(v.MaxClockSkew)
 
-	if expiredAt(time.Time(validUntil), now) {
+	if skew.expiredAt(time.Time(validUntil), now) {
 		return errors.New("signed metadata has expired")
 	}
 
-	if v.MaxValidity != 0 && validBeyond(time.Time(validUntil), now, v.MaxValidity) {
+	if v.MaxValidity != 0 && skew.validBeyond(time.Time(validUntil), now, v.MaxValidity) {
 		return fmt.Errorf("signed metadata is valid for longer than %s", v.MaxValidity)
 	}
 

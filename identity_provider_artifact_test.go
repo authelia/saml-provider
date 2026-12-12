@@ -1044,7 +1044,7 @@ func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, replay.calls(), before+1)
 	assert.Equal(t, replay.keys[before], test.IDP.artifactKey(parsed))
-	assert.True(t, replay.expiries[before].Equal(TimeNow().Add(DefaultArtifactLifetime+MaxClockSkew)))
+	assert.True(t, replay.expiries[before].Equal(TimeNow().Add(DefaultArtifactLifetime+defaultMaxClockSkew)))
 
 	// Another instance, which shares both stores.
 	other := test.IDP
@@ -1289,7 +1289,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"expired request": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = TimeNow().Add(-MaxIssueDelay - MaxClockSkew)
+					request.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
 				})
 			},
 			usable: true,
@@ -1298,7 +1298,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"request from the future": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = TimeNow().Add(MaxClockSkew + time.Second)
+					request.IssueInstant = TimeNow().Add(defaultMaxClockSkew + time.Second)
 				})
 			},
 			usable: true,

@@ -581,7 +581,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 			},
 		},
 		Conditions: &Conditions{
-			NotBefore:    TimeNow().Add(-MaxClockSkew),
+			NotBefore:    TimeNow().Add(-defaultMaxClockSkew),
 			NotOnOrAfter: TimeNow().Add(MaxIssueDelay),
 			AudienceRestrictions: []AudienceRestriction{
 				{

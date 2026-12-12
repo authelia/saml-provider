@@ -112,7 +112,7 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 		return err
 	}
 
-	response, err := validateManageNameIDResponse(message, overTLS, request.ID, metadata, policy, TimeNow())
+	response, err := validateManageNameIDResponse(message, overTLS, request.ID, metadata, policy, idp.clockSkew(), TimeNow())
 	if err != nil {
 		return fmt.Errorf("invalid name identifier management response: %w", err)
 	}
@@ -205,7 +205,7 @@ func (e *elementEncrypter) encryptNewID(newID string) (*etree.Element, error) {
 // provider to the request with the ID requestID. Its status is not checked. A signature is verified when it is
 // present, and is required unless the response came back over TLS on the connection to the service provider,
 // which authenticates it (SAMLProfiles §4.5.3.2, SAMLBind §3.2.4).
-func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, metadata *EntityDescriptor, policy *signaturePolicy, now time.Time) (*ManageNameIDResponse, error) {
+func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, metadata *EntityDescriptor, policy *signaturePolicy, skew clockSkew, now time.Time) (*ManageNameIDResponse, error) {
 	if err := checkAuthnRequestSize(buf); err != nil {
 		return nil, err
 	}
@@ -253,7 +253,7 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 		return nil, fmt.Errorf("expected SAML response version 2.0 got %v", response.Version)
 	}
 
-	if err := checkIssueInstant("response", response.IssueInstant, now, MaxIssueDelay); err != nil {
+	if err := skew.checkIssueInstant("response", response.IssueInstant, now, MaxIssueDelay); err != nil {
 		return nil, err
 	}
 

@@ -131,12 +131,12 @@ func TestIDPValidateIssueInstantBounds(t *testing.T) {
 		errMsg string
 	}{
 		{name: "now", offset: 0},
-		{name: "at the skew limit", offset: MaxClockSkew},
-		{name: "beyond the skew limit", offset: MaxClockSkew + time.Second, errMsg: "in the future"},
+		{name: "at the skew limit", offset: defaultMaxClockSkew},
+		{name: "beyond the skew limit", offset: defaultMaxClockSkew + time.Second, errMsg: "in the future"},
 		{name: "far future", offset: 24 * 365 * 20 * time.Hour, errMsg: "in the future"},
 		{name: "at the age limit", offset: -MaxIssueDelay},
-		{name: "beyond the age limit, within the clock skew", offset: -MaxIssueDelay - MaxClockSkew + time.Second},
-		{name: "beyond the age limit and the clock skew", offset: -MaxIssueDelay - MaxClockSkew, errMsg: "expired"},
+		{name: "beyond the age limit, within the clock skew", offset: -MaxIssueDelay - defaultMaxClockSkew + time.Second},
+		{name: "beyond the age limit and the clock skew", offset: -MaxIssueDelay - defaultMaxClockSkew, errMsg: "expired"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow().Add(tc.offset), hardeningIssuer))
@@ -162,7 +162,7 @@ func TestIDPAssertionConditionsUseIDPClock(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 
-			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-MaxClockSkew)),
+			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)),
 				"NotBefore=%s", req.Assertion.Conditions.NotBefore)
 			assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)),
 				"NotOnOrAfter=%s", req.Assertion.Conditions.NotOnOrAfter)
@@ -319,7 +319,7 @@ func TestNewIdpAuthnRequestLimitsPostBody(t *testing.T) {
 
 func TestIDPMaxAuthnRequestAge(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	old := hardeningRequest(`ID="id-1"`, TimeNow().Add(-3*time.Minute-MaxClockSkew), hardeningIssuer)
+	old := hardeningRequest(`ID="id-1"`, TimeNow().Add(-3*time.Minute-defaultMaxClockSkew), hardeningIssuer)
 
 	_, err := hardeningValidate(test, old)
 	assert.ErrorContains(t, err, "expired", "the default age limit is MaxIssueDelay")

@@ -651,6 +651,20 @@ type IdentityProvider struct {
 	// can be four of them at most. One whose certificate is EncryptionCertificate or repeats is left out.
 	DecryptionKeys []DecryptionKey
 
+	// MaxClockSkew is how far the clock of another party may be behind or ahead of the clock of this identity
+	// provider. It is allowed for, in either direction, wherever a time that another party stated is checked: an
+	// IssueInstant, a NotOnOrAfter, the validUntil of metadata, and the validity of an encryption certificate
+	// (SAML2Int SDP-G01). Zero means three minutes, and a negative value means none, so that every time is
+	// checked exactly.
+	//
+	// SAML2Int SDP-G01 requires a deployment to allow between three and five minutes. The value is not held to that
+	// range, as a deployment whose parties share a clock may want less, and one whose peers keep time badly may need
+	// more. Outside the range the deployment is outside the profile.
+	//
+	// A MetadataVerifier and a ServiceProviderMetadataResolver that the identity provider is given metadata by have a
+	// MaxClockSkew of their own.
+	MaxClockSkew time.Duration
+
 	// MaxAuthnRequestAge is the oldest AuthnRequest that will be accepted, which must allow for a
 	// SessionProvider that re-presents the request after a login form. Defaults to MaxIssueDelay. MaxClockSkew
 	// is allowed on top of it, as for every other message: a request is accepted from MaxClockSkew before its
@@ -668,7 +682,7 @@ type IdentityProvider struct {
 	// MaxIssueDelay, and must not be negative. NotBefore is MaxClockSkew before the assertion is made, to allow for
 	// a service provider whose clock is behind. The window from NotBefore to NotOnOrAfter must be at least a
 	// millisecond, the precision these times are written to, or no assertion is issued, as NotBefore could otherwise
-	// be written equal to NotOnOrAfter; that can only happen when MaxClockSkew is zero.
+	// be written equal to NotOnOrAfter; that can only happen when MaxClockSkew is negative.
 	//
 	// SAMLProf §4.1.4.2 requires the bearer SubjectConfirmationData to contain "a NotOnOrAfter attribute that limits
 	// the window during which the assertion can be delivered", and SAMLSecurity §6.4.1 recommends that the
@@ -1104,6 +1118,11 @@ func isLoopbackHost(host string) bool {
 	addr, err := netip.ParseAddr(host)
 
 	return err == nil && addr.Unmap().IsLoopback()
+}
+
+// clockSkew returns the clock skew that MaxClockSkew allows.
+func (idp *IdentityProvider) clockSkew() clockSkew {
+	return newClockSkew(idp.MaxClockSkew)
 }
 
 // maxAuthnRequestAge returns MaxAuthnRequestAge, or MaxIssueDelay if it is not set.
@@ -2133,7 +2152,7 @@ func (req *IdpAuthnRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxAuthnRequestAge()); err != nil {
+	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxAuthnRequestAge()); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -2600,7 +2619,7 @@ func (DefaultAssertionMaker) MakeAssertion(req *IdpAuthnRequest, session *Sessio
 
 	// allow for some clock skew in the validity period. This uses our own clock, because the
 	// request and therefore its IssueInstant are not authenticated.
-	notBefore := req.Now.Add(-1 * MaxClockSkew)
+	notBefore := req.Now.Add(-time.Duration(req.IDP.clockSkew()))
 	notOnOrAfter := req.Now.Add(issuance.AssertionLifetime)
 
 	// The ID is taken first so that a transient NameID doesn't change it.
@@ -3558,9 +3577,9 @@ const DefaultMinimumECKeySize = 256
 
 // DefaultEncryptionKeyEnforcer is the default EncryptionKeyEnforcer. With no options set it refuses an RSA key
 // shorter than DefaultMinimumRSAKeySize, an elliptic curve key on a curve of fewer than DefaultMinimumECKeySize
-// bits, and a certificate which is expired or not yet valid at the time of the request, allowing MaxClockSkew
-// either way, or which has a KeyUsage extension that doesn't assert keyEncipherment for an RSA key or keyAgreement
-// for an elliptic curve key. A certificate without a KeyUsage extension is not restricted, as RFC 5280
+// bits, and a certificate which is expired or not yet valid at the time of the request, allowing the MaxClockSkew
+// of the identity provider either way, or which has a KeyUsage extension that doesn't assert keyEncipherment for an
+// RSA key or keyAgreement for an elliptic curve key. A certificate without a KeyUsage extension is not restricted, as RFC 5280
 // §4.2.1.3 describes. A key that the metadata gives only as a ds:KeyValue has no certificate, so only its size is
 // checked, which is all that MetaIOP §2.6.1 would have a consumer look at in a certificate too.
 //
@@ -3598,11 +3617,13 @@ func (e DefaultEncryptionKeyEnforcer) EnforceEncryptionKey(req *IdpAuthnRequest,
 	cert := key.Certificate
 
 	if cert != nil && !e.IgnoreValidityPeriod {
-		if cert.NotBefore.After(req.Now.Add(MaxClockSkew)) {
+		skew := time.Duration(req.IDP.clockSkew())
+
+		if cert.NotBefore.After(req.Now.Add(skew)) {
 			return fmt.Errorf("the certificate is not yet valid: it is valid from %s", cert.NotBefore.UTC().Format(time.RFC3339))
 		}
 
-		if cert.NotAfter.Before(req.Now.Add(-MaxClockSkew)) {
+		if cert.NotAfter.Before(req.Now.Add(-skew)) {
 			return fmt.Errorf("the certificate expired at %s", cert.NotAfter.UTC().Format(time.RFC3339))
 		}
 	}

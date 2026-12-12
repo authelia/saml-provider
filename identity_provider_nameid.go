@@ -358,7 +358,7 @@ func (idp *IdentityProvider) checkAffiliation(r *http.Request, serviceProviderID
 
 	now := TimeNow()
 
-	if expiredAt(entity.ValidUntil, now) || roleExpiredAt(entity.AffiliationDescriptor.ValidUntil, now) {
+	if idp.clockSkew().expiredAt(entity.ValidUntil, now) || idp.clockSkew().roleExpiredAt(entity.AffiliationDescriptor.ValidUntil, now) {
 		return fmt.Errorf("%w: the affiliation %q has expired", ErrInvalidNameIDPolicy, affiliationID)
 	}
 

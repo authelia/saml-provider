@@ -390,7 +390,7 @@ func (idp *IdentityProvider) defaultSignatureMethod() string {
 
 // resolveAssertionLifetime returns the lifetime that an Issuance gives, or the default if it gives none, and an error
 // if it is negative or too short to be written (see checkValidityPrecision).
-func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration) (time.Duration, error) {
+func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration, skew clockSkew) (time.Duration, error) {
 	if lifetime < 0 {
 		return 0, errors.New("AssertionLifetime must not be negative")
 	}
@@ -399,7 +399,7 @@ func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration) (time.Dur
 		lifetime = defaultLifetime
 	}
 
-	return lifetime, checkValidityPrecision(lifetime)
+	return lifetime, checkValidityPrecision(lifetime, skew)
 }
 
 // checkValidityPrecision returns an error if an assertion with this lifetime would be valid for less than the
@@ -407,9 +407,9 @@ func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration) (time.Dur
 // NotBefore and NotOnOrAfter could then be written as the same instant, and no instant would be valid. A window of a
 // millisecond or more is always written with NotBefore before NotOnOrAfter, as rounding to the millisecond keeps two
 // times a millisecond apart.
-func checkValidityPrecision(lifetime time.Duration) error {
-	if MaxClockSkew+lifetime < time.Millisecond {
-		return fmt.Errorf("AssertionLifetime %s with MaxClockSkew %s is shorter than the millisecond that the validity of an assertion is written to", lifetime, MaxClockSkew)
+func checkValidityPrecision(lifetime time.Duration, skew clockSkew) error {
+	if time.Duration(skew)+lifetime < time.Millisecond {
+		return fmt.Errorf("AssertionLifetime %s with MaxClockSkew %s is shorter than the millisecond that the validity of an assertion is written to", lifetime, time.Duration(skew))
 	}
 
 	return nil
@@ -432,7 +432,7 @@ func (idp *IdentityProvider) defaultIssuance() (Issuance, error) {
 		defaults.AssertionLifetime = MaxIssueDelay
 	}
 
-	if err := checkValidityPrecision(defaults.AssertionLifetime); err != nil {
+	if err := checkValidityPrecision(defaults.AssertionLifetime, idp.clockSkew()); err != nil {
 		return defaults, err
 	}
 
@@ -530,7 +530,7 @@ func (idp *IdentityProvider) completeIssuance(req IssuanceRequest, issuance Issu
 		issuance.DigestMethod = req.Defaults.DigestMethod
 	}
 
-	lifetime, err := resolveAssertionLifetime(issuance.AssertionLifetime, req.Defaults.AssertionLifetime)
+	lifetime, err := resolveAssertionLifetime(issuance.AssertionLifetime, req.Defaults.AssertionLifetime, idp.clockSkew())
 	if err != nil {
 		return Issuance{}, err
 	}

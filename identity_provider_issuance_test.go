@@ -447,7 +447,7 @@ func TestIssuanceAssertionLifetime(t *testing.T) {
 	confirmation := req.Assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
 	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(10*time.Minute)))
 	assert.True(t, confirmation.NotOnOrAfter.Equal(TimeNow().Add(10*time.Minute)))
-	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-MaxClockSkew)))
+	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)))
 
 	// A service provider that the policy doesn't name gets the lifetime of the identity provider.
 	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{

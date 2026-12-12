@@ -672,7 +672,7 @@ func TestNameIDMappingRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) {
-				request.IssueInstant = TimeNow().Add(-MaxIssueDelay - MaxClockSkew)
+				request.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},

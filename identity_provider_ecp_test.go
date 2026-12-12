@@ -632,7 +632,7 @@ func TestServeECPRequestStatuses(t *testing.T) {
 		},
 		{
 			name:    "expired",
-			request: func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(-MaxIssueDelay - MaxClockSkew) },
+			request: func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew) },
 			top:     StatusRequester, second: StatusRequestDenied,
 		},
 		{

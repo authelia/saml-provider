@@ -211,7 +211,7 @@ func TestMetadataVerifierRefuses(t *testing.T) {
 			err:  "metadata must be an EntityDescriptor or an EntitiesDescriptor",
 		},
 		"expired": {
-			data: signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(-MaxClockSkew)+`"/>`),
+			data: signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(-defaultMaxClockSkew)+`"/>`),
 			err:  "signed metadata has expired",
 		},
 		"no validUntil with MaxValidity": {
@@ -220,7 +220,7 @@ func TestMetadataVerifierRefuses(t *testing.T) {
 			err:      "signed metadata has no validUntil",
 		},
 		"validUntil beyond MaxValidity": {
-			data:     signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(14*24*time.Hour+MaxClockSkew+time.Second)+`"/>`),
+			data:     signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(14*24*time.Hour+defaultMaxClockSkew+time.Second)+`"/>`),
 			verifier: &MetadataVerifier{Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
 			err:      "signed metadata is valid for longer than 336h0m0s",
 		},
@@ -366,13 +366,13 @@ func TestMetadataVerifierAllowsClockSkew(t *testing.T) {
 		maxValidity time.Duration
 		err         string
 	}{
-		"expired within the clock skew":          {validUntil: -MaxClockSkew + time.Second},
-		"expired the clock skew ago":             {validUntil: -MaxClockSkew, err: "signed metadata has expired"},
+		"expired within the clock skew":          {validUntil: -defaultMaxClockSkew + time.Second},
+		"expired the clock skew ago":             {validUntil: -defaultMaxClockSkew, err: "signed metadata has expired"},
 		"at MaxValidity":                         {validUntil: maxValidity, maxValidity: maxValidity},
-		"beyond MaxValidity, within the skew":    {validUntil: maxValidity + MaxClockSkew, maxValidity: maxValidity},
-		"beyond MaxValidity and the clock skew":  {validUntil: maxValidity + MaxClockSkew + time.Second, maxValidity: maxValidity, err: "signed metadata is valid for longer than 336h0m0s"},
-		"expired within the skew, MaxValidity":   {validUntil: -MaxClockSkew + time.Second, maxValidity: maxValidity},
-		"expired the skew ago, with MaxValidity": {validUntil: -MaxClockSkew, maxValidity: maxValidity, err: "signed metadata has expired"},
+		"beyond MaxValidity, within the skew":    {validUntil: maxValidity + defaultMaxClockSkew, maxValidity: maxValidity},
+		"beyond MaxValidity and the clock skew":  {validUntil: maxValidity + defaultMaxClockSkew + time.Second, maxValidity: maxValidity, err: "signed metadata is valid for longer than 336h0m0s"},
+		"expired within the skew, MaxValidity":   {validUntil: -defaultMaxClockSkew + time.Second, maxValidity: maxValidity},
+		"expired the skew ago, with MaxValidity": {validUntil: -defaultMaxClockSkew, maxValidity: maxValidity, err: "signed metadata has expired"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			v := &MetadataVerifier{Certificates: verifier.Certificates, MaxValidity: tc.maxValidity}

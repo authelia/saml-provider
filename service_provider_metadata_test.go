@@ -13,13 +13,13 @@ import (
 )
 
 func TestCurrentMetadataNil(t *testing.T) {
-	assert.True(t, CurrentMetadata(nil, time.Now()) == nil)
+	assert.True(t, (&IdentityProvider{}).CurrentMetadata(nil, time.Now()) == nil)
 }
 
 func TestCurrentMetadata(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 	// SAML2Int SDP-G01: a validUntil has passed once it is MaxClockSkew ago, and not a second sooner.
-	before, after := now.Add(-MaxClockSkew), now.Add(-MaxClockSkew+time.Second)
+	before, after := now.Add(-defaultMaxClockSkew), now.Add(-defaultMaxClockSkew+time.Second)
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}
@@ -49,7 +49,7 @@ func TestCurrentMetadata(t *testing.T) {
 			metadata := &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: tc.entity, SPSSODescriptors: tc.descriptors}
 			original := len(metadata.SPSSODescriptors)
 
-			current := CurrentMetadata(metadata, now)
+			current := (&IdentityProvider{}).CurrentMetadata(metadata, now)
 			// The input is not modified.
 			assert.Len(t, metadata.SPSSODescriptors, original)
 
@@ -74,7 +74,7 @@ func TestCurrentMetadata(t *testing.T) {
 func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 	expire := func(test *IdentityProviderTest) {
 		metadata := test.SP.Metadata()
-		expired := TimeNow().Add(-MaxClockSkew)
+		expired := TimeNow().Add(-defaultMaxClockSkew)
 		metadata.ValidUntil = expired
 		test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
@@ -181,7 +181,7 @@ func TestParseServiceProviderMetadataGroupValidUntil(t *testing.T) {
 func TestCheckServiceProviderMetadata(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 	// SAML2Int SDP-G01: a validUntil has passed once it is MaxClockSkew ago, and not a second sooner.
-	before, after := now.Add(-MaxClockSkew), now.Add(-MaxClockSkew+time.Second)
+	before, after := now.Add(-defaultMaxClockSkew), now.Add(-defaultMaxClockSkew+time.Second)
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}

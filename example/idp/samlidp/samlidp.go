@@ -33,6 +33,10 @@ type Options struct {
 	Observer saml.Observer
 	Store    Store
 
+	// MaxClockSkew is how far the clock of another party may be behind or ahead. Defaults to
+	// three minutes. See saml.IdentityProvider.MaxClockSkew.
+	MaxClockSkew time.Duration
+
 	// EntityID is the entity identifier of the identity provider. Defaults to the URL of the
 	// metadata, which is URL with /metadata appended. See saml.IdentityProvider.EntityID.
 	EntityID string
@@ -185,6 +189,7 @@ func New(opts Options) (*Server, error) {
 			LoginURL:     loginURL,
 			LogoutURL:    logoutURL,
 
+			MaxClockSkew:           opts.MaxClockSkew,
 			MaxAuthnRequestAge:     maxLoginDuration,
 			AttributeReleasePolicy: opts.AttributeReleasePolicy,
 			NameIDProvider:         opts.NameIDProvider,

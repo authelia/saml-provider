@@ -918,13 +918,13 @@ func TestManageNameIDRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = TimeNow().Add(-MaxIssueDelay - MaxClockSkew)
+				request.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		"issued in the future": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = TimeNow().Add(MaxClockSkew + time.Minute)
+				request.IssueInstant = TimeNow().Add(defaultMaxClockSkew + time.Minute)
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -1246,7 +1246,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		checkStatus(t, serve(older.Copy()).Status, StatusSuccess, "")
 		require.Equal(t, store.calls(), 1)
 		assert.True(t, strings.HasPrefix(store.keys[0], replayKindManageNameIDRequest+":"))
-		assert.True(t, store.expiries[0].Equal(TimeNow().Add(MaxIssueDelay+2*MaxClockSkew)))
+		assert.True(t, store.expiries[0].Equal(TimeNow().Add(MaxIssueDelay+2*defaultMaxClockSkew)))
 
 		newer, _ := manageNameIDRequestElement(test, soapManageNameIDTestURL, newID("alias-two"))
 		checkStatus(t, serve(signTestElement(t, &test.SP, newer)).Status, StatusSuccess, "")

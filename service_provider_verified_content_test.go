@@ -113,7 +113,7 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 	doc.Root().RemoveChild(doc.Root().SelectElement("Signature"))
 
 	issued := TimeNow()
-	later := issued.Add(MaxIssueDelay + MaxClockSkew)
+	later := issued.Add(MaxIssueDelay + defaultMaxClockSkew)
 	now := later.UTC().Format(time.RFC3339)
 	doc.Root().CreateAttr("IssueInstant", now)
 	unsigned, err := doc.WriteToString()

@@ -244,25 +244,24 @@ type ServiceProvider struct {
 	// ValidateRequestID allows you to override the default request ID validation.
 	// If nil, the default request ID validation is used.
 	ValidateRequestID func(response Response, possibleRequestIDs []string) error
+
+	// MaxClockSkew is how far the clock of the identity provider may be behind or ahead of the clock of this service
+	// provider. It is allowed for, in either direction, on every IssueInstant, NotBefore and NotOnOrAfter that the
+	// identity provider states (SAML2Int SDP-G01). Zero means three minutes, and a negative value means none,
+	// so that every time is checked exactly.
+	MaxClockSkew time.Duration
+}
+
+// clockSkew returns the clock skew that MaxClockSkew allows.
+func (sp *ServiceProvider) clockSkew() clockSkew {
+	return newClockSkew(sp.MaxClockSkew)
 }
 
 // MaxIssueDelay is the longest allowed time between the IssueInstant of a message or an assertion and the time at
 // which it is received, by the service provider and by the identity provider. This is used to prevent old messages
-// from being replayed. MaxClockSkew is allowed on top of it, at both ends: a message is accepted from MaxClockSkew
-// before its IssueInstant until MaxIssueDelay and MaxClockSkew after it.
+// from being replayed. The MaxClockSkew of the provider is allowed on top of it, at both ends: a message is accepted
+// from MaxClockSkew before its IssueInstant until MaxIssueDelay and MaxClockSkew after it.
 var MaxIssueDelay = time.Second * 90
-
-// MaxClockSkew is how far the clock of another party may be behind or ahead of the clock of this one. It is
-// allowed for, in either direction, wherever a time that another party stated is checked: an IssueInstant, a
-// NotBefore, a NotOnOrAfter, and the validUntil of metadata (SAML2Int SDP-G01). It defaults to 180 seconds
-// (matches shibboleth).
-//
-// SAML2Int SDP-G01 requires a deployment to allow between three and five minutes. The value is used as it is set
-// and is not held to that range: zero checks every time exactly, which tests and a deployment whose parties share
-// a clock may want, and a deployment whose peers keep time badly may need more than five minutes. Outside the
-// range the deployment is outside the profile. It must not be negative, and must be set before any request is
-// served.
-var MaxClockSkew = time.Second * 180
 
 // DefaultValidDuration is how long we assert that the SP metadata is valid.
 const DefaultValidDuration = time.Hour * 24 * 2
@@ -1067,7 +1066,7 @@ func (sp *ServiceProvider) parseArtifactResponse(artifactResponseEl *etree.Eleme
 			return nil, retErr
 		}
 
-		if err := checkIssueInstant("response", artifactResponse.IssueInstant, now, MaxIssueDelay); err != nil {
+		if err := sp.clockSkew().checkIssueInstant("response", artifactResponse.IssueInstant, now, MaxIssueDelay); err != nil {
 			retErr.PrivateErr = err
 			return nil, retErr
 		}
@@ -1216,7 +1215,7 @@ func (sp *ServiceProvider) parseResponse(responseEl *etree.Element, possibleRequ
 			return nil, err
 		}
 
-		if err := checkIssueInstant("response", response.IssueInstant, now, MaxIssueDelay); err != nil {
+		if err := sp.clockSkew().checkIssueInstant("response", response.IssueInstant, now, MaxIssueDelay); err != nil {
 			return nil, err
 		}
 
@@ -1566,7 +1565,7 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 // the failure. (The digital signature on the assertion is not checked -- this
 // should be done before calling this function).
 func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
-	if err := checkIssueInstant("assertion", assertion.IssueInstant, now, MaxIssueDelay); err != nil {
+	if err := sp.clockSkew().checkIssueInstant("assertion", assertion.IssueInstant, now, MaxIssueDelay); err != nil {
 		return err
 	}
 
@@ -1579,11 +1578,11 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 	}
 
 	if assertion.Conditions != nil {
-		if beforeValidity(assertion.Conditions.NotBefore, now) {
+		if sp.clockSkew().beforeValidity(assertion.Conditions.NotBefore, now) {
 			return fmt.Errorf("assertion Conditions is not yet valid")
 		}
 
-		if pastValidity(assertion.Conditions.NotOnOrAfter, now) {
+		if sp.clockSkew().pastValidity(assertion.Conditions.NotOnOrAfter, now) {
 			return fmt.Errorf("assertion Conditions is expired")
 		}
 	}
@@ -1640,7 +1639,7 @@ func (sp *ServiceProvider) validateBearerSubjectConfirmation(subjectConfirmation
 		return fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", sp.AcsURL.String())
 	}
 
-	if pastValidity(data.NotOnOrAfter, now) {
+	if sp.clockSkew().pastValidity(data.NotOnOrAfter, now) {
 		return fmt.Errorf("assertion SubjectConfirmationData is expired")
 	}
 
@@ -2300,7 +2299,7 @@ func (sp *ServiceProvider) validateLogoutResponse(resp *LogoutResponse, possible
 		return fmt.Errorf("`Destination` does not match SloURL (expected %q)", sp.SloURL.String())
 	}
 
-	if err := checkIssueInstant("response", resp.IssueInstant, TimeNow(), MaxIssueDelay); err != nil {
+	if err := sp.clockSkew().checkIssueInstant("response", resp.IssueInstant, TimeNow(), MaxIssueDelay); err != nil {
 		return err
 	}
 
