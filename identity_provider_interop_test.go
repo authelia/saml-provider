@@ -310,7 +310,7 @@ func TestCacheDurationAbsentIsOmitted(t *testing.T) {
 }
 
 func TestCacheDurationRejectsInvalidValue(t *testing.T) {
-	for _, value := range []string{"", "1h", "P", "PT1H "} {
+	for _, value := range []string{"", "1h", "P", "PT1 H"} {
 		doc := `<AffiliationDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" affiliationOwnerID="https://sp" cacheDuration="` + value + `"/>`
 		assert.True(t, xml.Unmarshal([]byte(doc), &AffiliationDescriptor{}) != nil, value)
 	}

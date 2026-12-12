@@ -29,7 +29,7 @@ func CurrentMetadata(metadata *EntityDescriptor, now time.Time) *EntityDescripto
 	current := *metadata
 
 	current.SPSSODescriptors = slices.DeleteFunc(slices.Clone(metadata.SPSSODescriptors), func(descriptor SPSSODescriptor) bool {
-		return descriptor.ValidUntil != nil && expiredAt(*descriptor.ValidUntil, now)
+		return roleExpiredAt(descriptor.ValidUntil, now)
 	})
 	if len(current.SPSSODescriptors) == 0 {
 		return nil

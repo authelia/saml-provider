@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,15 +23,18 @@ func (d Duration) MarshalText() ([]byte, error) {
 
 	out := "PT"
 
+	// The magnitude of the least duration is one more than that of the greatest, so it only fits unsigned.
+	magnitude := uint64(d) //nolint:gosec // G115: a negative duration wraps, and is negated below.
+
 	if d < 0 {
-		d *= -1
+		magnitude = -magnitude
 		out = "-" + out
 	}
 
-	h := time.Duration(d) / time.Hour
-	m := time.Duration(d) % time.Hour / time.Minute
-	s := time.Duration(d) % time.Minute / time.Second
-	ns := time.Duration(d) % time.Second
+	h := magnitude / uint64(time.Hour)
+	m := magnitude % uint64(time.Hour) / uint64(time.Minute)
+	s := magnitude % uint64(time.Minute) / uint64(time.Second)
+	ns := magnitude % uint64(time.Second)
 
 	if h > 0 {
 		out += fmt.Sprintf("%dH", h)
@@ -60,100 +64,89 @@ const (
 
 var (
 	durationRegexp     = regexp.MustCompile(`^(-?)P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(.+))?$`)
-	durationTimeRegexp = regexp.MustCompile(`^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$`)
+	durationTimeRegexp = regexp.MustCompile(`^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.(\d+))?S)?$`)
 )
 
-// UnmarshalText implements the [encoding.TextUnmarshaler] interface.
-//
-//nolint:gocyclo // Complexity is inherent to the specification being implemented.
+// xmlWhiteSpace is the white space of XML, which XML Schema collapses in a value of any type but a string, so that
+// around the value is not part of it.
+const xmlWhiteSpace = " \t\r\n"
+
+// trimXMLSpace returns s without the white space around it.
+func trimXMLSpace(s string) string {
+	return strings.Trim(s, xmlWhiteSpace)
+}
+
+// UnmarshalText implements the [encoding.TextUnmarshaler] interface. White space around the duration is ignored. An
+// xsd:duration has no limits, so one that is too long for a Duration is read as the longest there is, and digits of
+// the seconds beyond the nanoseconds are dropped.
 func (d *Duration) UnmarshalText(text []byte) error {
 	if text == nil {
 		*d = 0
 		return nil
 	}
 
-	var (
-		out  time.Duration
-		sign time.Duration = 1
-	)
-
-	match := durationRegexp.FindStringSubmatch(string(text))
+	match := durationRegexp.FindStringSubmatch(trimXMLSpace(string(text)))
 	if match == nil || strings.Join(match[2:6], "") == "" {
 		return fmt.Errorf("invalid duration (%s)", text)
 	}
 
-	if match[1] == "-" {
-		sign = -1
-	}
-
-	if match[2] != "" {
-		y, err := strconv.Atoi(match[2])
-		if err != nil {
-			return fmt.Errorf("invalid duration years (%s): %s", text, err)
-		}
-
-		out += time.Duration(y) * year
-	}
-
-	if match[3] != "" {
-		m, err := strconv.Atoi(match[3])
-		if err != nil {
-			return fmt.Errorf("invalid duration months (%s): %s", text, err)
-		}
-
-		out += time.Duration(m) * month
-	}
-
-	if match[4] != "" {
-		d, err := strconv.Atoi(match[4])
-		if err != nil {
-			return fmt.Errorf("invalid duration days (%s): %s", text, err)
-		}
-
-		out += time.Duration(d) * day
-	}
+	var clock [5]string
 
 	if match[5] != "" {
-		match := durationTimeRegexp.FindStringSubmatch(match[5])
-		if match == nil {
+		found := durationTimeRegexp.FindStringSubmatch(match[5])
+		if found == nil {
 			return fmt.Errorf("invalid duration (%s)", text)
 		}
 
-		if match[1] != "" {
-			h, err := strconv.Atoi(match[1])
-			if err != nil {
-				return fmt.Errorf("invalid duration hours (%s): %s", text, err)
-			}
-
-			out += time.Duration(h) * time.Hour
-		}
-
-		if match[2] != "" {
-			m, err := strconv.Atoi(match[2])
-			if err != nil {
-				return fmt.Errorf("invalid duration minutes (%s): %s", text, err)
-			}
-
-			out += time.Duration(m) * time.Minute
-		}
-
-		if match[3] != "" {
-			s, err := strconv.ParseFloat(match[3], 64)
-			if err != nil {
-				return fmt.Errorf("invalid duration seconds (%s): %s", text, err)
-			}
-
-			out += time.Duration(s * float64(time.Second))
-		}
+		copy(clock[:], found)
 	}
 
-	*d = Duration(sign * out)
+	// The limit is the magnitude of the least duration, or of the greatest.
+	limit := uint64(math.MaxInt64)
+	if match[1] == "-" {
+		limit++
+	}
+
+	var magnitude uint64
+
+	for _, component := range []struct {
+		digits string
+		unit   uint64
+	}{
+		{match[2], uint64(year)},
+		{match[3], uint64(month)},
+		{match[4], uint64(day)},
+		{clock[1], uint64(time.Hour)},
+		{clock[2], uint64(time.Minute)},
+		{clock[3], uint64(time.Second)},
+		{(clock[4] + "000000000")[:9], uint64(time.Nanosecond)},
+	} {
+		if component.digits == "" {
+			continue
+		}
+
+		// The digits are known to be digits, so the only error is that the number is out of range.
+		n, err := strconv.ParseUint(component.digits, 10, 64)
+		if err != nil || n > (limit-magnitude)/component.unit {
+			magnitude = limit
+
+			break
+		}
+
+		magnitude += n * component.unit
+	}
+
+	if match[1] == "-" {
+		magnitude = -magnitude
+	}
+
+	*d = Duration(magnitude) //nolint:gosec // G115: the magnitude is limited above, and wraps to the negative as it is meant to.
 
 	return nil
 }
 
 // XSDDuration is an xsd:duration kept in its original lexical form, so that calendar components such as
-// months survive parsing and emission. The empty value means the duration is absent.
+// months survive parsing and emission, without the white space around it. The empty value means the duration is absent.
 type XSDDuration string
 
 // MarshalXMLAttr implements the [xml.MarshalerAttr] interface. The attribute is omitted if the value is empty.
@@ -171,7 +164,7 @@ func (d *XSDDuration) UnmarshalText(text []byte) error {
 		return err
 	}
 
-	*d = XSDDuration(text)
+	*d = XSDDuration(trimXMLSpace(string(text)))
 
 	return nil
 }

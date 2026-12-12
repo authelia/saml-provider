@@ -2297,20 +2297,19 @@ func (req *IdpAuthnRequest) getACSEndpoint() error {
 func (req *IdpAuthnRequest) useRequestedACSEndpoint(index, location string) error {
 	bindings := req.acsBindings()
 
-	// The index is an xs:unsignedShort, so "01" and " 1 " name index 1. The plus sign is only in the lexical
-	// space of XSD 1.1, and not of the XSD 1.0 that SAML uses, but there is only one index "+1" can mean.
-	var number uint64
+	// The index is an xs:unsignedShort, so "01" and " 1 " name index 1.
+	var number int
 
 	if index != "" {
 		var err error
-		if number, err = strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(index), "+"), 10, 16); err != nil {
+		if number, err = parseUnsignedShort(index); err != nil {
 			return fmt.Errorf("the AssertionConsumerServiceIndex %q is not an unsigned short: %w", index, os.ErrNotExist)
 		}
 	}
 
 	for _, match := range []func(endpoint IndexedEndpoint) bool{
 		func(endpoint IndexedEndpoint) bool {
-			return index != "" && endpoint.Index >= 0 && uint64(endpoint.Index) == number
+			return index != "" && endpoint.Index == number
 		},
 		func(endpoint IndexedEndpoint) bool { return location != "" && endpoint.Location == location },
 	} {
