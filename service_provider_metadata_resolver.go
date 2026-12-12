@@ -161,6 +161,9 @@ type ServiceProviderMetadataResolver struct {
 	maxSize     int64
 	skew        clockSkew
 
+	// accept is the Accept header of a request.
+	accept string
+
 	mu      sync.Mutex
 	started bool
 	closed  bool
@@ -257,6 +260,7 @@ func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOpti
 		timeout:     opts.FetchTimeout,
 		maxSize:     opts.MaxSize,
 		skew:        newClockSkew(opts.MaxClockSkew),
+		accept:      "application/samlmetadata+xml, application/xml;q=0.9, text/xml;q=0.8",
 	}
 
 	if r.minInterval < 0 || r.maxInterval < 0 || r.timeout < 0 || r.maxSize < 0 {
@@ -610,16 +614,20 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 	return snapshot, validators, err
 }
 
+// errMetadataNotFound is returned when a server answers that there is nothing at the URL.
+var errMetadataNotFound = errors.New("unexpected status 404 Not Found")
+
 // fetchURL returns the document at location and what identifies it, or no document if previous still does.
 func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location string, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
+	// The location is configured, but for the entity ID of a metadata query, which is escaped as one segment of its path.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil) //nolint:gosec // G704: see above.
 	if err != nil {
 		return nil, none, err
 	}
 
-	req.Header.Set("Accept", "application/samlmetadata+xml, application/xml;q=0.9, text/xml;q=0.8")
+	req.Header.Set("Accept", r.accept)
 
 	conditional := previous.etag != "" || previous.lastModified != ""
 
@@ -631,7 +639,7 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 		req.Header.Set("If-Modified-Since", previous.lastModified)
 	}
 
-	resp, err := r.client.Do(req)
+	resp, err := r.client.Do(req) //nolint:gosec // G704: see above.
 	if err != nil {
 		return nil, none, err
 	}
@@ -641,6 +649,8 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 	switch {
 	case resp.StatusCode == http.StatusNotModified && conditional:
 		return nil, previous, nil
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, none, errMetadataNotFound
 	case resp.StatusCode != http.StatusOK:
 		return nil, none, fmt.Errorf("unexpected status %s", resp.Status)
 	}
@@ -661,7 +671,7 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 func (r *ServiceProviderMetadataResolver) readFile(path string, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
-	file, err := os.Open(path)
+	file, err := os.Open(path) //nolint:gosec // G703: the path is configured.
 	if err != nil {
 		return nil, none, err
 	}
@@ -764,7 +774,7 @@ func (s *metadataSource) checkValidUntil(validUntil, now time.Time) error {
 // element doesn't have it. Only an attribute in no namespace counts. A cacheDuration that can't be parsed, or
 // isn't positive, counts as none, as it only decides when to ask again.
 func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration time.Duration, err error) {
-	decoder := xml.NewDecoder(bytes.NewReader(data))
+	decoder := xml.NewDecoder(bytes.NewReader(data)) //nolint:gosec // G709: limited in size, and only the attributes of the root are read.
 
 	for {
 		token, err := decoder.Token()

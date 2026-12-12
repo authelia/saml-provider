@@ -82,8 +82,8 @@ const (
 	// reported when it fails.
 	EventMetadata EventKind = "metadata"
 
-	// EventMetadataRefresh is a refresh of a source of a ServiceProviderMetadataResolver, which is only reported
-	// when it fails.
+	// EventMetadataRefresh is a refresh of a source of a ServiceProviderMetadataResolver, or a request of a
+	// ServiceProviderMetadataQuery, which is only reported when it fails.
 	EventMetadataRefresh EventKind = "metadata_refresh"
 )
 
