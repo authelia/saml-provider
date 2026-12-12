@@ -299,7 +299,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     that isn't a SOAP 1.1 envelope gets a SOAP fault. The signed `LogoutResponse` is answered on the same connection.
     `TerminateSession` is called without the browser's cookies, and headers it sets are discarded.
   - With a `SessionProvider` that also implements `SessionParticipantProvider`, a SOAP `LogoutRequest` ends the
-    session and then logs every other participant out over SOAP, in turn, before it is answered. `LogoutStateProvider`
+    session and then logs every other participant out over SOAP before it is answered. `LogoutStateProvider`
     is not needed, as nothing is saved. A participant with no SOAP `SingleLogoutService` can't be reached without the
     browser, so it is skipped, and the answer is `Success` with a `PartialLogout` second-level status. The status is
     otherwise as for the front channel.
@@ -308,10 +308,12 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     its `Timeout` is 0. The SP's `LogoutResponse` is verified if it is signed, and may be unsigned only when it comes
     back over TLS on the connection the IdP opened; over plain http, with `AllowInsecureServiceProviderEndpoints`, it
     must be signed. A client whose transport skips certificate verification removes that authentication. One that is a SOAP fault, not HTTP 200, or not `Success` counts as not logged out.
-  - Participants are contacted over SOAP one at a time, so a logout can take up to the number of SOAP participants
-    times the timeout of `HTTPClient`, and the client of an SP that sent its `LogoutRequest` over SOAP may time out
-    first. The outgoing requests are not cancelled when the incoming one is, so the remaining participants are still
-    logged out.
+  - Participants are contacted over SOAP at the same time, so each is sent its `LogoutRequest` whatever becomes of the
+    others (SAMLCore §3.7.3.2), and the timeout of `HTTPClient` bounds them together rather than one by one. One that
+    doesn't answer in time counts as not logged out. Only `HTTPClient` is used concurrently, not the interfaces of the
+    `IdentityProvider`. On the front channel this is done when the logout comes to the first participant that is only
+    reached over SOAP. The outgoing requests are not cancelled when the incoming one is, so every participant is still
+    contacted if the client of the SP that sent its `LogoutRequest` over SOAP times out first.
   - A SOAP `SingleLogoutService` must be `https`: unlike an endpoint the browser is sent to, an `http` one on a
     loopback host is refused, as the IdP itself would connect to it (`CheckServiceProviderBackChannelEndpoint`).
     `AllowInsecureServiceProviderEndpoints` allows any `http` URL.

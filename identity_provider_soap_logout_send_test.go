@@ -174,7 +174,8 @@ func (f *propagationFixture) sendToB(t *testing.T) *LogoutState {
 	endpoint, err := f.test.IDP.logoutRequestEndpoint(f.b.Metadata(), backChannelLogoutBindings...)
 	require.NoError(t, err)
 
-	f.test.IDP.sendSOAPLogoutRequest(httptest.NewRequest(http.MethodGet, "/logout", nil), state, 0, f.b.Metadata(), endpoint)
+	f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
+		[]*soapLogoutExchange{{participant: 0, metadata: f.b.Metadata(), endpoint: endpoint}})
 
 	assert.Equal(t, state.Current, -1)
 	assert.Equal(t, state.PendingRequestID, "")
@@ -429,7 +430,8 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 			state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 			require.Len(t, state.Participants, 1)
 
-			f.test.IDP.sendSOAPLogoutRequest(httptest.NewRequest(http.MethodGet, "/logout", nil), state, 0, f.b.Metadata(), endpoint)
+			f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
+				[]*soapLogoutExchange{{participant: 0, metadata: f.b.Metadata(), endpoint: endpoint}})
 
 			assert.Equal(t, state.Participants[0].Outcome, LogoutOutcomeFailed)
 			assert.Contains(t, state.Participants[0].Reason, tc.reason)

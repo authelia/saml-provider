@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,10 +84,15 @@ func withGCMEncryptedAssertions(t *testing.T, response []byte, key *rsa.PrivateK
 //     fmt.Printf("%s\n", x4)
 
 type testRandomReader struct {
+	// mu guards Next, as service providers that answer the identity provider at the same time share the reader.
+	mu   sync.Mutex
 	Next byte
 }
 
 func (tr *testRandomReader) Read(p []byte) (n int, err error) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+
 	for i := 0; i < len(p); i++ {
 		p[i] = tr.Next
 		tr.Next += 2
