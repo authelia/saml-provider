@@ -41,6 +41,16 @@ type Options struct {
 	// name identifier as an EncryptedID, and sends it as one in a LogoutRequest.
 	EncryptNameID bool
 
+	// EncryptionCertificate and EncryptionKey set the saml.ServiceProvider fields of the same name, the key pair that
+	// the identity provider encrypts to. If they are nil, Certificate and Key are used. Key is always what requests,
+	// and the session and tracked request cookies, are signed with.
+	EncryptionCertificate *x509.Certificate
+	EncryptionKey         crypto.PrivateKey
+
+	// DecryptionKeys sets saml.ServiceProvider.DecryptionKeys, further key pairs which are decrypted with but which the
+	// metadata doesn't publish, so that the encryption key can be changed without downtime.
+	DecryptionKeys []saml.DecryptionKey
+
 	// MaxClockSkew sets saml.ServiceProvider.MaxClockSkew, how far the clock of the identity provider may be behind or
 	// ahead. Zero means three minutes, and a negative value means none.
 	MaxClockSkew time.Duration
@@ -161,6 +171,9 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		DefaultRedirectURI:    opts.DefaultRedirectURI,
 		LogoutBindings:        opts.LogoutBindings,
 		EncryptNameID:         opts.EncryptNameID,
+		EncryptionCertificate: opts.EncryptionCertificate,
+		EncryptionKey:         opts.EncryptionKey,
+		DecryptionKeys:        opts.DecryptionKeys,
 		MaxClockSkew:          opts.MaxClockSkew,
 	}
 }
@@ -192,6 +205,9 @@ func DefaultAssertionHandler(_ Options) NopAssertionHandler {
 // You can customize the behavior of the middleware in more detail by
 // replacing and/or changing Session, RequestTracker, and ServiceProvider
 // in the returned Middleware.
+//
+// It returns the error of [saml.ServiceProvider.CheckEncryptionKeys] if the
+// encryption keys are not valid.
 func New(opts Options) (*Middleware, error) {
 	m := &Middleware{
 		ServiceProvider:  DefaultServiceProvider(opts),
@@ -200,6 +216,10 @@ func New(opts Options) (*Middleware, error) {
 		OnError:          DefaultOnError,
 		Session:          DefaultSessionProvider(opts),
 		AssertionHandler: DefaultAssertionHandler(opts),
+	}
+
+	if err := m.ServiceProvider.CheckEncryptionKeys(); err != nil {
+		return nil, err
 	}
 
 	m.RequestTracker = DefaultRequestTracker(opts, &m.ServiceProvider)

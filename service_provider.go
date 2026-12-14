@@ -79,10 +79,47 @@ type ServiceProvider struct {
 	// an *rsa.PublicKey or an *ecdsa.PublicKey.
 	Key crypto.Signer
 
-	// Certificate is the public part of Key. Encrypted assertions are only
-	// advertised for an RSA certificate.
+	// Certificate is the public part of Key. The metadata publishes it for
+	// signing, and also for encryption if there is no EncryptionCertificate.
 	Certificate   *x509.Certificate
 	Intermediates []*x509.Certificate
+
+	// EncryptionCertificate and EncryptionKey are the key pair that the identity provider encrypts to, which the
+	// metadata publishes in the KeyDescriptor for encryption (SAMLMeta §2.4.1.1, errata E62). Key then only signs,
+	// and may be an elliptic curve key. They decrypt an EncryptedAssertion, an EncryptedID and an
+	// EncryptedAttribute.
+	//
+	// The key is an RSA key of at least 2048 bits, as an *rsa.PrivateKey or any other crypto.Decrypter, such as a
+	// key in a hardware security module, which is given *rsa.OAEPOptions with the digest and the hash of the MGF1
+	// mask generation function that the sender chose, and no label. If it can't decrypt with every combination,
+	// set KeyTransportMethods and KeyTransportDigestMethods to those it can.
+	//
+	// If they are nil, Certificate and Key are used, when Key is a crypto.Decrypter. The metadata then lists them
+	// for encryption if Certificate has an RSA key, and otherwise lists no encryption key, so that the identity
+	// provider has no key to encrypt to. See CheckEncryptionKeys for what is required of them, and DecryptionKeys
+	// for how to change them.
+	EncryptionCertificate *x509.Certificate
+	EncryptionKey         crypto.PrivateKey
+
+	// DecryptionKeys are further key pairs which the service provider decrypts with (SAML2Int SDP-SP38), and which
+	// the metadata never publishes. They allow the encryption key to be changed without downtime:
+	//
+	//  1. Add the next key pair here, on every instance. Nothing is encrypted to it yet.
+	//  2. Make it EncryptionCertificate and EncryptionKey, and move the previous pair here. What the identity
+	//     provider encrypts to either key is decrypted, whichever metadata it holds.
+	//  3. Remove the previous pair once the identity provider uses the new metadata, and no message encrypted to it
+	//     can still arrive. A compromised key MUST be removed at once instead.
+	//
+	// The next certificate is not published ahead of the switch, because an identity provider may encrypt to any
+	// encryption key that it finds in the metadata (Metadata Interoperability Profile §2.6.1), so a key must be
+	// decrypted with before it is published, not after.
+	//
+	// When the signing key is also the encryption key, because EncryptionCertificate is nil, and it is replaced, or
+	// an EncryptionCertificate is first set, the previous certificate and its key belong here in the same way.
+	//
+	// The requirements, and the limit of four keys, are those of IdentityProvider.DecryptionKeys, except that only
+	// RSA keys are supported, and the key to decrypt with is chosen in the same way.
+	DecryptionKeys []DecryptionKey
 
 	// HTTPClient to use during SAML artifact resolution. It should have a timeout, as the default of
 	// 30 seconds only applies when this is not set. Its CheckRedirect is not used because redirects
@@ -283,41 +320,21 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 
 	var keyDescriptors []KeyDescriptor
 
-	if sp.Certificate != nil {
-		certBytes := sp.Certificate.Raw
-		for _, intermediate := range sp.Intermediates {
-			certBytes = append(certBytes, intermediate.Raw...)
-		}
-		// Decryption requires RSA, so a certificate with any other type of key must not be advertised for it, and
-		// nor must one that nothing can be decrypted with, as the policy is not valid.
-		policy, policyErr := sp.encryptionPolicy()
-		if _, ok := sp.Certificate.PublicKey.(*rsa.PublicKey); ok && policyErr == nil {
-			keyDescriptors = append(keyDescriptors, KeyDescriptor{
-				Use: "encryption",
-				KeyInfo: KeyInfo{
-					X509Data: X509Data{
-						X509Certificates: []X509Certificate{
-							{Data: base64.StdEncoding.EncodeToString(certBytes)},
-						},
-					},
-				},
-				// Exactly the algorithms that are decrypted, those in GCM mode first.
-				EncryptionMethods: policy.encryptionMethods(false),
-			})
-		}
+	if descriptor, ok := sp.encryptionKeyDescriptor(); ok {
+		keyDescriptors = append(keyDescriptors, descriptor)
+	}
 
-		if len(sp.SignatureMethod) > 0 {
-			keyDescriptors = append(keyDescriptors, KeyDescriptor{
-				Use: "signing",
-				KeyInfo: KeyInfo{
-					X509Data: X509Data{
-						X509Certificates: []X509Certificate{
-							{Data: base64.StdEncoding.EncodeToString(certBytes)},
-						},
+	if sp.Certificate != nil && len(sp.SignatureMethod) > 0 {
+		keyDescriptors = append(keyDescriptors, KeyDescriptor{
+			Use: "signing",
+			KeyInfo: KeyInfo{
+				X509Data: X509Data{
+					X509Certificates: []X509Certificate{
+						{Data: base64.StdEncoding.EncodeToString(sp.signingCertificateData())},
 					},
 				},
-			})
-		}
+			},
+		})
 	}
 
 	sloEndpoints := make([]Endpoint, len(sp.LogoutBindings))
@@ -1365,8 +1382,94 @@ func (sp *ServiceProvider) encryptionPolicy() (*encryptionPolicy, error) {
 	return policy, nil
 }
 
-// elementDecrypter returns the decrypter of the elements which are encrypted to the service provider, which only
-// accepts the algorithms of its encryptionPolicy. With covered a signature that verified covers what is decrypted,
+// CheckEncryptionKeys returns an error unless EncryptionCertificate, EncryptionKey and DecryptionKeys are valid: each
+// certificate has its private key and the other way round, the key is an RSA key of at least 2048 bits (SAML2Int
+// SDP-MD06), the private key is that of the certificate, and the certificate allows key encipherment if it has a key
+// usage extension. The validity period of a certificate is not checked. There are no more than four DecryptionKeys.
+// Certificate and Key are not checked when they are used for encryption.
+//
+// A service provider with keys that are not valid decrypts nothing, and its Metadata has no encryption key, so that an
+// identity provider might send it assertions in plaintext. An application should call this when it is configured.
+func (sp *ServiceProvider) CheckEncryptionKeys() error {
+	_, _, err := sp.encryptionKeys()
+
+	return err
+}
+
+// encryptionKeys returns the key that the identity provider is to encrypt to, which is nil if there is none, and every
+// key that the service provider decrypts with, that one first.
+func (sp *ServiceProvider) encryptionKeys() (published *decryptionKey, keys []decryptionKey, err error) {
+	return encryptionKeyConfig{
+		owner:          "ServiceProvider",
+		certificate:    sp.EncryptionCertificate,
+		key:            sp.EncryptionKey,
+		decryptionKeys: sp.DecryptionKeys,
+		fallback:       sp.signingKeyForDecryption,
+		rsaOnly:        true,
+	}.keys()
+}
+
+// signingKeyForDecryption returns Certificate, which may be nil, and Key as a key to decrypt with, if Key can decrypt.
+// xmlenc refuses one that is not an RSA key.
+func (sp *ServiceProvider) signingKeyForDecryption() (decryptionKey, bool) {
+	key, ok := sp.Key.(crypto.Decrypter)
+	if !ok || isNilPrivateKey(sp.Key) {
+		return decryptionKey{}, false
+	}
+
+	return decryptionKey{certificate: sp.Certificate, key: key}, true
+}
+
+// encryptionKeyDescriptor returns the KeyDescriptor which publishes the key that the identity provider is to encrypt
+// to, with exactly the algorithms that are decrypted, if there is one. One that nothing can be decrypted with must not
+// be published: decryption requires an RSA key, and valid keys and algorithms. Only the one key is published, and
+// never one of DecryptionKeys, as a peer may encrypt to any that it finds (Metadata Interoperability Profile §2.6.1).
+func (sp *ServiceProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
+	published, _, err := sp.encryptionKeys()
+	if err != nil || published == nil || published.certificate == nil {
+		return KeyDescriptor{}, false
+	}
+
+	if _, ok := published.certificate.PublicKey.(*rsa.PublicKey); !ok {
+		return KeyDescriptor{}, false
+	}
+
+	policy, err := sp.encryptionPolicy()
+	if err != nil {
+		return KeyDescriptor{}, false
+	}
+
+	data := published.certificate.Raw
+	if sp.EncryptionCertificate == nil {
+		data = sp.signingCertificateData()
+	}
+
+	return KeyDescriptor{
+		Use: "encryption",
+		KeyInfo: KeyInfo{
+			X509Data: X509Data{
+				X509Certificates: []X509Certificate{
+					{Data: base64.StdEncoding.EncodeToString(data)},
+				},
+			},
+		},
+		EncryptionMethods: policy.encryptionMethods(published.agreesKeys()),
+	}, true
+}
+
+// signingCertificateData returns Certificate as the metadata has it, followed by the Intermediates.
+func (sp *ServiceProvider) signingCertificateData() []byte {
+	data := slices.Clone(sp.Certificate.Raw)
+	for _, intermediate := range sp.Intermediates {
+		data = append(data, intermediate.Raw...)
+	}
+
+	return data
+}
+
+// elementDecrypter returns the decrypter of the elements which are encrypted to the service provider, with the key
+// that its metadata publishes and then its DecryptionKeys. If the keys are not valid it decrypts with none of them. It
+// only accepts the algorithms of its encryptionPolicy. With covered a signature that verified covers what is decrypted,
 // or the caller has authenticated it otherwise; without it only a block cipher in GCM mode is decrypted (errata
 // E93). The policy must be valid.
 func (sp *ServiceProvider) elementDecrypter(covered bool) (elementDecrypter, error) {
@@ -1375,14 +1478,12 @@ func (sp *ServiceProvider) elementDecrypter(covered bool) (elementDecrypter, err
 		return elementDecrypter{}, err
 	}
 
-	decrypter := elementDecrypter{recipient: firstSet(sp.EntityID, sp.MetadataURL.String()), policy: policy, uncovered: !covered}
-
-	// xmlenc refuses a key that is not an RSA key.
-	if key, ok := sp.Key.(crypto.Decrypter); ok && !isNilPrivateKey(sp.Key) {
-		decrypter.keys = []decryptionKey{{certificate: sp.Certificate, key: key}}
+	_, keys, err := sp.encryptionKeys()
+	if err != nil {
+		return elementDecrypter{}, err
 	}
 
-	return decrypter, nil
+	return elementDecrypter{keys: keys, recipient: firstSet(sp.EntityID, sp.MetadataURL.String()), policy: policy, uncovered: !covered}, nil
 }
 
 func (sp *ServiceProvider) parseAssertion(assertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
@@ -1497,8 +1598,8 @@ func (sp *ServiceProvider) decryptChildElements(parentEl *etree.Element, encrypt
 	return nil
 }
 
-// DecryptNameID returns the NameID that an EncryptedID element holds (SAMLCore §2.2.4), decrypted with Key. It is
-// for an EncryptedID that ParseResponse doesn't see, such as that of a LogoutRequest the identity provider sent
+// DecryptNameID returns the NameID that an EncryptedID element holds (SAMLCore §2.2.4), decrypted with EncryptionKey, or
+// Key if it is not set, or one of DecryptionKeys. It is for an EncryptedID that ParseResponse doesn't see, such as that of a LogoutRequest the identity provider sent
 // (SAMLCore §3.7.1). The caller must first verify the signature of the message, and pass the EncryptedID of the
 // content that the signature covers (SAMLCore §6.2, errata E93), as it is decrypted as one that is covered, also in
 // CBC mode. Only the algorithms of ContentEncryptionMethods, KeyTransportMethods and KeyTransportDigestMethods are

@@ -19,21 +19,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-// signedRedirectQuery splits a signed redirect query into what was signed and the decoded signature.
-func signedRedirectQuery(t *testing.T, rawQuery string) (signed string, signature []byte) {
-	t.Helper()
-
-	signed, encoded, found := strings.Cut(rawQuery, "&Signature=")
-	require.True(t, found)
-
-	unescaped, err := url.QueryUnescape(encoded)
-	require.NoError(t, err)
-	signature, err = base64.StdEncoding.DecodeString(unescaped)
-	require.NoError(t, err)
-
-	return signed, signature
-}
-
 func TestSPSignsRedirectRequestWithECDSA(t *testing.T) {
 	for _, tc := range ecdsaTestCurves {
 		for name, wrap := range map[string]func(*ecdsa.PrivateKey) ServiceProvider{
@@ -118,7 +103,7 @@ func TestSPMetadataAdvertisesEncryptionOnlyForRSACertificate(t *testing.T) {
 	descriptors = s.Metadata().SPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, []string{}, keyDescriptorUses(descriptors))
 
-	s.Certificate = test.Certificate
+	s.Key, s.Certificate = test.Key, test.Certificate
 	descriptors = s.Metadata().SPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, []string{"encryption"}, keyDescriptorUses(descriptors))
 }
@@ -140,8 +125,6 @@ func TestIDPSendsPlaintextAssertionToSPWithECDSACertificate(t *testing.T) {
 	assert.True(t, err == os.ErrNotExist, "expected os.ErrNotExist, got %v", err)
 }
 
-// An SP that offers an elliptic curve key for encryption is sent an assertion encrypted to it by ECDH-ES, which
-// its private key decrypts.
 func TestIDPEncryptsToSPOfferingECDSACertificate(t *testing.T) {
 	key, ecdsaCert := newECDSATestKey(t, elliptic.P256())
 	for _, use := range []string{"encryption", ""} {
@@ -170,4 +153,18 @@ func TestIDPEncryptsToSPOfferingECDSACertificate(t *testing.T) {
 			assert.Contains(t, string(plaintext), `Recipient="https://sp.example.com/saml2/acs"`)
 		})
 	}
+}
+
+func signedRedirectQuery(t *testing.T, rawQuery string) (signed string, signature []byte) {
+	t.Helper()
+
+	signed, encoded, found := strings.Cut(rawQuery, "&Signature=")
+	require.True(t, found)
+
+	unescaped, err := url.QueryUnescape(encoded)
+	require.NoError(t, err)
+	signature, err = base64.StdEncoding.DecodeString(unescaped)
+	require.NoError(t, err)
+
+	return signed, signature
 }
