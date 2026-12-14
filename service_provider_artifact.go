@@ -28,7 +28,7 @@ func (sp *ServiceProvider) receiveArtifact(artifactID string) (receivedArtifact,
 
 	artifact, err := ParseArtifact(artifactID)
 	if err != nil {
-		return received, err
+		return received, responseFailure(ErrMalformedRequest, err)
 	}
 
 	sourceID := ArtifactSourceID(sp.IDPMetadata.EntityID)
@@ -37,7 +37,8 @@ func (sp *ServiceProvider) receiveArtifact(artifactID string) (receivedArtifact,
 	}
 
 	if artifact.SourceID != sourceID {
-		return received, fmt.Errorf("the SourceID %x of the artifact is not %x, that of the identity provider", artifact.SourceID, sourceID)
+		return received, responseFailure(ErrIssuerMismatch,
+			fmt.Errorf("the SourceID %x of the artifact is not %x, that of the identity provider", artifact.SourceID, sourceID))
 	}
 
 	for _, descriptor := range sp.IDPMetadata.IDPSSODescriptors {
@@ -47,15 +48,16 @@ func (sp *ServiceProvider) receiveArtifact(artifactID string) (receivedArtifact,
 			}
 
 			if err = sp.checkArtifactResolutionLocation(service.Location); err != nil {
-				return received, err
+				return received, responseFailure(ErrArtifactResolution, err)
 			}
 
 			return receivedArtifact{Artifact: artifact, location: service.Location}, nil
 		}
 	}
 
-	return received, fmt.Errorf("the metadata of the identity provider has no ArtifactResolutionService with the index %d for the binding %s",
-		artifact.EndpointIndex, SOAPBinding)
+	return received, responseFailure(ErrArtifactResolution,
+		fmt.Errorf("the metadata of the identity provider has no ArtifactResolutionService with the index %d for the binding %s",
+			artifact.EndpointIndex, SOAPBinding))
 }
 
 // checkArtifactResolutionLocation returns an error that wraps ErrInsecureEndpoint unless location is an absolute https

@@ -22,7 +22,7 @@ func TestValidateLogoutResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(
 				`xmlns:Destination="`+test.SP.SloURL.String()+`"`, "Destination", prefix)
 
 			err := test.SP.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(altered)), []string{"id-request"})
-			assert.ErrorContains(t, err, "Destination")
+			assert.ErrorContains(t, privateError(err), "Destination")
 		})
 	}
 }
@@ -77,7 +77,7 @@ func TestSignatureVerifierPathIgnoresReboundSignaturePrefix(t *testing.T) {
 				`xmlns:Destination="`+test.SP.SloURL.String()+`"`, "Destination", prefix)
 
 			err := test.SP.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(altered)), []string{"id-request"})
-			assert.ErrorContains(t, err, "Destination")
+			assert.ErrorContains(t, privateError(err), "Destination")
 		})
 	}
 }

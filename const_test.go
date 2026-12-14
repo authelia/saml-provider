@@ -1284,6 +1284,15 @@ var packageStatusErrors = map[string]*StatusError{
 	"ErrLogoutNotFound":               ErrLogoutNotFound,
 	"ErrLogoutResponseUncorrelated":   ErrLogoutResponseUncorrelated,
 	"ErrInvalidResponse":              ErrInvalidResponse,
+	"ErrResponseExpired":              ErrResponseExpired,
+	"ErrResponseNotYetValid":          ErrResponseNotYetValid,
+	"ErrIssuerMismatch":               ErrIssuerMismatch,
+	"ErrInResponseToMismatch":         ErrInResponseToMismatch,
+	"ErrAudienceMismatch":             ErrAudienceMismatch,
+	"ErrDecryptionFailed":             ErrDecryptionFailed,
+	"ErrArtifactResolution":           ErrArtifactResolution,
+	"ErrUntrustedCertificate":         ErrUntrustedCertificate,
+	"ErrCertificateNotCurrent":        ErrCertificateNotCurrent,
 	"ErrReceivedStatus":               ErrReceivedStatus,
 }
 
@@ -1333,6 +1342,8 @@ var signedAuthnRequestTransports = map[string]func(*testing.T, *IdentityProvider
 	},
 	"HTTP-POST-SimpleSign": sendSimpleSigned,
 }
+
+var errCustomValidation = errors.New("custom validation")
 
 var outsideValidityPeriod = map[string]func(*x509.Certificate) time.Time{
 	"expired":       func(cert *x509.Certificate) time.Time { return cert.NotAfter.Add(time.Hour) },

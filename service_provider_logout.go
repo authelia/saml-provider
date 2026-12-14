@@ -189,18 +189,8 @@ func (req *receivedLogoutRequest) verify(root *etree.Element) (*etree.Element, e
 	}
 
 	if req.redirectQuery != "" {
-		certificates, err := req.sp.redirectSigningCertificates()
-		if err != nil {
-			return nil, ErrServerError.WithDebugError(err)
-		}
-
-		policy, err := req.sp.signaturePolicy()
-		if err != nil {
-			return nil, ErrServerError.WithDebugError(err)
-		}
-
-		if err = verifyRedirectSignature(req.redirectQuery, "SAMLRequest", certificateVerificationKeys(certificates), policy); err != nil {
-			return nil, ErrInvalidSignature.WithDebugError(err)
+		if err = req.sp.verifyQuerySignature(req.redirectQuery, "SAMLRequest"); err != nil {
+			return nil, ToStatusError(err)
 		}
 	}
 

@@ -2,6 +2,7 @@ package samlsp
 
 import (
 	"crypto/elliptic"
+	"errors"
 	"regexp"
 	"time"
 
@@ -31,3 +32,5 @@ const (
 var testNow = func() time.Time { return time.Now().UTC() }
 
 var hiddenFieldPattern = regexp.MustCompile(`name="([^"]+)" value="([^"]*)"`)
+
+var errTestCodec = errors.New("the codec failed")

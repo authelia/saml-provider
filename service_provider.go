@@ -763,11 +763,11 @@ func (sp *ServiceProvider) getCertBasedOnFingerprint(el *etree.Element) ([]*x509
 
 	finP, err := fingerprint(cert, *sp.IDPCertificateFingerprintAlgorithm)
 	if err != nil {
-		return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
 	if *sp.IDPCertificateFingerprint != finP {
-		return nil, fmt.Errorf("cannot validate signature on %s: fingerprint mismatch", el.Tag)
+		return nil, responseFailure(ErrUntrustedCertificate, fmt.Errorf("cannot validate signature on %s: fingerprint mismatch", el.Tag))
 	}
 
 	return []*x509.Certificate{cert}, nil
@@ -1116,7 +1116,7 @@ type AssertionAttribute struct {
 	Value        string
 }
 
-// InvalidResponseError is the error produced by ParseResponse when it fails.
+// InvalidResponseError is the error produced by ParseResponse, and by the validation of a LogoutResponse, when it fails.
 // The underlying error is in PrivateErr. Response is the response as it was
 // known at the time validation failed. Now is the time that was used to validate
 // time-dependent parts of the assertion.
@@ -1127,9 +1127,29 @@ type AssertionAttribute struct {
 // which a service provider can tell a request that was refused from one that failed. The StatusMessage and the
 // StatusDetail of the identity provider are in its debug message, as they are text of another party.
 //
-// PrivateErr matches ErrReplayed if the assertion was accepted before or the artifact was received before, and
-// ErrServerError if the ReplayStore of the
-// service provider failed, so that it isn't known whether it was.
+// Every other failure is a StatusError as well, which [errors.Is] tells apart:
+//
+//   - ErrMalformedRequest: the message can't be read.
+//   - ErrSignatureRequired: there is no signature where one is required.
+//   - ErrInvalidSignature: a signature is not valid. It may also match ErrCertificateNotCurrent, or
+//     ErrUntrustedCertificate, which is only a hint.
+//   - ErrDecryptionFailed: the assertion, or a part of it, can't be decrypted.
+//   - ErrIssuerMismatch: it is from another identity provider.
+//   - ErrDestinationMismatch: its Destination or Recipient is another one.
+//   - ErrInResponseToMismatch: it is not the response to one of the requests that are possible.
+//   - ErrResponseExpired and ErrResponseNotYetValid: it is too old, or from the future.
+//   - ErrAudienceMismatch: the assertion is for another service provider.
+//   - ErrReplayed: the assertion was accepted before, or the artifact was received before.
+//   - ErrArtifactResolution: the artifact can't be exchanged for the message.
+//   - ErrInvalidResponse: it is not valid in another way, such as without an assertion.
+//   - ErrServerError: the service provider is not configured, has no current metadata of the identity provider, or its
+//     ReplayStore failed, so that it isn't known whether the message is valid.
+//
+// An assertion with several bearer confirmations, none of which holds, matches the error of each.
+//
+// The StatusError has the codes that this package gives to the failure, so check for ErrReceivedStatus before its
+// TopLevelField or SecondLevelField is taken for what the identity provider answered. None of it is for the user agent:
+// the reason that a message was refused helps whoever is trying to have a forged one accepted.
 type InvalidResponseError struct {
 	PrivateErr error
 	Response   string
@@ -1173,7 +1193,7 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrServerError, err)
 		return nil, retErr
 	}
 
@@ -1184,25 +1204,25 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 	}
 
 	if err = sp.consumeArtifact(ctx, store, artifact.Artifact); err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = replayFailure(err)
 		return nil, retErr
 	}
 
 	artifactResolveRequest, err := sp.MakeArtifactResolveRequest(artifact.location, artifactID)
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("cannot generate artifact resolution request: %s", err)
+		retErr.PrivateErr = responseFailure(ErrServerError, fmt.Errorf("cannot generate artifact resolution request: %w", err))
 		return nil, retErr
 	}
 
 	requestBody, err := elementToBytes(artifactResolveRequest.SoapRequest())
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrServerError, err)
 		return nil, retErr
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, artifact.location, bytes.NewReader(requestBody))
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrServerError, err)
 		return nil, retErr
 	}
 
@@ -1228,7 +1248,7 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 
 	response, err := httpClient.Do(req) //nolint:gosec // G704: the URL is from the IdP metadata, redirects are not followed, and the artifact is only in the body.
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("cannot resolve artifact: %s", err)
+		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("cannot resolve artifact: %w", err))
 		return nil, retErr
 	}
 
@@ -1236,18 +1256,18 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode != 200 {
-		retErr.PrivateErr = fmt.Errorf("Error during artifact resolution: HTTP status %d (%s)", response.StatusCode, response.Status)
+		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("Error during artifact resolution: HTTP status %d (%s)", response.StatusCode, response.Status))
 		return nil, retErr
 	}
 
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxArtifactResponseSize+1))
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("Error during artifact resolution: %s", err)
+		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("Error during artifact resolution: %w", err))
 		return nil, retErr
 	}
 
 	if int64(len(responseBody)) > maxArtifactResponseSize {
-		retErr.PrivateErr = fmt.Errorf("Error during artifact resolution: response too large, the limit is %d bytes", maxArtifactResponseSize)
+		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("Error during artifact resolution: response too large, the limit is %d bytes", maxArtifactResponseSize))
 		return nil, retErr
 	}
 
@@ -1266,7 +1286,7 @@ func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestI
 
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(req.PostForm.Get("SAMLResponse"))
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("cannot parse base64: %s", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("cannot parse base64: %w", err))
 		return nil, retErr
 	}
 
@@ -1305,24 +1325,24 @@ func (sp *ServiceProvider) parseXMLArtifactResponse(ctx context.Context, soapRes
 
 	// ensure that the response XML is well-formed before we parse it.
 	if err := xmlrv.Validate(soapResponseXML); err != nil {
-		retErr.PrivateErr = fmt.Errorf("invalid xml: %w", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("invalid xml: %w", err))
 		return nil, retErr
 	}
 
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(soapResponseXML); err != nil {
-		retErr.PrivateErr = fmt.Errorf("cannot unmarshal response: %s", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("cannot unmarshal response: %w", err))
 		return nil, retErr
 	}
 
 	if doc.Root() == nil {
-		retErr.PrivateErr = errors.New("invalid xml: no root")
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, errors.New("invalid xml: no root"))
 		return nil, retErr
 	}
 
 	artifactResponseEl, err := soapArtifactResponse(doc.Root())
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return nil, retErr
 	}
 
@@ -1337,7 +1357,7 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrServerError, err)
 		return nil, retErr
 	}
 
@@ -1360,22 +1380,22 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 	{
 		var artifactResponse ArtifactResponse
 		if err := unmarshalElement(artifactResponseEl, &artifactResponse); err != nil {
-			retErr.PrivateErr = err
+			retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 			return nil, retErr
 		}
 
 		if artifactResponse.InResponseTo != artifactRequestID {
-			retErr.PrivateErr = fmt.Errorf("`InResponseTo` does not match the artifact request ID (expected %s)", artifactRequestID)
+			retErr.PrivateErr = responseFailure(ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match the artifact request ID (expected %s)", artifactRequestID))
 			return nil, retErr
 		}
 
-		if err := sp.clockSkew().checkIssueInstant("response", artifactResponse.IssueInstant, now, sp.maxIssueDelay()); err != nil {
+		if err := sp.checkResponseInstant("response", artifactResponse.IssueInstant, now); err != nil {
 			retErr.PrivateErr = err
 			return nil, retErr
 		}
 
 		if artifactResponse.Issuer != nil && artifactResponse.Issuer.Value != metadata.EntityID {
-			retErr.PrivateErr = fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID)
+			retErr.PrivateErr = responseFailure(ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
 			return nil, retErr
 		}
 
@@ -1387,13 +1407,13 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 
 	responseEl, err := findOneChild(artifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrInvalidResponse, err)
 		return nil, retErr
 	}
 
 	receivedResponseEl, err := findOneChild(receivedArtifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrInvalidResponse, err)
 		return nil, retErr
 	}
 
@@ -1437,18 +1457,18 @@ func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponse
 
 	// ensure that the response XML is well-formed before we parse it.
 	if err := xmlrv.Validate(decodedResponseXML); err != nil {
-		retErr.PrivateErr = fmt.Errorf("invalid xml: %w", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("invalid xml: %w", err))
 		return nil, retErr
 	}
 
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(decodedResponseXML); err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return nil, retErr
 	}
 
 	if doc.Root() == nil {
-		retErr.PrivateErr = errors.New("invalid xml: no root")
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, errors.New("invalid xml: no root"))
 		return nil, retErr
 	}
 
@@ -1483,7 +1503,7 @@ const (
 func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
-		return nil, err
+		return nil, responseFailure(ErrServerError, err)
 	}
 
 	metadata := sp.IDPMetadata
@@ -1511,7 +1531,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 	{
 		var response Response
 		if err := unmarshalElement(responseEl, &response); err != nil {
-			return nil, fmt.Errorf("cannot unmarshal response: %v", err)
+			return nil, responseFailure(ErrMalformedRequest, fmt.Errorf("cannot unmarshal response: %w", err))
 		}
 
 		// If the response is *not* signed, the Destination may be omitted.
@@ -1520,7 +1540,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 			// Historically, we checked against the SP's ACS URL instead of currentURL, which is usually the same but may differ in query params.
 			// To mitigate the risk of switching to comparing against currentURL, we still allow it if the ACS URL matches, even if the current URL doesn't.
 			if response.Destination != currentURL.String() && response.Destination != sp.AcsURL.String() {
-				return nil, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", response.Destination, currentURL.String(), sp.AcsURL.String())
+				return nil, responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", response.Destination, currentURL.String(), sp.AcsURL.String()))
 			}
 		}
 
@@ -1528,12 +1548,12 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 			return nil, err
 		}
 
-		if err := sp.clockSkew().checkIssueInstant("response", response.IssueInstant, now, sp.maxIssueDelay()); err != nil {
+		if err := sp.checkResponseInstant("response", response.IssueInstant, now); err != nil {
 			return nil, err
 		}
 
 		if response.Issuer != nil && response.Issuer.Value != metadata.EntityID {
-			return nil, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID)
+			return nil, responseFailure(ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
 		}
 
 		if response.Status.StatusCode.Value != StatusSuccess {
@@ -1543,12 +1563,12 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 
 	encryptedAssertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
 	if err != nil {
-		return nil, err
+		return nil, responseFailure(ErrMalformedRequest, err)
 	}
 
 	assertionEls, receivedAssertionEls, err := receivedChildren(responseEl, receivedEl, samlAssertionNamespace, "Assertion")
 	if err != nil {
-		return nil, err
+		return nil, responseFailure(ErrMalformedRequest, err)
 	}
 
 	// Nothing has authenticated a Response whose assertions still need a signature: neither a signature of its own
@@ -1559,7 +1579,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 	// an assertion beside the one that is signed is a way to wrap a signature.
 	if signatureRequirement == signatureRequired {
 		if n := len(encryptedAssertionEls) + len(assertionEls); n > 1 {
-			return nil, fmt.Errorf("an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not %d", n)
+			return nil, responseFailure(ErrInvalidResponse, fmt.Errorf("an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not %d", n))
 		}
 	}
 
@@ -1598,7 +1618,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 			return nil, errs[0]
 		}
 
-		return nil, fmt.Errorf("expected at least one valid Assertion, none found")
+		return nil, responseFailure(ErrInvalidResponse, errors.New("expected at least one valid Assertion, none found"))
 	}
 
 	// if we have at least one assertion, return the first one. It is almost universally true that valid responses
@@ -1610,7 +1630,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 	// Only the assertion that is returned is used. A replay of it is refused, and not passed over for another one in
 	// the same Response, as the Response has then been used.
 	if err := sp.checkReplay(ctx, assertion); err != nil {
-		return nil, err
+		return nil, replayFailure(err)
 	}
 
 	return assertion, nil
@@ -1618,7 +1638,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 
 func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestIDs []string) error {
 	if sp.ValidateRequestID != nil {
-		return sp.ValidateRequestID(response, possibleRequestIDs)
+		return responseFailure(ErrInResponseToMismatch, sp.ValidateRequestID(response, possibleRequestIDs))
 	}
 
 	requestIDvalid := false
@@ -1633,7 +1653,7 @@ func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestI
 	}
 
 	if !requestIDvalid {
-		return fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs)
+		return responseFailure(ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs))
 	}
 
 	return nil
@@ -1646,14 +1666,14 @@ func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestI
 func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, covered bool) (*Assertion, error) {
 	decrypter, err := sp.elementDecrypter(covered)
 	if err != nil {
-		return nil, err
+		return nil, responseFailure(ErrServerError, err)
 	}
 
 	// An EncryptedAssertion holds an Assertion (SAMLCore §2.3.4). Another element is refused as decryptElement
 	// describes, which for CBC is with the error of a ciphertext whose padding is not valid.
 	assertionEl, err := decrypter.decryptElement(encryptedAssertionEl, "Assertion")
 	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt EncryptedAssertion: %w", err)
+		return nil, responseFailure(ErrDecryptionFailed, fmt.Errorf("failed to decrypt EncryptedAssertion: %w", err))
 	}
 
 	return sp.parseAssertion(assertionEl, assertionEl, possibleRequestIDs, now, signatureRequirement)
@@ -1793,7 +1813,7 @@ func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element
 	// parse the assertion we just validated.
 	var assertion Assertion
 	if err := unmarshalElement(assertionEl, &assertion); err != nil {
-		return nil, err
+		return nil, responseFailure(ErrMalformedRequest, err)
 	}
 
 	if err := sp.validateAssertion(&assertion, possibleRequestIDs, now); err != nil {
@@ -1813,23 +1833,23 @@ func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element
 func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) error {
 	subjectEls, err := findChildren(assertionEl, samlAssertionNamespace, "Subject")
 	if err != nil {
-		return err
+		return responseFailure(ErrMalformedRequest, err)
 	}
 
 	// SAMLCore §2.3.3: the schema has no more than one. The identifiers of several would be read as that of the last.
 	if len(subjectEls) > 1 {
-		return errors.New("the Assertion has more than one Subject")
+		return responseFailure(ErrInvalidResponse, errors.New("the Assertion has more than one Subject"))
 	}
 
 	for _, subjectEl := range subjectEls {
 		confirmationEls, err := findChildren(subjectEl, samlAssertionNamespace, "SubjectConfirmation")
 		if err != nil {
-			return err
+			return responseFailure(ErrMalformedRequest, err)
 		}
 
 		for _, parentEl := range append([]*etree.Element{subjectEl}, confirmationEls...) {
 			if err = checkIdentifier(parentEl); err != nil {
-				return err
+				return responseFailure(ErrInvalidResponse, err)
 			}
 
 			if err = sp.decryptChildElements(parentEl, "EncryptedID", "NameID"); err != nil {
@@ -1840,7 +1860,7 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 
 	statementEls, err := findChildren(assertionEl, samlAssertionNamespace, "AttributeStatement")
 	if err != nil {
-		return err
+		return responseFailure(ErrMalformedRequest, err)
 	}
 
 	for _, statementEl := range statementEls {
@@ -1887,18 +1907,18 @@ func checkIdentifier(parentEl *etree.Element) error {
 func (sp *ServiceProvider) decryptChildElements(parentEl *etree.Element, encryptedTag, tag string) error {
 	encryptedEls, err := findChildren(parentEl, samlAssertionNamespace, encryptedTag)
 	if err != nil || len(encryptedEls) == 0 {
-		return err
+		return responseFailure(ErrMalformedRequest, err)
 	}
 
 	decrypter, err := sp.elementDecrypter(true)
 	if err != nil {
-		return err
+		return responseFailure(ErrServerError, err)
 	}
 
 	for _, encryptedEl := range encryptedEls {
 		plainEl, err := decrypter.decryptElement(encryptedEl, tag)
 		if err != nil {
-			return fmt.Errorf("failed to decrypt %s: %w", encryptedTag, err)
+			return responseFailure(ErrDecryptionFailed, fmt.Errorf("failed to decrypt %s: %w", encryptedTag, err))
 		}
 
 		index := encryptedEl.Index()
@@ -1978,17 +1998,17 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 // the failure. (The digital signature on the assertion is not checked -- this
 // should be done before calling this function).
 func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
-	if err := sp.clockSkew().checkIssueInstant("assertion", assertion.IssueInstant, now, sp.maxIssueDelay()); err != nil {
+	if err := sp.checkResponseInstant("assertion", assertion.IssueInstant, now); err != nil {
 		return err
 	}
 
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
-		return err
+		return responseFailure(ErrServerError, err)
 	}
 
 	if assertion.Issuer.Value != metadata.EntityID {
-		return fmt.Errorf("issuer is not %q", metadata.EntityID)
+		return responseFailure(ErrIssuerMismatch, fmt.Errorf("issuer is not %q", metadata.EntityID))
 	}
 
 	if err := sp.validateSubjectConfirmations(assertion, possibleRequestIDs, now); err != nil {
@@ -1997,11 +2017,11 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 
 	if assertion.Conditions != nil {
 		if sp.clockSkew().beforeValidity(assertion.Conditions.NotBefore, now) {
-			return fmt.Errorf("assertion Conditions is not yet valid")
+			return responseFailure(ErrResponseNotYetValid, errors.New("assertion Conditions is not yet valid"))
 		}
 
 		if sp.clockSkew().pastValidity(assertion.Conditions.NotOnOrAfter, now) {
-			return fmt.Errorf("assertion Conditions is expired")
+			return responseFailure(ErrResponseExpired, errors.New("assertion Conditions is expired"))
 		}
 	}
 
@@ -2014,10 +2034,10 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 
 func (sp *ServiceProvider) validateSubjectConfirmations(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
 	if assertion.Subject == nil {
-		return fmt.Errorf("assertion Subject does not contain a bearer SubjectConfirmation")
+		return responseFailure(ErrInvalidResponse, errors.New("assertion Subject does not contain a bearer SubjectConfirmation"))
 	}
 
-	var failures []string
+	var failures confirmationErrors
 
 	for _, subjectConfirmation := range assertion.Subject.SubjectConfirmations {
 		if subjectConfirmation.Method != bearerSubjectConfirmationMethod {
@@ -2029,36 +2049,36 @@ func (sp *ServiceProvider) validateSubjectConfirmations(assertion *Assertion, po
 			return nil
 		}
 
-		if !slices.Contains(failures, err.Error()) {
-			failures = append(failures, err.Error())
+		if !slices.ContainsFunc(failures, func(failure error) bool { return failure.Error() == err.Error() }) {
+			failures = append(failures, err)
 		}
 	}
 
 	if len(failures) == 0 {
-		return fmt.Errorf("assertion Subject does not contain a bearer SubjectConfirmation")
+		return responseFailure(ErrInvalidResponse, errors.New("assertion Subject does not contain a bearer SubjectConfirmation"))
 	}
 
-	return errors.New(strings.Join(failures, "; "))
+	return failures
 }
 
 func (sp *ServiceProvider) validateBearerSubjectConfirmation(subjectConfirmation SubjectConfirmation, possibleRequestIDs []string, now time.Time) error {
 	data := subjectConfirmation.SubjectConfirmationData
 	if data == nil {
-		return fmt.Errorf("assertion SubjectConfirmation does not contain SubjectConfirmationData")
+		return responseFailure(ErrInvalidResponse, errors.New("assertion SubjectConfirmation does not contain SubjectConfirmationData"))
 	}
 
 	if !sp.AllowIDPInitiated || data.InResponseTo != "" {
 		if !slices.Contains(possibleRequestIDs, data.InResponseTo) {
-			return fmt.Errorf("assertion SubjectConfirmation one of the possible request IDs (%v)", possibleRequestIDs)
+			return responseFailure(ErrInResponseToMismatch, fmt.Errorf("assertion SubjectConfirmation one of the possible request IDs (%v)", possibleRequestIDs))
 		}
 	}
 
 	if data.Recipient != sp.AcsURL.String() {
-		return fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", sp.AcsURL.String())
+		return responseFailure(ErrDestinationMismatch, fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", sp.AcsURL.String()))
 	}
 
 	if sp.clockSkew().pastValidity(data.NotOnOrAfter, now) {
-		return fmt.Errorf("assertion SubjectConfirmationData is expired")
+		return responseFailure(ErrResponseExpired, errors.New("assertion SubjectConfirmationData is expired"))
 	}
 
 	return nil
@@ -2067,28 +2087,29 @@ func (sp *ServiceProvider) validateBearerSubjectConfirmation(subjectConfirmation
 func (sp *ServiceProvider) validateAudienceRestriction(assertion *Assertion) error {
 	if sp.ValidateAudienceRestriction != nil {
 		if err := sp.ValidateAudienceRestriction(assertion); err != nil {
-			return fmt.Errorf("audience restriction validation failed: %w", err)
+			return responseFailure(ErrAudienceMismatch, fmt.Errorf("audience restriction validation failed: %w", err))
 		}
 
 		return nil
 	}
 
 	if assertion.Conditions == nil || len(assertion.Conditions.AudienceRestrictions) == 0 {
-		return fmt.Errorf("assertion Conditions does not contain an AudienceRestriction")
+		return responseFailure(ErrAudienceMismatch, errors.New("assertion Conditions does not contain an AudienceRestriction"))
 	}
 
 	audience := firstSet(sp.EntityID, sp.MetadataURL.String())
 
 	for _, audienceRestriction := range assertion.Conditions.AudienceRestrictions {
 		if !slices.ContainsFunc(audienceRestriction.Audiences, func(a Audience) bool { return a.Value == audience }) {
-			return fmt.Errorf("assertion Conditions AudienceRestriction does not contain %q", audience)
+			return responseFailure(ErrAudienceMismatch, fmt.Errorf("assertion Conditions AudienceRestriction does not contain %q", audience))
 		}
 	}
 
 	return nil
 }
 
-var errSignatureElementNotPresent = errors.New("signature element not present")
+// errSignatureElementNotPresent is returned by verifySignature, as it is, for an element without a signature.
+var errSignatureElementNotPresent = responseFailure(ErrSignatureRequired, errors.New("signature element not present"))
 
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
 // exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
@@ -2121,7 +2142,7 @@ func (sp *ServiceProvider) validateSignature(el *etree.Element) error {
 func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, error) {
 	sigEl, err := findChild(el, "http://www.w3.org/2000/09/xmldsig#", "Signature")
 	if err != nil {
-		return nil, err
+		return nil, responseFailure(ErrInvalidSignature, err)
 	}
 
 	if sigEl == nil {
@@ -2130,60 +2151,65 @@ func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, e
 
 	// This is also for a certificate that is configured, as the entity ID and the endpoints are those of the metadata.
 	if _, err = sp.CurrentIDPMetadata(); err != nil {
-		return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
 	var certs []*x509.Certificate
 	if sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate == nil {
 		certs, err = sp.getIDPSigningCerts()
 		if err != nil {
-			return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
+			return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 	}
 
 	if sp.IDPCertificateFingerprint != nil && sp.IDPCertificateFingerprintAlgorithm != nil && sp.IDPCertificate == nil {
 		certs, err = sp.getCertBasedOnFingerprint(el)
 		if err != nil {
-			return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
+			err = fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+			if errors.Is(err, ErrServerError) {
+				return nil, err
+			}
+
+			return nil, responseFailure(ErrInvalidSignature, err)
 		}
 	}
 
 	if sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate != nil {
 		cert, err := parseCert(*sp.IDPCertificate)
 		if err != nil {
-			return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+			return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 
 		certs = append(certs, cert)
 	}
 
 	if len(certs) == 0 {
-		return nil, fmt.Errorf("cannot validate signature on %s: saml config not set up properly, specify either idp metadata url, fingerprints or actual certificate", el.Tag)
+		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: saml config not set up properly, specify either idp metadata url, fingerprints or actual certificate", el.Tag))
 	}
 
 	policy, err := sp.signaturePolicy()
 	if err != nil {
-		return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
 	validationContext, detached, err := signatureValidationContext(el, certs, policy)
 	if err != nil {
-		return nil, err
+		return nil, responseFailure(ErrInvalidSignature, err)
 	}
 
 	if sp.SignatureVerifier != nil {
 		// A SignatureVerifier needn't hold the signature to the SAML profile as Validate does, so it is done here.
 		if err := validationContext.CheckSignatureProfile(detached); err != nil {
-			return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
+			return nil, responseFailure(ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 
 		// A SignatureVerifier may not look at the algorithms of the context, so they are held to here.
 		if err := policy.acceptsSignatureAlgorithms(sigEl); err != nil {
-			return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+			return nil, responseFailure(ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 
 		if err := sp.SignatureVerifier.VerifySignature(validationContext, detached); err != nil {
-			return nil, err
+			return nil, responseFailure(ErrInvalidSignature, err)
 		}
 
 		return el, nil
@@ -2191,7 +2217,7 @@ func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, e
 
 	verified, err := validationContext.Validate(detached)
 	if err != nil {
-		return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
+		return nil, envelopedSignatureFailure(validationContext, detached, certs, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
 	return verified, nil
@@ -2601,7 +2627,7 @@ func (sp *ServiceProvider) nameIDFormat() string {
 func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, possibleRequestIDs []string) error {
 	parameters, err := redirectParameters(req.URL.RawQuery)
 	if err != nil {
-		return &InvalidResponseError{Now: sp.now(), PrivateErr: err}
+		return &InvalidResponseError{Now: sp.now(), PrivateErr: responseFailure(ErrMalformedRequest, err)}
 	}
 
 	if parameters["SAMLResponse"] != "" {
@@ -2609,7 +2635,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, poss
 	}
 
 	if err = req.ParseForm(); err != nil {
-		return fmt.Errorf("unable to parse form: %v", err)
+		return &InvalidResponseError{Now: sp.now(), PrivateErr: responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse form: %w", err))}
 	}
 
 	return sp.ValidateLogoutResponseForm(req.PostForm.Get("SAMLResponse"), possibleRequestIDs)
@@ -2628,7 +2654,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(postFormData)
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("unable to parse base64: %s", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse base64: %w", err))
 		return retErr
 	}
 
@@ -2636,18 +2662,19 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 
 	// TODO(ross): add test case for this (SLO does not have tests right now).
 	if err := xmlrv.Validate(rawResponseBuf); err != nil {
-		return fmt.Errorf("response contains invalid XML: %w", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("response contains invalid XML: %w", err))
+		return retErr
 	}
 
 	responseEl, err := rootElement(rawResponseBuf)
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return retErr
 	}
 
 	sp, err = sp.withCurrentIDPMetadata()
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("cannot validate signature on %s: %w", responseEl.Tag, err)
+		retErr.PrivateErr = responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", responseEl.Tag, err))
 		return retErr
 	}
 
@@ -2659,11 +2686,16 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 
 	var resp LogoutResponse
 	if err := unmarshalElement(verifiedEl, &resp); err != nil {
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
+		return retErr
+	}
+
+	if err = sp.validateLogoutResponse(&resp, possibleRequestIDs); err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
 
-	return sp.validateLogoutResponse(&resp, possibleRequestIDs)
+	return nil
 }
 
 // ValidateLogoutResponseRedirect returns a nil error if the logout response in the query of the URL
@@ -2675,8 +2707,6 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 //
 // URL Binding appears to be gzip / flate encoded
 // See https://www.oasis-open.org/committees/download.php/20645/sstc-saml-tech-overview-2%200-draft-10.pdf  6.6.
-//
-//nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRequestIDs []string) error {
 	retErr := &InvalidResponseError{
 		Now: sp.now(),
@@ -2684,13 +2714,13 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	parameters, err := redirectParameters(u.RawQuery)
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return retErr
 	}
 
 	sp, err = sp.withCurrentIDPMetadata()
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("cannot validate signature: %w", err)
+		retErr.PrivateErr = responseFailure(ErrServerError, fmt.Errorf("cannot validate signature: %w", err))
 		return retErr
 	}
 
@@ -2699,19 +2729,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	signedInQuery := hasSignature || hasAlgorithm
 	if signedInQuery {
-		certificates, err := sp.redirectSigningCertificates()
-		if err != nil {
-			retErr.PrivateErr = err
-			return retErr
-		}
-
-		policy, err := sp.signaturePolicy()
-		if err != nil {
-			retErr.PrivateErr = err
-			return retErr
-		}
-
-		if err := verifyRedirectSignature(u.RawQuery, "SAMLResponse", certificateVerificationKeys(certificates), policy); err != nil {
+		if err = sp.verifyQuerySignature(u.RawQuery, "SAMLResponse"); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
@@ -2719,13 +2737,13 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	queryParameterData, err := url.QueryUnescape(parameters["SAMLResponse"])
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("unable to parse SAMLResponse: %s", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse SAMLResponse: %w", err))
 		return retErr
 	}
 
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(queryParameterData)
 	if err != nil {
-		retErr.PrivateErr = fmt.Errorf("unable to parse base64: %s", err)
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse base64: %w", err))
 		return retErr
 	}
 
@@ -2733,17 +2751,18 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	gr, err := io.ReadAll(newSaferFlateReader(bytes.NewBuffer(rawResponseBuf)))
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return retErr
 	}
 
 	if err := xmlrv.Validate(gr); err != nil {
-		return err
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
+		return retErr
 	}
 
 	verifiedEl, err := rootElement(gr)
 	if err != nil {
-		retErr.PrivateErr = err
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return retErr
 	}
 
@@ -2758,11 +2777,16 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	var resp LogoutResponse
 	if err := unmarshalElement(verifiedEl, &resp); err != nil {
+		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
+		return retErr
+	}
+
+	if err = sp.validateLogoutResponse(&resp, possibleRequestIDs); err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
 
-	return sp.validateLogoutResponse(&resp, possibleRequestIDs)
+	return nil
 }
 
 // rootElement parses buf, which xmlrv must have validated, and returns its root element. The parser and xmlrv both
@@ -2832,24 +2856,24 @@ func (sp *ServiceProvider) redirectSigningCertificates() ([]*x509.Certificate, e
 // validateLogoutResponse validates the LogoutResponse fields. Returns a nil error if the LogoutResponse is valid.
 func (sp *ServiceProvider) validateLogoutResponse(resp *LogoutResponse, possibleRequestIDs []string) error {
 	if resp.Destination != sp.SloURL.String() {
-		return fmt.Errorf("`Destination` does not match SloURL (expected %q)", sp.SloURL.String())
+		return responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match SloURL (expected %q)", sp.SloURL.String()))
 	}
 
-	if err := sp.clockSkew().checkIssueInstant("response", resp.IssueInstant, sp.now(), sp.maxIssueDelay()); err != nil {
+	if err := sp.checkResponseInstant("response", resp.IssueInstant, sp.now()); err != nil {
 		return err
 	}
 
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
-		return err
+		return responseFailure(ErrServerError, err)
 	}
 
 	if resp.Issuer == nil || resp.Issuer.Value != metadata.EntityID {
-		return fmt.Errorf("issuer does not match the IDP metadata (expected %q)", metadata.EntityID)
+		return responseFailure(ErrIssuerMismatch, fmt.Errorf("issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
 	}
 	// Logout is always in response to a request, so unlike a Response there is no unsolicited form.
 	if resp.InResponseTo == "" || !slices.Contains(possibleRequestIDs, resp.InResponseTo) {
-		return fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs)
+		return responseFailure(ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs))
 	}
 
 	if resp.Status.StatusCode.Value != StatusSuccess {

@@ -91,7 +91,7 @@ func TestValidateLogoutResponseRejectsDestinationInUnusedDeclaration(t *testing.
 	require.NoError(t, test.SP.ValidateLogoutResponseForm(encode(sign(test.SP.SloURL.String())), []string{"id-request"}))
 
 	body := addAttributes(t, sign("https://other.example.com/slo"), "<samlp:LogoutResponse ", `xmlns:Destination="`+test.SP.SloURL.String()+`"`)
-	assert.ErrorContains(t, test.SP.ValidateLogoutResponseForm(encode(body), []string{"id-request"}), "Destination")
+	assert.ErrorContains(t, privateError(test.SP.ValidateLogoutResponseForm(encode(body), []string{"id-request"})), "Destination")
 }
 
 func TestRemoveUnusedNamespaceDeclarations(t *testing.T) {
@@ -200,7 +200,7 @@ func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *
 	require.NoError(t, w.Close())
 
 	err = test.SP.ValidateLogoutResponseRedirect(&url.URL{RawQuery: "SAMLResponse=" + url.QueryEscape(base64.StdEncoding.EncodeToString(compressed.Bytes()))}, []string{"id-request"})
-	assert.ErrorContains(t, err, "Destination")
+	assert.ErrorContains(t, privateError(err), "Destination")
 }
 
 func TestParseResponseRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
@@ -222,7 +222,7 @@ func TestValidateLogoutResponseFormRejectsDeclarationUsedOnlyInSignature(t *test
 	test, body := logoutResponseWithDeclarationUsedInSignature(t)
 
 	err := test.SP.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(body)), []string{"id-request"})
-	assert.ErrorContains(t, err, "Destination")
+	assert.ErrorContains(t, privateError(err), "Destination")
 }
 
 func TestValidateLogoutResponseRedirectRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
@@ -237,7 +237,7 @@ func TestValidateLogoutResponseRedirectRejectsDeclarationUsedOnlyInSignature(t *
 	require.NoError(t, w.Close())
 
 	err = test.SP.ValidateLogoutResponseRedirect(&url.URL{RawQuery: "SAMLResponse=" + url.QueryEscape(base64.StdEncoding.EncodeToString(compressed.Bytes()))}, []string{"id-request"})
-	assert.ErrorContains(t, err, "Destination")
+	assert.ErrorContains(t, privateError(err), "Destination")
 }
 
 func TestRemoveUnusedNamespaceDeclarationsIgnoresSignatureContent(t *testing.T) {

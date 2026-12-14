@@ -22,10 +22,9 @@ const maxLoggedValueSize = 4096
 // the errors elsewhere sets its own ErrorFunction.
 //
 // The values are attributes of the record and not part of its message, because they can contain text from the
-// client or from the identity provider, which a [slog.Handler] escapes, so that it can't forge log lines. When
-// the identity provider answered with a status that is not a success, or the assertion was already used, the status
-// is logged as the group that saml.StatusError.LogValue returns, with each of its text values limited in size as the
-// others are.
+// client or from the identity provider, which a [slog.Handler] escapes, so that it can't forge log lines. The
+// saml.StatusError that says why the response is refused is logged as the group that its LogValue returns, with each
+// of its text values limited in size as the others are.
 func DefaultOnError(w http.ResponseWriter, r *http.Request, err error) {
 	var (
 		parseErr  *saml.InvalidResponseError

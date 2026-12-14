@@ -2,6 +2,7 @@ package samlsp
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -136,6 +137,10 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 // associated with a valid session. If the request is not associated with a valid
 // session, then rather than serve the request, the middleware redirects the user
 // to start the SAML auth flow.
+//
+// If the request has a session that is not accepted, such as one that was made with another key, the reason is logged
+// with [slog.Default], unless it is that the session has expired (ErrSessionExpired). A user who is sent to the identity
+// provider again and again otherwise leaves no trace of why.
 func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := m.Session.GetSession(r)
@@ -146,8 +151,14 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 			return
 		}
 
-		if err == ErrNoSession {
+		if errors.Is(err, ErrNoSession) {
+			//nolint:errorlint // ErrNoSession itself is that there is no session, and an error that wraps it says why one isn't accepted.
+			if err != ErrNoSession && !errors.Is(err, ErrSessionExpired) {
+				slog.Default().WarnContext(r.Context(), "saml: the session cookie is not accepted", slog.String("error", logValue(err.Error())))
+			}
+
 			m.HandleStartAuthFlow(w, r)
+
 			return
 		}
 

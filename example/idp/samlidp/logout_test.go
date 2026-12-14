@@ -339,7 +339,10 @@ func logoutStatus(t *testing.T, test *ServerTest, w *httptest.ResponseRecorder, 
 	location, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
 	if err := test.SP.ValidateLogoutResponseRedirect(location, []string{id}); err != nil {
-		return err.Error()
+		var invalid *saml.InvalidResponseError
+		require.ErrorAs(t, err, &invalid)
+
+		return invalid.PrivateErr.Error()
 	}
 	return saml.StatusSuccess
 }

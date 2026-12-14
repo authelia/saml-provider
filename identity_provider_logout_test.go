@@ -332,7 +332,7 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 		assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
 
 		err := test.SP.ValidateLogoutResponseRedirect(location, []string{id})
-		assert.ErrorContains(t, err, "status code")
+		assert.ErrorContains(t, privateError(err), "status code")
 	})
 
 	t.Run("error", func(t *testing.T) {

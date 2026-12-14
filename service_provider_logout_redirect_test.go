@@ -194,7 +194,7 @@ func TestSPValidatesRedirectLogoutResponseSignedInTheQuery(t *testing.T) {
 	t.Run("fields of the message are still checked", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		f.setMessage(t, "https://other.example.com/slo")
-		assert.ErrorContains(t, f.validate(f.signed(t, "")), "Destination")
+		assert.ErrorContains(t, privateError(f.validate(f.signed(t, ""))), "Destination")
 	})
 }
 
