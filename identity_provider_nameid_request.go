@@ -77,12 +77,12 @@ func checkIssuerFormat(what string, issuer *Issuer) error {
 // checkRequestStage makes the checks on the content of a request that are reported to the requester as a SAML
 // status: its version, its age, and its Destination, which must be the endpoint when it is present. The request
 // must have been verified, and the error is a StatusError.
-func (h protocolRequestHeader) checkRequestStage(skew clockSkew, now time.Time, endpoint string) error {
+func (h protocolRequestHeader) checkRequestStage(skew clockSkew, maxAge time.Duration, now time.Time, endpoint string) error {
 	if err := versionError(h.Version); err != nil {
 		return err
 	}
 
-	if err := skew.checkIssueInstant("request", h.IssueInstant, now, MaxIssueDelay); err != nil {
+	if err := skew.checkIssueInstant("request", h.IssueInstant, now, maxAge); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -420,5 +420,5 @@ func isAuthenticatedEncryptionData(encryptedDataEl *etree.Element) bool {
 // MaxClockSkew after its IssueInstant, and MaxClockSkew longer. The error is a StatusError, as
 // IdentityProvider.checkReplay describes.
 func (h protocolRequestHeader) checkReplay(idp *IdentityProvider, r *http.Request, kind string) error {
-	return idp.checkReplay(requestContext(r), kind, h.Issuer.Value, h.ID, h.IssueInstant.Add(MaxIssueDelay))
+	return idp.checkReplay(requestContext(r), kind, h.Issuer.Value, h.ID, h.IssueInstant.Add(idp.maxIssueDelay()))
 }

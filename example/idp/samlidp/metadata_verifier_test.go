@@ -75,8 +75,8 @@ func signedServiceMetadata(t *testing.T) ([]byte, *x509.Certificate) {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "federation.example.com"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
+		NotBefore:    time.Date(2015, 11, 1, 0, 0, 0, 0, time.UTC),
+		NotAfter:     time.Date(2016, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 
 	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)

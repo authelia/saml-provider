@@ -67,6 +67,7 @@ func TestIDPUsesEncryptionMethodsOfKeyItEncryptsTo(t *testing.T) {
 func TestSPOfThisLibraryReceivesAndDecryptsGCM(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.SPKey,
 		Certificate: test.SPCertificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -85,7 +86,7 @@ func TestSPOfThisLibraryReceivesAndDecryptsGCM(t *testing.T) {
 func encryptedAssertionFor(t *testing.T, test *IdentityProviderTest, descriptors []KeyDescriptor) *etree.Element {
 	t.Helper()
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
 	req.SPSSODescriptor.KeyDescriptors = descriptors

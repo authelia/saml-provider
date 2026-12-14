@@ -88,7 +88,7 @@ func (idp *IdentityProvider) makeLogoutRequest(r *http.Request, state *LogoutSta
 	request := &LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: idp.now(),
 		NotOnOrAfter: &state.ExpireTime,
 		Destination:  endpoint.Location,
 		Issuer: &Issuer{
@@ -577,7 +577,7 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 			Request:                 LogoutRequest{ID: origin.RequestID},
 			ServiceProviderMetadata: metadata,
 			SLOEndpoint:             &origin.SLOEndpoint,
-			Now:                     TimeNow(),
+			Now:                     idp.now(),
 		}
 
 		status := state.status()

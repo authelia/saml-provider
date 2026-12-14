@@ -2,6 +2,7 @@ package samlidp
 
 import (
 	"regexp"
+	"time"
 )
 
 const rsaSHA256SignatureMethod = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
@@ -35,3 +36,5 @@ var adminRoutes = []struct{ method, path string }{
 }
 
 var hardeningFormRE = regexp.MustCompile(`action="([^"]*)"`)
+
+var testNow = func() time.Time { return time.Now().UTC() }

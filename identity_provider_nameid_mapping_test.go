@@ -396,7 +396,7 @@ func TestNameIDMappingRejectsAlteredRequest(t *testing.T) {
 	request := &NameIDMappingRequest{
 		ID:           "id-altered",
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Issuer:       &Issuer{Value: f.a.MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
 		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
@@ -431,7 +431,7 @@ func TestNameIDMappingRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) {
-				request.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
+				request.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -514,7 +514,7 @@ func TestNameIDMappingUsesSignedContent(t *testing.T) {
 	request := &NameIDMappingRequest{
 		ID:           "id-old",
 		Version:      "2.0",
-		IssueInstant: TimeNow().Add(-time.Hour),
+		IssueInstant: testNow().Add(-time.Hour),
 		Issuer:       &Issuer{Value: f.a.MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
 		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
@@ -542,7 +542,7 @@ func TestNameIDMappingRefusesReplay(t *testing.T) {
 	request := &NameIDMappingRequest{
 		ID:           "id-mapping-request",
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Destination:  nameIDMappingTestURL,
 		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
@@ -685,7 +685,7 @@ func (f *nameIDMappingFixture) send(t *testing.T, opts nameIDMappingOptions) nam
 	request := &NameIDMappingRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Destination:  nameIDMappingTestURL,
 		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),

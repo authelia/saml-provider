@@ -89,14 +89,14 @@ func TestParseArtifactRejects(t *testing.T) {
 func TestMemoryArtifactStore(t *testing.T) {
 	advance := replayTestClock(t)
 	ctx := context.Background()
-	store := NewMemoryArtifactStore(2)
+	store := newTestArtifactStore(2)
 
 	entry, err := store.GetArtifact(ctx, "a")
 	require.NoError(t, err)
 	assert.Nil(t, entry)
 
 	message := []byte("<message/>")
-	require.NoError(t, store.SaveArtifact(ctx, "a", ArtifactEntry{ServiceProviderEntityID: "sp", Message: message, Expires: TimeNow().Add(time.Minute)}))
+	require.NoError(t, store.SaveArtifact(ctx, "a", ArtifactEntry{ServiceProviderEntityID: "sp", Message: message, Expires: testNow().Add(time.Minute)}))
 
 	message[0] = '!'
 
@@ -105,7 +105,7 @@ func TestMemoryArtifactStore(t *testing.T) {
 	require.NotNil(t, entry)
 	assert.Equal(t, entry.ServiceProviderEntityID, "sp")
 	assert.Equal(t, string(entry.Message), "<message/>")
-	assert.True(t, entry.Expires.Equal(TimeNow().Add(time.Minute)))
+	assert.True(t, entry.Expires.Equal(testNow().Add(time.Minute)))
 
 	entry.Message[0] = '!'
 
@@ -113,13 +113,13 @@ func TestMemoryArtifactStore(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(entry.Message), "<message/>")
 
-	require.NoError(t, store.SaveArtifact(ctx, "b", ArtifactEntry{Expires: TimeNow().Add(2 * time.Minute)}))
-	assert.True(t, errors.Is(store.SaveArtifact(ctx, "c", ArtifactEntry{Expires: TimeNow().Add(time.Minute)}), ErrArtifactStoreFull))
+	require.NoError(t, store.SaveArtifact(ctx, "b", ArtifactEntry{Expires: testNow().Add(2 * time.Minute)}))
+	assert.True(t, errors.Is(store.SaveArtifact(ctx, "c", ArtifactEntry{Expires: testNow().Add(time.Minute)}), ErrArtifactStoreFull))
 	assert.Equal(t, store.Len(), 2)
 
 	require.NoError(t, store.DeleteArtifact(ctx, "b"))
 	require.NoError(t, store.DeleteArtifact(ctx, "b"))
-	require.NoError(t, store.SaveArtifact(ctx, "b", ArtifactEntry{Expires: TimeNow().Add(2 * time.Minute)}))
+	require.NoError(t, store.SaveArtifact(ctx, "b", ArtifactEntry{Expires: testNow().Add(2 * time.Minute)}))
 
 	advance(time.Minute)
 
@@ -128,14 +128,14 @@ func TestMemoryArtifactStore(t *testing.T) {
 	assert.Nil(t, entry)
 
 	advance(time.Minute)
-	require.NoError(t, store.SaveArtifact(ctx, "c", ArtifactEntry{Expires: TimeNow().Add(time.Minute)}))
+	require.NoError(t, store.SaveArtifact(ctx, "c", ArtifactEntry{Expires: testNow().Add(time.Minute)}))
 	assert.Equal(t, store.Len(), 1)
 
-	assert.Equal(t, NewMemoryArtifactStore(0).capacity, DefaultMemoryArtifactStoreCapacity)
+	assert.Equal(t, newTestArtifactStore(0).capacity, DefaultMemoryArtifactStoreCapacity)
 }
 
 func TestMemoryArtifactStoreConcurrentUse(t *testing.T) {
-	store := NewMemoryArtifactStore(0)
+	store := newTestArtifactStore(0)
 	ctx := context.Background()
 	expires := time.Now().Add(time.Hour)
 
@@ -167,7 +167,7 @@ func TestMemoryArtifactStoreConcurrentUse(t *testing.T) {
 }
 
 func TestIdentityProviderDefaultArtifactStore(t *testing.T) {
-	idp := &IdentityProvider{}
+	idp := &IdentityProvider{Clock: testClock{}}
 
 	store := idp.artifactStore()
 	require.NotNil(t, store)
@@ -176,7 +176,7 @@ func TestIdentityProviderDefaultArtifactStore(t *testing.T) {
 	clone := *idp
 	assert.True(t, clone.artifactStore() == store)
 
-	custom := NewMemoryArtifactStore(1)
+	custom := newTestArtifactStore(1)
 	idp.ArtifactStore = custom
 	assert.True(t, idp.artifactStore() == ArtifactStore(custom))
 
@@ -453,7 +453,7 @@ func TestServeSSODeliversResponseByArtifactRedirect(t *testing.T) {
 		IndexedEndpoint{Binding: HTTPArtifactBinding, Location: "https://sp.example.com/saml2/acs?via=artifact", Index: 2},
 	)
 
-	store := NewMemoryArtifactStore(0)
+	store := newTestArtifactStore(0)
 	test.IDP.ArtifactStore = store
 
 	w, id := artifactSSO(t, test, &test.SP, func(request *AuthnRequest) {
@@ -485,7 +485,7 @@ func TestServeSSODeliversResponseByArtifactRedirect(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, entry)
 	assert.Equal(t, entry.ServiceProviderEntityID, "https://sp.example.com/saml2/metadata")
-	assert.True(t, entry.Expires.Equal(TimeNow().Add(DefaultArtifactLifetime)))
+	assert.True(t, entry.Expires.Equal(testNow().Add(DefaultArtifactLifetime)))
 
 	var response Response
 
@@ -519,7 +519,7 @@ func TestServeSSODeliversResponseByArtifactForm(t *testing.T) {
 	test, _ := artifactTestIDP(t)
 	test.IDP.ArtifactLifetime = 10 * time.Second
 
-	store := NewMemoryArtifactStore(0)
+	store := newTestArtifactStore(0)
 	test.IDP.ArtifactStore = store
 
 	w, _ := artifactSSO(t, test, &test.SP, nil)
@@ -548,7 +548,7 @@ func TestServeSSODeliversResponseByArtifactForm(t *testing.T) {
 	entry, err := store.GetArtifact(context.Background(), test.IDP.artifactKey(artifact))
 	require.NoError(t, err)
 	require.NotNil(t, entry)
-	assert.True(t, entry.Expires.Equal(TimeNow().Add(10*time.Second)))
+	assert.True(t, entry.Expires.Equal(testNow().Add(10*time.Second)))
 }
 
 func TestServeSSODeliversErrorResponseByArtifact(t *testing.T) {
@@ -571,7 +571,7 @@ func TestServeSSODeliversErrorResponseByArtifact(t *testing.T) {
 
 func TestServeSSOArtifactStoreFailure(t *testing.T) {
 	test, logs := artifactTestIDP(t)
-	test.IDP.ArtifactStore = &failingArtifactStore{MemoryArtifactStore: NewMemoryArtifactStore(0), saveErr: errors.New("store down")}
+	test.IDP.ArtifactStore = &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0), saveErr: errors.New("store down")}
 
 	w, _ := artifactSSO(t, test, &test.SP, nil)
 	assert.Equal(t, w.Code, http.StatusInternalServerError)
@@ -585,7 +585,7 @@ func TestWriteResponseDeletesArtifactThatIsNotSent(t *testing.T) {
 	f.test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
 	f.test.IDP.Observer = logObserver(io.Discard)
 
-	store := &failingArtifactStore{MemoryArtifactStore: NewMemoryArtifactStore(0)}
+	store := &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0)}
 	f.test.IDP.ArtifactStore = store
 	f.provider.closed = map[string]bool{f.session.ID: true}
 
@@ -667,7 +667,7 @@ func TestServeArtifactResolution(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, message.SelectAttrValue("Destination", ""), "https://sp.example.com/saml2/acs")
 
-	assert.Equal(t, test.IDP.artifactStore().(*MemoryArtifactStore).Len(), 0)
+	assert.Equal(t, test.IDP.loadDefaultArtifactStore().Len(), 0)
 	assert.Equal(t, logs.String(), "")
 }
 
@@ -701,7 +701,7 @@ func TestServeArtifactResolutionResolvesOnce(t *testing.T) {
 func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	test, _ := artifactTestIDP(t)
 
-	store := &failingArtifactStore{MemoryArtifactStore: NewMemoryArtifactStore(0), deleteErr: errors.New("store down")}
+	store := &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0), deleteErr: errors.New("store down")}
 	test.IDP.ArtifactStore = store
 
 	replay := newRecordingReplayStore()
@@ -718,7 +718,7 @@ func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, replay.calls(), before+1)
 	assert.Equal(t, replay.keys[before], test.IDP.artifactKey(parsed))
-	assert.True(t, replay.expiries[before].Equal(TimeNow().Add(DefaultArtifactLifetime+defaultMaxClockSkew)))
+	assert.True(t, replay.expiries[before].Equal(testNow().Add(DefaultArtifactLifetime+defaultMaxClockSkew)))
 
 	other := test.IDP
 
@@ -783,7 +783,7 @@ func TestServeArtifactResolutionRefusesAnotherServiceProvider(t *testing.T) {
 
 	r, id = artifactResolvePost(t, &test.SP, artifact, nil)
 	assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
-	assert.Equal(t, test.IDP.artifactStore().(*MemoryArtifactStore).Len(), 0)
+	assert.Equal(t, test.IDP.loadDefaultArtifactStore().Len(), 0)
 
 	artifact, authnRequestID := issueTestArtifact(t, test, b)
 	r, id = artifactResolvePost(t, b, artifact, nil)
@@ -794,7 +794,7 @@ func TestServeArtifactResolutionExpiredArtifact(t *testing.T) {
 	for name, tc := range map[string]struct {
 		store func() ArtifactStore
 	}{
-		"store forgets": {store: func() ArtifactStore { return NewMemoryArtifactStore(0) }},
+		"store forgets": {store: func() ArtifactStore { return newTestArtifactStore(0) }},
 		"store keeps":   {store: func() ArtifactStore { return &keepingArtifactStore{entries: map[string]ArtifactEntry{}} }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -919,7 +919,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"expired request": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
+					request.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)
 				})
 			},
 			usable: true,
@@ -928,7 +928,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"request from the future": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = TimeNow().Add(defaultMaxClockSkew + time.Second)
+					request.IssueInstant = testNow().Add(defaultMaxClockSkew + time.Second)
 				})
 			},
 			usable: true,
@@ -1059,7 +1059,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 	t.Run("artifact store fails", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
-		store := &failingArtifactStore{MemoryArtifactStore: NewMemoryArtifactStore(0)}
+		store := &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0)}
 		test.IDP.ArtifactStore = store
 
 		artifact, authnRequestID := issueTestArtifact(t, test, &test.SP)
@@ -1101,7 +1101,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		require.NoError(t, test.IDP.artifactStore().SaveArtifact(context.Background(), test.IDP.artifactKey(artifact), ArtifactEntry{
 			ServiceProviderEntityID: test.SP.MetadataURL.String(),
 			Message:                 []byte("not xml <"),
-			Expires:                 TimeNow().Add(time.Minute),
+			Expires:                 testNow().Add(time.Minute),
 		}))
 
 		r, id := artifactResolvePost(t, &test.SP, artifact.String(), nil)

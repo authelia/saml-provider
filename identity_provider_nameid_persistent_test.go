@@ -42,7 +42,7 @@ func TestPersistentNameIDKnownAnswer(t *testing.T) {
 	assert.Equal(t, first.Value, "m7gc2dz7n2xz56d2h6dwa5oqt4exvqgayhr3ypq3roachqp3ttka")
 
 	require.NoError(t, provider.TerminateNameID(nil, &IdpManageNameIDRequest{
-		IDP:                     &IdentityProvider{EntityID: persistentTestIDP},
+		IDP:                     &IdentityProvider{Clock: testClock{}, EntityID: persistentTestIDP},
 		ServiceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
 		Request:                 ManageNameIDRequest{NameID: first, Terminate: true},
 	}))
@@ -615,7 +615,7 @@ func TestManagedPersistentNameIDManagementAffiliation(t *testing.T) {
 	provider, store := managedTestProvider()
 	alice := &Session{UserName: "alice"}
 
-	idp := &IdentityProvider{EntityID: persistentTestIDP}
+	idp := &IdentityProvider{Clock: testClock{}, EntityID: persistentTestIDP}
 
 	request := func(serviceProvider string) NameIDRequest {
 		req := persistentRequest(serviceProvider, true)

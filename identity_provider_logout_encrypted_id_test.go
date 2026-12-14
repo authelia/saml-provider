@@ -167,7 +167,7 @@ func TestUnidentifiedLogoutRequestMatchesNoSession(t *testing.T) {
 	require.NotNil(t, req.Request.NameID)
 	assert.True(t, req.Request.NameID.Value != "alice")
 
-	test.IDP.ReplayStore = NewMemoryReplayStore(0)
+	test.IDP.ReplayStore = newTestReplayStore(0)
 
 	other, err := NewIdpLogoutRequest(&test.IDP, r)
 	require.NoError(t, err)
@@ -280,7 +280,7 @@ func TestNewLogoutStateKeepsNameIDEncrypted(t *testing.T) {
 	nameID := NameID{Format: string(PersistentNameIDFormat), Value: "alice"}
 	now := time.Unix(1000, 0)
 
-	state := newLogoutState(&IdentityProvider{}, []SessionParticipant{
+	state := newLogoutState(&IdentityProvider{Clock: testClock{}}, []SessionParticipant{
 		{ServiceProviderEntityID: "https://a.example.com", NameID: nameID, SessionIndex: "1", IssueInstant: now},
 		{ServiceProviderEntityID: "https://a.example.com", NameID: nameID, SessionIndex: "2", IssueInstant: now.Add(time.Second), NameIDEncrypted: true},
 		{ServiceProviderEntityID: "https://b.example.com", NameID: nameID, SessionIndex: "1", IssueInstant: now.Add(2 * time.Second)},

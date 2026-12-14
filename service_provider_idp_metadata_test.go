@@ -152,7 +152,7 @@ func TestParseIdentityProviderMetadataChoosesTheEntity(t *testing.T) {
 		"an entity ID is compared exactly":     {data: two, entityID: idp1 + "/", err: "no identity provider"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			metadata, err := ParseIdentityProviderMetadata([]byte(tc.data), IdentityProviderMetadataOptions{EntityID: tc.entityID})
+			metadata, err := ParseIdentityProviderMetadata([]byte(tc.data), IdentityProviderMetadataOptions{Clock: testClock{}, EntityID: tc.entityID})
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
 				assert.Nil(t, metadata)
@@ -193,7 +193,7 @@ func TestParseIdentityProviderMetadataValidity(t *testing.T) {
 		"a limit that is negative":  {data: testIDP(idp1, ""), maxValidity: -1, err: "negative"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			metadata, err := ParseIdentityProviderMetadata([]byte(tc.data), IdentityProviderMetadataOptions{MaxValidity: tc.maxValidity})
+			metadata, err := ParseIdentityProviderMetadata([]byte(tc.data), IdentityProviderMetadataOptions{Clock: testClock{}, MaxValidity: tc.maxValidity})
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
 				assert.Nil(t, metadata)
@@ -220,14 +220,14 @@ func TestParseIdentityProviderMetadataCacheDuration(t *testing.T) {
 
 	data := testGroupOf(` cacheDuration="PT2H"`, testGroupOf(` cacheDuration="PT1H"`, testIDP(idp1, ` cacheDuration="PT3H"`)))
 
-	metadata, err := ParseIdentityProviderMetadata([]byte(data), IdentityProviderMetadataOptions{})
+	metadata, err := ParseIdentityProviderMetadata([]byte(data), IdentityProviderMetadataOptions{Clock: testClock{}})
 	require.NoError(t, err)
 	assert.Equal(t, time.Hour, metadata.CacheDuration)
 }
 
 func TestParseIdentityProviderMetadataSignature(t *testing.T) {
 	rt := newResolverTest(t)
-	options := IdentityProviderMetadataOptions{Verifier: rt.verifier}
+	options := IdentityProviderMetadataOptions{Clock: testClock{}, Verifier: rt.verifier}
 	signed := signMetadataXML(t, testIDP(idp1, rt.in(time.Hour)))
 
 	metadata, err := ParseIdentityProviderMetadata([]byte(signed), options)
@@ -264,7 +264,7 @@ func TestIdentityProviderMetadataResolverRefreshes(t *testing.T) {
 
 	require.NoError(t, resolver.Refresh(t.Context()))
 
-	sp := ServiceProvider{IDPMetadataProvider: resolver}
+	sp := ServiceProvider{Clock: testClock{}, IDPMetadataProvider: resolver}
 	assert.Equal(t, idp1+"/sso", sp.GetSSOBindingLocation(HTTPRedirectBinding))
 	assert.True(t, resolver.Status().NextRefresh.Equal(rt.clock.Now().Add(time.Hour)))
 
@@ -284,7 +284,7 @@ func TestIdentityProviderMetadataResolverFailure(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(time.Hour))))
 	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
-	sp := ServiceProvider{IDPMetadataProvider: resolver}
+	sp := ServiceProvider{Clock: testClock{}, IDPMetadataProvider: resolver}
 
 	require.NoError(t, resolver.Refresh(t.Context()))
 
@@ -344,7 +344,7 @@ func TestNewIdentityProviderMetadataResolverRefuses(t *testing.T) {
 	for name, opts := range map[string]IdentityProviderMetadataResolverOptions{
 		"no source":                  {},
 		"two sources":                {URL: idp1, File: "metadata.xml"},
-		"verifier with no keys":      {URL: idp1, Verifier: &MetadataVerifier{}},
+		"verifier with no keys":      {URL: idp1, Verifier: &MetadataVerifier{Clock: testClock{}}},
 		"MaxValidity is negative":    {URL: idp1, MaxValidity: -1},
 		"MinRefreshInterval is long": {URL: idp1, MinRefreshInterval: 24 * time.Hour},
 	} {
@@ -365,6 +365,7 @@ func TestParseIdentityProviderMetadataOfThisIdentityProvider(t *testing.T) {
 	require.NoError(t, xml.Unmarshal(data, &expected))
 
 	metadata, err := ParseIdentityProviderMetadata(data, IdentityProviderMetadataOptions{
+		Clock:       testClock{},
 		EntityID:    expected.EntityID,
 		Verifier:    verifier,
 		MaxValidity: DefaultValidDuration,
@@ -385,10 +386,10 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
-	previous := TimeNow
-	TimeNow = func() time.Time { return now }
+	previous := testNow
+	testNow = func() time.Time { return now }
 
-	t.Cleanup(func() { TimeNow = previous })
+	t.Cleanup(func() { testNow = previous })
 
 	key, cert := negotiationKey()
 
@@ -408,6 +409,7 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 
 	test := &expiringIDPTest{metadata: metadata, now: now}
 	test.sp = ServiceProvider{
+		Clock:       testClock{},
 		Key:         key,
 		Certificate: cert,
 		MetadataURL: mustParseURL("https://sp.example.org/saml/metadata"),
@@ -426,7 +428,7 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 		Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 	}
 
-	signer := ServiceProvider{Key: key, Certificate: cert, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}
+	signer := ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}
 	require.NoError(t, signer.SignLogoutResponse(&response))
 
 	buf, err := elementToBytes(response.Element())

@@ -75,7 +75,7 @@ func TestIssuanceResponseExtensionsCheckedOnlyForSSO(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	issuanceFor(test, ServiceProviderIssuance{ResponseExtensions: &ProtocolExtensions{}})
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	_, err = req.Issuance(nil)

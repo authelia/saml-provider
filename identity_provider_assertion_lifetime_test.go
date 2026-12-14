@@ -14,9 +14,9 @@ func TestIDPAssertionLifetimeDefault(t *testing.T) {
 	require.NoError(t, err)
 
 	confirmation := req.Assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
-	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)))
-	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)))
-	assert.True(t, confirmation.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)))
+	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
+	assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 }
 
 func TestIDPAssertionLifetime(t *testing.T) {
@@ -28,11 +28,11 @@ func TestIDPAssertionLifetime(t *testing.T) {
 			require.NoError(t, err)
 
 			confirmation := req.Assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
-			assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(lifetime)),
+			assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(lifetime)),
 				"Conditions NotOnOrAfter=%s", req.Assertion.Conditions.NotOnOrAfter)
-			assert.True(t, confirmation.NotOnOrAfter.Equal(TimeNow().Add(lifetime)),
+			assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(lifetime)),
 				"SubjectConfirmationData NotOnOrAfter=%s", confirmation.NotOnOrAfter)
-			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)),
+			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)),
 				"the lifetime must not move NotBefore")
 		})
 	}
@@ -48,7 +48,7 @@ func TestIDPAssertionLifetimeNegative(t *testing.T) {
 func TestIDPAssertionLifetimeDoesNotChangeRequestAge(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AssertionLifetime = 10 * time.Minute
-	old := hardeningRequest(`ID="id-1"`, TimeNow().Add(-MaxIssueDelay-defaultMaxClockSkew), hardeningIssuer)
+	old := hardeningRequest(`ID="id-1"`, testNow().Add(-DefaultMaxIssueDelay-defaultMaxClockSkew), hardeningIssuer)
 
 	_, err := hardeningValidate(test, old)
 	assert.ErrorContains(t, err, "expired", "MaxAuthnRequestAge must not default to AssertionLifetime")
@@ -57,8 +57,8 @@ func TestIDPAssertionLifetimeDoesNotChangeRequestAge(t *testing.T) {
 func TestIDPAssertionLifetimeShorterThanItsPrecision(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.MaxClockSkew = -1
-	now := TimeNow().Add(600 * time.Microsecond)
-	TimeNow = func() time.Time { return now }
+	now := testNow().Add(600 * time.Microsecond)
+	testNow = func() time.Time { return now }
 
 	test.IDP.AssertionLifetime = 500 * time.Microsecond
 	_, err := lifetimeAssertion(t, test)
@@ -73,8 +73,8 @@ func TestIDPAssertionLifetimeOfItsPrecision(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.IDP.MaxClockSkew = tc.skew
-			now := TimeNow().Add(600 * time.Microsecond)
-			TimeNow = func() time.Time { return now }
+			now := testNow().Add(600 * time.Microsecond)
+			testNow = func() time.Time { return now }
 
 			test.IDP.AssertionLifetime = tc.lifetime
 			req, err := lifetimeAssertion(t, test)
@@ -89,7 +89,7 @@ func TestIDPAssertionLifetimeOfItsPrecision(t *testing.T) {
 func lifetimeAssertion(t *testing.T, test *IdentityProviderTest) (*IdpAuthnRequest, error) {
 	t.Helper()
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	return req, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"})

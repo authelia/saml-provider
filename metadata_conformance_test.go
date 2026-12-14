@@ -88,7 +88,7 @@ func TestMetadataOmitsUnsetAttributes(t *testing.T) {
 	assert.NotContains(t, out, "cacheDuration")
 	assert.NotContains(t, out, " ID=")
 	assert.True(t, parsed.ValidUntil.IsZero())
-	assert.NotNil(t, (&IdentityProvider{}).CurrentMetadata(parsed, time.Now()))
+	assert.NotNil(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(parsed, time.Now()))
 
 	buf, err := json.Marshal(metadata)
 	require.NoError(t, err)

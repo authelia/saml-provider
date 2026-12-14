@@ -717,7 +717,7 @@ func newIdpLogoutRequest(idp *IdentityProvider, r *http.Request) (*IdpLogoutRequ
 	req := &IdpLogoutRequest{
 		IDP:         idp,
 		HTTPRequest: r,
-		Now:         TimeNow(),
+		Now:         idp.now(),
 	}
 
 	var err error
@@ -875,7 +875,7 @@ func (req *IdpLogoutRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, MaxIssueDelay); err != nil {
+	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxIssueDelay()); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 

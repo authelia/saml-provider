@@ -53,7 +53,7 @@ func TestXMLSec1DecryptsEncryptedElements(t *testing.T) {
 func TestDecryptsElementsEncryptedByXMLSec1(t *testing.T) {
 	xmlsec1, _, certPath := xmlsec1Keys(t)
 
-	policy, err := (&IdentityProvider{}).encryptionPolicy()
+	policy, err := (&IdentityProvider{Clock: testClock{}}).encryptionPolicy()
 	require.NoError(t, err)
 
 	sessionKeys := map[string]string{aes128GCM: "aes-128", aes192GCM: "aes-192", aes256GCM: "aes-256", aes128CBC: "aes-128", aes256CBC: "aes-256"}

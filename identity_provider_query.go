@@ -236,7 +236,7 @@ func (idp *IdentityProvider) serveQuery(w http.ResponseWriter, r *http.Request, 
 		IDP:           idp,
 		HTTPRequest:   r,
 		RequestBuffer: soap.Body,
-		Now:           TimeNow(),
+		Now:           idp.now(),
 		message:       message,
 		endpoint:      endpoint.String(),
 	}
@@ -385,7 +385,7 @@ func (req *IdpQueryRequest) checkReplay() error {
 	}
 
 	return req.IDP.checkReplay(requestContext(req.HTTPRequest), kind, header.Issuer.Value, header.ID,
-		header.IssueInstant.Add(MaxIssueDelay))
+		header.IssueInstant.Add(req.IDP.maxIssueDelay()))
 }
 
 // unmarshal replaces the request field of the message of the service with one that decode fills.
@@ -468,7 +468,7 @@ func (req *IdpQueryRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew().checkIssueInstant("request", header.IssueInstant, req.Now, MaxIssueDelay); err != nil {
+	if err := req.IDP.clockSkew().checkIssueInstant("request", header.IssueInstant, req.Now, req.IDP.maxIssueDelay()); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -925,7 +925,7 @@ func (req *IdpQueryRequest) newAssertion(nameID *NameID) *Assertion {
 		Subject: &Subject{NameID: nameID},
 		Conditions: &Conditions{
 			NotBefore:    req.Now.Add(-time.Duration(req.IDP.clockSkew())),
-			NotOnOrAfter: req.Now.Add(MaxIssueDelay),
+			NotOnOrAfter: req.Now.Add(req.IDP.maxIssueDelay()),
 			AudienceRestrictions: []AudienceRestriction{
 				{Audiences: []Audience{{Value: req.ServiceProviderMetadata.EntityID}}},
 			},

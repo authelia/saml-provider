@@ -338,7 +338,7 @@ func ecEncryptionPair(t *testing.T, curve elliptic.Curve, keyUsage x509.KeyUsage
 	key, err := ecdsa.GenerateKey(curve, rand.Reader)
 	require.NoError(t, err)
 
-	now := TimeNow()
+	now := testNow()
 
 	return key, makeSPCert(t, spCertTemplate{key: key, notBefore: now.Add(-time.Hour), notAfter: now.Add(time.Hour), keyUsage: keyUsage})
 }

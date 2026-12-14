@@ -17,7 +17,7 @@ func TestServiceProviderValidatesWithOneVersionOfTheMetadata(t *testing.T) {
 		"Response": func(t *testing.T) error {
 			test, body := signedResponseForSP(t)
 			changeMetadataAfter(&test.SP, 1, other)
-			test.SP.ReplayStore = NewMemoryReplayStore(0)
+			test.SP.ReplayStore = newTestReplayStore(0)
 
 			_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 
@@ -60,7 +60,7 @@ func TestServiceProviderRefusesTheIssuerOfMetadataThatDidNotVerifyTheSignature(t
 			Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 		}
 
-		signer := ServiceProvider{Key: test.sp.Key, Certificate: test.sp.Certificate, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}
+		signer := ServiceProvider{Clock: testClock{}, Key: test.sp.Key, Certificate: test.sp.Certificate, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}
 		require.NoError(t, signer.SignLogoutResponse(&response))
 
 		buf, err := elementToBytes(response.Element())
@@ -104,6 +104,7 @@ func TestServiceProviderKeepsItsDefaultReplayStoreWithAMetadataProvider(t *testi
 	metadata := test.SP.IDPMetadata
 
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.SP.Key,
 		Certificate: test.SP.Certificate,
 		MetadataURL: test.SP.MetadataURL,
@@ -111,6 +112,8 @@ func TestServiceProviderKeepsItsDefaultReplayStoreWithAMetadataProvider(t *testi
 		IDPMetadataProvider: idpMetadataProviderFunc(func() (*EntityDescriptor, error) {
 			return metadata, nil
 		}),
+
+		IgnoreSigningCertificateValidityPeriod: true,
 	}
 
 	_, err := sp.ParseXMLResponse([]byte(body), []string{"id-request"}, sp.AcsURL)

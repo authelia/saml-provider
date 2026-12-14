@@ -24,8 +24,8 @@ import (
 func TestMemoryReplayStoreRefusesSecondUse(t *testing.T) {
 	replayTestClock(t)
 
-	store := NewMemoryReplayStore(8)
-	expires := TimeNow().Add(time.Minute)
+	store := newTestReplayStore(8)
+	expires := testNow().Add(time.Minute)
 
 	require.NoError(t, store.Consume(context.Background(), "kind:a", expires))
 	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:a", expires), ErrReplayed))
@@ -38,39 +38,39 @@ func TestMemoryReplayStoreRefusesSecondUse(t *testing.T) {
 func TestMemoryReplayStoreForgetsExpiredKeys(t *testing.T) {
 	advance := replayTestClock(t)
 
-	store := NewMemoryReplayStore(8)
+	store := newTestReplayStore(8)
 
-	require.NoError(t, store.Consume(context.Background(), "kind:short", TimeNow().Add(time.Minute)))
-	require.NoError(t, store.Consume(context.Background(), "kind:long", TimeNow().Add(time.Hour)))
+	require.NoError(t, store.Consume(context.Background(), "kind:short", testNow().Add(time.Minute)))
+	require.NoError(t, store.Consume(context.Background(), "kind:long", testNow().Add(time.Hour)))
 
 	advance(time.Minute - time.Nanosecond)
-	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:short", TimeNow().Add(time.Minute)), ErrReplayed))
+	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:short", testNow().Add(time.Minute)), ErrReplayed))
 
 	advance(time.Nanosecond)
-	require.NoError(t, store.Consume(context.Background(), "kind:short", TimeNow().Add(time.Minute)))
-	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:long", TimeNow().Add(time.Hour)), ErrReplayed))
+	require.NoError(t, store.Consume(context.Background(), "kind:short", testNow().Add(time.Minute)))
+	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:long", testNow().Add(time.Hour)), ErrReplayed))
 	assert.Equal(t, store.Len(), 2)
 
 	advance(2 * time.Hour)
-	require.NoError(t, store.Consume(context.Background(), "kind:other", TimeNow().Add(time.Minute)))
+	require.NoError(t, store.Consume(context.Background(), "kind:other", testNow().Add(time.Minute)))
 	assert.Equal(t, store.Len(), 1)
 }
 
 func TestMemoryReplayStoreDoesNotRecordExpiredKey(t *testing.T) {
 	replayTestClock(t)
 
-	store := NewMemoryReplayStore(8)
+	store := newTestReplayStore(8)
 
-	require.NoError(t, store.Consume(context.Background(), "kind:a", TimeNow()))
-	require.NoError(t, store.Consume(context.Background(), "kind:a", TimeNow().Add(-time.Minute)))
+	require.NoError(t, store.Consume(context.Background(), "kind:a", testNow()))
+	require.NoError(t, store.Consume(context.Background(), "kind:a", testNow().Add(-time.Minute)))
 	assert.Equal(t, store.Len(), 0)
 }
 
 func TestMemoryReplayStoreIsBounded(t *testing.T) {
 	advance := replayTestClock(t)
 
-	store := NewMemoryReplayStore(100)
-	expires := TimeNow().Add(time.Minute)
+	store := newTestReplayStore(100)
+	expires := testNow().Add(time.Minute)
 
 	long := strings.Repeat("x", 64*1024)
 
@@ -93,21 +93,21 @@ func TestMemoryReplayStoreIsBounded(t *testing.T) {
 	assert.False(t, errors.Is(ErrReplayStoreFull, ErrReplayed))
 
 	advance(time.Minute)
-	require.NoError(t, store.Consume(context.Background(), "kind:new", TimeNow().Add(time.Minute)))
+	require.NoError(t, store.Consume(context.Background(), "kind:new", testNow().Add(time.Minute)))
 	assert.Equal(t, store.Len(), 1)
 }
 
 func TestNewMemoryReplayStoreDefaultCapacity(t *testing.T) {
-	assert.Equal(t, NewMemoryReplayStore(0).capacity, DefaultMemoryReplayStoreCapacity)
-	assert.Equal(t, NewMemoryReplayStore(-1).capacity, DefaultMemoryReplayStoreCapacity)
-	assert.Equal(t, NewMemoryReplayStore(7).capacity, 7)
+	assert.Equal(t, newTestReplayStore(0).capacity, DefaultMemoryReplayStoreCapacity)
+	assert.Equal(t, newTestReplayStore(-1).capacity, DefaultMemoryReplayStoreCapacity)
+	assert.Equal(t, newTestReplayStore(7).capacity, 7)
 }
 
 func TestMemoryReplayStoreConcurrentUse(t *testing.T) {
 	replayTestClock(t)
 
-	store := NewMemoryReplayStore(0)
-	expires := TimeNow().Add(time.Minute)
+	store := newTestReplayStore(0)
+	expires := testNow().Add(time.Minute)
 
 	const workers = 32
 
@@ -164,16 +164,16 @@ func TestReplayKey(t *testing.T) {
 }
 
 func TestIdentityProviderDefaultReplayStore(t *testing.T) {
-	idp := &IdentityProvider{}
+	idp := &IdentityProvider{Clock: testClock{}}
 
 	store := idp.replayStore()
 	require.NotNil(t, store)
 	assert.True(t, store == idp.replayStore())
-	assert.Equal(t, store.(*MemoryReplayStore).capacity, DefaultMemoryReplayStoreCapacity)
+	assert.Equal(t, store.(defaultReplayStore).store.capacity, DefaultMemoryReplayStoreCapacity)
 
 	duplicate := *idp
 	assert.True(t, duplicate.replayStore() == store)
-	assert.True(t, (&IdentityProvider{}).replayStore() != store)
+	assert.True(t, (&IdentityProvider{Clock: testClock{}}).replayStore() != store)
 
 	custom := newRecordingReplayStore()
 	idp.ReplayStore = custom
@@ -181,7 +181,7 @@ func TestIdentityProviderDefaultReplayStore(t *testing.T) {
 }
 
 func TestIdentityProviderDefaultReplayStoreConcurrentFirstUse(t *testing.T) {
-	idp := &IdentityProvider{}
+	idp := &IdentityProvider{Clock: testClock{}}
 	stores := make([]ReplayStore, 16)
 
 	var wg sync.WaitGroup
@@ -206,8 +206,8 @@ func TestIdentityProviderDefaultReplayStoreConcurrentFirstUse(t *testing.T) {
 func TestCheckReplayKeysByIssuerKindAndIdentityProvider(t *testing.T) {
 	replayTestClock(t)
 
-	idp := &IdentityProvider{MetadataURL: mustParseURL("https://idp.example.com/metadata")}
-	expires := TimeNow().Add(time.Minute)
+	idp := &IdentityProvider{Clock: testClock{}, MetadataURL: mustParseURL("https://idp.example.com/metadata")}
+	expires := testNow().Add(time.Minute)
 	ctx := context.Background()
 
 	require.NoError(t, idp.checkReplay(ctx, replayKindAuthnRequest, "https://sp-a.example.com", "id-1", expires))
@@ -222,7 +222,7 @@ func TestCheckReplayKeysByIssuerKindAndIdentityProvider(t *testing.T) {
 	require.NoError(t, idp.checkReplay(ctx, replayKindAuthnRequest, "https://sp-b.example.com", "id-1", expires))
 	require.NoError(t, idp.checkReplay(ctx, replayKindLogoutRequest, "https://sp-a.example.com", "id-1", expires))
 
-	other := &IdentityProvider{MetadataURL: mustParseURL("https://other.example.com/metadata"), ReplayStore: idp.replayStore()}
+	other := &IdentityProvider{Clock: testClock{}, MetadataURL: mustParseURL("https://other.example.com/metadata"), ReplayStore: idp.replayStore()}
 	require.NoError(t, other.checkReplay(ctx, replayKindAuthnRequest, "https://sp-a.example.com", "id-1", expires))
 }
 
@@ -236,9 +236,9 @@ func TestCheckReplayStoreFailureIsResponder(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := newRecordingReplayStore()
 			store.err = storeErr
-			idp := &IdentityProvider{ReplayStore: store}
+			idp := &IdentityProvider{Clock: testClock{}, ReplayStore: store}
 
-			err := idp.checkReplay(context.Background(), replayKindAuthnRequest, "https://sp.example.com", "id-1", TimeNow())
+			err := idp.checkReplay(context.Background(), replayKindAuthnRequest, "https://sp.example.com", "id-1", testNow())
 			assert.True(t, errors.Is(err, storeErr))
 			assert.False(t, errors.Is(err, ErrReplayed))
 
@@ -403,7 +403,7 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			test.IDP.ReplayStore = store
 			test.IDP.MaxAuthnRequestAge = maxAge
 
-			issued := TimeNow().Add(-30 * time.Second)
+			issued := testNow().Add(-30 * time.Second)
 			body := signedPostBody(t, &test.SP, func(request *AuthnRequest) { request.IssueInstant = issued })
 
 			r := replayPostRequest(body, nil)
@@ -411,7 +411,7 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			assertAssertionResponse(t, serveSSO(test, r.WithContext(ctx)), authnRequestID(t, body))
 
 			if maxAge == 0 {
-				maxAge = MaxIssueDelay
+				maxAge = DefaultMaxIssueDelay
 			}
 
 			require.Equal(t, store.calls(), 1)
@@ -594,7 +594,7 @@ func TestServeSOAPLogoutRefusesReplayedRequest(t *testing.T) {
 	assert.Len(t, provider.terminated, 1)
 
 	assert.True(t, errors.Is(test.IDP.checkReplay(context.Background(), replayKindLogoutRequest,
-		test.SP.MetadataURL.String(), id, TimeNow()), ErrReplayed))
+		test.SP.MetadataURL.String(), id, testNow()), ErrReplayed))
 }
 
 func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
@@ -640,9 +640,9 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 		notOnOrAfter time.Duration
 		expires      time.Duration
 	}{
-		"issue instant":        {expires: MaxIssueDelay},
+		"issue instant":        {expires: DefaultMaxIssueDelay},
 		"earlier NotOnOrAfter": {notOnOrAfter: 20 * time.Second, expires: 20 * time.Second},
-		"later NotOnOrAfter":   {notOnOrAfter: time.Hour, expires: MaxIssueDelay},
+		"later NotOnOrAfter":   {notOnOrAfter: time.Hour, expires: DefaultMaxIssueDelay},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, _ := soapLogoutTestIDP(t)
@@ -696,14 +696,14 @@ func TestLogoutFailsClosedWhenStoreFails(t *testing.T) {
 func replayTestClock(t *testing.T) func(time.Duration) {
 	t.Helper()
 
-	previous := TimeNow
+	previous := testNow
 
-	t.Cleanup(func() { TimeNow = previous })
+	t.Cleanup(func() { testNow = previous })
 
 	var offset atomic.Int64
 
 	start := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
-	TimeNow = func() time.Time { return start.Add(time.Duration(offset.Load())) }
+	testNow = func() time.Time { return start.Add(time.Duration(offset.Load())) }
 
 	return func(d time.Duration) { offset.Add(int64(d)) }
 }
@@ -718,7 +718,7 @@ type recordingReplayStore struct {
 }
 
 func newRecordingReplayStore() *recordingReplayStore {
-	return &recordingReplayStore{store: NewMemoryReplayStore(0)}
+	return &recordingReplayStore{store: newTestReplayStore(0)}
 }
 
 func (s *recordingReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {

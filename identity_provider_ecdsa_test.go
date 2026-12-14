@@ -42,7 +42,7 @@ func TestSPVerifiesIDPSignatureInRawECDSAEncoding(t *testing.T) {
 	test.IDP.Certificate = cert
 	test.IDP.SignatureMethod = dsig.ECDSASHA384SignatureMethod
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())
@@ -59,12 +59,9 @@ func TestSPVerifiesIDPSignatureInRawECDSAEncoding(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, value, 96)
 
-	previous := Clock
+	testNow = time.Now
 
-	Clock = dsig.NewFakeClockAt(time.Now())
-	defer func() { Clock = previous }()
-
-	sp := ServiceProvider{IDPMetadata: test.IDP.Metadata()}
+	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: test.IDP.Metadata()}
 	assert.NoError(t, sp.validateSignature(parsed.Root()))
 }
 
@@ -99,7 +96,7 @@ func TestIDPRejectsSignatureMethodForOtherKeyType(t *testing.T) {
 	test.IDP.Signer = nil
 	test.IDP.Certificate = cert
 	test.IDP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 	assert.ErrorContains(t, req.MakeResponse(), "incompatible")
@@ -109,7 +106,7 @@ func TestIDPRejectsKeyWhichCannotSign(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 	test.IDP.Key = "not a key"
 	test.IDP.Signer = nil
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 	assert.ErrorContains(t, req.MakeResponse(), "crypto.Signer")
@@ -129,7 +126,7 @@ func TestIDPRejectsECDSAKeyShorterThan256Bits(t *testing.T) {
 			test.IDP.Certificate = cert
 			apply(test)
 
-			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 			require.NoError(t, err)
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 			assert.ErrorContains(t, req.MakeResponse(), "shorter than 256 bits")
@@ -206,7 +203,7 @@ func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
 	test.IDP.Signer = nil
 	test.IDP.Certificate = cert
 	test.IDP.SignatureMethod = dsig.ECDSASHA256SignatureMethod
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())
@@ -226,12 +223,9 @@ func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
 	require.NoError(t, err)
 	value.SetText(base64.StdEncoding.EncodeToString(der))
 
-	previous := Clock
+	testNow = time.Now
 
-	Clock = dsig.NewFakeClockAt(time.Now())
-	defer func() { Clock = previous }()
-
-	sp := ServiceProvider{IDPMetadata: test.IDP.Metadata()}
+	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: test.IDP.Metadata()}
 	assert.ErrorContains(t, sp.validateSignature(parsed.Root().Copy()), "invalid ECDSA signature length")
 
 	sp.SignatureVerifier = derSignatureVerifier{}

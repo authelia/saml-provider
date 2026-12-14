@@ -43,7 +43,7 @@ func TestServeSSOMatchesConfirmationAddress(t *testing.T) {
 func assertedAddresses(t *testing.T, remoteAddr string, session *Session) (string, string) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	req.HTTPRequest.RemoteAddr = remoteAddr

@@ -20,7 +20,7 @@ import (
 
 func TestIDPValidateRequestSizeLimit(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	valid := hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer)
+	valid := hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer)
 
 	pad := func(size int) []byte {
 		return append(bytes.Clone(valid), bytes.Repeat([]byte(" "), size-len(valid))...)
@@ -34,7 +34,7 @@ func TestIDPValidateRequestSizeLimit(t *testing.T) {
 }
 
 func TestIDPServeSSORejectsOversizedRequestsBeforeParsing(t *testing.T) {
-	oversized := append(hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer), bytes.Repeat([]byte(" "), maxAuthnRequestSize)...)
+	oversized := append(hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer), bytes.Repeat([]byte(" "), maxAuthnRequestSize)...)
 
 	t.Run("redirect", func(t *testing.T) {
 		test := hardeningIDPWithSessionCheck(t)
@@ -67,7 +67,7 @@ func TestIDPServeSSORejectsMissingIssuer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := hardeningIDPWithSessionCheck(t)
 			r := httptest.NewRequest("GET", "https://idp.example.com/saml/sso?"+url.Values{
-				"SAMLRequest": {hardeningDeflate(t, hardeningRequest(`ID="id-1"`, TimeNow(), body))},
+				"SAMLRequest": {hardeningDeflate(t, hardeningRequest(`ID="id-1"`, testNow(), body))},
 			}.Encode(), nil)
 			w := httptest.NewRecorder()
 			test.IDP.ServeSSO(w, r)
@@ -87,12 +87,12 @@ func TestIDPValidateIssueInstantBounds(t *testing.T) {
 		{name: "at the skew limit", offset: defaultMaxClockSkew},
 		{name: "beyond the skew limit", offset: defaultMaxClockSkew + time.Second, errMsg: "in the future"},
 		{name: "far future", offset: 24 * 365 * 20 * time.Hour, errMsg: "in the future"},
-		{name: "at the age limit", offset: -MaxIssueDelay},
-		{name: "beyond the age limit, within the clock skew", offset: -MaxIssueDelay - defaultMaxClockSkew + time.Second},
-		{name: "beyond the age limit and the clock skew", offset: -MaxIssueDelay - defaultMaxClockSkew, errMsg: "expired"},
+		{name: "at the age limit", offset: -DefaultMaxIssueDelay},
+		{name: "beyond the age limit, within the clock skew", offset: -DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second},
+		{name: "beyond the age limit and the clock skew", offset: -DefaultMaxIssueDelay - defaultMaxClockSkew, errMsg: "expired"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow().Add(tc.offset), hardeningIssuer))
+			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(tc.offset), hardeningIssuer))
 			if tc.errMsg == "" {
 				assert.NoError(t, err)
 				return
@@ -111,13 +111,13 @@ func TestIDPAssertionConditionsUseIDPClock(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow().Add(offset), hardeningIssuer))
+			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(offset), hardeningIssuer))
 			require.NoError(t, err)
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 
-			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)),
+			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)),
 				"NotBefore=%s", req.Assertion.Conditions.NotBefore)
-			assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)),
+			assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)),
 				"NotOnOrAfter=%s", req.Assertion.Conditions.NotOnOrAfter)
 		})
 	}
@@ -147,7 +147,7 @@ func TestIDPValidateRequestID(t *testing.T) {
 		"over the limit": {attr: `ID="` + strings.Repeat("a", maxAuthnRequestIDLength+1) + `"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := hardeningValidate(test, hardeningRequest(tc.attr, TimeNow(), hardeningIssuer))
+			_, err := hardeningValidate(test, hardeningRequest(tc.attr, testNow(), hardeningIssuer))
 			if tc.valid {
 				assert.NoError(t, err)
 				return
@@ -160,7 +160,7 @@ func TestIDPValidateRequestID(t *testing.T) {
 
 func TestIDPValidateErrorOmitsRequestID(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	_, err := hardeningValidate(test, hardeningRequest(`ID="`+strings.Repeat("x y", 1000)+`"`, TimeNow(), hardeningIssuer))
+	_, err := hardeningValidate(test, hardeningRequest(`ID="`+strings.Repeat("x y", 1000)+`"`, testNow(), hardeningIssuer))
 	assert.Contains(t, errorText(err), "request ID")
 	assert.False(t, strings.Contains(err.Error(), "x y"), err.Error())
 }
@@ -197,7 +197,7 @@ func TestIDPGetSPEncryptionCert(t *testing.T) {
 		{name: "empty then usable certificate with unspecified use", descriptors: []KeyDescriptor{emptyThenCert("")}, found: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := &IdpAuthnRequest{IDP: &test.IDP, Now: TimeNow(), SPSSODescriptor: &SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: tc.descriptors}}}}
+			req := &IdpAuthnRequest{IDP: &test.IDP, Now: testNow(), SPSSODescriptor: &SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: tc.descriptors}}}}
 			cert, err := req.spEncryptionKey()
 
 			switch {
@@ -215,7 +215,7 @@ func TestIDPGetSPEncryptionCert(t *testing.T) {
 
 func TestNewIdpAuthnRequestLimitsPostBody(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	samlRequest := base64.StdEncoding.EncodeToString(hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	samlRequest := base64.StdEncoding.EncodeToString(hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 
 	post := func(body io.Reader) *http.Request {
 		r := httptest.NewRequest("POST", "https://idp.example.com/saml/sso", body)
@@ -257,16 +257,16 @@ func TestNewIdpAuthnRequestLimitsPostBody(t *testing.T) {
 
 func TestIDPMaxAuthnRequestAge(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	old := hardeningRequest(`ID="id-1"`, TimeNow().Add(-3*time.Minute-defaultMaxClockSkew), hardeningIssuer)
+	old := hardeningRequest(`ID="id-1"`, testNow().Add(-3*time.Minute-defaultMaxClockSkew), hardeningIssuer)
 
 	_, err := hardeningValidate(test, old)
-	assert.ErrorContains(t, err, "expired", "the default age limit is MaxIssueDelay")
+	assert.ErrorContains(t, err, "expired", "the default age limit is DefaultMaxIssueDelay")
 
 	test.IDP.MaxAuthnRequestAge = 5 * time.Minute
 	req, err := hardeningValidate(test, old)
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
-	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)),
+	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)),
 		"an old request must not shorten the assertion lifetime")
 
 	test.IDP.MaxAuthnRequestAge = 3 * time.Minute
@@ -282,7 +282,7 @@ func hardeningRequest(idAttr string, issueInstant time.Time, body string) []byte
 }
 
 func hardeningValidate(test *IdentityProviderTest, buf []byte) (*IdpAuthnRequest, error) {
-	req := &IdpAuthnRequest{Now: TimeNow(), IDP: &test.IDP, RequestBuffer: buf}
+	req := &IdpAuthnRequest{Now: testNow(), IDP: &test.IDP, RequestBuffer: buf}
 	req.HTTPRequest, _ = http.NewRequest("POST", "https://idp.example.com/saml/sso", nil)
 
 	return req, req.Validate()

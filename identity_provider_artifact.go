@@ -164,6 +164,10 @@ type ArtifactStore interface {
 //
 // It is not shared between processes, so an artifact can only be resolved at the instance that issued it.
 type MemoryArtifactStore struct {
+	// Clock gives the time that messages expire at. If it is nil, it is that of the system. It must be set before the
+	// store is used, to the Clock of the identity providers that use the store if they have one.
+	Clock Clock
+
 	mu       sync.Mutex
 	capacity int
 	entries  map[string]ArtifactEntry
@@ -181,8 +185,11 @@ func NewMemoryArtifactStore(capacity int) *MemoryArtifactStore {
 
 // SaveArtifact implements ArtifactStore. Every call first forgets the entries that have expired.
 func (s *MemoryArtifactStore) SaveArtifact(_ context.Context, key string, entry ArtifactEntry) error {
-	now := TimeNow()
+	return s.save(key, entry, clockTime(s.Clock))
+}
 
+// save is SaveArtifact at now.
+func (s *MemoryArtifactStore) save(key string, entry ArtifactEntry, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -204,25 +211,28 @@ func (s *MemoryArtifactStore) SaveArtifact(_ context.Context, key string, entry 
 
 // GetArtifact implements ArtifactStore. An entry that has expired is not returned.
 func (s *MemoryArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
-	now := TimeNow()
+	return s.get(key, clockTime(s.Clock)), nil
+}
 
+// get is GetArtifact at now.
+func (s *MemoryArtifactStore) get(key string, now time.Time) *ArtifactEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entry, ok := s.entries[key]
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	if !entry.Expires.After(now) {
 		delete(s.entries, key)
 
-		return nil, nil
+		return nil
 	}
 
 	entry.Message = bytes.Clone(entry.Message)
 
-	return &entry, nil
+	return &entry
 }
 
 // DeleteArtifact implements ArtifactStore.
@@ -257,6 +267,12 @@ func (idp *IdentityProvider) artifactStore() ArtifactStore {
 		return idp.ArtifactStore
 	}
 
+	return defaultArtifactStore{MemoryArtifactStore: idp.loadDefaultArtifactStore(), clock: idp.Clock}
+}
+
+// loadDefaultArtifactStore returns the *MemoryArtifactStore in the defaultArtifactStore field, and makes it if there is
+// none.
+func (idp *IdentityProvider) loadDefaultArtifactStore() *MemoryArtifactStore {
 	if store := (*MemoryArtifactStore)(atomic.LoadPointer(&idp.defaultArtifactStore)); store != nil {
 		return store
 	}
@@ -264,6 +280,24 @@ func (idp *IdentityProvider) artifactStore() ArtifactStore {
 	atomic.CompareAndSwapPointer(&idp.defaultArtifactStore, nil, unsafe.Pointer(NewMemoryArtifactStore(DefaultMemoryArtifactStoreCapacity)))
 
 	return (*MemoryArtifactStore)(atomic.LoadPointer(&idp.defaultArtifactStore))
+}
+
+// defaultArtifactStore is the MemoryArtifactStore of an identity provider that has no ArtifactStore, with the Clock of
+// the identity provider.
+type defaultArtifactStore struct {
+	*MemoryArtifactStore
+
+	clock Clock
+}
+
+// SaveArtifact implements ArtifactStore.
+func (s defaultArtifactStore) SaveArtifact(_ context.Context, key string, entry ArtifactEntry) error {
+	return s.save(key, entry, clockTime(s.clock))
+}
+
+// GetArtifact implements ArtifactStore.
+func (s defaultArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
+	return s.get(key, clockTime(s.clock)), nil
 }
 
 // artifactLifetime returns ArtifactLifetime, or DefaultArtifactLifetime if it is not set.
@@ -303,7 +337,7 @@ func (idp *IdentityProvider) issueArtifact(ctx context.Context, serviceProviderE
 	entry := ArtifactEntry{
 		ServiceProviderEntityID: serviceProviderEntityID,
 		Message:                 buf,
-		Expires:                 TimeNow().Add(idp.artifactLifetime()),
+		Expires:                 idp.now().Add(idp.artifactLifetime()),
 	}
 
 	if err = idp.artifactStore().SaveArtifact(ctx, key, entry); err != nil {
@@ -533,7 +567,7 @@ func (idp *IdentityProvider) ServeArtifactResolution(w http.ResponseWriter, r *h
 		return
 	}
 
-	req := &artifactResolveRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: TimeNow()}
+	req := &artifactResolveRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now()}
 
 	// The response answers the request by this ID, if it is valid, when the request gets no further than this.
 	req.Request.ID = soap.Message.SelectAttrValue("ID", "")
@@ -721,7 +755,7 @@ func (req *artifactResolveRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, MaxIssueDelay); err != nil {
+	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxIssueDelay()); err != nil {
 		return artifactNotResolved("%s sent a request that is not current: %w", issuer, err)
 	}
 

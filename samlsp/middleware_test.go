@@ -21,7 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/testsaml"
 )
@@ -186,7 +185,7 @@ func TestMiddlewareRequireAccountBadCreds(t *testing.T) {
 
 func TestMiddlewareRequireAccountExpiredCreds(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	saml.TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Mon Dec 1 01:31:21 UTC 2115")
 		return rv
 	}
@@ -395,8 +394,9 @@ func TestMiddlewareDefaultCookieDomainIPv4(t *testing.T) {
 	ipv4Loopback := net.IP{127, 0, 0, 1}
 
 	sp := DefaultSessionProvider(Options{
-		URL: mustParseURL("https://" + net.JoinHostPort(ipv4Loopback.String(), "54321")),
-		Key: test.JWTKey,
+		Clock: testClock{},
+		URL:   mustParseURL("https://" + net.JoinHostPort(ipv4Loopback.String(), "54321")),
+		Key:   test.JWTKey,
 	})
 
 	req, _ := http.NewRequest("GET", "/", nil)
@@ -414,8 +414,9 @@ func TestMiddlewareDefaultCookieDomainIPv6(t *testing.T) {
 	test := NewMiddlewareTest(t)
 
 	sp := DefaultSessionProvider(Options{
-		URL: mustParseURL("https://" + net.JoinHostPort(net.IPv6loopback.String(), "54321")),
-		Key: test.JWTKey,
+		Clock: testClock{},
+		URL:   mustParseURL("https://" + net.JoinHostPort(net.IPv6loopback.String(), "54321")),
+		Key:   test.JWTKey,
 	})
 
 	req, _ := http.NewRequest("GET", "/", nil)
@@ -520,11 +521,10 @@ func (tr *testRandomReader) Read(p []byte) (n int, err error) {
 
 func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
 	test := MiddlewareTest{}
-	saml.TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 MST 2006", "Mon Dec 1 01:57:09.123456789 UTC 2015")
 		return rv
 	}
-	saml.Clock = dsig.NewFakeClockAt(saml.TimeNow())
 	saml.RandReader = &testRandomReader{}
 
 	test.AuthnRequest = golden.Get(t, "authn_request.url")
@@ -544,6 +544,7 @@ func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		IDPMetadata: &metadata,
+		Clock:       testClock{},
 	}
 
 	var err error

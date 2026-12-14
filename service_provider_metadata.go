@@ -46,7 +46,7 @@ func (idp *IdentityProvider) serviceProvider(r *http.Request, serviceProviderID 
 		return nil, err
 	}
 
-	current := idp.CurrentMetadata(metadata, TimeNow())
+	current := idp.CurrentMetadata(metadata, idp.now())
 	if current == nil {
 		idp.observe(r, requestState{serviceProvider: serviceProviderID}.warning(EventMetadataExpired,
 			ErrUnknownServiceProvider.WithDebugf("the metadata of service provider %q has expired", serviceProviderID)))

@@ -82,9 +82,9 @@ func TestIDPUnvalidatedLogoutRequestReturnsErrors(t *testing.T) {
 	status := Status{StatusCode: StatusCode{Value: StatusSuccess}}
 
 	for name, req := range map[string]*IdpLogoutRequest{
-		"no service provider": {IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: TimeNow()},
+		"no service provider": {IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: testNow()},
 		"no endpoint": {
-			IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: TimeNow(),
+			IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: testNow(),
 			ServiceProviderMetadata: test.SP.Metadata(),
 		},
 	} {
@@ -107,7 +107,7 @@ func unvalidatedAuthnRequest(test *IdentityProviderTest) *IdpAuthnRequest {
 	return &IdpAuthnRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil),
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		ServiceProviderMetadata: metadata,
 		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
 	}

@@ -31,8 +31,8 @@ func TestParseResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testin
 	for _, prefix := range []string{"ds", "zz"} {
 		t.Run(prefix, func(t *testing.T) {
 			test, body := signedResponseForSP(t)
-			later := TimeNow().Add(10 * time.Hour)
-			TimeNow = func() time.Time { return later }
+			later := testNow().Add(10 * time.Hour)
+			testNow = func() time.Time { return later }
 			altered := rebindSignaturePrefix(t, body, "<samlp:Response ",
 				`xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`, "IssueInstant", prefix)
 
@@ -51,8 +51,8 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 	require.NoError(t, doc.ReadFromString(body))
 	doc.Root().RemoveChild(doc.Root().SelectElement("Signature"))
 
-	issued := TimeNow()
-	later := issued.Add(MaxIssueDelay + defaultMaxClockSkew)
+	issued := testNow()
+	later := issued.Add(DefaultMaxIssueDelay + defaultMaxClockSkew)
 	now := later.UTC().Format(time.RFC3339)
 	doc.Root().CreateAttr("IssueInstant", now)
 	unsigned, err := doc.WriteToString()
@@ -60,7 +60,7 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 
 	altered := rebindSignaturePrefix(t, unsigned, "<saml:Assertion ", `xmlns:IssueInstant="`+now+`"`, "IssueInstant", "ds")
 
-	TimeNow = func() time.Time { return later }
+	testNow = func() time.Time { return later }
 	_, err = test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
 
 	var invalid *InvalidResponseError
@@ -94,7 +94,7 @@ func TestElementToBytesDoesNotRebindDeclarationOnSubtree(t *testing.T) {
 
 func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	test, body := signedResponseForSP(t)
-	issued := TimeNow()
+	issued := testNow()
 
 	inner := etree.NewDocument()
 	require.NoError(t, inner.ReadFromString(body))
@@ -124,14 +124,14 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	parse := func(xml string) error {
 		parsed := etree.NewDocument()
 		require.NoError(t, parsed.ReadFromString(xml))
-		_, err := test.SP.parseArtifactResponse(t.Context(), parsed.Root(), []string{"id-request"}, "id-artifact", TimeNow(), test.SP.AcsURL)
+		_, err := test.SP.parseArtifactResponse(t.Context(), parsed.Root(), []string{"id-request"}, "id-artifact", testNow(), test.SP.AcsURL)
 
 		return err
 	}
 	require.NoError(t, parse(signedBody))
 
 	later := issued.Add(10 * time.Hour)
-	TimeNow = func() time.Time { return later }
+	testNow = func() time.Time { return later }
 	altered := addAttributes(t, signedBody, "<samlp:ArtifactResponse ", `xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`)
 
 	err = parse(altered)
@@ -233,12 +233,7 @@ func rebindSignaturePrefix(t *testing.T, body, rootPrefix, attributes, used, pre
 func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTest, string) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	TimeNow = time.Now
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+	testNow = time.Now
 
 	test.SP.IDPMetadata = test.IDP.Metadata()
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")

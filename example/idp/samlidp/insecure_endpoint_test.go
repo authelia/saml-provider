@@ -24,6 +24,7 @@ func TestPutServiceRefusesInsecureACS(t *testing.T) {
 
 func TestOptionsAllowInsecureServiceProviderEndpoints(t *testing.T) {
 	server, err := New(Options{
+		Clock:                                 testClock{},
 		URL:                                   url.URL{Scheme: "https", Host: "idp.example.com"},
 		Store:                                 &MemoryStore{},
 		AllowInsecureServiceProviderEndpoints: true,

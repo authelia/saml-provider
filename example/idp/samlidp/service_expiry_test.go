@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"authelia.com/provider/saml"
 )
 
 func TestPutServiceRejectsExpiredMetadata(t *testing.T) {
@@ -60,8 +58,8 @@ func TestServiceStopsBeingTrustedWhenMetadataExpires(t *testing.T) {
 			require.Equal(t, putExpiryService(test, metadata), http.StatusNoContent)
 			assert.Equal(t, idpInitiated(test.Server, cookie).Code, http.StatusOK)
 
-			now := saml.TimeNow().Add(time.Second)
-			saml.TimeNow = func() time.Time { return now }
+			now := testNow().Add(time.Second)
+			testNow = func() time.Time { return now }
 
 			assert.Equal(t, idpInitiated(test.Server, cookie).Code, http.StatusNotFound)
 		})
@@ -74,9 +72,10 @@ func TestStoredExpiredServiceIsNotTrusted(t *testing.T) {
 	cookie := loggedInCookie(t, test)
 	require.Equal(t, putExpiryService(test, expiryMetadata(afterNow, "", "")), http.StatusNoContent)
 
-	now := saml.TimeNow().Add(time.Second)
-	saml.TimeNow = func() time.Time { return now }
+	now := testNow().Add(time.Second)
+	testNow = func() time.Time { return now }
 	server, err := New(Options{
+		Clock:       testClock{},
 		Certificate: test.Certificate,
 		Key:         test.Key,
 		Store:       &test.Store,
@@ -107,8 +106,8 @@ func TestExpiredDescriptorIsLeftOut(t *testing.T) {
 
 	assert.Len(t, test.Server.serviceProviders[expiryEntityID].SPSSODescriptors, 2)
 
-	now := saml.TimeNow().Add(time.Second)
-	saml.TimeNow = func() time.Time { return now }
+	now := testNow().Add(time.Second)
+	testNow = func() time.Time { return now }
 
 	assert.Equal(t, idpInitiated(test.Server, cookie).Code, http.StatusNotFound)
 }

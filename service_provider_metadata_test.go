@@ -13,7 +13,7 @@ import (
 )
 
 func TestCurrentMetadataNil(t *testing.T) {
-	assert.True(t, (&IdentityProvider{}).CurrentMetadata(nil, time.Now()) == nil)
+	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(nil, time.Now()) == nil)
 }
 
 func TestCurrentMetadata(t *testing.T) {
@@ -48,7 +48,7 @@ func TestCurrentMetadata(t *testing.T) {
 			metadata := &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: tc.entity, SPSSODescriptors: tc.descriptors}
 			original := len(metadata.SPSSODescriptors)
 
-			current := (&IdentityProvider{}).CurrentMetadata(metadata, now)
+			current := (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata, now)
 			assert.Len(t, metadata.SPSSODescriptors, original)
 
 			if tc.locations == nil {
@@ -71,7 +71,7 @@ func TestCurrentMetadata(t *testing.T) {
 func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 	expire := func(test *IdentityProviderTest) {
 		metadata := test.SP.Metadata()
-		expired := TimeNow().Add(-defaultMaxClockSkew)
+		expired := testNow().Add(-defaultMaxClockSkew)
 		metadata.ValidUntil = expired
 		test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
@@ -208,7 +208,7 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 		"no post acs":           {descriptors: []SPSSODescriptor{{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPArtifactBinding, Location: "http://sp.example.com/acs"}}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			idp := &IdentityProvider{AllowInsecureServiceProviderEndpoints: tc.insecure}
+			idp := &IdentityProvider{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}
 			metadata := &EntityDescriptor{ValidUntil: tc.entity, SPSSODescriptors: tc.descriptors}
 
 			err := idp.CheckServiceProviderMetadata(metadata, now)

@@ -252,7 +252,7 @@ func TestResolveNameID(t *testing.T) {
 		},
 		"expired affiliation": {
 			setup: func(test *IdentityProviderTest) {
-				withAffiliation(test, func(entity *EntityDescriptor) { entity.ValidUntil = TimeNow().Add(-time.Hour) })
+				withAffiliation(test, func(entity *EntityDescriptor) { entity.ValidUntil = testNow().Add(-time.Hour) })
 			},
 			session:  plainSession,
 			policy:   &NameIDPolicy{SPNameQualifier: &affiliation},
@@ -261,7 +261,7 @@ func TestResolveNameID(t *testing.T) {
 		"expired affiliation descriptor": {
 			setup: func(test *IdentityProviderTest) {
 				withAffiliation(test, func(entity *EntityDescriptor) {
-					expired := RelaxedTime(TimeNow().Add(-time.Hour))
+					expired := RelaxedTime(testNow().Add(-time.Hour))
 					entity.AffiliationDescriptor.ValidUntil = &expired
 				})
 			},
@@ -480,7 +480,7 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 	requester := "https://sp.example.com/saml2/metadata"
 	idpEntityID := "https://idp.example.com/saml/metadata"
 	affiliation := testAffiliationID
-	start := TimeNow()
+	start := testNow()
 
 	participant := func(entityID, format, spNameQualifier, value string, issued time.Duration) SessionParticipant {
 		return SessionParticipant{
@@ -660,6 +660,6 @@ func nameIDTestRequest(test *IdentityProviderTest, policy *NameIDPolicy) *IdpAut
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil),
 		Request:                 AuthnRequest{NameIDPolicy: policy},
 		ServiceProviderMetadata: test.SP.Metadata(),
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 	}
 }

@@ -68,6 +68,9 @@ type signaturePolicy struct {
 	// ignoreCertificateValidityPeriod is whether the key of a certificate that is expired or not yet valid
 	// verifies a signature.
 	ignoreCertificateValidityPeriod bool
+
+	// clock gives the time that a certificate must be valid at, which is that of the system if it is nil.
+	clock Clock
 }
 
 // supportedSignatureMethods and supportedDigestMethods are every algorithm that can be verified, which a list
@@ -156,6 +159,7 @@ func (idp *IdentityProvider) signaturePolicy() (*signaturePolicy, error) {
 	}
 
 	policy.ignoreCertificateValidityPeriod = idp.IgnoreSigningCertificateValidityPeriod
+	policy.clock = idp.Clock
 
 	return policy, nil
 }
@@ -530,10 +534,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 	h.Write([]byte(signed))
 	digest := h.Sum(nil)
 
-	now := TimeNow()
-	if Clock != nil {
-		now = Clock.Now()
-	}
+	now := clockTime(policy.clock)
 
 	for _, key := range keys {
 		if !policy.ignoreCertificateValidityPeriod && !key.validAt(now) {

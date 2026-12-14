@@ -30,6 +30,7 @@ func TestSPCanSetAuthenticationNameIDFormat(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -59,6 +60,7 @@ func TestSPCanSetAuthenticationNameIDFormat(t *testing.T) {
 func TestSPCanProduceMetadataWithEncryptionCert(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:          testClock{},
 		Key:            test.Key,
 		Certificate:    test.Certificate,
 		MetadataURL:    mustParseURL("https://example.com/saml2/metadata"),
@@ -78,6 +80,7 @@ func TestSPCanProduceMetadataWithEncryptionCert(t *testing.T) {
 func TestSPCanProduceMetadataWithBothCerts(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:             testClock{},
 		Key:               test.Key,
 		Certificate:       test.Certificate,
 		MetadataURL:       mustParseURL("https://example.com/saml2/metadata"),
@@ -99,6 +102,7 @@ func TestSPCanProduceMetadataWithBothCerts(t *testing.T) {
 func TestCanProduceMetadataNoCerts(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:             testClock{},
 		MetadataURL:       mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:            mustParseURL("https://example.com/saml2/acs"),
 		IDPMetadata:       &EntityDescriptor{},
@@ -116,6 +120,7 @@ func TestCanProduceMetadataNoCerts(t *testing.T) {
 func TestCanProduceMetadataEntityID(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:          testClock{},
 		EntityID:       "spn:11111111-2222-3333-4444-555555555555",
 		MetadataURL:    mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:         mustParseURL("https://example.com/saml2/acs"),
@@ -133,6 +138,7 @@ func TestCanProduceMetadataEntityID(t *testing.T) {
 func TestSPCanProduceMetadataWithNoLougoutBindings(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://example.com/saml2/metadata"),
@@ -151,6 +157,7 @@ func TestSPCanProduceMetadataWithNoLougoutBindings(t *testing.T) {
 func TestSPCanProduceMetadataWithBothLougoutBindings(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:          testClock{},
 		Key:            test.Key,
 		Certificate:    test.Certificate,
 		MetadataURL:    mustParseURL("https://example.com/saml2/metadata"),
@@ -169,12 +176,12 @@ func TestSPCanProduceMetadataWithBothLougoutBindings(t *testing.T) {
 
 func TestSPCanProduceRedirectRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 UTC 2006", "Mon Dec 1 01:31:21.123456789 UTC 2015")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -198,11 +205,12 @@ func TestSPCanProduceRedirectRequest(t *testing.T) {
 
 func TestSPCanProducePostRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Mon Dec 1 01:31:21 UTC 2015")
 		return rv
 	}
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -227,12 +235,12 @@ func TestSPCanProduceSignedRequestRedirectBinding(t *testing.T) {
 		testName := strings.Split(alg, "#")[1]
 		t.Run(testName, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			TimeNow = func() time.Time {
+			testNow = func() time.Time {
 				rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 UTC 2006", "Mon Dec 1 01:31:21.123456789 UTC 2015")
 				return rv
 			}
-			Clock = dsig.NewFakeClockAt(TimeNow())
 			s := ServiceProvider{
+				Clock:           testClock{},
 				Key:             test.Key,
 				Certificate:     test.Certificate,
 				MetadataURL:     mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -267,12 +275,12 @@ func TestSPCanProduceSignedRequestRedirectBinding(t *testing.T) {
 
 func TestSPCanProduceSignedRequestPostBinding(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 UTC 2006", "Mon Dec 1 01:31:21.123456789 UTC 2015")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	s := ServiceProvider{
+		Clock:           testClock{},
 		Key:             test.Key,
 		Certificate:     test.Certificate,
 		MetadataURL:     mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -297,12 +305,12 @@ func TestSPCanProduceSignedRequestPostBinding(t *testing.T) {
 
 func TestSPFailToProduceSignedRequestWithBogusSignatureMethod(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 UTC 2006", "Mon Dec 1 01:31:21.123456789 UTC 2015")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	s := ServiceProvider{
+		Clock:           testClock{},
 		Key:             test.Key,
 		Certificate:     test.Certificate,
 		MetadataURL:     mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -319,11 +327,12 @@ func TestSPFailToProduceSignedRequestWithBogusSignatureMethod(t *testing.T) {
 
 func TestSPCanProducePostLogoutRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Mon Dec 1 01:31:21 UTC 2015")
 		return rv
 	}
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -340,12 +349,12 @@ func TestSPCanProducePostLogoutRequest(t *testing.T) {
 
 func TestSPCanProduceRedirectLogoutRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 UTC 2006", "Mon Dec 1 01:31:21.123456789 UTC 2015")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -369,11 +378,12 @@ func TestSPCanProduceRedirectLogoutRequest(t *testing.T) {
 
 func TestSPCanProducePostLogoutResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Mon Dec 1 01:31:21 UTC 2015")
 		return rv
 	}
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -390,12 +400,12 @@ func TestSPCanProducePostLogoutResponse(t *testing.T) {
 
 func TestSPCanProduceRedirectLogoutResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 UTC 2006", "Mon Dec 1 01:31:21.123456789 UTC 2015")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -415,16 +425,16 @@ func TestSPCanProduceRedirectLogoutResponse(t *testing.T) {
 
 func TestSPCanHandleOneloginResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Jan 5 17:53:12 UTC 2016")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	SamlResponse := golden.Get(t, "TestSPCanHandleOneloginResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOneloginResponse_IDPMetadata")
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
@@ -499,14 +509,14 @@ func TestSPCanHandleOneloginResponse(t *testing.T) {
 
 func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Mar 3 19:24:28 UTC 2020")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	SamlResponse := golden.Get(t, "TestSPCanHandleOktaSignedResponseEncryptedAssertion_response")
 	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOktaSignedResponseEncryptedAssertion_IDPMetadata")
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
@@ -538,15 +548,15 @@ func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 
 func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Mar 3 19:31:55 UTC 2020")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	SamlResponse := golden.Get(t, "TestSPCanHandleOktaResponseEncryptedSignedAssertion_response")
 	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOktaResponseEncryptedSignedAssertion_IDPMetadata")
 
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
@@ -570,15 +580,15 @@ func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
 
 func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Mar 3 19:40:54 UTC 2020")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	SamlResponse := golden.Get(t, "TestSPCanHandleOktaResponseEncryptedAssertionBothSigned_response")
 	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOktaResponseEncryptedAssertionBothSigned_IDPMetadata")
 
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
@@ -610,15 +620,15 @@ func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
 
 func TestSPCanHandlePlaintextResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Jan 5 16:55:39 UTC 2016")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	SamlResponse := golden.Get(t, "TestSPCanHandlePlaintextResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestSPCanHandlePlaintextResponse_IDPMetadata")
 
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
@@ -670,16 +680,16 @@ func TestSPCanHandlePlaintextResponse(t *testing.T) {
 
 func TestSPRejectsInjectedComment(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Jan 5 16:55:39 UTC 2016")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	SamlResponse := golden.Get(t, "TestSPRejectsInjectedComment_response")
 	test.IDPMetadata = golden.Get(t, "TestSPRejectsInjectedComment_IDPMetadata")
 
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
@@ -732,6 +742,7 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 func TestSPCanParseResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -876,6 +887,7 @@ func TestSPCanParseResponse(t *testing.T) {
 func TestSPCanProcessResponseWithoutDestination(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -896,6 +908,7 @@ func TestSPCanProcessResponseWithoutDestination(t *testing.T) {
 func TestServiceProviderMismatchedDestinationsWithSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -917,6 +930,7 @@ func TestServiceProviderMismatchedDestinationsWithSignaturePresent(t *testing.T)
 func TestDestinationMatchesCurrentUrlButNotAcsUrlWithSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -943,6 +957,7 @@ func TestDestinationMatchesCurrentUrlButNotAcsUrlWithSignaturePresent(t *testing
 func TestDestinationMatchesAcsUrlButNotCurrentUrlWithSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -969,6 +984,7 @@ func TestDestinationMatchesAcsUrlButNotCurrentUrlWithSignaturePresent(t *testing
 func TestServiceProviderMissingDestinationWithSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -989,6 +1005,7 @@ func TestServiceProviderMissingDestinationWithSignaturePresent(t *testing.T) {
 func TestSPMismatchedDestinationsWithSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -1011,6 +1028,7 @@ func TestSPMismatchedDestinationsWithSignaturePresent(t *testing.T) {
 func TestSPMismatchedDestinationsWithNoSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -1033,6 +1051,7 @@ func TestSPMismatchedDestinationsWithNoSignaturePresent(t *testing.T) {
 func TestSPMissingDestinationWithSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -1055,6 +1074,7 @@ func TestSPMissingDestinationWithSignaturePresent(t *testing.T) {
 func TestSPInvalidAssertions(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -1082,70 +1102,70 @@ func TestSPInvalidAssertions(t *testing.T) {
 	err = xml.Unmarshal(assertionBuf, &assertion)
 	assert.NoError(t, err)
 
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow().Add(time.Hour))
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow().Add(time.Hour))
 	assert.EqualError(t, err, "assertion expired at 2015-12-01 01:57:51.375 +0000 UTC")
 
 	assertion.Issuer.Value = "bob"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "issuer is not \"https://idp.testshib.org/idp/shibboleth\"")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Subject.NameID.NameQualifier = "bob"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.NoError(t, err)
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Subject.NameID.SPNameQualifier = "bob"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.NoError(t, err)
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	err = s.validateAssertion(&assertion, []string{"any request id"}, TimeNow())
+	err = s.validateAssertion(&assertion, []string{"any request id"}, testNow())
 	assert.EqualError(t, err, "assertion SubjectConfirmation one of the possible request IDs ([any request id])")
 
 	assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient = "wrong/acs/url"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion SubjectConfirmation Recipient is not https://15661444.ngrok.io/saml2/acs")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = TimeNow().Add(-1 * time.Hour)
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = testNow().Add(-1 * time.Hour)
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion SubjectConfirmationData is expired")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	assertion.Conditions.NotBefore = TimeNow().Add(time.Hour)
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	assertion.Conditions.NotBefore = testNow().Add(time.Hour)
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions is not yet valid")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	assertion.Conditions.NotOnOrAfter = TimeNow().Add(-1 * time.Hour)
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	assertion.Conditions.NotOnOrAfter = testNow().Add(-1 * time.Hour)
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions is expired")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Conditions.AudienceRestrictions[0].Audiences[0].Value = "not/our/metadata/url"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions AudienceRestriction does not contain \"https://15661444.ngrok.io/saml2/metadata\"")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Conditions.AudienceRestrictions = []AudienceRestriction{}
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions does not contain an AudienceRestriction")
 }
 
@@ -1217,6 +1237,7 @@ func TestSPValidateRequestIDAllowIDPInitiated(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := ServiceProvider{
+				Clock:             testClock{},
 				AllowIDPInitiated: tc.allowIDPInitiated,
 				ValidateRequestID: tc.validateRequestID,
 			}
@@ -1291,6 +1312,7 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			s := ServiceProvider{
+				Clock:             testClock{},
 				Key:               test.Key,
 				Certificate:       test.Certificate,
 				MetadataURL:       mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -1314,7 +1336,7 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 			require.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 			assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo = tc.inResponseTo
 
-			err = s.validateAssertion(&assertion, tc.possibleRequestIDs, TimeNow())
+			err = s.validateAssertion(&assertion, tc.possibleRequestIDs, testNow())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1385,6 +1407,7 @@ func TestSPValidateAudienceRestriction(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := ServiceProvider{
+				Clock:                       testClock{},
 				MetadataURL:                 mustParseURL("https://sp.example.com/saml2/metadata"),
 				ValidateAudienceRestriction: tc.validateAudienceRestriction,
 			}
@@ -1425,6 +1448,7 @@ func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			s := ServiceProvider{
+				Clock:                       testClock{},
 				Key:                         test.Key,
 				Certificate:                 test.Certificate,
 				MetadataURL:                 mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -1448,7 +1472,7 @@ func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 			require.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 			assertion.Conditions = nil
 
-			err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, TimeNow())
+			err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1470,7 +1494,7 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 		return SubjectConfirmation{
 			Method: method,
 			SubjectConfirmationData: &SubjectConfirmationData{
-				NotOnOrAfter: TimeNow().Add(time.Minute),
+				NotOnOrAfter: testNow().Add(time.Minute),
 				Recipient:    recipient,
 				InResponseTo: requestID,
 			},
@@ -1479,7 +1503,7 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 
 	expired := func() SubjectConfirmation {
 		c := confirmation(cm+"bearer", recipient)
-		c.SubjectConfirmationData.NotOnOrAfter = TimeNow().Add(-time.Hour)
+		c.SubjectConfirmationData.NotOnOrAfter = testNow().Add(-time.Hour)
 
 		return c
 	}
@@ -1609,7 +1633,7 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 			s, assertion := newTestAssertion(t)
 			assertion.Subject = tc.subject(assertion.Subject)
 
-			err := s.validateAssertion(assertion, []string{requestID}, TimeNow())
+			err := s.validateAssertion(assertion, []string{requestID}, testNow())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1624,13 +1648,13 @@ func TestXswPermutationOneIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestSPCanHandleOneloginResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationOneIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Jan 5 17:53:12 UTC 2016")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
@@ -1653,13 +1677,13 @@ func TestXswPermutationTwoIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestSPCanHandleOneloginResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationTwoIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Jan 5 17:53:12 UTC 2016")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
@@ -1682,13 +1706,13 @@ func TestXswPermutationThreeIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationThreeIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1712,13 +1736,13 @@ func TestXswPermutationFourIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationFourIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1741,13 +1765,13 @@ func TestXswPermutationFiveIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationFiveIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1770,13 +1794,13 @@ func TestXswPermutationSixIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationSixIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1799,16 +1823,13 @@ func TestXswPermutationSevenIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationSevenIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(func() time.Time {
-		rv, _ := time.Parse(timeFormat, "2014-07-17T14:12:57Z")
-		return rv
-	}())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1816,6 +1837,8 @@ func TestXswPermutationSevenIsRejected(t *testing.T) {
 		IDPMetadata:      &EntityDescriptor{},
 		SignatureMethods: sha1SignatureFixtureMethods,
 		DigestMethods:    sha1DigestFixtureMethods,
+
+		IgnoreSigningCertificateValidityPeriod: true,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1831,16 +1854,13 @@ func TestXswPermutationEightIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationEightIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(func() time.Time {
-		rv, _ := time.Parse(timeFormat, "2014-07-17T14:12:57Z")
-		return rv
-	}())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1848,6 +1868,8 @@ func TestXswPermutationEightIsRejected(t *testing.T) {
 		IDPMetadata:      &EntityDescriptor{},
 		SignatureMethods: sha1SignatureFixtureMethods,
 		DigestMethods:    sha1DigestFixtureMethods,
+
+		IgnoreSigningCertificateValidityPeriod: true,
 	}
 	err := xml.Unmarshal(idpMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -1863,16 +1885,13 @@ func TestXswPermutationNineIsRejected(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	idpMetadata := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	respStr := golden.Get(t, "TestXswPermutationNineIsRejected_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(func() time.Time {
-		rv, _ := time.Parse(timeFormat, "2014-07-17T14:12:57Z")
-		return rv
-	}())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1894,12 +1913,12 @@ func TestXswPermutationNineIsRejected(t *testing.T) {
 func TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert(t *testing.T) {
 	idpMetadata := golden.Get(t, "TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert_idp_metadata")
 	respStr := golden.Get(t, "TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert_response")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Fri Apr 21 13:12:51 UTC 2017")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey),
 		Certificate:      mustParseCertificate(golden.Get(t, "cert_2017.pem")),
 		MetadataURL:      mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/metadata"),
@@ -1926,13 +1945,13 @@ func TestSPRealWorldAssertionSignedNotResponse(t *testing.T) {
 	idpMetadata := golden.Get(t, "TestSPRealWorldAssertionSignedNotResponse_idp_metadata")
 	respStr := golden.Get(t, "TestSPRealWorldAssertionSignedNotResponse_response")
 
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Fri Apr 21 13:12:51 UTC 2017")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey),
 		Certificate:      mustParseCertificate(golden.Get(t, "cert_2017.pem")),
 		MetadataURL:      mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/metadata"),
@@ -1958,11 +1977,7 @@ func TestSPRealWorldAssertionSignedNotResponse(t *testing.T) {
 func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
-	Clock = dsig.NewFakeClockAt(func() time.Time {
-		rv, _ := time.Parse(timeFormat, "2014-07-17T14:12:57Z")
-		return rv
-	}())
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2014-07-17T01:02:59Z")
 		return rv
 	}
@@ -1970,6 +1985,7 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 	SamlResponse := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              test.Key,
 		Certificate:      test.Certificate,
 		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
@@ -1977,6 +1993,8 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 		IDPMetadata:      &EntityDescriptor{},
 		SignatureMethods: sha1SignatureFixtureMethods,
 		DigestMethods:    sha1DigestFixtureMethods,
+
+		IgnoreSigningCertificateValidityPeriod: true,
 	}
 	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)
@@ -2034,6 +2052,7 @@ func TestSPResponseWithNoIssuer(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -2056,6 +2075,7 @@ func TestGetArtifactBindingLocation(t *testing.T) {
 	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
 
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://example.com/saml2/metadata"),
@@ -2077,6 +2097,7 @@ func TestMakeArtifactResolveRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://example.com/saml2/metadata"),
@@ -2096,6 +2117,7 @@ func TestMakeSignedArtifactResolveRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
 	sp := ServiceProvider{
+		Clock:           testClock{},
 		Key:             test.Key,
 		Certificate:     test.Certificate,
 		MetadataURL:     mustParseURL("https://example.com/saml2/metadata"),
@@ -2116,6 +2138,7 @@ func TestMakeSignedArtifactResolveRequestWithBogusSignatureMethod(t *testing.T) 
 	test := NewServiceProviderTest(t)
 
 	sp := ServiceProvider{
+		Clock:           testClock{},
 		Key:             test.Key,
 		Certificate:     test.Certificate,
 		MetadataURL:     mustParseURL("https://example.com/saml2/metadata"),
@@ -2130,16 +2153,16 @@ func TestMakeSignedArtifactResolveRequestWithBogusSignatureMethod(t *testing.T) 
 
 func TestParseXMLArtifactResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2021-08-17T10:26:57Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	samlResponse := golden.Get(t, "TestParseXMLArtifactResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
 
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
@@ -2164,11 +2187,10 @@ func TestParseXMLArtifactResponse(t *testing.T) {
 
 func TestParseBadXMLArtifactResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2021-08-17T10:26:57Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	samlResponse := golden.Get(t, "TestParseXMLArtifactResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
@@ -2177,6 +2199,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	reqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c7"
 
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
@@ -2199,7 +2222,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 
 	sp.AcsURL = mustParseURL("http://localhost:8000/saml/acs")
 
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2022-08-17T10:26:57Z")
 		return rv
 	}
@@ -2209,21 +2232,22 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 		"response expired at 2021-08-17 10:28:50.146 +0000 UTC")
 	assert.Nil(t, assertion)
 
-	Clock = dsig.NewFakeClockAt(func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2039-08-17T10:26:57Z")
 		return rv
-	}())
-	TimeNow = func() time.Time {
-		rv, _ := time.Parse(timeFormat, "2021-08-17T10:26:57Z")
-		return rv
 	}
+	sp.MaxClockSkew = 20 * 365 * 24 * time.Hour
 
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
 		"cannot validate signature on ArtifactResponse: Cert is not valid at this time")
 	assert.Nil(t, assertion)
 
-	Clock = dsig.NewFakeClockAt(TimeNow())
+	testNow = func() time.Time {
+		rv, _ := time.Parse(timeFormat, "2021-08-17T10:26:57Z")
+		return rv
+	}
+	sp.MaxClockSkew = 0
 
 	wrongReqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c8"
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, wrongReqID, sp.AcsURL)
@@ -2256,13 +2280,13 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 
 func TestParseBadXMLResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse(timeFormat, "2021-08-17T10:26:57Z")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
@@ -2284,12 +2308,12 @@ func TestParseBadXMLResponse(t *testing.T) {
 func TestMultipleAssertions(t *testing.T) {
 	idpMetadata := golden.Get(t, "TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert_idp_metadata")
 	respStr := golden.Get(t, "TestSPMultipleAssertions")
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Fri Apr 21 13:12:51 UTC 2017")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	s := ServiceProvider{
+		Clock:            testClock{},
 		Key:              mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey),
 		Certificate:      mustParseCertificate(golden.Get(t, "cert_2017.pem")),
 		MetadataURL:      mustParseURL("https://preview.docrocket-ross.test.octolabs.io/saml/metadata"),
@@ -2313,15 +2337,15 @@ func TestMultipleAssertions(t *testing.T) {
 
 func TestSPRejectsMalformedResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Tue Jan 5 16:55:39 UTC 2016")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 	SamlResponse := golden.Get(t, "TestSPRejectsMalformedResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestSPRejectsMalformedResponse_IDPMetadata")
 
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
@@ -2355,6 +2379,7 @@ func TestSPRejectsMalformedResponse(t *testing.T) {
 func TestSPInvalidResponses(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
@@ -2380,22 +2405,20 @@ func TestSPInvalidResponses(t *testing.T) {
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
 		"`InResponseTo` does not match any of the possible request IDs (expected [wrongRequestID])")
 
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Mon Nov 30 20:57:09 UTC 2016")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
 		"response expired at 2015-12-01 01:57:51.375 +0000 UTC")
 
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Mon Dec 1 01:57:09 UTC 2015")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	s.IDPMetadata.EntityID = "http://snakeoil.com"
 
@@ -2455,7 +2478,7 @@ func withGCMEncryptedAssertions(t *testing.T, response []byte, key *rsa.PrivateK
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(response))
 
-	sp := ServiceProvider{Key: key, Certificate: cert}
+	sp := ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert}
 
 	encrypter := xmlenc.OAEP()
 	encrypter.BlockCipher = xmlenc.AES128GCM
@@ -2497,11 +2520,10 @@ func (tr *testRandomReader) Read(p []byte) (n int, err error) {
 }
 
 func NewServiceProviderTest(t *testing.T) *ServiceProviderTest {
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Mon Dec 1 01:57:09 UTC 2015")
 		return rv
 	}
-	Clock = dsig.NewFakeClockAt(TimeNow())
 
 	RandReader = &testRandomReader{}
 
@@ -2561,6 +2583,7 @@ func overrideDestinationFromDocument(doc *etree.Document, newDestination string)
 func newTestAssertion(t *testing.T) (*ServiceProvider, *Assertion) {
 	test := NewServiceProviderTest(t)
 	s := &ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),

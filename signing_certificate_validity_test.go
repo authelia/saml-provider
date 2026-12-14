@@ -25,9 +25,11 @@ func TestIdentityProviderSigningCertificateValidityPeriod(t *testing.T) {
 		for name, outside := range outsideValidityPeriod {
 			t.Run(transport+"/"+name, func(t *testing.T) {
 				test := signatureTestIDP(t)
+				holdCertificatesToValidity(test)
+
 				require.NoError(t, send(t, test, &test.SP))
 
-				Clock = dsig.NewFakeClockAt(outside(test.SPCertificate))
+				testNow = FixedClock(outside(test.SPCertificate)).Now
 
 				assert.Error(t, send(t, test, &test.SP))
 
@@ -46,7 +48,9 @@ func TestIdentityProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 	for transport, send := range signedAuthnRequestTransports {
 		t.Run(transport, func(t *testing.T) {
 			test := signatureTestIDP(t)
-			now := Clock.Now()
+			holdCertificatesToValidity(test)
+
+			now := testNow()
 			key := test.SP.Key
 			useServiceProviderCertificate(test, certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour)))
 
@@ -86,10 +90,14 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 		for name, outside := range outsideValidityPeriod {
 			t.Run("enveloped/"+pin+"/"+name, func(t *testing.T) {
 				test, body := signedResponseForSP(t)
+				holdCertificatesToValidity(test)
+
+				test.SP.MaxClockSkew = 100 * 365 * 24 * time.Hour
+
 				configure(&test.SP, test.Certificate)
 				require.NoError(t, parseSignedResponse(&test.SP, body))
 
-				Clock = dsig.NewFakeClockAt(outside(test.Certificate))
+				testNow = FixedClock(outside(test.Certificate)).Now
 
 				assert.ErrorContains(t, parseSignedResponse(&test.SP, body), "Cert is not valid at this time")
 
@@ -100,10 +108,14 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 			t.Run("redirect/"+pin+"/"+name, func(t *testing.T) {
 				f := newLogoutResponseFixture(t)
+				testNow = FixedClock(f.cert.NotBefore.Add(time.Hour)).Now
+				f.sp.IgnoreSigningCertificateValidityPeriod = false
+				f.sp.MaxClockSkew = 100 * 365 * 24 * time.Hour
+
 				configure(&f.sp, f.cert)
 				require.NoError(t, f.validate(f.signed(t, "")))
 
-				Clock = dsig.NewFakeClockAt(outside(f.cert))
+				testNow = FixedClock(outside(f.cert)).Now
 
 				assert.Error(t, f.validate(f.signed(t, "")))
 
@@ -120,7 +132,8 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 func TestServiceProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 	test, body := signedResponseForSP(t)
-	now := Clock.Now()
+	test.SP.IgnoreSigningCertificateValidityPeriod = false
+	now := testNow()
 	key := test.IDP.Key.(crypto.Signer)
 	valid := certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour))
 	expired := certificateOfKey(t, key, now.Add(-2*time.Hour), now.Add(-time.Hour))
@@ -182,13 +195,7 @@ func TestServiceProviderVerifiesSignatureWithoutKeyInfoWithAnyKey(t *testing.T) 
 func TestMetadataVerifierHoldsItsCertificatesToTheirValidityPeriod(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 	key := test.IDP.Key.(crypto.Signer)
-	now := TimeNow()
-	previous := Clock
-
-	t.Cleanup(func() { Clock = previous })
-
-	Clock = dsig.NewFakeClockAt(now)
-
+	now := testNow()
 	signed, err := test.IDP.SignedMetadata()
 	require.NoError(t, err)
 
@@ -203,7 +210,7 @@ func TestMetadataVerifierHoldsItsCertificatesToTheirValidityPeriod(t *testing.T)
 
 func parseSignedResponse(sp *ServiceProvider, body string) error {
 	fresh := *sp
-	fresh.ReplayStore = NewMemoryReplayStore(0)
+	fresh.ReplayStore = newTestReplayStore(0)
 
 	_, err := fresh.ParseXMLResponse([]byte(body), []string{"id-request"}, fresh.AcsURL)
 

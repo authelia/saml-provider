@@ -16,6 +16,7 @@ import (
 func TestNewSetsEntityID(t *testing.T) {
 	test := NewServerTest(t)
 	server, err := New(Options{
+		Clock:       testClock{},
 		Certificate: test.Certificate,
 		Key:         test.Key,
 		Store:       &test.Store,

@@ -88,7 +88,7 @@ func TestDefaultAssertionMakerUsesSessionAuthnContext(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 			require.NoError(t, err)
 
 			session := tc.session
@@ -220,7 +220,7 @@ func TestDefaultAuthnContextEnforcerComparisons(t *testing.T) {
 		})
 	}
 
-	idp := &IdentityProvider{AuthnContextEnforcer: ranked}
+	idp := &IdentityProvider{Clock: testClock{}, AuthnContextEnforcer: ranked}
 
 	t.Run("statement without a class", func(t *testing.T) {
 		assertion := &Assertion{AuthnStatements: []AuthnStatement{{}}}
@@ -307,7 +307,7 @@ func TestDefaultAuthnContextEnforcerDeclRefs(t *testing.T) {
 }
 
 func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
-	idp := &IdentityProvider{}
+	idp := &IdentityProvider{Clock: testClock{}}
 
 	withStatement := func(context AuthnContext) *Assertion {
 		return &Assertion{AuthnStatements: []AuthnStatement{{AuthnContext: context}}}
@@ -355,7 +355,7 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 	t.Run("the enforcer sees the statement", func(t *testing.T) {
 		var seen Session
 
-		recorder := &IdentityProvider{AuthnContextEnforcer: authnContextEnforcerFunc(func(_ *RequestedAuthnContext, session *Session) error {
+		recorder := &IdentityProvider{Clock: testClock{}, AuthnContextEnforcer: authnContextEnforcerFunc(func(_ *RequestedAuthnContext, session *Session) error {
 			seen = *session
 
 			return nil
@@ -514,7 +514,7 @@ func enforceAssertedClasses(enforcer DefaultAuthnContextEnforcer, requested *Req
 		})
 	}
 
-	idp := &IdentityProvider{AuthnContextEnforcer: enforcer}
+	idp := &IdentityProvider{Clock: testClock{}, AuthnContextEnforcer: enforcer}
 
 	return idp.satisfiesAuthnContext(requested, assertion, &Session{})
 }

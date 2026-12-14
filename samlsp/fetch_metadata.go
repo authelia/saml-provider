@@ -45,12 +45,18 @@ func FetchMetadata(ctx context.Context, httpClient *http.Client, metadataURL url
 		timeout = defaultFetchMetadataTimeout
 	}
 
+	var clock saml.MetadataClock
+	if opts.Clock != nil {
+		clock = metadataClock{opts.Clock}
+	}
+
 	resolver, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
 		URL:          metadataURL.String(),
 		EntityID:     opts.EntityID,
 		Verifier:     opts.Verifier,
 		MaxValidity:  opts.MaxValidity,
 		MaxClockSkew: opts.MaxClockSkew,
+		Clock:        clock,
 		HTTPClient:   httpClient,
 		FetchTimeout: timeout,
 		MaxSize:      maxMetadataSize,

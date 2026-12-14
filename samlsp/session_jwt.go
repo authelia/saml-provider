@@ -25,6 +25,9 @@ type JWTSessionCodec struct {
 	Issuer        string
 	MaxAge        time.Duration
 	Key           crypto.Signer
+
+	// Clock gives the time that a token is issued at and must be valid at. If it is nil, it is that of the system.
+	Clock saml.Clock
 }
 
 var _ SessionCodec = JWTSessionCodec{}
@@ -33,7 +36,7 @@ var _ SessionCodec = JWTSessionCodec{}
 //
 // The returned Session is a JWTSessionClaims.
 func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
-	now := saml.TimeNow()
+	now := clockTime(c.Clock)
 	claims := JWTSessionClaims{}
 	claims.SAMLSession = true
 	claims.Audience = jwt.Audience{c.Audience}
@@ -86,7 +89,7 @@ func (c JWTSessionCodec) Encode(s Session) (string, error) {
 // and returns a Session.
 func (c JWTSessionCodec) Decode(signed string) (Session, error) {
 	claims := JWTSessionClaims{}
-	err := verifyJWT(signed, c.SigningMethod, c.Key, c.Audience, c.Issuer, &claims, &claims.Claims)
+	err := verifyJWT(clockTime(c.Clock), signed, c.SigningMethod, c.Key, c.Audience, c.Issuer, &claims, &claims.Claims)
 	// TODO(ross): check for errors due to bad time and return ErrNoSession.
 	if err != nil {
 		return nil, err
@@ -140,7 +143,7 @@ func signJWT(alg jose.SignatureAlgorithm, key crypto.Signer, claims any) (string
 	return jwt.Signed(signer).Claims(claims).Serialize()
 }
 
-func verifyJWT(signed string, alg jose.SignatureAlgorithm, key crypto.Signer, audience, issuer string, dest any, claims *jwt.Claims) error {
+func verifyJWT(now time.Time, signed string, alg jose.SignatureAlgorithm, key crypto.Signer, audience, issuer string, dest any, claims *jwt.Claims) error {
 	token, err := jwt.ParseSigned(signed, []jose.SignatureAlgorithm{alg})
 	if err != nil {
 		return err
@@ -153,6 +156,6 @@ func verifyJWT(signed string, alg jose.SignatureAlgorithm, key crypto.Signer, au
 	return claims.ValidateWithLeeway(jwt.Expected{
 		Issuer:      issuer,
 		AnyAudience: jwt.Audience{audience},
-		Time:        saml.TimeNow(),
+		Time:        now,
 	}, 0)
 }

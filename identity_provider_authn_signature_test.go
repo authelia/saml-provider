@@ -81,10 +81,16 @@ func TestValidateRejectsRedirectSignedByAnotherKey(t *testing.T) {
 
 func TestValidateRejectsRedirectSignedWithExpiredCertificate(t *testing.T) {
 	test := signatureTestIDP(t)
-	u := signedRedirectURL(t, test)
-	Clock = dsig.NewFakeClockAt(test.SPCertificate.NotAfter.Add(time.Hour))
+	holdCertificatesToValidity(test)
 
-	assert.True(t, validateURL(t, test, u.String()) != nil)
+	test.IDP.MaxClockSkew = 100 * 365 * 24 * time.Hour
+
+	u := signedRedirectURL(t, test)
+	require.NoError(t, validateURL(t, test, u.String()))
+
+	testNow = FixedClock(test.SPCertificate.NotAfter.Add(time.Hour)).Now
+
+	assert.ErrorContains(t, validateURL(t, test, u.String()), "signature")
 }
 
 func TestValidateRejectsBadSignatureFromUndeclaredSigner(t *testing.T) {
@@ -310,8 +316,8 @@ func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 		"force authn":            {nil, `xmlns:ForceAuthn="true"`},
 		"used only in signature": {nil, `xmlns:IsPassive="true"`},
 		"expired": {
-			func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(-30 * 24 * time.Hour) },
-			`xmlns:IssueInstant="` + TimeNow().UTC().Format(time.RFC3339) + `"`,
+			func(r *AuthnRequest) { r.IssueInstant = testNow().Add(-30 * 24 * time.Hour) },
+			`xmlns:IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `"`,
 		},
 		"other destination": {
 			func(r *AuthnRequest) { r.Destination = "https://other-idp.example.com/sso" },
@@ -444,12 +450,6 @@ func signatureTestIDP(t *testing.T) *IdentityProviderTest {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.SPCertificate.NotBefore)
 
 	return test
 }

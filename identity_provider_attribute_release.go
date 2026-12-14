@@ -327,6 +327,6 @@ func observeRelease(req AttributeReleaseRequest, err *StatusError) {
 	case req.Query != nil && req.Query.IDP != nil:
 		req.Query.IDP.observe(req.Query.HTTPRequest, req.Query.state().warning(EventAttributeRelease, err))
 	default:
-		observe(context.Background(), nil, requestState{}.warning(EventAttributeRelease, err))
+		observe(context.Background(), nil, nil, requestState{}.warning(EventAttributeRelease, err))
 	}
 }

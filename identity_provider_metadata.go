@@ -50,7 +50,7 @@ func (sp *ServiceProvider) CurrentIDPMetadata() (*EntityDescriptor, error) {
 		return metadata, nil
 	}
 
-	return currentIdentityProvider(metadata, sp.clockSkew(), TimeNow())
+	return currentIdentityProvider(metadata, sp.clockSkew(), sp.now())
 }
 
 // withCurrentIDPMetadata returns a copy of the service provider whose IDPMetadata is what CurrentIDPMetadata returns
@@ -129,6 +129,10 @@ type IdentityProviderMetadataOptions struct {
 	// validUntil is checked (SAML2Int SDP-G01). Zero means three minutes, and a negative value means none. A Verifier
 	// whose MaxClockSkew is zero uses this one.
 	MaxClockSkew time.Duration
+
+	// Clock gives the time that the metadata must be valid at. If it is nil, it is that of the system. A Verifier whose
+	// Clock is nil uses this one.
+	Clock Clock
 }
 
 // ParseIdentityProviderMetadata parses the metadata of an identity provider, which is an EntityDescriptor, or is in an
@@ -138,10 +142,10 @@ type IdentityProviderMetadataOptions struct {
 // The entity that is returned has the earliest validUntil, and the shortest cacheDuration, of its own and those of the
 // groups around it (SAMLMeta §2.3.1 and §4.3.1). Metadata that has expired is refused.
 func ParseIdentityProviderMetadata(data []byte, opts IdentityProviderMetadataOptions) (*EntityDescriptor, error) {
-	return opts.parse(data, TimeNow())
+	return opts.parse(data, clockTime(opts.Clock))
 }
 
-// parse is ParseIdentityProviderMetadata at now, but for the Verifier, which verifies at the time of TimeNow.
+// parse is ParseIdentityProviderMetadata at now, which is also when a Verifier that has no Clock verifies.
 func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*EntityDescriptor, error) {
 	if opts.MaxValidity < 0 {
 		return nil, errors.New("MaxValidity must not be negative")
@@ -155,7 +159,7 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 	if opts.Verifier != nil {
 		// From here on data is the element that the signature covers, and nothing else of what was received is used.
 		var err error
-		if data, err = opts.Verifier.withClockSkew(opts.MaxClockSkew).Verify(data); err != nil {
+		if data, err = opts.Verifier.withDefaults(opts.MaxClockSkew, FixedClock(now)).Verify(data); err != nil {
 			return nil, err
 		}
 	}

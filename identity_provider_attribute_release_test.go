@@ -568,7 +568,7 @@ func attributeReleaseRequest(t *testing.T, test *IdentityProviderTest, index str
 	metadata.SPSSODescriptors[0].AttributeConsumingServices = services
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		ServiceProviderMetadata: metadata,
 		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
 		ACSEndpoint:             &metadata.SPSSODescriptors[0].AssertionConsumerServices[0],

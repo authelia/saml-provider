@@ -16,6 +16,7 @@ func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 
 	var serviceProvider, user string
 	server, err := New(Options{
+		Clock:       testClock{},
 		Certificate: test.Certificate,
 		Key:         test.Key,
 		Store:       &test.Store,

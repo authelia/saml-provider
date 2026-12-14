@@ -12,8 +12,6 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
 
 func TestWriteErrorResponseWritesSignedStatus(t *testing.T) {
@@ -36,11 +34,6 @@ func TestWriteErrorResponseWritesSignedStatus(t *testing.T) {
 	assert.Equal(t, response.Status.StatusMessage.Value, "cannot <authenticate> passively")
 
 	test.SP.IDPMetadata = test.IDP.Metadata()
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
 	assert.NoError(t, test.SP.validateSignature(doc.Root()))
 
 	doc.Root().FindElement("./Status/StatusCode").CreateAttr("Value", StatusSuccess)
@@ -96,7 +89,7 @@ func TestWriteErrorResponseDropsExistingAssertion(t *testing.T) {
 
 func TestWriteErrorResponseRequiresValidatedACS(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	req := &IdpAuthnRequest{IDP: &test.IDP, Now: TimeNow()}
+	req := &IdpAuthnRequest{IDP: &test.IDP, Now: testNow()}
 	req.Request.AssertionConsumerServiceURL = "https://attacker.example.com/acs"
 
 	w := httptest.NewRecorder()
@@ -128,7 +121,7 @@ func TestWriteErrorResponseNeverSendsInvalidTopLevelStatus(t *testing.T) {
 func errorResponseRequest(t *testing.T) (*IdentityProviderTest, *IdpAuthnRequest) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-request"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-request"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	req.RelayState = "relay-<state>"

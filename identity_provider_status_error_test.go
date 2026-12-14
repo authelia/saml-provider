@@ -13,8 +13,6 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
 
 func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
@@ -675,12 +673,6 @@ func postAuthnRequest(t *testing.T, request *AuthnRequest) *http.Request {
 
 func assertSignedByIDP(t *testing.T, test *IdentityProviderTest, el *etree.Element) {
 	t.Helper()
-
-	previousClock := Clock
-
-	defer func() { Clock = previousClock }()
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
 
 	test.SP.IDPMetadata = test.IDP.Metadata()
 	assert.NoError(t, test.SP.validateSignature(el))

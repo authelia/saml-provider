@@ -37,6 +37,14 @@ type Options struct {
 	// three minutes. See saml.IdentityProvider.MaxClockSkew.
 	MaxClockSkew time.Duration
 
+	// MaxIssueDelay is how long after it was issued a message other than an AuthnRequest is accepted. Defaults to
+	// saml.DefaultMaxIssueDelay. See saml.IdentityProvider.MaxIssueDelay.
+	MaxIssueDelay time.Duration
+
+	// Clock gives the time of the identity provider, of its sessions, and of the ServiceProviderMetadataVerifier if
+	// that has no Clock of its own. Defaults to that of the system. See saml.IdentityProvider.Clock.
+	Clock saml.Clock
+
 	// EntityID is the entity identifier of the identity provider. Defaults to the URL of the
 	// metadata, which is URL with /metadata appended. See saml.IdentityProvider.EntityID.
 	EntityID string
@@ -191,6 +199,8 @@ func New(opts Options) (*Server, error) {
 			LogoutURL:    logoutURL,
 
 			MaxClockSkew:           opts.MaxClockSkew,
+			MaxIssueDelay:          opts.MaxIssueDelay,
+			Clock:                  opts.Clock,
 			MaxAuthnRequestAge:     maxLoginDuration,
 			AttributeReleasePolicy: opts.AttributeReleasePolicy,
 			NameIDProvider:         opts.NameIDProvider,

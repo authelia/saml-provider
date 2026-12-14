@@ -206,7 +206,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128CBC, false, false)
 		require.False(t, hasSignature(t, body, "./Signature"))
 
-		assertion, err := test.SP.parseArtifactResponse(t.Context(), artifactResponseFor(t, test, body, true), []string{"id-request"}, "id-resolve", TimeNow(), test.SP.AcsURL)
+		assertion, err := test.SP.parseArtifactResponse(t.Context(), artifactResponseFor(t, test, body, true), []string{"id-request"}, "id-resolve", testNow(), test.SP.AcsURL)
 		require.NoError(t, privateError(err))
 		assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
 		assert.NotZero(t, key.decryptions)
@@ -215,7 +215,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 	t.Run("unsigned", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128CBC, false, false)
 
-		_, err := test.SP.parseArtifactResponse(t.Context(), artifactResponseFor(t, test, body, false), []string{"id-request"}, "id-resolve", TimeNow(), test.SP.AcsURL)
+		_, err := test.SP.parseArtifactResponse(t.Context(), artifactResponseFor(t, test, body, false), []string{"id-request"}, "id-resolve", testNow(), test.SP.AcsURL)
 		require.Error(t, err)
 		assert.ErrorContains(t, privateError(err), "not covered by a verified signature")
 		assert.Equal(t, 0, key.decryptions)
@@ -380,7 +380,7 @@ func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, 
 	el.CreateAttr("ID", "id-artifact-response")
 	el.CreateAttr("InResponseTo", "id-resolve")
 	el.CreateAttr("Version", "2.0")
-	el.CreateAttr("IssueInstant", TimeNow().UTC().Format(timeFormat))
+	el.CreateAttr("IssueInstant", testNow().UTC().Format(timeFormat))
 	el.CreateElement("saml:Issuer").SetText(test.IDP.Metadata().EntityID)
 	el.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", StatusSuccess)
 	el.AddChild(responseDoc.Root())

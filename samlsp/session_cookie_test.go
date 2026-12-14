@@ -18,7 +18,8 @@ func TestCookieSameSite(t *testing.T) {
 		Name:   "token",
 		Domain: "localhost",
 		Codec: DefaultSessionCodec(Options{
-			Key: NewMiddlewareTest(t).JWTKey,
+			Clock: testClock{},
+			Key:   NewMiddlewareTest(t).JWTKey,
 		}),
 	}
 
@@ -53,7 +54,8 @@ func TestCookieSessionProviderDeleteSession(t *testing.T) {
 		Name:   "token",
 		Domain: "localhost:8080",
 		Codec: DefaultSessionCodec(Options{
-			Key: NewMiddlewareTest(t).JWTKey,
+			Clock: testClock{},
+			Key:   NewMiddlewareTest(t).JWTKey,
 		}),
 	}
 
@@ -72,7 +74,7 @@ func TestCookieSessionProviderDeleteSession(t *testing.T) {
 		assert.Equal(t, "", cookies[0].Value)
 		assert.Equal(t, "localhost", cookies[0].Domain)
 		assert.Equal(t, "/", cookies[0].Path)
-		assert.True(t, cookies[0].Expires.Before(saml.TimeNow()))
+		assert.True(t, cookies[0].Expires.Before(testNow()))
 	})
 
 	t.Run("no cookie", func(t *testing.T) {

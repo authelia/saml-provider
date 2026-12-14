@@ -201,7 +201,7 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 
 	provider := &ecpSessionProvider{session: &Session{
 		ID:         "session-one",
-		CreateTime: TimeNow(),
+		CreateTime: testNow(),
 		Index:      "index-one",
 		NameID:     "alice",
 		UserName:   "alice",

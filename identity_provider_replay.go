@@ -31,6 +31,10 @@ const DefaultMemoryReplayStoreCapacity = 65536
 // a key is recorded for as long as the instance that records it accepts the message, and one with a larger
 // MaxClockSkew may accept the message for longer than that.
 //
+// A store that forgets a key at its expires does so by a clock of its own, which must not be ahead of the Clock of the
+// provider, or the message can be replayed. That is the case for a provider whose Clock is set to a time in the past and
+// a store that keeps the time of the system.
+//
 // The store is not specific to a kind of message: each key names its kind, so one store also serves any other
 // value with a one-time-use property, such as an artifact (SAMLBind §3.6.5).
 type ReplayStore interface {
@@ -86,7 +90,7 @@ func (idp *IdentityProvider) replayStore() ReplayStore {
 		return idp.ReplayStore
 	}
 
-	return loadDefaultReplayStore(&idp.defaultReplayStore)
+	return defaultReplayStore{store: loadDefaultReplayStore(&idp.defaultReplayStore), clock: idp.Clock}
 }
 
 // replayStore returns the ReplayStore of the service provider, or the MemoryReplayStore that it uses when it has
@@ -96,7 +100,19 @@ func (sp *ServiceProvider) replayStore() ReplayStore {
 		return sp.ReplayStore
 	}
 
-	return loadDefaultReplayStore(&sp.defaultReplayStore)
+	return defaultReplayStore{store: loadDefaultReplayStore(&sp.defaultReplayStore), clock: sp.Clock}
+}
+
+// defaultReplayStore is the MemoryReplayStore of a provider that has no ReplayStore, with the Clock of the provider. A
+// store whose clock is ahead of that of the provider would forget the ID of a message that the provider still accepts.
+type defaultReplayStore struct {
+	store *MemoryReplayStore
+	clock Clock
+}
+
+// Consume implements ReplayStore.
+func (s defaultReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
+	return s.store.consume(key, expires, clockTime(s.clock))
 }
 
 // loadDefaultReplayStore returns the *MemoryReplayStore at p, the defaultReplayStore field of a provider, and makes
@@ -128,7 +144,7 @@ func loadDefaultReplayStore(p *unsafe.Pointer) *MemoryReplayStore {
 // ErrRequestNotCurrent, for a message that expired before the store was asked. A failure of the store is
 // ErrServerError, which is Responder, as the message is refused although nothing is known to be wrong with it.
 func (idp *IdentityProvider) checkReplay(ctx context.Context, kind, issuer, id string, expires time.Time) error {
-	return consumeMessage(ctx, idp.replayStore(), idp.clockSkew(), kind, idp.entityID(), issuer, id, expires)
+	return consumeMessage(ctx, idp.replayStore(), idp.Clock, idp.clockSkew(), kind, idp.entityID(), issuer, id, expires)
 }
 
 // consumeMessage consumes the ID of a message of the kind, which issuer sent to the provider with the entity ID
@@ -137,13 +153,13 @@ func (idp *IdentityProvider) checkReplay(ctx context.Context, kind, issuer, id s
 // The message was found to be valid at an earlier time than the store looks for its key, and the store may have
 // forgotten the key in between. So the clock is read again once the store has answered, and a message whose key has
 // expired by then is refused with ErrRequestNotCurrent, as it isn't known whether it was used before.
-func consumeMessage(ctx context.Context, store ReplayStore, skew clockSkew, kind, recipient, issuer, id string, expires time.Time) error {
+func consumeMessage(ctx context.Context, store ReplayStore, clock Clock, skew clockSkew, kind, recipient, issuer, id string, expires time.Time) error {
 	expires = expires.Add(2 * time.Duration(skew))
 
 	err := store.Consume(ctx, replayKey(kind, recipient, issuer, id), expires)
 
 	switch {
-	case err == nil && !TimeNow().Before(expires):
+	case err == nil && !clockTime(clock).Before(expires):
 		return ErrRequestNotCurrent.WithDebugf("%s %s of %s expired before it was checked for a replay", kind, id, issuer)
 	case err == nil:
 		return nil
@@ -172,6 +188,11 @@ func requestContext(r *http.Request) context.Context {
 // It is not shared between processes, and is emptied by a restart, so it only detects a replay at the instance
 // that saw the message first, while that instance runs.
 type MemoryReplayStore struct {
+	// Clock gives the time that keys expire at. If it is nil, it is that of the system. It must be set before the store
+	// is used, to the Clock of the providers that use the store if they have one: if the clock of the store is ahead of
+	// theirs, it forgets the key of a message that they still accept, which can then be replayed.
+	Clock Clock
+
 	mu       sync.Mutex
 	capacity int
 	expiries map[memoryReplayKey]time.Time
@@ -203,7 +224,11 @@ func NewMemoryReplayStore(capacity int) *MemoryReplayStore {
 // Consume implements ReplayStore. The context is not used, as nothing here blocks. A key which has already
 // expired is not recorded.
 func (s *MemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	now := TimeNow()
+	return s.consume(key, expires, clockTime(s.Clock))
+}
+
+// consume is Consume at now.
+func (s *MemoryReplayStore) consume(key string, expires, now time.Time) error {
 	digest := memoryReplayKey(sha256.Sum256([]byte(key)))
 
 	s.mu.Lock()
@@ -296,7 +321,7 @@ func (req *IdpAuthnRequest) CheckReplay() error {
 // would be refused for its age, which is MaxClockSkew after the sooner of its NotOnOrAfter and MaxIssueDelay after
 // its IssueInstant, and MaxClockSkew longer.
 func (req *IdpLogoutRequest) checkReplay() error {
-	expires := req.Request.IssueInstant.Add(MaxIssueDelay)
+	expires := req.Request.IssueInstant.Add(req.IDP.maxIssueDelay())
 	if notOnOrAfter := req.Request.NotOnOrAfter; notOnOrAfter != nil && notOnOrAfter.Before(expires) {
 		expires = *notOnOrAfter
 	}
@@ -333,10 +358,10 @@ func (sp *ServiceProvider) checkReplay(ctx context.Context, assertion *Assertion
 		}
 	}
 
-	if oldest := assertion.IssueInstant.Add(MaxIssueDelay); oldest.Before(expires) {
+	if oldest := assertion.IssueInstant.Add(sp.maxIssueDelay()); oldest.Before(expires) {
 		expires = oldest
 	}
 
-	return consumeMessage(ctx, sp.replayStore(), sp.clockSkew(), replayKindAssertion,
+	return consumeMessage(ctx, sp.replayStore(), sp.Clock, sp.clockSkew(), replayKindAssertion,
 		firstSet(sp.EntityID, sp.MetadataURL.String()), assertion.Issuer.Value, assertion.ID, expires)
 }

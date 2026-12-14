@@ -90,7 +90,7 @@ func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *Logo
 			defer close(exchange.done)
 
 			exchange.message, exchange.overTLS, exchange.err = idp.postSOAPMessage(r, exchange.endpoint.Location, exchange.el, "logout")
-			exchange.received = TimeNow()
+			exchange.received = idp.now()
 		}()
 	}
 
@@ -373,7 +373,7 @@ func newSOAPLogoutRequest(idp *IdentityProvider, r *http.Request, soap *soapRequ
 		IDP:           idp,
 		HTTPRequest:   r,
 		RequestBuffer: soap.Body,
-		Now:           TimeNow(),
+		Now:           idp.now(),
 		binding:       SOAPBinding,
 	}
 }

@@ -46,7 +46,7 @@ func newSOAPLogoutResponse(idp *IdentityProvider, r *http.Request, buf []byte, o
 		IDP:            idp,
 		HTTPRequest:    r,
 		ResponseBuffer: buf,
-		Now:            TimeNow(),
+		Now:            idp.now(),
 		binding:        SOAPBinding,
 	}
 }
@@ -56,7 +56,7 @@ func NewIdpLogoutResponse(idp *IdentityProvider, r *http.Request) (*IdpLogoutRes
 	resp := &IdpLogoutResponse{
 		IDP:         idp,
 		HTTPRequest: r,
-		Now:         TimeNow(),
+		Now:         idp.now(),
 	}
 
 	var err error
@@ -145,7 +145,7 @@ func (resp *IdpLogoutResponse) checkResponse(state *LogoutState, entityID string
 		return fmt.Errorf("expected destination to be %q, not %q", resp.IDP.LogoutURL.String(), resp.Response.Destination)
 	}
 
-	return resp.IDP.clockSkew().checkIssueInstant("response", resp.Response.IssueInstant, resp.Now, MaxIssueDelay)
+	return resp.IDP.clockSkew().checkIssueInstant("response", resp.Response.IssueInstant, resp.Now, resp.IDP.maxIssueDelay())
 }
 
 // verifySignature verifies the signature of the response, which is required except on SOAP when the response comes

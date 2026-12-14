@@ -63,17 +63,17 @@ func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
 			time.Sleep(250 * time.Millisecond)
 			offset.Store(int64(285 * time.Second))
 
-			response.IssueInstant = TimeNow()
+			response.IssueInstant = testNow()
 		}
 
 		return true
 	})
 
-	now, previous := TimeNow(), TimeNow
+	now, previous := testNow(), testNow
 
-	t.Cleanup(func() { TimeNow = previous })
+	t.Cleanup(func() { testNow = previous })
 
-	TimeNow = func() time.Time { return now.Add(time.Duration(offset.Load())) }
+	testNow = func() time.Time { return now.Add(time.Duration(offset.Load())) }
 
 	f.test.IDP.HTTPClient.Transport = &firstAnswer{RoundTripper: f.test.IDP.HTTPClient.Transport, arrived: fast}
 

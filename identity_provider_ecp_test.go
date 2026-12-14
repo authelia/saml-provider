@@ -338,12 +338,12 @@ func TestServeECPRequestStatuses(t *testing.T) {
 		},
 		{
 			name:    "expired",
-			request: func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew) },
+			request: func(r *AuthnRequest) { r.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew) },
 			top:     StatusRequester, second: StatusRequestDenied,
 		},
 		{
 			name:    "issued in the future",
-			request: func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(time.Hour) },
+			request: func(r *AuthnRequest) { r.IssueInstant = testNow().Add(time.Hour) },
 			top:     StatusRequester, second: StatusRequestDenied,
 		},
 		{
@@ -720,7 +720,7 @@ func TestServeECPWithArtifactBinding(t *testing.T) {
 		}, descriptor.AssertionConsumerServices...)
 	})
 
-	artifacts := NewMemoryArtifactStore(0)
+	artifacts := newTestArtifactStore(0)
 	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
 	test.IDP.ArtifactStore = artifacts
 
@@ -861,7 +861,7 @@ func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProvider
 
 	provider := &ecpSessionProvider{session: &Session{
 		ID:         "session-one",
-		CreateTime: TimeNow(),
+		CreateTime: testNow(),
 		Index:      "index-one",
 		NameID:     "alice",
 		UserName:   "alice",

@@ -150,7 +150,7 @@ type IdpManageNameIDRequest struct {
 //
 // The error is ErrMalformedRequest, and such a request is never answered with a SAML response.
 func NewIdpManageNameIDRequest(idp *IdentityProvider, r *http.Request) (*IdpManageNameIDRequest, error) {
-	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, Now: TimeNow()}
+	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, Now: idp.now()}
 
 	signature, binding, err := readFrontChannelRequest(r)
 	if err != nil {
@@ -250,7 +250,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.Now, endpoint); err != nil {
+	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.IDP.maxIssueDelay(), req.Now, endpoint); err != nil {
 		return err
 	}
 
@@ -537,7 +537,7 @@ func (idp *IdentityProvider) ServeSOAPManageNameID(w http.ResponseWriter, r *htt
 		return
 	}
 
-	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: TimeNow(), binding: SOAPBinding}
+	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now(), binding: SOAPBinding}
 
 	var err error
 

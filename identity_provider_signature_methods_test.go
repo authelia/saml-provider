@@ -185,7 +185,7 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 }
 
 func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
-	policy, err := (&IdentityProvider{}).signaturePolicy()
+	policy, err := (&IdentityProvider{Clock: testClock{}}).signaturePolicy()
 	require.NoError(t, err)
 
 	assert.Equal(t, policy.signatureMethods, []string{
@@ -199,11 +199,11 @@ func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
 	for _, method := range []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod} {
 		assert.False(t, slices.Contains(policy.signatureMethods, method))
 
-		_, err = (&IdentityProvider{SignatureMethods: []string{method}}).signaturePolicy()
+		_, err = (&IdentityProvider{Clock: testClock{}, SignatureMethods: []string{method}}).signaturePolicy()
 		assert.NoError(t, err)
 	}
 
-	_, err = (&IdentityProvider{DigestMethods: []string{dsig.SHA1DigestMethod}}).signaturePolicy()
+	_, err = (&IdentityProvider{Clock: testClock{}, DigestMethods: []string{dsig.SHA1DigestMethod}}).signaturePolicy()
 	assert.NoError(t, err)
 }
 
@@ -258,7 +258,7 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 }
 
 func TestServiceProviderSignaturePolicyDefaults(t *testing.T) {
-	policy, err := (&ServiceProvider{}).signaturePolicy()
+	policy, err := (&ServiceProvider{Clock: testClock{}}).signaturePolicy()
 	require.NoError(t, err)
 	assert.Equal(t, defaultSignatureMethods, policy.signatureMethods)
 	assert.Equal(t, defaultDigestMethods, policy.digestMethods)
@@ -266,7 +266,7 @@ func TestServiceProviderSignaturePolicyDefaults(t *testing.T) {
 	assert.False(t, slices.Contains(policy.digestMethods, dsig.SHA1DigestMethod))
 	assert.False(t, policy.requireExclusiveCanonicalization)
 
-	policy, err = (&ServiceProvider{RequireExclusiveCanonicalization: true}).signaturePolicy()
+	policy, err = (&ServiceProvider{Clock: testClock{}, RequireExclusiveCanonicalization: true}).signaturePolicy()
 	require.NoError(t, err)
 	assert.True(t, policy.requireExclusiveCanonicalization)
 

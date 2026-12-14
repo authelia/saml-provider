@@ -273,7 +273,7 @@ func TestSimpleSignManageNameID(t *testing.T) {
 	test.IDP.NameIDProvider = provider
 
 	request := &ManageNameIDRequest{
-		ID: "id-manage", Version: "2.0", IssueInstant: TimeNow(), Destination: manageNameIDTestURL,
+		ID: "id-manage", Version: "2.0", IssueInstant: testNow(), Destination: manageNameIDTestURL,
 		Issuer:    &Issuer{Value: test.SP.MetadataURL.String()},
 		NameID:    &NameID{Value: "alice", Format: string(PersistentNameIDFormat)},
 		Terminate: true,
@@ -304,7 +304,7 @@ func TestSimpleSignMetadata(t *testing.T) {
 
 	metadata := parseEntity(t, entityMetadata("", spRole("", `<md:AssertionConsumerService index="1" Binding="`+simpleSignTestBinding+`" Location="https://sp.example.com/acs"/>`)))
 	assert.Equal(t, "https://sp.example.com/acs", metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location)
-	assert.NoError(t, test.IDP.CheckServiceProviderMetadata(metadata, TimeNow()))
+	assert.NoError(t, test.IDP.CheckServiceProviderMetadata(metadata, testNow()))
 
 	err := xml.Unmarshal([]byte(entityMetadata("", spRole("", `<md:AssertionConsumerService index="1" Binding="`+simpleSignTestBinding+`" Location="javascript:alert(1)"/>`))), &EntityDescriptor{})
 	assert.ErrorContains(t, err, "invalid url scheme")

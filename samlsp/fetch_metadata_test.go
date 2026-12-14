@@ -86,7 +86,7 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	now := saml.TimeNow()
+	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "idp"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 	}
@@ -159,6 +159,7 @@ func TestNewPassesOnTheIDPMetadataSettings(t *testing.T) {
 		Key:                     test.Key,
 		Certificate:             test.Certificate,
 		IDPMetadataProvider:     staticIDPMetadata{metadata},
+		Clock:                   testClock{},
 		AllowExpiredIDPMetadata: true,
 	})
 	require.NoError(t, err)
@@ -171,7 +172,7 @@ func TestNewPassesOnTheIDPMetadataSettings(t *testing.T) {
 
 func TestMiddlewareSaysThatTheIDPMetadataHasExpired(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	test.Middleware.ServiceProvider.IDPMetadata.ValidUntil = saml.TimeNow().Add(-time.Hour)
+	test.Middleware.ServiceProvider.IDPMetadata.ValidUntil = testNow().Add(-time.Hour)
 
 	resp := httptest.NewRecorder()
 	test.Middleware.HandleStartAuthFlow(resp, httptest.NewRequest(http.MethodGet, "/frob", nil))

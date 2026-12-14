@@ -311,6 +311,18 @@ type ServiceProvider struct {
 	// so that every time is checked exactly.
 	MaxClockSkew time.Duration
 
+	// MaxIssueDelay is the longest time between the IssueInstant of a message or an assertion and the time at which it is
+	// received, so that an old one is not accepted. MaxClockSkew is allowed on top of it, at both ends: a message is
+	// accepted from MaxClockSkew before its IssueInstant until MaxIssueDelay and MaxClockSkew after it. Defaults to
+	// DefaultMaxIssueDelay, and must not be negative, as every message would be refused.
+	MaxIssueDelay time.Duration
+
+	// Clock gives the time of what the service provider issues, and the time at which what it receives must
+	// be valid, including the certificates that signatures are verified with. If it is nil, it is that of the system.
+	// A ReplayStore with a clock of its own must agree with it, as a MemoryReplayStore does when its Clock
+	// is this one: see ReplayStore.
+	Clock Clock
+
 	// ReplayStore records the ID of every assertion the service provider accepts until the assertion expires, so that
 	// an assertion which is presented again is refused with ErrReplayed, on any binding and whether or not the response
 	// is solicited (SAMLProf §4.1.4.5). Defaults to a MemoryReplayStore of DefaultMemoryReplayStoreCapacity, which is
@@ -328,11 +340,22 @@ func (sp *ServiceProvider) clockSkew() clockSkew {
 	return newClockSkew(sp.MaxClockSkew)
 }
 
-// MaxIssueDelay is the longest allowed time between the IssueInstant of a message or an assertion and the time at
-// which it is received, by the service provider and by the identity provider. This is used to prevent old messages
-// from being replayed. The MaxClockSkew of the provider is allowed on top of it, at both ends: a message is accepted
-// from MaxClockSkew before its IssueInstant until MaxIssueDelay and MaxClockSkew after it.
-var MaxIssueDelay = time.Second * 90
+// now returns the time of the Clock.
+func (sp *ServiceProvider) now() time.Time {
+	return clockTime(sp.Clock)
+}
+
+// maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
+func (sp *ServiceProvider) maxIssueDelay() time.Duration {
+	if sp.MaxIssueDelay == 0 {
+		return DefaultMaxIssueDelay
+	}
+
+	return sp.MaxIssueDelay
+}
+
+// DefaultMaxIssueDelay is the MaxIssueDelay of an IdentityProvider or a ServiceProvider that doesn't set one.
+const DefaultMaxIssueDelay = 90 * time.Second
 
 // DefaultValidDuration is how long we assert that the SP metadata is valid.
 const DefaultValidDuration = time.Hour * 24 * 2
@@ -349,7 +372,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 
 	authnRequestsSigned := len(sp.SignatureMethod) > 0
 	wantAssertionsSigned := true
-	validUntil := TimeNow().Add(validDuration)
+	validUntil := sp.now().Add(validDuration)
 	roleValidUntil := RelaxedTime(validUntil)
 
 	var keyDescriptors []KeyDescriptor
@@ -709,7 +732,7 @@ func fingerprintFormat(fp []byte) (string, error) {
 func (sp *ServiceProvider) MakeArtifactResolveRequest(artifactID string) (*ArtifactResolve, error) {
 	req := ArtifactResolve{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: TimeNow(),
+		IssueInstant: sp.now(),
 		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -742,7 +765,7 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 		Destination:                 idpURL,
 		ProtocolBinding:             resultBinding, // default binding for the response.
 		ID:                          fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant:                TimeNow(),
+		IssueInstant:                sp.now(),
 		Version:                     "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -994,7 +1017,7 @@ var (
 )
 
 func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*Assertion, error) {
-	retErr := &InvalidResponseError{Now: TimeNow()}
+	retErr := &InvalidResponseError{Now: sp.now()}
 
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
@@ -1071,7 +1094,7 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 
 func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestIDs []string) (*Assertion, error) {
 	retErr := &InvalidResponseError{
-		Now: TimeNow(),
+		Now: sp.now(),
 	}
 
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(req.PostForm.Get("SAMLResponse"))
@@ -1107,7 +1130,7 @@ func (sp *ServiceProvider) ParseXMLArtifactResponse(soapResponseXML []byte, poss
 }
 
 func (sp *ServiceProvider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
-	now := TimeNow()
+	now := sp.now()
 	retErr := &InvalidResponseError{
 		Response: string(soapResponseXML),
 		Now:      now,
@@ -1183,7 +1206,7 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 			return nil, retErr
 		}
 
-		if err := sp.clockSkew().checkIssueInstant("response", artifactResponse.IssueInstant, now, MaxIssueDelay); err != nil {
+		if err := sp.clockSkew().checkIssueInstant("response", artifactResponse.IssueInstant, now, sp.maxIssueDelay()); err != nil {
 			retErr.PrivateErr = err
 			return nil, retErr
 		}
@@ -1246,7 +1269,7 @@ func (sp *ServiceProvider) ParseXMLResponse(decodedResponseXML []byte, possibleR
 }
 
 func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
-	now := TimeNow()
+	now := sp.now()
 
 	var err error
 
@@ -1347,7 +1370,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.
 			return nil, err
 		}
 
-		if err := sp.clockSkew().checkIssueInstant("response", response.IssueInstant, now, MaxIssueDelay); err != nil {
+		if err := sp.clockSkew().checkIssueInstant("response", response.IssueInstant, now, sp.maxIssueDelay()); err != nil {
 			return nil, err
 		}
 
@@ -1790,7 +1813,7 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 // the failure. (The digital signature on the assertion is not checked -- this
 // should be done before calling this function).
 func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
-	if err := sp.clockSkew().checkIssueInstant("assertion", assertion.IssueInstant, now, MaxIssueDelay); err != nil {
+	if err := sp.clockSkew().checkIssueInstant("assertion", assertion.IssueInstant, now, sp.maxIssueDelay()); err != nil {
 		return err
 	}
 
@@ -1911,6 +1934,7 @@ func (sp *ServiceProvider) signaturePolicy() (*signaturePolicy, error) {
 	}
 
 	policy.ignoreCertificateValidityPeriod = sp.IgnoreSigningCertificateValidityPeriod
+	policy.clock = sp.Clock
 
 	return policy, nil
 }
@@ -2022,10 +2046,7 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 	validationContext.DigestMethods = policy.digestMethods
 	validationContext.RequireExclusiveCanonicalization = policy.requireExclusiveCanonicalization
 	validationContext.IgnoreCertificateValidityPeriod = policy.ignoreCertificateValidityPeriod
-
-	if Clock != nil {
-		validationContext.Clock = Clock
-	}
+	validationContext.Clock = dsig.NewFakeClockAt(clockTime(policy.clock))
 
 	// Some messages have a KeyInfo with no certificate, such as one with an RSAKeyValue. Validate doesn't use the
 	// KeyInfo, but a SignatureVerifier may, and one that expects a certificate there should fall back to the
@@ -2091,7 +2112,7 @@ func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequ
 
 	req := LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: TimeNow(),
+		IssueInstant: sp.now(),
 		Version:      "2.0",
 		Destination:  idpURL,
 		Issuer: &Issuer{
@@ -2227,7 +2248,7 @@ func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		InResponseTo: logoutRequestID,
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: sp.now(),
 		Destination:  idpURL,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -2381,7 +2402,7 @@ func (sp *ServiceProvider) nameIDFormat() string {
 func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, possibleRequestIDs []string) error {
 	parameters, err := redirectParameters(req.URL.RawQuery)
 	if err != nil {
-		return &InvalidResponseError{Now: TimeNow(), PrivateErr: err}
+		return &InvalidResponseError{Now: sp.now(), PrivateErr: err}
 	}
 
 	if parameters["SAMLResponse"] != "" {
@@ -2403,7 +2424,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, poss
 // has been used, or a response can be replayed until it expires.
 func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possibleRequestIDs []string) error {
 	retErr := &InvalidResponseError{
-		Now: TimeNow(),
+		Now: sp.now(),
 	}
 
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(postFormData)
@@ -2459,7 +2480,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRequestIDs []string) error {
 	retErr := &InvalidResponseError{
-		Now: TimeNow(),
+		Now: sp.now(),
 	}
 
 	parameters, err := redirectParameters(u.RawQuery)
@@ -2615,7 +2636,7 @@ func (sp *ServiceProvider) validateLogoutResponse(resp *LogoutResponse, possible
 		return fmt.Errorf("`Destination` does not match SloURL (expected %q)", sp.SloURL.String())
 	}
 
-	if err := sp.clockSkew().checkIssueInstant("response", resp.IssueInstant, TimeNow(), MaxIssueDelay); err != nil {
+	if err := sp.clockSkew().checkIssueInstant("response", resp.IssueInstant, sp.now(), sp.maxIssueDelay()); err != nil {
 		return err
 	}
 

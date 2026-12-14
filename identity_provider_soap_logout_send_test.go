@@ -279,7 +279,7 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 }
 
 func TestHTTPClientDefault(t *testing.T) {
-	client := (&IdentityProvider{}).httpClient()
+	client := (&IdentityProvider{Clock: testClock{}}).httpClient()
 	assert.Equal(t, client.Timeout, 10*time.Second)
 	require.NotNil(t, client.CheckRedirect)
 	assert.True(t, errors.Is(client.CheckRedirect(nil, nil), http.ErrUseLastResponse))
@@ -290,7 +290,7 @@ func TestHTTPClientSet(t *testing.T) {
 		transport := &http.Transport{}
 		set := &http.Client{Transport: transport}
 
-		client := (&IdentityProvider{HTTPClient: set}).httpClient()
+		client := (&IdentityProvider{Clock: testClock{}, HTTPClient: set}).httpClient()
 		assert.True(t, client != set)
 		assert.True(t, client.Transport == transport)
 		assert.Equal(t, client.Timeout, 10*time.Second)
@@ -304,7 +304,7 @@ func TestHTTPClientSet(t *testing.T) {
 	t.Run("ShouldKeepTheTimeout", func(t *testing.T) {
 		set := &http.Client{Timeout: 5 * time.Second}
 
-		assert.Equal(t, (&IdentityProvider{HTTPClient: set}).httpClient().Timeout, 5*time.Second)
+		assert.Equal(t, (&IdentityProvider{Clock: testClock{}, HTTPClient: set}).httpClient().Timeout, 5*time.Second)
 	})
 
 	t.Run("ShouldNotFollowARedirect", func(t *testing.T) {
@@ -316,7 +316,7 @@ func TestHTTPClientSet(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		res, err := (&IdentityProvider{HTTPClient: server.Client()}).httpClient().Get(server.URL + "/slo")
+		res, err := (&IdentityProvider{Clock: testClock{}, HTTPClient: server.Client()}).httpClient().Get(server.URL + "/slo")
 		require.NoError(t, err)
 		require.NoError(t, res.Body.Close())
 		assert.Equal(t, res.StatusCode, http.StatusFound)
@@ -376,7 +376,7 @@ func TestContinueLogoutSOAPParticipantInline(t *testing.T) {
 
 	t.Run("ShouldLogOutSOAPParticipantBeforeRedirect", func(t *testing.T) {
 		f, _, recorder := newSOAPLogoutFixture(t, nil)
-		f.provider.participants[f.session.ID][1].IssueInstant = TimeNow().Add(-time.Second)
+		f.provider.participants[f.session.ID][1].IssueInstant = testNow().Add(-time.Second)
 
 		w := f.startLogout(t)
 		assert.Len(t, recorder.Received(), 1)

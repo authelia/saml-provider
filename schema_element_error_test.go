@@ -42,7 +42,7 @@ func TestIDPMakeAssertionElReturnsCanonicalizationError(t *testing.T) {
 			})
 
 			req := IdpAuthnRequest{
-				Now:           TimeNow(),
+				Now:           testNow(),
 				IDP:           &test.IDP,
 				RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
 				HTTPRequest:   httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil),

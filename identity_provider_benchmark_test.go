@@ -87,6 +87,7 @@ func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 	spKey, spCertificate := interopKey(b, "sp-rsa")
 
 	idp := &IdentityProvider{
+		Clock:       testClock{},
 		Key:         idpKey,
 		Certificate: idpCertificate,
 		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
@@ -94,6 +95,7 @@ func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 	}
 
 	sp := &ServiceProvider{
+		Clock:           testClock{},
 		Key:             spKey,
 		Certificate:     spCertificate,
 		MetadataURL:     mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -250,7 +252,7 @@ func BenchmarkIdpAuthnRequestValidate(b *testing.B) {
 func benchmarkValidate(b *testing.B, idp *IdentityProvider, newRequest func() *http.Request, size int, refusal string) {
 	b.Helper()
 
-	now := TimeNow()
+	now := testNow()
 
 	validate := func() error {
 		req, err := NewIdpAuthnRequest(idp, newRequest())

@@ -146,7 +146,7 @@ func TestVerifiedMetadataKeepsLineBreaks(t *testing.T) {
 	test := lineBreakIDP(t)
 	signed := lineBreakMessages["metadata"](t, test)
 
-	verified, err := (&MetadataVerifier{Certificates: []*x509.Certificate{test.IDP.Certificate}}).Verify([]byte(signed))
+	verified, err := (&MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.IDP.Certificate}}).Verify([]byte(signed))
 	require.NoError(t, err)
 
 	var metadata EntityDescriptor
@@ -159,14 +159,10 @@ func lineBreakIDP(t *testing.T) *IdentityProviderTest {
 	t.Helper()
 
 	test := NewIdentityProviderTest(t, applyKey)
+	holdCertificatesToValidity(test)
+
 	test.SP.IDPMetadata = test.IDP.Metadata()
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-
-	previous := Clock
-
-	t.Cleanup(func() { Clock = previous })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
 
 	return test
 }
@@ -186,7 +182,7 @@ func lineBreakAuthnRequest(t *testing.T, test *IdentityProviderTest, encrypted b
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "/", nil),
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		ServiceProviderMetadata: metadata,
 		SPSSODescriptor:         descriptor,
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],

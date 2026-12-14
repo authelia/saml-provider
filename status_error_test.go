@@ -166,7 +166,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 	err := ErrUnknownPrincipal.WithDebugf("no principal for %s", hostile)
 
 	t.Run("debug is not exposed by default", func(t *testing.T) {
-		idp := &IdentityProvider{}
+		idp := &IdentityProvider{Clock: testClock{}}
 
 		status := idp.ErrorStatus(err)
 		top, second := statusCodes(status)
@@ -177,7 +177,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 	})
 
 	t.Run("exposed debug is a namespaced StatusDetail child", func(t *testing.T) {
-		idp := &IdentityProvider{ExposeDebug: true}
+		idp := &IdentityProvider{Clock: testClock{}, ExposeDebug: true}
 
 		status := idp.ErrorStatus(err)
 
@@ -203,7 +203,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 	})
 
 	t.Run("a requester that is not established gets the status codes alone", func(t *testing.T) {
-		idp := &IdentityProvider{ExposeDebug: true}
+		idp := &IdentityProvider{Clock: testClock{}, ExposeDebug: true}
 
 		status := idp.status(nil, err.WithStatusDetail(testStatusDetail("detail")), requestState{})
 		top, second := statusCodes(status)
@@ -214,7 +214,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 	})
 
 	t.Run("an unknown error is Responder and says nothing", func(t *testing.T) {
-		status := (&IdentityProvider{}).ErrorStatus(errors.New("dial tcp 10.0.0.1: connection refused"))
+		status := (&IdentityProvider{Clock: testClock{}}).ErrorStatus(errors.New("dial tcp 10.0.0.1: connection refused"))
 		top, second := statusCodes(status)
 		assert.Equal(t, top, StatusResponder)
 		assert.Equal(t, second, "")
@@ -223,7 +223,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 	})
 
 	t.Run("codes that are not valid are not sent", func(t *testing.T) {
-		idp := &IdentityProvider{}
+		idp := &IdentityProvider{Clock: testClock{}}
 
 		top, second := statusCodes(idp.ErrorStatus(&StatusError{ErrorField: "x", TopLevelField: StatusSuccess, SecondLevelField: StatusPartialLogout}))
 		assert.Equal(t, top, StatusResponder)
@@ -241,7 +241,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 
 func TestStatusErrorStatusDetail(t *testing.T) {
 	observer := &RecordingObserver{}
-	idp := &IdentityProvider{Observer: observer}
+	idp := &IdentityProvider{Clock: testClock{}, Observer: observer}
 
 	detail := testStatusDetail("locked until tomorrow")
 	err := ErrAuthnFailed.WithStatusDetail(detail, nil)
@@ -441,7 +441,7 @@ func TestDefaultObserverLogs(t *testing.T) {
 	} {
 		logged.Reset()
 
-		observe(context.Background(), nil, tc.event)
+		observe(context.Background(), nil, nil, tc.event)
 
 		assert.Contains(t, logged.String(), tc.level)
 		assert.Contains(t, logged.String(), "saml.kind="+string(tc.event.Kind))
@@ -462,12 +462,12 @@ func TestObserverFuncAndRecordingObserver(t *testing.T) {
 		recorder.Observe(ctx, event)
 	})
 
-	clock := TimeNow()
+	clock := testNow()
 
-	observe(context.WithValue(context.Background(), key{}, "request-1"), observer, requestState{requestID: "id-1"}.event(EventSSO, nil))
+	observe(context.WithValue(context.Background(), key{}, "request-1"), observer, testClock{}, requestState{requestID: "id-1"}.event(EventSSO, nil))
 	assert.Equal(t, seen, "request-1")
 
-	observe(nil, observer, requestState{}.event(EventLogout, errors.New("boom"))) //nolint:staticcheck // A nil context is replaced.
+	observe(nil, observer, testClock{}, requestState{}.event(EventLogout, errors.New("boom"))) //nolint:staticcheck // A nil context is replaced.
 	assert.Equal(t, seen, nil)
 
 	events := recorder.Events()
@@ -516,7 +516,7 @@ func TestStatusErrorFromStatus(t *testing.T) {
 	assert.False(t, strings.Contains(err.Error(), "please"))
 	assert.False(t, strings.Contains(fmt.Sprintf("%+v", err), "\n"))
 
-	sent := (&IdentityProvider{}).ErrorStatus(err)
+	sent := (&IdentityProvider{Clock: testClock{}}).ErrorStatus(err)
 	assert.Equal(t, sent.StatusMessage.Value, ErrReceivedStatus.StatusMessageField)
 	assert.Nil(t, sent.StatusDetail)
 

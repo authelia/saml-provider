@@ -32,7 +32,7 @@ func TestNewRejectsDuplicateUserEmails(t *testing.T) {
 	require.NoError(t, test.Store.Put("/users/alice", User{Name: "alice", Email: "alice@example.com"}))
 	require.NoError(t, test.Store.Put("/users/mallory", User{Name: "mallory", Email: "ALICE@example.com"}))
 
-	_, err := New(Options{Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.IDP.MetadataURL})
+	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.IDP.MetadataURL})
 	assert.ErrorContains(t, err, `users "alice" and "mallory" have the same email`)
 }
 
@@ -56,7 +56,7 @@ func TestNewAcceptsUsersWithoutEmail(t *testing.T) {
 	require.NoError(t, test.Store.Put("/users/dave", User{Name: "dave"}))
 	require.NoError(t, test.Store.Put("/users/erin", User{Name: "erin", Email: "erin@example.com"}))
 
-	_, err := New(Options{Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.IDP.MetadataURL})
+	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.IDP.MetadataURL})
 	assert.NoError(t, err)
 }
 
@@ -64,6 +64,7 @@ func TestNameIDProviderOption(t *testing.T) {
 	test := NewServerTest(t)
 
 	server, err := New(Options{
+		Clock:          testClock{},
 		Certificate:    test.Certificate,
 		Key:            test.Key,
 		Store:          &test.Store,

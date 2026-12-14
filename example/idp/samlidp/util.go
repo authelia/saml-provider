@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"authelia.com/provider/saml"
 )
@@ -35,4 +36,13 @@ func writeBodyError(w http.ResponseWriter, err error) {
 		return
 	}
 	http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+}
+
+// now returns the time of the clock of the identity provider, or of the system if it has none.
+func (s *Server) now() time.Time {
+	if s.IDP.Clock == nil {
+		return time.Now().UTC()
+	}
+
+	return s.IDP.Clock.Now().UTC()
 }

@@ -104,10 +104,10 @@ func TestElementDecrypterRejects(t *testing.T) {
 	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	gcmOnly, err := (&IdentityProvider{ContentEncryptionMethods: []string{aes128GCM}}).encryptionPolicy()
+	gcmOnly, err := (&IdentityProvider{Clock: testClock{}, ContentEncryptionMethods: []string{aes128GCM}}).encryptionPolicy()
 	require.NoError(t, err)
 
-	sha256Only, err := (&IdentityProvider{KeyTransportDigestMethods: []string{digestSHA256}}).encryptionPolicy()
+	sha256Only, err := (&IdentityProvider{Clock: testClock{}, KeyTransportDigestMethods: []string{digestSHA256}}).encryptionPolicy()
 	require.NoError(t, err)
 
 	flip := func(path string) func(*testing.T, *etree.Element) {
@@ -437,7 +437,7 @@ func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
 	require.Equal(t, 0, len(plaintext)%16, "the last block must hold only padding")
 
 	key, cert := negotiationKey()
-	sp := &ServiceProvider{Key: key, Certificate: cert, EntityID: encryptedElementRecipient}
+	sp := &ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}
 
 	for _, tc := range []struct {
 		name      string
@@ -472,12 +472,12 @@ func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
 			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
 			assert.EqualError(t, err, "xmlenc: decryption failed")
 
-			assertion, err := sp.parseEncryptedAssertion(encryptedAssertion, nil, TimeNow(), signatureRequired, true)
+			assertion, err := sp.parseEncryptedAssertion(encryptedAssertion, nil, testNow(), signatureRequired, true)
 			assert.Nil(t, assertion)
 			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
 			assert.EqualError(t, err, "failed to decrypt EncryptedAssertion: xmlenc: decryption failed")
 
-			assertion, err = sp.parseEncryptedAssertion(encryptedAssertion, nil, TimeNow(), signatureRequired, false)
+			assertion, err = sp.parseEncryptedAssertion(encryptedAssertion, nil, testNow(), signatureRequired, false)
 			assert.Nil(t, assertion)
 			assert.ErrorContains(t, err, "not covered by a verified signature")
 		})
@@ -499,7 +499,7 @@ func TestElementDecrypterCBCFailuresIgnoreForeignElements(t *testing.T) {
 	}
 
 	key, cert := negotiationKey()
-	sp := &ServiceProvider{Key: key, Certificate: cert, EntityID: encryptedElementRecipient}
+	sp := &ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}
 
 	for _, tag := range []string{"EncryptedData", "EncryptionMethod"} {
 		for name, plaintext := range map[string]string{

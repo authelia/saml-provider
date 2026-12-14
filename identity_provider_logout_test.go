@@ -195,7 +195,7 @@ func TestServeSLONotOnOrAfterDenied(t *testing.T) {
 	for name, offset := range map[string]time.Duration{"past": -time.Hour, "skew ago": -defaultMaxClockSkew} {
 		t.Run(name, func(t *testing.T) {
 			requestStageLogoutStatus(t, func(r *LogoutRequest) {
-				notOnOrAfter := TimeNow().Add(offset)
+				notOnOrAfter := testNow().Add(offset)
 				r.NotOnOrAfter = &notOnOrAfter
 			}, StatusRequester, StatusRequestDenied)
 		})
@@ -207,7 +207,7 @@ func TestServeSLONotOnOrAfterAllowsClockSkew(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
 			r, _ := redirectLogoutRequest(t, &test.SP, func(r *LogoutRequest) {
-				notOnOrAfter := TimeNow().Add(offset)
+				notOnOrAfter := testNow().Add(offset)
 				r.NotOnOrAfter = &notOnOrAfter
 			})
 			_, response := redirectedLogoutResponse(t, serveSLO(test, r))
@@ -273,7 +273,7 @@ func TestServeSLOUsesSignedContent(t *testing.T) {
 	body, err := base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLRequest"))
 	require.NoError(t, err)
 
-	now := TimeNow().UTC().Format(timeFormat)
+	now := testNow().UTC().Format(timeFormat)
 	end := bytes.IndexByte(body, '>')
 	smuggled := append(append(append([]byte{}, body[:end]...), []byte(` xmlns:IssueInstant="`+now+`"`)...), body[end:]...)
 	require.False(t, bytes.Equal(body, smuggled))
@@ -409,7 +409,7 @@ func TestLogoutRequestSessionIndexes(t *testing.T) {
 	request := LogoutRequest{
 		ID:             "id",
 		Version:        "2.0",
-		IssueInstant:   TimeNow(),
+		IssueInstant:   testNow(),
 		NameID:         &NameID{Value: "alice"},
 		SessionIndexes: []SessionIndex{{Value: "one"}, {Value: "two"}},
 	}
