@@ -1684,6 +1684,27 @@ type AttributeValue struct {
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 }
 
+// MarshalXML implements [xml.Marshaler]. It leaves out an xsi:type which is empty, as that isn't a valid QName, and
+// declares the prefix xs, as Element does.
+func (a AttributeValue) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if a.Type != "" {
+		start.Attr = append(start.Attr,
+			extAttr("xmlns:xsi", xsiNamespace),
+			extAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema"),
+			extAttr("xsi:type", a.Type))
+	}
+
+	aux := struct {
+		Value  string  `xml:",chardata"`
+		NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
+	}{
+		Value:  a.Value,
+		NameID: a.NameID,
+	}
+
+	return e.EncodeElement(aux, start)
+}
+
 // Element returns an etree.Element representing the object in XML form.
 func (a *AttributeValue) Element() *etree.Element {
 	el := etree.NewElement("saml:AttributeValue")

@@ -82,7 +82,12 @@ type ServiceProvider struct {
 
 	// Certificate is the public part of Key. The metadata publishes it for
 	// signing, and also for encryption if there is no EncryptionCertificate.
-	Certificate   *x509.Certificate
+	Certificate *x509.Certificate
+
+	// Intermediates are the certificates which the one of Certificate was issued through, its issuer first. They are
+	// sent after Certificate in the KeyInfo of each XML signature, for an identity provider that validates a path to
+	// a certificate it trusts. The metadata doesn't publish them, as a KeyDescriptor holds a single certificate
+	// (Metadata Interoperability Profile §2.5.1).
 	Intermediates []*x509.Certificate
 
 	// EncryptionCertificate and EncryptionKey are the key pair that the identity provider encrypts to, which the
@@ -387,7 +392,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 			KeyInfo: KeyInfo{
 				X509Data: X509Data{
 					X509Certificates: []X509Certificate{
-						{Data: base64.StdEncoding.EncodeToString(sp.signingCertificateData())},
+						{Data: base64.StdEncoding.EncodeToString(sp.Certificate.Raw)},
 					},
 				},
 			},
@@ -794,6 +799,26 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 
 // GetSigningContext returns a dsig.SigningContext initialized based on the Service Provider's configuration.
 func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
+	return sp.signingContextWith(sp.SignatureMethod)
+}
+
+// metadataSigningContext returns a context which signs the metadata with SignatureMethod, or the default for the key if
+// that is empty, as a service provider that doesn't sign its requests still signs its metadata.
+func (sp *ServiceProvider) metadataSigningContext() (*dsig.SigningContext, error) {
+	if sp.SignatureMethod != "" || isNilPrivateKey(sp.Key) {
+		return sp.signingContextWith(sp.SignatureMethod)
+	}
+
+	if public, ok := sp.Key.Public().(*ecdsa.PublicKey); ok {
+		return sp.signingContextWith(dsig.DefaultECDSASignatureMethod(public))
+	}
+
+	return sp.signingContextWith(dsig.RSASHA256SignatureMethod)
+}
+
+// signingContextWith returns a context which signs with Key and the signature method, and whose signatures have
+// Certificate and then each of Intermediates in their KeyInfo.
+func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.SigningContext, error) {
 	// A key that is a typed nil, such as the *rsa.PrivateKey of a failed parse, is not nil as an interface, and
 	// panics when it is used.
 	if isNilPrivateKey(sp.Key) {
@@ -804,18 +829,26 @@ func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
 		return nil, errors.New("cannot sign: ServiceProvider.Certificate is not set")
 	}
 
-	// TODO: add intermediates for SP.
-	chain := [][]byte{sp.Certificate.Raw}
+	chain := make([][]byte, 0, 1+len(sp.Intermediates))
+
+	chain = append(chain, sp.Certificate.Raw)
+	for i, cert := range sp.Intermediates {
+		if cert == nil {
+			return nil, fmt.Errorf("cannot sign: ServiceProvider.Intermediates[%d] is nil", i)
+		}
+
+		chain = append(chain, cert.Raw)
+	}
 
 	public := sp.Key.Public()
 
-	switch sp.SignatureMethod {
+	switch signatureMethod {
 	case dsig.RSASHA1SignatureMethod,
 		dsig.RSASHA256SignatureMethod,
 		dsig.RSASHA384SignatureMethod,
 		dsig.RSASHA512SignatureMethod:
 		if _, ok := public.(*rsa.PublicKey); !ok {
-			return nil, fmt.Errorf("signature method %s requires an RSA key, not %T", sp.SignatureMethod, sp.Key)
+			return nil, fmt.Errorf("signature method %s requires an RSA key, not %T", signatureMethod, sp.Key)
 		}
 
 	case dsig.ECDSASHA1SignatureMethod,
@@ -823,10 +856,10 @@ func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
 		dsig.ECDSASHA384SignatureMethod,
 		dsig.ECDSASHA512SignatureMethod:
 		if _, ok := public.(*ecdsa.PublicKey); !ok {
-			return nil, fmt.Errorf("signature method %s requires an ECDSA key, not %T", sp.SignatureMethod, sp.Key)
+			return nil, fmt.Errorf("signature method %s requires an ECDSA key, not %T", signatureMethod, sp.Key)
 		}
 	default:
-		return nil, fmt.Errorf("invalid signing method %s", sp.SignatureMethod)
+		return nil, fmt.Errorf("invalid signing method %s", signatureMethod)
 	}
 
 	signingContext, err := dsig.NewSigningContext(sp.Key, chain)
@@ -835,7 +868,7 @@ func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
 	}
 
 	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(canonicalizerPrefixList)
-	if err := signingContext.SetSignatureMethod(sp.SignatureMethod); err != nil {
+	if err := signingContext.SetSignatureMethod(signatureMethod); err != nil {
 		return nil, err
 	}
 
@@ -1585,32 +1618,17 @@ func (sp *ServiceProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
 		return KeyDescriptor{}, false
 	}
 
-	data := published.certificate.Raw
-	if sp.EncryptionCertificate == nil {
-		data = sp.signingCertificateData()
-	}
-
 	return KeyDescriptor{
 		Use: "encryption",
 		KeyInfo: KeyInfo{
 			X509Data: X509Data{
 				X509Certificates: []X509Certificate{
-					{Data: base64.StdEncoding.EncodeToString(data)},
+					{Data: base64.StdEncoding.EncodeToString(published.certificate.Raw)},
 				},
 			},
 		},
 		EncryptionMethods: policy.encryptionMethods(published.agreesKeys()),
 	}, true
-}
-
-// signingCertificateData returns Certificate as the metadata has it, followed by the Intermediates.
-func (sp *ServiceProvider) signingCertificateData() []byte {
-	data := slices.Clone(sp.Certificate.Raw)
-	for _, intermediate := range sp.Intermediates {
-		data = append(data, intermediate.Raw...)
-	}
-
-	return data
 }
 
 // elementDecrypter returns the decrypter of the elements which are encrypted to the service provider, with the key

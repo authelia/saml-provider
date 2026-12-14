@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/beevik/etree"
 )
 
 // HTTPPostBinding is the official URN for the HTTP-POST binding (transport).
@@ -41,16 +39,17 @@ const PAOSBinding = "urn:oasis:names:tc:SAML:2.0:bindings:PAOS"
 // SOAPBindingV1 is the URN for the SOAP binding in SAML 1.0.
 const SOAPBindingV1 = "urn:oasis:names:tc:SAML:1.0:bindings:SOAP-binding"
 
-// EntitiesDescriptor represents the SAML object of the same name.
+// EntitiesDescriptor represents the SAML object of the same name. Its signature is not kept, nor is that of any
+// descriptor in it, as it would not verify once the metadata is marshalled again. MetadataVerifier verifies the
+// signature of a document before it is parsed.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.3.1.
 type EntitiesDescriptor struct {
-	XMLName             xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntitiesDescriptor"`
-	ID                  *string        `xml:",attr,omitempty"`
-	ValidUntil          *time.Time     `xml:"validUntil,attr,omitempty"`
-	CacheDuration       *time.Duration `xml:"cacheDuration,attr,omitempty"`
-	Name                *string        `xml:",attr,omitempty"`
-	Signature           *etree.Element
+	XMLName             xml.Name             `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntitiesDescriptor"`
+	ID                  *string              `xml:",attr,omitempty"`
+	ValidUntil          *time.Time           `xml:"validUntil,attr,omitempty"`
+	CacheDuration       *time.Duration       `xml:"cacheDuration,attr,omitempty"`
+	Name                *string              `xml:",attr,omitempty"`
 	Extensions          *Extensions          `xml:"Extensions,omitempty"`
 	EntitiesDescriptors []EntitiesDescriptor `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntitiesDescriptor"`
 	EntityDescriptors   []EntityDescriptor   `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntityDescriptor"`
@@ -127,16 +126,16 @@ func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 // to saml.Metadata to be saml.EntityDescriptor.
 var Metadata = struct{}{}
 
-// EntityDescriptor represents the SAML EntityDescriptor object.
+// EntityDescriptor represents the SAML EntityDescriptor object. Its signature is not kept, as that of an
+// EntitiesDescriptor isn't. SignedMetadata of IdentityProvider and ServiceProvider returns signed metadata.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.3.2.
 type EntityDescriptor struct {
-	XMLName                       xml.Name      `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntityDescriptor"`
-	EntityID                      string        `xml:"entityID,attr"`
-	ID                            string        `xml:",attr,omitempty"`
-	ValidUntil                    time.Time     `xml:"validUntil,attr,omitempty"`
-	CacheDuration                 time.Duration `xml:"cacheDuration,attr,omitempty"`
-	Signature                     *etree.Element
+	XMLName                       xml.Name                       `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntityDescriptor"`
+	EntityID                      string                         `xml:"entityID,attr"`
+	ID                            string                         `xml:",attr,omitempty"`
+	ValidUntil                    time.Time                      `xml:"validUntil,attr,omitempty"`
+	CacheDuration                 time.Duration                  `xml:"cacheDuration,attr,omitempty"`
 	Extensions                    *Extensions                    `xml:"Extensions,omitempty"`
 	RoleDescriptors               []ExtensionRoleDescriptor      `xml:"RoleDescriptor"`
 	IDPSSODescriptors             []IDPSSODescriptor             `xml:"IDPSSODescriptor"`
@@ -284,12 +283,11 @@ func (m *ContactPerson) UnmarshalXML(d *xml.Decoder, start xml.StartElement) err
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.4.1.
 type RoleDescriptor struct {
-	ID                         string       `xml:",attr,omitempty"`
-	ValidUntil                 *RelaxedTime `xml:"validUntil,attr,omitempty"`
-	CacheDuration              XSDDuration  `xml:"cacheDuration,attr,omitempty"`
-	ProtocolSupportEnumeration string       `xml:"protocolSupportEnumeration,attr"`
-	ErrorURL                   string       `xml:"errorURL,attr,omitempty"`
-	Signature                  *etree.Element
+	ID                         string          `xml:",attr,omitempty"`
+	ValidUntil                 *RelaxedTime    `xml:"validUntil,attr,omitempty"`
+	CacheDuration              XSDDuration     `xml:"cacheDuration,attr,omitempty"`
+	ProtocolSupportEnumeration string          `xml:"protocolSupportEnumeration,attr"`
+	ErrorURL                   string          `xml:"errorURL,attr,omitempty"`
 	Extensions                 *Extensions     `xml:"Extensions,omitempty"`
 	KeyDescriptors             []KeyDescriptor `xml:"KeyDescriptor,omitempty"`
 	Organization               *Organization   `xml:"Organization,omitempty"`
@@ -706,7 +704,7 @@ type IDPSSODescriptor struct {
 	NameIDMappingServices      []Endpoint  `xml:"NameIDMappingService"`
 	AssertionIDRequestServices []Endpoint  `xml:"AssertionIDRequestService"`
 	AttributeProfiles          []string    `xml:"AttributeProfile"`
-	Attributes                 []Attribute `xml:"Attribute"`
+	Attributes                 []Attribute `xml:"urn:oasis:names:tc:SAML:2.0:assertion Attribute"`
 }
 
 // SPSSODescriptor represents the SAML SPSSODescriptorType object.
@@ -806,18 +804,17 @@ type AttributeAuthorityDescriptor struct {
 	AssertionIDRequestServices []Endpoint     `xml:"AssertionIDRequestService"`
 	NameIDFormats              []NameIDFormat `xml:"NameIDFormat"`
 	AttributeProfiles          []string       `xml:"AttributeProfile"`
-	Attributes                 []Attribute    `xml:"Attribute"`
+	Attributes                 []Attribute    `xml:"urn:oasis:names:tc:SAML:2.0:assertion Attribute"`
 }
 
 // AffiliationDescriptor represents the SAML AffiliationDescriptor object.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.5.
 type AffiliationDescriptor struct {
-	AffiliationOwnerID string       `xml:"affiliationOwnerID,attr"`
-	ID                 string       `xml:",attr,omitempty"`
-	ValidUntil         *RelaxedTime `xml:"validUntil,attr,omitempty"`
-	CacheDuration      *XSDDuration `xml:"cacheDuration,attr,omitempty"`
-	Signature          *etree.Element
+	AffiliationOwnerID string          `xml:"affiliationOwnerID,attr"`
+	ID                 string          `xml:",attr,omitempty"`
+	ValidUntil         *RelaxedTime    `xml:"validUntil,attr,omitempty"`
+	CacheDuration      *XSDDuration    `xml:"cacheDuration,attr,omitempty"`
 	Extensions         *Extensions     `xml:"Extensions,omitempty"`
 	AffiliateMembers   []string        `xml:"AffiliateMember"`
 	KeyDescriptors     []KeyDescriptor `xml:"KeyDescriptor"`
