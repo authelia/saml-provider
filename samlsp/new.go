@@ -68,6 +68,10 @@ type Options struct {
 	// is accepted once. Defaults to a saml.MemoryReplayStore, which is private to the service provider that is made: one
 	// that runs as several instances must set a store that they share.
 	ReplayStore saml.ReplayStore
+
+	// IgnoreSigningCertificateValidityPeriod sets the saml.ServiceProvider field of the same name, which accepts a
+	// signature of the identity provider even if its signing certificate is expired or not yet valid.
+	IgnoreSigningCertificateValidityPeriod bool
 }
 
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
@@ -192,6 +196,8 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		DecryptionKeys:          opts.DecryptionKeys,
 		MaxClockSkew:            opts.MaxClockSkew,
 		ReplayStore:             opts.ReplayStore,
+
+		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,
 	}
 }
 

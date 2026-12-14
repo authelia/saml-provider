@@ -977,6 +977,21 @@ type IdentityProvider struct {
 	// which has a field of its own.
 	RequireExclusiveCanonicalization bool
 
+	// IgnoreSigningCertificateValidityPeriod, when it is set, verifies a signature of a service provider with the
+	// key of a certificate in its metadata even if that certificate is expired or not yet valid. It applies to
+	// every signature the identity provider verifies: an XML signature, and one of the HTTP-Redirect and
+	// HTTP-POST-SimpleSign bindings.
+	//
+	// Unset, such a certificate verifies nothing. That is a local policy, which SAMLMeta §2.4.1.1 (errata E69)
+	// leaves to the discretion of the relying party. The Metadata Interoperability Profile has a consumer of
+	// metadata not do so: a certificate is only a container for a key and may be expired (MetaIOP §2.5.1), and the
+	// consumer MUST NOT make use of anything else in it (MetaIOP §2.6.1). A key is then withdrawn by removing it
+	// from the metadata, so when this is set the metadata should be refreshed, or have a validUntil.
+	//
+	// The signature must still be made with a key of the metadata. The certificates that are encrypted to have
+	// their own setting, DefaultEncryptionKeyEnforcer.IgnoreValidityPeriod.
+	IgnoreSigningCertificateValidityPeriod bool
+
 	// LogoutNameIDValueOnly makes IdpLogoutRequest.MatchesSession compare only the NameID value and the session
 	// indexes of a LogoutRequest, as earlier versions did, for service providers that don't echo the Format and
 	// qualifiers of the NameID they were given. The value is compared with Session.NameID when

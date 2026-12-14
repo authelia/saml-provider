@@ -64,6 +64,10 @@ type signaturePolicy struct {
 	digestMethods    []string
 
 	requireExclusiveCanonicalization bool
+
+	// ignoreCertificateValidityPeriod is whether the key of a certificate that is expired or not yet valid
+	// verifies a signature.
+	ignoreCertificateValidityPeriod bool
 }
 
 // supportedSignatureMethods and supportedDigestMethods are every algorithm that can be verified, which a list
@@ -146,7 +150,14 @@ func (policy *signaturePolicy) acceptsSignatureAlgorithms(sigEl *etree.Element) 
 // signaturePolicy returns the algorithms the identity provider accepts a signature with, or an error if it is
 // configured with an algorithm it can't verify.
 func (idp *IdentityProvider) signaturePolicy() (*signaturePolicy, error) {
-	return newSignaturePolicy("IdentityProvider", idp.SignatureMethods, idp.DigestMethods, idp.RequireExclusiveCanonicalization)
+	policy, err := newSignaturePolicy("IdentityProvider", idp.SignatureMethods, idp.DigestMethods, idp.RequireExclusiveCanonicalization)
+	if err != nil {
+		return nil, err
+	}
+
+	policy.ignoreCertificateValidityPeriod = idp.IgnoreSigningCertificateValidityPeriod
+
+	return policy, nil
 }
 
 // verifyAuthnRequestSignature verifies any signature on the request, and returns an error if there is
@@ -273,8 +284,7 @@ func (req *IdpAuthnRequest) serviceProviderSignsAuthnRequests() bool {
 // signatureVerificationKey is a key that a signature is verified with.
 type signatureVerificationKey struct {
 	// certificate is the certificate that the key was given in, or nil for a key that was given only as a
-	// ds:KeyValue. There is then no validity period to check, and no certificate that the KeyInfo of a signature
-	// could be matched with.
+	// ds:KeyValue. There is then no validity period to check.
 	certificate *x509.Certificate
 
 	// publicKey is the key: that of certificate, or else of the ds:RSAKeyValue. It is never nil.
@@ -398,14 +408,12 @@ func keyDescriptorSigningKeyValue(keyDescriptor *KeyDescriptor) (*rsa.PublicKey,
 var whitespaceRemover = strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "")
 
 // verifyEnvelopedSignature verifies the signature on el with any of the keys, and returns the content that it
-// covers. They are tried in turn because a signature with no KeyInfo can only be checked against a single
-// certificate. A signature made with a signature method that the policy doesn't list, or with a Reference whose
-// digest method it doesn't list, is refused as one that doesn't verify is.
+// covers. They are tried in turn. A signature made with a signature method that the policy doesn't list, or with a
+// Reference whose digest method it doesn't list, is refused as one that doesn't verify is.
 //
-// A key that has a certificate verifies a signature whose KeyInfo holds that certificate or has no certificate,
-// while the certificate is valid. A key that has none, which was given as a ds:KeyValue, verifies a signature
-// whatever its KeyInfo holds: MetaIOP §2.6.1 has the key be what is trusted, and a certificate that the signer put
-// in its signature says nothing that the metadata didn't.
+// A key verifies a signature whatever the KeyInfo of the signature holds: MetaIOP §2.6.1 has the key be what is
+// trusted, and a certificate that the signer put in its signature says nothing that the metadata didn't. A key that
+// has a certificate only does so while that certificate is valid, unless the policy ignores its validity period.
 func verifyEnvelopedSignature(el *etree.Element, keys []signatureVerificationKey, policy *signaturePolicy) (*etree.Element, error) {
 	var err error
 
@@ -528,7 +536,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 	}
 
 	for _, key := range keys {
-		if !key.validAt(now) {
+		if !policy.ignoreCertificateValidityPeriod && !key.validAt(now) {
 			continue
 		}
 

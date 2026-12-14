@@ -250,6 +250,15 @@ type ServiceProvider struct {
 	// of the identity provider, which a MetadataVerifier verifies with a field of its own.
 	RequireExclusiveCanonicalization bool
 
+	// IgnoreSigningCertificateValidityPeriod is the IdentityProvider field of the same name: when it is set, a
+	// signature of the identity provider is verified with the key of its certificate even if that certificate is
+	// expired or not yet valid, as the Metadata Interoperability Profile expects (MetaIOP §2.5.1 and §2.6.1). It
+	// applies to XML signatures and to those of the HTTP-Redirect binding, to the certificates of IDPMetadata, and
+	// to the one that IDPCertificate or IDPCertificateFingerprint gives. It doesn't apply to the certificates of a
+	// MetadataVerifier. The ValidationContext that a SignatureVerifier is given has it set, but a SignatureVerifier
+	// that doesn't use that context to verify the signature has to see to the validity period itself.
+	IgnoreSigningCertificateValidityPeriod bool
+
 	// SignatureMethods lists the identifiers of the signature algorithms that the service provider accepts on what
 	// it receives: the SignatureMethod of the XML signature of a Response, an Assertion, an ArtifactResponse and a
 	// LogoutResponse, and the SigAlg of a LogoutResponse signed on the HTTP-Redirect binding. A message signed with
@@ -1898,7 +1907,14 @@ var errSignatureElementNotPresent = errors.New("signature element not present")
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
 // exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
 func (sp *ServiceProvider) signaturePolicy() (*signaturePolicy, error) {
-	return newSignaturePolicy("ServiceProvider", sp.SignatureMethods, sp.DigestMethods, sp.RequireExclusiveCanonicalization)
+	policy, err := newSignaturePolicy("ServiceProvider", sp.SignatureMethods, sp.DigestMethods, sp.RequireExclusiveCanonicalization)
+	if err != nil {
+		return nil, err
+	}
+
+	policy.ignoreCertificateValidityPeriod = sp.IgnoreSigningCertificateValidityPeriod
+
+	return policy, nil
 }
 
 // validateSignature returns nil iff the Signature embedded in the element is valid.
@@ -2007,20 +2023,15 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 	validationContext.SignatureMethods = policy.signatureMethods
 	validationContext.DigestMethods = policy.digestMethods
 	validationContext.RequireExclusiveCanonicalization = policy.requireExclusiveCanonicalization
+	validationContext.IgnoreCertificateValidityPeriod = policy.ignoreCertificateValidityPeriod
 
 	if Clock != nil {
 		validationContext.Clock = Clock
 	}
 
-	// Some SAML responses contain a RSAKeyValue element. One of two things is happening here:
-	//
-	// (1) We're getting something signed by a key we already know about -- the public key
-	//     of the signing cert provided in the metadata.
-	// (2) We're getting something signed by a key we *don't* know about, and which we have
-	//     no ability to verify.
-	//
-	// The best course of action is to just remove the KeyInfo so that dsig falls back to
-	// verifying against the public key provided in the metadata.
+	// Some messages have a KeyInfo with no certificate, such as one with an RSAKeyValue. Validate doesn't use the
+	// KeyInfo, but a SignatureVerifier may, and one that expects a certificate there should fall back to the
+	// trusted certificates instead.
 	if el.FindElement("./Signature/KeyInfo/X509Data/X509Certificate") == nil {
 		if sigEl := el.FindElement("./Signature"); sigEl != nil {
 			if keyInfo := sigEl.FindElement("KeyInfo"); keyInfo != nil {

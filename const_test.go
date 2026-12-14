@@ -1283,3 +1283,16 @@ var messagesToTheIDP = map[string]func(*ServiceProvider) (string, error){
 }
 
 const metadataURLWord = "hunter2"
+
+var signedAuthnRequestTransports = map[string]func(*testing.T, *IdentityProviderTest, *ServiceProvider) error{
+	"HTTP-Redirect": sendSignedRedirect,
+	"HTTP-POST": func(t *testing.T, test *IdentityProviderTest, sp *ServiceProvider) error {
+		return validatePost(t, test, signedPostBody(t, sp, nil))
+	},
+	"HTTP-POST-SimpleSign": sendSimpleSigned,
+}
+
+var outsideValidityPeriod = map[string]func(*x509.Certificate) time.Time{
+	"expired":       func(cert *x509.Certificate) time.Time { return cert.NotAfter.Add(time.Hour) },
+	"not yet valid": func(cert *x509.Certificate) time.Time { return cert.NotBefore.Add(-time.Hour) },
+}
