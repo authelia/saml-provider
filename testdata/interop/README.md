@@ -173,3 +173,8 @@ query only as unsolicited, as its query responses take no outstanding request ID
 Add it to `CASES` in `pysaml2/config.py`, add a profile to `interopProfiles` if none fits, and run `generate.sh`.
 Commit everything it changes under `testdata/interop`: new and removed requests, service provider and identity
 provider metadata, and `manifest.json`.
+
+## node-saml
+
+`node-saml/` has fixtures of a second implementation, node-saml, with its own cases and scripts. See its
+[README](node-saml/README.md).

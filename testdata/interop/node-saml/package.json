@@ -1,0 +1,8 @@
+{
+  "name": "saml-provider-interop-node-saml",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@node-saml/node-saml": "5.2.0"
+  }
+}
