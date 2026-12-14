@@ -36,7 +36,6 @@ func TestValidate(t *testing.T) {
 		`<a>x</a>y<b/>z`,
 		`<?pi data?><a/>`,
 
-		// encoding/xml once changed these in a round trip, and now reads and writes them alike.
 		`<Root :="value"/>`,
 		`<Root x:="value"/>`,
 		`<Root xmlns="x" xmlns:="y"></Root>`,
@@ -44,8 +43,6 @@ func TestValidate(t *testing.T) {
 		`</x:>`,
 		`<Root><! <<!-- -->!-- x --> y></Root>`,
 
-		// The xmlns attributes that encoding/xml adds for these are undone in the order it adds them. They were
-		// once refused, as the xmlns attribute of the document was undone in the place of one that was added.
 		`<x:Root xmlns:x="a" x:attr="1" y:b="2"/>`,
 		`<a:e xmlns:a="u" xmlns:b="v" b:x="1" a:y="2" b:z="3" c="4" xmlns:_xmlns="w" _xmlns:q="5"/>`,
 	}
@@ -55,7 +52,6 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// encoding/xml once changed these in a round trip, and now refuses them.
 func TestValidateSyntaxError(t *testing.T) {
 	docs := []string{
 		`<x::Root/>`,
@@ -74,8 +70,6 @@ func TestValidateSyntaxError(t *testing.T) {
 	}
 }
 
-// encoding/xml reads these leniently but can't write them back: it refuses to encode the directive, refuses to read
-// back the name it encoded, and encodes empty CDATA as nothing.
 func TestValidateUnstableToken(t *testing.T) {
 	testCases := []struct {
 		doc          string
@@ -100,8 +94,6 @@ func TestValidateUnstableToken(t *testing.T) {
 	}
 }
 
-// Validate runs on documents before their signature is verified. It once allocated an encoder and a decoder, with
-// buffers of 4 KiB, for every token, which was about 2,500 bytes for each byte of a document of empty elements.
 func TestValidateAllocationsBoundedByInputSize(t *testing.T) {
 	const maxBytesPerInputByte = 300
 
@@ -133,20 +125,6 @@ func TestValidateAllocationsBoundedByInputSize(t *testing.T) {
 	}
 }
 
-func BenchmarkValidate(b *testing.B) {
-	data := []byte("<r>" + strings.Repeat(`<a b="c">x</a>`, 10000) + "</r>")
-
-	b.ReportAllocs()
-	b.SetBytes(int64(len(data)))
-
-	for b.Loop() {
-		if err := Validate(data); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-// An attribute with the prefix of the element and one with a prefix that isn't declared still come back changed.
 func TestValidateRoundtripError(t *testing.T) {
 	testCases := map[string]struct {
 		doc          string
@@ -187,8 +165,6 @@ func TestValidateRoundtripError(t *testing.T) {
 	}
 }
 
-// The token that was read back is reported as it was read, not as it was fixed to be compared.
-// The token that was read back is reported as it was read, so it is left as it was when it is fixed to be compared.
 func TestStartElementEqualsLeavesAfterAsRead(t *testing.T) {
 	before := tokenize(t, `<x:Root xmlns:x="a" x:attr="1" y:b="2">`).(xml.StartElement)
 	after := roundtrip(t, before)
@@ -218,7 +194,6 @@ func TestFixNamespacePrefixes(t *testing.T) {
 		tokenize(t, `<Root a:x="1" b:y="2" a:z="3" c="4">`).(xml.StartElement),
 		tokenize(t, `<Root xml:lang="en" xmlns:xmlns="v" _xmlns:a="1" xmlns:_xmlns="w">`).(xml.StartElement),
 		tokenize(t, `<s:e xmlns:s="urn:s" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xs:string">`).(xml.StartElement),
-		// encoding/xml makes the prefix p of both namespaces, and then p_1 and p_2 as p is taken.
 		{Name: xml.Name{Local: "Root"}, Attr: []xml.Attr{
 			{Name: xml.Name{Space: "http://a/p", Local: "x"}, Value: "1"},
 			{Name: xml.Name{Space: "http://b/p", Local: "y"}, Value: "2"},
@@ -234,35 +209,6 @@ func TestFixNamespacePrefixes(t *testing.T) {
 
 		assert.Equal(t, before, after)
 	}
-}
-
-// FuzzFixNamespacePrefixes checks that every start element encoding/xml reads is the same once it is written and
-// read back and the xmlns attributes that were added for its prefixes are undone.
-func FuzzFixNamespacePrefixes(f *testing.F) {
-	f.Add(`<x:Root xmlns:x="a" x:attr="1" y:b="2">`)
-	f.Add(`<a:e xmlns:a="u" xmlns:b="v" b:x="1" a:y="2" b:z="3" c="4" xmlns:_xmlns="w" _xmlns:q="5">`)
-	f.Add(`<Root xml:lang="en" xmlns:xmlns="v" _xmlns:a="1" xmlns:_xmlns="w" p:x="1" p_1:y="2">`)
-
-	f.Fuzz(func(t *testing.T, element string) {
-		token, err := xml.NewDecoder(strings.NewReader(element)).RawToken()
-		if err != nil {
-			return
-		}
-
-		before, ok := xml.CopyToken(token).(xml.StartElement)
-		if !ok {
-			return
-		}
-
-		after, ok := tryRoundtrip(before)
-		if !ok {
-			return
-		}
-
-		if !startElementEquals(before, after) {
-			t.Fatalf("%q is read back as %#v", element, after)
-		}
-	})
 }
 
 func TestTokenEquals(t *testing.T) {
@@ -292,6 +238,46 @@ func TestErrorMessages(t *testing.T) {
 		RoundtripError{Expected: tokenize(t, `<Foo>`), Observed: tokenize(t, `<Bar>`)}.Error())
 }
 
+func BenchmarkValidate(b *testing.B) {
+	data := []byte("<r>" + strings.Repeat(`<a b="c">x</a>`, 10000) + "</r>")
+
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+
+	for b.Loop() {
+		if err := Validate(data); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func FuzzFixNamespacePrefixes(f *testing.F) {
+	f.Add(`<x:Root xmlns:x="a" x:attr="1" y:b="2">`)
+	f.Add(`<a:e xmlns:a="u" xmlns:b="v" b:x="1" a:y="2" b:z="3" c="4" xmlns:_xmlns="w" _xmlns:q="5">`)
+	f.Add(`<Root xml:lang="en" xmlns:xmlns="v" _xmlns:a="1" xmlns:_xmlns="w" p:x="1" p_1:y="2">`)
+
+	f.Fuzz(func(t *testing.T, element string) {
+		token, err := xml.NewDecoder(strings.NewReader(element)).RawToken()
+		if err != nil {
+			return
+		}
+
+		before, ok := xml.CopyToken(token).(xml.StartElement)
+		if !ok {
+			return
+		}
+
+		after, ok := tryRoundtrip(before)
+		if !ok {
+			return
+		}
+
+		if !startElementEquals(before, after) {
+			t.Fatalf("%q is read back as %#v", element, after)
+		}
+	})
+}
+
 func tokenize(t *testing.T, s string) xml.Token {
 	t.Helper()
 
@@ -301,7 +287,6 @@ func tokenize(t *testing.T, s string) xml.Token {
 	return xml.CopyToken(token)
 }
 
-// roundtrip returns the start element as encoding/xml reads it back once it has written it.
 func roundtrip(t *testing.T, start xml.StartElement) xml.StartElement {
 	t.Helper()
 

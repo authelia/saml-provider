@@ -16,8 +16,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-// A service provider that isn't registered comes from Options.ServiceProviderProvider, here a resolver that
-// loads a file, and a registered service comes first.
 func TestServiceProviderProviderIsAskedForUnregisteredServices(t *testing.T) {
 	const (
 		registered = "https://registered.example.com/metadata"

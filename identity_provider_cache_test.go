@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The page which posts the response carries the assertion, so a browser or proxy must not keep it.
-// SAMLBind §3.5.5.1.
 func TestWriteResponseIsNotCached(t *testing.T) {
 	for name, write := range map[string]func(*IdpAuthnRequest, http.ResponseWriter) error{
 		"assertion": func(req *IdpAuthnRequest, w http.ResponseWriter) error {

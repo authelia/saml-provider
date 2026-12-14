@@ -15,77 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const holderOfKeyMethod = "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key"
-
-type subjectEnforcerFunc func(*IdpAuthnRequest, *Session) error
-
-func (f subjectEnforcerFunc) EnforceSubject(req *IdpAuthnRequest, session *Session) error {
-	return f(req, session)
-}
-
-// serveSSOWithSubject posts a request naming subject, and returns the HTTP response.
-func serveSSOWithSubject(t *testing.T, test *IdentityProviderTest, session *Session, subject *Subject) *httptest.ResponseRecorder {
-	t.Helper()
-
-	test.IDP.SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
-	}
-
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	// The format is left open, so that the emailAddress NameID of a subjectSession is asserted.
-	request.NameIDPolicy = nil
-	request.Subject = subject
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	w := httptest.NewRecorder()
-	test.IDP.ServeSSO(w, r)
-
-	return w
-}
-
-// subjectSession returns a session whose NameID, alice, is asserted when the format is left open.
-func subjectSession() *Session {
-	return &Session{ID: "s", NameID: "alice", NameIDFormat: string(EmailAddressNameIDFormat)}
-}
-
-func subjectResponse(t *testing.T, w *httptest.ResponseRecorder) Response {
-	t.Helper()
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-	_, response := postedResponse(t, w.Body.String())
-
-	return response
-}
-
-func assertAuthnFailed(t *testing.T, response Response) {
-	t.Helper()
-	assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
-	require.NotNil(t, response.Status.StatusCode.StatusCode)
-	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusAuthnFailed)
-	assert.Nil(t, response.Assertion)
-	assert.Nil(t, response.EncryptedAssertion)
-}
-
-type assertionMakerFunc func(*IdpAuthnRequest, *Session) error
-
-func (f assertionMakerFunc) MakeAssertion(req *IdpAuthnRequest, session *Session) error {
-	return f(req, session)
-}
-
-func bearer() []SubjectConfirmation {
-	return []SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer"}}
-}
-
-// The assertion must strongly match the subject of the request, SAMLCore §3.4.1 and §3.3.4. A
-// qualifier or format the request leaves out isn't compared.
 func TestServeSSOAcceptsMatchingSubject(t *testing.T) {
 	email := string(EmailAddressNameIDFormat)
 	for name, subject := range map[string]*Subject{
@@ -110,8 +39,6 @@ func TestServeSSOAcceptsMatchingSubject(t *testing.T) {
 	}
 }
 
-// An assertion for another principal than the one the request names is refused, rather than sent
-// for whoever is logged in.
 func TestServeSSORejectsOtherSubject(t *testing.T) {
 	for name, subject := range map[string]*Subject{
 		"other value":          {NameID: &NameID{Value: "bob"}},
@@ -130,15 +57,12 @@ func TestServeSSORejectsOtherSubject(t *testing.T) {
 	}
 }
 
-// The assertion must be confirmable in the manner of one of the requested confirmations, SAMLCore
-// §3.3.4. Only bearer confirmations are made, and only their data can be compared.
 func TestServeSSOMatchesSubjectConfirmation(t *testing.T) {
 	data := func(d SubjectConfirmationData) func() []SubjectConfirmation {
 		return func() []SubjectConfirmation {
 			return []SubjectConfirmation{{Method: bearerSubjectConfirmationMethod, SubjectConfirmationData: &d}}
 		}
 	}
-	// The times are made once the test has installed its clock.
 	at := func(offset time.Duration, set func(*SubjectConfirmationData, time.Time)) func() []SubjectConfirmation {
 		return func() []SubjectConfirmation {
 			var d SubjectConfirmationData
@@ -184,8 +108,6 @@ func TestServeSSOMatchesSubjectConfirmation(t *testing.T) {
 	}
 }
 
-// A custom AssertionMaker can make another kind of confirmation, which the default can't compare even
-// when the request asks for it, so it needs a SubjectEnforcer which can.
 func TestServeSSOMatchesConfirmationOfCustomAssertion(t *testing.T) {
 	for name, requested := range map[string][]SubjectConfirmation{
 		"bearer":        bearer(),
@@ -209,8 +131,6 @@ func TestServeSSOMatchesConfirmationOfCustomAssertion(t *testing.T) {
 	}
 }
 
-// The asserted validity period must lie within the requested one, and the asserted data must exist
-// for the requested data to be met.
 func TestSatisfiesConfirmationDataPeriod(t *testing.T) {
 	now := TimeNow()
 	for name, tc := range map[string]struct {
@@ -274,7 +194,6 @@ func TestServeSSOUsesConfiguredSubjectEnforcer(t *testing.T) {
 	})
 }
 
-// An empty identifier names no principal, even if the session has none either: no assertion is made.
 func TestServeSSORejectsEmptySubject(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	w := serveSSOWithSubject(t, test, &Session{ID: "s"}, &Subject{NameID: &NameID{}})
@@ -286,8 +205,6 @@ func TestServeSSORejectsEmptySubject(t *testing.T) {
 	assert.Nil(t, response.EncryptedAssertion)
 }
 
-// A request that leaves the format open but names a Subject with a format is for a NameID of that format, so it
-// is tried first, rather than refusing a session whose NameID the Subject names (SAMLCore §3.4.1).
 func TestServeSSOSubjectFormatIsFirstCandidate(t *testing.T) {
 	email := string(EmailAddressNameIDFormat)
 	session := &Session{ID: "s", NameID: "alice@example.com", NameIDFormat: email}
@@ -299,7 +216,6 @@ func TestServeSSOSubjectFormatIsFirstCandidate(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			// Without the Subject, transient would come first.
 			withSPNameIDFormats(test, TransientNameIDFormat)
 			captured := captureNameID(test)
 
@@ -311,11 +227,74 @@ func TestServeSSOSubjectFormatIsFirstCandidate(t *testing.T) {
 		})
 	}
 
-	// A format the provider can't issue is skipped, and the Subject then doesn't match.
 	t.Run("format the provider can't issue", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		withSPNameIDFormats(test, TransientNameIDFormat)
 		w := serveSSOWithSubject(t, test, session, &Subject{NameID: &NameID{Format: "urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName", Value: "alice@example.com"}})
 		assertAuthnFailed(t, subjectResponse(t, w))
 	})
+}
+
+type subjectEnforcerFunc func(*IdpAuthnRequest, *Session) error
+
+func (f subjectEnforcerFunc) EnforceSubject(req *IdpAuthnRequest, session *Session) error {
+	return f(req, session)
+}
+
+func serveSSOWithSubject(t *testing.T, test *IdentityProviderTest, session *Session, subject *Subject) *httptest.ResponseRecorder {
+	t.Helper()
+
+	test.IDP.SessionProvider = &mockSessionProvider{
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
+	}
+
+	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	request.NameIDPolicy = nil
+	request.Subject = subject
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	w := httptest.NewRecorder()
+	test.IDP.ServeSSO(w, r)
+
+	return w
+}
+
+func subjectSession() *Session {
+	return &Session{ID: "s", NameID: "alice", NameIDFormat: string(EmailAddressNameIDFormat)}
+}
+
+func subjectResponse(t *testing.T, w *httptest.ResponseRecorder) Response {
+	t.Helper()
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+	_, response := postedResponse(t, w.Body.String())
+
+	return response
+}
+
+func assertAuthnFailed(t *testing.T, response Response) {
+	t.Helper()
+	assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
+	require.NotNil(t, response.Status.StatusCode.StatusCode)
+	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusAuthnFailed)
+	assert.Nil(t, response.Assertion)
+	assert.Nil(t, response.EncryptedAssertion)
+}
+
+type assertionMakerFunc func(*IdpAuthnRequest, *Session) error
+
+func (f assertionMakerFunc) MakeAssertion(req *IdpAuthnRequest, session *Session) error {
+	return f(req, session)
+}
+
+func bearer() []SubjectConfirmation {
+	return []SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer"}}
 }

@@ -115,7 +115,6 @@ func TestIDPRejectsKeyWhichCannotSign(t *testing.T) {
 	assert.ErrorContains(t, req.MakeResponse(), "crypto.Signer")
 }
 
-// SAML2Int SDP-MD07 requires an EC public key to be at least 256 bits in length.
 func TestIDPRejectsECDSAKeyShorterThan256Bits(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P224())
 
@@ -159,7 +158,6 @@ func TestIDPMetadataAdvertisesEncryptionForRSACertificate(t *testing.T) {
 	assert.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
 }
 
-// What is encrypted to the identity provider can only be decrypted with a private key that it holds.
 func TestIDPMetadataOmitsEncryptionWithoutDecryptionKey(t *testing.T) {
 	for name, opts := range map[string][]idpTestOpts{"no key": nil, "signer": {applySigner}} {
 		t.Run(name, func(t *testing.T) {
@@ -201,41 +199,6 @@ func TestIDPMetadataListsTheEncryptionMethodsItAccepts(t *testing.T) {
 	})
 }
 
-// derSignatureVerifier accepts a peer which signs in DER, by converting the signature on the element
-// to r||s before validating it.
-type derSignatureVerifier struct{}
-
-func (derSignatureVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) error {
-	certificates, err := validationContext.CertificateStore.Certificates()
-	if err != nil {
-		return err
-	}
-
-	public := certificates[0].PublicKey.(*ecdsa.PublicKey)
-	size := (public.Params().N.BitLen() + 7) / 8
-
-	value := el.FindElement("./Signature/SignatureValue")
-
-	der, err := base64.StdEncoding.DecodeString(value.Text())
-	if err != nil {
-		return err
-	}
-
-	var signature struct{ R, S *big.Int }
-	if _, err = asn1.Unmarshal(der, &signature); err != nil {
-		return err
-	}
-
-	raw := make([]byte, 2*size)
-	signature.R.FillBytes(raw[:size])
-	signature.S.FillBytes(raw[size:])
-	value.SetText(base64.StdEncoding.EncodeToString(raw))
-
-	_, err = validationContext.Validate(el)
-
-	return err
-}
-
 func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 	test := NewIdentityProviderTest(t)
@@ -273,4 +236,37 @@ func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
 
 	sp.SignatureVerifier = derSignatureVerifier{}
 	assert.NoError(t, sp.validateSignature(parsed.Root().Copy()))
+}
+
+type derSignatureVerifier struct{}
+
+func (derSignatureVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) error {
+	certificates, err := validationContext.CertificateStore.Certificates()
+	if err != nil {
+		return err
+	}
+
+	public := certificates[0].PublicKey.(*ecdsa.PublicKey)
+	size := (public.Params().N.BitLen() + 7) / 8
+
+	value := el.FindElement("./Signature/SignatureValue")
+
+	der, err := base64.StdEncoding.DecodeString(value.Text())
+	if err != nil {
+		return err
+	}
+
+	var signature struct{ R, S *big.Int }
+	if _, err = asn1.Unmarshal(der, &signature); err != nil {
+		return err
+	}
+
+	raw := make([]byte, 2*size)
+	signature.R.FillBytes(raw[:size])
+	signature.S.FillBytes(raw[size:])
+	value.SetText(base64.StdEncoding.EncodeToString(raw))
+
+	_, err = validationContext.Validate(el)
+
+	return err
 }

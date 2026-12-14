@@ -12,36 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// entityMetadata returns an EntityDescriptor with the attributes and the content.
-func entityMetadata(attributes, content string) string {
-	return `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com" ` + attributes + `>` + content + `</md:EntityDescriptor>`
-}
-
-func spRole(attributes, content string) string {
-	return `<md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" ` + attributes + `>` + content + `</md:SPSSODescriptor>`
-}
-
-func parseEntity(t *testing.T, data string) *EntityDescriptor {
-	t.Helper()
-
-	metadata := &EntityDescriptor{}
-	require.NoError(t, xml.Unmarshal([]byte(data), metadata))
-
-	return metadata
-}
-
-// roundTripEntity returns metadata marshalled, and what that is parsed as.
-func roundTripEntity(t *testing.T, metadata *EntityDescriptor) (string, *EntityDescriptor) {
-	t.Helper()
-
-	buf, err := xml.Marshal(metadata)
-	require.NoError(t, err)
-
-	return string(buf), parseEntity(t, string(buf))
-}
-
-// XML Schema gives durations no upper limit, so one that a Duration can't hold is valid, and is read as the longest
-// it can.
 func TestDurationLimits(t *testing.T) {
 	for in, expected := range map[string]time.Duration{
 		"P292Y":                        292 * 365 * 24 * time.Hour,
@@ -77,13 +47,11 @@ func TestDurationLimits(t *testing.T) {
 	}
 }
 
-// The lexical form of the cacheDuration of a role is kept whatever its size, but for the white space around it.
 func TestRoleCacheDurationLexicalForm(t *testing.T) {
 	metadata := parseEntity(t, entityMetadata("", spRole(`cacheDuration=" P300Y "`, "")))
 	assert.Equal(t, XSDDuration("P300Y"), metadata.SPSSODescriptors[0].CacheDuration)
 }
 
-// The time of a validUntil is read the same wherever it is: with any zone or none, and with white space around it.
 func TestMetadataValidUntilForms(t *testing.T) {
 	expected := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
@@ -100,7 +68,6 @@ func TestMetadataValidUntilForms(t *testing.T) {
 			require.NotNil(t, metadata.AffiliationDescriptor.ValidUntil)
 			assert.True(t, expected.Equal(time.Time(*metadata.AffiliationDescriptor.ValidUntil)))
 
-			// SAMLCore §1.3.3: times are written in UTC.
 			out, _ := roundTripEntity(t, metadata)
 			assert.Equal(t, 3, strings.Count(out, `validUntil="2030-01-02T03:04:05Z"`), out)
 		})
@@ -109,8 +76,6 @@ func TestMetadataValidUntilForms(t *testing.T) {
 	assert.Error(t, xml.Unmarshal([]byte(entityMetadata("", spRole(`validUntil="tomorrow"`, ""))), &EntityDescriptor{}))
 }
 
-// A validUntil, cacheDuration or ID that isn't set is left out, and not written as a value that says something else:
-// metadata with a validUntil in the year 1 has expired.
 func TestMetadataOmitsUnsetAttributes(t *testing.T) {
 	metadata := &EntityDescriptor{
 		EntityID:              "https://affiliation.example.com",
@@ -125,7 +90,6 @@ func TestMetadataOmitsUnsetAttributes(t *testing.T) {
 	assert.True(t, parsed.ValidUntil.IsZero())
 	assert.NotNil(t, (&IdentityProvider{}).CurrentMetadata(parsed, time.Now()))
 
-	// Nor is one in JSON.
 	buf, err := json.Marshal(metadata)
 	require.NoError(t, err)
 
@@ -136,8 +100,6 @@ func TestMetadataOmitsUnsetAttributes(t *testing.T) {
 	assert.Nil(t, decoded.AffiliationDescriptor.ValidUntil)
 }
 
-// The Binding, Location and ResponseLocation of an endpoint have the anyURI type of XML Schema, whose white space is
-// collapsed, so that around a value isn't part of it.
 func TestEndpointWhiteSpace(t *testing.T) {
 	metadata := parseEntity(t, entityMetadata("", spRole("",
 		`<md:SingleLogoutService Binding=" `+HTTPPostBinding+` " Location=" https://sp.example.com/slo" ResponseLocation="https://sp.example.com/slo-response "/>`+
@@ -150,7 +112,6 @@ func TestEndpointWhiteSpace(t *testing.T) {
 	assert.Equal(t, IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/acs", ResponseLocation: &responseLocation, Index: 1}, role.AssertionConsumerServices[0])
 }
 
-// SAMLMeta §2.2.3 and §2.4.4.1: the index is required, and an unsigned short.
 func TestMetadataIndexIsRequired(t *testing.T) {
 	for attribute, valid := range map[string]bool{
 		``:                            false,
@@ -180,7 +141,6 @@ func TestMetadataIndexIsRequired(t *testing.T) {
 	}
 }
 
-// SAMLMeta §2.3.2.3: the namespace of an AdditionalMetadataLocation is required.
 func TestAdditionalMetadataLocationNamespace(t *testing.T) {
 	metadata := parseEntity(t, entityMetadata("", spRole("", "")+
 		`<md:AdditionalMetadataLocation namespace="urn:example:a">https://sp.example.com/a</md:AdditionalMetadataLocation>`+
@@ -198,8 +158,6 @@ func TestAdditionalMetadataLocationNamespace(t *testing.T) {
 	assert.Equal(t, expected, parsed.AdditionalMetadataLocations)
 }
 
-// SAMLMeta §2.4.1: the type of a RoleDescriptor is abstract, so the element must say which type extends it, with an
-// xsi:type whose prefix may be declared by any element around it.
 func TestRoleDescriptorType(t *testing.T) {
 	const (
 		xsi  = `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`
@@ -249,4 +207,30 @@ func TestRoleDescriptorType(t *testing.T) {
 		assert.NotContains(t, out, "type=")
 		assert.Equal(t, xml.Name{}, parsed.RoleDescriptors[0].Type)
 	})
+}
+
+func entityMetadata(attributes, content string) string {
+	return `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com" ` + attributes + `>` + content + `</md:EntityDescriptor>`
+}
+
+func spRole(attributes, content string) string {
+	return `<md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" ` + attributes + `>` + content + `</md:SPSSODescriptor>`
+}
+
+func parseEntity(t *testing.T, data string) *EntityDescriptor {
+	t.Helper()
+
+	metadata := &EntityDescriptor{}
+	require.NoError(t, xml.Unmarshal([]byte(data), metadata))
+
+	return metadata
+}
+
+func roundTripEntity(t *testing.T, metadata *EntityDescriptor) (string, *EntityDescriptor) {
+	t.Helper()
+
+	buf, err := xml.Marshal(metadata)
+	require.NoError(t, err)
+
+	return string(buf), parseEntity(t, string(buf))
 }

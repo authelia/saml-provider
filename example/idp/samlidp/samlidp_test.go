@@ -18,6 +18,33 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
+func TestHTTPCanHandleMetadataRequest(t *testing.T) {
+	test := NewServerTest(t)
+	w := httptest.NewRecorder()
+	r, _ := http.NewRequest("GET", "https://idp.example.com/metadata", nil)
+	test.Server.ServeHTTP(w, r)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.True(t,
+		strings.HasPrefix(w.Body.String(), "<EntityDescriptor"),
+		w.Body.String())
+	golden.Assert(t, w.Body.String(), "http_metadata_response.html")
+}
+
+func TestHTTPCanSSORequest(t *testing.T) {
+	test := NewServerTest(t)
+	u, err := test.SP.MakeRedirectAuthenticationRequest("frob")
+	assert.NoError(t, err)
+
+	w := httptest.NewRecorder()
+	r, _ := http.NewRequest("GET", u.String(), nil)
+	test.Server.ServeHTTP(w, r)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.True(t,
+		strings.HasPrefix(w.Body.String(), "<html><p></p><form method=\"post\" action=\"https://idp.example.com/sso\">"),
+		w.Body.String())
+	golden.Assert(t, w.Body.String(), "http_sso_response.html")
+}
+
 type testRandomReader struct {
 	Next byte
 }
@@ -107,38 +134,9 @@ func NewServerTest(t *testing.T) *ServerTest {
 	}
 
 	test.Server.AdminAuthorizer = func(*http.Request) bool { return true }
-	// The fixture sp_cert.pem is an RSA-1024 certificate which expired in 2014, before the mocked
-	// time, so the default policy would refuse to encrypt to it.
 	test.Server.IDP.EncryptionKeyEnforcer = saml.DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}
 
 	test.SP.IDPMetadata = test.Server.IDP.Metadata()
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
 	return &test
-}
-
-func TestHTTPCanHandleMetadataRequest(t *testing.T) {
-	test := NewServerTest(t)
-	w := httptest.NewRecorder()
-	r, _ := http.NewRequest("GET", "https://idp.example.com/metadata", nil)
-	test.Server.ServeHTTP(w, r)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.True(t,
-		strings.HasPrefix(w.Body.String(), "<EntityDescriptor"),
-		w.Body.String())
-	golden.Assert(t, w.Body.String(), "http_metadata_response.html")
-}
-
-func TestHTTPCanSSORequest(t *testing.T) {
-	test := NewServerTest(t)
-	u, err := test.SP.MakeRedirectAuthenticationRequest("frob")
-	assert.NoError(t, err)
-
-	w := httptest.NewRecorder()
-	r, _ := http.NewRequest("GET", u.String(), nil)
-	test.Server.ServeHTTP(w, r)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.True(t,
-		strings.HasPrefix(w.Body.String(), "<html><p></p><form method=\"post\" action=\"https://idp.example.com/sso\">"),
-		w.Body.String())
-	golden.Assert(t, w.Body.String(), "http_sso_response.html")
 }

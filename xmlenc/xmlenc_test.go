@@ -69,31 +69,3 @@ func TestDataAES128(t *testing.T) {
 		}
 	})
 }
-
-/*
-func TestAES256CBC(t *testing.T) {
-	RandReader = rand.New(rand.NewSource(0)) // deterministic random numbers for tests
-	doc := etree.NewDocument()
-	err := doc.ReadFromFile("testdata/plaintext.xml")
-	assert.NoError(t, err)
-
-	el := doc.FindElement("//PaymentInfo")
-	assert.NotNil(t, el)
-
-	tmpDoc := etree.NewDocument()
-	tmpDoc.SetRoot(el.Copy())
-	tmpBuf, _ := tmpDoc.WriteToString()
-
-	encrypter := AES256CBC
-	cipherEl, err := encrypter.Encrypt(
-		[]byte("abcdefghijklmnopqrstuvwxyz012345"), []byte(tmpBuf))
-	assert.NoError(t, err)
-
-	el.Child = nil
-	el.AddChild(cipherEl)
-
-	doc.IndentTabs()
-	s, _ := doc.WriteToString()
-	fmt.Println(s)
-}.
-*/

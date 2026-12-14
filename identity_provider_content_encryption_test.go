@@ -12,38 +12,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-const (
-	aes128CBC  = "http://www.w3.org/2001/04/xmlenc#aes128-cbc"
-	aes192CBC  = "http://www.w3.org/2001/04/xmlenc#aes192-cbc"
-	aes256CBC  = "http://www.w3.org/2001/04/xmlenc#aes256-cbc"
-	aes128GCM  = "http://www.w3.org/2009/xmlenc11#aes128-gcm"
-	aes256GCM  = "http://www.w3.org/2009/xmlenc11#aes256-gcm"
-	tripleDES  = "http://www.w3.org/2001/04/xmlenc#tripledes-cbc"
-	rsaOAEP    = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
-	sessionFor = "alice"
-)
-
-// encryptedAssertionFor returns the encrypted assertion an IdP makes for the given service provider key descriptors.
-func encryptedAssertionFor(t *testing.T, test *IdentityProviderTest, descriptors []KeyDescriptor) *etree.Element {
-	t.Helper()
-
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
-	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
-	req.SPSSODescriptor.KeyDescriptors = descriptors
-	require.NoError(t, req.MakeAssertionEl())
-
-	doc := etree.NewDocument()
-	doc.SetRoot(req.AssertionEl)
-	serialized, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	parsed := etree.NewDocument()
-	require.NoError(t, parsed.ReadFromBytes(serialized))
-
-	return parsed.Root()
-}
-
 func TestIDPChoosesContentEncryptionFromMetadata(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -112,6 +80,26 @@ func TestSPOfThisLibraryReceivesAndDecryptsGCM(t *testing.T) {
 	assertion, err := sp.decryptElement(el)
 	require.NoError(t, err)
 	assert.Equal(t, sessionFor, assertion.FindElement("./Subject/NameID").Text())
+}
+
+func encryptedAssertionFor(t *testing.T, test *IdentityProviderTest, descriptors []KeyDescriptor) *etree.Element {
+	t.Helper()
+
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	require.NoError(t, err)
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
+	req.SPSSODescriptor.KeyDescriptors = descriptors
+	require.NoError(t, req.MakeAssertionEl())
+
+	doc := etree.NewDocument()
+	doc.SetRoot(req.AssertionEl)
+	serialized, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	parsed := etree.NewDocument()
+	require.NoError(t, parsed.ReadFromBytes(serialized))
+
+	return parsed.Root()
 }
 
 func base64Certificate(test *IdentityProviderTest) string {

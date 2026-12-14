@@ -13,8 +13,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-// The middleware accepts an assertion once (SAMLProf §4.1.4.5), also when the browser still has the cookie of the
-// request that it answers, as whoever replays the response with the cookie does.
 func TestMiddlewareRefusesReplayedResponse(t *testing.T) {
 	const index = "KCosLjAyNDY4Ojw-QEJERkhKTE5QUlRWWFpcXmBiZGZoamxucHJ0dnh6"
 
@@ -47,6 +45,5 @@ func TestDefaultServiceProviderReplayStore(t *testing.T) {
 
 	assert.True(t, DefaultServiceProvider(Options{ReplayStore: store}).ReplayStore == saml.ReplayStore(store))
 
-	// The service provider makes its own when there is none.
 	assert.Nil(t, DefaultServiceProvider(Options{}).ReplayStore)
 }

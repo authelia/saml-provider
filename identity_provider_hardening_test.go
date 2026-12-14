@@ -18,52 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const hardeningIssuer = `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">https://sp.example.com/saml2/metadata</Issuer>`
-
-// hardeningRequest returns an otherwise valid AuthnRequest with the given ID attribute, issue
-// instant and body.
-func hardeningRequest(idAttr string, issueInstant time.Time, body string) []byte {
-	return []byte(`<AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ` +
-		`AssertionConsumerServiceURL="https://sp.example.com/saml2/acs" ` +
-		`Destination="https://idp.example.com/saml/sso" ` + idAttr + ` ` +
-		`IssueInstant="` + issueInstant.UTC().Format(time.RFC3339) + `" Version="2.0">` + body + `</AuthnRequest>`)
-}
-
-func hardeningValidate(test *IdentityProviderTest, buf []byte) (*IdpAuthnRequest, error) {
-	req := &IdpAuthnRequest{Now: TimeNow(), IDP: &test.IDP, RequestBuffer: buf}
-	req.HTTPRequest, _ = http.NewRequest("POST", "https://idp.example.com/saml/sso", nil)
-
-	return req, req.Validate()
-}
-
-// hardeningIDPWithSessionCheck fails the test if a request reaches the session provider.
-func hardeningIDPWithSessionCheck(t *testing.T) *IdentityProviderTest {
-	t.Helper()
-	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-			t.Error("request must be rejected before the session is looked up")
-			return nil
-		},
-	}
-
-	return test
-}
-
-func hardeningDeflate(t *testing.T, data []byte) string {
-	t.Helper()
-
-	var compressed bytes.Buffer
-
-	w, err := flate.NewWriter(&compressed, flate.BestCompression)
-	require.NoError(t, err)
-	_, err = w.Write(data)
-	require.NoError(t, err)
-	require.NoError(t, w.Close())
-
-	return base64.StdEncoding.EncodeToString(compressed.Bytes())
-}
-
 func TestIDPValidateRequestSizeLimit(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	valid := hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer)
@@ -80,7 +34,6 @@ func TestIDPValidateRequestSizeLimit(t *testing.T) {
 }
 
 func TestIDPServeSSORejectsOversizedRequestsBeforeParsing(t *testing.T) {
-	// Valid in every respect except its size, so only the size limit can reject it.
 	oversized := append(hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer), bytes.Repeat([]byte(" "), maxAuthnRequestSize)...)
 
 	t.Run("redirect", func(t *testing.T) {
@@ -206,7 +159,6 @@ func TestIDPValidateRequestID(t *testing.T) {
 }
 
 func TestIDPValidateErrorOmitsRequestID(t *testing.T) {
-	// The error is logged without authentication, so it must not grow with the request.
 	test := NewIdentityProviderTest(t, applyKey)
 	_, err := hardeningValidate(test, hardeningRequest(`ID="`+strings.Repeat("x y", 1000)+`"`, TimeNow(), hardeningIssuer))
 	assert.Contains(t, errorText(err), "request ID")
@@ -255,24 +207,10 @@ func TestIDPGetSPEncryptionCert(t *testing.T) {
 			case tc.notExist:
 				assert.Equal(t, os.ErrNotExist, err)
 			default:
-				// Fail closed: this must not be os.ErrNotExist, which would send the assertion
-				// in plaintext to an SP that asked for encryption.
 				assert.True(t, err != nil && err != os.ErrNotExist, fmt.Sprintf("err=%v", err))
 			}
 		})
 	}
-}
-
-type countingReader struct {
-	r io.Reader
-	n int
-}
-
-func (c *countingReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += n
-
-	return n, err
 }
 
 func TestNewIdpAuthnRequestLimitsPostBody(t *testing.T) {
@@ -334,4 +272,57 @@ func TestIDPMaxAuthnRequestAge(t *testing.T) {
 	test.IDP.MaxAuthnRequestAge = 3 * time.Minute
 	_, err = hardeningValidate(test, old)
 	assert.ErrorContains(t, err, "expired")
+}
+
+func hardeningRequest(idAttr string, issueInstant time.Time, body string) []byte {
+	return []byte(`<AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ` +
+		`AssertionConsumerServiceURL="https://sp.example.com/saml2/acs" ` +
+		`Destination="https://idp.example.com/saml/sso" ` + idAttr + ` ` +
+		`IssueInstant="` + issueInstant.UTC().Format(time.RFC3339) + `" Version="2.0">` + body + `</AuthnRequest>`)
+}
+
+func hardeningValidate(test *IdentityProviderTest, buf []byte) (*IdpAuthnRequest, error) {
+	req := &IdpAuthnRequest{Now: TimeNow(), IDP: &test.IDP, RequestBuffer: buf}
+	req.HTTPRequest, _ = http.NewRequest("POST", "https://idp.example.com/saml/sso", nil)
+
+	return req, req.Validate()
+}
+
+func hardeningIDPWithSessionCheck(t *testing.T) *IdentityProviderTest {
+	t.Helper()
+	test := NewIdentityProviderTest(t, applyKey)
+	test.IDP.SessionProvider = &mockSessionProvider{
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+			t.Error("request must be rejected before the session is looked up")
+			return nil
+		},
+	}
+
+	return test
+}
+
+func hardeningDeflate(t *testing.T, data []byte) string {
+	t.Helper()
+
+	var compressed bytes.Buffer
+
+	w, err := flate.NewWriter(&compressed, flate.BestCompression)
+	require.NoError(t, err)
+	_, err = w.Write(data)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	return base64.StdEncoding.EncodeToString(compressed.Bytes())
+}
+
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+
+	return n, err
 }

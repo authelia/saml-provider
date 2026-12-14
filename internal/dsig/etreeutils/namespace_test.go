@@ -8,23 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// nestedElement builds the tree directly rather than parsing it, so that the
-// depth under test stays independent of etree's ReadSettings.MaxDepth.
-func nestedElement(t *testing.T, depth int) *etree.Element {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	root := doc.CreateElement("root")
-	root.CreateAttr("xmlns", "http://example.org")
-
-	el := root
-	for i := 0; i < depth; i++ {
-		el = el.CreateElement("a")
-	}
-
-	return root
-}
-
 func TestNSDetatchLimit(t *testing.T) {
 	detached, err := NSDetatch(NewDefaultNSContext(), nestedElement(t, 10))
 	require.NoError(t, err)
@@ -32,17 +15,6 @@ func TestNSDetatchLimit(t *testing.T) {
 
 	_, err = NSDetatch(NewDefaultNSContext(), nestedElement(t, 5000))
 	require.ErrorIs(t, err, ErrTraversalLimit)
-}
-
-// declaring returns an element named tag that declares the namespace prefixes p0, p1 and so on, up to count of them.
-func declaring(tag string, count int) *etree.Element {
-	el := etree.NewElement(tag)
-
-	for i := range count {
-		el.CreateAttr(fmt.Sprintf("xmlns:p%d", i), "urn:p")
-	}
-
-	return el
 }
 
 func TestSubContextSharesContextOfElementWithoutDeclarations(t *testing.T) {
@@ -62,7 +34,6 @@ func TestSubContextSharesContextOfElementWithoutDeclarations(t *testing.T) {
 }
 
 func TestSubContextLimitsPrefixesInScope(t *testing.T) {
-	// The default context has the default namespace and the xml and xmlns prefixes in scope.
 	builtin := len(NewDefaultNSContext().prefixes)
 
 	ctx, err := NewDefaultNSContext().SubContext(declaring("root", MaxPrefixes-builtin))
@@ -72,7 +43,6 @@ func TestSubContextLimitsPrefixesInScope(t *testing.T) {
 	_, err = NewDefaultNSContext().SubContext(declaring("root", MaxPrefixes-builtin+1))
 	require.ErrorIs(t, err, ErrTooManyPrefixes)
 
-	// The prefixes that ancestors declare count too, and declaring one again with another namespace adds none.
 	child := etree.NewElement("a")
 	child.CreateAttr("xmlns:p0", "urn:other")
 
@@ -101,7 +71,6 @@ func TestNSTraverseKeepsDeclarationsToTheirElement(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Only the x in two is in urn:root, and b, which one declares, is not in scope there.
 	require.Equal(t, []string{"two true"}, namespaces)
 }
 
@@ -114,6 +83,30 @@ func TestTransformExcC14nKeepsDeclarationsToTheirElement(t *testing.T) {
 	out, err := doc.WriteToString()
 	require.NoError(t, err)
 
-	// Each element declares what it uses that no ancestor in the output declared, and siblings declare it again.
 	require.Equal(t, `<root><one><a:x xmlns:a="urn:a" xmlns:b="urn:b" b:y="1"/></one><two><a:x xmlns:a="urn:a"/></two><a:three xmlns:a="urn:a"/></root>`, out)
+}
+
+func nestedElement(t *testing.T, depth int) *etree.Element {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	root := doc.CreateElement("root")
+	root.CreateAttr("xmlns", "http://example.org")
+
+	el := root
+	for i := 0; i < depth; i++ {
+		el = el.CreateElement("a")
+	}
+
+	return root
+}
+
+func declaring(tag string, count int) *etree.Element {
+	el := etree.NewElement(tag)
+
+	for i := range count {
+		el.CreateAttr(fmt.Sprintf("xmlns:p%d", i), "urn:p")
+	}
+
+	return el
 }

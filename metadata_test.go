@@ -220,7 +220,6 @@ func TestEncryptionMethodKeepsItsParameters(t *testing.T) {
 	require.NoError(t, xml.Unmarshal([]byte(metadata), &parsed))
 	assert.Equal(t, want, parsed.SPSSODescriptors[0].KeyDescriptors[0].EncryptionMethods)
 
-	// The parameters are marshalled in the namespaces they were parsed from, so that they survive a round trip.
 	buf, err := xml.Marshal(parsed)
 	require.NoError(t, err)
 
@@ -251,8 +250,6 @@ func TestEncryptionMethodIgnoresParametersInOtherNamespaces(t *testing.T) {
 	assert.Equal(t, []EncryptionMethod{{Algorithm: "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"}}, parsed.EncryptionMethods)
 }
 
-// SAMLMeta §2.4.1.1: the use of a KeyDescriptor is optional, and a key with none is for both signing and
-// encryption. It is not written as an empty use, which is not a value of the KeyTypes of the schema.
 func TestKeyDescriptorWithoutUseRoundTrips(t *testing.T) {
 	const in = `<KeyDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata">` +
 		`<ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>MIIB</ds:X509Certificate></ds:X509Data></ds:KeyInfo>` +
@@ -270,7 +267,6 @@ func TestKeyDescriptorWithoutUseRoundTrips(t *testing.T) {
 		`<X509Certificate xmlns="http://www.w3.org/2000/09/xmldsig#">MIIB</X509Certificate></X509Data></KeyInfo>`+
 		`</KeyDescriptor>`)
 
-	// A use that is given is kept.
 	keyDescriptor.Use = "signing"
 
 	out, err = xml.Marshal(keyDescriptor)
@@ -278,8 +274,6 @@ func TestKeyDescriptorWithoutUseRoundTrips(t *testing.T) {
 	assert.Contains(t, string(out), `<KeyDescriptor use="signing">`)
 }
 
-// A KeyInfo keeps the names and the RSA key values it is read with, and is not written with an X509Data it never
-// had, which may not be empty (XML Signature §4.4.4).
 func TestKeyInfoRoundTrips(t *testing.T) {
 	const (
 		modulus  = "xA7SEU+e0yQH5rm9kbCDN9o3aPIo7HbP7tX6WOocLZAtNfyxSZDU16ksL6WjubafOqNEpcwR3RdFsT7bCqnXPBe5ELh5u4VEy19MzxkXRgrMvavzyBpVRgBUwUlV5foK5hhmbktQhyNdy/6LpQRhDUDsTvK+g9Ucj47es9AQJ3U="
@@ -326,7 +320,6 @@ func TestKeyInfoRoundTrips(t *testing.T) {
 				`<X509Data xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Certificate xmlns="http://www.w3.org/2000/09/xmldsig#">MIIB</X509Certificate></X509Data>`,
 		},
 		{
-			// A key value of another type is dropped, and with it the KeyValue that would be left empty.
 			name: "key value that is not RSA",
 			in: `<ds:KeyName>ec</ds:KeyName><ds:KeyValue><dsig11:ECKeyValue xmlns:dsig11="http://www.w3.org/2009/xmldsig11#">` +
 				`<dsig11:NamedCurve URI="urn:oid:1.2.840.10045.3.1.7"/><dsig11:PublicKey>BA==</dsig11:PublicKey></dsig11:ECKeyValue></ds:KeyValue>`,
@@ -364,7 +357,6 @@ func TestKeyInfoRoundTrips(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, string(out), `<KeyDescriptor use="encryption"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">`+tc.out+`</KeyInfo></KeyDescriptor>`)
 
-			// What is written is read as what was kept.
 			var again KeyDescriptor
 
 			require.NoError(t, xml.Unmarshal(out, &again))
@@ -386,7 +378,6 @@ func TestRSAKeyValuePublicKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, key.Equal(parsed))
 
-	// The encoding of a long value is wrapped.
 	wrapped := RSAKeyValue{Modulus: "\n  " + keyValue.RSAKeyValue.Modulus[:40] + "\r\n\t" + keyValue.RSAKeyValue.Modulus[40:] + "\n", Exponent: " AQAB "}
 	parsed, err = wrapped.PublicKey()
 	require.NoError(t, err)

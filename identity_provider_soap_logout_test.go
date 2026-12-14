@@ -18,142 +18,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-const soapLogoutTestURL = "https://idp.example.com/saml/slo/soap"
-
-// soapLogoutTestIDP is logoutTestIDP with a SOAP logout URL, and a logger which discards what the identity provider
-// logs.
-func soapLogoutTestIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProvider) {
-	t.Helper()
-
-	test, provider := logoutTestIDP(t)
-	test.IDP.SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
-	test.IDP.Observer = logObserver(io.Discard)
-
-	return test, provider
-}
-
-// soapLogoutRequestElement returns the LogoutRequest of sp to the SOAP logout URL, after mutate has changed it and
-// signed if sp has a SignatureMethod, and its ID.
-func soapLogoutRequestElement(t *testing.T, sp *ServiceProvider, mutate func(*LogoutRequest)) (*etree.Element, string) {
-	t.Helper()
-
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	request, err := unsigned.MakeLogoutRequest(soapLogoutTestURL, "alice")
-	require.NoError(t, err)
-
-	if mutate != nil {
-		mutate(request)
-	}
-
-	if sp.SignatureMethod != "" {
-		require.NoError(t, sp.SignLogoutRequest(request))
-	}
-
-	return request.Element(), request.ID
-}
-
-// soapLogoutEnvelope returns a SOAP envelope carrying message.
-func soapLogoutEnvelope(t *testing.T, message *etree.Element) []byte {
-	t.Helper()
-
-	doc, envelope := newSOAPEnvelope()
-	envelope.CreateElement("soapenv:Body").AddChild(message)
-
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return buf
-}
-
-// soapLogoutPost returns a SOAP POST of body to the SOAP logout URL.
-func soapLogoutPost(body []byte) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, soapLogoutTestURL, bytes.NewReader(body))
-	r.Header.Set("Content-Type", "text/xml")
-
-	return r
-}
-
-// soapLogoutRequest returns a SOAP POST of the LogoutRequest of sp, after mutate has changed it and signed if sp has
-// a SignatureMethod, and its ID.
-func soapLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*LogoutRequest)) (*http.Request, string) {
-	t.Helper()
-
-	el, id := soapLogoutRequestElement(t, sp, mutate)
-
-	return soapLogoutPost(soapLogoutEnvelope(t, el)), id
-}
-
-// serveSOAPLogout sends r to ServeSOAPLogout.
-func serveSOAPLogout(test *IdentityProviderTest, r *http.Request) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	test.IDP.ServeSOAPLogout(w, r)
-
-	return w
-}
-
-// soapLogoutResponse returns the LogoutResponse of a 200 SOAP response, verifying that the identity provider signed
-// it.
-func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *LogoutResponse {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	envelope := soapTestParseResponse(t, w)
-
-	var body *etree.Element
-
-	for _, child := range envelope.ChildElements() {
-		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
-			body = child
-		}
-	}
-
-	require.NotNil(t, body)
-	require.Len(t, body.ChildElements(), 1)
-
-	message := detachSOAPBodyChild(body.ChildElements()[0])
-	assert.Equal(t, message.Tag, "LogoutResponse")
-
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
-	require.NoError(t, err)
-
-	response := &LogoutResponse{}
-	require.NoError(t, unmarshalElement(verified, response))
-
-	return response
-}
-
-// soapFaultCode returns the faultcode of a 500 SOAP fault.
-func soapFaultCode(t *testing.T, w *httptest.ResponseRecorder) string {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusInternalServerError, "body: %s", w.Body.String())
-
-	envelope := soapTestParseResponse(t, w)
-
-	fault := envelope.FindElement("./Body/Fault/faultcode")
-	require.True(t, fault != nil, "body: %s", w.Body.String())
-
-	return fault.Text()
-}
-
-// assertLogoutStatus asserts the status codes of response.
-func assertLogoutStatus(t *testing.T, response *LogoutResponse, top, second string) {
-	t.Helper()
-
-	assert.Equal(t, response.Status.StatusCode.Value, top)
-
-	if second == "" {
-		assert.Nil(t, response.Status.StatusCode.StatusCode)
-
-		return
-	}
-
-	require.NotNil(t, response.Status.StatusCode.StatusCode)
-	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
-}
-
 func TestServeSOAPLogoutSuccess(t *testing.T) {
 	test, provider := soapLogoutTestIDP(t)
 	r, id := soapLogoutRequest(t, &test.SP, nil)
@@ -183,32 +47,6 @@ func TestServeSOAPLogoutDestinationOptional(t *testing.T) {
 	assert.Equal(t, response.InResponseTo, id)
 	assertLogoutStatus(t, response, StatusSuccess, "")
 	assert.Len(t, provider.terminated, 1)
-}
-
-// soapLogoutServiceProviderB adds a second service provider to the identity provider of test, with its own key.
-func soapLogoutServiceProviderB(t *testing.T, test *IdentityProviderTest) *ServiceProvider {
-	t.Helper()
-
-	b := test.SP
-	b.MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
-	b.AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
-	b.Key, b.Certificate = propagationServiceProviderKey(t)
-
-	a := &test.SP
-
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			for _, sp := range []*ServiceProvider{a, &b} {
-				if serviceProviderID == sp.MetadataURL.String() {
-					return sp.Metadata(), nil
-				}
-			}
-
-			return nil, os.ErrNotExist
-		},
-	}
-
-	return &b
 }
 
 func TestServeSOAPLogoutRejects(t *testing.T) {
@@ -398,31 +236,8 @@ func TestServeSOAPLogoutDiscardsSessionHeaders(t *testing.T) {
 	w := serveSOAPLogout(test, r)
 
 	assertLogoutStatus(t, soapLogoutResponse(t, w), StatusSuccess, "")
-	// logoutSessionProvider sets a cookie on the writer it is given.
 	assert.Len(t, provider.terminated, 1)
 	assert.Equal(t, w.Header().Get("Set-Cookie"), "")
-}
-
-// soapLogoutInheritedNamespaces returns a SOAP POST of el with its namespace declarations moved onto the Envelope.
-func soapLogoutInheritedNamespaces(t *testing.T, el *etree.Element) *http.Request {
-	t.Helper()
-
-	doc, envelope := newSOAPEnvelope()
-
-	for _, prefix := range []string{"samlp", "saml"} {
-		attr := el.SelectAttr("xmlns:" + prefix)
-		require.NotNil(t, attr)
-		envelope.CreateAttr("xmlns:"+prefix, attr.Value)
-		el.RemoveAttr("xmlns:" + prefix)
-	}
-
-	envelope.CreateElement("soapenv:Body").AddChild(el)
-
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-	require.False(t, bytes.Contains(buf, []byte(`<samlp:LogoutRequest xmlns:`)), "%s", buf)
-
-	return soapLogoutPost(buf)
 }
 
 func TestServeSOAPLogoutInheritedNamespacePrefix(t *testing.T) {
@@ -567,4 +382,171 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 		response := soapLogoutResponse(t, w)
 		assert.Equal(t, response.InResponseTo, id)
 	})
+}
+
+func soapLogoutTestIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProvider) {
+	t.Helper()
+
+	test, provider := logoutTestIDP(t)
+	test.IDP.SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
+	test.IDP.Observer = logObserver(io.Discard)
+
+	return test, provider
+}
+
+func soapLogoutRequestElement(t *testing.T, sp *ServiceProvider, mutate func(*LogoutRequest)) (*etree.Element, string) {
+	t.Helper()
+
+	unsigned := *sp
+	unsigned.SignatureMethod = ""
+	request, err := unsigned.MakeLogoutRequest(soapLogoutTestURL, "alice")
+	require.NoError(t, err)
+
+	if mutate != nil {
+		mutate(request)
+	}
+
+	if sp.SignatureMethod != "" {
+		require.NoError(t, sp.SignLogoutRequest(request))
+	}
+
+	return request.Element(), request.ID
+}
+
+func soapLogoutEnvelope(t *testing.T, message *etree.Element) []byte {
+	t.Helper()
+
+	doc, envelope := newSOAPEnvelope()
+	envelope.CreateElement("soapenv:Body").AddChild(message)
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return buf
+}
+
+func soapLogoutPost(body []byte) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, soapLogoutTestURL, bytes.NewReader(body))
+	r.Header.Set("Content-Type", "text/xml")
+
+	return r
+}
+
+func soapLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*LogoutRequest)) (*http.Request, string) {
+	t.Helper()
+
+	el, id := soapLogoutRequestElement(t, sp, mutate)
+
+	return soapLogoutPost(soapLogoutEnvelope(t, el)), id
+}
+
+func serveSOAPLogout(test *IdentityProviderTest, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	test.IDP.ServeSOAPLogout(w, r)
+
+	return w
+}
+
+func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *LogoutResponse {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	envelope := soapTestParseResponse(t, w)
+
+	var body *etree.Element
+
+	for _, child := range envelope.ChildElements() {
+		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
+			body = child
+		}
+	}
+
+	require.NotNil(t, body)
+	require.Len(t, body.ChildElements(), 1)
+
+	message := detachSOAPBodyChild(body.ChildElements()[0])
+	assert.Equal(t, message.Tag, "LogoutResponse")
+
+	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	require.NoError(t, err)
+
+	response := &LogoutResponse{}
+	require.NoError(t, unmarshalElement(verified, response))
+
+	return response
+}
+
+func soapFaultCode(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusInternalServerError, "body: %s", w.Body.String())
+
+	envelope := soapTestParseResponse(t, w)
+
+	fault := envelope.FindElement("./Body/Fault/faultcode")
+	require.True(t, fault != nil, "body: %s", w.Body.String())
+
+	return fault.Text()
+}
+
+func assertLogoutStatus(t *testing.T, response *LogoutResponse, top, second string) {
+	t.Helper()
+
+	assert.Equal(t, response.Status.StatusCode.Value, top)
+
+	if second == "" {
+		assert.Nil(t, response.Status.StatusCode.StatusCode)
+
+		return
+	}
+
+	require.NotNil(t, response.Status.StatusCode.StatusCode)
+	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
+}
+
+func soapLogoutServiceProviderB(t *testing.T, test *IdentityProviderTest) *ServiceProvider {
+	t.Helper()
+
+	b := test.SP
+	b.MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
+	b.AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
+	b.Key, b.Certificate = propagationServiceProviderKey(t)
+
+	a := &test.SP
+
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			for _, sp := range []*ServiceProvider{a, &b} {
+				if serviceProviderID == sp.MetadataURL.String() {
+					return sp.Metadata(), nil
+				}
+			}
+
+			return nil, os.ErrNotExist
+		},
+	}
+
+	return &b
+}
+
+func soapLogoutInheritedNamespaces(t *testing.T, el *etree.Element) *http.Request {
+	t.Helper()
+
+	doc, envelope := newSOAPEnvelope()
+
+	for _, prefix := range []string{"samlp", "saml"} {
+		attr := el.SelectAttr("xmlns:" + prefix)
+		require.NotNil(t, attr)
+		envelope.CreateAttr("xmlns:"+prefix, attr.Value)
+		el.RemoveAttr("xmlns:" + prefix)
+	}
+
+	envelope.CreateElement("soapenv:Body").AddChild(el)
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+	require.False(t, bytes.Contains(buf, []byte(`<samlp:LogoutRequest xmlns:`)), "%s", buf)
+
+	return soapLogoutPost(buf)
 }

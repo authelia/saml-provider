@@ -11,104 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const rsaOAEP2009 = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
-
-// countingSPKey is the key of a service provider, which counts the private key operations it is asked to decrypt
-// with, so that a test can tell that a ciphertext was refused before anything was decrypted.
-type countingSPKey struct {
-	*rsa.PrivateKey
-
-	decryptions int
-}
-
-func (k *countingSPKey) Decrypt(rand io.Reader, msg []byte, opts crypto.DecrypterOpts) ([]byte, error) {
-	k.decryptions++
-
-	return k.PrivateKey.Decrypt(rand, msg, opts)
-}
-
-// decryptElement returns the element that encryptedEl holds, decrypted as one that a verified signature covers,
-// for a test that looks at what was encrypted.
-func (sp *ServiceProvider) decryptElement(encryptedEl *etree.Element) (*etree.Element, error) {
-	decrypter, err := sp.elementDecrypter(true)
-	if err != nil {
-		return nil, err
-	}
-
-	return decrypter.decrypt(encryptedEl)
-}
-
-// decryptionPolicyResponse returns a response from the identity provider to the test service provider, for the
-// request id-request, which signs what sign says and encrypts with content. With encryptedID the NameID is an
-// EncryptedID, and with plaintextAssertion the assertion is not encrypted as a whole. The service provider is given
-// a key that counts its decryptions.
-func decryptionPolicyResponse(t *testing.T, sign ResponseSigning, content string, encryptedID, plaintextAssertion bool) (*IdentityProviderTest, *countingSPKey, string) {
-	t.Helper()
-
-	test, req := encryptedPartsRequest(t)
-
-	if sign == SignResponse {
-		// The assertion is then only signed if the metadata asks for it.
-		wantAssertionsSigned := false
-		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
-	}
-
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
-		issuance := r.Defaults
-		issuance.Sign = sign
-		issuance.ContentEncryptionMethod = content
-
-		if plaintextAssertion {
-			issuance.AssertionEncryption = NoAssertionEncryption
-		}
-
-		return issuance, nil
-	})
-
-	if encryptedID {
-		requestEncryptedID(req)
-	}
-
-	body := respond(t, req)
-
-	key := &countingSPKey{PrivateKey: test.SPKey}
-	test.SP.Key = key
-
-	return test, key, body
-}
-
-// encryptionAlgorithms returns the content encryption algorithms of the EncryptedAssertion and the EncryptedID of
-// the response, which are empty for one that it doesn't have.
-func encryptionAlgorithms(t *testing.T, body string) (assertion, nameID string) {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromString(body))
-
-	if el := doc.Root().FindElement("./EncryptedAssertion/EncryptedData/EncryptionMethod"); el != nil {
-		assertion = el.SelectAttrValue("Algorithm", "")
-	}
-
-	if el := doc.Root().FindElement("./Assertion/Subject/EncryptedID/EncryptedData/EncryptionMethod"); el != nil {
-		nameID = el.SelectAttrValue("Algorithm", "")
-	}
-
-	return assertion, nameID
-}
-
-func hasSignature(t *testing.T, body, path string) bool {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromString(body))
-
-	return doc.Root().FindElement(path) != nil
-}
-
-// Errata E93: an EncryptedAssertion in CBC mode, which doesn't protect its own integrity, is only decrypted when a
-// signature that verified covers it. The signature of the assertion is inside the ciphertext, so only that of the
-// Response can. Without it the ciphertext is refused before the key is decrypted, so a tampered one tells nothing
-// about what it decrypts to.
 func TestSPRefusesCBCEncryptedAssertionInUnsignedResponse(t *testing.T) {
 	for _, content := range []string{aes128CBC, aes192CBC, aes256CBC} {
 		t.Run(content, func(t *testing.T) {
@@ -126,7 +28,6 @@ func TestSPRefusesCBCEncryptedAssertionInUnsignedResponse(t *testing.T) {
 	}
 }
 
-// Listing CBC doesn't lift the requirement of a signature over it.
 func TestSPRefusesListedCBCInUnsignedResponse(t *testing.T) {
 	test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128CBC, false, false)
 	test.SP.ContentEncryptionMethods = []string{aes128CBC}
@@ -164,9 +65,6 @@ func TestSPAcceptsGCMEncryptedAssertionInUnsignedResponse(t *testing.T) {
 	}
 }
 
-// The signature of an assertion covers an EncryptedID in it (SAMLCore §6.2), so one in CBC mode is decrypted once
-// that signature has verified, although the Response is not signed. An assertion that has no signature is refused
-// before anything in it is decrypted, unless the signature of the Response covers it.
 func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
 	t.Run("signed assertion in an unsigned response", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128CBC, true, true)
@@ -210,7 +108,6 @@ func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
 	})
 }
 
-// An algorithm that the policy doesn't list is refused before anything is decrypted, whatever covers it.
 func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 	t.Run("content encryption", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignResponseAndAssertion, aes128GCM, false, false)
@@ -231,7 +128,6 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 		assert.ErrorContains(t, privateError(err), "ServiceProvider.ContentEncryptionMethods")
 		assert.Equal(t, 0, key.decryptions)
 
-		// A key that nothing can be decrypted with is not published for encryption.
 		assert.Nil(t, encryptionKeyDescriptor(test.SP.Metadata()))
 	})
 
@@ -256,27 +152,6 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 	})
 }
 
-func encryptionKeyDescriptor(metadata *EntityDescriptor) *KeyDescriptor {
-	for i, descriptor := range metadata.SPSSODescriptors[0].KeyDescriptors {
-		if descriptor.Use == "encryption" {
-			return &metadata.SPSSODescriptors[0].KeyDescriptors[i]
-		}
-	}
-
-	return nil
-}
-
-func encryptionMethodAlgorithms(descriptor *KeyDescriptor) []string {
-	algorithms := make([]string, 0, len(descriptor.EncryptionMethods))
-	for _, method := range descriptor.EncryptionMethods {
-		algorithms = append(algorithms, method.Algorithm)
-	}
-
-	return algorithms
-}
-
-// The metadata lists exactly the algorithms that are accepted, with those in GCM mode first, so that an identity
-// provider which negotiates (Metadata Profile for Algorithm Support §2.5) encrypts with GCM.
 func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
@@ -326,42 +201,6 @@ func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 	})
 }
 
-// artifactResponseFor returns an ArtifactResponse from the identity provider of test to the ArtifactResolve
-// id-resolve, which holds the Response of body, and is signed if signed is set.
-func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, signed bool) *etree.Element {
-	t.Helper()
-
-	responseDoc := etree.NewDocument()
-	require.NoError(t, responseDoc.ReadFromString(body))
-
-	el := etree.NewElement("samlp:ArtifactResponse")
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
-	el.CreateAttr("ID", "id-artifact-response")
-	el.CreateAttr("InResponseTo", "id-resolve")
-	el.CreateAttr("Version", "2.0")
-	el.CreateAttr("IssueInstant", TimeNow().UTC().Format(timeFormat))
-	el.CreateElement("saml:Issuer").SetText(test.IDP.Metadata().EntityID)
-	el.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", StatusSuccess)
-	el.AddChild(responseDoc.Root())
-
-	if signed {
-		signingContext, err := test.IDP.signingContext()
-		require.NoError(t, err)
-
-		el, err = signingContext.SignEnveloped(el)
-		require.NoError(t, err)
-
-		// SAMLCore §3.2.2: the Signature follows the Issuer.
-		signature := el.RemoveChildAt(len(el.Child) - 1)
-		el.InsertChildAt(1, signature)
-	}
-
-	return reparse(t, el)
-}
-
-// The signature of an ArtifactResponse covers the Response in it, and so an EncryptedAssertion in CBC mode in a
-// Response that is not signed itself.
 func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 	t.Run("signed", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128CBC, false, false)
@@ -383,8 +222,6 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 	})
 }
 
-// A list that names an algorithm which isn't supported refuses everything that is encrypted, and nothing else: an
-// assertion with no encrypted part is accepted as it is with a valid list.
 func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
 	const unsupported = "http://www.w3.org/2001/04/xmlenc#tripledes-cbc"
 
@@ -411,8 +248,6 @@ func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
 	}
 }
 
-// Whether an element is in GCM mode is decided from the EncryptedData that is decrypted, which is the one of the
-// XML Encryption namespace, and not from an element of another namespace with the same name before it.
 func TestAuthenticatedEncryptionIsOfTheEncryptedDataThatIsDecrypted(t *testing.T) {
 	el := etree.NewElement("saml:EncryptedID")
 	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
@@ -431,4 +266,135 @@ func TestAuthenticatedEncryptionIsOfTheEncryptedDataThatIsDecrypted(t *testing.T
 
 	el.FindElement("./EncryptedData[2]/EncryptionMethod").CreateAttr("Algorithm", aes128GCM)
 	assert.True(t, isAuthenticatedEncryption(el))
+}
+
+type countingSPKey struct {
+	*rsa.PrivateKey
+
+	decryptions int
+}
+
+func (k *countingSPKey) Decrypt(rand io.Reader, msg []byte, opts crypto.DecrypterOpts) ([]byte, error) {
+	k.decryptions++
+
+	return k.PrivateKey.Decrypt(rand, msg, opts)
+}
+
+func (sp *ServiceProvider) decryptElement(encryptedEl *etree.Element) (*etree.Element, error) {
+	decrypter, err := sp.elementDecrypter(true)
+	if err != nil {
+		return nil, err
+	}
+
+	return decrypter.decrypt(encryptedEl)
+}
+
+func decryptionPolicyResponse(t *testing.T, sign ResponseSigning, content string, encryptedID, plaintextAssertion bool) (*IdentityProviderTest, *countingSPKey, string) {
+	t.Helper()
+
+	test, req := encryptedPartsRequest(t)
+
+	if sign == SignResponse {
+		wantAssertionsSigned := false
+		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
+	}
+
+	test.IDP.IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
+		issuance := r.Defaults
+		issuance.Sign = sign
+		issuance.ContentEncryptionMethod = content
+
+		if plaintextAssertion {
+			issuance.AssertionEncryption = NoAssertionEncryption
+		}
+
+		return issuance, nil
+	})
+
+	if encryptedID {
+		requestEncryptedID(req)
+	}
+
+	body := respond(t, req)
+
+	key := &countingSPKey{PrivateKey: test.SPKey}
+	test.SP.Key = key
+
+	return test, key, body
+}
+
+func encryptionAlgorithms(t *testing.T, body string) (assertion, nameID string) {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(body))
+
+	if el := doc.Root().FindElement("./EncryptedAssertion/EncryptedData/EncryptionMethod"); el != nil {
+		assertion = el.SelectAttrValue("Algorithm", "")
+	}
+
+	if el := doc.Root().FindElement("./Assertion/Subject/EncryptedID/EncryptedData/EncryptionMethod"); el != nil {
+		nameID = el.SelectAttrValue("Algorithm", "")
+	}
+
+	return assertion, nameID
+}
+
+func hasSignature(t *testing.T, body, path string) bool {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(body))
+
+	return doc.Root().FindElement(path) != nil
+}
+
+func encryptionKeyDescriptor(metadata *EntityDescriptor) *KeyDescriptor {
+	for i, descriptor := range metadata.SPSSODescriptors[0].KeyDescriptors {
+		if descriptor.Use == "encryption" {
+			return &metadata.SPSSODescriptors[0].KeyDescriptors[i]
+		}
+	}
+
+	return nil
+}
+
+func encryptionMethodAlgorithms(descriptor *KeyDescriptor) []string {
+	algorithms := make([]string, 0, len(descriptor.EncryptionMethods))
+	for _, method := range descriptor.EncryptionMethods {
+		algorithms = append(algorithms, method.Algorithm)
+	}
+
+	return algorithms
+}
+
+func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, signed bool) *etree.Element {
+	t.Helper()
+
+	responseDoc := etree.NewDocument()
+	require.NoError(t, responseDoc.ReadFromString(body))
+
+	el := etree.NewElement("samlp:ArtifactResponse")
+	el.CreateAttr("xmlns:samlp", samlProtocolNS)
+	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("ID", "id-artifact-response")
+	el.CreateAttr("InResponseTo", "id-resolve")
+	el.CreateAttr("Version", "2.0")
+	el.CreateAttr("IssueInstant", TimeNow().UTC().Format(timeFormat))
+	el.CreateElement("saml:Issuer").SetText(test.IDP.Metadata().EntityID)
+	el.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", StatusSuccess)
+	el.AddChild(responseDoc.Root())
+
+	if signed {
+		signingContext, err := test.IDP.signingContext()
+		require.NoError(t, err)
+
+		el, err = signingContext.SignEnveloped(el)
+		require.NoError(t, err)
+
+		signature := el.RemoveChildAt(len(el.Child) - 1)
+		el.InsertChildAt(1, signature)
+	}
+
+	return reparse(t, el)
 }

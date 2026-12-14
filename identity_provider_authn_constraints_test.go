@@ -13,8 +13,93 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// constraintSessionProvider records how it was called. It only implements SessionProvider, and the
-// wrappers below add each of the optional interfaces.
+func TestServeSSOWithoutConstraintsUsesGetSession(t *testing.T) {
+	no := false
+	for name, tc := range map[string]struct{ force, passive *bool }{
+		"absent": {nil, nil},
+		"false":  {&no, &no},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test := NewIdentityProviderTest(t, applyKey)
+			base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
+			w := serveConstrainedSSO(t, test, fullProvider{passiveProvider{base}, forceProvider{base}}, tc.force, tc.passive)
+			assertSuccessStatus(t, w)
+			assert.Equal(t, base.calls, []string{"GetSession"})
+		})
+	}
+}
+
+func TestServeSSOIsPassiveUsesExistingSession(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	yes := true
+	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
+	w := serveConstrainedSSO(t, test, passiveProvider{base}, nil, &yes)
+	assertSuccessStatus(t, w)
+	assert.Equal(t, base.calls, []string{"GetPassiveSession"})
+}
+
+func TestServeSSOIsPassiveWithoutSessionReturnsNoPassive(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	yes := true
+	base := &constraintSessionProvider{}
+	w := serveConstrainedSSO(t, test, passiveProvider{base}, nil, &yes)
+	assertErrorStatus(t, w, StatusNoPassive)
+}
+
+func TestServeSSOIsPassiveWithoutInterfaceReturnsNoPassive(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	yes := true
+	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
+	w := serveConstrainedSSO(t, test, base, nil, &yes)
+	assertErrorStatus(t, w, StatusNoPassive)
+	assert.Len(t, base.calls, 0)
+}
+
+func TestServeSSOForceAuthnUsesForcedSession(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	yes := true
+	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
+	w := serveConstrainedSSO(t, test, forceProvider{base}, &yes, nil)
+	assertSuccessStatus(t, w)
+	assert.Equal(t, base.calls, []string{"GetForcedSession"})
+}
+
+func TestServeSSOForceAuthnLeavesResponseToProvider(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	yes := true
+	base := &constraintSessionProvider{}
+	w := serveConstrainedSSO(t, test, forceProvider{base}, &yes, nil)
+	assert.Equal(t, w.Body.Len(), 0)
+}
+
+func TestServeSSOForceAuthnWithoutInterfaceReturnsAuthnFailed(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	yes := true
+	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
+	w := serveConstrainedSSO(t, test, base, &yes, nil)
+	assertErrorStatus(t, w, StatusAuthnFailed)
+	assert.Len(t, base.calls, 0)
+}
+
+func TestServeSSOForceAuthnAndIsPassiveUsesPassiveSession(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	yes := true
+	base := &constraintSessionProvider{}
+	w := serveConstrainedSSO(t, test, fullProvider{passiveProvider{base}, forceProvider{base}}, &yes, &yes)
+	assertErrorStatus(t, w, StatusNoPassive)
+	assert.Equal(t, base.calls, []string{"GetPassiveSession"})
+}
+
+func TestServeIDPInitiatedUsesGetSession(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
+	test.IDP.SessionProvider = fullProvider{passiveProvider{base}, forceProvider{base}}
+	w := httptest.NewRecorder()
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), test.SP.MetadataURL.String(), "")
+	assert.Equal(t, w.Code, http.StatusOK)
+	assert.Equal(t, base.calls, []string{"GetSession"})
+}
+
 type constraintSessionProvider struct {
 	session *Session
 	calls   []string
@@ -88,97 +173,4 @@ func assertSuccessStatus(t *testing.T, w *httptest.ResponseRecorder) {
 	t.Helper()
 	_, response := postedResponse(t, w.Body.String())
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
-}
-
-func TestServeSSOWithoutConstraintsUsesGetSession(t *testing.T) {
-	no := false
-	for name, tc := range map[string]struct{ force, passive *bool }{
-		"absent": {nil, nil},
-		"false":  {&no, &no},
-	} {
-		t.Run(name, func(t *testing.T) {
-			test := NewIdentityProviderTest(t, applyKey)
-			base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
-			w := serveConstrainedSSO(t, test, fullProvider{passiveProvider{base}, forceProvider{base}}, tc.force, tc.passive)
-			assertSuccessStatus(t, w)
-			assert.Equal(t, base.calls, []string{"GetSession"})
-		})
-	}
-}
-
-func TestServeSSOIsPassiveUsesExistingSession(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	yes := true
-	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
-	w := serveConstrainedSSO(t, test, passiveProvider{base}, nil, &yes)
-	assertSuccessStatus(t, w)
-	assert.Equal(t, base.calls, []string{"GetPassiveSession"})
-}
-
-func TestServeSSOIsPassiveWithoutSessionReturnsNoPassive(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	yes := true
-	base := &constraintSessionProvider{}
-	w := serveConstrainedSSO(t, test, passiveProvider{base}, nil, &yes)
-	assertErrorStatus(t, w, StatusNoPassive)
-}
-
-// GetSession may show a login form, which a passive request forbids.
-func TestServeSSOIsPassiveWithoutInterfaceReturnsNoPassive(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	yes := true
-	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
-	w := serveConstrainedSSO(t, test, base, nil, &yes)
-	assertErrorStatus(t, w, StatusNoPassive)
-	assert.Len(t, base.calls, 0)
-}
-
-func TestServeSSOForceAuthnUsesForcedSession(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	yes := true
-	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
-	w := serveConstrainedSSO(t, test, forceProvider{base}, &yes, nil)
-	assertSuccessStatus(t, w)
-	assert.Equal(t, base.calls, []string{"GetForcedSession"})
-}
-
-// As with GetSession, a nil session means that the provider has written the response.
-func TestServeSSOForceAuthnLeavesResponseToProvider(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	yes := true
-	base := &constraintSessionProvider{}
-	w := serveConstrainedSSO(t, test, forceProvider{base}, &yes, nil)
-	assert.Equal(t, w.Body.Len(), 0)
-}
-
-// GetSession may rely on the existing session, which the request forbids.
-func TestServeSSOForceAuthnWithoutInterfaceReturnsAuthnFailed(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	yes := true
-	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
-	w := serveConstrainedSSO(t, test, base, &yes, nil)
-	assertErrorStatus(t, w, StatusAuthnFailed)
-	assert.Len(t, base.calls, 0)
-}
-
-// SAMLCore §3.4.1: with both set, IsPassive decides, and only a provider that can authenticate
-// without interaction can succeed.
-func TestServeSSOForceAuthnAndIsPassiveUsesPassiveSession(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	yes := true
-	base := &constraintSessionProvider{}
-	w := serveConstrainedSSO(t, test, fullProvider{passiveProvider{base}, forceProvider{base}}, &yes, &yes)
-	assertErrorStatus(t, w, StatusNoPassive)
-	assert.Equal(t, base.calls, []string{"GetPassiveSession"})
-}
-
-// An IdP-initiated login isn't answering a request, so nothing constrains it.
-func TestServeIDPInitiatedUsesGetSession(t *testing.T) {
-	test := NewIdentityProviderTest(t, applyKey)
-	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
-	test.IDP.SessionProvider = fullProvider{passiveProvider{base}, forceProvider{base}}
-	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), test.SP.MetadataURL.String(), "")
-	assert.Equal(t, w.Code, http.StatusOK)
-	assert.Equal(t, base.calls, []string{"GetSession"})
 }

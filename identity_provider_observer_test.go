@@ -11,22 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// captureDefaultLog makes [slog.Default] write to the buffer that it returns, until the test ends.
-func captureDefaultLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
-
-	var logged bytes.Buffer
-
-	previous := slog.Default()
-
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-
-	return &logged
-}
-
-// TestIDPNilObserverLogs checks that an identity provider embedded without an Observer reports to the default
-// logger, so that a failure is never silent, rather than panicking.
 func TestIDPNilObserverLogs(t *testing.T) {
 	t.Run("ServeSSO", func(t *testing.T) {
 		test := NewIdentityProviderTest(t)
@@ -71,4 +55,17 @@ func TestIDPNilObserverLogs(t *testing.T) {
 		test.IDP.ServeSLO(w, r)
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
+}
+
+func captureDefaultLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+
+	var logged bytes.Buffer
+
+	previous := slog.Default()
+
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	return &logged
 }

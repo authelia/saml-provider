@@ -13,24 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// opaqueDecrypter is a key which is not an *rsa.PrivateKey, as one in a hardware security module is not. It records
-// the options that it is given.
-type opaqueDecrypter struct {
-	key    *rsa.PrivateKey
-	public crypto.PublicKey
-	opts   []crypto.DecrypterOpts
-}
-
-func (d *opaqueDecrypter) Public() crypto.PublicKey { return d.public }
-
-func (d *opaqueDecrypter) Decrypt(rand io.Reader, msg []byte, opts crypto.DecrypterOpts) ([]byte, error) {
-	d.opts = append(d.opts, opts)
-
-	return d.key.Decrypt(rand, msg, opts)
-}
-
-// A key that is held elsewhere decrypts through crypto.Decrypter, and is told the digest and the hash of the mask
-// generation function, which differ for RSA-OAEP-MGF1P with a digest other than SHA-1.
 func TestDecryptWithOpaqueDecrypter(t *testing.T) {
 	key, cert := newDigestTestKey(t)
 
@@ -62,7 +44,6 @@ func TestDecryptWithOpaqueDecrypter(t *testing.T) {
 	}
 }
 
-// A key which is not an RSA key is refused before it is asked to decrypt.
 func TestDecryptRefusesKeyThatIsNotRSA(t *testing.T) {
 	key, cert := newDigestTestKey(t)
 
@@ -89,4 +70,18 @@ func TestDecryptRefusesKeyThatIsNotRSA(t *testing.T) {
 			}
 		})
 	}
+}
+
+type opaqueDecrypter struct {
+	key    *rsa.PrivateKey
+	public crypto.PublicKey
+	opts   []crypto.DecrypterOpts
+}
+
+func (d *opaqueDecrypter) Public() crypto.PublicKey { return d.public }
+
+func (d *opaqueDecrypter) Decrypt(rand io.Reader, msg []byte, opts crypto.DecrypterOpts) ([]byte, error) {
+	d.opts = append(d.opts, opts)
+
+	return d.key.Decrypt(rand, msg, opts)
 }

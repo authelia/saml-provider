@@ -12,16 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// wrappedNotExistProvider reports every service provider as unknown with an error that wraps os.ErrNotExist,
-// as a provider that adds context to the error of its store does.
-func wrappedNotExistProvider() *mockServiceProviderProvider {
-	return &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			return nil, fmt.Errorf("cannot load service provider %s: %w", serviceProviderID, os.ErrNotExist)
-		},
-	}
-}
-
 func TestIDPInitiatedFindsServiceProviderBeforeSession(t *testing.T) {
 	test := hardeningIDPWithSessionCheck(t)
 
@@ -66,8 +56,6 @@ func TestIDPSSORefusesOtherMethods(t *testing.T) {
 	}
 }
 
-// A SessionProvider may refuse the principal with WriteErrorResponse, as there is an endpoint to answer by then.
-// The response is unsolicited, so it has no InResponseTo (SAMLProf §4.1.5), and the refusal is reported.
 func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 	test := issuanceTestIDP(t)
 
@@ -92,4 +80,12 @@ func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 	events := eventsOfKind(&observer, EventIDPInitiatedSSO)
 	require.Len(t, events, 1)
 	assert.True(t, errors.Is(events[0].Err, ErrRequestDenied), "%v", events[0].Err)
+}
+
+func wrappedNotExistProvider() *mockServiceProviderProvider {
+	return &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			return nil, fmt.Errorf("cannot load service provider %s: %w", serviceProviderID, os.ErrNotExist)
+		},
+	}
 }

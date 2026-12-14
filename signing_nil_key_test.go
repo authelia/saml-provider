@@ -17,21 +17,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-// A typed-nil key, such as the *rsa.PrivateKey of a failed parse, is not nil as an interface, and a nil certificate
-// has no Raw: each panicked where it was signed with, and is now refused there with an error.
-
-// wrappedSigner is a custom signer, such as one backed by an HSM, whose promoted methods panic when it is a nil pointer.
-type wrappedSigner struct{ crypto.Signer }
-
-// funcSigner is a custom signer that is not a pointer, but can be nil.
-type funcSigner func() crypto.Signer
-
-func (f funcSigner) Public() crypto.PublicKey { return f().Public() }
-
-func (f funcSigner) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
-	return f().Sign(rand, digest, opts)
-}
-
 func TestIDPSigningRefusesNilKeys(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -90,7 +75,6 @@ func TestIDPSigningRefusesNilKeys(t *testing.T) {
 	}
 }
 
-// A request is answered with an error, and not a panic, when the key of the identity provider is a typed nil.
 func TestIDPMakeResponseRefusesTypedNilKey(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -110,7 +94,6 @@ func TestIDPMakeResponseRefusesTypedNilKey(t *testing.T) {
 	})
 }
 
-// A typed-nil Signer is no Signer, so the Key signs.
 func TestIDPTypedNilSignerFallsBackToKey(t *testing.T) {
 	for name, signer := range map[string]crypto.Signer{
 		"rsa":    (*rsa.PrivateKey)(nil),
@@ -128,7 +111,6 @@ func TestIDPTypedNilSignerFallsBackToKey(t *testing.T) {
 	}
 }
 
-// A custom Signer that is not nil signs, whether or not it is a pointer.
 func TestIDPCustomSignerSigns(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -185,8 +167,6 @@ func TestGetSigningContextRefusesNilKeys(t *testing.T) {
 	}
 }
 
-// A service provider whose key is a typed nil has no key to decrypt with, and refuses an encrypted element with an
-// error.
 func TestSPTypedNilKeyDoesNotDecrypt(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
@@ -210,4 +190,14 @@ func TestSPTypedNilKeyDoesNotDecrypt(t *testing.T) {
 			})
 		})
 	}
+}
+
+type wrappedSigner struct{ crypto.Signer }
+
+type funcSigner func() crypto.Signer
+
+func (f funcSigner) Public() crypto.PublicKey { return f().Public() }
+
+func (f funcSigner) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	return f().Sign(rand, digest, opts)
 }

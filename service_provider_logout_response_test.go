@@ -15,17 +15,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-const inResponseToError = "`InResponseTo` does not match"
-
-// privateError returns the reason for a rejection, which an InvalidResponseError keeps private.
-func privateError(err error) error {
-	if invalid, ok := err.(*InvalidResponseError); ok {
-		return invalid.PrivateErr
-	}
-
-	return err
-}
-
 func TestSPChecksInResponseToOfRedirectLogoutResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -57,29 +46,6 @@ func TestSPChecksInResponseToOfRedirectLogoutResponse(t *testing.T) {
 			assert.ErrorContains(t, privateError(err), inResponseToError)
 		})
 	}
-}
-
-// signedLogoutResponseForm returns a logout response from the identity provider with an embedded
-// signature, encoded for the HTTP-POST binding.
-func signedLogoutResponseForm(t *testing.T, f *logoutResponseFixture, inResponseTo string) string {
-	t.Helper()
-
-	idp := ServiceProvider{
-		EntityID:        f.sp.IDPMetadata.EntityID,
-		Key:             f.key,
-		Certificate:     f.cert,
-		IDPMetadata:     f.sp.IDPMetadata,
-		SignatureMethod: dsig.RSASHA256SignatureMethod,
-	}
-	response, err := idp.MakeLogoutResponse(f.sp.SloURL.String(), inResponseTo)
-	require.NoError(t, err)
-
-	doc := etree.NewDocument()
-	doc.SetRoot(response.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return base64.StdEncoding.EncodeToString(body)
 }
 
 func TestSPChecksInResponseToOfPostLogoutResponse(t *testing.T) {
@@ -148,4 +114,33 @@ func TestSPRejectsLogoutResponseWithoutIssuer(t *testing.T) {
 	err := f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: f.signed(t, "")}, []string{"id-request"})
 	require.NotNil(t, err)
 	assert.ErrorContains(t, privateError(err), "issuer")
+}
+
+func privateError(err error) error {
+	if invalid, ok := err.(*InvalidResponseError); ok {
+		return invalid.PrivateErr
+	}
+
+	return err
+}
+
+func signedLogoutResponseForm(t *testing.T, f *logoutResponseFixture, inResponseTo string) string {
+	t.Helper()
+
+	idp := ServiceProvider{
+		EntityID:        f.sp.IDPMetadata.EntityID,
+		Key:             f.key,
+		Certificate:     f.cert,
+		IDPMetadata:     f.sp.IDPMetadata,
+		SignatureMethod: dsig.RSASHA256SignatureMethod,
+	}
+	response, err := idp.MakeLogoutResponse(f.sp.SloURL.String(), inResponseTo)
+	require.NoError(t, err)
+
+	doc := etree.NewDocument()
+	doc.SetRoot(response.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return base64.StdEncoding.EncodeToString(body)
 }

@@ -21,149 +21,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-const (
-	issuanceSHA1Digest   = "http://www.w3.org/2000/09/xmldsig#sha1"
-	issuanceSHA256Digest = "http://www.w3.org/2001/04/xmlenc#sha256"
-	issuanceSHA512Digest = "http://www.w3.org/2001/04/xmlenc#sha512"
-)
-
-// issuancePolicyFunc is an IssuancePolicy made of a function.
-type issuancePolicyFunc func(req IssuanceRequest) (Issuance, error)
-
-func (f issuancePolicyFunc) Issuance(req IssuanceRequest) (Issuance, error) { return f(req) }
-
-// issuanceTestIDP returns an identity provider with a session, whose service provider signs its requests.
-func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
-	t.Helper()
-
-	test := signatureTestIDP(t)
-	useSession(test)
-
-	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
-
-	t.Cleanup(func() { RandReader, xmlenc.RandReader = previousRand, previousEncryptionRand })
-
-	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
-
-	// The tests are of what the identity provider signs with, which may be SHA-1, so the service provider accepts
-	// every algorithm that it can verify.
-	test.SP.SignatureMethods, test.SP.DigestMethods = supportedSignatureMethods, supportedDigestMethods
-
-	return test
-}
-
-// issuanceFor sets the policy of the identity provider to issuance for the service provider of test.
-func issuanceFor(test *IdentityProviderTest, issuance ServiceProviderIssuance) {
-	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		test.SP.MetadataURL.String(): issuance,
-	}}
-}
-
-// issuanceMetadata changes the first SPSSODescriptor of the metadata that the identity provider is given.
-func issuanceMetadata(test *IdentityProviderTest, mutate ...func(*SPSSODescriptor)) {
-	inner := test.IDP.ServiceProviderProvider
-
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			metadata, err := inner.GetServiceProvider(r, serviceProviderID)
-			if err != nil {
-				return nil, err
-			}
-
-			for _, f := range mutate {
-				f(&metadata.SPSSODescriptors[0])
-			}
-
-			return metadata, nil
-		},
-	}
-}
-
-// issuanceUnencrypted removes the encryption key, so that the assertion is sent in the clear.
-func issuanceUnencrypted(descriptor *SPSSODescriptor) {
-	descriptor.KeyDescriptors = slices.DeleteFunc(descriptor.KeyDescriptors, func(key KeyDescriptor) bool {
-		return key.Use != "signing"
-	})
-}
-
-// issuanceWantAssertionsSigned sets WantAssertionsSigned, or removes it if want is nil.
-func issuanceWantAssertionsSigned(want *bool) func(*SPSSODescriptor) {
-	return func(descriptor *SPSSODescriptor) { descriptor.WantAssertionsSigned = want }
-}
-
-// issuanceSSO sends a signed request of the service provider to the identity provider, and returns the Response
-// that is posted back, its XML and the ID of the request.
-func issuanceSSO(t *testing.T, test *IdentityProviderTest) (*etree.Element, []byte, string) {
-	t.Helper()
-
-	body := signedPostBody(t, &test.SP, nil)
-
-	w := serveSSO(test, replayPostRequest(body, nil))
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	doc, _ := postedResponse(t, w.Body.String())
-
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return doc.Root(), buf, authnRequestID(t, body)
-}
-
-// issuanceSignatures returns the Signature of the Response and that of its assertion, which is decrypted with the
-// key of sp if it is encrypted. Each is nil if there is none.
-func issuanceSignatures(t *testing.T, sp *ServiceProvider, responseEl *etree.Element) (response, assertion *etree.Element, encrypted bool) {
-	t.Helper()
-
-	response, err := findChild(responseEl, "http://www.w3.org/2000/09/xmldsig#", "Signature")
-	require.NoError(t, err)
-
-	assertionEl, err := findChild(responseEl, samlAssertionNS, "Assertion")
-	require.NoError(t, err)
-
-	if assertionEl == nil {
-		encryptedEl, err := findChild(responseEl, samlAssertionNS, "EncryptedAssertion")
-		require.NoError(t, err)
-		require.True(t, encryptedEl != nil, "the response has no assertion")
-
-		encrypted = true
-
-		assertionEl, err = sp.decryptElement(encryptedEl)
-		require.NoError(t, err)
-	}
-
-	assertion, err = findChild(assertionEl, "http://www.w3.org/2000/09/xmldsig#", "Signature")
-	require.NoError(t, err)
-
-	return response, assertion, encrypted
-}
-
-// issuanceAlgorithms returns the SignatureMethod and the DigestMethod of a Signature.
-func issuanceAlgorithms(t *testing.T, signature *etree.Element) (signatureMethod, digestMethod string) {
-	t.Helper()
-
-	require.True(t, signature != nil, "no signature")
-
-	methodEl := signature.FindElement("./SignedInfo/SignatureMethod")
-	digestEl := signature.FindElement("./SignedInfo/Reference/DigestMethod")
-	require.True(t, methodEl != nil && digestEl != nil)
-
-	return methodEl.SelectAttrValue("Algorithm", ""), digestEl.SelectAttrValue("Algorithm", "")
-}
-
-// issuanceAccept has sp consume the response, and fails the test with the reason if it is refused.
-func issuanceAccept(t *testing.T, sp *ServiceProvider, responseXML []byte, possibleRequestIDs []string) *Assertion {
-	t.Helper()
-
-	assertion, err := sp.ParseXMLResponse(responseXML, possibleRequestIDs, sp.AcsURL)
-	if invalid := (&InvalidResponseError{}); errors.As(err, &invalid) {
-		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
-	}
-
-	require.NoError(t, err)
-
-	return assertion
-}
-
 func TestIssuanceDefaults(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -426,17 +283,6 @@ func TestIssuancePolicyErrorFailsTheLogin(t *testing.T) {
 	assert.False(t, strings.Contains(w.Body.String(), "boom"))
 }
 
-// issuanceAssertion validates a current request and makes an assertion for session.
-func issuanceAssertion(t *testing.T, test *IdentityProviderTest, session *Session) *IdpAuthnRequest {
-	t.Helper()
-
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
-	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
-
-	return req
-}
-
 func TestIssuanceAssertionLifetime(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AssertionLifetime = 30 * time.Second
@@ -449,7 +295,6 @@ func TestIssuanceAssertionLifetime(t *testing.T) {
 	assert.True(t, confirmation.NotOnOrAfter.Equal(TimeNow().Add(10*time.Minute)))
 	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)))
 
-	// A service provider that the policy doesn't name gets the lifetime of the identity provider.
 	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://other.example.com/metadata": {AssertionLifetime: 10 * time.Minute},
 	}}
@@ -567,8 +412,6 @@ func TestIssuanceArtifactResponse(t *testing.T) {
 	artifactResponseEl := envelope.FindElement("./Body/ArtifactResponse")
 	require.NotNil(t, artifactResponseEl)
 
-	// The ArtifactResponse is how the identity provider authenticates itself, so it is signed whatever is signed
-	// in the Response, with the algorithm of the service provider.
 	signature, err := findChild(artifactResponseEl, "http://www.w3.org/2000/09/xmldsig#", "Signature")
 	require.NoError(t, err)
 
@@ -636,7 +479,6 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	issuanceMetadata(f.test, issuanceWantAssertionsSigned(nil))
 	issuanceFor(f.test, ServiceProviderIssuance{Sign: SignResponse, SignatureMethod: dsig.RSASHA1SignatureMethod})
 
-	// The response is signed with SHA-1, which the service provider then has to accept.
 	sp.SignatureMethods, sp.DigestMethods = supportedSignatureMethods, supportedDigestMethods
 
 	issued := e.sso(t)
@@ -663,8 +505,6 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, message.Tag, "Response")
 
-	// The Response to a query is always signed, with the algorithm of the service provider, and its assertion
-	// is signed as one of single sign-on is.
 	responseSignature, assertionSignature, _ := issuanceSignatures(t, sp, message)
 	assert.Nil(t, assertionSignature)
 
@@ -699,13 +539,11 @@ func TestIssuanceSigningContextForServiceProvider(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil)
 
-	// Every message that is signed for the service provider uses its algorithms.
 	signingContext, err := test.IDP.signingContextFor(r, test.SP.Metadata())
 	require.NoError(t, err)
 	assert.Equal(t, signingContext.GetSignatureMethodIdentifier(), dsig.RSASHA1SignatureMethod)
 	assert.Equal(t, signingContext.GetDigestAlgorithmIdentifier(), issuanceSHA256Digest)
 
-	// A service provider that isn't known, or isn't named, gets those of the identity provider.
 	for _, metadata := range []*EntityDescriptor{nil, {EntityID: "https://other.example.com/metadata"}} {
 		signingContext, err = test.IDP.signingContextFor(r, metadata)
 		require.NoError(t, err)
@@ -713,7 +551,6 @@ func TestIssuanceSigningContextForServiceProvider(t *testing.T) {
 		assert.Equal(t, signingContext.GetDigestAlgorithmIdentifier(), issuanceSHA256Digest)
 	}
 
-	// The policy is only asked about the service provider.
 	var requests []IssuanceRequest
 
 	test.IDP.IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
@@ -729,4 +566,137 @@ func TestIssuanceSigningContextForServiceProvider(t *testing.T) {
 	assert.Equal(t, requests[0].ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
 	assert.True(t, requests[0].SPSSODescriptor == nil && requests[0].ACSEndpoint == nil)
 	assert.True(t, requests[0].AuthnRequest == nil && requests[0].Session == nil)
+}
+
+type issuancePolicyFunc func(req IssuanceRequest) (Issuance, error)
+
+func (f issuancePolicyFunc) Issuance(req IssuanceRequest) (Issuance, error) { return f(req) }
+
+func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
+	t.Helper()
+
+	test := signatureTestIDP(t)
+	useSession(test)
+
+	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
+
+	t.Cleanup(func() { RandReader, xmlenc.RandReader = previousRand, previousEncryptionRand })
+
+	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
+
+	test.SP.SignatureMethods, test.SP.DigestMethods = supportedSignatureMethods, supportedDigestMethods
+
+	return test
+}
+
+func issuanceFor(test *IdentityProviderTest, issuance ServiceProviderIssuance) {
+	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+		test.SP.MetadataURL.String(): issuance,
+	}}
+}
+
+func issuanceMetadata(test *IdentityProviderTest, mutate ...func(*SPSSODescriptor)) {
+	inner := test.IDP.ServiceProviderProvider
+
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			metadata, err := inner.GetServiceProvider(r, serviceProviderID)
+			if err != nil {
+				return nil, err
+			}
+
+			for _, f := range mutate {
+				f(&metadata.SPSSODescriptors[0])
+			}
+
+			return metadata, nil
+		},
+	}
+}
+
+func issuanceUnencrypted(descriptor *SPSSODescriptor) {
+	descriptor.KeyDescriptors = slices.DeleteFunc(descriptor.KeyDescriptors, func(key KeyDescriptor) bool {
+		return key.Use != "signing"
+	})
+}
+
+func issuanceWantAssertionsSigned(want *bool) func(*SPSSODescriptor) {
+	return func(descriptor *SPSSODescriptor) { descriptor.WantAssertionsSigned = want }
+}
+
+func issuanceSSO(t *testing.T, test *IdentityProviderTest) (*etree.Element, []byte, string) {
+	t.Helper()
+
+	body := signedPostBody(t, &test.SP, nil)
+
+	w := serveSSO(test, replayPostRequest(body, nil))
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	doc, _ := postedResponse(t, w.Body.String())
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return doc.Root(), buf, authnRequestID(t, body)
+}
+
+func issuanceSignatures(t *testing.T, sp *ServiceProvider, responseEl *etree.Element) (response, assertion *etree.Element, encrypted bool) {
+	t.Helper()
+
+	response, err := findChild(responseEl, "http://www.w3.org/2000/09/xmldsig#", "Signature")
+	require.NoError(t, err)
+
+	assertionEl, err := findChild(responseEl, samlAssertionNS, "Assertion")
+	require.NoError(t, err)
+
+	if assertionEl == nil {
+		encryptedEl, err := findChild(responseEl, samlAssertionNS, "EncryptedAssertion")
+		require.NoError(t, err)
+		require.True(t, encryptedEl != nil, "the response has no assertion")
+
+		encrypted = true
+
+		assertionEl, err = sp.decryptElement(encryptedEl)
+		require.NoError(t, err)
+	}
+
+	assertion, err = findChild(assertionEl, "http://www.w3.org/2000/09/xmldsig#", "Signature")
+	require.NoError(t, err)
+
+	return response, assertion, encrypted
+}
+
+func issuanceAlgorithms(t *testing.T, signature *etree.Element) (signatureMethod, digestMethod string) {
+	t.Helper()
+
+	require.True(t, signature != nil, "no signature")
+
+	methodEl := signature.FindElement("./SignedInfo/SignatureMethod")
+	digestEl := signature.FindElement("./SignedInfo/Reference/DigestMethod")
+	require.True(t, methodEl != nil && digestEl != nil)
+
+	return methodEl.SelectAttrValue("Algorithm", ""), digestEl.SelectAttrValue("Algorithm", "")
+}
+
+func issuanceAccept(t *testing.T, sp *ServiceProvider, responseXML []byte, possibleRequestIDs []string) *Assertion {
+	t.Helper()
+
+	assertion, err := sp.ParseXMLResponse(responseXML, possibleRequestIDs, sp.AcsURL)
+	if invalid := (&InvalidResponseError{}); errors.As(err, &invalid) {
+		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
+	}
+
+	require.NoError(t, err)
+
+	return assertion
+}
+
+func issuanceAssertion(t *testing.T, test *IdentityProviderTest, session *Session) *IdpAuthnRequest {
+	t.Helper()
+
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	require.NoError(t, err)
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+
+	return req
 }

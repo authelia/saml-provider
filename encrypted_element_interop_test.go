@@ -14,38 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// xmlsec1Keys returns the path of xmlsec1 and of the negotiation key and its certificate in PEM, or skips the test
-// if xmlsec1 isn't installed.
-func xmlsec1Keys(t *testing.T) (xmlsec1, keyPath, certPath string) {
-	t.Helper()
-
-	xmlsec1, err := exec.LookPath("xmlsec1")
-	if err != nil {
-		t.Skip("xmlsec1 is not installed")
-	}
-
-	key, cert := negotiationKey()
-	dir := t.TempDir()
-
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	require.NoError(t, err)
-
-	keyPath, certPath = filepath.Join(dir, "key.pem"), filepath.Join(dir, "cert.pem")
-	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600))
-	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0o600))
-
-	return xmlsec1, keyPath, certPath
-}
-
-var interopEncryptionMethods = map[string][]EncryptionMethod{
-	"aes-128-gcm with oaep mgf1p":         {method(aes128GCM), method(rsaOAEP)},
-	"aes-256-gcm with oaep mgf1p sha-256": {method(aes256GCM), oaepMethod(rsaOAEP, digestSHA256, "")},
-	"aes-128-cbc with oaep mgf1p":         {method(aes128CBC), method(rsaOAEP)},
-	"aes-256-cbc with oaep 1.1 sha-256":   {method(aes256CBC), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)},
-	"aes-192-gcm with oaep 1.1 sha-512":   {method(aes192GCM), oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA512)},
-}
-
-// What this library encrypts, xmlsec1 decrypts.
 func TestXMLSec1DecryptsEncryptedElements(t *testing.T) {
 	xmlsec1, keyPath, _ := xmlsec1Keys(t)
 
@@ -75,7 +43,6 @@ func TestXMLSec1DecryptsEncryptedElements(t *testing.T) {
 				out, err := exec.Command(xmlsec1, "--decrypt", "--lax-key-search", "--privkey-pem", keyPath, path).CombinedOutput()
 				require.NoError(t, err, "xmlsec1: %s", out)
 
-				// xmlsec1 puts the element in the place of its EncryptedData (SAMLCore §6.1).
 				assert.Contains(t, string(out), want)
 				assert.False(t, strings.Contains(string(out), "EncryptedData"))
 			}
@@ -83,7 +50,6 @@ func TestXMLSec1DecryptsEncryptedElements(t *testing.T) {
 	}
 }
 
-// What xmlsec1 encrypts, this library decrypts, with the algorithms an identity provider accepts by default.
 func TestDecryptsElementsEncryptedByXMLSec1(t *testing.T) {
 	xmlsec1, _, certPath := xmlsec1Keys(t)
 
@@ -140,4 +106,25 @@ func TestDecryptsElementsEncryptedByXMLSec1(t *testing.T) {
 			}, *nameID)
 		})
 	}
+}
+
+func xmlsec1Keys(t *testing.T) (xmlsec1, keyPath, certPath string) {
+	t.Helper()
+
+	xmlsec1, err := exec.LookPath("xmlsec1")
+	if err != nil {
+		t.Skip("xmlsec1 is not installed")
+	}
+
+	key, cert := negotiationKey()
+	dir := t.TempDir()
+
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+
+	keyPath, certPath = filepath.Join(dir, "key.pem"), filepath.Join(dir, "cert.pem")
+	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600))
+	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0o600))
+
+	return xmlsec1, keyPath, certPath
 }

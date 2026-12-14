@@ -16,33 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// xmlsec1ECDHOptions are the options of xmlsec1 for ECDH-ES, which it only reads from key data that is enabled, and
-// which nests an AgreementMethod one level below the EncryptedKey that it is in.
-var xmlsec1ECDHOptions = []string{"--enabled-key-data", "agreement-method,enc-key,key-value,key-name,ec,x509", "--max-encrypted-key-level", "3"}
-
-// xmlsec1Path returns the path of xmlsec1, or skips the test if it isn't installed.
-func xmlsec1Path(t *testing.T) string {
-	t.Helper()
-
-	xmlsec1, err := exec.LookPath("xmlsec1")
-	if err != nil {
-		t.Skip("xmlsec1 is not installed")
-	}
-
-	return xmlsec1
-}
-
-// writePEM writes a PEM block of der to a file named name in dir, and returns its path.
-func writePEM(t *testing.T, dir, name, blockType string, der []byte) string {
-	t.Helper()
-
-	path := filepath.Join(dir, name)
-	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}), 0o600))
-
-	return path
-}
-
-// What ECDHES encrypts, xmlsec1 decrypts, on every curve and with every key wrap.
 func TestXMLSec1DecryptsECDHES(t *testing.T) {
 	xmlsec1 := xmlsec1Path(t)
 
@@ -88,23 +61,6 @@ func TestXMLSec1DecryptsECDHES(t *testing.T) {
 	}
 }
 
-// xmlsec1ECDHTemplate is what xmlsec1 fills in to encrypt with ECDH-ES, with parameters of ConcatKDF that aren't
-// empty, so that both read them the same way. The originator and the recipient are keys that xmlsec1 has loaded
-// under those names, and it writes the ECKeyValue of the originator.
-const xmlsec1ECDHTemplate = `<root><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-	xmlns:xenc11="http://www.w3.org/2009/xmlenc11#" Type="http://www.w3.org/2001/04/xmlenc#Element">
-<xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes128-gcm"/>
-<ds:KeyInfo><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#kw-aes128"/>
-<ds:KeyInfo><xenc:AgreementMethod Algorithm="http://www.w3.org/2009/xmlenc11#ECDH-ES">
-<xenc11:KeyDerivationMethod Algorithm="http://www.w3.org/2009/xmlenc11#ConcatKDF">
-<xenc11:ConcatKDFParams AlgorithmID="00ABCD" PartyUInfo="0001" PartyVInfo="00">
-<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/></xenc11:ConcatKDFParams></xenc11:KeyDerivationMethod>
-<xenc:OriginatorKeyInfo><ds:KeyName>originator</ds:KeyName><ds:KeyValue/></xenc:OriginatorKeyInfo>
-<xenc:RecipientKeyInfo><ds:KeyName>recipient</ds:KeyName></xenc:RecipientKeyInfo>
-</xenc:AgreementMethod></ds:KeyInfo><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo>
-<xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedData></root>`
-
-// What xmlsec1 encrypts with ECDH-ES, Decrypt decrypts with the private key of the recipient.
 func TestDecryptsECDHESOfXMLSec1(t *testing.T) {
 	xmlsec1 := xmlsec1Path(t)
 
@@ -142,9 +98,28 @@ func TestDecryptsECDHESOfXMLSec1(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(plaintext), `<secret xmlns="urn:example">bob</secret>`)
 
-	// The ConcatKDF parameters are part of the key: one that is changed derives another.
 	encryptedData.FindElement(".//ConcatKDFParams").CreateAttr("PartyUInfo", "00")
 
 	_, err = Decrypt(recipient, encryptedData)
 	assert.ErrorContains(t, err, "integrity")
+}
+
+func xmlsec1Path(t *testing.T) string {
+	t.Helper()
+
+	xmlsec1, err := exec.LookPath("xmlsec1")
+	if err != nil {
+		t.Skip("xmlsec1 is not installed")
+	}
+
+	return xmlsec1
+}
+
+func writePEM(t *testing.T, dir, name, blockType string, der []byte) string {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}), 0o600))
+
+	return path
 }

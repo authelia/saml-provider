@@ -9,19 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// childTags returns the tags of the child elements of el, in order.
-func childTags(el *etree.Element) []string {
-	children := el.ChildElements()
-	tags := make([]string, 0, len(children))
-
-	for _, child := range children {
-		tags = append(tags, child.Tag)
-	}
-
-	return tags
-}
-
-// The elements are in the order of the schema of SAMLCore §3.6.1, and are read back as they were written.
 func TestManageNameIDRequestElement(t *testing.T) {
 	issueInstant := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
@@ -59,7 +46,6 @@ func TestManageNameIDRequestElement(t *testing.T) {
 	assert.True(t, parsed.Terminate)
 	assert.Equal(t, parsed.NewID, "")
 
-	// A plaintext identifier is never written beside its ciphertext.
 	request.EncryptedID, request.NewEncryptedID = etree.NewElement("saml:EncryptedID"), etree.NewElement("samlp:NewEncryptedID")
 	assert.Equal(t, childTags(request.Element()), []string{"Issuer", "EncryptedID", "NewEncryptedID"})
 }
@@ -85,7 +71,6 @@ func TestManageNameIDResponseElement(t *testing.T) {
 	assert.Equal(t, parsed.Status.StatusCode.StatusCode.Value, StatusUnknownPrincipal)
 }
 
-// SAMLCore §3.8.1 and §3.8.2.
 func TestNameIDMappingElements(t *testing.T) {
 	format, target, allowCreate := string(PersistentNameIDFormat), "https://sp-b.example.com", true
 
@@ -132,9 +117,19 @@ func TestNameIDMappingElements(t *testing.T) {
 	response.EncryptedID = etree.NewElement("saml:EncryptedID")
 	assert.Equal(t, childTags(response.Element()), []string{"Issuer", "Status", "EncryptedID"})
 
-	// The schema requires an identifier, so a response without one has an empty NameID.
 	response.NameID, response.EncryptedID = nil, nil
 	el = response.Element()
 	assert.Equal(t, childTags(el), []string{"Issuer", "Status", "NameID"})
 	assert.Equal(t, el.FindElement("./NameID").Text(), "")
+}
+
+func childTags(el *etree.Element) []string {
+	children := el.ChildElements()
+	tags := make([]string, 0, len(children))
+
+	for _, child := range children {
+		tags = append(tags, child.Tag)
+	}
+
+	return tags
 }

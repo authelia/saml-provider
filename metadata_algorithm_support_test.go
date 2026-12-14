@@ -12,49 +12,11 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-const testNSAlg = "urn:oasis:names:tc:SAML:metadata:algsupport"
-
-// algorithmSupportExample is the example of the Metadata Profile for Algorithm Support §2.7, with a role that
-// lists a signing method of its own.
-const algorithmSupportExample = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
-    xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-    xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport"
-    entityID="https://serviceprovider.example.com/SAML">
-  <Extensions>
-    <alg:DigestMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#sha384"/>
-    <alg:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-    <alg:SigningMethod MinKeySize="256" MaxKeySize="511" Algorithm="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"/>
-    <alg:SigningMethod MinKeySize="2048" MaxKeySize="4096" Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
-    <other:Thing xmlns:other="https://example.com/other"/>
-  </Extensions>
-  <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-    <Extensions>
-      <alg:SigningMethod Algorithm="http://www.w3.org/2007/05/xmldsig-more#rsa-pss">
-        <pss:RSAPSSParams xmlns:pss="http://www.w3.org/2007/05/xmldsig-more#">
-          <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-          <pss:SaltLength>32</pss:SaltLength>
-        </pss:RSAPSSParams>
-      </alg:SigningMethod>
-    </Extensions>
-  </SPSSODescriptor>
-  <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
-</EntityDescriptor>`
-
-func parseAlgorithmSupportExample(t *testing.T) *EntityDescriptor {
-	t.Helper()
-
-	var metadata EntityDescriptor
-	require.NoError(t, xml.Unmarshal([]byte(algorithmSupportExample), &metadata))
-
-	return &metadata
-}
-
 func TestParseAlgorithmSupport(t *testing.T) {
 	metadata := parseAlgorithmSupportExample(t)
 
 	require.NotNil(t, metadata.Extensions)
 
-	// The elements are in the order of preference of the entity, which is the order they are in.
 	assert.Equal(t, []DigestMethod{
 		{Algorithm: dsig.SHA384DigestMethod},
 		{Algorithm: dsig.SHA256DigestMethod},
@@ -64,11 +26,9 @@ func TestParseAlgorithmSupport(t *testing.T) {
 		{Algorithm: dsig.RSASHA256SignatureMethod, MinKeySize: 2048, MaxKeySize: 4096},
 	}, metadata.Extensions.SigningMethods)
 
-	// They are no longer among the elements that aren't modelled.
 	require.Len(t, metadata.Extensions.Other, 1)
 	assert.Equal(t, "Thing", metadata.Extensions.Other[0].XMLName.Local)
 
-	// What an algorithm defines beyond its identifier is kept.
 	role := metadata.SPSSODescriptors[0].Extensions
 	require.NotNil(t, role)
 	require.Len(t, role.SigningMethods, 1)
@@ -82,8 +42,6 @@ func TestParseAlgorithmSupport(t *testing.T) {
 }
 
 func TestParseAlgorithmSupportKeySizesThatAreNotNumbers(t *testing.T) {
-	// A size that isn't a positive integer states none, so the metadata around it, which may be an aggregate, is
-	// still read.
 	var metadata EntityDescriptor
 	require.NoError(t, xml.Unmarshal([]byte(`<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com">
   <Extensions xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport">
@@ -120,7 +78,6 @@ func TestAlgorithmSupportMarshalsWithTheAlgPrefix(t *testing.T) {
 	assert.Contains(t, marshalled, `<alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" MinKeySize="2048" MaxKeySize="4096"></alg:SigningMethod>`)
 	assert.Contains(t, marshalled, `<alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"></alg:SigningMethod>`)
 
-	// After the other extensions that are modelled and before those that aren't, digests first.
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(buf))
 	assert.Equal(t, []xml.Name{
@@ -155,7 +112,6 @@ func TestAlgorithmSupportRoundTrip(t *testing.T) {
 	assert.Equal(t, metadata.Extensions, again.Extensions)
 	assert.Equal(t, metadata.SPSSODescriptors[0].Extensions, again.SPSSODescriptors[0].Extensions)
 
-	// The parameters of a signing method are in their namespace.
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(buf))
 
@@ -173,23 +129,18 @@ func TestAlgorithmSupportPrecedence(t *testing.T) {
 	entitySigning := metadata.Extensions.SigningMethods
 	entityDigests := metadata.Extensions.DigestMethods
 
-	// §2.5: what a role lists takes precedence over what the entity lists, and the two are not combined.
 	assert.Equal(t, withBoth.Extensions.SigningMethods, metadata.SigningMethods(withBoth))
 
-	// Each type of algorithm on its own: the role lists no digest, so those of the entity apply to it.
 	assert.Equal(t, entityDigests, metadata.DigestMethods(withBoth))
 
-	// A role that lists nothing, or has no Extensions, has what the entity lists, and so has no role.
 	assert.Equal(t, entitySigning, metadata.SigningMethods(withNone))
 	assert.Equal(t, entityDigests, metadata.DigestMethods(withNone))
 	assert.Equal(t, entitySigning, metadata.SigningMethods(nil))
 	assert.Equal(t, entityDigests, metadata.DigestMethods(nil))
 
-	// A role that lists digests hides those of the entity.
 	withBoth.Extensions.DigestMethods = []DigestMethod{{Algorithm: dsig.SHA512DigestMethod}}
 	assert.Equal(t, []DigestMethod{{Algorithm: dsig.SHA512DigestMethod}}, metadata.DigestMethods(withBoth))
 
-	// Metadata that lists nothing gives no information.
 	empty := &EntityDescriptor{SPSSODescriptors: []SPSSODescriptor{{}}}
 	assert.Len(t, empty.SigningMethods(&empty.SPSSODescriptors[0].RoleDescriptor), 0)
 	assert.Len(t, empty.DigestMethods(nil), 0)
@@ -203,4 +154,13 @@ func TestAlgorithmSupportOfAFederationServiceProviderIsTyped(t *testing.T) {
 	for _, other := range metadata.Extensions.Other {
 		assert.True(t, other.XMLName.Space != testNSAlg)
 	}
+}
+
+func parseAlgorithmSupportExample(t *testing.T) *EntityDescriptor {
+	t.Helper()
+
+	var metadata EntityDescriptor
+	require.NoError(t, xml.Unmarshal([]byte(algorithmSupportExample), &metadata))
+
+	return &metadata
 }

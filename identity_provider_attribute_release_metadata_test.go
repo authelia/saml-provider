@@ -15,56 +15,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-func entityAttribute(name string, values ...string) Attribute {
-	attribute := Attribute{Name: name, NameFormat: uriAttrNameFormat}
-	for _, value := range values {
-		attribute.Values = append(attribute.Values, AttributeValue{Value: value})
-	}
-
-	return attribute
-}
-
-// signal gives the metadata of the service provider of req the entity attributes.
-func signal(req *IdpAuthnRequest, attributes ...Attribute) *IdpAuthnRequest {
-	req.ServiceProviderMetadata.Extensions = &Extensions{EntityAttributes: &EntityAttributes{Attributes: attributes}}
-
-	return req
-}
-
-func sortedAttributeNames(attributes []Attribute) []string {
-	names := attributeNames(attributes)
-	slices.Sort(names)
-
-	return names
-}
-
-func sorted(names ...string) []string {
-	names = append([]string{}, names...)
-	slices.Sort(names)
-
-	return names
-}
-
-// releaseError makes an assertion for req, which must fail, and returns the error.
-func releaseError(t *testing.T, req *IdpAuthnRequest, session *Session) error {
-	t.Helper()
-
-	err := DefaultAssertionMaker{}.MakeAssertion(req, session)
-	require.NotNil(t, err)
-
-	return err
-}
-
-func assertRequiredAttributeUnavailable(t *testing.T, err error) {
-	t.Helper()
-
-	assert.True(t, errors.Is(err, ErrRequiredAttributeUnavailable), "%v", err)
-
-	status := (&IdentityProvider{}).ErrorStatus(err)
-	assert.Equal(t, status.StatusCode.Value, StatusResponder)
-	assert.Nil(t, status.StatusCode.StatusCode)
-}
-
 func TestDefaultAttributeReleasePolicySubjectIDRequirement(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -146,7 +96,6 @@ func TestDefaultAttributeReleasePolicySubjectIDRequirement(t *testing.T) {
 				return req, session
 			}
 
-			// By default what can't be stated is left out (SDP-IDP16).
 			req, session := setup(DefaultAttributeReleasePolicy{})
 			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, session)), sorted(tc.released...))
 
@@ -165,7 +114,6 @@ func TestDefaultAttributeReleasePolicySubjectIDRequirement(t *testing.T) {
 	}
 }
 
-// The requirement is that of the entity, so it holds when the request names no service of the metadata.
 func TestDefaultAttributeReleasePolicySubjectIDRequirementWithoutAService(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	req := signal(attributeReleaseRequest(t, test, "7", service(0, nil, requested(mailAttributeName, uriAttrNameFormat))),
@@ -176,7 +124,6 @@ func TestDefaultAttributeReleasePolicySubjectIDRequirementWithoutAService(t *tes
 	assert.Equal(t, attributes[0], subjectIdentifierAttribute(SubjectIDAttributeName, "alice@example.com"))
 }
 
-// A custom attribute that has the name of an identifier in another format is not the identifier.
 func TestDefaultAttributeReleasePolicySubjectIDRequirementIgnoresOtherFormats(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	session := &Session{ID: "s", UserName: "alice", CustomAttributes: []Attribute{{
@@ -198,30 +145,6 @@ func TestDefaultAttributeReleasePolicyLogsUnmetSubjectIDRequirement(t *testing.T
 	assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 0)
 	assert.Contains(t, logged.String(), "pairwise-id")
 	assert.False(t, strings.Contains(logged.String(), "alice"))
-}
-
-// bundleSession is a session with a value for every attribute of the built-in bundles.
-func bundleSession() *Session {
-	session := attributeReleaseSession()
-	session.UserDisplayName = "Alice S."
-	session.CustomAttributes = append(session.CustomAttributes,
-		Attribute{Name: EduPersonAssuranceAttributeName, NameFormat: uriAttrNameFormat, Values: []AttributeValue{
-			{Type: "xs:string", Value: "https://refeds.org/assurance"},
-			{Type: "xs:string", Value: "https://refeds.org/assurance/IAP/medium"},
-		}},
-		Attribute{Name: SchacHomeOrganizationAttributeName, NameFormat: uriAttrNameFormat, Values: []AttributeValue{{Type: "xs:string", Value: "example.com"}}},
-	)
-
-	return session
-}
-
-func everyBuiltInBundle() map[string][]Attribute {
-	return map[string][]Attribute{
-		EntityCategoryResearchAndScholarship: ResearchAndScholarshipAttributes(),
-		EntityCategoryPersonalized:           PersonalizedAccessAttributes(),
-		EntityCategoryPseudonymous:           PseudonymousAccessAttributes(),
-		EntityCategoryAnonymous:              AnonymousAccessAttributes(),
-	}
 }
 
 func TestDefaultAttributeReleasePolicyEntityCategoryBundles(t *testing.T) {
@@ -346,14 +269,12 @@ func TestBuiltInBundlesNameAttributesByURI(t *testing.T) {
 		}
 	}
 
-	// Each call returns a bundle of its own, which an operator may change.
 	first := ResearchAndScholarshipAttributes()
 	first[0].Name = "changed"
 
 	assert.True(t, ResearchAndScholarshipAttributes()[0].Name != "changed")
 }
 
-// A bundle states what the session has and no more.
 func TestDefaultAttributeReleasePolicyEntityCategoryBundleOmitsWhatTheSessionLacks(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: everyBuiltInBundle()}
@@ -364,7 +285,6 @@ func TestDefaultAttributeReleasePolicyEntityCategoryBundleOmitsWhatTheSessionLac
 	assert.Equal(t, attributeNames(releasedAttributes(t, req, session)), []string{mailAttributeName})
 }
 
-// A bundle entry that lists values releases only those values, as a RequestedAttribute does.
 func TestDefaultAttributeReleasePolicyEntityCategoryBundleValues(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: map[string][]Attribute{
@@ -399,7 +319,6 @@ func TestDefaultAttributeReleasePolicyEntityCategoryTrust(t *testing.T) {
 			entityAttribute(EntityCategoryAttributeName, EntityCategoryAnonymous),
 			entityAttribute(SubjectIDRequirementAttributeName, "subject-id"))
 
-		// What the service provider requests for itself doesn't depend on who vouches for its category.
 		expected := []string{uidAttributeName, SubjectIDAttributeName}
 		if trusted {
 			expected = append(expected, "urn:oid:1.3.6.1.4.1.5923.1.1.1.9")
@@ -410,7 +329,6 @@ func TestDefaultAttributeReleasePolicyEntityCategoryTrust(t *testing.T) {
 	}
 }
 
-// The requirement of the service provider decides the identifier, whatever the bundles of its categories hold.
 func TestDefaultAttributeReleasePolicySubjectIDRequirementDecidesOverBundles(t *testing.T) {
 	for requirement, identifiers := range map[string][]string{
 		"":            {SubjectIDAttributeName, PairwiseIDAttributeName},
@@ -514,7 +432,6 @@ func TestDefaultAttributeReleasePolicyIsRequired(t *testing.T) {
 				return req
 			}
 
-			// It is not enforced by default.
 			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, setup(nil), attributeReleaseSession())), sorted(tc.released...))
 
 			req := setup(DefaultAttributeReleasePolicy{EnforceIsRequired: true})
@@ -532,7 +449,6 @@ func TestDefaultAttributeReleasePolicyIsRequired(t *testing.T) {
 				assert.Contains(t, errorText(err), name)
 			}
 
-			// The error names attributes and holds no value of the principal.
 			for _, value := range []string{"alice", "Smith", "Users"} {
 				assert.False(t, strings.Contains(err.Error(), value))
 			}
@@ -540,7 +456,6 @@ func TestDefaultAttributeReleasePolicyIsRequired(t *testing.T) {
 	}
 }
 
-// A required attribute of a service that the request doesn't select is not required of this request.
 func TestDefaultAttributeReleasePolicyIsRequiredOfTheSelectedService(t *testing.T) {
 	required := true
 	wanted := requested("urn:oid:2.16.840.1.113730.3.1.241", uriAttrNameFormat)
@@ -553,7 +468,6 @@ func TestDefaultAttributeReleasePolicyIsRequiredOfTheSelectedService(t *testing.
 	assert.Equal(t, attributeNames(releasedAttributes(t, req, attributeReleaseSession())), []string{mailAttributeName})
 }
 
-// A request that can't be given what the service provider requires is answered with a Responder status.
 func TestServeSSOAnswersUnavailableRequiredAttributeWithResponder(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EnforceIsRequired: true, EnforceSubjectIDRequirement: true}
@@ -582,8 +496,6 @@ func TestServeSSOAnswersUnavailableRequiredAttributeWithResponder(t *testing.T) 
 	}
 }
 
-// The fixture is a service provider of a federation: in Research and Scholarship and Code of Conduct, requiring a
-// pairwise-id, and requesting only the eduPersonPrincipalName, which it marks as required.
 func TestDefaultAttributeReleasePolicyFederationFixture(t *testing.T) {
 	const (
 		eppn        = "urn:oid:1.3.6.1.4.1.5923.1.1.1.6"
@@ -692,7 +604,6 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		assert.Equal(t, queryNames(response), []string{PairwiseIDAttributeName})
 	})
 
-	// Single sign-on states the pairwise-id for "any", so a query that names the subject-id is not told it.
 	t.Run("a query does not choose the other identifier", func(t *testing.T) {
 		f := fixture(nil, anyIdentifier)
 
@@ -718,7 +629,6 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		assertQueryStatus(t, response, StatusSuccess, "")
 		assert.Equal(t, queryNames(response), []string{"urn:oid:1.3.6.1.4.1.5923.1.1.1.9"})
 
-		// Not enabled, the category releases nothing.
 		f = fixture(nil, category, requested(mailAttributeName, uriAttrNameFormat))
 		response = f.queryAttributes(t, f.attributeQuery())
 		assert.Equal(t, queryNames(response), []string{mailAttributeName})
@@ -729,7 +639,6 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		wanted := requested("urn:oid:2.16.840.1.113730.3.1.241", uriAttrNameFormat)
 		wanted.IsRequired = &required
 
-		// A query for an attribute that can be released fails as single sign-on does, and not otherwise.
 		f := fixture(DefaultAttributeReleasePolicy{EnforceIsRequired: true}, nil, wanted, requested(mailAttributeName, uriAttrNameFormat))
 		assertQueryStatus(t, f.queryAttributes(t, f.attributeQuery(named(mailAttributeName)...)), StatusResponder, "")
 
@@ -738,7 +647,6 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		assertQueryStatus(t, response, StatusSuccess, "")
 		assert.Equal(t, queryNames(response), []string{mailAttributeName})
 
-		// A required attribute that is available is not missing from a query that doesn't name it.
 		wanted = requested(uidAttributeName, uriAttrNameFormat)
 		wanted.IsRequired = &required
 
@@ -776,56 +684,6 @@ func TestSessionDisplayNameIsACandidate(t *testing.T) {
 	})
 }
 
-const inheritedEntityAttributesMetadata = `<md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:mdattr="urn:oasis:names:tc:SAML:metadata:attribute" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">
-  <md:Extensions>
-    <mdattr:EntityAttributes>
-      <saml:Attribute Name="http://macedir.org/entity-category" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">
-        <saml:AttributeValue>https://refeds.org/category/anonymous</saml:AttributeValue>
-      </saml:Attribute>
-    </mdattr:EntityAttributes>
-  </md:Extensions>
-  <md:EntitiesDescriptor>
-    <md:Extensions>
-      <mdattr:EntityAttributes>
-        <saml:Attribute Name="urn:oasis:names:tc:SAML:profiles:subject-id:req" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">
-          <saml:AttributeValue>pairwise-id</saml:AttributeValue>
-        </saml:Attribute>
-      </mdattr:EntityAttributes>
-    </md:Extensions>
-    <md:EntityDescriptor entityID="https://nested.example.org/sp">
-      <md:Extensions>
-        <mdattr:EntityAttributes>
-          <saml:Attribute Name="http://macedir.org/entity-category" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">
-            <saml:AttributeValue>http://refeds.org/category/research-and-scholarship</saml:AttributeValue>
-          </saml:Attribute>
-        </mdattr:EntityAttributes>
-      </md:Extensions>
-      <md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-        <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://nested.example.org/acs" index="1"/>
-      </md:SPSSODescriptor>
-    </md:EntityDescriptor>
-  </md:EntitiesDescriptor>
-  <md:EntityDescriptor entityID="https://plain.example.org/sp">
-    <md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-      <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://plain.example.org/acs" index="1"/>
-    </md:SPSSODescriptor>
-  </md:EntityDescriptor>
-  <md:EntityDescriptor entityID="https://conflict.example.org/sp">
-    <md:Extensions>
-      <mdattr:EntityAttributes>
-        <saml:Attribute Name="urn:oasis:names:tc:SAML:profiles:subject-id:req" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri">
-          <saml:AttributeValue>subject-id</saml:AttributeValue>
-        </saml:Attribute>
-      </mdattr:EntityAttributes>
-    </md:Extensions>
-    <md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-      <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://conflict.example.org/acs" index="1"/>
-    </md:SPSSODescriptor>
-  </md:EntityDescriptor>
-</md:EntitiesDescriptor>`
-
-// SAML V2.0 Metadata Extension for Entity Attributes §2.3: the attributes of an EntitiesDescriptor are bound to
-// each EntityDescriptor within it.
 func TestParseServiceProvidersMetadataInheritsEntityAttributes(t *testing.T) {
 	entities, err := ParseServiceProvidersMetadata([]byte(inheritedEntityAttributesMetadata))
 	require.NoError(t, err)
@@ -840,17 +698,14 @@ func TestParseServiceProvidersMetadataInheritsEntityAttributes(t *testing.T) {
 	assert.Equal(t, plain.EntityCategories(), []string{EntityCategoryAnonymous})
 	assert.Equal(t, plain.SubjectIDRequirement(), SubjectIDRequirementUnspecified)
 
-	// The entity's own attributes come first, then those of the groups around it, the nearest first.
 	nested := byID["https://nested.example.org/sp"]
 	assert.Equal(t, nested.EntityCategories(), []string{EntityCategoryResearchAndScholarship, EntityCategoryAnonymous})
 	assert.Equal(t, nested.SubjectIDRequirement(), SubjectIDRequirementPairwiseID)
 
-	// The group of another entity is not around this one.
 	conflict := byID["https://conflict.example.org/sp"]
 	assert.Equal(t, conflict.SubjectIDRequirement(), SubjectIDRequirementSubjectID)
 	assert.Equal(t, conflict.EntityCategories(), []string{EntityCategoryAnonymous})
 
-	// An EntityDescriptor that is not in a group has only its own.
 	single, err := ParseServiceProviderMetadata(golden.Get(t, "TestMetadataExtensions_sp.xml"))
 	require.NoError(t, err)
 	assert.Len(t, single.Extensions.EntityAttributes.Attributes, 3)
@@ -874,4 +729,75 @@ func TestServiceProvidersOfDoesNotChangeTheGroup(t *testing.T) {
 	assert.Len(t, own.EntityAttributes.Attributes, 1)
 	assert.Len(t, group.Extensions.EntityAttributes.Attributes, 1)
 	assert.Nil(t, group.EntityDescriptors[1].Extensions)
+}
+
+func entityAttribute(name string, values ...string) Attribute {
+	attribute := Attribute{Name: name, NameFormat: uriAttrNameFormat}
+	for _, value := range values {
+		attribute.Values = append(attribute.Values, AttributeValue{Value: value})
+	}
+
+	return attribute
+}
+
+func signal(req *IdpAuthnRequest, attributes ...Attribute) *IdpAuthnRequest {
+	req.ServiceProviderMetadata.Extensions = &Extensions{EntityAttributes: &EntityAttributes{Attributes: attributes}}
+
+	return req
+}
+
+func sortedAttributeNames(attributes []Attribute) []string {
+	names := attributeNames(attributes)
+	slices.Sort(names)
+
+	return names
+}
+
+func sorted(names ...string) []string {
+	names = append([]string{}, names...)
+	slices.Sort(names)
+
+	return names
+}
+
+func releaseError(t *testing.T, req *IdpAuthnRequest, session *Session) error {
+	t.Helper()
+
+	err := DefaultAssertionMaker{}.MakeAssertion(req, session)
+	require.NotNil(t, err)
+
+	return err
+}
+
+func assertRequiredAttributeUnavailable(t *testing.T, err error) {
+	t.Helper()
+
+	assert.True(t, errors.Is(err, ErrRequiredAttributeUnavailable), "%v", err)
+
+	status := (&IdentityProvider{}).ErrorStatus(err)
+	assert.Equal(t, status.StatusCode.Value, StatusResponder)
+	assert.Nil(t, status.StatusCode.StatusCode)
+}
+
+func bundleSession() *Session {
+	session := attributeReleaseSession()
+	session.UserDisplayName = "Alice S."
+	session.CustomAttributes = append(session.CustomAttributes,
+		Attribute{Name: EduPersonAssuranceAttributeName, NameFormat: uriAttrNameFormat, Values: []AttributeValue{
+			{Type: "xs:string", Value: "https://refeds.org/assurance"},
+			{Type: "xs:string", Value: "https://refeds.org/assurance/IAP/medium"},
+		}},
+		Attribute{Name: SchacHomeOrganizationAttributeName, NameFormat: uriAttrNameFormat, Values: []AttributeValue{{Type: "xs:string", Value: "example.com"}}},
+	)
+
+	return session
+}
+
+func everyBuiltInBundle() map[string][]Attribute {
+	return map[string][]Attribute{
+		EntityCategoryResearchAndScholarship: ResearchAndScholarshipAttributes(),
+		EntityCategoryPersonalized:           PersonalizedAccessAttributes(),
+		EntityCategoryPseudonymous:           PseudonymousAccessAttributes(),
+		EntityCategoryAnonymous:              AnonymousAccessAttributes(),
+	}
 }

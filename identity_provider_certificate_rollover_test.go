@@ -19,59 +19,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// newRolloverTestRSAKey returns an RSA key and a self-signed certificate for it which is valid now.
-func newRolloverTestRSAKey(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	return key, newRolloverTestCertificate(t, key)
-}
-
-// newRolloverTestCertificate returns a self-signed certificate for key which is valid now.
-func newRolloverTestCertificate(t *testing.T, key crypto.Signer) *x509.Certificate {
-	t.Helper()
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "idp"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return cert
-}
-
-// signingCertificates returns the certificates of the signing KeyDescriptors in metadata, in order.
-func signingCertificates(t *testing.T, descriptors []KeyDescriptor) []string {
-	t.Helper()
-
-	var certs []string
-
-	for _, descriptor := range descriptors {
-		if descriptor.Use != "signing" {
-			continue
-		}
-
-		assert.Len(t, descriptor.KeyInfo.X509Data.X509Certificates, 1, "each key must be in its own KeyDescriptor")
-
-		for _, cert := range descriptor.KeyInfo.X509Data.X509Certificates {
-			certs = append(certs, cert.Data)
-		}
-	}
-
-	return certs
-}
-
-func encodeCertificate(cert *x509.Certificate) string {
-	return base64.StdEncoding.EncodeToString(cert.Raw)
-}
-
 func TestIDPMetadataPublishesRolloverCertificates(t *testing.T) {
 	_, current := newRolloverTestRSAKey(t)
 	_, next := newRolloverTestRSAKey(t)
@@ -88,8 +35,6 @@ func TestIDPMetadataPublishesRolloverCertificates(t *testing.T) {
 		signingCertificates(t, descriptors))
 }
 
-// The authorities that answer queries sign with the key of the identity provider, so a service provider must find
-// the rollover certificates in their descriptors too.
 func TestIDPMetadataPublishesRolloverCertificatesForQueryAuthorities(t *testing.T) {
 	_, next := newRolloverTestRSAKey(t)
 
@@ -150,8 +95,83 @@ func TestIDPMetadataWithoutRolloverCertificatesPublishesOneSigningKey(t *testing
 		signingCertificates(t, test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors))
 }
 
-// rolloverSignedResponse returns a Response signed by an identity provider with key and cert, after
-// a round trip through serialization.
+func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
+	oldKey, oldCert := newRolloverTestRSAKey(t)
+	newKey, newCert := newECDSATestKey(t, elliptic.P256())
+	otherKey, otherCert := newRolloverTestRSAKey(t)
+
+	test := NewIdentityProviderTest(t)
+	test.IDP.Key = nil
+	test.IDP.Signer = oldKey
+	test.IDP.Certificate = oldCert
+	test.IDP.RolloverCertificates = []*x509.Certificate{newCert}
+	metadata := test.IDP.Metadata()
+
+	signedByOld := rolloverSignedResponse(t, oldKey, oldCert)
+	signedByNew := rolloverSignedResponse(t, newKey, newCert)
+	signedByOther := rolloverSignedResponse(t, otherKey, otherCert)
+
+	previous := Clock
+
+	Clock = dsig.NewFakeClockAt(time.Now())
+	defer func() { Clock = previous }()
+
+	sp := ServiceProvider{IDPMetadata: metadata}
+	assert.NoError(t, sp.validateSignature(signedByOld))
+	assert.NoError(t, sp.validateSignature(signedByNew))
+	assert.True(t, sp.validateSignature(signedByOther) != nil, "a certificate the metadata doesn't publish must not verify")
+}
+
+func newRolloverTestRSAKey(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	return key, newRolloverTestCertificate(t, key)
+}
+
+func newRolloverTestCertificate(t *testing.T, key crypto.Signer) *x509.Certificate {
+	t.Helper()
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "idp"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return cert
+}
+
+func signingCertificates(t *testing.T, descriptors []KeyDescriptor) []string {
+	t.Helper()
+
+	var certs []string
+
+	for _, descriptor := range descriptors {
+		if descriptor.Use != "signing" {
+			continue
+		}
+
+		assert.Len(t, descriptor.KeyInfo.X509Data.X509Certificates, 1, "each key must be in its own KeyDescriptor")
+
+		for _, cert := range descriptor.KeyInfo.X509Data.X509Certificates {
+			certs = append(certs, cert.Data)
+		}
+	}
+
+	return certs
+}
+
+func encodeCertificate(cert *x509.Certificate) string {
+	return base64.StdEncoding.EncodeToString(cert.Raw)
+}
+
 func rolloverSignedResponse(t *testing.T, key crypto.Signer, cert *x509.Certificate) *etree.Element {
 	t.Helper()
 	test := NewIdentityProviderTest(t)
@@ -173,32 +193,4 @@ func rolloverSignedResponse(t *testing.T, key crypto.Signer, cert *x509.Certific
 	require.NoError(t, parsed.ReadFromBytes(serialized))
 
 	return parsed.Root()
-}
-
-func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
-	oldKey, oldCert := newRolloverTestRSAKey(t)
-	newKey, newCert := newECDSATestKey(t, elliptic.P256())
-	otherKey, otherCert := newRolloverTestRSAKey(t)
-
-	// The identity provider still signs with the old key, and publishes the new one ahead of the switch.
-	test := NewIdentityProviderTest(t)
-	test.IDP.Key = nil
-	test.IDP.Signer = oldKey
-	test.IDP.Certificate = oldCert
-	test.IDP.RolloverCertificates = []*x509.Certificate{newCert}
-	metadata := test.IDP.Metadata()
-
-	signedByOld := rolloverSignedResponse(t, oldKey, oldCert)
-	signedByNew := rolloverSignedResponse(t, newKey, newCert)
-	signedByOther := rolloverSignedResponse(t, otherKey, otherCert)
-
-	previous := Clock
-
-	Clock = dsig.NewFakeClockAt(time.Now())
-	defer func() { Clock = previous }()
-
-	sp := ServiceProvider{IDPMetadata: metadata}
-	assert.NoError(t, sp.validateSignature(signedByOld))
-	assert.NoError(t, sp.validateSignature(signedByNew))
-	assert.True(t, sp.validateSignature(signedByOther) != nil, "a certificate the metadata doesn't publish must not verify")
 }

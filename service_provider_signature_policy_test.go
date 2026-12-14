@@ -15,48 +15,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// sha1SignatureFixtureMethods and sha1DigestFixtureMethods accept SHA-1 beside SHA-256, for the fixtures that an
-// identity provider signed with RSA-SHA1.
-var (
-	sha1SignatureFixtureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
-	sha1DigestFixtureMethods    = []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
-)
-
-// sha1Accepted lists SHA-1 among the algorithms that the service provider accepts, as one that must accept it
-// from an identity provider that can sign with nothing else would.
-func sha1Accepted(sp *ServiceProvider) {
-	sp.SignatureMethods = sha1SignatureFixtureMethods
-	sp.DigestMethods = sha1DigestFixtureMethods
-}
-
-// signatureMethodResponse returns a response in plaintext from the identity provider to the test service provider,
-// for the request id-request, which signs what sign says with the signature and digest methods.
-func signatureMethodResponse(t *testing.T, sign ResponseSigning, signatureMethod, digestMethod string) (*IdentityProviderTest, string) {
-	t.Helper()
-
-	test, req := encryptedPartsRequest(t)
-
-	if sign == SignResponse {
-		wantAssertionsSigned := false
-		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
-	}
-
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
-		issuance := r.Defaults
-		issuance.Sign = sign
-		issuance.SignatureMethod = signatureMethod
-		issuance.DigestMethod = digestMethod
-		issuance.AssertionEncryption = NoAssertionEncryption
-
-		return issuance, nil
-	})
-
-	return test, respond(t, req)
-}
-
-// SHA-1 is no longer collision resistant (RFC 6194), so a signature that uses it, as its signature method or as
-// the digest of a Reference, is refused by default, as the identity provider of this library refuses it. Listing it
-// accepts it.
 func TestSPRefusesSHA1SignaturesUnlessListed(t *testing.T) {
 	for name, tc := range map[string]struct {
 		sign            ResponseSigning
@@ -96,7 +54,6 @@ func TestSPAcceptsSHA2SignaturesByDefault(t *testing.T) {
 	}
 }
 
-// Only what is listed is accepted, so a list without SHA-512 refuses it.
 func TestSPRefusesSignatureMethodsThatAreNotListed(t *testing.T) {
 	test, body := signatureMethodResponse(t, SignResponseAndAssertion, dsig.RSASHA512SignatureMethod, dsig.SHA256DigestMethod)
 	test.SP.SignatureMethods = []string{dsig.RSASHA256SignatureMethod}
@@ -112,18 +69,6 @@ func TestSPRefusesSignatureMethodsThatAreNotListed(t *testing.T) {
 	assert.ErrorContains(t, privateError(err), "ServiceProvider.SignatureMethods")
 }
 
-// recordingSignatureVerifier is a SignatureVerifier that accepts every signature it is given.
-type recordingSignatureVerifier struct {
-	calls int
-}
-
-func (v *recordingSignatureVerifier) VerifySignature(_ *ValidationContext, _ *etree.Element) error {
-	v.calls++
-
-	return nil
-}
-
-// The algorithms are held to also when a SignatureVerifier verifies the signature, which may not look at them.
 func TestSPRefusesSHA1SignatureBeforeSignatureVerifier(t *testing.T) {
 	test, body := signatureMethodResponse(t, SignResponseAndAssertion, dsig.RSASHA1SignatureMethod, dsig.SHA256DigestMethod)
 
@@ -184,8 +129,45 @@ func TestSPRefusesSHA1LogoutResponseUnlessListed(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorContains(t, privateError(err), "is not allowed")
 
-		// The query has no digest, so only the signature method needs listing.
 		f.sp.SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
 		assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: query}, []string{"id-request"}))
 	})
+}
+
+func sha1Accepted(sp *ServiceProvider) {
+	sp.SignatureMethods = sha1SignatureFixtureMethods
+	sp.DigestMethods = sha1DigestFixtureMethods
+}
+
+func signatureMethodResponse(t *testing.T, sign ResponseSigning, signatureMethod, digestMethod string) (*IdentityProviderTest, string) {
+	t.Helper()
+
+	test, req := encryptedPartsRequest(t)
+
+	if sign == SignResponse {
+		wantAssertionsSigned := false
+		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
+	}
+
+	test.IDP.IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
+		issuance := r.Defaults
+		issuance.Sign = sign
+		issuance.SignatureMethod = signatureMethod
+		issuance.DigestMethod = digestMethod
+		issuance.AssertionEncryption = NoAssertionEncryption
+
+		return issuance, nil
+	})
+
+	return test, respond(t, req)
+}
+
+type recordingSignatureVerifier struct {
+	calls int
+}
+
+func (v *recordingSignatureVerifier) VerifySignature(_ *ValidationContext, _ *etree.Element) error {
+	v.calls++
+
+	return nil
 }

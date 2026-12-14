@@ -14,66 +14,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-const signatureDeclaration = `<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">`
-
-// rebindSignaturePrefix alters a signed element without changing what its signature covers. The
-// namespace of the first signature moves to the signed element, which starts with rootPrefix, along
-// with attributes. The signature's content uses the prefix used, and declares prefix again deep inside.
-func rebindSignaturePrefix(t *testing.T, body, rootPrefix, attributes, used, prefix string) string {
-	t.Helper()
-
-	start := strings.Index(body, rootPrefix)
-	require.True(t, start >= 0)
-	head, rest := body[:start], body[start:]
-	require.True(t, strings.Contains(rest, signatureDeclaration))
-
-	open := "<" + prefix + ":Signature>"
-	shut := "</" + prefix + ":Signature>"
-	rest = strings.Replace(rest, signatureDeclaration, open, 1)
-	end := strings.Index(rest, "</ds:Signature>")
-	require.True(t, end >= 0)
-
-	deep := "<" + prefix + `:deep xmlns:` + prefix + `="urn:other"/>`
-	for range 12 {
-		deep = "<n>" + deep + "</n>"
-	}
-
-	rest = rest[:end] + "<" + used + ":x/>" + deep + shut + rest[end+len("</ds:Signature>"):]
-
-	declarations := `xmlns:ds="` + dsig.Namespace + `"`
-	if prefix != "ds" {
-		declarations += ` xmlns:` + prefix + `="` + dsig.Namespace + `"`
-	}
-
-	return addAttributes(t, head+rest, rootPrefix, declarations+" "+attributes)
-}
-
-func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTest, string) {
-	t.Helper()
-	test := NewIdentityProviderTest(t, applyKey)
-	TimeNow = time.Now
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
-	test.SP.IDPMetadata = test.IDP.Metadata()
-	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.MetadataURL = test.IDP.MetadataURL
-
-	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
-	require.NoError(t, err)
-
-	doc := etree.NewDocument()
-	doc.SetRoot(response.Element())
-	body, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	return test, body
-}
-
 func TestValidateLogoutResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testing.T) {
 	for _, prefix := range []string{"ds", "zz"} {
 		t.Run(prefix, func(t *testing.T) {
@@ -105,7 +45,6 @@ func TestParseResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testin
 	}
 }
 
-// Only the assertion is signed here, so only its signature protects its attributes.
 func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	doc := etree.NewDocument()
@@ -129,15 +68,6 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 	assert.ErrorContains(t, invalid.PrivateErr, "assertion expired at")
 }
 
-// recordingVerifier verifies in the same way as the default, as an implementation outside of this
-// module would, and provides no verified element.
-type recordingVerifier struct{}
-
-func (recordingVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) error {
-	_, err := validationContext.Validate(el)
-	return err
-}
-
 func TestSignatureVerifierPathIgnoresReboundSignaturePrefix(t *testing.T) {
 	for _, prefix := range []string{"ds", "zz"} {
 		t.Run(prefix, func(t *testing.T) {
@@ -152,7 +82,6 @@ func TestSignatureVerifierPathIgnoresReboundSignaturePrefix(t *testing.T) {
 	}
 }
 
-// A prefix from outside of the subtree must not change what is declared on it.
 func TestElementToBytesDoesNotRebindDeclarationOnSubtree(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString(`<a:root xmlns:a="urn:a"><b:signed xmlns:b="urn:b"><c:x xmlns:c="urn:c"/></b:signed><b:out xmlns:b="urn:other"/></a:root>`))
@@ -224,7 +153,6 @@ func TestVerifySignatureReturnsOnlyWhatTheSignatureCovers(t *testing.T) {
 	assert.Equal(t, verified.SelectAttrValue("Destination", ""), "https://other.example.com/slo")
 }
 
-// An inner declaration of a prefix applies only below it, even when it's the shallowest use.
 func TestElementToBytesUsesBindingsInScopeAtTheElement(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString(`<a:root xmlns:a="urn:a" xmlns:b="urn:outer">`+
@@ -271,4 +199,66 @@ func TestElementToBytesReturnsErrorForInvalidNamespaceContext(t *testing.T) {
 
 	_, err := elementToBytes(doc.Root().ChildElements()[0])
 	assert.NotNil(t, err)
+}
+
+func rebindSignaturePrefix(t *testing.T, body, rootPrefix, attributes, used, prefix string) string {
+	t.Helper()
+
+	start := strings.Index(body, rootPrefix)
+	require.True(t, start >= 0)
+	head, rest := body[:start], body[start:]
+	require.True(t, strings.Contains(rest, signatureDeclaration))
+
+	open := "<" + prefix + ":Signature>"
+	shut := "</" + prefix + ":Signature>"
+	rest = strings.Replace(rest, signatureDeclaration, open, 1)
+	end := strings.Index(rest, "</ds:Signature>")
+	require.True(t, end >= 0)
+
+	deep := "<" + prefix + `:deep xmlns:` + prefix + `="urn:other"/>`
+	for range 12 {
+		deep = "<n>" + deep + "</n>"
+	}
+
+	rest = rest[:end] + "<" + used + ":x/>" + deep + shut + rest[end+len("</ds:Signature>"):]
+
+	declarations := `xmlns:ds="` + dsig.Namespace + `"`
+	if prefix != "ds" {
+		declarations += ` xmlns:` + prefix + `="` + dsig.Namespace + `"`
+	}
+
+	return addAttributes(t, head+rest, rootPrefix, declarations+" "+attributes)
+}
+
+func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTest, string) {
+	t.Helper()
+	test := NewIdentityProviderTest(t, applyKey)
+	TimeNow = time.Now
+	previousClock := Clock
+
+	t.Cleanup(func() { Clock = previousClock })
+
+	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+
+	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.MetadataURL = test.IDP.MetadataURL
+
+	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
+	require.NoError(t, err)
+
+	doc := etree.NewDocument()
+	doc.SetRoot(response.Element())
+	body, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	return test, body
+}
+
+type recordingVerifier struct{}
+
+func (recordingVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) error {
+	_, err := validationContext.Validate(el)
+	return err
 }

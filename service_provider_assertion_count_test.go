@@ -16,43 +16,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// countingKey is the key of a service provider that counts the RSA decryptions made with it.
-type countingKey struct {
-	*rsa.PrivateKey
-
-	decryptions *atomic.Int32
-}
-
-func (k countingKey) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts) ([]byte, error) {
-	k.decryptions.Add(1)
-
-	return k.PrivateKey.Decrypt(rand, ciphertext, opts)
-}
-
-// countingSP returns a service provider whose key counts its decryptions, and the count.
-func countingSP(t *testing.T) (*ServiceProvider, *atomic.Int32) {
-	t.Helper()
-
-	test := NewServiceProviderTest(t)
-	decryptions := &atomic.Int32{}
-	sp := &ServiceProvider{
-		Key:         countingKey{PrivateKey: test.Key, decryptions: decryptions},
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
-		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
-
-	return sp, decryptions
-}
-
-const unsignedResponseAssertionsError = "an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not "
-
-const unsignedResponseAssertion = `<saml:Assertion ID="id-a" Version="2.0"><saml:Issuer>x</saml:Issuer></saml:Assertion>`
-
-// Each assertion of an unsigned Response is decrypted and has its signature verified, so a Response with many would
-// cost an RSA decryption and a signature verification for each, which anyone can send.
 func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 	sp, decryptions := countingSP(t)
 	plaintext := []byte(`<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-a" Version="2.0"/>`)
@@ -78,8 +41,6 @@ func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 		})
 	}
 
-	// One encrypted assertion is decrypted, and refused for having no signature, which shows that the count of
-	// decryptions above means something.
 	t.Run("one encrypted assertion", func(t *testing.T) {
 		decryptions.Store(0)
 
@@ -90,8 +51,6 @@ func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 	})
 }
 
-// A Response whose signature is verified needs no signature on its assertions, so it may carry more than one, of
-// which the first is returned.
 func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.SP.IDPMetadata = test.IDP.Metadata()
@@ -155,7 +114,6 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	assert.Equal(t, assertionEls[0].SelectAttrValue("ID", ""), assertion.ID)
 	assert.NotEqual(t, assertionEls[1].SelectAttrValue("ID", ""), assertion.ID)
 
-	// Without the signature of the Response, the same two assertions are refused, though each is signed.
 	unsigned := etree.NewDocument()
 	unsignedEl := mustElement(req.newResponse(Status{StatusCode: StatusCode{Value: StatusSuccess}}).Element())
 
@@ -170,4 +128,33 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	_, err = test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
 	require.Error(t, err)
 	assert.EqualError(t, privateError(err), unsignedResponseAssertionsError+"2")
+}
+
+type countingKey struct {
+	*rsa.PrivateKey
+
+	decryptions *atomic.Int32
+}
+
+func (k countingKey) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts) ([]byte, error) {
+	k.decryptions.Add(1)
+
+	return k.PrivateKey.Decrypt(rand, ciphertext, opts)
+}
+
+func countingSP(t *testing.T) (*ServiceProvider, *atomic.Int32) {
+	t.Helper()
+
+	test := NewServiceProviderTest(t)
+	decryptions := &atomic.Int32{}
+	sp := &ServiceProvider{
+		Key:         countingKey{PrivateKey: test.Key, decryptions: decryptions},
+		Certificate: test.Certificate,
+		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
+		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
+		IDPMetadata: &EntityDescriptor{},
+	}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
+
+	return sp, decryptions
 }

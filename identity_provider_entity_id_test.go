@@ -13,17 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const entityIDTestValue = "urn:example:idp"
-
-// entityIDRequest returns a validated request to an identity provider whose entity ID is entityID.
-func entityIDRequest(t *testing.T, entityID string) (*IdentityProviderTest, *IdpAuthnRequest) {
-	t.Helper()
-	test, req := errorResponseRequest(t)
-	test.IDP.EntityID = entityID
-
-	return test, req
-}
-
 func TestIDPEntityIDDefaultsToMetadataURL(t *testing.T) {
 	test, req := entityIDRequest(t, "")
 
@@ -39,7 +28,6 @@ func TestIDPEntityIDInMetadata(t *testing.T) {
 
 	assert.Equal(t, test.IDP.Metadata().EntityID, entityIDTestValue)
 
-	// The metadata is still served at the MetadataURL.
 	w := httptest.NewRecorder()
 	test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.IDP.MetadataURL.String(), nil))
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
@@ -82,7 +70,6 @@ func TestIDPEntityIDInLogoutResponse(t *testing.T) {
 	encoded, _, response := postedLogoutResponse(t, serveSLO(test, r))
 	require.NotNil(t, response.Issuer)
 	assert.Equal(t, response.Issuer.Value, entityIDTestValue)
-	// The service provider compares the Issuer with the entity ID in the metadata.
 	assert.NoError(t, test.SP.ValidateLogoutResponseForm(encoded, []string{id}))
 }
 
@@ -99,8 +86,6 @@ func TestIDPEntityIDInLogoutRequest(t *testing.T) {
 	assert.Equal(t, request.Issuer.Value, entityIDTestValue)
 }
 
-// SAMLBind §3.6.4 makes the SourceID of an artifact the SHA-1 of the entity ID, which a service provider computes
-// from the entityID of the metadata.
 func TestIDPEntityIDInArtifactSourceID(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	test.IDP.EntityID = entityIDTestValue
@@ -113,8 +98,6 @@ func TestIDPEntityIDInArtifactSourceID(t *testing.T) {
 	assert.Equal(t, artifact.SourceID, ArtifactSourceID(entityIDTestValue))
 }
 
-// SAML2Int SDP-G04 requires an entity identifier to be an absolute URI of no more than 256 characters, which is
-// within the 1024 characters of SAMLCore §8.3.6.
 func TestIDPRefusesInvalidEntityID(t *testing.T) {
 	for name, entityID := range map[string]string{
 		"relative":   "idp",
@@ -157,4 +140,12 @@ func TestIDPRefusesInvalidEntityIDInLogoutResponse(t *testing.T) {
 	w := serveSLO(test, r)
 	assert.Equal(t, w.Code, http.StatusInternalServerError)
 	assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
+}
+
+func entityIDRequest(t *testing.T, entityID string) (*IdentityProviderTest, *IdpAuthnRequest) {
+	t.Helper()
+	test, req := errorResponseRequest(t)
+	test.IDP.EntityID = entityID
+
+	return test, req
 }

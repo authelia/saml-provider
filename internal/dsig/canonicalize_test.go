@@ -8,30 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	assertion              = `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_88a93ebe-abdf-48cd-9ed0-b0dd1b252909" Version="2.0" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" AssertionConsumerServiceURL="https://saml2.test.astuart.co/sso/saml2" AssertionConsumerServiceIndex="0" AttributeConsumingServiceIndex="0" IssueInstant="2016-04-28T15:37:17" Destination="http://idp.astuart.co/idp/profile/SAML2/Redirect/SSO"><!-- Some Comment --><saml:Issuer>https://saml2.test.astuart.co/sso/saml2</saml:Issuer><samlp:NameIDPolicy AllowCreate="true" Format=""/><samlp:RequestedAuthnContext Comparison="exact"><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></samlp:RequestedAuthnContext></samlp:AuthnRequest>`
-	c14n11                 = `<samlp:AuthnRequest xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" AssertionConsumerServiceIndex="0" AssertionConsumerServiceURL="https://saml2.test.astuart.co/sso/saml2" AttributeConsumingServiceIndex="0" Destination="http://idp.astuart.co/idp/profile/SAML2/Redirect/SSO" ID="_88a93ebe-abdf-48cd-9ed0-b0dd1b252909" IssueInstant="2016-04-28T15:37:17" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Version="2.0"><saml:Issuer>https://saml2.test.astuart.co/sso/saml2</saml:Issuer><samlp:NameIDPolicy AllowCreate="true" Format=""></samlp:NameIDPolicy><samlp:RequestedAuthnContext Comparison="exact"><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></samlp:RequestedAuthnContext></samlp:AuthnRequest>`
-	assertionC14ned        = `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" AssertionConsumerServiceIndex="0" AssertionConsumerServiceURL="https://saml2.test.astuart.co/sso/saml2" AttributeConsumingServiceIndex="0" Destination="http://idp.astuart.co/idp/profile/SAML2/Redirect/SSO" ID="_88a93ebe-abdf-48cd-9ed0-b0dd1b252909" IssueInstant="2016-04-28T15:37:17" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Version="2.0"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://saml2.test.astuart.co/sso/saml2</saml:Issuer><samlp:NameIDPolicy AllowCreate="true" Format=""></samlp:NameIDPolicy><samlp:RequestedAuthnContext Comparison="exact"><saml:AuthnContextClassRef xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></samlp:RequestedAuthnContext></samlp:AuthnRequest>`
-	c14n11Comment          = `<samlp:AuthnRequest xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" AssertionConsumerServiceIndex="0" AssertionConsumerServiceURL="https://saml2.test.astuart.co/sso/saml2" AttributeConsumingServiceIndex="0" Destination="http://idp.astuart.co/idp/profile/SAML2/Redirect/SSO" ID="_88a93ebe-abdf-48cd-9ed0-b0dd1b252909" IssueInstant="2016-04-28T15:37:17" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Version="2.0"><!-- Some Comment --><saml:Issuer>https://saml2.test.astuart.co/sso/saml2</saml:Issuer><samlp:NameIDPolicy AllowCreate="true" Format=""></samlp:NameIDPolicy><samlp:RequestedAuthnContext Comparison="exact"><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></samlp:RequestedAuthnContext></samlp:AuthnRequest>`
-	assertionC14nedComment = `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" AssertionConsumerServiceIndex="0" AssertionConsumerServiceURL="https://saml2.test.astuart.co/sso/saml2" AttributeConsumingServiceIndex="0" Destination="http://idp.astuart.co/idp/profile/SAML2/Redirect/SSO" ID="_88a93ebe-abdf-48cd-9ed0-b0dd1b252909" IssueInstant="2016-04-28T15:37:17" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Version="2.0"><!-- Some Comment --><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://saml2.test.astuart.co/sso/saml2</saml:Issuer><samlp:NameIDPolicy AllowCreate="true" Format=""></samlp:NameIDPolicy><samlp:RequestedAuthnContext Comparison="exact"><saml:AuthnContextClassRef xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></samlp:RequestedAuthnContext></samlp:AuthnRequest>`
-)
-
-const (
-	xmldoc                             = `<Foo ID="id1619705532971228558789260" xmlns:bar="urn:bar" xmlns="urn:foo"><bar:Baz></bar:Baz></Foo>`
-	xmldocC14N10ExclusiveCanonicalized = `<Foo xmlns="urn:foo" ID="id1619705532971228558789260"><bar:Baz xmlns:bar="urn:bar"></bar:Baz></Foo>`
-	xmldocC14N11Canonicalized          = `<Foo xmlns="urn:foo" xmlns:bar="urn:bar" ID="id1619705532971228558789260"><bar:Baz></bar:Baz></Foo>`
-)
-
-func runCanonicalizationTest(t *testing.T, canonicalizer Canonicalizer, xmlstr string, canonicalXmlstr string) {
-	raw := etree.NewDocument()
-	err := raw.ReadFromString(xmlstr)
-	require.NoError(t, err)
-
-	canonicalized, err := canonicalizer.Canonicalize(raw.Root())
-	require.NoError(t, err)
-	require.Equal(t, canonicalXmlstr, string(canonicalized))
-}
-
 func TestExcC14N10(t *testing.T) {
 	runCanonicalizationTest(t, MakeC14N10ExclusiveCanonicalizerWithPrefixList(""), assertion, assertionC14ned)
 }
@@ -83,7 +59,6 @@ func TestExcC14nRedeclareDefaultNamespace(t *testing.T) {
 }
 
 func TestC14N10RecCanonicalizer(t *testing.T) {
-	// From https://www.w3.org/TR/2001/REC-xml-c14n-20010315#Example-SETags
 	input := `<doc>
    <e1   />
    <e2   ></e2>
@@ -148,15 +123,6 @@ func TestC14N10RecCanonicalizerWithNamespaceInheritance(t *testing.T) {
 
 }
 
-// The attributes of an element in several namespaces, some of them declared on its parent, are sorted by namespace
-// URI before local name, whatever their prefixes are. The canonical forms are those of libxml2 (xmllint --c14n and
-// --exc-c14n), which sorts them by URI, as C14N 1.0 section 2.2 has it, where they were sorted by local name.
-const (
-	attributeNamespacesDoc                    = `<r xmlns:a="urn:b" xmlns:b="urn:a"><e a:k="1" b:k="2" xml:lang="en" c="3" b:z="4" xmlns:x="http://x/y" x:a="5"/></r>`
-	attributeNamespacesExclusiveCanonicalized = `<r><e xmlns:a="urn:b" xmlns:b="urn:a" xmlns:x="http://x/y" c="3" xml:lang="en" x:a="5" b:k="2" b:z="4" a:k="1"></e></r>`
-	attributeNamespacesCanonicalized          = `<r xmlns:a="urn:b" xmlns:b="urn:a"><e xmlns:x="http://x/y" c="3" xml:lang="en" x:a="5" b:k="2" b:z="4" a:k="1"></e></r>`
-)
-
 func TestExcC14N10AttributeNamespaces(t *testing.T) {
 	runCanonicalizationTest(t, MakeC14N10ExclusiveCanonicalizerWithPrefixList(""), attributeNamespacesDoc, attributeNamespacesExclusiveCanonicalized)
 }
@@ -166,7 +132,6 @@ func TestC14N10AttributeNamespaces(t *testing.T) {
 	runCanonicalizationTest(t, MakeC14N11Canonicalizer(), attributeNamespacesDoc, attributeNamespacesCanonicalized)
 }
 
-// An element is canonicalized on its own with the namespaces that its ancestors declare.
 func TestC14N10AttributeNamespacesOfAncestors(t *testing.T) {
 	raw := etree.NewDocument()
 	require.NoError(t, raw.ReadFromString(attributeNamespacesDoc))
@@ -182,4 +147,14 @@ func TestC14N10UndeclaredAttributePrefix(t *testing.T) {
 
 	_, err := MakeC14N10RecCanonicalizer().Canonicalize(raw.Root())
 	require.ErrorContains(t, err, "undeclared namespace prefix: 'a'")
+}
+
+func runCanonicalizationTest(t *testing.T, canonicalizer Canonicalizer, xmlstr string, canonicalXmlstr string) {
+	raw := etree.NewDocument()
+	err := raw.ReadFromString(xmlstr)
+	require.NoError(t, err)
+
+	canonicalized, err := canonicalizer.Canonicalize(raw.Root())
+	require.NoError(t, err)
+	require.Equal(t, canonicalXmlstr, string(canonicalized))
 }

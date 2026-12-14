@@ -16,6 +16,26 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
+func TestCanParseTestshibMetadata(t *testing.T) {
+	httpClient := http.Client{
+		Transport: mockTransport(func(req *http.Request) (*http.Response, error) {
+			responseBody := golden.Get(t, "testshib_metadata.xml")
+
+			return &http.Response{
+				Header:     http.Header{},
+				Request:    req,
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewReader(responseBody)),
+			}, nil
+		}),
+	}
+
+	_, err := FetchMetadata(context.Background(),
+		&httpClient,
+		mustParseURL("https://ipa.example.com/idp/saml2/metadata"))
+	assert.NoError(t, err)
+}
+
 type mockTransport func(req *http.Request) (*http.Response, error)
 
 func (mt mockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -57,24 +77,4 @@ func mustParseCertificate(pemStr []byte) *x509.Certificate {
 	}
 
 	return cert
-}
-
-func TestCanParseTestshibMetadata(t *testing.T) {
-	httpClient := http.Client{
-		Transport: mockTransport(func(req *http.Request) (*http.Response, error) {
-			responseBody := golden.Get(t, "testshib_metadata.xml")
-
-			return &http.Response{
-				Header:     http.Header{},
-				Request:    req,
-				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(bytes.NewReader(responseBody)),
-			}, nil
-		}),
-	}
-
-	_, err := FetchMetadata(context.Background(),
-		&httpClient,
-		mustParseURL("https://ipa.example.com/idp/saml2/metadata"))
-	assert.NoError(t, err)
 }

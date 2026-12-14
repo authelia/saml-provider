@@ -9,44 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// encryptQuerySubject replaces the NameID of the Subject of message with an EncryptedID of nameID, made by
-// encrypter.
-func encryptQuerySubject(t *testing.T, encrypter *elementEncrypter, message *etree.Element, nameID *NameID) {
-	t.Helper()
-
-	encryptedID, err := encrypter.encryptNameID(nameID)
-	require.NoError(t, err)
-
-	subject := message.FindElement("./Subject")
-	require.NotNil(t, subject)
-
-	if el := subject.FindElement("./NameID"); el != nil {
-		subject.RemoveChild(el)
-	}
-
-	subject.InsertChildAt(0, encryptedID)
-}
-
-// withoutEncryptionKey removes the encryption keys of the service provider from its metadata, after edit.
-func withoutEncryptionKey(edit func(*EntityDescriptor)) func(*EntityDescriptor) {
-	return func(metadata *EntityDescriptor) {
-		if edit != nil {
-			edit(metadata)
-		}
-
-		descriptor := &metadata.SPSSODescriptors[0]
-
-		signing := descriptor.KeyDescriptors[:0]
-		for _, keyDescriptor := range descriptor.KeyDescriptors {
-			if keyDescriptor.Use == "signing" {
-				signing = append(signing, keyDescriptor)
-			}
-		}
-
-		descriptor.KeyDescriptors = signing
-	}
-}
-
 func TestServeQueryEncryptedID(t *testing.T) {
 	for _, service := range queryServices[:2] {
 		t.Run(service.name, func(t *testing.T) {
@@ -63,11 +25,8 @@ func TestServeQueryEncryptedID(t *testing.T) {
 			require.Len(t, response.Assertions, 1)
 			assert.Equal(t, response.Encrypted, 1)
 
-			// The provider is asked about the identifier that was encrypted.
 			assert.Equal(t, f.provider.nameIDs, []NameID{*nameID})
 
-			// The assertion names the principal as the query did, with an EncryptedID, which is encrypted to the
-			// service provider (SAMLCore §3.3.4).
 			subjectEl := response.AssertionEls[0].FindElement("./Subject")
 			require.NotNil(t, subjectEl)
 			assert.Nil(t, subjectEl.FindElement("./NameID"))
@@ -82,8 +41,6 @@ func TestServeQueryEncryptedID(t *testing.T) {
 	}
 }
 
-// An EncryptedID that names nobody the service provider shares an identifier with is answered as a principal that
-// is not found, whatever is wrong with it, so that the answer says nothing of what it held (errata E93).
 func TestServeQueryUnidentifiedEncryptedID(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -151,8 +108,6 @@ func TestServeQueryUnidentifiedEncryptedID(t *testing.T) {
 	}
 }
 
-// An EncryptedID can't be answered to a service provider with no encryption key without sending the identifier in
-// plaintext, so it is refused before it is decrypted.
 func TestServeQueryEncryptedIDWithoutEncryptionKey(t *testing.T) {
 	for _, service := range queryServices[:2] {
 		t.Run(service.name, func(t *testing.T) {
@@ -168,5 +123,40 @@ func TestServeQueryEncryptedIDWithoutEncryptionKey(t *testing.T) {
 			assert.Len(t, f.provider.nameIDs, 0)
 			assert.False(t, strings.Contains(f.log.String(), string(EventPrincipalUnidentified)))
 		})
+	}
+}
+
+func encryptQuerySubject(t *testing.T, encrypter *elementEncrypter, message *etree.Element, nameID *NameID) {
+	t.Helper()
+
+	encryptedID, err := encrypter.encryptNameID(nameID)
+	require.NoError(t, err)
+
+	subject := message.FindElement("./Subject")
+	require.NotNil(t, subject)
+
+	if el := subject.FindElement("./NameID"); el != nil {
+		subject.RemoveChild(el)
+	}
+
+	subject.InsertChildAt(0, encryptedID)
+}
+
+func withoutEncryptionKey(edit func(*EntityDescriptor)) func(*EntityDescriptor) {
+	return func(metadata *EntityDescriptor) {
+		if edit != nil {
+			edit(metadata)
+		}
+
+		descriptor := &metadata.SPSSODescriptors[0]
+
+		signing := descriptor.KeyDescriptors[:0]
+		for _, keyDescriptor := range descriptor.KeyDescriptors {
+			if keyDescriptor.Use == "signing" {
+				signing = append(signing, keyDescriptor)
+			}
+		}
+
+		descriptor.KeyDescriptors = signing
 	}
 }

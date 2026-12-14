@@ -21,59 +21,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-// replayTestClock sets TimeNow to a time that the returned function advances, until the test ends.
-func replayTestClock(t *testing.T) func(time.Duration) {
-	t.Helper()
-
-	previous := TimeNow
-
-	t.Cleanup(func() { TimeNow = previous })
-
-	var offset atomic.Int64
-
-	start := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
-	TimeNow = func() time.Time { return start.Add(time.Duration(offset.Load())) }
-
-	return func(d time.Duration) { offset.Add(int64(d)) }
-}
-
-// recordingReplayStore is a ReplayStore which records its calls, and returns err if it is set and otherwise
-// the answer of a MemoryReplayStore.
-type recordingReplayStore struct {
-	mu       sync.Mutex
-	store    *MemoryReplayStore
-	keys     []string
-	expiries []time.Time
-	contexts []context.Context
-	err      error
-}
-
-func newRecordingReplayStore() *recordingReplayStore {
-	return &recordingReplayStore{store: NewMemoryReplayStore(0)}
-}
-
-func (s *recordingReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.keys = append(s.keys, key)
-	s.expiries = append(s.expiries, expires)
-	s.contexts = append(s.contexts, ctx)
-
-	if s.err != nil {
-		return s.err
-	}
-
-	return s.store.Consume(ctx, key, expires)
-}
-
-func (s *recordingReplayStore) calls() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return len(s.keys)
-}
-
 func TestMemoryReplayStoreRefusesSecondUse(t *testing.T) {
 	replayTestClock(t)
 
@@ -99,7 +46,6 @@ func TestMemoryReplayStoreForgetsExpiredKeys(t *testing.T) {
 	advance(time.Minute - time.Nanosecond)
 	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:short", TimeNow().Add(time.Minute)), ErrReplayed))
 
-	// At its expiry the key is forgotten, and may be recorded again.
 	advance(time.Nanosecond)
 	require.NoError(t, store.Consume(context.Background(), "kind:short", TimeNow().Add(time.Minute)))
 	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:long", TimeNow().Add(time.Hour)), ErrReplayed))
@@ -126,7 +72,6 @@ func TestMemoryReplayStoreIsBounded(t *testing.T) {
 	store := NewMemoryReplayStore(100)
 	expires := TimeNow().Add(time.Minute)
 
-	// A flood of unique keys, each as long as a message can make it.
 	long := strings.Repeat("x", 64*1024)
 
 	var full int
@@ -144,11 +89,9 @@ func TestMemoryReplayStoreIsBounded(t *testing.T) {
 	assert.Equal(t, store.Len(), 100)
 	assert.True(t, len(store.queue) == 100 && cap(store.queue) < 1000)
 
-	// A full store still refuses a key that it holds as a replay, and never forgets one to make room.
 	assert.True(t, errors.Is(store.Consume(context.Background(), "kind:"+long+"0", expires), ErrReplayed))
 	assert.False(t, errors.Is(ErrReplayStoreFull, ErrReplayed))
 
-	// There is room again once the keys expire.
 	advance(time.Minute)
 	require.NoError(t, store.Consume(context.Background(), "kind:new", TimeNow().Add(time.Minute)))
 	assert.Equal(t, store.Len(), 1)
@@ -181,7 +124,6 @@ func TestMemoryReplayStoreConcurrentUse(t *testing.T) {
 			defer wg.Done()
 
 			for i := range 100 {
-				// Every worker races for the shared key, and has keys of its own.
 				for _, key := range []string{fmt.Sprintf("kind:shared-%d", i), fmt.Sprintf("kind:own-%d-%d", worker, i)} {
 					switch err := store.Consume(context.Background(), key, expires); {
 					case err == nil:
@@ -210,12 +152,10 @@ func TestReplayKey(t *testing.T) {
 	assert.True(t, len(key) <= 96)
 	assert.Equal(t, key, replayKey(replayKindAuthnRequest, "https://idp.example.com/metadata", "https://sp.example.com/metadata", "id-1"))
 
-	// The parts are kept apart, and the kind is part of the key.
 	assert.True(t, replayKey("kind", "ab", "c") != replayKey("kind", "a", "bc"))
 	assert.True(t, replayKey("kind", "a", "") != replayKey("kind", "", "a"))
 	assert.True(t, replayKey("kind", "a") != replayKey("other", "a"))
 
-	// The size doesn't depend on the parts, which come from the message.
 	assert.Equal(t, len(replayKey("kind", strings.Repeat("x", 64*1024))), len(replayKey("kind", "x")))
 
 	for _, c := range key {
@@ -231,7 +171,6 @@ func TestIdentityProviderDefaultReplayStore(t *testing.T) {
 	assert.True(t, store == idp.replayStore())
 	assert.Equal(t, store.(*MemoryReplayStore).capacity, DefaultMemoryReplayStoreCapacity)
 
-	// A copy shares the store that was already made, and an identity provider of its own doesn't.
 	duplicate := *idp
 	assert.True(t, duplicate.replayStore() == store)
 	assert.True(t, (&IdentityProvider{}).replayStore() != store)
@@ -280,8 +219,6 @@ func TestCheckReplayKeysByIssuerKindAndIdentityProvider(t *testing.T) {
 	assert.Equal(t, status.StatusCode.Value, StatusRequester)
 	assert.Equal(t, status.StatusCode.StatusCode.Value, StatusRequestDenied)
 
-	// The same ID is not a replay from another issuer (SAMLCore §1.3.4), in a message of another kind, or at
-	// another identity provider that shares the store.
 	require.NoError(t, idp.checkReplay(ctx, replayKindAuthnRequest, "https://sp-b.example.com", "id-1", expires))
 	require.NoError(t, idp.checkReplay(ctx, replayKindLogoutRequest, "https://sp-a.example.com", "id-1", expires))
 
@@ -314,52 +251,6 @@ func TestCheckReplayStoreFailureIsResponder(t *testing.T) {
 	}
 }
 
-// replayPostRequest returns a new HTTP-POST of the AuthnRequest in body to the SSO URL, with any other form
-// fields in extra.
-func replayPostRequest(body []byte, extra url.Values) *http.Request {
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	for name, values := range extra {
-		form[name] = values
-	}
-
-	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	return r
-}
-
-func serveSSO(test *IdentityProviderTest, r *http.Request) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	test.IDP.ServeSSO(w, r)
-
-	return w
-}
-
-// assertAssertionResponse checks that w carries a success Response to the request with the ID.
-func assertAssertionResponse(t *testing.T, w *httptest.ResponseRecorder, id string) {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	_, response := postedResponse(t, w.Body.String())
-
-	assert.Equal(t, response.InResponseTo, id)
-	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
-	assert.True(t, response.Assertion != nil || response.EncryptedAssertion != nil)
-}
-
-// authnRequestID returns the ID of the AuthnRequest in body.
-func authnRequestID(t *testing.T, body []byte) string {
-	t.Helper()
-
-	start := strings.Index(string(body), ` ID="`)
-	require.True(t, start >= 0)
-
-	id, _, _ := strings.Cut(string(body[start+len(` ID="`):]), `"`)
-
-	return id
-}
-
 func TestServeSSORefusesReplayedPost(t *testing.T) {
 	test := signatureTestIDP(t)
 	useSession(test)
@@ -369,14 +260,12 @@ func TestServeSSORefusesReplayedPost(t *testing.T) {
 
 	assertAssertionResponse(t, serveSSO(test, replayPostRequest(body, nil)), id)
 
-	// The replay is answered at the ACS of the metadata, with no assertion.
 	for range 2 {
 		w := serveSSO(test, replayPostRequest(body, nil))
 		assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
 		assert.Contains(t, w.Body.String(), `action="https://sp.example.com/saml2/acs"`)
 	}
 
-	// Another request of the same service provider is not affected.
 	other := signedPostBody(t, &test.SP, nil)
 	require.True(t, authnRequestID(t, other) != id)
 	assertAssertionResponse(t, serveSSO(test, replayPostRequest(other, nil)), authnRequestID(t, other))
@@ -389,7 +278,6 @@ func TestServeSSORefusesReplayedUnsignedPost(t *testing.T) {
 	w, id := serveSSOModified(t, test, func(*AuthnRequest) {})
 	assertAssertionResponse(t, w, id)
 
-	// serveSSOModified makes the same request again, as the test random reader repeats itself.
 	RandReader = &testRandomReader{}
 
 	w, replayedID := serveSSOModified(t, test, func(request *AuthnRequest) { request.ID = id })
@@ -413,13 +301,10 @@ func TestServeSSORefusesReplayedRedirect(t *testing.T) {
 
 	assertRequestStatus(t, serveSSO(test, httptest.NewRequest(http.MethodGet, u.String(), nil)), id, StatusRequester, StatusRequestDenied)
 
-	// The request is the same one when a login form re-presents it as a POST.
 	replay := replayPostRequest([]byte("<ignored/>"), url.Values{RedirectQueryFormField: {u.RawQuery}})
 	assertRequestStatus(t, serveSSO(test, replay), id, StatusRequester, StatusRequestDenied)
 }
 
-// A SessionProvider that shows a login form is presented with the same request again when the form is posted,
-// and again if the credentials were wrong. None of those is a replay: the request is used up when it is answered.
 func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
 	for name, forced := range map[string]bool{"session": false, "forced": true} {
 		t.Run(name, func(t *testing.T) {
@@ -438,7 +323,6 @@ func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
 			})
 			id := authnRequestID(t, body)
 
-			// The request arrives, and then a login form posts it back with the wrong password.
 			for range 3 {
 				w := serveSSO(test, replayPostRequest(body, nil))
 				assert.Equal(t, w.Code, http.StatusOK)
@@ -452,35 +336,11 @@ func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
 			assertAssertionResponse(t, serveSSO(test, replayPostRequest(body, url.Values{"password": {"correct"}})), id)
 			assert.Equal(t, store.calls(), 1)
 
-			// Once it is answered, presenting it again is a replay.
 			assertRequestStatus(t, serveSSO(test, replayPostRequest(body, url.Values{"password": {"correct"}})), id, StatusRequester, StatusRequestDenied)
 		})
 	}
 }
 
-// loginFormSessionProvider is a SessionProvider which writes a login form until it has a session.
-type loginFormSessionProvider struct {
-	session *Session
-}
-
-func (p *loginFormSessionProvider) GetSession(w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
-	if p.session == nil {
-		_, _ = w.Write([]byte("login form"))
-	}
-
-	return p.session
-}
-
-func (p *loginFormSessionProvider) GetForcedSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
-	return p.GetSession(w, r, req)
-}
-
-func (p *loginFormSessionProvider) GetPassiveSession(*http.Request, *IdpAuthnRequest) *Session {
-	return p.session
-}
-
-// Nothing is recorded for a request that isn't answered for a session, so a caller who is not authenticated
-// can't fill the store.
 func TestServeSSODoesNotRecordUnansweredRequests(t *testing.T) {
 	for name, tc := range map[string]struct {
 		mutate func(*AuthnRequest)
@@ -563,9 +423,6 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 	}
 }
 
-type replayTestContextKey struct{}
-
-// When the store can't tell whether a request is a replay, the request is refused.
 func TestServeSSOFailsClosedWhenStoreFails(t *testing.T) {
 	for name, storeErr := range map[string]error{
 		"backend": errors.New("connection refused"),
@@ -584,7 +441,6 @@ func TestServeSSOFailsClosedWhenStoreFails(t *testing.T) {
 
 			assertRequestStatus(t, serveSSO(test, replayPostRequest(body, nil)), id, StatusResponder, "")
 
-			// The request was not used up, so it is answered once the store works again.
 			store.err = nil
 
 			assertAssertionResponse(t, serveSSO(test, replayPostRequest(body, nil)), id)
@@ -592,7 +448,6 @@ func TestServeSSOFailsClosedWhenStoreFails(t *testing.T) {
 	}
 }
 
-// A store that wraps ErrReplayed, as one with its own error type may, still reports a replay.
 func TestServeSSOWrappedReplayError(t *testing.T) {
 	test := signatureTestIDP(t)
 	useSession(test)
@@ -612,7 +467,6 @@ func TestServeSSOConcurrentReplayIsAnsweredOnce(t *testing.T) {
 
 	body := signedPostBody(t, &test.SP, nil)
 
-	// The deterministic readers of the fixture are not safe for concurrent use.
 	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
 
 	t.Cleanup(func() { RandReader, xmlenc.RandReader = previousRand, previousEncryptionRand })
@@ -661,7 +515,6 @@ func TestIdpAuthnRequestCheckReplay(t *testing.T) {
 	validated := func() *IdpAuthnRequest {
 		req, err := NewIdpAuthnRequest(&test.IDP, replayPostRequest(body, nil))
 		require.NoError(t, err)
-		// Validate records nothing, however often the request is presented.
 		require.NoError(t, req.Validate())
 
 		return req
@@ -676,7 +529,6 @@ func TestIdpAuthnRequestCheckReplay(t *testing.T) {
 	assert.Equal(t, top, StatusRequester)
 	assert.Equal(t, second, StatusRequestDenied)
 
-	// A request made without an HTTP request has no context to pass on.
 	req := validated()
 	req.HTTPRequest = nil
 	assert.True(t, errors.Is(req.CheckReplay(), ErrReplayed))
@@ -705,7 +557,6 @@ func TestServeSLORefusesReplayedRequest(t *testing.T) {
 				return response
 			}
 
-			// The helpers make the same message each time, as the test random reader repeats itself.
 			RandReader = &testRandomReader{}
 			r, id := request(t, &test.SP, nil)
 			first := response(serveSLO(test, r))
@@ -720,7 +571,6 @@ func TestServeSLORefusesReplayedRequest(t *testing.T) {
 			assert.Equal(t, replayed.InResponseTo, id)
 			assertLogoutStatus(t, &replayed, StatusRequester, StatusRequestDenied)
 
-			// The replay reached no session.
 			assert.Len(t, provider.lookups, 1)
 			assert.Len(t, provider.terminated, 1)
 		})
@@ -743,12 +593,10 @@ func TestServeSOAPLogoutRefusesReplayedRequest(t *testing.T) {
 	assert.Len(t, provider.lookups, 1)
 	assert.Len(t, provider.terminated, 1)
 
-	// The same request is a replay on the front channel too: the ID is recorded for the issuer, not the binding.
 	assert.True(t, errors.Is(test.IDP.checkReplay(context.Background(), replayKindLogoutRequest,
 		test.SP.MetadataURL.String(), id, TimeNow()), ErrReplayed))
 }
 
-// A logout request is only recorded once it is verified and has passed every other check.
 func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
 	for name, tc := range map[string]struct {
 		unsigned bool
@@ -844,3 +692,117 @@ func TestLogoutFailsClosedWhenStoreFails(t *testing.T) {
 	assert.Len(t, provider.lookups, 0)
 	assert.Len(t, provider.terminated, 0)
 }
+
+func replayTestClock(t *testing.T) func(time.Duration) {
+	t.Helper()
+
+	previous := TimeNow
+
+	t.Cleanup(func() { TimeNow = previous })
+
+	var offset atomic.Int64
+
+	start := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	TimeNow = func() time.Time { return start.Add(time.Duration(offset.Load())) }
+
+	return func(d time.Duration) { offset.Add(int64(d)) }
+}
+
+type recordingReplayStore struct {
+	mu       sync.Mutex
+	store    *MemoryReplayStore
+	keys     []string
+	expiries []time.Time
+	contexts []context.Context
+	err      error
+}
+
+func newRecordingReplayStore() *recordingReplayStore {
+	return &recordingReplayStore{store: NewMemoryReplayStore(0)}
+}
+
+func (s *recordingReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.keys = append(s.keys, key)
+	s.expiries = append(s.expiries, expires)
+	s.contexts = append(s.contexts, ctx)
+
+	if s.err != nil {
+		return s.err
+	}
+
+	return s.store.Consume(ctx, key, expires)
+}
+
+func (s *recordingReplayStore) calls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.keys)
+}
+
+func replayPostRequest(body []byte, extra url.Values) *http.Request {
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	for name, values := range extra {
+		form[name] = values
+	}
+
+	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	return r
+}
+
+func serveSSO(test *IdentityProviderTest, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	test.IDP.ServeSSO(w, r)
+
+	return w
+}
+
+func assertAssertionResponse(t *testing.T, w *httptest.ResponseRecorder, id string) {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	_, response := postedResponse(t, w.Body.String())
+
+	assert.Equal(t, response.InResponseTo, id)
+	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
+	assert.True(t, response.Assertion != nil || response.EncryptedAssertion != nil)
+}
+
+func authnRequestID(t *testing.T, body []byte) string {
+	t.Helper()
+
+	start := strings.Index(string(body), ` ID="`)
+	require.True(t, start >= 0)
+
+	id, _, _ := strings.Cut(string(body[start+len(` ID="`):]), `"`)
+
+	return id
+}
+
+type loginFormSessionProvider struct {
+	session *Session
+}
+
+func (p *loginFormSessionProvider) GetSession(w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
+	if p.session == nil {
+		_, _ = w.Write([]byte("login form"))
+	}
+
+	return p.session
+}
+
+func (p *loginFormSessionProvider) GetForcedSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+	return p.GetSession(w, r, req)
+}
+
+func (p *loginFormSessionProvider) GetPassiveSession(*http.Request, *IdpAuthnRequest) *Session {
+	return p.session
+}
+
+type replayTestContextKey struct{}

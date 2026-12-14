@@ -10,35 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"authelia.com/provider/jose"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
-
-type opaqueSigner struct {
-	crypto.Signer
-}
-
-var ecdsaTestCurves = []struct {
-	name      string
-	curve     elliptic.Curve
-	algorithm jose.SignatureAlgorithm
-	method    string
-}{
-	{"P-256", elliptic.P256(), jose.ES256, dsig.ECDSASHA256SignatureMethod},
-	{"P-384", elliptic.P384(), jose.ES384, dsig.ECDSASHA384SignatureMethod},
-	{"P-521", elliptic.P521(), jose.ES512, dsig.ECDSASHA512SignatureMethod},
-}
-
-func ecdsaTestSigners(t *testing.T, curve elliptic.Curve) map[string]crypto.Signer {
-	t.Helper()
-
-	key, err := ecdsa.GenerateKey(curve, rand.Reader)
-	require.NoError(t, err)
-
-	return map[string]crypto.Signer{"key": key, "opaque signer": opaqueSigner{key}}
-}
 
 func TestDefaultCodecsRoundTripWithECDSA(t *testing.T) {
 	for _, tc := range ecdsaTestCurves {
@@ -79,4 +51,17 @@ func TestDefaultServiceProviderSigningMethodWithECDSA(t *testing.T) {
 			})
 		}
 	}
+}
+
+type opaqueSigner struct {
+	crypto.Signer
+}
+
+func ecdsaTestSigners(t *testing.T, curve elliptic.Curve) map[string]crypto.Signer {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(curve, rand.Reader)
+	require.NoError(t, err)
+
+	return map[string]crypto.Signer{"key": key, "opaque signer": opaqueSigner{key}}
 }

@@ -15,135 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// participantCall is a call of AddSessionParticipant.
-type participantCall struct {
-	session     *Session
-	participant SessionParticipant
-}
-
-// participantSessionProvider records the participants it is given. As SessionParticipantProvider requires, one lock
-// covers recording a participant and closing the participants.
-type participantSessionProvider struct {
-	mockSessionProvider
-
-	mu     sync.Mutex
-	added  []participantCall
-	closed bool
-	err    error
-}
-
-func (p *participantSessionProvider) AddSessionParticipant(_ *http.Request, session *Session, participant SessionParticipant) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.err != nil {
-		return p.err
-	}
-
-	if p.closed {
-		return ErrSessionParticipantsClosed
-	}
-
-	p.added = append(p.added, participantCall{session: session, participant: participant})
-
-	return nil
-}
-
-func (p *participantSessionProvider) CloseSessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.closed = true
-
-	return p.participants(), nil
-}
-
-func (p *participantSessionProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	return p.participants(), nil
-}
-
-// participants returns the recorded participants. The caller holds mu.
-func (p *participantSessionProvider) participants() []SessionParticipant {
-	participants := make([]SessionParticipant, 0, len(p.added))
-	for _, call := range p.added {
-		participants = append(participants, call.participant)
-	}
-
-	return participants
-}
-
-// assertionCapture is an AssertionMaker which keeps the assertion that the default one made.
-type assertionCapture struct {
-	assertion *Assertion
-}
-
-func (a *assertionCapture) MakeAssertion(req *IdpAuthnRequest, session *Session) error {
-	if err := (DefaultAssertionMaker{}).MakeAssertion(req, session); err != nil {
-		return err
-	}
-
-	a.assertion = req.Assertion
-
-	return nil
-}
-
-func newParticipantTest(t *testing.T, session *Session) (*IdentityProviderTest, *participantSessionProvider, *assertionCapture) {
-	t.Helper()
-
-	test := NewIdentityProviderTest(t, applyKey)
-	provider := &participantSessionProvider{
-		mockSessionProvider: mockSessionProvider{
-			GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
-		},
-	}
-	capture := &assertionCapture{}
-
-	test.IDP.SessionProvider = provider
-	test.IDP.AssertionMaker = capture
-
-	return test, provider, capture
-}
-
-func serveParticipantSSO(t *testing.T, test *IdentityProviderTest, policy *NameIDPolicy) *httptest.ResponseRecorder {
-	t.Helper()
-
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	request.NameIDPolicy = policy
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	w := httptest.NewRecorder()
-	test.IDP.ServeSSO(w, r)
-
-	return w
-}
-
-func assertParticipantRecorded(t *testing.T, test *IdentityProviderTest, provider *participantSessionProvider, capture *assertionCapture, session *Session) {
-	t.Helper()
-
-	require.Len(t, provider.added, 1)
-	require.NotNil(t, capture.assertion)
-
-	call := provider.added[0]
-	assert.True(t, call.session == session)
-	assert.Equal(t, call.participant.ServiceProviderEntityID, test.SP.MetadataURL.String())
-	assert.Equal(t, call.participant.NameID.Value, capture.assertion.Subject.NameID.Value)
-	assert.True(t, call.participant.NameID.Value != "")
-	assert.Equal(t, call.participant.SessionIndex, session.Index)
-	assert.Equal(t, call.participant.IssueInstant, TimeNow())
-}
-
 func TestServeSSORecordsSessionParticipant(t *testing.T) {
 	session := &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-1"}
 	test, provider, capture := newParticipantTest(t, session)
@@ -217,22 +88,6 @@ func TestMakeResponseWithoutParticipantProvider(t *testing.T) {
 	assertSuccessStatus(t, w)
 }
 
-// participantRequest returns a validated request of the test service provider for session, with its assertion made.
-func participantRequest(t *testing.T, session *Session) (*IdentityProviderTest, *participantSessionProvider, *IdpAuthnRequest) {
-	t.Helper()
-
-	test, provider, _ := newParticipantTest(t, session)
-	_, req := errorResponseRequest(t)
-	req.IDP = &test.IDP
-	req.Session = session
-
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
-
-	return test, provider, req
-}
-
-// A logout which begins after the response was made, but before it was written, must not be given a participant
-// whose assertion hasn't been sent, and the assertion must then not be sent.
 func TestLogoutBetweenMakeResponseAndWriteResponse(t *testing.T) {
 	session := &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-6"}
 	_, provider, req := participantRequest(t, session)
@@ -251,7 +106,6 @@ func TestLogoutBetweenMakeResponseAndWriteResponse(t *testing.T) {
 	assert.Len(t, provider.added, 0)
 }
 
-// A response written again is recorded again, and so isn't written again once a logout of the session has begun.
 func TestWriteResponseAgainAfterLogoutSendsNothing(t *testing.T) {
 	session := &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-8"}
 	_, provider, req := participantRequest(t, session)
@@ -271,7 +125,6 @@ func TestWriteResponseAgainAfterLogoutSendsNothing(t *testing.T) {
 	assert.Len(t, provider.added, 1)
 }
 
-// A response which can't be written leaves its participant recorded, since part of it may have been sent.
 func TestPublishResponseKeepsTheParticipantWhenPublishFails(t *testing.T) {
 	session := &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-9"}
 	_, provider, req := participantRequest(t, session)
@@ -281,4 +134,141 @@ func TestPublishResponseKeepsTheParticipantWhenPublishFails(t *testing.T) {
 	failed := errors.New("connection reset")
 	assert.Equal(t, req.PublishResponse(func() error { return failed }), failed)
 	assert.Len(t, provider.added, 1)
+}
+
+type participantCall struct {
+	session     *Session
+	participant SessionParticipant
+}
+
+type participantSessionProvider struct {
+	mockSessionProvider
+
+	mu     sync.Mutex
+	added  []participantCall
+	closed bool
+	err    error
+}
+
+func (p *participantSessionProvider) AddSessionParticipant(_ *http.Request, session *Session, participant SessionParticipant) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.err != nil {
+		return p.err
+	}
+
+	if p.closed {
+		return ErrSessionParticipantsClosed
+	}
+
+	p.added = append(p.added, participantCall{session: session, participant: participant})
+
+	return nil
+}
+
+func (p *participantSessionProvider) CloseSessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.closed = true
+
+	return p.participants(), nil
+}
+
+func (p *participantSessionProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.participants(), nil
+}
+
+func (p *participantSessionProvider) participants() []SessionParticipant {
+	participants := make([]SessionParticipant, 0, len(p.added))
+	for _, call := range p.added {
+		participants = append(participants, call.participant)
+	}
+
+	return participants
+}
+
+type assertionCapture struct {
+	assertion *Assertion
+}
+
+func (a *assertionCapture) MakeAssertion(req *IdpAuthnRequest, session *Session) error {
+	if err := (DefaultAssertionMaker{}).MakeAssertion(req, session); err != nil {
+		return err
+	}
+
+	a.assertion = req.Assertion
+
+	return nil
+}
+
+func newParticipantTest(t *testing.T, session *Session) (*IdentityProviderTest, *participantSessionProvider, *assertionCapture) {
+	t.Helper()
+
+	test := NewIdentityProviderTest(t, applyKey)
+	provider := &participantSessionProvider{
+		mockSessionProvider: mockSessionProvider{
+			GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
+		},
+	}
+	capture := &assertionCapture{}
+
+	test.IDP.SessionProvider = provider
+	test.IDP.AssertionMaker = capture
+
+	return test, provider, capture
+}
+
+func serveParticipantSSO(t *testing.T, test *IdentityProviderTest, policy *NameIDPolicy) *httptest.ResponseRecorder {
+	t.Helper()
+
+	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	request.NameIDPolicy = policy
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	w := httptest.NewRecorder()
+	test.IDP.ServeSSO(w, r)
+
+	return w
+}
+
+func assertParticipantRecorded(t *testing.T, test *IdentityProviderTest, provider *participantSessionProvider, capture *assertionCapture, session *Session) {
+	t.Helper()
+
+	require.Len(t, provider.added, 1)
+	require.NotNil(t, capture.assertion)
+
+	call := provider.added[0]
+	assert.True(t, call.session == session)
+	assert.Equal(t, call.participant.ServiceProviderEntityID, test.SP.MetadataURL.String())
+	assert.Equal(t, call.participant.NameID.Value, capture.assertion.Subject.NameID.Value)
+	assert.True(t, call.participant.NameID.Value != "")
+	assert.Equal(t, call.participant.SessionIndex, session.Index)
+	assert.Equal(t, call.participant.IssueInstant, TimeNow())
+}
+
+func participantRequest(t *testing.T, session *Session) (*IdentityProviderTest, *participantSessionProvider, *IdpAuthnRequest) {
+	t.Helper()
+
+	test, provider, _ := newParticipantTest(t, session)
+	_, req := errorResponseRequest(t)
+	req.IDP = &test.IDP
+	req.Session = session
+
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+
+	return test, provider, req
 }

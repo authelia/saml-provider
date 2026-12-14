@@ -10,12 +10,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-type attributeReleasePolicyFunc func(saml.AttributeReleaseRequest, *saml.Session, []saml.Attribute) ([]saml.Attribute, error)
-
-func (f attributeReleasePolicyFunc) ReleaseAttributes(req saml.AttributeReleaseRequest, session *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {
-	return f(req, session, candidates)
-}
-
 func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 	test := NewServerTest(t)
 	hardeningAddUser(t, test)
@@ -39,4 +33,10 @@ func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 	hardeningAssertSAMLResponse(t, hardeningSubmitLogin(t, test, hardeningStartSSO(t, test), "hunter2"), "frob")
 	assert.Equal(t, serviceProvider, "https://sp.example.com/saml2/metadata")
 	assert.Equal(t, user, "alice")
+}
+
+type attributeReleasePolicyFunc func(saml.AttributeReleaseRequest, *saml.Session, []saml.Attribute) ([]saml.Attribute, error)
+
+func (f attributeReleasePolicyFunc) ReleaseAttributes(req saml.AttributeReleaseRequest, session *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {
+	return f(req, session, candidates)
 }

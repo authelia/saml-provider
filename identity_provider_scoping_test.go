@@ -11,71 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	scopingOtherIDP = "https://other-idp.example.com/metadata"
-	scopingBehindSP = "https://behind-the-proxy.example.com/metadata"
-)
-
-// scopingBindings are the bindings that a request reaches the identity provider on.
-var scopingBindings = []string{HTTPPostBinding, HTTPRedirectBinding}
-
-// scopingRequest returns the HTTP request that carries a signed AuthnRequest of the service provider of test
-// with that Scoping on the binding, and the ID of the AuthnRequest.
-func scopingRequest(t *testing.T, test *IdentityProviderTest, binding string, scoping *Scoping) (*http.Request, string) {
-	t.Helper()
-
-	sp := test.SP
-	sp.Scoping = scoping
-
-	if binding == HTTPPostBinding {
-		body := signedPostBody(t, &sp, nil)
-
-		return replayPostRequest(body, nil), authnRequestID(t, body)
-	}
-
-	request, err := sp.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	u, err := request.Redirect("relay", &sp)
-	require.NoError(t, err)
-	require.True(t, u.Query().Get("Signature") != "")
-
-	return httptest.NewRequest(http.MethodGet, u.String(), nil), request.ID
-}
-
-// scopingSSO sends the request to the identity provider, and returns the assertion of the Response once the
-// service provider has accepted it.
-func scopingSSO(t *testing.T, test *IdentityProviderTest, binding string, scoping *Scoping) *Assertion {
-	t.Helper()
-
-	r, id := scopingRequest(t, test, binding, scoping)
-
-	w := serveSSO(test, r)
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	doc, response := postedResponse(t, w.Body.String())
-	require.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
-
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return issuanceAccept(t, &test.SP, buf, []string{id})
-}
-
-func scopingEverything(test *IdentityProviderTest) *Scoping {
-	return &Scoping{
-		ProxyCount: scopingInt(2),
-		IDPList: &IDPList{
-			IDPEntries: []IDPEntry{
-				{ProviderID: test.IDP.entityID(), Name: "This one", Loc: signatureTestSSOURL},
-				{ProviderID: scopingOtherIDP},
-			},
-			GetComplete: "https://sp.example.com/idplist",
-		},
-		RequesterIDs: []string{scopingBehindSP, "https://second.example.com/metadata"},
-	}
-}
-
 func TestServeSSOExposesScoping(t *testing.T) {
 	for _, binding := range scopingBindings {
 		t.Run(binding, func(t *testing.T) {
@@ -128,10 +63,6 @@ func TestServeSSOWithoutScoping(t *testing.T) {
 	assert.Nil(t, assertion.Conditions.ProxyRestriction)
 }
 
-// TestServeSSOAuthenticatesWhateverTheScoping checks that an identity provider which authenticates the principal
-// itself answers a request whatever its Scoping says, and that the Scoping puts no ProxyRestriction in the
-// assertion: a proxy that sends ProxyCount="0", so that the request goes no further, must still be allowed to issue
-// its own assertion on the basis of the one it gets.
 func TestServeSSOAuthenticatesWhateverTheScoping(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -185,8 +116,6 @@ func TestValidateVerifiesSignatureOverScoping(t *testing.T) {
 	}
 }
 
-// TestSessionProviderRefusesIDPList is how an application refuses a request whose IDPList doesn't name the
-// identity provider, which the identity provider doesn't do itself.
 func TestSessionProviderRefusesIDPList(t *testing.T) {
 	test := issuanceTestIDP(t)
 
@@ -227,7 +156,6 @@ func TestIssuanceProxyRestriction(t *testing.T) {
 
 				issuanceFor(test, ServiceProviderIssuance{ProxyRestriction: &configured})
 
-				// The ProxyCount of the request has no part in it.
 				assertion := scopingSSO(t, test, binding, &Scoping{ProxyCount: scopingInt(7)})
 				require.NotNil(t, assertion.Conditions.ProxyRestriction)
 				assert.Equal(t, *assertion.Conditions.ProxyRestriction, tc.restriction)
@@ -283,7 +211,6 @@ func TestIssuanceRefusesProxyRestrictionThatCannotBeStated(t *testing.T) {
 			logs := &bytes.Buffer{}
 			test.IDP.Observer = logObserver(logs)
 
-			// Nothing is sent, as for every decision that can't be carried out.
 			r, _ := scopingRequest(t, test, HTTPPostBinding, nil)
 
 			w := serveSSO(test, r)
@@ -334,7 +261,6 @@ func TestServeSSORefusesMalformedScoping(t *testing.T) {
 		})
 	}
 
-	// The same request without what is malformed is valid.
 	test := NewIdentityProviderTest(t, applyKey)
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer+`<Scoping ProxyCount="1"><RequesterID>`+scopingBehindSP+`</RequesterID></Scoping>`))
@@ -342,9 +268,6 @@ func TestServeSSORefusesMalformedScoping(t *testing.T) {
 	assert.Equal(t, req.Request.Scoping, &Scoping{ProxyCount: scopingInt(1), RequesterIDs: []string{scopingBehindSP}})
 }
 
-// TestScopingIsBoundedByRequestSize pins what the design relies on in place of a limit on the number of
-// RequesterID and IDPEntry elements: a request of the largest size that is read holds a few hundred of the
-// smallest of either, which take about as much memory as the request itself.
 func TestScopingIsBoundedByRequestSize(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -386,11 +309,63 @@ func TestServiceProviderSendsScoping(t *testing.T) {
 	assert.Equal(t, request.Scoping, sp.Scoping)
 	require.NotNil(t, request.Signature)
 
-	// The signature that MakeAuthenticationRequest made covers the Scoping.
 	body := []byte(scopingXML(t, request.Element()))
 	require.True(t, bytes.Contains(body, []byte(`<samlp:Scoping ProxyCount="1">`)))
 	require.NoError(t, validatePost(t, test, body))
 
 	err = validatePost(t, test, bytes.Replace(body, []byte(`ProxyCount="1"`), []byte(`ProxyCount="2"`), 1))
 	assert.ErrorContains(t, err, "signature")
+}
+
+func scopingRequest(t *testing.T, test *IdentityProviderTest, binding string, scoping *Scoping) (*http.Request, string) {
+	t.Helper()
+
+	sp := test.SP
+	sp.Scoping = scoping
+
+	if binding == HTTPPostBinding {
+		body := signedPostBody(t, &sp, nil)
+
+		return replayPostRequest(body, nil), authnRequestID(t, body)
+	}
+
+	request, err := sp.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	u, err := request.Redirect("relay", &sp)
+	require.NoError(t, err)
+	require.True(t, u.Query().Get("Signature") != "")
+
+	return httptest.NewRequest(http.MethodGet, u.String(), nil), request.ID
+}
+
+func scopingSSO(t *testing.T, test *IdentityProviderTest, binding string, scoping *Scoping) *Assertion {
+	t.Helper()
+
+	r, id := scopingRequest(t, test, binding, scoping)
+
+	w := serveSSO(test, r)
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	doc, response := postedResponse(t, w.Body.String())
+	require.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return issuanceAccept(t, &test.SP, buf, []string{id})
+}
+
+func scopingEverything(test *IdentityProviderTest) *Scoping {
+	return &Scoping{
+		ProxyCount: scopingInt(2),
+		IDPList: &IDPList{
+			IDPEntries: []IDPEntry{
+				{ProviderID: test.IDP.entityID(), Name: "This one", Loc: signatureTestSSOURL},
+				{ProviderID: scopingOtherIDP},
+			},
+			GetComplete: "https://sp.example.com/idplist",
+		},
+		RequesterIDs: []string{scopingBehindSP, "https://second.example.com/metadata"},
+	}
 }

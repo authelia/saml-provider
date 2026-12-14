@@ -15,29 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// countingReader returns bytes that are never zero, so that one which wasn't read stands out.
-type countingReader struct{ next byte }
-
-func (r *countingReader) Read(p []byte) (int, error) {
-	for i := range p {
-		r.next = r.next%255 + 1
-		p[i] = r.next
-	}
-
-	return len(p), nil
-}
-
-func setRandReader(t *testing.T, r io.Reader) {
-	t.Helper()
-
-	before := RandReader
-	RandReader = r
-
-	t.Cleanup(func() { RandReader = before })
-}
-
-// An io.Reader may return fewer bytes than it was asked for without an error. The rest of a key, an initialization
-// vector or an ID must not be left zero then.
 func TestShortReadsOfRandReader(t *testing.T) {
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -67,7 +44,6 @@ func TestShortReadsOfRandReader(t *testing.T) {
 				assert.NotContains(t, ciphertext[:16], byte(0), "the initialization vector")
 			}
 
-			// A source that ends too early is an error.
 			RandReader = io.LimitReader(&countingReader{}, 5)
 
 			_, err = encrypt()
@@ -76,7 +52,6 @@ func TestShortReadsOfRandReader(t *testing.T) {
 	}
 }
 
-// The registries may be written to while something is decrypted.
 func TestRegisterWhileDecrypting(t *testing.T) {
 	key := make([]byte, 16)
 
@@ -104,4 +79,24 @@ func TestRegisterWhileDecrypting(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+type countingReader struct{ next byte }
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	for i := range p {
+		r.next = r.next%255 + 1
+		p[i] = r.next
+	}
+
+	return len(p), nil
+}
+
+func setRandReader(t *testing.T, r io.Reader) {
+	t.Helper()
+
+	before := RandReader
+	RandReader = r
+
+	t.Cleanup(func() { RandReader = before })
 }

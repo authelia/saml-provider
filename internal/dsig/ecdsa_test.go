@@ -24,92 +24,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fixedSigner returns a chosen signature, which lets a test control the values of r and s.
-type fixedSigner struct {
-	public    crypto.PublicKey
-	signature []byte
-}
-
-func (s fixedSigner) Public() crypto.PublicKey { return s.public }
-
-func (s fixedSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) {
-	return s.signature, nil
-}
-
-func mustDER(t *testing.T, r, s *big.Int) []byte {
-	t.Helper()
-	der, err := asn1.Marshal(struct{ R, S *big.Int }{r, s})
-	require.NoError(t, err)
-	return der
-}
-
-// rewriteRootSignatureValue applies fn to the decoded value of the signature on the root element. The
-// signature on the nested assertion is left alone, because the digest of the root signature covers it.
-func rewriteRootSignatureValue(t *testing.T, doc *etree.Document, fn func([]byte) []byte) {
-	t.Helper()
-	value := doc.Root().FindElement("./Signature/SignatureValue")
-	require.NotNil(t, value)
-	decoded, err := base64.StdEncoding.DecodeString(value.Text())
-	require.NoError(t, err)
-	value.SetText(base64.StdEncoding.EncodeToString(fn(decoded)))
-}
-
-// derToRawForTest is deliberately separate from the production conversion.
-func derToRawForTest(t *testing.T, size int) func([]byte) []byte {
-	return func(der []byte) []byte {
-		var parsed struct{ R, S *big.Int }
-		_, err := asn1.Unmarshal(der, &parsed)
-		require.NoError(t, err)
-		raw := make([]byte, 2*size)
-		parsed.R.FillBytes(raw[:size])
-		parsed.S.FillBytes(raw[size:])
-		return raw
-	}
-}
-
-func validateECDSAFixture(t *testing.T, fn func([]byte) []byte) error {
-	t.Helper()
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromBytes([]byte(ecdsaResponse)))
-	rewriteRootSignatureValue(t, doc, fn)
-
-	block, _ := pem.Decode([]byte(ecdsaCert))
-	cert, err := x509.ParseCertificate(block.Bytes)
-	require.NoError(t, err)
-
-	vc := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{cert}})
-	vc.Clock = NewFakeClockAt(cert.NotBefore)
-	_, err = vc.Validate(doc.Root())
-	return err
-}
-
-// validateXmlsec1Fixture validates a response signed by xmlsec1 1.3.13 (OpenSSL), which checks this
-// package against an independent implementation of XML Signature. The fixtures were signed with:
-//
-//	xmlsec1 --sign --lax-key-search --privkey-pem key.pem,cert.pem \
-//	  --id-attr:ID urn:oasis:names:tc:SAML:2.0:protocol:Response --output signed.xml template.xml
-//
-// The private keys were discarded, and the certificates are only valid at their own NotBefore time.
-func validateXmlsec1Fixture(t *testing.T, name string, modify func(string) string) error {
-	t.Helper()
-	certPEM, err := os.ReadFile(filepath.Join("testdata", "xmlsec1", name+".cert.pem"))
-	require.NoError(t, err)
-	block, _ := pem.Decode(certPEM)
-	require.NotNil(t, block)
-	cert, err := x509.ParseCertificate(block.Bytes)
-	require.NoError(t, err)
-
-	signed, err := os.ReadFile(filepath.Join("testdata", "xmlsec1", name+".xml"))
-	require.NoError(t, err)
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromString(modify(string(signed))))
-
-	vc := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{cert}})
-	vc.Clock = NewFakeClockAt(cert.NotBefore)
-	_, err = vc.Validate(doc.Root())
-	return err
-}
-
 func TestValidateECDSAAcceptsXmlsec1Signature(t *testing.T) {
 	for _, name := range []string{"P-256", "P-384", "P-521"} {
 		t.Run(name, func(t *testing.T) {
@@ -252,4 +166,79 @@ func TestSignAndValidateECDSARoundTrip(t *testing.T) {
 			})
 		}
 	}
+}
+
+type fixedSigner struct {
+	public    crypto.PublicKey
+	signature []byte
+}
+
+func (s fixedSigner) Public() crypto.PublicKey { return s.public }
+
+func (s fixedSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) {
+	return s.signature, nil
+}
+
+func mustDER(t *testing.T, r, s *big.Int) []byte {
+	t.Helper()
+	der, err := asn1.Marshal(struct{ R, S *big.Int }{r, s})
+	require.NoError(t, err)
+	return der
+}
+
+func rewriteRootSignatureValue(t *testing.T, doc *etree.Document, fn func([]byte) []byte) {
+	t.Helper()
+	value := doc.Root().FindElement("./Signature/SignatureValue")
+	require.NotNil(t, value)
+	decoded, err := base64.StdEncoding.DecodeString(value.Text())
+	require.NoError(t, err)
+	value.SetText(base64.StdEncoding.EncodeToString(fn(decoded)))
+}
+
+func derToRawForTest(t *testing.T, size int) func([]byte) []byte {
+	return func(der []byte) []byte {
+		var parsed struct{ R, S *big.Int }
+		_, err := asn1.Unmarshal(der, &parsed)
+		require.NoError(t, err)
+		raw := make([]byte, 2*size)
+		parsed.R.FillBytes(raw[:size])
+		parsed.S.FillBytes(raw[size:])
+		return raw
+	}
+}
+
+func validateECDSAFixture(t *testing.T, fn func([]byte) []byte) error {
+	t.Helper()
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromBytes([]byte(ecdsaResponse)))
+	rewriteRootSignatureValue(t, doc, fn)
+
+	block, _ := pem.Decode([]byte(ecdsaCert))
+	cert, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+
+	vc := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{cert}})
+	vc.Clock = NewFakeClockAt(cert.NotBefore)
+	_, err = vc.Validate(doc.Root())
+	return err
+}
+
+func validateXmlsec1Fixture(t *testing.T, name string, modify func(string) string) error {
+	t.Helper()
+	certPEM, err := os.ReadFile(filepath.Join("testdata", "xmlsec1", name+".cert.pem"))
+	require.NoError(t, err)
+	block, _ := pem.Decode(certPEM)
+	require.NotNil(t, block)
+	cert, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+
+	signed, err := os.ReadFile(filepath.Join("testdata", "xmlsec1", name+".xml"))
+	require.NoError(t, err)
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(modify(string(signed))))
+
+	vc := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{cert}})
+	vc.Clock = NewFakeClockAt(cert.NotBefore)
+	_, err = vc.Validate(doc.Root())
+	return err
 }

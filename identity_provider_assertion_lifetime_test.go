@@ -8,16 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// lifetimeAssertion validates a current request and makes an assertion for it.
-func lifetimeAssertion(t *testing.T, test *IdentityProviderTest) (*IdpAuthnRequest, error) {
-	t.Helper()
-
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
-	require.NoError(t, err)
-
-	return req, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"})
-}
-
 func TestIDPAssertionLifetimeDefault(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	req, err := lifetimeAssertion(t, test)
@@ -64,9 +54,6 @@ func TestIDPAssertionLifetimeDoesNotChangeRequestAge(t *testing.T) {
 	assert.ErrorContains(t, err, "expired", "MaxAuthnRequestAge must not default to AssertionLifetime")
 }
 
-// The validity of an assertion is written to the millisecond, so a window from MaxClockSkew before it is made to
-// AssertionLifetime after that is shorter than a millisecond could be written as NotBefore equal to NotOnOrAfter,
-// in which no instant is valid. Such an assertion is not issued.
 func TestIDPAssertionLifetimeShorterThanItsPrecision(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.MaxClockSkew = -1
@@ -78,8 +65,6 @@ func TestIDPAssertionLifetimeShorterThanItsPrecision(t *testing.T) {
 	assert.ErrorContains(t, err, "millisecond")
 }
 
-// A window of a millisecond or more is issued, and is written with NotBefore before NotOnOrAfter, whether the
-// millisecond comes from the lifetime or from the clock skew.
 func TestIDPAssertionLifetimeOfItsPrecision(t *testing.T) {
 	for name, tc := range map[string]struct{ skew, lifetime time.Duration }{
 		"a millisecond, no skew":      {-1, time.Millisecond},
@@ -99,4 +84,13 @@ func TestIDPAssertionLifetimeOfItsPrecision(t *testing.T) {
 			assert.Less(t, conditions.SelectAttrValue("NotBefore", ""), conditions.SelectAttrValue("NotOnOrAfter", ""))
 		})
 	}
+}
+
+func lifetimeAssertion(t *testing.T, test *IdentityProviderTest) (*IdpAuthnRequest, error) {
+	t.Helper()
+
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	require.NoError(t, err)
+
+	return req, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"})
 }

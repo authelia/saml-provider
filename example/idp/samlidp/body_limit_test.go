@@ -11,17 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// oversizedBody is valid JSON and XML up to the limit, so only the size can refuse it.
-func oversizedBody(prefix, suffix string) io.Reader {
-	return io.MultiReader(strings.NewReader(prefix), strings.NewReader(strings.Repeat("a", maxAdminBodySize)), strings.NewReader(suffix))
-}
-
-// paddedBody is a small JSON object followed by whitespace that takes it over the limit.
-func paddedBody(object string) io.Reader {
-	return io.MultiReader(strings.NewReader(object), strings.NewReader(strings.Repeat(" ", maxAdminBodySize)))
-}
-
-// A request body to an admin route is read whole, so its size is limited.
 func TestAdminBodiesAreLimited(t *testing.T) {
 	for path, body := range map[string]func() io.Reader{
 		"/users/big":           func() io.Reader { return oversizedBody(`{"given_name":"`, `"}`) },
@@ -43,4 +32,12 @@ func TestAdminBodiesAreLimited(t *testing.T) {
 			assert.Len(t, keys, 0)
 		})
 	}
+}
+
+func oversizedBody(prefix, suffix string) io.Reader {
+	return io.MultiReader(strings.NewReader(prefix), strings.NewReader(strings.Repeat("a", maxAdminBodySize)), strings.NewReader(suffix))
+}
+
+func paddedBody(object string) io.Reader {
+	return io.MultiReader(strings.NewReader(object), strings.NewReader(strings.Repeat(" ", maxAdminBodySize)))
 }

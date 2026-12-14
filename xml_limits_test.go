@@ -22,92 +22,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-// xmlLimitMutation changes a message so that one of the limits of internal/xmlrv refuses it, or, for the control,
-// so that it is still within them but no longer what was signed.
-type xmlLimitMutation struct {
-	name string
-
-	// attrs are added to the start tag of the element, and content just after it.
-	attrs, content string
-
-	// err is what the message is refused for, or nil for the control, which is refused for its signature.
-	err error
-}
-
-var xmlLimitMutations = []xmlLimitMutation{
-	{name: "control", content: "<a><a/></a>"},
-	{name: "too deep", content: strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), err: xmlrv.ErrTooDeep},
-	{name: "too many namespaces", attrs: xmlLimitDeclarations(xmlrv.MaxNamespacesInScope), err: xmlrv.ErrTooManyNamespaces},
-}
-
-// xmlLimitDeclarations returns n namespace declarations, none of which a SAML message makes.
-func xmlLimitDeclarations(n int) string {
-	var b strings.Builder
-
-	for i := range n {
-		fmt.Fprintf(&b, ` xmlns:limit%d="urn:limit:%d"`, i, i)
-	}
-
-	return b.String()
-}
-
-// mutate applies m to the first element of data whose local name is local.
-func (m xmlLimitMutation) mutate(t *testing.T, data []byte, local string) []byte {
-	t.Helper()
-
-	loc := regexp.MustCompile(`<(?:[A-Za-z0-9_]+:)?` + local + `[\s/>]`).FindIndex(data)
-	require.NotNil(t, loc, "no %s in %s", local, data)
-
-	end := loc[0] + bytes.IndexByte(data[loc[0]:], '>')
-	tagEnd := end
-
-	if data[end-1] == '/' {
-		tagEnd--
-	}
-
-	var out bytes.Buffer
-
-	out.Write(data[:tagEnd])
-	out.WriteString(m.attrs)
-
-	if data[end-1] == '/' {
-		// An empty element is opened so that it can be given content.
-		out.WriteString(">")
-		out.WriteString(m.content)
-		fmt.Fprintf(&out, "</%s>", strings.TrimPrefix(string(data[loc[0]:loc[1]-1]), "<"))
-	} else {
-		out.Write(data[tagEnd : end+1])
-		out.WriteString(m.content)
-	}
-
-	out.Write(data[end+1:])
-
-	return out.Bytes()
-}
-
-// check checks that a message that m was applied to was refused as m is meant to be, given the error or the text
-// that it was refused with.
-func (m xmlLimitMutation) check(t *testing.T, err error, refusal string) {
-	t.Helper()
-
-	if m.err == nil {
-		// The control is within the limits, so it is refused only once its signature is verified.
-		assert.Contains(t, strings.ToLower(refusal), "signature")
-		assert.NotContains(t, refusal, xmlrv.ErrTooDeep.Error())
-		assert.NotContains(t, refusal, xmlrv.ErrTooManyNamespaces.Error())
-
-		return
-	}
-
-	// Refused by internal/xmlrv, which runs before the message is parsed, and so before any signature is.
-	if err != nil {
-		assert.ErrorIs(t, err, m.err)
-	}
-
-	assert.Contains(t, refusal, m.err.Error())
-	assert.NotContains(t, strings.ToLower(refusal), "signature")
-}
-
 func TestIDPAuthnRequestRefusedOverXMLLimits(t *testing.T) {
 	for _, m := range xmlLimitMutations {
 		t.Run(m.name, func(t *testing.T) {
@@ -167,14 +81,11 @@ func TestIDPArtifactResolveRefusedOverXMLLimits(t *testing.T) {
 				return
 			}
 
-			// The envelope is refused as a whole, with a fault that says nothing of why, before its message is
-			// parsed.
 			_, _, _, err = parseSOAPEnvelope(mutated)
 			m.check(t, err, err.Error())
 			assert.ErrorIs(t, err, errSOAPNotXML)
 			assert.Contains(t, logs.String(), "failed to read SOAP request: "+soapFaultStringEnvelope)
 
-			// The artifact is still there to be resolved, as the request was refused before it was looked for.
 			assert.Equal(t, 1, test.IDP.artifactStore().(*MemoryArtifactStore).Len())
 		})
 	}
@@ -244,7 +155,6 @@ func TestSPLogoutResponseRefusedOverXMLLimits(t *testing.T) {
 	}
 }
 
-// The plaintext of an EncryptedAssertion is checked as a message is, before the signature of the assertion is.
 func TestSPDecryptedAssertionRefusedOverXMLLimits(t *testing.T) {
 	for _, m := range xmlLimitMutations[1:] {
 		t.Run(m.name, func(t *testing.T) {
@@ -296,8 +206,6 @@ func TestMetadataRefusedOverXMLLimits(t *testing.T) {
 	}
 }
 
-// The fixtures of the tests, as the identity providers and service providers that they come from wrote them, are
-// within the limits.
 func TestTestdataWithinXMLLimits(t *testing.T) {
 	for _, name := range []string{
 		"TestParseXMLArtifactResponse_response",
@@ -315,7 +223,75 @@ func TestTestdataWithinXMLLimits(t *testing.T) {
 	}
 }
 
-// xmlLimitBytes returns el as a document.
+type xmlLimitMutation struct {
+	name string
+
+	attrs, content string
+
+	err error
+}
+
+func xmlLimitDeclarations(n int) string {
+	var b strings.Builder
+
+	for i := range n {
+		fmt.Fprintf(&b, ` xmlns:limit%d="urn:limit:%d"`, i, i)
+	}
+
+	return b.String()
+}
+
+func (m xmlLimitMutation) mutate(t *testing.T, data []byte, local string) []byte {
+	t.Helper()
+
+	loc := regexp.MustCompile(`<(?:[A-Za-z0-9_]+:)?` + local + `[\s/>]`).FindIndex(data)
+	require.NotNil(t, loc, "no %s in %s", local, data)
+
+	end := loc[0] + bytes.IndexByte(data[loc[0]:], '>')
+	tagEnd := end
+
+	if data[end-1] == '/' {
+		tagEnd--
+	}
+
+	var out bytes.Buffer
+
+	out.Write(data[:tagEnd])
+	out.WriteString(m.attrs)
+
+	if data[end-1] == '/' {
+		out.WriteString(">")
+		out.WriteString(m.content)
+		fmt.Fprintf(&out, "</%s>", strings.TrimPrefix(string(data[loc[0]:loc[1]-1]), "<"))
+	} else {
+		out.Write(data[tagEnd : end+1])
+		out.WriteString(m.content)
+	}
+
+	out.Write(data[end+1:])
+
+	return out.Bytes()
+}
+
+func (m xmlLimitMutation) check(t *testing.T, err error, refusal string) {
+	t.Helper()
+
+	if m.err == nil {
+		assert.Contains(t, strings.ToLower(refusal), "signature")
+		assert.NotContains(t, refusal, xmlrv.ErrTooDeep.Error())
+		assert.NotContains(t, refusal, xmlrv.ErrTooManyNamespaces.Error())
+
+		return
+	}
+
+	if err != nil {
+		assert.ErrorIs(t, err, m.err)
+	}
+
+	assert.Contains(t, refusal, m.err.Error())
+	assert.NotContains(t, strings.ToLower(refusal), "signature")
+}
+
 func xmlLimitBytes(t *testing.T, el *etree.Element) []byte {
 	t.Helper()
 
@@ -328,13 +304,9 @@ func xmlLimitBytes(t *testing.T, el *etree.Element) []byte {
 	return b
 }
 
-// encryptedAssertionTo returns an EncryptedAssertion of plaintext, which anyone can make with the certificate of
-// the service provider.
 func encryptedAssertionTo(t *testing.T, certificate *x509.Certificate, plaintext []byte) string {
 	t.Helper()
 
-	// GCM, as the plaintext of CBC is refused with xmlenc.ErrDecryptionFailed whatever the reason, and the tests
-	// look for the limit that refused it.
 	encrypter := xmlenc.OAEP()
 	encrypter.BlockCipher = xmlenc.AES128GCM
 
@@ -344,7 +316,6 @@ func encryptedAssertionTo(t *testing.T, certificate *x509.Certificate, plaintext
 	return `<saml:EncryptedAssertion>` + string(xmlLimitBytes(t, encryptedData)) + `</saml:EncryptedAssertion>`
 }
 
-// unsignedResponseWith returns an unsigned, otherwise valid, Response to the request id-1 with the content.
 func unsignedResponseWith(t *testing.T, sp *ServiceProvider, content ...string) []byte {
 	t.Helper()
 

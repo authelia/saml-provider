@@ -12,24 +12,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
 
-// opaqueSigner hides the concrete key type, as a key held in an HSM or KMS would.
 type opaqueSigner struct {
 	crypto.Signer
-}
-
-var ecdsaTestCurves = []struct {
-	name    string
-	curve   elliptic.Curve
-	method  string
-	newHash crypto.Hash
-}{
-	{"P-256", elliptic.P256(), dsig.ECDSASHA256SignatureMethod, crypto.SHA256},
-	{"P-384", elliptic.P384(), dsig.ECDSASHA384SignatureMethod, crypto.SHA384},
-	{"P-521", elliptic.P521(), dsig.ECDSASHA512SignatureMethod, crypto.SHA512},
 }
 
 func newECDSATestKey(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, *x509.Certificate) {

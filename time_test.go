@@ -58,12 +58,8 @@ func TestRelaxedTimeParse(t *testing.T) {
 	}
 }
 
-// TestElementTimesAreUTC checks that every time an Element method writes is in UTC with the Z designator and
-// no offset, as SAMLCore §1.3.3 requires, whatever the location of the time it is given, and is rounded to the
-// millisecond as MarshalXML writes it.
 func TestElementTimesAreUTC(t *testing.T) {
 	loc := time.FixedZone("AEDT", 11*60*60)
-	// A fraction of a millisecond, so that a time written without rounding to the millisecond fails too.
 	local := time.Date(2026, 11, 19, 8, 0, 0, 123600000, loc)
 	localPtr := &local
 

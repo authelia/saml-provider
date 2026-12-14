@@ -27,7 +27,6 @@ func TestIdentityProviderReadsRequestExtensions(t *testing.T) {
 		},
 	}
 
-	// The extensions are signed with the request, which is verified before they are read.
 	body := signedPostBody(t, &test.SP, func(request *AuthnRequest) { request.Extensions = extensionsTestValue() })
 
 	w := serveSSO(test, replayPostRequest(body, nil))
@@ -49,7 +48,6 @@ func TestIssuanceResponseExtensions(t *testing.T) {
 	require.True(t, len(tags) >= 3, "children: %v", tags)
 	assert.Equal(t, tags[:3], []string{"Issuer", "Signature", "Extensions"})
 
-	// The extensions are covered by the signature of the response, which the service provider accepts.
 	issuanceAccept(t, &test.SP, responseXML, []string{requestID})
 
 	var response Response
@@ -59,29 +57,12 @@ func TestIssuanceResponseExtensions(t *testing.T) {
 	assertExtensionsTamperBreaksSignature(t, &test.SP, responseEl)
 }
 
-// assertExtensionsTamperBreaksSignature checks that the signature of a copy of responseEl, whose extensions have
-// one value changed, no longer verifies.
-func assertExtensionsTamperBreaksSignature(t *testing.T, sp *ServiceProvider, responseEl *etree.Element) {
-	t.Helper()
-
-	require.NoError(t, sp.validateSignature(responseEl.Copy()))
-
-	tampered := responseEl.Copy()
-	hint := tampered.FindElement("./Extensions/Hint")
-	require.NotNil(t, hint)
-	require.True(t, hint.SelectAttrValue("kind", "") == "a")
-	hint.CreateAttr("kind", "b")
-
-	assert.NotNil(t, sp.validateSignature(tampered))
-}
-
 func TestIssuanceResponseExtensionsSignResponseWhenAssertionOnly(t *testing.T) {
 	test := issuanceTestIDP(t)
 	issuanceFor(test, ServiceProviderIssuance{Sign: SignAssertion, ResponseExtensions: extensionsTestValue()})
 
 	responseEl, responseXML, requestID := issuanceSSO(t, test)
 
-	// The extensions are outside the assertion, so the Response is signed to cover them.
 	response, assertion, _ := issuanceSignatures(t, &test.SP, responseEl)
 	assert.NotNil(t, response)
 	assert.NotNil(t, assertion)
@@ -100,7 +81,6 @@ func TestIssuanceResponseExtensionsCheckedOnlyForSSO(t *testing.T) {
 	_, err = req.Issuance(nil)
 	assert.ErrorContains(t, err, "ResponseExtensions")
 
-	// An assertion that answers a query is issued with no endpoint, and carries no extensions.
 	req.ACSEndpoint = nil
 	_, err = req.Issuance(nil)
 	assert.NoError(t, err)
@@ -178,4 +158,18 @@ func TestIssuanceReleasesAttributeExtensions(t *testing.T) {
 	assert.Equal(t, found.OriginalIssuer, "https://idp.example.com/saml")
 	assert.True(t, found.LastModified.Equal(lastModified))
 	assert.Equal(t, found.Attrs, attributeExtValue().Attrs)
+}
+
+func assertExtensionsTamperBreaksSignature(t *testing.T, sp *ServiceProvider, responseEl *etree.Element) {
+	t.Helper()
+
+	require.NoError(t, sp.validateSignature(responseEl.Copy()))
+
+	tampered := responseEl.Copy()
+	hint := tampered.FindElement("./Extensions/Hint")
+	require.NotNil(t, hint)
+	require.True(t, hint.SelectAttrValue("kind", "") == "a")
+	hint.CreateAttr("kind", "b")
+
+	assert.NotNil(t, sp.validateSignature(tampered))
 }

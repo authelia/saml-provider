@@ -29,11 +29,9 @@ func TestSPRequestsEncryptedNameID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted", *request.NameIDPolicy.Format)
 
-	// Errata E6: the request can't say which kind of identifier to encrypt, and the metadata may.
 	assert.Equal(t, []NameIDFormat{PersistentNameIDFormat}, test.SP.Metadata().SPSSODescriptors[0].NameIDFormats)
 }
 
-// The identity provider chooses the identifier it encrypts from the formats of the metadata of the service provider.
 func TestIDPEncryptsFormatOfSPMetadataForSPOfThisLibrary(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
 	test.IDP.NameIDProvider = DefaultNameIDProvider{Formats: []string{string(TransientNameIDFormat), string(EmailAddressNameIDFormat)}}
@@ -73,7 +71,6 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
 		require.NoError(t, err)
 
-		// The identity provider of this library lists AES-128-GCM first (SAMLProfiles §4.4.5).
 		assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 		assert.Equal(t, test.IDP.Metadata().EntityID, encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
 
@@ -92,7 +89,6 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, request.NameID)
 
-		// SAMLCore §6.2: the signature is calculated over the message which contains the EncryptedID.
 		keys, err := serviceProviderSigningKeys(test.SP.Metadata())
 		require.NoError(t, err)
 
@@ -158,7 +154,6 @@ func TestSPDoesNotSendNameIDItCannotEncrypt(t *testing.T) {
 			}}}}},
 			`the identity provider "https://idp.example.com" has no encryption key in its metadata that can be encrypted to`, "",
 		},
-		// ECDH-ES is only supported on P-256, P-384 and P-521, so a key on another curve is never encrypted to.
 		"ecdsa key on another curve": {
 			&EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []IDPSSODescriptor{{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{
 				KeyDescriptors: []KeyDescriptor{keyDescriptor("encryption", ecdsaCertificate.Raw), keyDescriptor("", ecdsaCertificate.Raw)},

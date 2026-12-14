@@ -16,8 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A bare RSA key is encrypted to like one in a certificate, and the EncryptedKey identifies it by its KeyValue
-// (XML Signature §4.4.2.2), as there is no certificate to identify it by.
 func TestRSAEncryptToBarePublicKey(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -27,7 +25,6 @@ func TestRSAEncryptToBarePublicKey(t *testing.T) {
 			el, err := encrypter.Encrypt(&key.PublicKey, []byte("<plaintext/>"), nil)
 			require.NoError(t, err)
 
-			// It is parsed again, as the receiver finds it.
 			doc := etree.NewDocument()
 			doc.SetRoot(el)
 
@@ -50,7 +47,6 @@ func TestRSAEncryptToBarePublicKey(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, new(big.Int).SetBytes(modulus).Cmp(key.N), 0)
 
-			// ds:CryptoBinary has no leading zero octet.
 			assert.True(t, modulus[0] != 0)
 			assert.Equal(t, rsaKeyValue.FindElement("./Exponent").Text(), "AQAB")
 

@@ -20,48 +20,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-const interopEntityID = "https://sp.example.com/saml2/metadata"
-
-func interopACS(index int, binding, location string, isDefault *bool) IndexedEndpoint {
-	return IndexedEndpoint{Index: index, Binding: binding, Location: location, IsDefault: isDefault}
-}
-
-func interopSP(descriptors ...SPSSODescriptor) *EntityDescriptor {
-	return &EntityDescriptor{EntityID: interopEntityID, SPSSODescriptors: descriptors}
-}
-
-func interopDescriptor(endpoints ...IndexedEndpoint) SPSSODescriptor {
-	return SPSSODescriptor{AssertionConsumerServices: endpoints}
-}
-
-func interopIDP(t *testing.T, metadata *EntityDescriptor) *IdentityProviderTest {
-	t.Helper()
-	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
-			if metadata == nil {
-				return nil, os.ErrNotExist
-			}
-
-			return metadata, nil
-		},
-	}
-	test.IDP.SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-			return &Session{ID: "f00d", NameID: "alice", UserName: "alice"}
-		},
-	}
-
-	return test
-}
-
-func interopValidate(test *IdentityProviderTest, attrs string) (*IdpAuthnRequest, error) {
-	buf := `<AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-1" Version="2.0" ` + attrs +
-		` IssueInstant="` + TimeNow().UTC().Format(time.RFC3339) + `">` + hardeningIssuer + `</AuthnRequest>`
-
-	return hardeningValidate(test, []byte(buf))
-}
-
 func TestIDPACSSelection(t *testing.T) {
 	const (
 		post     = HTTPPostBinding
@@ -213,7 +171,6 @@ func TestIDPInitiatedUsesDefaultACS(t *testing.T) {
 
 func TestIDPAssertionDeclaresQNamePrefixes(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	// An attribute is needed for the xs prefix to be used.
 	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
 	req := &IdpAuthnRequest{Now: TimeNow(), IDP: &test.IDP, RequestBuffer: hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer)}
 	req.HTTPRequest, _ = http.NewRequest("POST", "https://idp.example.com/saml/sso", nil)
@@ -226,13 +183,11 @@ func TestIDPAssertionDeclaresQNamePrefixes(t *testing.T) {
 	plaintext, err := xmlenc.Decrypt(test.SPKey, doc.FindElement("//EncryptedAssertion/EncryptedData"))
 	require.NoError(t, err)
 
-	// The plaintext stands alone once decrypted, so every prefix it uses must be declared in it.
 	decrypted := etree.NewDocument()
 	require.NoError(t, decrypted.ReadFromBytes(plaintext))
 	assert.Equal(t, "http://www.w3.org/2001/XMLSchema", decrypted.Root().SelectAttrValue("xmlns:xs", ""), string(plaintext))
 	assert.True(t, strings.Contains(string(plaintext), `xsi:type="xs:string"`), string(plaintext))
 
-	// Exclusive canonicalization drops the declaration, so the signature must still verify.
 	ctx := dsig.NewDefaultValidationContext(&dsig.MemoryX509CertificateStore{Roots: []*x509.Certificate{test.Certificate}})
 	ctx.Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
 	_, err = ctx.Validate(decrypted.Root())
@@ -252,7 +207,6 @@ func TestIDPOmitsEmptyAttributeStatement(t *testing.T) {
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 	assert.Len(t, req.Assertion.AttributeStatements, 0)
 
-	// The service provider requests no attributes, so none are released.
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
 	assert.Len(t, req.Assertion.AttributeStatements, 0)
 
@@ -321,7 +275,6 @@ func TestCacheDurationRejectsInvalidValue(t *testing.T) {
 }
 
 func TestCacheDurationJSON(t *testing.T) {
-	// Stored services are JSON, written by earlier versions when these fields were a time.Duration.
 	metadata := EntityDescriptor{}
 	require.NoError(t, json.Unmarshal([]byte(`{"SPSSODescriptors":[{"CacheDuration":3600000000000}],"AffiliationDescriptor":{"CacheDuration":7200000000000}}`), &metadata))
 	assert.Equal(t, XSDDuration("PT1H"), metadata.SPSSODescriptors[0].CacheDuration)
@@ -347,4 +300,44 @@ func TestCacheDurationJSON(t *testing.T) {
 	decoded = AffiliationDescriptor{}
 	require.NoError(t, json.Unmarshal(buf, &decoded))
 	assert.Nil(t, decoded.CacheDuration)
+}
+
+func interopACS(index int, binding, location string, isDefault *bool) IndexedEndpoint {
+	return IndexedEndpoint{Index: index, Binding: binding, Location: location, IsDefault: isDefault}
+}
+
+func interopSP(descriptors ...SPSSODescriptor) *EntityDescriptor {
+	return &EntityDescriptor{EntityID: interopEntityID, SPSSODescriptors: descriptors}
+}
+
+func interopDescriptor(endpoints ...IndexedEndpoint) SPSSODescriptor {
+	return SPSSODescriptor{AssertionConsumerServices: endpoints}
+}
+
+func interopIDP(t *testing.T, metadata *EntityDescriptor) *IdentityProviderTest {
+	t.Helper()
+	test := NewIdentityProviderTest(t, applyKey)
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+			if metadata == nil {
+				return nil, os.ErrNotExist
+			}
+
+			return metadata, nil
+		},
+	}
+	test.IDP.SessionProvider = &mockSessionProvider{
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+			return &Session{ID: "f00d", NameID: "alice", UserName: "alice"}
+		},
+	}
+
+	return test
+}
+
+func interopValidate(test *IdentityProviderTest, attrs string) (*IdpAuthnRequest, error) {
+	buf := `<AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-1" Version="2.0" ` + attrs +
+		` IssueInstant="` + TimeNow().UTC().Format(time.RFC3339) + `">` + hardeningIssuer + `</AuthnRequest>`
+
+	return hardeningValidate(test, []byte(buf))
 }

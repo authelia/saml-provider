@@ -22,118 +22,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-const simpleSignTestBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign"
-
-// simpleSign returns the signature of signed, which a test writes out as SimpleSign §2.5 has it, by the service provider.
-func simpleSign(t *testing.T, sp *ServiceProvider, signed string) string {
-	t.Helper()
-
-	digest := sha256.Sum256([]byte(signed))
-	signature, err := rsa.SignPKCS1v15(nil, sp.Key.(*rsa.PrivateKey), crypto.SHA256, digest[:])
-	require.NoError(t, err)
-
-	return base64.StdEncoding.EncodeToString(signature)
-}
-
-// elementXML returns the XML of the element.
-func elementXML(t *testing.T, el *etree.Element) string {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	doc.SetRoot(el)
-
-	return mustString(t, doc)
-}
-
-func mustString(t *testing.T, doc *etree.Document) string {
-	t.Helper()
-
-	out, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	return out
-}
-
-func withoutSignatures(sp ServiceProvider) *ServiceProvider {
-	sp.SignatureMethod = ""
-
-	return &sp
-}
-
-// simpleSignedForm returns the form of a message that the service provider signed.
-func simpleSignedForm(t *testing.T, sp *ServiceProvider, parameter, message, relayState string) url.Values {
-	t.Helper()
-
-	signed := parameter + "=" + message
-	form := url.Values{parameter: {base64.StdEncoding.EncodeToString([]byte(message))}}
-
-	if relayState != "" {
-		signed += "&RelayState=" + relayState
-
-		form.Set("RelayState", relayState)
-	}
-
-	signed += "&SigAlg=" + dsig.RSASHA256SignatureMethod
-
-	form.Set("SigAlg", dsig.RSASHA256SignatureMethod)
-	form.Set("Signature", simpleSign(t, sp, signed))
-
-	return form
-}
-
-func postForm(target string, form url.Values) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	return r
-}
-
-func simpleSignAuthnRequest(t *testing.T, test *IdentityProviderTest, mutate func(*AuthnRequest)) string {
-	t.Helper()
-
-	request, err := withoutSignatures(test.SP).MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	if mutate != nil {
-		mutate(request)
-	}
-
-	return elementXML(t, request.Element())
-}
-
-// formFields returns the fields of the form in body.
-func formFields(body string) map[string]string {
-	fields := map[string]string{}
-	for _, match := range regexp.MustCompile(`name="(\w+)" value="([^"]*)"`).FindAllStringSubmatch(body, -1) {
-		fields[match[1]] = html.UnescapeString(match[2])
-	}
-
-	return fields
-}
-
-// verifySimpleSigned checks the signature in the form of a message that the identity provider sent, and returns its XML.
-func verifySimpleSigned(t *testing.T, test *IdentityProviderTest, body, parameter string) string {
-	t.Helper()
-
-	fields := formFields(body)
-	message, err := base64.StdEncoding.DecodeString(fields[parameter])
-	require.NoError(t, err)
-
-	signed := parameter + "=" + string(message)
-	if relayState, ok := fields["RelayState"]; ok {
-		signed += "&RelayState=" + relayState
-	}
-
-	require.Equal(t, dsig.RSASHA256SignatureMethod, fields["SigAlg"], body)
-
-	digest := sha256.Sum256([]byte(signed + "&SigAlg=" + fields["SigAlg"]))
-	signature, err := base64.StdEncoding.DecodeString(fields["Signature"])
-	require.NoError(t, err)
-	require.NoError(t, rsa.VerifyPKCS1v15(test.IDP.Certificate.PublicKey.(*rsa.PublicKey), crypto.SHA256, digest[:], signature))
-
-	return string(message)
-}
-
 func TestSimpleSignAuthnRequest(t *testing.T) {
 	wrapped := func(value string) string { return value[:64] + "\r\n" + value[64:] + "\n" }
 
@@ -202,18 +90,6 @@ func TestSimpleSignAuthnRequest(t *testing.T) {
 	}
 }
 
-func signEmptyRelayState(t *testing.T, test *IdentityProviderTest, form url.Values) {
-	t.Helper()
-
-	message, err := base64.StdEncoding.DecodeString(form.Get("SAMLRequest"))
-	require.NoError(t, err)
-
-	form.Set("RelayState", "")
-	form.Set("Signature", simpleSign(t, &test.SP, "SAMLRequest="+string(message)+"&RelayState=&SigAlg="+form.Get("SigAlg")))
-}
-
-// The parts of what is signed are not escaped, so the same octets can be divided between the message and the RelayState in
-// more than one way. Only the way it was signed is accepted.
 func TestSimpleSignBoundary(t *testing.T) {
 	for name, relayState := range map[string]string{
 		"not an entity": "relay",
@@ -234,7 +110,6 @@ func TestSimpleSignBoundary(t *testing.T) {
 		})
 	}
 
-	// What follows the message is refused even if the service provider did sign it.
 	for _, after := range []string{"text", "<!-- c --><b/>", "&amp;RelayState=relay"} {
 		test := signatureTestIDP(t)
 		form := simpleSignedForm(t, &test.SP, "SAMLRequest", simpleSignAuthnRequest(t, test, nil)+after, "")
@@ -253,7 +128,6 @@ func TestSimpleSignBoundary(t *testing.T) {
 	}
 }
 
-// A message may also have an enveloped signature, and then both must be valid (SimpleSign §2.4).
 func TestSimpleSignWithEnvelopedSignature(t *testing.T) {
 	test := signatureTestIDP(t)
 
@@ -269,7 +143,6 @@ func TestSimpleSignWithEnvelopedSignature(t *testing.T) {
 	require.Error(t, req.Validate())
 }
 
-// A login form re-presents the request with its signature.
 func TestSimpleSignResume(t *testing.T) {
 	for _, relayState := range []string{"relay", ""} {
 		test := signatureTestIDP(t)
@@ -283,19 +156,6 @@ func TestSimpleSignResume(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, second.Validate())
 		assert.Equal(t, relayState, second.RelayState)
-	}
-}
-
-// withSimpleSignEndpoints has the service provider list only endpoints of the binding.
-func withSimpleSignEndpoints(test *IdentityProviderTest) {
-	metadata := test.SP.Metadata()
-	role := &metadata.SPSSODescriptors[0]
-	role.AssertionConsumerServices = []IndexedEndpoint{{Binding: simpleSignTestBinding, Location: "https://sp.example.com/saml2/acs", Index: 1}}
-	role.SingleLogoutServices = []Endpoint{{Binding: simpleSignTestBinding, Location: "https://sp.example.com/saml2/slo"}}
-	role.ManageNameIDServices = []Endpoint{{Binding: simpleSignTestBinding, Location: manageNameIDTestSPURL}}
-
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
 	}
 }
 
@@ -328,7 +188,6 @@ func TestSimpleSignResponse(t *testing.T) {
 			assert.Equal(t, StatusSuccess, response.Status.StatusCode.Value)
 			assert.Equal(t, "https://sp.example.com/saml2/acs", response.Destination)
 
-			// What the IssuancePolicy has signed still is.
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(sent))
 			_, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.IDP.Certificate}), anySignaturePolicy)
@@ -337,7 +196,6 @@ func TestSimpleSignResponse(t *testing.T) {
 	}
 }
 
-// The form of the HTTP-POST binding has neither of the fields, which would make it one of the other binding.
 func TestPostFormHasNoSimpleSignature(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	test.SP.LogoutBindings = []string{HTTPPostBinding}
@@ -392,7 +250,6 @@ func TestSimpleSignLogoutPropagation(t *testing.T) {
 	assert.Equal(t, "alice", request.NameID.Value)
 	assert.Equal(t, state.ID, formFields(w.Body.String())["RelayState"])
 
-	// The participant answers on the same binding.
 	response, err := withoutSignatures(test.SP).MakeLogoutResponse(logoutTestSLOURL, request.ID)
 	require.NoError(t, err)
 
@@ -402,7 +259,6 @@ func TestSimpleSignLogoutPropagation(t *testing.T) {
 	_, err = validateLogoutResponse(test, postForm(logoutTestSLOURL, form), state)
 	require.NoError(t, err)
 
-	// A signature of a request isn't one of a response.
 	form.Set("Signature", simpleSignedForm(t, &test.SP, "SAMLRequest", message, state.ID).Get("Signature"))
 	_, err = validateLogoutResponse(test, postForm(logoutTestSLOURL, form), state)
 	assert.Contains(t, errorDebug(err), "no currently valid key")
@@ -436,7 +292,6 @@ func TestSimpleSignManageNameID(t *testing.T) {
 	assert.Equal(t, StatusSuccess, response.Status.StatusCode.Value)
 }
 
-// SimpleSign §2.9: the endpoints of the binding are in the metadata, and those of a service provider are read.
 func TestSimpleSignMetadata(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	test.IDP.ManageNameIDURL = mustParseURL(manageNameIDTestURL)
@@ -453,4 +308,131 @@ func TestSimpleSignMetadata(t *testing.T) {
 
 	err := xml.Unmarshal([]byte(entityMetadata("", spRole("", `<md:AssertionConsumerService index="1" Binding="`+simpleSignTestBinding+`" Location="javascript:alert(1)"/>`))), &EntityDescriptor{})
 	assert.ErrorContains(t, err, "invalid url scheme")
+}
+
+func simpleSign(t *testing.T, sp *ServiceProvider, signed string) string {
+	t.Helper()
+
+	digest := sha256.Sum256([]byte(signed))
+	signature, err := rsa.SignPKCS1v15(nil, sp.Key.(*rsa.PrivateKey), crypto.SHA256, digest[:])
+	require.NoError(t, err)
+
+	return base64.StdEncoding.EncodeToString(signature)
+}
+
+func elementXML(t *testing.T, el *etree.Element) string {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	doc.SetRoot(el)
+
+	return mustString(t, doc)
+}
+
+func mustString(t *testing.T, doc *etree.Document) string {
+	t.Helper()
+
+	out, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	return out
+}
+
+func withoutSignatures(sp ServiceProvider) *ServiceProvider {
+	sp.SignatureMethod = ""
+
+	return &sp
+}
+
+func simpleSignedForm(t *testing.T, sp *ServiceProvider, parameter, message, relayState string) url.Values {
+	t.Helper()
+
+	signed := parameter + "=" + message
+	form := url.Values{parameter: {base64.StdEncoding.EncodeToString([]byte(message))}}
+
+	if relayState != "" {
+		signed += "&RelayState=" + relayState
+
+		form.Set("RelayState", relayState)
+	}
+
+	signed += "&SigAlg=" + dsig.RSASHA256SignatureMethod
+
+	form.Set("SigAlg", dsig.RSASHA256SignatureMethod)
+	form.Set("Signature", simpleSign(t, sp, signed))
+
+	return form
+}
+
+func postForm(target string, form url.Values) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	return r
+}
+
+func simpleSignAuthnRequest(t *testing.T, test *IdentityProviderTest, mutate func(*AuthnRequest)) string {
+	t.Helper()
+
+	request, err := withoutSignatures(test.SP).MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	if mutate != nil {
+		mutate(request)
+	}
+
+	return elementXML(t, request.Element())
+}
+
+func formFields(body string) map[string]string {
+	fields := map[string]string{}
+	for _, match := range regexp.MustCompile(`name="(\w+)" value="([^"]*)"`).FindAllStringSubmatch(body, -1) {
+		fields[match[1]] = html.UnescapeString(match[2])
+	}
+
+	return fields
+}
+
+func verifySimpleSigned(t *testing.T, test *IdentityProviderTest, body, parameter string) string {
+	t.Helper()
+
+	fields := formFields(body)
+	message, err := base64.StdEncoding.DecodeString(fields[parameter])
+	require.NoError(t, err)
+
+	signed := parameter + "=" + string(message)
+	if relayState, ok := fields["RelayState"]; ok {
+		signed += "&RelayState=" + relayState
+	}
+
+	require.Equal(t, dsig.RSASHA256SignatureMethod, fields["SigAlg"], body)
+
+	digest := sha256.Sum256([]byte(signed + "&SigAlg=" + fields["SigAlg"]))
+	signature, err := base64.StdEncoding.DecodeString(fields["Signature"])
+	require.NoError(t, err)
+	require.NoError(t, rsa.VerifyPKCS1v15(test.IDP.Certificate.PublicKey.(*rsa.PublicKey), crypto.SHA256, digest[:], signature))
+
+	return string(message)
+}
+
+func signEmptyRelayState(t *testing.T, test *IdentityProviderTest, form url.Values) {
+	t.Helper()
+
+	message, err := base64.StdEncoding.DecodeString(form.Get("SAMLRequest"))
+	require.NoError(t, err)
+
+	form.Set("RelayState", "")
+	form.Set("Signature", simpleSign(t, &test.SP, "SAMLRequest="+string(message)+"&RelayState=&SigAlg="+form.Get("SigAlg")))
+}
+
+func withSimpleSignEndpoints(test *IdentityProviderTest) {
+	metadata := test.SP.Metadata()
+	role := &metadata.SPSSODescriptors[0]
+	role.AssertionConsumerServices = []IndexedEndpoint{{Binding: simpleSignTestBinding, Location: "https://sp.example.com/saml2/acs", Index: 1}}
+	role.SingleLogoutServices = []Endpoint{{Binding: simpleSignTestBinding, Location: "https://sp.example.com/saml2/slo"}}
+	role.ManageNameIDServices = []Endpoint{{Binding: simpleSignTestBinding, Location: manageNameIDTestSPURL}}
+
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	}
 }

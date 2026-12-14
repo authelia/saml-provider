@@ -18,18 +18,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-// encryptedKeyCiphertext returns the RSA ciphertext of the EncryptedKey of an EncryptedData element.
-func encryptedKeyCiphertext(t *testing.T, el *etree.Element) []byte {
-	t.Helper()
-
-	value := el.FindElement("./KeyInfo/EncryptedKey/CipherData/CipherValue")
-	require.NotNil(t, value)
-	ciphertext, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value.Text()))
-	require.NoError(t, err)
-
-	return ciphertext
-}
-
 func TestGCMKeySizes(t *testing.T) {
 	for _, tc := range []struct {
 		cipher    BlockCipher
@@ -51,7 +39,6 @@ func TestGCMKeySizes(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.algorithm, el.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
-			// The default registry decrypts every GCM key size.
 			plaintext, err := Decrypt(key, el)
 			require.NoError(t, err)
 			assert.Equal(t, "plaintext", string(plaintext))
@@ -73,13 +60,11 @@ func TestOAEPMGF1PAlwaysMasksWithSHA1(t *testing.T) {
 			encrypter := OAEP()
 			encrypter.BlockCipher = AES128CBC
 			encrypter.DigestMethod = tc.digest
-			encrypter.MGFHash = crypto.SHA512 // ignored, as RSA-OAEP-MGF1P fixes MGF1 with SHA-1.
+			encrypter.MGFHash = crypto.SHA512
 			el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 			require.NoError(t, err)
 			assert.Nil(t, el.FindElement("./KeyInfo/EncryptedKey/EncryptionMethod/MGF"))
 
-			// XML Encryption §5.4.2 fixes the mask generation function of RSA-OAEP-MGF1P to MGF1 with SHA-1,
-			// whatever the digest.
 			_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), &rsa.OAEPOptions{Hash: tc.hash, MGFHash: crypto.SHA1})
 			require.NoError(t, err)
 
@@ -132,7 +117,6 @@ func TestOAEP11RoundTrip(t *testing.T) {
 				_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), &rsa.OAEPOptions{Hash: digest.hash, MGFHash: mgf.want})
 				require.NoError(t, err)
 
-				// Serialise and parse so that namespaces are resolved as a receiver would see them.
 				doc := etree.NewDocument()
 				doc.SetRoot(el)
 				buf, err := doc.WriteToBytes()
@@ -181,7 +165,6 @@ func TestOAEPDecryptsXMLSec1Ciphertexts(t *testing.T) {
 	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	require.NoError(t, err)
 
-	// These were made by xmlsec1 1.3.13 (OpenSSL), an independent implementation of XML Encryption.
 	for _, name := range []string{
 		"xmlsec1-mgf1p-sha256-aes256gcm.xml",
 		"xmlsec1-oaep11-sha256-mgf1sha512-aes192gcm.xml",
@@ -199,13 +182,6 @@ func TestOAEPDecryptsXMLSec1Ciphertexts(t *testing.T) {
 		})
 	}
 }
-
-// sha384DigestMethod is a DigestMethod defined outside this package, which identifies its hash with CryptoHash.
-type sha384DigestMethod struct{}
-
-func (sha384DigestMethod) Algorithm() string       { return "http://www.w3.org/2001/04/xmldsig-more#sha384" }
-func (sha384DigestMethod) Hash() hash.Hash         { return sha512.New384() }
-func (sha384DigestMethod) CryptoHash() crypto.Hash { return crypto.SHA384 }
 
 func TestOAEPDecryptsWithARegisteredDigestMethod(t *testing.T) {
 	digest := sha384DigestMethod{}
@@ -227,21 +203,6 @@ func TestOAEPDecryptsWithARegisteredDigestMethod(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "plaintext", string(plaintext))
 }
-
-// plainSHA384DigestMethod is a DigestMethod defined outside this package which doesn't implement CryptoHasher, as
-// DigestMethods written before it existed don't. Its standard identifier identifies its hash.
-type plainSHA384DigestMethod struct{}
-
-func (plainSHA384DigestMethod) Algorithm() string {
-	return "http://www.w3.org/2001/04/xmldsig-more#sha384"
-}
-func (plainSHA384DigestMethod) Hash() hash.Hash { return sha512.New384() }
-
-// unknownDigestMethod has an identifier that identifies no hash function and doesn't implement CryptoHasher.
-type unknownDigestMethod struct{}
-
-func (unknownDigestMethod) Algorithm() string { return "urn:example:digest" }
-func (unknownDigestMethod) Hash() hash.Hash   { return sha512.New384() }
 
 func TestOAEPDecryptsWithARegisteredDigestMethodWithoutCryptoHash(t *testing.T) {
 	digest := plainSHA384DigestMethod{}
@@ -272,3 +233,36 @@ func TestOAEPRefusesADigestMethodWithAnUnknownHash(t *testing.T) {
 	_, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 	assert.ErrorContains(t, err, "urn:example:digest")
 }
+
+func encryptedKeyCiphertext(t *testing.T, el *etree.Element) []byte {
+	t.Helper()
+
+	value := el.FindElement("./KeyInfo/EncryptedKey/CipherData/CipherValue")
+	require.NotNil(t, value)
+	ciphertext, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value.Text()))
+	require.NoError(t, err)
+
+	return ciphertext
+}
+
+type sha384DigestMethod struct{}
+
+func (sha384DigestMethod) Algorithm() string { return "http://www.w3.org/2001/04/xmldsig-more#sha384" }
+
+func (sha384DigestMethod) Hash() hash.Hash { return sha512.New384() }
+
+func (sha384DigestMethod) CryptoHash() crypto.Hash { return crypto.SHA384 }
+
+type plainSHA384DigestMethod struct{}
+
+func (plainSHA384DigestMethod) Algorithm() string {
+	return "http://www.w3.org/2001/04/xmldsig-more#sha384"
+}
+
+func (plainSHA384DigestMethod) Hash() hash.Hash { return sha512.New384() }
+
+type unknownDigestMethod struct{}
+
+func (unknownDigestMethod) Algorithm() string { return "urn:example:digest" }
+
+func (unknownDigestMethod) Hash() hash.Hash { return sha512.New384() }

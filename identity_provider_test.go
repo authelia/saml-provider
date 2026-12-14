@@ -30,157 +30,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-type IdentityProviderTest struct {
-	SPKey         *rsa.PrivateKey
-	SPCertificate *x509.Certificate
-	SP            ServiceProvider
-
-	Key             crypto.PrivateKey
-	Signer          crypto.Signer
-	Certificate     *x509.Certificate
-	SessionProvider SessionProvider
-	IDP             IdentityProvider
-
-	// Events is the Observer of IDP, which records what it reports.
-	Events *RecordingObserver
-}
-
-func mustParseURL(s string) url.URL {
-	rv, err := url.Parse(s)
-	if err != nil {
-		panic(err)
-	}
-
-	return *rv
-}
-
-func mustParsePrivateKey(pemStr []byte) crypto.Signer {
-	b, _ := pem.Decode(pemStr)
-	if b == nil {
-		panic("cannot parse PEM")
-	}
-
-	k, err := x509.ParsePKCS1PrivateKey(b.Bytes)
-	if err != nil {
-		panic(err)
-	}
-
-	return k
-}
-
-func mustParseCertificate(pemStr []byte) *x509.Certificate {
-	b, _ := pem.Decode(pemStr)
-	if b == nil {
-		panic("cannot parse PEM")
-	}
-
-	cert, err := x509.ParseCertificate(b.Bytes)
-	if err != nil {
-		panic(err)
-	}
-
-	return cert
-}
-
-// idpTestOpts are options that can be applied to the identity provider.
-type idpTestOpts struct {
-	apply func(*testing.T, *IdentityProviderTest)
-}
-
-// applyKey will set the private key for the identity provider.
-var applyKey = idpTestOpts{
-	apply: func(t *testing.T, test *IdentityProviderTest) {
-		test.Key = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
-		(&test.IDP).Key = test.Key
-	},
-}
-
-// applySigner will set the signer for the identity provider.
-var applySigner = idpTestOpts{
-	apply: func(t *testing.T, test *IdentityProviderTest) {
-		test.Signer = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
-		(&test.IDP).Signer = test.Signer
-	},
-}
-
-// legacyFixtureEncryptionKeyEnforcer accepts the RSA-1024 fixture certificates in testdata,
-// which are expired at the mocked time.
-var legacyFixtureEncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}
-
-func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProviderTest {
-	test := IdentityProviderTest{}
-	TimeNow = func() time.Time {
-		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Mon Dec 1 01:57:09 UTC 2015")
-		return rv
-	}
-	RandReader = &testRandomReader{}                // TODO(ross): remove this and use the below generator.
-	xmlenc.RandReader = rand.New(rand.NewSource(0)) //nolint:gosec  // deterministic random numbers for tests
-
-	test.SPKey = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
-	test.SPCertificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
-	test.SP = ServiceProvider{
-		Key:         test.SPKey,
-		Certificate: test.SPCertificate,
-		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
-		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-
-	test.Certificate = mustParseCertificate(golden.Get(t, "idp_cert.pem"))
-
-	test.Events = &RecordingObserver{}
-
-	test.IDP = IdentityProvider{
-		Observer:    test.Events,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
-		SSOURL:      mustParseURL("https://idp.example.com/saml/sso"),
-		ServiceProviderProvider: &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-				if serviceProviderID == test.SP.MetadataURL.String() {
-					return test.SP.Metadata(), nil
-				}
-
-				return nil, os.ErrNotExist
-			},
-		},
-		SessionProvider: &mockSessionProvider{
-			GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
-				return nil
-			},
-		},
-		// The fixture sp_cert.pem is an RSA-1024 certificate which expired in 2014, before the mocked
-		// time, and the golden files are encrypted to it. Tests of the default policy set this to nil.
-		EncryptionKeyEnforcer: legacyFixtureEncryptionKeyEnforcer,
-	}
-
-	// apply the test options.
-	for _, opt := range opts {
-		opt.apply(t, &test)
-	}
-
-	// bind the service provider and the IDP.
-	test.SP.IDPMetadata = test.IDP.Metadata()
-
-	return &test
-}
-
-type mockSessionProvider struct {
-	GetSessionFunc func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
-}
-
-func (msp *mockSessionProvider) GetSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
-	return msp.GetSessionFunc(w, r, req)
-}
-
-type mockServiceProviderProvider struct {
-	GetServiceProviderFunc func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error)
-}
-
-func (mspp *mockServiceProviderProvider) GetServiceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-	return mspp.GetServiceProviderFunc(r, serviceProviderID)
-}
-
 func TestIDPCanProduceMetadata(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	expected := &EntityDescriptor{
@@ -529,10 +378,6 @@ func TestIDPCanValidate(t *testing.T) {
 	assert.Equal(t, errorDebug(req.Validate()), "cannot find assertion consumer service: file does not exist")
 }
 
-// testTransientNameID is the transient NameID that DefaultNameIDProvider makes from the bytes of
-// testRandomReader that follow an assertion ID, which is the first value it's asked for.
-const testTransientNameID = "KCosLjAyNDY4Ojw-QEJERg"
-
 func TestIDPMakeAssertion(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	req := IdpAuthnRequest{
@@ -603,12 +448,10 @@ func TestIDPMakeAssertion(t *testing.T) {
 				},
 			},
 		},
-		// The service provider requests no attributes, so none are released.
 		AttributeStatements: nil,
 	}
 	assert.Equal(t, expected, req.Assertion)
 
-	// Every candidate attribute, when the policy releases them all.
 	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
 	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
 		ID:             "f00df00df00d",
@@ -726,7 +569,6 @@ func TestIDPMakeAssertion(t *testing.T) {
 
 func TestIDPMarshalAssertion(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	// This test is about how an attribute is marshalled, not which are released.
 	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
 	req := IdpAuthnRequest{
 		Now: TimeNow(),
@@ -756,7 +598,6 @@ func TestIDPMarshalAssertion(t *testing.T) {
 	err = req.MakeAssertionEl()
 	assert.NoError(t, err)
 
-	// Compare the plaintext first.
 	expectedPlaintext := "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"id-00020406080a0c0e10121416181a1c1e20222426\" IssueInstant=\"2015-12-01T01:57:09Z\" Version=\"2.0\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"><saml:Issuer Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:entity\">https://idp.example.com/saml/metadata</saml:Issuer><ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/><ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"/><ds:Reference URI=\"#id-00020406080a0c0e10121416181a1c1e20222426\"><ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/></ds:Transforms><ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/><ds:DigestValue>eXilpg5V551DRXah0JhblbiBMJJMoFl6buWGO4PaDxI=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>ZcvNAtuKliFyvs7FTrYE4+/zkJJvORMmlubput5nalwJGLv6ToBKobIb4KnSHkau5Gg68n8d0cEYhN2GuE7vEQU+bRa3wHAhPXvfEsvPBtnIaeN69zb6CXXFAuiwDKIVu0yK9yOm9hJLdpjnRJjXpkBBllTou3ck0PlDzTpA5TE=</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UECAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoXDTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28xEjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTvSPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gfnqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90DvTLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ==</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:transient\" NameQualifier=\"https://idp.example.com/saml/metadata\" SPNameQualifier=\"https://sp.example.com/saml2/metadata\">" + testTransientNameID + "</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData InResponseTo=\"id-00020406080a0c0e10121416181a1c1e\" NotOnOrAfter=\"2015-12-01T01:58:39Z\" Recipient=\"https://sp.example.com/saml2/acs\"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore=\"2015-12-01T01:54:09Z\" NotOnOrAfter=\"2015-12-01T01:58:39Z\"><saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"0001-01-01T00:00:00Z\"><saml:SubjectLocality/><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement><saml:AttributeStatement><saml:Attribute xmlns:x500=\"urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500\" FriendlyName=\"uid\" Name=\"urn:oid:0.9.2342.19200300.100.1.1\" NameFormat=\"urn:oasis:names:tc:SAML:2.0:attrname-format:uri\" x500:Encoding=\"LDAP\"><saml:AttributeValue xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"xs:string\">alice</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>"
 	actualPlaintext := ""
 	{
@@ -788,50 +629,6 @@ func TestIDPMakeResponseSigner(t *testing.T) {
 	test := NewIdentityProviderTest(t, applySigner)
 
 	testMakeResponse(t, test)
-}
-
-func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
-	req := IdpAuthnRequest{
-		Now:           TimeNow(),
-		IDP:           &test.IDP,
-		RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
-	}
-	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
-	err := req.Validate()
-	assert.NoError(t, err)
-	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
-		ID:       "f00df00df00d",
-		NameID:   "alice",
-		UserName: "alice",
-	})
-	assert.NoError(t, err)
-	err = req.MakeAssertionEl()
-	assert.NoError(t, err)
-
-	req.AssertionEl = etree.NewElement("this-is-an-encrypted-assertion")
-	err = req.MakeResponse()
-	assert.NoError(t, err)
-
-	certificateStore := &dsig.MemoryX509CertificateStore{
-		Roots: []*x509.Certificate{
-			req.IDP.Certificate,
-		},
-	}
-	validationCtx := dsig.NewDefaultValidationContext(certificateStore)
-	validationCtx.Clock = dsig.NewFakeClockAt(req.IDP.Certificate.NotBefore)
-	_, err = validationCtx.Validate(req.ResponseEl)
-	assert.NoError(t, err)
-
-	response := Response{}
-	err = unmarshalEtreeHack(req.ResponseEl, &response)
-	assert.NoError(t, err)
-
-	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
-	doc.Indent(2)
-	responseStr, err := doc.WriteToString()
-	assert.NoError(t, err)
-	golden.Assert(t, responseStr, "TestIDPMakeResponse_response.xml")
 }
 
 func TestIDPWriteResponse(t *testing.T) {
@@ -987,7 +784,6 @@ func TestIDPRequestedAttributes(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	// Only the attributes that the service provider requests are released, under its own names.
 	expectedAttributes := []AttributeStatement{{
 		Attributes: []Attribute{
 			{
@@ -1124,14 +920,12 @@ func TestIDPHTTPCanHandleSSORequest(t *testing.T) {
 	test.IDP.Handler().ServeHTTP(w, r)
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	// rejects requests that are invalid.
 	w = httptest.NewRecorder()
 	r, _ = http.NewRequest("GET", "https://idp.example.com/saml/sso?RelayState=ThisIsTheRelayState&"+
 		"SAMLRequest=PEF1dGhuUmVxdWVzdA%3D%3D", nil)
 	test.IDP.Handler().ServeHTTP(w, r)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	// rejects requests that contain malformed XML.
 	{
 		a, _ := url.QueryUnescape(validRequest)
 		b, _ := base64.StdEncoding.DecodeString(a)
@@ -1153,4 +947,173 @@ func TestIDPHTTPCanHandleSSORequest(t *testing.T) {
 		test.IDP.Handler().ServeHTTP(w, r)
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	}
+}
+
+type IdentityProviderTest struct {
+	SPKey         *rsa.PrivateKey
+	SPCertificate *x509.Certificate
+	SP            ServiceProvider
+
+	Key             crypto.PrivateKey
+	Signer          crypto.Signer
+	Certificate     *x509.Certificate
+	SessionProvider SessionProvider
+	IDP             IdentityProvider
+
+	Events *RecordingObserver
+}
+
+func mustParseURL(s string) url.URL {
+	rv, err := url.Parse(s)
+	if err != nil {
+		panic(err)
+	}
+
+	return *rv
+}
+
+func mustParsePrivateKey(pemStr []byte) crypto.Signer {
+	b, _ := pem.Decode(pemStr)
+	if b == nil {
+		panic("cannot parse PEM")
+	}
+
+	k, err := x509.ParsePKCS1PrivateKey(b.Bytes)
+	if err != nil {
+		panic(err)
+	}
+
+	return k
+}
+
+func mustParseCertificate(pemStr []byte) *x509.Certificate {
+	b, _ := pem.Decode(pemStr)
+	if b == nil {
+		panic("cannot parse PEM")
+	}
+
+	cert, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		panic(err)
+	}
+
+	return cert
+}
+
+type idpTestOpts struct {
+	apply func(*testing.T, *IdentityProviderTest)
+}
+
+func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProviderTest {
+	test := IdentityProviderTest{}
+	TimeNow = func() time.Time {
+		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Mon Dec 1 01:57:09 UTC 2015")
+		return rv
+	}
+	RandReader = &testRandomReader{}
+	xmlenc.RandReader = rand.New(rand.NewSource(0)) //nolint:gosec  // deterministic random numbers for tests
+
+	test.SPKey = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
+	test.SPCertificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
+	test.SP = ServiceProvider{
+		Key:         test.SPKey,
+		Certificate: test.SPCertificate,
+		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
+		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
+		IDPMetadata: &EntityDescriptor{},
+	}
+
+	test.Certificate = mustParseCertificate(golden.Get(t, "idp_cert.pem"))
+
+	test.Events = &RecordingObserver{}
+
+	test.IDP = IdentityProvider{
+		Observer:    test.Events,
+		Certificate: test.Certificate,
+		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
+		SSOURL:      mustParseURL("https://idp.example.com/saml/sso"),
+		ServiceProviderProvider: &mockServiceProviderProvider{
+			GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+				if serviceProviderID == test.SP.MetadataURL.String() {
+					return test.SP.Metadata(), nil
+				}
+
+				return nil, os.ErrNotExist
+			},
+		},
+		SessionProvider: &mockSessionProvider{
+			GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
+				return nil
+			},
+		},
+		EncryptionKeyEnforcer: legacyFixtureEncryptionKeyEnforcer,
+	}
+
+	for _, opt := range opts {
+		opt.apply(t, &test)
+	}
+
+	test.SP.IDPMetadata = test.IDP.Metadata()
+
+	return &test
+}
+
+type mockSessionProvider struct {
+	GetSessionFunc func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+}
+
+func (msp *mockSessionProvider) GetSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+	return msp.GetSessionFunc(w, r, req)
+}
+
+type mockServiceProviderProvider struct {
+	GetServiceProviderFunc func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error)
+}
+
+func (mspp *mockServiceProviderProvider) GetServiceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	return mspp.GetServiceProviderFunc(r, serviceProviderID)
+}
+
+func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
+	req := IdpAuthnRequest{
+		Now:           TimeNow(),
+		IDP:           &test.IDP,
+		RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
+	}
+	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
+	err := req.Validate()
+	assert.NoError(t, err)
+	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
+		ID:       "f00df00df00d",
+		NameID:   "alice",
+		UserName: "alice",
+	})
+	assert.NoError(t, err)
+	err = req.MakeAssertionEl()
+	assert.NoError(t, err)
+
+	req.AssertionEl = etree.NewElement("this-is-an-encrypted-assertion")
+	err = req.MakeResponse()
+	assert.NoError(t, err)
+
+	certificateStore := &dsig.MemoryX509CertificateStore{
+		Roots: []*x509.Certificate{
+			req.IDP.Certificate,
+		},
+	}
+	validationCtx := dsig.NewDefaultValidationContext(certificateStore)
+	validationCtx.Clock = dsig.NewFakeClockAt(req.IDP.Certificate.NotBefore)
+	_, err = validationCtx.Validate(req.ResponseEl)
+	assert.NoError(t, err)
+
+	response := Response{}
+	err = unmarshalEtreeHack(req.ResponseEl, &response)
+	assert.NoError(t, err)
+
+	doc := etree.NewDocument()
+	doc.SetRoot(req.ResponseEl)
+	doc.Indent(2)
+	responseStr, err := doc.WriteToString()
+	assert.NoError(t, err)
+	golden.Assert(t, responseStr, "TestIDPMakeResponse_response.xml")
 }

@@ -9,33 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The methods of IdpAuthnRequest and IdpLogoutRequest are exported so that an application can call them from its
-// own handler, and one may call them on a request that was never validated, or whose validation failed. They
-// return an error which names the missing step, and don't dereference what Validate or MakeAssertion would have
-// set.
-
-// unvalidatedAuthnRequest returns a request for the service provider of test which has been neither validated nor
-// given an assertion.
-func unvalidatedAuthnRequest(test *IdentityProviderTest) *IdpAuthnRequest {
-	metadata := test.SP.Metadata()
-
-	return &IdpAuthnRequest{
-		IDP:                     &test.IDP,
-		HTTPRequest:             httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil),
-		Now:                     TimeNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
-	}
-}
-
-// withAssertion gives req a session and an assertion, as an AssertionMaker would, but no ACSEndpoint.
-func withAssertion(req *IdpAuthnRequest) *IdpAuthnRequest {
-	req.Session = &Session{ID: "f00df00df00d", NameID: "alice"}
-	req.Assertion = &Assertion{ID: "id-1", IssueInstant: req.Now, Issuer: Issuer{Value: req.IDP.entityID()}}
-
-	return req
-}
-
 func TestIDPUnvalidatedAuthnRequestReturnsErrors(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -88,8 +61,6 @@ func TestIDPUnvalidatedAuthnRequestReturnsErrors(t *testing.T) {
 	}
 }
 
-// PostBinding checks the binding of the endpoint before anything is signed, or encrypted, for a response that
-// can't be sent on it.
 func TestIDPPostBindingChecksBindingBeforeSigning(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -128,4 +99,23 @@ func TestIDPUnvalidatedLogoutRequestReturnsErrors(t *testing.T) {
 			assert.Empty(t, w.Header())
 		})
 	}
+}
+
+func unvalidatedAuthnRequest(test *IdentityProviderTest) *IdpAuthnRequest {
+	metadata := test.SP.Metadata()
+
+	return &IdpAuthnRequest{
+		IDP:                     &test.IDP,
+		HTTPRequest:             httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil),
+		Now:                     TimeNow(),
+		ServiceProviderMetadata: metadata,
+		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
+	}
+}
+
+func withAssertion(req *IdpAuthnRequest) *IdpAuthnRequest {
+	req.Session = &Session{ID: "f00df00df00d", NameID: "alice"}
+	req.Assertion = &Assertion{ID: "id-1", IssueInstant: req.Now, Issuer: Issuer{Value: req.IDP.entityID()}}
+
+	return req
 }

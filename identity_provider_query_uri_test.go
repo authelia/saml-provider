@@ -14,101 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const assertionURITestURL = "https://idp.example.com/saml/assertion"
-
-// testURIRequesterAuthenticator is a URIRequesterAuthenticator which names a fixed service provider and counts
-// how often it was asked.
-type testURIRequesterAuthenticator struct {
-	entityID string
-	err      error
-	calls    int
-}
-
-func (a *testURIRequesterAuthenticator) AuthenticateURIRequester(r *http.Request) (string, error) {
-	if r == nil {
-		panic("the authenticator must get the HTTP request")
-	}
-
-	a.calls++
-
-	return a.entityID, a.err
-}
-
-// uriFixture is a queryFixture with the URI binding enabled, an authenticator that names the service provider of
-// the fixture, a recording Observer, and a service provider with no encryption key, so that the default policy
-// sends its assertions in plaintext.
-type uriFixture struct {
-	*queryFixture
-
-	authenticator *testURIRequesterAuthenticator
-	observer      *RecordingObserver
-}
-
-func newURIFixture(t *testing.T) *uriFixture {
-	t.Helper()
-
-	f := &uriFixture{
-		queryFixture:  newQueryFixture(t),
-		authenticator: &testURIRequesterAuthenticator{},
-		observer:      &RecordingObserver{},
-	}
-
-	f.authenticator.entityID = f.test.SP.MetadataURL.String()
-	f.test.IDP.AssertionURIURL = mustParseURL(assertionURITestURL)
-	f.test.IDP.URIRequesterAuthenticator = f.authenticator
-	f.test.IDP.Observer = f.observer
-	f.metadata = stripEncryptionKeys
-
-	return f
-}
-
-// stripEncryptionKeys removes every KeyDescriptor of the service provider that is not for signing.
-func stripEncryptionKeys(metadata *EntityDescriptor) {
-	descriptor := &metadata.SPSSODescriptors[0]
-
-	signing := descriptor.KeyDescriptors[:0]
-	for _, keyDescriptor := range descriptor.KeyDescriptors {
-		if keyDescriptor.Use == "signing" {
-			signing = append(signing, keyDescriptor)
-		}
-	}
-
-	descriptor.KeyDescriptors = signing
-}
-
-func (f *uriFixture) get(rawQuery string) *httptest.ResponseRecorder {
-	return f.do(http.MethodGet, rawQuery)
-}
-
-func (f *uriFixture) do(method, rawQuery string) *httptest.ResponseRecorder {
-	target := assertionURITestURL
-	if rawQuery != "" {
-		target += "?" + rawQuery
-	}
-
-	w := httptest.NewRecorder()
-	f.test.IDP.ServeAssertionURI(w, httptest.NewRequest(method, target, nil))
-
-	return w
-}
-
-// lastEvent returns the only event of the request.
-func (f *uriFixture) lastEvent(t *testing.T) Event {
-	t.Helper()
-
-	events := f.observer.Events()
-	require.Len(t, events, 1)
-
-	return events[0]
-}
-
-func assertNoCache(t *testing.T, w *httptest.ResponseRecorder) {
-	t.Helper()
-
-	assert.Equal(t, "no-cache, no-store", w.Header().Get("Cache-Control"))
-	assert.Equal(t, "no-cache", w.Header().Get("Pragma"))
-}
-
 func TestServeAssertionURI(t *testing.T) {
 	f := newURIFixture(t)
 	stored := f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
@@ -253,15 +158,6 @@ func TestServeAssertionURIExpiredMetadata(t *testing.T) {
 	assert.Equal(t, EventAssertionURI, events[1].Kind)
 	assert.Equal(t, OutcomeFailure, events[1].Outcome)
 	assert.False(t, events[1].Verified)
-}
-
-// failingResponseWriter is an http.ResponseWriter whose body can't be written, as when the connection is lost.
-type failingResponseWriter struct {
-	*httptest.ResponseRecorder
-}
-
-func (failingResponseWriter) Write([]byte) (int, error) {
-	return 0, errors.New("connection reset")
 }
 
 func TestServeAssertionURIWriteFails(t *testing.T) {
@@ -511,4 +407,98 @@ func TestServeAssertionURIIssuancePolicyFails(t *testing.T) {
 	event := f.lastEvent(t)
 	assert.Equal(t, OutcomeFailure, event.Outcome)
 	assert.Equal(t, ErrServerError.TopLevelField, event.Err.TopLevelField)
+}
+
+type testURIRequesterAuthenticator struct {
+	entityID string
+	err      error
+	calls    int
+}
+
+func (a *testURIRequesterAuthenticator) AuthenticateURIRequester(r *http.Request) (string, error) {
+	if r == nil {
+		panic("the authenticator must get the HTTP request")
+	}
+
+	a.calls++
+
+	return a.entityID, a.err
+}
+
+type uriFixture struct {
+	*queryFixture
+
+	authenticator *testURIRequesterAuthenticator
+	observer      *RecordingObserver
+}
+
+func newURIFixture(t *testing.T) *uriFixture {
+	t.Helper()
+
+	f := &uriFixture{
+		queryFixture:  newQueryFixture(t),
+		authenticator: &testURIRequesterAuthenticator{},
+		observer:      &RecordingObserver{},
+	}
+
+	f.authenticator.entityID = f.test.SP.MetadataURL.String()
+	f.test.IDP.AssertionURIURL = mustParseURL(assertionURITestURL)
+	f.test.IDP.URIRequesterAuthenticator = f.authenticator
+	f.test.IDP.Observer = f.observer
+	f.metadata = stripEncryptionKeys
+
+	return f
+}
+
+func stripEncryptionKeys(metadata *EntityDescriptor) {
+	descriptor := &metadata.SPSSODescriptors[0]
+
+	signing := descriptor.KeyDescriptors[:0]
+	for _, keyDescriptor := range descriptor.KeyDescriptors {
+		if keyDescriptor.Use == "signing" {
+			signing = append(signing, keyDescriptor)
+		}
+	}
+
+	descriptor.KeyDescriptors = signing
+}
+
+func (f *uriFixture) get(rawQuery string) *httptest.ResponseRecorder {
+	return f.do(http.MethodGet, rawQuery)
+}
+
+func (f *uriFixture) do(method, rawQuery string) *httptest.ResponseRecorder {
+	target := assertionURITestURL
+	if rawQuery != "" {
+		target += "?" + rawQuery
+	}
+
+	w := httptest.NewRecorder()
+	f.test.IDP.ServeAssertionURI(w, httptest.NewRequest(method, target, nil))
+
+	return w
+}
+
+func (f *uriFixture) lastEvent(t *testing.T) Event {
+	t.Helper()
+
+	events := f.observer.Events()
+	require.Len(t, events, 1)
+
+	return events[0]
+}
+
+func assertNoCache(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+
+	assert.Equal(t, "no-cache, no-store", w.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-cache", w.Header().Get("Pragma"))
+}
+
+type failingResponseWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (failingResponseWriter) Write([]byte) (int, error) {
+	return 0, errors.New("connection reset")
 }

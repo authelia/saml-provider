@@ -14,98 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testAffiliationID = "https://affiliation.example.com"
-
-// withAffiliation makes the service provider provider of test also return an affiliation, whose only
-// member is the test service provider, after modify, if not nil, has changed it.
-func withAffiliation(test *IdentityProviderTest, modify func(*EntityDescriptor)) {
-	withAffiliationResult(test, func() (*EntityDescriptor, error) {
-		entity := &EntityDescriptor{
-			EntityID: testAffiliationID,
-			AffiliationDescriptor: &AffiliationDescriptor{
-				AffiliateMembers: []string{"https://sp.example.com/saml2/metadata"},
-			},
-		}
-		if modify != nil {
-			modify(entity)
-		}
-
-		return entity, nil
-	})
-}
-
-// withAffiliationResult makes the service provider provider of test return the result of get for the
-// affiliation.
-func withAffiliationResult(test *IdentityProviderTest, get func() (*EntityDescriptor, error)) {
-	inner := test.IDP.ServiceProviderProvider
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if serviceProviderID == testAffiliationID {
-				return get()
-			}
-
-			return inner.GetServiceProvider(r, serviceProviderID)
-		},
-	}
-}
-
-// withSPNameIDFormats makes the metadata of the test service provider list formats.
-func withSPNameIDFormats(test *IdentityProviderTest, formats ...NameIDFormat) {
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if serviceProviderID != test.SP.MetadataURL.String() {
-				return nil, os.ErrNotExist
-			}
-
-			metadata := test.SP.Metadata()
-			metadata.SPSSODescriptors[0].NameIDFormats = formats
-
-			return metadata, nil
-		},
-	}
-}
-
-// captureNameID makes the assertion maker of test record the NameID of the assertion it makes, which
-// the response only holds encrypted.
-func captureNameID(test *IdentityProviderTest) **NameID {
-	var nameID *NameID
-
-	test.IDP.AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
-		err := DefaultAssertionMaker{}.MakeAssertion(req, session)
-		if err == nil {
-			nameID = req.Assertion.Subject.NameID
-		}
-
-		return err
-	})
-
-	return &nameID
-}
-
-type nameIDProviderFunc struct {
-	formats []string
-	f       func(*http.Request, NameIDRequest, *Session) (*NameID, error)
-}
-
-func (p nameIDProviderFunc) NameIDFormats() []string {
-	return p.formats
-}
-
-func (p nameIDProviderFunc) NameID(r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
-	return p.f(r, req, session)
-}
-
-// nameIDTestRequest returns a request from the test service provider with the given policy.
-func nameIDTestRequest(test *IdentityProviderTest, policy *NameIDPolicy) *IdpAuthnRequest {
-	return &IdpAuthnRequest{
-		IDP:                     &test.IDP,
-		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil),
-		Request:                 AuthnRequest{NameIDPolicy: policy},
-		ServiceProviderMetadata: test.SP.Metadata(),
-		Now:                     TimeNow(),
-	}
-}
-
 func TestDefaultNameIDProviderTransientIsRandom(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	transient := string(TransientNameIDFormat)
@@ -145,8 +53,6 @@ func TestDefaultNameIDProviderSessionFormat(t *testing.T) {
 	})
 }
 
-// SAMLCore §8.3.6 requires the qualifiers and SPProvidedID of an entity NameID to be omitted, whether the session
-// carries it or a NameIDProvider fills them in.
 func TestResolveNameIDEntityHasNoQualifiers(t *testing.T) {
 	entity := string(EntityNameIDFormat)
 	want := &NameID{Format: entity, Value: "https://principal.example.com"}
@@ -179,8 +85,6 @@ func TestResolveNameIDEntityHasNoQualifiers(t *testing.T) {
 	})
 }
 
-// A persistent NameID must be an opaque pseudonym for one service provider or affiliation (SAMLCore §8.3.7), which
-// DefaultNameIDProvider can't derive, so it never issues one, even from a persistent session.
 func TestDefaultNameIDProviderRefusesPersistent(t *testing.T) {
 	persistent := string(PersistentNameIDFormat)
 	session := &Session{ID: "s", NameID: "alice@example.com", NameIDFormat: persistent}
@@ -204,8 +108,6 @@ func TestDefaultNameIDProviderRefusesPersistent(t *testing.T) {
 	})
 }
 
-// A session needs no NameID unless its own is asserted, so that a NameIDProvider can derive one from other fields of
-// the session. No NameID is ever asserted without a value.
 func TestResolveNameIDSessionWithoutNameID(t *testing.T) {
 	transient, email := string(TransientNameIDFormat), string(EmailAddressNameIDFormat)
 
@@ -223,7 +125,6 @@ func TestResolveNameIDSessionWithoutNameID(t *testing.T) {
 		_, err := nameIDTestRequest(test, nil).resolveNameID(&Session{ID: "s", NameIDFormat: email})
 		assert.ErrorContains(t, err, "no NameID")
 
-		// The session is incomplete, so the format left open doesn't fall back to transient.
 		assert.False(t, errors.Is(err, ErrInvalidNameIDPolicy), "error: %v", err)
 	})
 
@@ -272,7 +173,7 @@ func TestResolveNameID(t *testing.T) {
 	type expected struct {
 		invalid         bool
 		format          string
-		value           string // empty for a random transient value.
+		value           string
 		spNameQualifier string
 	}
 
@@ -414,7 +315,6 @@ func TestResolveNameID(t *testing.T) {
 	}
 }
 
-// A failure of the ServiceProviderProvider says nothing about the policy, so it is the responder's.
 func TestResolveNameIDAffiliationLookupFailure(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	withAffiliationResult(test, func() (*EntityDescriptor, error) { return nil, errors.New("the store is down") })
@@ -428,7 +328,6 @@ func TestResolveNameIDAffiliationLookupFailure(t *testing.T) {
 	assert.Nil(t, response.EncryptedAssertion)
 }
 
-// The library fills what the provider leaves out, on a copy of its NameID.
 func TestResolveNameIDCompletesProviderNameID(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	withAffiliation(test, nil)
@@ -455,8 +354,6 @@ func TestResolveNameIDCompletesProviderNameID(t *testing.T) {
 	assert.Equal(t, provided, &NameID{Value: "opaque"})
 }
 
-// With the format left open, the order of the formats in the metadata of the service provider decides,
-// before the format of the session.
 func TestResolveNameIDPrefersServiceProviderFormats(t *testing.T) {
 	email := string(EmailAddressNameIDFormat)
 	persistent := string(PersistentNameIDFormat)
@@ -551,7 +448,6 @@ func TestMetadataAdvertisesProviderFormats(t *testing.T) {
 		[]NameIDFormat{EmailAddressNameIDFormat, TransientNameIDFormat})
 }
 
-// A session whose format is transient has its own transient NameID, which DefaultNameIDProvider issues.
 func TestDefaultNameIDProviderTransientSessionFormat(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	transient := string(TransientNameIDFormat)
@@ -565,8 +461,6 @@ func TestDefaultNameIDProviderTransientSessionFormat(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			req := nameIDTestRequest(test, tc.policy)
 
-			// The NameID of a transient session would be the same for every service provider, so a random one is
-			// issued instead (SAMLCore §8.3.8).
 			nameID, err := req.resolveNameID(&Session{ID: "s", NameID: "opaque-session-id", NameIDFormat: transient})
 			require.NoError(t, err)
 			assert.Equal(t, nameID.Format, transient)
@@ -574,15 +468,12 @@ func TestDefaultNameIDProviderTransientSessionFormat(t *testing.T) {
 		})
 	}
 
-	// Another format of the session still gets a random transient NameID.
 	req := nameIDTestRequest(test, &NameIDPolicy{Format: &transient})
 	nameID, err := req.resolveNameID(&Session{ID: "s", NameID: "alice@example.com", NameIDFormat: string(EmailAddressNameIDFormat)})
 	require.NoError(t, err)
 	assert.True(t, nameID.Value != "alice@example.com")
 }
 
-// A transient NameID that was asserted to the service provider in the session is asserted again, so that the
-// service provider is one participant of a logout (SAMLProfiles §4.4.2).
 func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 	transient := string(TransientNameIDFormat)
 	persistent := string(PersistentNameIDFormat)
@@ -602,8 +493,7 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 	for name, tc := range map[string]struct {
 		participants []SessionParticipant
 		policy       *NameIDPolicy
-		// expected is the value that is reused, or empty for a new random value.
-		expected string
+		expected     string
 	}{
 		"no participants": {},
 		"same service provider": {
@@ -690,4 +580,86 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 		assert.Nil(t, response.Status.StatusCode.StatusCode)
 		assert.Nil(t, response.EncryptedAssertion)
 	})
+}
+
+func withAffiliation(test *IdentityProviderTest, modify func(*EntityDescriptor)) {
+	withAffiliationResult(test, func() (*EntityDescriptor, error) {
+		entity := &EntityDescriptor{
+			EntityID: testAffiliationID,
+			AffiliationDescriptor: &AffiliationDescriptor{
+				AffiliateMembers: []string{"https://sp.example.com/saml2/metadata"},
+			},
+		}
+		if modify != nil {
+			modify(entity)
+		}
+
+		return entity, nil
+	})
+}
+
+func withAffiliationResult(test *IdentityProviderTest, get func() (*EntityDescriptor, error)) {
+	inner := test.IDP.ServiceProviderProvider
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			if serviceProviderID == testAffiliationID {
+				return get()
+			}
+
+			return inner.GetServiceProvider(r, serviceProviderID)
+		},
+	}
+}
+
+func withSPNameIDFormats(test *IdentityProviderTest, formats ...NameIDFormat) {
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			if serviceProviderID != test.SP.MetadataURL.String() {
+				return nil, os.ErrNotExist
+			}
+
+			metadata := test.SP.Metadata()
+			metadata.SPSSODescriptors[0].NameIDFormats = formats
+
+			return metadata, nil
+		},
+	}
+}
+
+func captureNameID(test *IdentityProviderTest) **NameID {
+	var nameID *NameID
+
+	test.IDP.AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
+		err := DefaultAssertionMaker{}.MakeAssertion(req, session)
+		if err == nil {
+			nameID = req.Assertion.Subject.NameID
+		}
+
+		return err
+	})
+
+	return &nameID
+}
+
+type nameIDProviderFunc struct {
+	formats []string
+	f       func(*http.Request, NameIDRequest, *Session) (*NameID, error)
+}
+
+func (p nameIDProviderFunc) NameIDFormats() []string {
+	return p.formats
+}
+
+func (p nameIDProviderFunc) NameID(r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
+	return p.f(r, req, session)
+}
+
+func nameIDTestRequest(test *IdentityProviderTest, policy *NameIDPolicy) *IdpAuthnRequest {
+	return &IdpAuthnRequest{
+		IDP:                     &test.IDP,
+		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil),
+		Request:                 AuthnRequest{NameIDPolicy: policy},
+		ServiceProviderMetadata: test.SP.Metadata(),
+		Now:                     TimeNow(),
+	}
 }

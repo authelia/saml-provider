@@ -14,21 +14,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// eventsOfKind returns the events that observer recorded of the kind.
-func eventsOfKind(observer *RecordingObserver, kind EventKind) []Event {
-	var events []Event
-
-	for _, event := range observer.Events() {
-		if event.Kind == kind {
-			events = append(events, event)
-		}
-	}
-
-	return events
-}
-
-// An algorithm that was not negotiated is reported as verified only if the request that the message answers is,
-// or if there is none and the identity provider chose the service provider.
 func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 	test := issuanceTestIDP(t)
 	bits := test.IDP.Key.(*rsa.PrivateKey).N.BitLen()
@@ -62,7 +47,6 @@ func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 	}
 }
 
-// A subject-id that is left out is reported as verified only if the request is.
 func TestInvalidSubjectIDWarningIsVerifiedAsItsRequest(t *testing.T) {
 	wanted := service(0, nil, requested(SubjectIDAttributeName, uriAttrNameFormat))
 
@@ -85,8 +69,6 @@ func TestInvalidSubjectIDWarningIsVerifiedAsItsRequest(t *testing.T) {
 	}
 }
 
-// A participant that answers with PartialLogout is reported with a warning, and one that answers with an error
-// with a failure, while the logout as a whole is partial either way.
 func TestLogoutParticipantPartialLogoutIsWarning(t *testing.T) {
 	for _, tc := range []struct {
 		code    StatusCode
@@ -125,8 +107,6 @@ func TestLogoutParticipantPartialLogoutIsWarning(t *testing.T) {
 	}
 }
 
-// A logout response that can't be written is reported with an error that is both the failure to write it and
-// the failure that it was to report.
 func TestLogoutResponseWriteFailureKeepsBothCauses(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 
@@ -157,8 +137,6 @@ func TestLogoutResponseWriteFailureKeepsBothCauses(t *testing.T) {
 	assert.True(t, errors.Is(events[0].Err, ErrRequestDenied))
 }
 
-// A SessionProvider that refuses a request with WriteErrorResponse has it reported as one EventSSO with the
-// error, and one that shows a login form has nothing reported.
 func TestServeSSOReportsRefusalOfSessionProvider(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -209,7 +187,6 @@ func TestServeSSOReportsRefusalOfSessionProvider(t *testing.T) {
 	}
 }
 
-// An attribute of a StatusDetail child must have a prefix that is declared within the child.
 func TestCheckStatusDetailChildAttributePrefixes(t *testing.T) {
 	parse := func(t *testing.T, xml string) *etree.Element {
 		t.Helper()
@@ -237,7 +214,18 @@ func TestCheckStatusDetailChildAttributePrefixes(t *testing.T) {
 		})
 	}
 
-	// A prefix that only the parent of the child declares is not one that the child declares.
 	parent := parse(t, `<p:Parent xmlns:p="urn:p" xmlns:c="urn:c"><a:Detail xmlns:a="urn:a" c:kind="x"/></p:Parent>`)
 	assert.NotNil(t, checkStatusDetailChild(parent.ChildElements()[0]))
+}
+
+func eventsOfKind(observer *RecordingObserver, kind EventKind) []Event {
+	var events []Event
+
+	for _, event := range observer.Events() {
+		if event.Kind == kind {
+			events = append(events, event)
+		}
+	}
+
+	return events
 }

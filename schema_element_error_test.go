@@ -12,27 +12,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-// mustElement returns el, the element of a message which can't fail to be made, and panics if err is set.
-func mustElement(el *etree.Element, err error) *etree.Element {
-	if err != nil {
-		panic(err)
-	}
-
-	return el
-}
-
-// undeclaredPrefixAssertion returns an assertion which can't be canonicalized, because an element of it that the
-// caller supplied, its EncryptedID, has a namespace prefix that nothing declares.
-func undeclaredPrefixAssertion() *Assertion {
-	return &Assertion{
-		ID:      "id-1",
-		Issuer:  Issuer{Value: "https://idp.example.com/saml/metadata"},
-		Subject: &Subject{EncryptedID: etree.NewElement("x:EncryptedID")},
-	}
-}
-
-// Element canonicalizes an assertion, and returns an error, where it panicked, if that fails. So do the elements of
-// the messages which carry one.
 func TestAssertionElementReturnsCanonicalizationError(t *testing.T) {
 	testCases := map[string]func() (*etree.Element, error){
 		"Assertion": undeclaredPrefixAssertion().Element,
@@ -54,8 +33,6 @@ func TestAssertionElementReturnsCanonicalizationError(t *testing.T) {
 	}
 }
 
-// An AssertionMaker which makes an assertion that can't be canonicalized has the request fail with an error, and
-// doesn't crash it.
 func TestIDPMakeAssertionElReturnsCanonicalizationError(t *testing.T) {
 	for name, sign := range map[string]ResponseSigning{"assertion signed": SignAssertion, "response signed": SignResponse} {
 		t.Run(name, func(t *testing.T) {
@@ -81,5 +58,21 @@ func TestIDPMakeAssertionElReturnsCanonicalizationError(t *testing.T) {
 			assert.Nil(t, req.AssertionEl)
 			assert.Nil(t, req.ResponseEl)
 		})
+	}
+}
+
+func mustElement(el *etree.Element, err error) *etree.Element {
+	if err != nil {
+		panic(err)
+	}
+
+	return el
+}
+
+func undeclaredPrefixAssertion() *Assertion {
+	return &Assertion{
+		ID:      "id-1",
+		Issuer:  Issuer{Value: "https://idp.example.com/saml/metadata"},
+		Subject: &Subject{EncryptedID: etree.NewElement("x:EncryptedID")},
 	}
 }

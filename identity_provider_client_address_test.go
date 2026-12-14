@@ -7,27 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// assertedAddresses returns the Address of the subject confirmation data and of the subject
-// locality of the assertion made for session, from a request sent from remoteAddr.
-func assertedAddresses(t *testing.T, remoteAddr string, session *Session) (string, string) {
-	t.Helper()
-	test := NewIdentityProviderTest(t, applyKey)
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
-	require.NoError(t, err)
-
-	req.HTTPRequest.RemoteAddr = remoteAddr
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
-
-	confirmations := req.Assertion.Subject.SubjectConfirmations
-	require.Len(t, confirmations, 1)
-	require.NotNil(t, confirmations[0].SubjectConfirmationData)
-	require.Len(t, req.Assertion.AuthnStatements, 1)
-	require.NotNil(t, req.Assertion.AuthnStatements[0].SubjectLocality)
-
-	return confirmations[0].SubjectConfirmationData.Address, req.Assertion.AuthnStatements[0].SubjectLocality.Address
-}
-
-// SAMLCore §2.4.1.2 and §2.7.2.1 give the Address as an IP address, without a port.
 func TestAssertionAddressIsClientIP(t *testing.T) {
 	for name, tc := range map[string]struct {
 		remoteAddr, sessionAddress, asserted string
@@ -49,7 +28,6 @@ func TestAssertionAddressIsClientIP(t *testing.T) {
 	}
 }
 
-// A request which names the client IP in its subject confirmation can now be met.
 func TestServeSSOMatchesConfirmationAddress(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	w := serveSSOWithSubject(t, test, subjectSession(), &Subject{
@@ -60,4 +38,22 @@ func TestServeSSOMatchesConfirmationAddress(t *testing.T) {
 		}},
 	})
 	assert.Equal(t, subjectResponse(t, w).Status.StatusCode.Value, StatusSuccess)
+}
+
+func assertedAddresses(t *testing.T, remoteAddr string, session *Session) (string, string) {
+	t.Helper()
+	test := NewIdentityProviderTest(t, applyKey)
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	require.NoError(t, err)
+
+	req.HTTPRequest.RemoteAddr = remoteAddr
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+
+	confirmations := req.Assertion.Subject.SubjectConfirmations
+	require.Len(t, confirmations, 1)
+	require.NotNil(t, confirmations[0].SubjectConfirmationData)
+	require.Len(t, req.Assertion.AuthnStatements, 1)
+	require.NotNil(t, req.Assertion.AuthnStatements[0].SubjectLocality)
+
+	return confirmations[0].SubjectConfirmationData.Address, req.Assertion.AuthnStatements[0].SubjectLocality.Address
 }

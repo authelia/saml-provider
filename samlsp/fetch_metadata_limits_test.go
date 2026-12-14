@@ -17,14 +17,12 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// Metadata is checked by internal/xmlrv before it is parsed, so one over its limits is refused for them.
 func TestParseMetadataRefusesOverXMLLimits(t *testing.T) {
 	test := NewMiddlewareTest(t)
 
 	_, err := ParseMetadata(test.IDPMetadata)
 	require.NoError(t, err)
 
-	// The end of the start tag of the root element, past any XML declaration.
 	start := bytes.Index(test.IDPMetadata, []byte("EntityDescriptor"))
 	require.True(t, start > 0)
 

@@ -16,25 +16,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-const (
-	testNSMD     = "urn:oasis:names:tc:SAML:2.0:metadata"
-	testNSMDUI   = "urn:oasis:names:tc:SAML:metadata:ui"
-	testNSMDAttr = "urn:oasis:names:tc:SAML:metadata:attribute"
-	testNSMDRPI  = "urn:oasis:names:tc:SAML:metadata:rpi"
-	testNSShibMD = "urn:mace:shibboleth:metadata:1.0"
-	testNSSAML   = "urn:oasis:names:tc:SAML:2.0:assertion"
-)
-
-// parseExtensionsFixture parses the metadata of a service provider as a federation such as InCommon publishes it.
-func parseExtensionsFixture(t *testing.T) *EntityDescriptor {
-	t.Helper()
-
-	metadata, err := ParseServiceProviderMetadata(golden.Get(t, "TestMetadataExtensions_sp.xml"))
-	require.NoError(t, err)
-
-	return metadata
-}
-
 func TestParseMetadataExtensionsOfAFederationServiceProvider(t *testing.T) {
 	metadata := parseExtensionsFixture(t)
 
@@ -75,7 +56,6 @@ func TestParseMetadataExtensionsOfAFederationServiceProvider(t *testing.T) {
 		},
 	}, metadata.Extensions.EntityAttributes.Attributes)
 
-	// The algorithm support extension is modelled, so only the extension that isn't is kept as it was.
 	assert.Len(t, metadata.Extensions.DigestMethods, 1)
 	assert.Len(t, metadata.Extensions.Other, 1)
 
@@ -105,8 +85,6 @@ func TestParseMetadataExtensionsOfAFederationServiceProvider(t *testing.T) {
 
 	assert.Len(t, role.Extensions.Other, 1)
 
-	// The entity has more than one ContactPerson, and the REFEDS contact type of the security contact, which is an
-	// attribute named contactType in another namespace, is not mistaken for the contactType of SAMLMeta §2.3.2.2.
 	assert.Equal(t, []ContactPerson{
 		{ContactType: "technical", GivenName: "Wiki", SurName: "Admins", EmailAddresses: []string{"mailto:wiki-admins@example.edu"}},
 		{
@@ -134,7 +112,6 @@ func TestServiceProviderEntityAttributeAccessors(t *testing.T) {
 	assert.Len(t, metadata.EntityAttributeValues("urn:example:absent"), 0)
 	assert.Equal(t, SubjectIDRequirementPairwiseID, metadata.SubjectIDRequirement())
 
-	// Accessors are safe on metadata with no extensions, and on nil.
 	empty := &EntityDescriptor{}
 	assert.Len(t, empty.EntityCategories(), 0)
 	assert.Equal(t, SubjectIDRequirementUnspecified, empty.SubjectIDRequirement())
@@ -187,11 +164,9 @@ func TestServiceProviderUIInfoAccessors(t *testing.T) {
 	assert.Equal(t, "Collaboration wiki for research projects.", ui.Description())
 	assert.Equal(t, "https://wiki.example.edu/about", ui.InformationURL("en"))
 
-	// A logo in a requested language is preferred, then one with no language.
 	assert.Equal(t, []Logo{{URL: "https://wiki.example.edu/logo-de-160x120.png", Height: 120, Width: 160, Lang: "de"}}, ui.LocalizedLogos("de"))
 	assert.Equal(t, []Logo{{URL: "https://wiki.example.edu/logo-80x60.png", Height: 60, Width: 80}}, ui.LocalizedLogos("fr"))
 
-	// Without MDUI the name of the service in the AttributeConsumingService is used, then that of the organization.
 	metadata.SPSSODescriptors[0].Extensions = nil
 	assert.Equal(t, "Research Wiki", metadata.DisplayName("en"))
 
@@ -202,26 +177,12 @@ func TestServiceProviderUIInfoAccessors(t *testing.T) {
 	assert.Equal(t, "", metadata.DisplayName("en"))
 }
 
-// childrenOf returns the namespace and local name of each child element of el.
-func childrenOf(el *etree.Element) []xml.Name {
-	children := el.ChildElements()
-
-	names := make([]xml.Name, 0, len(children))
-	for _, child := range children {
-		names = append(names, xml.Name{Space: child.NamespaceURI(), Local: child.Tag})
-	}
-
-	return names
-}
-
 func TestMetadataExtensionsRoundTrip(t *testing.T) {
 	metadata := parseExtensionsFixture(t)
 
 	buf, err := xml.MarshalIndent(metadata, "", "  ")
 	require.NoError(t, err)
 
-	// What was marshalled is well formed, each element is in its namespace, and the elements that aren't modelled
-	// are kept with their attributes and content.
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(buf))
 
@@ -253,7 +214,6 @@ func TestMetadataExtensionsRoundTrip(t *testing.T) {
 	}, childrenOf(roleExtensions))
 	assert.Equal(t, "https://wiki.example.edu/Shibboleth.sso/Login", roleExtensions.ChildElements()[2].SelectAttrValue("Location", ""))
 
-	// The schema puts Extensions before the keys of a role, and the organization and contacts after the roles.
 	assert.Equal(t, "Extensions", doc.Root().FindElement("./SPSSODescriptor").ChildElements()[0].Tag)
 
 	security := doc.Root().FindElements("./ContactPerson")[1]
@@ -270,7 +230,6 @@ func TestMetadataExtensionsRoundTrip(t *testing.T) {
 	assert.Equal(t, REFEDSSecurityContactType, refeds)
 	assert.Nil(t, security.FindElement("./Company"))
 
-	// Parsing what was marshalled gives what was parsed the first time.
 	var again EntityDescriptor
 	require.NoError(t, xml.Unmarshal(buf, &again))
 	assert.Equal(t, metadata, &again)
@@ -315,8 +274,6 @@ func TestMetadataExtensionsMarshalWithConventionalPrefixes(t *testing.T) {
 
 	out := string(buf)
 
-	// The serialization that Shibboleth and SimpleSAMLphp publish and document: each extension with its
-	// conventional prefix, declared on the extension itself so that it stands alone.
 	for _, expected := range []string{
 		`<mdrpi:RegistrationInfo xmlns:mdrpi="urn:oasis:names:tc:SAML:metadata:rpi" registrationAuthority="https://federation.example.org" registrationInstant="2026-11-17T00:00:00Z">` +
 			`<mdrpi:RegistrationPolicy xml:lang="en">https://federation.example.org/policy</mdrpi:RegistrationPolicy></mdrpi:RegistrationInfo>`,
@@ -335,7 +292,6 @@ func TestMetadataExtensionsMarshalWithConventionalPrefixes(t *testing.T) {
 		assert.True(t, strings.Contains(out, expected), "missing %s in %s", expected, out)
 	}
 
-	// A namespace aware parser, which is what a peer uses, resolves every one of them.
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(buf))
 
@@ -357,7 +313,6 @@ func TestMetadataExtensionsMarshalWithConventionalPrefixes(t *testing.T) {
 }
 
 func TestEmptyMetadataExtensionsAreNotMarshalled(t *testing.T) {
-	// SAMLMeta §2.2.1 requires Extensions to have at least one child.
 	buf, err := xml.Marshal(&EntityDescriptor{
 		EntityID:   "https://idp.example.org/metadata",
 		Extensions: &Extensions{UIInfo: &UIInfo{}, DiscoHints: &DiscoHints{}, EntityAttributes: &EntityAttributes{}},
@@ -399,7 +354,6 @@ func TestSignedMetadataWithExtensionsFromAFederationIsVerified(t *testing.T) {
 	verified, err := verifier.Verify([]byte(signMetadataXML(t, fixture)))
 	require.NoError(t, err)
 
-	// The extensions are read from the XML that the signature covers, and are the same as those of the fixture.
 	metadata, err := ParseServiceProviderMetadata(verified)
 	require.NoError(t, err)
 
@@ -409,47 +363,9 @@ func TestSignedMetadataWithExtensionsFromAFederationIsVerified(t *testing.T) {
 	assert.Equal(t, expected.ContactPeople, metadata.ContactPeople)
 	assert.Equal(t, SubjectIDRequirementPairwiseID, metadata.SubjectIDRequirement())
 
-	// A change to an extension breaks the signature.
 	tampered := strings.Replace(signMetadataXML(t, fixture), "pairwise-id", "subject-id", 1)
 	_, err = verifier.Verify([]byte(tampered))
 	assert.NotNil(t, err)
-}
-
-// federationMetadataInfo is what a deployment of SAML2Int publishes about its identity provider.
-func federationMetadataInfo() MetadataInfo {
-	return MetadataInfo{
-		UIInfo: &UIInfo{
-			DisplayNames:         []LocalizedName{{Lang: "en", Value: "Example Identity Provider"}},
-			Descriptions:         []LocalizedName{{Lang: "en", Value: "Single sign-on for Example."}},
-			Logos:                []Logo{{URL: "https://idp.example.com/logo.png", Height: 60, Width: 80}},
-			InformationURLs:      []LocalizedURI{{Lang: "en", Value: "https://idp.example.com/about"}},
-			PrivacyStatementURLs: []LocalizedURI{{Lang: "en", Value: "https://idp.example.com/privacy"}},
-		},
-		DiscoHints: &DiscoHints{DomainHints: []string{"example.com"}},
-		Organization: &Organization{
-			OrganizationNames:        []LocalizedName{{Lang: "en", Value: "Example"}},
-			OrganizationDisplayNames: []LocalizedName{{Lang: "en", Value: "Example Inc."}},
-			OrganizationURLs:         []LocalizedURI{{Lang: "en", Value: "https://www.example.com/"}},
-		},
-		ContactPeople: []ContactPerson{
-			{ContactType: "technical", GivenName: "Identity Team", EmailAddresses: []string{"mailto:idp@example.com"}},
-			{ContactType: "other", REFEDSContactType: REFEDSSecurityContactType, EmailAddresses: []string{"mailto:security@example.com"}},
-		},
-		ErrorURL: "https://idp.example.com/error",
-		Scopes:   []string{"example.com", "example.org"},
-		EntityAttributes: []Attribute{
-			{
-				Name:       AssuranceCertificationAttributeName,
-				NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
-				Values:     []AttributeValue{{Value: AssuranceCertificationSIRTFI}},
-			},
-			{
-				Name:       EntityCategorySupportAttributeName,
-				NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
-				Values:     []AttributeValue{{Value: EntityCategoryResearchAndScholarship}},
-			},
-		},
-	}
 }
 
 func TestIDPMetadataPublishesOnlyAlgorithmSupportByDefault(t *testing.T) {
@@ -457,7 +373,6 @@ func TestIDPMetadataPublishesOnlyAlgorithmSupportByDefault(t *testing.T) {
 
 	metadata := test.IDP.Metadata()
 
-	// The algorithms that are accepted on a signature are always known, and nothing else is.
 	require.NotNil(t, metadata.Extensions)
 	assert.Equal(t, &Extensions{
 		DigestMethods:  metadata.Extensions.DigestMethods,
@@ -479,26 +394,21 @@ func TestIDPMetadataPublishesMetadataInfo(t *testing.T) {
 
 	metadata := test.IDP.Metadata()
 
-	// SDP-MD09 and SDP-MD10: the UIInfo is an extension of the role. SDP-MD12: so is the errorURL.
 	role := metadata.IDPSSODescriptors[0]
 	require.NotNil(t, role.Extensions)
 	assert.Equal(t, test.IDP.MetadataInfo.UIInfo, role.Extensions.UIInfo)
 	assert.Equal(t, test.IDP.MetadataInfo.DiscoHints, role.Extensions.DiscoHints)
 	assert.Equal(t, "https://idp.example.com/error", role.ErrorURL)
 
-	// SDP-IDP14: the scopes are never regular expressions.
 	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "example.org"}}, role.Extensions.Scopes)
 
-	// SDP-MD11: the contacts, and the organization, are those of the entity.
 	assert.Equal(t, test.IDP.MetadataInfo.ContactPeople, metadata.ContactPeople)
 	assert.Equal(t, test.IDP.MetadataInfo.Organization, metadata.Organization)
 
-	// Entity attributes describe the entity (MetaAttr §2.1).
 	require.NotNil(t, metadata.Extensions)
 	assert.Equal(t, test.IDP.MetadataInfo.EntityAttributes, metadata.Extensions.EntityAttributes.Attributes)
 	assert.Equal(t, []string{AssuranceCertificationSIRTFI}, metadata.EntityAttributeValues(AssuranceCertificationAttributeName))
 
-	// What is published is a copy, so a caller that changes it does not change the configuration.
 	role.Extensions.UIInfo.DisplayNames[0].Value = "changed"
 	metadata.ContactPeople[0].ContactType = "changed"
 	metadata.Extensions.EntityAttributes.Attributes[0].Name = "changed"
@@ -512,8 +422,6 @@ func TestIDPMetadataPublishesScopesOnTheAttributeAuthority(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 	test.IDP.MetadataInfo = federationMetadataInfo()
 
-	// An attribute authority asserts the same scoped attributes as the single sign-on service, so it lists the
-	// scopes, but it has no user interface.
 	ed := &EntityDescriptor{
 		IDPSSODescriptors:             []IDPSSODescriptor{{}},
 		AttributeAuthorityDescriptors: []AttributeAuthorityDescriptor{{}},
@@ -530,11 +438,9 @@ func TestIDPMetadataPublishesScopesOnTheAttributeAuthority(t *testing.T) {
 func TestIDPMetadataPublishesTheScopeOfTheNameIDProvider(t *testing.T) {
 	test, _ := metadataSigningTest(t)
 
-	// SDP-IDP14: the scope of the pairwise-id that the provider states is listed without being configured twice.
 	test.IDP.NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}
 	assert.Equal(t, []Scope{{Value: "example.net"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
 
-	// It follows the scopes that are configured, and is not repeated, whatever its case.
 	test.IDP.MetadataInfo.Scopes = []string{"example.com", "Example.NET"}
 	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "Example.NET"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
 
@@ -542,11 +448,9 @@ func TestIDPMetadataPublishesTheScopeOfTheNameIDProvider(t *testing.T) {
 	test.IDP.NameIDProvider = ManagedPersistentNameIDProvider{PersistentNameIDProvider: PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}}
 	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "example.net"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
 
-	// A provider with no scope, or none at all, adds nothing.
 	test.IDP.NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret}
 	assert.Equal(t, []Scope{{Value: "example.com"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
 
-	// A scope that the provider can't state is not signed into the metadata.
 	test.IDP.NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "not a scope"}
 	_, err := test.IDP.SignedMetadata()
 	assert.EqualError(t, err, `the scope "not a scope" of the NameIDProvider is not a scope`)
@@ -569,7 +473,6 @@ func TestIDPMetadataHook(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 	test.IDP.MetadataInfo = federationMetadataInfo()
 	test.IDP.MetadataHook = func(metadata *EntityDescriptor) {
-		// The hook runs after the metadata is complete, so it sees what MetadataInfo published.
 		assert.True(t, metadata.Extensions != nil && metadata.Extensions.EntityAttributes != nil)
 
 		metadata.Extensions.RegistrationInfo = &RegistrationInfo{RegistrationAuthority: "https://federation.example.org"}
@@ -577,7 +480,6 @@ func TestIDPMetadataHook(t *testing.T) {
 
 	assert.Equal(t, "https://federation.example.org", test.IDP.Metadata().Extensions.RegistrationInfo.RegistrationAuthority)
 
-	// What the hook adds is signed.
 	signed, err := test.IDP.SignedMetadata()
 	require.NoError(t, err)
 
@@ -599,7 +501,6 @@ func TestSignedIDPMetadataWithExtensionsIsVerified(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(signed))
 
-	// The schema: Signature, then Extensions, then the roles, the organization and the contacts.
 	children := doc.Root().ChildElements()
 
 	tags := make([]string, 0, len(children))
@@ -636,7 +537,6 @@ func TestSignedIDPMetadataWithExtensionsIsVerified(t *testing.T) {
 	assert.Equal(t, expected.ContactPeople, metadata.ContactPeople)
 	assert.Equal(t, expected.IDPSSODescriptors[0].ErrorURL, metadata.IDPSSODescriptors[0].ErrorURL)
 
-	// A change to an extension breaks the signature.
 	_, err = verifier.Verify([]byte(strings.Replace(string(signed), ">example.org<", ">example.net<", 1)))
 	assert.NotNil(t, err)
 }
@@ -812,4 +712,60 @@ func TestUnknownExtensionElementKeepsNamespacedAttributes(t *testing.T) {
 	var again EntityDescriptor
 	require.NoError(t, xml.Unmarshal(buf, &again))
 	assert.Equal(t, metadata.Extensions, again.Extensions)
+}
+
+func parseExtensionsFixture(t *testing.T) *EntityDescriptor {
+	t.Helper()
+
+	metadata, err := ParseServiceProviderMetadata(golden.Get(t, "TestMetadataExtensions_sp.xml"))
+	require.NoError(t, err)
+
+	return metadata
+}
+
+func childrenOf(el *etree.Element) []xml.Name {
+	children := el.ChildElements()
+
+	names := make([]xml.Name, 0, len(children))
+	for _, child := range children {
+		names = append(names, xml.Name{Space: child.NamespaceURI(), Local: child.Tag})
+	}
+
+	return names
+}
+
+func federationMetadataInfo() MetadataInfo {
+	return MetadataInfo{
+		UIInfo: &UIInfo{
+			DisplayNames:         []LocalizedName{{Lang: "en", Value: "Example Identity Provider"}},
+			Descriptions:         []LocalizedName{{Lang: "en", Value: "Single sign-on for Example."}},
+			Logos:                []Logo{{URL: "https://idp.example.com/logo.png", Height: 60, Width: 80}},
+			InformationURLs:      []LocalizedURI{{Lang: "en", Value: "https://idp.example.com/about"}},
+			PrivacyStatementURLs: []LocalizedURI{{Lang: "en", Value: "https://idp.example.com/privacy"}},
+		},
+		DiscoHints: &DiscoHints{DomainHints: []string{"example.com"}},
+		Organization: &Organization{
+			OrganizationNames:        []LocalizedName{{Lang: "en", Value: "Example"}},
+			OrganizationDisplayNames: []LocalizedName{{Lang: "en", Value: "Example Inc."}},
+			OrganizationURLs:         []LocalizedURI{{Lang: "en", Value: "https://www.example.com/"}},
+		},
+		ContactPeople: []ContactPerson{
+			{ContactType: "technical", GivenName: "Identity Team", EmailAddresses: []string{"mailto:idp@example.com"}},
+			{ContactType: "other", REFEDSContactType: REFEDSSecurityContactType, EmailAddresses: []string{"mailto:security@example.com"}},
+		},
+		ErrorURL: "https://idp.example.com/error",
+		Scopes:   []string{"example.com", "example.org"},
+		EntityAttributes: []Attribute{
+			{
+				Name:       AssuranceCertificationAttributeName,
+				NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+				Values:     []AttributeValue{{Value: AssuranceCertificationSIRTFI}},
+			},
+			{
+				Name:       EntityCategorySupportAttributeName,
+				NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+				Values:     []AttributeValue{{Value: EntityCategoryResearchAndScholarship}},
+			},
+		},
+	}
 }

@@ -12,9 +12,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-// An EncryptedAssertion is decrypted before its signature can be checked, so anyone who has started a
-// login, which gives them a request ID, can present a short ciphertext by encrypting to the public
-// certificate of the service provider.
 func TestSPRejectsForgedShortGCMCiphertextWithoutPanic(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	sp := ServiceProvider{

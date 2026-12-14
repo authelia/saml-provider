@@ -7,9 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// An empty NameID names nobody, and every session that asserted one would be the same principal at the
-// service provider. A session without a NameID gets a random transient one instead, and one whose format
-// requires its own NameID is refused.
 func TestDefaultAssertionMakerNeverAssertsEmptyNameID(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))

@@ -10,20 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func logoutTestParticipants(base time.Time) []SessionParticipant {
-	x := NameID{Value: "x", Format: "urn:format"}
-	y := NameID{Value: "y"}
-	z := NameID{Value: "z"}
-
-	return []SessionParticipant{
-		{ServiceProviderEntityID: "A", NameID: x, SessionIndex: "1", IssueInstant: base},
-		{ServiceProviderEntityID: "A", NameID: x, SessionIndex: "2", IssueInstant: base.Add(time.Second)},
-		{ServiceProviderEntityID: "A", NameID: x, SessionIndex: "1", IssueInstant: base.Add(2 * time.Second)},
-		{ServiceProviderEntityID: "B", NameID: y, SessionIndex: "1", IssueInstant: base.Add(3 * time.Second)},
-		{ServiceProviderEntityID: "A", NameID: z, SessionIndex: "3", IssueInstant: base.Add(4 * time.Second)},
-	}
-}
-
 func TestNewLogoutStateGroupsParticipants(t *testing.T) {
 	state := newLogoutState(&IdentityProvider{}, logoutTestParticipants(time.Unix(1000, 0)), "")
 
@@ -54,7 +40,6 @@ func TestNewLogoutStateGroupKeyIgnoresSPProvidedIDAndEmptyIndexes(t *testing.T) 
 
 	require.Equal(t, len(state.Participants), 3)
 
-	// A group with a member that has no SessionIndex is sent a request without any, whatever the order.
 	assert.Len(t, state.Participants[0].SessionIndexes, 0)
 	assert.Len(t, state.Participants[1].SessionIndexes, 0)
 	require.Equal(t, state.Participants[2].SessionIndexes, []string{"3"})
@@ -165,4 +150,18 @@ func TestLogoutStateJSONRoundTrip(t *testing.T) {
 
 	require.NoError(t, json.Unmarshal(data, &out))
 	assert.Equal(t, state, &out)
+}
+
+func logoutTestParticipants(base time.Time) []SessionParticipant {
+	x := NameID{Value: "x", Format: "urn:format"}
+	y := NameID{Value: "y"}
+	z := NameID{Value: "z"}
+
+	return []SessionParticipant{
+		{ServiceProviderEntityID: "A", NameID: x, SessionIndex: "1", IssueInstant: base},
+		{ServiceProviderEntityID: "A", NameID: x, SessionIndex: "2", IssueInstant: base.Add(time.Second)},
+		{ServiceProviderEntityID: "A", NameID: x, SessionIndex: "1", IssueInstant: base.Add(2 * time.Second)},
+		{ServiceProviderEntityID: "B", NameID: y, SessionIndex: "1", IssueInstant: base.Add(3 * time.Second)},
+		{ServiceProviderEntityID: "A", NameID: z, SessionIndex: "3", IssueInstant: base.Add(4 * time.Second)},
+	}
 }

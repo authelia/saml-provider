@@ -6,9 +6,6 @@ import (
 	"time"
 )
 
-var _ MetadataClock = (*fakeClock)(nil)
-
-// fakeClock is a MetadataClock whose time only moves when it is advanced, which fires the timers that are due.
 type fakeClock struct {
 	mu      sync.Mutex
 	now     time.Time
@@ -20,7 +17,6 @@ func newFakeClockAt(t time.Time) *fakeClock {
 	return &fakeClock{now: t, changed: make(chan struct{})}
 }
 
-// Now returns the time of the clock.
 func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -28,7 +24,6 @@ func (c *fakeClock) Now() time.Time {
 	return c.now
 }
 
-// NewTimer returns a timer which fires once the clock has been advanced by d.
 func (c *fakeClock) NewTimer(d time.Duration) MetadataTimer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -47,7 +42,6 @@ func (c *fakeClock) NewTimer(d time.Duration) MetadataTimer {
 	return t
 }
 
-// Advance moves the time on by d, and fires each timer that is then due.
 func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -71,7 +65,6 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.notify()
 }
 
-// BlockUntilContext waits until exactly n timers wait for the clock, or ctx is done.
 func (c *fakeClock) BlockUntilContext(ctx context.Context, n int) error {
 	for {
 		c.mu.Lock()
@@ -90,25 +83,21 @@ func (c *fakeClock) BlockUntilContext(ctx context.Context, n int) error {
 	}
 }
 
-// notify wakes those that wait for the timers to change. c.mu must be held.
 func (c *fakeClock) notify() {
 	close(c.changed)
 	c.changed = make(chan struct{})
 }
 
-// fakeTimer is a timer of a fakeClock.
 type fakeTimer struct {
 	clock *fakeClock
 	at    time.Time
 	ch    chan time.Time
 }
 
-// Chan returns the channel the time is sent on when the timer fires.
 func (t *fakeTimer) Chan() <-chan time.Time {
 	return t.ch
 }
 
-// Stop removes the timer from the clock, and returns false if it had already fired or been stopped.
 func (t *fakeTimer) Stop() bool {
 	c := t.clock
 
