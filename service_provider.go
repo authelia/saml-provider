@@ -397,6 +397,10 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // in order to start the auth process.
 func (sp *ServiceProvider) MakeRedirectAuthenticationRequest(relayState string) (*url.URL, error) {
+	if sp.IDPMetadata == nil {
+		return nil, errNoIDPMetadata
+	}
+
 	req, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(HTTPRedirectBinding), HTTPRedirectBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
@@ -479,9 +483,16 @@ func redirectURLWithContext(destination, parameter string, message *etree.Elemen
 	return rv, nil
 }
 
+// errNoIDPMetadata is returned for what can't be done without the metadata of the identity provider.
+var errNoIDPMetadata = errors.New("ServiceProvider.IDPMetadata is not set")
+
 // GetSSOBindingLocation returns URL for the IDP's Single Sign On Service binding
-// of the specified type (HTTPRedirectBinding or HTTPPostBinding).
+// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there is none or IDPMetadata is not set.
 func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
+	if sp.IDPMetadata == nil {
+		return ""
+	}
+
 	for _, idpSSODescriptor := range sp.IDPMetadata.IDPSSODescriptors {
 		for _, singleSignOnService := range idpSSODescriptor.SingleSignOnServices {
 			if singleSignOnService.Binding == binding {
@@ -494,8 +505,12 @@ func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
 }
 
 // GetArtifactBindingLocation returns URL for the IDP's Artifact binding of the
-// specified type.
+// specified type, or "" if there is none or IDPMetadata is not set.
 func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
+	if sp.IDPMetadata == nil {
+		return ""
+	}
+
 	for _, idpSSODescriptor := range sp.IDPMetadata.IDPSSODescriptors {
 		for _, artifactResolutionService := range idpSSODescriptor.ArtifactResolutionServices {
 			if artifactResolutionService.Binding == binding {
@@ -508,8 +523,12 @@ func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
 }
 
 // GetSLOBindingLocation returns URL for the IDP's Single Log Out Service binding
-// of the specified type (HTTPRedirectBinding or HTTPPostBinding).
+// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there is none or IDPMetadata is not set.
 func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
+	if sp.IDPMetadata == nil {
+		return ""
+	}
+
 	for _, idpSSODescriptor := range sp.IDPMetadata.IDPSSODescriptors {
 		for _, singleLogoutService := range idpSSODescriptor.SingleLogoutServices {
 			if singleLogoutService.Binding == binding {
@@ -809,6 +828,10 @@ func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser to initiate the login process.
 func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]byte, error) {
+	if sp.IDPMetadata == nil {
+		return nil, errNoIDPMetadata
+	}
+
 	req, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(HTTPPostBinding), HTTPPostBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
@@ -932,6 +955,11 @@ var (
 
 func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*Assertion, error) {
 	retErr := &InvalidResponseError{Now: TimeNow()}
+
+	if sp.IDPMetadata == nil {
+		retErr.PrivateErr = errNoIDPMetadata
+		return nil, retErr
+	}
 
 	artifactResolveRequest, err := sp.MakeArtifactResolveRequest(artifactID)
 	if err != nil {
@@ -1088,6 +1116,11 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 		Response: elementToString(artifactResponseEl),
 	}
 
+	if sp.IDPMetadata == nil {
+		retErr.PrivateErr = errNoIDPMetadata
+		return nil, retErr
+	}
+
 	// As in parseResponse, an error is acted on after the attributes have been checked.
 	verifiedEl, sigErr := sp.verifySignature(artifactResponseEl)
 	if sigErr == nil {
@@ -1220,6 +1253,10 @@ const (
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
+	if sp.IDPMetadata == nil {
+		return nil, errNoIDPMetadata
+	}
+
 	var (
 		responseSignatureErr error
 		responseHasSignature bool
@@ -1982,6 +2019,10 @@ func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
 // MakeLogoutRequest produces a new LogoutRequest object for idpURL. With EncryptNameID it identifies the
 // principal with an EncryptedID in place of the NameID.
 func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequest, error) {
+	if sp.IDPMetadata == nil {
+		return nil, errNoIDPMetadata
+	}
+
 	req := LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		IssueInstant: TimeNow(),
@@ -2127,6 +2168,10 @@ func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // for LogoutResponse.
 func (sp *ServiceProvider) MakeRedirectLogoutResponse(logoutRequestID, relayState string) (*url.URL, error) {
+	if sp.IDPMetadata == nil {
+		return nil, errNoIDPMetadata
+	}
+
 	resp, err := sp.MakeLogoutResponse(sp.GetSLOBindingLocation(HTTPRedirectBinding), logoutRequestID)
 	if err != nil {
 		return nil, err
@@ -2149,6 +2194,10 @@ func (r *LogoutResponse) Redirect(relayState string, sp *ServiceProvider) (*url.
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser for LogoutResponse.
 func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState string) ([]byte, error) {
+	if sp.IDPMetadata == nil {
+		return nil, errNoIDPMetadata
+	}
+
 	resp, err := sp.MakeLogoutResponse(sp.GetSLOBindingLocation(HTTPPostBinding), logoutRequestID)
 	if err != nil {
 		return nil, err
@@ -2274,13 +2323,13 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 		return fmt.Errorf("response contains invalid XML: %w", err)
 	}
 
-	doc := etree.NewDocument()
-	if err := doc.ReadFromBytes(rawResponseBuf); err != nil {
+	responseEl, err := rootElement(rawResponseBuf)
+	if err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
 
-	verifiedEl, err := sp.verifySignature(doc.Root())
+	verifiedEl, err := sp.verifySignature(responseEl)
 	if err != nil {
 		retErr.PrivateErr = err
 		return retErr
@@ -2362,16 +2411,15 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 		return err
 	}
 
-	doc := etree.NewDocument()
-	if err := doc.ReadFromBytes(gr); err != nil {
+	verifiedEl, err := rootElement(gr)
+	if err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
 
 	// A signature in the query covers the whole message, so all of it is verified content.
-	verifiedEl := doc.Root()
 	if !signedInQuery {
-		verifiedEl, err = sp.verifySignature(doc.Root())
+		verifiedEl, err = sp.verifySignature(verifiedEl)
 		if err != nil {
 			retErr.PrivateErr = err
 			return retErr
@@ -2385,6 +2433,21 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 	}
 
 	return sp.validateLogoutResponse(&resp, possibleRequestIDs)
+}
+
+// rootElement parses buf, which xmlrv must have validated, and returns its root element. The parser and xmlrv both
+// accept a document that has none, such as an empty one or only a comment, which is refused here.
+func rootElement(buf []byte) (*etree.Element, error) {
+	doc := etree.NewDocument()
+	if err := doc.ReadFromBytes(buf); err != nil {
+		return nil, err
+	}
+
+	if doc.Root() == nil {
+		return nil, errors.New("invalid xml: no root")
+	}
+
+	return doc.Root(), nil
 }
 
 // redirectSigningCertificates returns the certificates which can verify a signature in the query. A
