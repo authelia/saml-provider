@@ -684,7 +684,7 @@ func TestHandlerServesNameIDServices(t *testing.T) {
 	assert.Len(t, provider.calls, 1)
 
 	el, id := manageNameIDRequestElement(test, manageNameIDTestURL, manageNameIDOptions{})
-	u, err := redirectURL(manageNameIDTestURL, "SAMLRequest", el, "relay", &test.SP)
+	u, err := redirectURL(manageNameIDTestURL, el, "relay", &test.SP)
 	require.NoError(t, err)
 
 	w = httptest.NewRecorder()
@@ -822,13 +822,13 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		}
 
 		el, olderID := manageNameIDRequestElement(test, manageNameIDTestURL, newID("alias-one"))
-		older, err := redirectURL(manageNameIDTestURL, "SAMLRequest", el, "relay", &test.SP)
+		older, err := redirectURL(manageNameIDTestURL, el, "relay", &test.SP)
 		require.NoError(t, err)
 
 		checkStatus(t, serve(older, olderID).Response.Status, StatusSuccess, "")
 
 		el, newerID := manageNameIDRequestElement(test, manageNameIDTestURL, newID("alias-two"))
-		newer, err := redirectURL(manageNameIDTestURL, "SAMLRequest", el, "relay", &test.SP)
+		newer, err := redirectURL(manageNameIDTestURL, el, "relay", &test.SP)
 		require.NoError(t, err)
 
 		checkStatus(t, serve(newer, newerID).Response.Status, StatusSuccess, "")

@@ -40,9 +40,8 @@ func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
 
 // SignedMetadata returns the metadata of the service provider as an XML document whose EntityDescriptor has an
 // enveloped signature by Key (SAMLMeta §3), as that of IdentityProvider.SignedMetadata does. It is signed with
-// SignatureMethod, or if that is empty with RSA with SHA-256, or ECDSA with the hash matching the curve of the key. Key
-// signs the metadata even if the metadata doesn't list it, as it doesn't when SignatureMethod is empty. The document
-// isn't cached, so it is signed again for every call.
+// SignatureMethod, or if that is empty with RSA with SHA-256, or ECDSA with the hash matching the curve of the key. The
+// document isn't cached, so it is signed again for every call.
 //
 // It returns an error if the keys for encryption are not valid, see CheckEncryptionKeys, as an identity provider might
 // send assertions in plaintext if it were given metadata without one.

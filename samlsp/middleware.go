@@ -50,11 +50,19 @@ type Middleware struct {
 	RequestTracker   RequestTracker
 	Session          SessionProvider
 	AssertionHandler AssertionHandler
+
+	// LogoutRequestTracker tracks the LogoutRequests of HandleStartLogout. Its cookies must be for the path of SloURL.
+	LogoutRequestTracker RequestTracker
+
+	// LogoutRedirectURI is where the user is redirected to after a logout that HandleStartLogout started. If it is empty,
+	// it is the DefaultRedirectURI of ServiceProvider.
+	LogoutRedirectURI string
 }
 
 // ServeHTTP implements [http.Handler] and serves the SAML-specific HTTP endpoints
 // on the URIs specified by m.ServiceProvider.MetadataURL and
-// m.ServiceProvider.AcsURL.
+// m.ServiceProvider.AcsURL, and m.ServiceProvider.SloURL if there are
+// m.ServiceProvider.LogoutBindings.
 func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == m.ServiceProvider.MetadataURL.Path {
 		m.ServeMetadata(w, r)
@@ -63,6 +71,11 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Path == m.ServiceProvider.AcsURL.Path {
 		m.ServeACS(w, r)
+		return
+	}
+
+	if len(m.ServiceProvider.LogoutBindings) != 0 && r.URL.Path == m.ServiceProvider.SloURL.Path {
+		m.ServeSLO(w, r)
 		return
 	}
 
@@ -221,10 +234,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	}
 
 	if binding == saml.HTTPPostBinding {
-		w.Header().Add("Content-Security-Policy", ""+
-			"default-src; "+
-			"script-src 'sha256-AjPdJSbZmeWHnEc5ykvJFay8FTWeTeRbs9dutfZ0HqE='; "+
-			"reflected-xss block; referrer no-referrer;")
+		w.Header().Add("Content-Security-Policy", requestFormPolicy)
 		w.Header().Add("Content-type", "text/html")
 
 		if _, err := w.Write(xhtml.Page(authReq.Post(relayState))); err != nil { //nolint:gosec // The form is escaped by html/template.

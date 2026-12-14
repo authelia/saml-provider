@@ -370,7 +370,7 @@ func elementBytes(t *testing.T, el *etree.Element) []byte {
 
 func unsignedSP(test *IdentityProviderTest) *ServiceProvider {
 	unsigned := test.SP
-	unsigned.SignatureMethod = ""
+	unsigned.SignatureMethod, unsigned.Key = "", nil
 
 	return &unsigned
 }

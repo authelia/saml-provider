@@ -53,7 +53,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 |:--------------------------------------------|:---:|:--:|
 | Web Browser SSO (SP-initiated)              | ✅  | ✅ |
 | Web Browser SSO (IdP-initiated/unsolicited) | ✅  | ✅ |
-| Single Logout                               | ✅  | ⚠️ |
+| Single Logout                               | ✅  | ✅ |
 | Artifact Resolution                         | ✅  | ✅ |
 | Enhanced Client or Proxy (ECP)[^ecp]        | ✅  | ❌ |
 | Holder-of-Key Web Browser SSO               | ❌  | ❌ |
@@ -1283,15 +1283,43 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 
 ### Service Provider Limitations
 
-- **Single Logout:** `LogoutRequest` messages can be created and sent (HTTP Redirect or HTTP POST), `LogoutResponse`
-  messages can be validated, and a `LogoutResponse` can be made with `MakeLogoutResponse`,
-  `MakeRedirectLogoutResponse` or `MakePostLogoutResponse`, however:
-  - Incoming `LogoutRequest` messages (IdP-initiated logout) cannot be parsed or validated.
-  - `samlsp.Middleware` does not serve the SLO endpoint.
-  - The caller must track the IDs of the requests it sends, and pass them when validating a `LogoutResponse`.
-  - A received HTTP Redirect `LogoutResponse` may also use an embedded XML signature instead of the `SigAlg` and
+- **Single Logout:** a `LogoutRequest` of the IdP is accepted on the HTTP Redirect, HTTP POST and SOAP bindings, and a
+  logout can be started with HTTP Redirect or HTTP POST. The HTTP POST "SimpleSign" binding is not supported for it, and
+  a logout can't be started over SOAP.
+  - **Receiving:** `ServiceProvider.HandleLogoutRequest` validates the request, calls a function of the caller to end the
+    sessions, and answers with a signed `LogoutResponse`. The request must be signed on every binding (SAMLCore
+    §3.7.3.1), current, not a replay, and have the `Destination` of `SloURL`, which only SOAP may omit. The answer is
+    `Responder` if the function fails, as a session may remain. A front channel request that can't be trusted is not
+    answered, and goes to the caller as an error.
+  - **`samlsp`:** `Middleware` serves `SloURL`, and lists it in the metadata for HTTP Redirect, HTTP POST and SOAP by
+    default (`Options.LogoutBindings`). Every session that the request names ends, in whichever browser it is, and a late
+    assertion for one is refused (`ErrSessionEnded`). As sessions are kept in cookies, the logout is recorded in a
+    `SessionRevocationStore`, which is looked up for every request with a session: if that fails the request is refused.
+  - **The default `SessionRevocationStore` is in memory.** A service provider that runs as several instances must set
+    `Options.SessionRevocationStore` to one that they share, or a session ends only at the instance that received the
+    request, while the IdP is told that it ended. The clocks of the instances must agree, as a session is compared with
+    the time of the logout. A restart also forgets the logouts. It holds 65536 records, and a
+    logout that finds it full is answered with `Responder`.
+  - **Which sessions end:** those with the issuer, the `NameID` `Format` and value, and one of the `SessionIndex` values
+    of the request, or all of the principal if it has none. The name qualifiers are not compared, so that a `NameID`
+    which omits them still ends the session. A session without a `SessionIndex` is only ended by a request without one.
+    The IdP can't end a session whose assertion had no `NameID`, as a `LogoutRequest` must have one.
+    After a logout, an assertion that was issued later than the request starts a new session, also before the
+    request expires.
+  - **Custom sessions:** a `SessionProvider` must implement `LogoutSessionProvider`, and a `SessionCodec`
+    `RevocableSessionCodec`. Otherwise only the cookie of the browser is removed, and the IdP is answered with
+    `Responder`.
+  - **Starting:** `Middleware.HandleStartLogout` ends the local session, sends the browser to the IdP, and returns it to
+    `Options.LogoutRedirectURI`. The application must protect it against cross-site request forgery. A caller that uses
+    `ServiceProvider` alone must track the IDs of the requests it sends, and pass them when validating a
+    `LogoutResponse`.
+  - **Cookies:** a browser doesn't send a `SameSite=Lax` session cookie with a cross-site POST. The session still ends, but
+    its cookie is not removed, and an HTTP POST `LogoutResponse` can't be matched to its request. HTTP Redirect is listed
+    first for that reason.
+  - Logout messages are signed whenever the SP has a `Key`, also if `SignatureMethod` is empty.
+  - A received HTTP Redirect logout message may also use an embedded XML signature instead of the `SigAlg` and
     `Signature` query parameters the binding requires. `SignatureVerifier` does not apply to the query parameters.
-- **SOAP:** only used as a client to send `ArtifactResolve`.
+- **SOAP:** used as a client to send `ArtifactResolve`, and to receive a `LogoutRequest`.
 - **HTTP Artifact:** an artifact is resolved at the SOAP `ArtifactResolutionService` whose `index` is its
   `EndpointIndex` (SAMLBind §3.6.4.2). It is refused without contacting the IdP if it isn't of type 0x0004, if no such
   endpoint is in the metadata, or if its `SourceID` isn't the SHA-1 of the entity ID of the IdP. Set
@@ -1351,13 +1379,14 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `ServiceProvider.EncryptNameID`, or `samlsp.Options.EncryptNameID`, to request the encrypted format and to send the
   `NameID` of a `LogoutRequest` as an `EncryptedID`, encrypted to the IdP's encryption key with the algorithms its
   `EncryptionMethod` elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. `AuthnNameIDFormat` is then
-  only listed in metadata. `ServiceProvider.DecryptNameID` decrypts the `EncryptedID` of a `LogoutRequest` that the
-  application has received and verified.
+  only listed in metadata. `ServiceProvider.DecryptNameID` decrypts the `EncryptedID` of a `LogoutRequest`, which
+  `HandleLogoutRequest` does itself.
 - **Metadata of the SP:** `samlsp.Middleware` serves the metadata from `ServiceProvider.SignedMetadata`, whose
   `EntityDescriptor` has a random `ID` and an enveloped signature by `Key` that refers to it, as the first child (SAMLMeta
   §3), as that of the IdP has. It is signed for each request, whether or not requests are signed: without a
-  `SignatureMethod` it is RSA-SHA256, or ECDSA with the hash matching the curve, and the metadata then doesn't list `Key`
-  for signing. Without a `Key` and a `Certificate` that can sign, the response is 500. `Metadata` returns it unsigned.
+  `SignatureMethod` it is RSA-SHA256, or ECDSA with the hash matching the curve. The metadata lists `Key` for signing
+  whenever `Key` and `Certificate` are set. Without a `Key` and a `Certificate` that can sign, the response is 500.
+  `Metadata` returns it unsigned.
   - SAML2Int SDP-MD02 requires that the keys in metadata can change without the key it is trusted by changing too, which
     a signature by `Key` doesn't give. For that, sign what `Metadata` returns with another key, and publish the result.
   - **Certificates:** each `KeyDescriptor` holds a single certificate (Metadata Interoperability Profile §2.5.1).

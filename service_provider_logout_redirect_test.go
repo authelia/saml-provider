@@ -100,9 +100,23 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 
 		t.Run(name+"/unsigned", func(t *testing.T) {
 			s, _ := logoutRedirectSP(t)
+			s.Key = nil
+
 			u, err := tc.redirect(&s)
 			require.NoError(t, err)
 			assertRedirectParameterOrder(t, u.RawQuery, tc.parameter, "RelayState")
+		})
+
+		t.Run(name+"/without a signature method", func(t *testing.T) {
+			s, test := logoutRedirectSP(t)
+			require.Empty(t, s.SignatureMethod)
+
+			u, err := tc.redirect(&s)
+			require.NoError(t, err)
+			assertRedirectParameterOrder(t, u.RawQuery, tc.parameter, "RelayState", "SigAlg", "Signature")
+
+			signed, signature := signedRedirectQuery(t, u.RawQuery)
+			assert.NoError(t, test.Certificate.CheckSignature(x509.SHA256WithRSA, []byte(signed), signature))
 		})
 	}
 }

@@ -22,22 +22,6 @@ func hello(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Hello, %s!", samlsp.AttributeFromContext(r.Context(), "displayName"))
 }
 
-func logout(w http.ResponseWriter, r *http.Request) {
-	nameID := samlsp.AttributeFromContext(r.Context(), "urn:oasis:names:tc:SAML:attribute:subject-id")
-	url, err := samlMiddleware.ServiceProvider.MakeRedirectLogoutRequest(nameID, "")
-	if err != nil {
-		panic(err) // TODO handle error
-	}
-
-	err = samlMiddleware.Session.DeleteSession(w, r)
-	if err != nil {
-		panic(err) // TODO handle error
-	}
-
-	w.Header().Add("Location", url.String())
-	w.WriteHeader(http.StatusFound)
-}
-
 func main() {
 	keyPair, err := tls.LoadX509KeyPair("myservice.cert", "myservice.key")
 	if err != nil {
@@ -71,14 +55,13 @@ func main() {
 		Key:                 keyPair.PrivateKey.(*rsa.PrivateKey),
 		Certificate:         keyPair.Leaf,
 		IDPMetadataProvider: idpMetadata,
-		SignRequest:         true, // some IdP require the SLO request to be signed
+		SignRequest:         true,
 	})
 	app := http.HandlerFunc(hello)
-	slo := http.HandlerFunc(logout)
 
 	http.Handle("/hello", samlMiddleware.RequireAccount(app))
 	http.Handle("/saml/", samlMiddleware)
-	http.Handle("/logout", slo)
+	http.HandleFunc("/logout", samlMiddleware.HandleStartLogout)
 
 	server := &http.Server{
 		Addr:              ":8080",

@@ -615,7 +615,7 @@ func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
 
 			sp := test.SP
 			if tc.unsigned {
-				sp.SignatureMethod = ""
+				sp.SignatureMethod, sp.Key = "", nil
 			}
 
 			for range 2 {

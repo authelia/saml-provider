@@ -2,6 +2,7 @@ package samlsp
 
 import (
 	"crypto/elliptic"
+	"regexp"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -23,6 +24,10 @@ var ecdsaTestCurves = []struct {
 const (
 	idp1 = "https://idp1.example.org"
 	idp2 = "https://idp2.example.org"
+
+	testLogoutURL = "https://idp.example.org/slo"
 )
 
 var testNow = func() time.Time { return time.Now().UTC() }
+
+var hiddenFieldPattern = regexp.MustCompile(`name="([^"]+)" value="([^"]*)"`)

@@ -177,7 +177,7 @@ func signedLogoutResponse(t *testing.T, binding string, sp, signer *ServiceProvi
 	t.Helper()
 
 	unsigned := *sp
-	unsigned.SignatureMethod = ""
+	unsigned.SignatureMethod, unsigned.Key = "", nil
 	response, err := unsigned.MakeLogoutResponse(logoutTestSLOURL, logoutResponseTestRequestID)
 	require.NoError(t, err)
 

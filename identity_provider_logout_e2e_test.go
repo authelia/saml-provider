@@ -345,7 +345,7 @@ func TestServeSLOResponseForgedMarksFailed(t *testing.T) {
 	w := f.startLogout(t)
 
 	unsigned := *f.a
-	unsigned.SignatureMethod = ""
+	unsigned.SignatureMethod, unsigned.Key = "", nil
 	w = serveSLO(f.test, respondAsSP(t, &unsigned, sentLogoutRequest(t, w)))
 	w = serveSLO(f.test, respondAsSP(t, f.b, sentLogoutRequest(t, w)))
 	assert.Equal(t, w.Code, http.StatusNoContent)
