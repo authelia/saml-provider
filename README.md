@@ -445,9 +445,10 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     with another type of key, such as a `dsig11:ECKeyValue`, is not read and is passed over, as is a descriptor that
     only names its key with a `KeyName`. A certificate or `RSAKeyValue` that is there and can't be parsed fails every
     signed message of the SP instead.
-  - A key in a certificate only verifies while the certificate is valid, and a signature whose `KeyInfo` holds a
-    certificate must hold that one. A key given as a `ds:KeyValue` has no certificate, so it has no validity period and
-    verifies a signature whatever the `KeyInfo` holds. As with a certificate, the size of the key is not checked.
+  - Each key is tried, whatever the `KeyInfo` of the signature holds, so an SP may renew its certificate for the same key
+    before its metadata is updated. A key in a certificate only verifies while that certificate is valid, unless
+    `IgnoreSigningCertificateValidityPeriod` is set (see **Expired signing certificates**). A key given as a
+    `ds:KeyValue` has no certificate, so it has no validity period. The size of neither is checked.
 - **`NameIDPolicy`:** a request that the assertion can't satisfy receives an `InvalidNameIDPolicy` status. The
   `NameIDProvider` of `IdentityProvider` issues the `NameID`, and `DefaultNameIDProvider` is used if there is none. The
   metadata advertises `NameIDProvider.NameIDFormats`, which is transient by default.
@@ -893,9 +894,10 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   - `MetadataVerifier.Verify` verifies the signature of an `EntityDescriptor` or `EntitiesDescriptor` before it is
     parsed, for metadata from a source that doesn't authenticate it, such as the aggregate of a federation. The root
     element must have an `ID` and a signature as its child with a single reference to it (SAMLMeta §3.1.2), by a key
-    of one of `MetadataVerifier.Certificates`. The certificate must be within its validity period, unlike the Metadata
-    Interoperability Profile §2.5.1, which treats it only as a container for the key. Signatures within the root are ignored. Only the XML
-    that `Verify` returns is authenticated, so it is what must be parsed.
+    of one of `MetadataVerifier.Certificates`, whatever certificate the metadata holds for that key. The configured
+    certificate must be within its validity period, and there is no setting to ignore that, because nothing else bounds
+    how long it is trusted. Signatures within the root are ignored. Only the XML that `Verify` returns is
+    authenticated, so it is what must be parsed.
   - Metadata whose `validUntil` has passed is refused. `MetadataVerifier.MaxValidity` also refuses metadata with no
     `validUntil`, or one further in the future, so that old metadata with a withdrawn key can't be replayed
     (Metadata Interoperability Profile §2.7).
@@ -1058,6 +1060,22 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   An identifier that isn't supported is a configuration error, which refuses every signed message.
   `MetadataVerifier` has the same two fields, with the same default, for the signature of metadata. The lists don't
   restrict `SignatureMethod`, which is what the IdP signs with, and the SP of this package still accepts SHA-1.
+- **Expired signing certificates:** by default neither the IdP nor the SP verifies a signature with the key of a
+  certificate that is expired or not yet valid, whether the signature is an XML signature or one of the HTTP-Redirect or
+  HTTP-POST-SimpleSign binding. That is a local policy, which SAMLMeta §2.4.1.1 (errata E69) leaves to the relying
+  party. The Metadata Interoperability Profile treats a certificate in metadata only as a container for a key, which may
+  be expired (§2.5.1), and doesn't allow a consumer to use anything else in it (§2.6.1).
+  - Set `IgnoreSigningCertificateValidityPeriod` of the `IdentityProvider`, the `ServiceProvider` or `samlsp.Options` to
+    follow the profile. The signature must still be made with a trusted key. On the SP it also applies to the
+    certificate of `IDPCertificate` or `IDPCertificateFingerprint`.
+  - A key is then trusted for as long as it is in the metadata, so refresh the metadata, or have it carry a `validUntil`,
+    so that a key which was withdrawn stops being trusted. The `validUntil` is still enforced, unless
+    `ServiceProvider.AllowExpiredIDPMetadata` is also set: then only replacing the metadata withdraws a key.
+  - The certificate whose validity period counts is the trusted one, never the one in the signature, which may be another
+    for the same key. With `IDPCertificateFingerprint` an XML signature must hold the certificate with that fingerprint,
+    so a renewed certificate needs the new fingerprint.
+  - It doesn't apply to the certificates that are encrypted to, for which there is
+    `DefaultEncryptionKeyEnforcer.IgnoreValidityPeriod`, or to `MetadataVerifier.Certificates`.
 - **Published signature algorithms:** the metadata of the IdP lists what **Accepted signature algorithms** describes,
   as the Metadata Profile for Algorithm Support defines: an `alg:DigestMethod` for each of `DigestMethods` and an
   `alg:SigningMethod` for each of `SignatureMethods`, or for the defaults, in the `Extensions` of the

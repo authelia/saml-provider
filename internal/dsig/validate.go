@@ -50,6 +50,10 @@ type ValidationContext struct {
 	// unless it has none of the content that the SAML profile has no use for. What SAMLCore requires of the
 	// signature is checked whether it is set or not. See checkReferenceProfile.
 	RequireExclusiveCanonicalization bool
+
+	// IgnoreCertificateValidityPeriod, when it is set, has Validate use the key of a certificate of the
+	// CertificateStore that is expired or not yet valid, which it otherwise doesn't.
+	IgnoreCertificateValidityPeriod bool
 }
 
 func NewDefaultValidationContext(certificateStore X509CertificateStore) *ValidationContext {
@@ -274,7 +278,7 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 
 	err = checkSignature(public, algo, canonicalSignedInfoBytes, decodedSignature)
 	if err != nil {
-		return nil, err
+		return nil, &keyError{err: err}
 	}
 
 	// only use the verified canonicalSignedInfoBytes
@@ -562,66 +566,29 @@ func canonicalizeSignature(ctx etreeutils.NSContext, signatureEl *etree.Element)
 	return sig, nil
 }
 
-func (ctx *ValidationContext) verifyCertificate(sig *types.Signature) (*x509.Certificate, error) {
-	now := ctx.Clock.Now()
-
-	roots, err := ctx.CertificateStore.Certificates()
-	if err != nil {
-		return nil, err
-	}
-
-	var untrustedCert *x509.Certificate
-
-	if sig.KeyInfo != nil {
-		// If the Signature includes KeyInfo, extract the certificate from there
-		if len(sig.KeyInfo.X509Data.X509Certificates) == 0 || sig.KeyInfo.X509Data.X509Certificates[0].Data == "" {
-			return nil, errors.New("missing X509Certificate within KeyInfo")
-		}
-
-		certData, err := base64.StdEncoding.DecodeString(
-			whiteSpace.ReplaceAllString(sig.KeyInfo.X509Data.X509Certificates[0].Data, ""))
-		if err != nil {
-			return nil, errors.New("Failed to parse certificate")
-		}
-
-		untrustedCert, err = x509.ParseCertificate(certData)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		// If the Signature doesn't have KeyInfo, Use the root certificate if there is only one
-		if len(roots) == 1 {
-			untrustedCert = roots[0]
-		} else {
-			return nil, errors.New("Missing x509 Element")
-		}
-	}
-
-	rootIdx := -1
-	for i, root := range roots {
-		if root.Equal(untrustedCert) {
-			rootIdx = i
-		}
-	}
-
-	if rootIdx == -1 {
-		return nil, errors.New("Could not verify certificate against trusted certs")
-	}
-	var trustedCert *x509.Certificate
-
-	trustedCert = roots[rootIdx]
-
-	// Verify that the certificate is one we trust
-
-	if now.Before(trustedCert.NotBefore) || now.After(trustedCert.NotAfter) {
-		return nil, errors.New("Cert is not valid at this time")
-	}
-
-	return trustedCert, nil
+// keyError is the error of a signature that a key doesn't verify, which another key may. Any other error of
+// validateSignature is one of the signature or of what it covers, whatever key it is verified with.
+type keyError struct {
+	err error
 }
 
-// Validate verifies that the passed element contains a valid enveloped signature
-// matching a currently-valid certificate in the context's CertificateStore.
+// Error implements error.
+func (e *keyError) Error() string {
+	return e.err.Error()
+}
+
+// Unwrap returns what is wrong with the signature.
+func (e *keyError) Unwrap() error {
+	return e.err
+}
+
+// Validate verifies that the passed element contains a valid enveloped signature made with the key of one of the
+// certificates of the context's CertificateStore, and returns the content that the signature covers. A certificate
+// that is not currently valid is not used, unless IgnoreCertificateValidityPeriod is set.
+//
+// The key is what is trusted, and each is tried. The KeyInfo of the signature has no part in it: MetaIOP §2.6.1
+// has a signature that is verifiable with a trusted key be valid, whatever certificate the signer sent, which may
+// be another one for the same key. Nothing is taken from that certificate, so neither is its validity period.
 func (ctx *ValidationContext) Validate(el *etree.Element) (*etree.Element, error) {
 	// Make a copy of the element to avoid mutating the one we were passed.
 	el = el.Copy()
@@ -631,13 +598,43 @@ func (ctx *ValidationContext) Validate(el *etree.Element) (*etree.Element, error
 		return nil, err
 	}
 
-	// function to get the trusted certificate
-	cert, err := ctx.verifyCertificate(sig)
+	roots, err := ctx.CertificateStore.Certificates()
 	if err != nil {
 		return nil, err
 	}
 
-	return ctx.validateSignature(el, sig, cert.PublicKey)
+	if len(roots) == 0 {
+		return nil, errors.New("no trusted certificate to verify the signature with")
+	}
+
+	now := ctx.Clock.Now()
+	skipped := false
+
+	for _, root := range roots {
+		if !ctx.IgnoreCertificateValidityPeriod && (now.Before(root.NotBefore) || now.After(root.NotAfter)) {
+			skipped = true
+
+			continue
+		}
+
+		var verified *etree.Element
+
+		verified, err = ctx.validateSignature(el, sig, root.PublicKey)
+
+		var mismatch *keyError
+		if !errors.As(err, &mismatch) {
+			return verified, err
+		}
+	}
+
+	switch {
+	case err == nil:
+		return nil, errors.New("Cert is not valid at this time")
+	case skipped:
+		return nil, fmt.Errorf("%w, and a trusted certificate that is not valid at this time was not used", err)
+	default:
+		return nil, err
+	}
 }
 
 // ValidateWithKey verifies that the passed element contains a valid enveloped signature made with the key which

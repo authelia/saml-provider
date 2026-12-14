@@ -45,3 +45,8 @@ func TestDefaultServiceProviderRequestsEncryptedNameID(t *testing.T) {
 	sp = DefaultServiceProvider(Options{URL: url.URL{Scheme: "https", Host: "sp.example.com"}})
 	assert.False(t, sp.EncryptNameID)
 }
+
+func TestDefaultServiceProviderIgnoresSigningCertificateValidityPeriod(t *testing.T) {
+	assert.True(t, DefaultServiceProvider(Options{IgnoreSigningCertificateValidityPeriod: true}).IgnoreSigningCertificateValidityPeriod)
+	assert.False(t, DefaultServiceProvider(Options{}).IgnoreSigningCertificateValidityPeriod)
+}

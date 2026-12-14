@@ -70,8 +70,9 @@ func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
 // one, and use it themselves.
 type MetadataVerifier struct {
 	// Certificates are the certificates that the metadata may be signed with. Only the key of a certificate is
-	// used, as SAMLMetaIOP §2.5.1 treats a certificate as a container for a key, but a certificate that is
-	// expired or not yet valid is refused, as for any other signature this package verifies.
+	// used, as SAMLMetaIOP §2.5.1 treats a certificate as a container for a key, so the metadata may hold another
+	// certificate for the same key. One that is expired or not yet valid verifies nothing, and there is no setting
+	// to ignore that: unlike a key in metadata, nothing else bounds how long a key given here is trusted.
 	Certificates []*x509.Certificate
 
 	// MaxValidity, when it isn't zero, refuses metadata which has no validUntil, or whose validUntil is further
