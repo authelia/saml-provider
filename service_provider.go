@@ -139,8 +139,21 @@ type ServiceProvider struct {
 	// i.e. https://example.com/saml/slo
 	SloURL url.URL
 
-	// IDPMetadata is the metadata from the identity provider.
+	// IDPMetadata is the metadata from the identity provider. It isn't used once its validUntil has passed, see
+	// AllowExpiredIDPMetadata, so metadata that has one needs an IDPMetadataProvider, or an application that replaces
+	// it in time. ParseIdentityProviderMetadata parses and checks it.
 	IDPMetadata *EntityDescriptor
+
+	// IDPMetadataProvider, if it isn't nil, gives the metadata of the identity provider, and IDPMetadata isn't used. An
+	// IdentityProviderMetadataResolver is one, which loads the metadata and keeps it fresh.
+	IDPMetadataProvider IdentityProviderMetadataProvider
+
+	// AllowExpiredIDPMetadata uses the metadata of the identity provider, and each IDPSSODescriptor in it, also after
+	// its validUntil, against SAMLMeta §4.3.1. By default nothing is accepted from the identity provider or sent to it
+	// then, with ErrIDPMetadataExpired as the reason. With it a key that the identity provider has withdrawn, as it may
+	// be compromised, is trusted for as long as no newer metadata is loaded. It doesn't make
+	// ParseIdentityProviderMetadata or an IdentityProviderMetadataResolver accept metadata that has already expired.
+	AllowExpiredIDPMetadata bool
 
 	// IDPCertificateFingerprint is fingerprint of the idp public certificate. If this field is specified,
 	// IDPCertificateFingerprintAlgorithm must also be specified, and IDPCertificate must not be specified.
@@ -397,11 +410,17 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // in order to start the auth process.
 func (sp *ServiceProvider) MakeRedirectAuthenticationRequest(relayState string) (*url.URL, error) {
-	if sp.IDPMetadata == nil {
-		return nil, errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
 	}
 
-	req, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(HTTPRedirectBinding), HTTPRedirectBinding, HTTPPostBinding)
+	location := sp.GetSSOBindingLocation(HTTPRedirectBinding)
+	if location == "" {
+		return nil, errNoIDPEndpoint("SingleSignOnService", HTTPRedirectBinding)
+	}
+
+	req, err := sp.MakeAuthenticationRequest(location, HTTPRedirectBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
 	}
@@ -483,17 +502,16 @@ func redirectURLWithContext(destination, parameter string, message *etree.Elemen
 	return rv, nil
 }
 
-// errNoIDPMetadata is returned for what can't be done without the metadata of the identity provider.
-var errNoIDPMetadata = errors.New("ServiceProvider.IDPMetadata is not set")
-
 // GetSSOBindingLocation returns URL for the IDP's Single Sign On Service binding
-// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there is none or IDPMetadata is not set.
+// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there
+// is none or CurrentIDPMetadata returns an error.
 func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
-	if sp.IDPMetadata == nil {
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
 		return ""
 	}
 
-	for _, idpSSODescriptor := range sp.IDPMetadata.IDPSSODescriptors {
+	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, singleSignOnService := range idpSSODescriptor.SingleSignOnServices {
 			if singleSignOnService.Binding == binding {
 				return singleSignOnService.Location
@@ -505,13 +523,15 @@ func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
 }
 
 // GetArtifactBindingLocation returns URL for the IDP's Artifact binding of the
-// specified type, or "" if there is none or IDPMetadata is not set.
+// specified type, or "" if there
+// is none or CurrentIDPMetadata returns an error.
 func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
-	if sp.IDPMetadata == nil {
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
 		return ""
 	}
 
-	for _, idpSSODescriptor := range sp.IDPMetadata.IDPSSODescriptors {
+	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, artifactResolutionService := range idpSSODescriptor.ArtifactResolutionServices {
 			if artifactResolutionService.Binding == binding {
 				return artifactResolutionService.Location
@@ -523,13 +543,15 @@ func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
 }
 
 // GetSLOBindingLocation returns URL for the IDP's Single Log Out Service binding
-// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there is none or IDPMetadata is not set.
+// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there
+// is none or CurrentIDPMetadata returns an error.
 func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
-	if sp.IDPMetadata == nil {
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
 		return ""
 	}
 
-	for _, idpSSODescriptor := range sp.IDPMetadata.IDPSSODescriptors {
+	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, singleLogoutService := range idpSSODescriptor.SingleLogoutServices {
 			if singleLogoutService.Binding == binding {
 				return singleLogoutService.Location
@@ -543,11 +565,16 @@ func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
 // getIDPSigningCerts returns the certificates which we can use to verify things
 // signed by the IDP in PEM format, or nil if no such certificate is found.
 func (sp *ServiceProvider) getIDPSigningCerts() ([]*x509.Certificate, error) {
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
+		return nil, err
+	}
+
 	var certStrs []string
 
 	// We need to include non-empty certs where the "use" attribute is
 	// either set to "signing" or is missing.
-	for _, idpSSODescriptor := range sp.IDPMetadata.IDPSSODescriptors {
+	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, keyDescriptor := range idpSSODescriptor.KeyDescriptors {
 			if len(keyDescriptor.KeyInfo.X509Data.X509Certificates) != 0 {
 				switch keyDescriptor.Use {
@@ -828,11 +855,17 @@ func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser to initiate the login process.
 func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]byte, error) {
-	if sp.IDPMetadata == nil {
-		return nil, errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
 	}
 
-	req, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(HTTPPostBinding), HTTPPostBinding, HTTPPostBinding)
+	location := sp.GetSSOBindingLocation(HTTPPostBinding)
+	if location == "" {
+		return nil, errNoIDPEndpoint("SingleSignOnService", HTTPPostBinding)
+	}
+
+	req, err := sp.MakeAuthenticationRequest(location, HTTPPostBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
 	}
@@ -956,8 +989,9 @@ var (
 func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*Assertion, error) {
 	retErr := &InvalidResponseError{Now: TimeNow()}
 
-	if sp.IDPMetadata == nil {
-		retErr.PrivateErr = errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		retErr.PrivateErr = err
 		return nil, retErr
 	}
 
@@ -1116,10 +1150,13 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 		Response: elementToString(artifactResponseEl),
 	}
 
-	if sp.IDPMetadata == nil {
-		retErr.PrivateErr = errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		retErr.PrivateErr = err
 		return nil, retErr
 	}
+
+	metadata := sp.IDPMetadata
 
 	// As in parseResponse, an error is acted on after the attributes have been checked.
 	verifiedEl, sigErr := sp.verifySignature(artifactResponseEl)
@@ -1144,8 +1181,8 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 			return nil, retErr
 		}
 
-		if artifactResponse.Issuer != nil && artifactResponse.Issuer.Value != sp.IDPMetadata.EntityID {
-			retErr.PrivateErr = fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", sp.IDPMetadata.EntityID)
+		if artifactResponse.Issuer != nil && artifactResponse.Issuer.Value != metadata.EntityID {
+			retErr.PrivateErr = fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID)
 			return nil, retErr
 		}
 
@@ -1253,9 +1290,12 @@ const (
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
-	if sp.IDPMetadata == nil {
-		return nil, errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
 	}
+
+	metadata := sp.IDPMetadata
 
 	var (
 		responseSignatureErr error
@@ -1304,8 +1344,8 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.
 			return nil, err
 		}
 
-		if response.Issuer != nil && response.Issuer.Value != sp.IDPMetadata.EntityID {
-			return nil, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", sp.IDPMetadata.EntityID)
+		if response.Issuer != nil && response.Issuer.Value != metadata.EntityID {
+			return nil, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID)
 		}
 
 		if response.Status.StatusCode.Value != StatusSuccess {
@@ -1699,8 +1739,9 @@ func (sp *ServiceProvider) DecryptNameID(encryptedID *etree.Element) (*NameID, e
 // key, which the key is transported to with RSA-OAEP, or an elliptic curve key on P-256, P-384 or P-521, with which
 // a key is agreed by ECDH-ES.
 func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
-	if sp.IDPMetadata == nil {
-		return nil, errors.New("cannot encrypt to the identity provider without its metadata")
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
+		return nil, fmt.Errorf("cannot encrypt to the identity provider without its metadata: %w", err)
 	}
 
 	policy, err := (*IdentityProvider)(nil).encryptionPolicy()
@@ -1709,7 +1750,7 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 	}
 
 	for _, use := range []string{"encryption", ""} {
-		for _, descriptor := range sp.IDPMetadata.IDPSSODescriptors {
+		for _, descriptor := range metadata.IDPSSODescriptors {
 			for _, keyDescriptor := range descriptor.KeyDescriptors {
 				if keyDescriptor.Use != use {
 					continue
@@ -1726,15 +1767,15 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 
 				encrypter, err := policy.encrypterFor(keyDescriptor.EncryptionMethods, Issuance{}, cert.PublicKey)
 				if err != nil {
-					return nil, fmt.Errorf("%s: %w", sp.IDPMetadata.EntityID, err)
+					return nil, fmt.Errorf("%s: %w", metadata.EntityID, err)
 				}
 
-				return &elementEncrypter{certificate: cert, encrypter: encrypter, recipient: sp.IDPMetadata.EntityID}, nil
+				return &elementEncrypter{certificate: cert, encrypter: encrypter, recipient: metadata.EntityID}, nil
 			}
 		}
 	}
 
-	return nil, fmt.Errorf("the identity provider %q has no encryption key in its metadata that can be encrypted to", sp.IDPMetadata.EntityID)
+	return nil, fmt.Errorf("the identity provider %q has no encryption key in its metadata that can be encrypted to", metadata.EntityID)
 }
 
 // validateAssertion checks that the conditions specified in assertion match
@@ -1746,8 +1787,13 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 		return err
 	}
 
-	if assertion.Issuer.Value != sp.IDPMetadata.EntityID {
-		return fmt.Errorf("issuer is not %q", sp.IDPMetadata.EntityID)
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
+		return err
+	}
+
+	if assertion.Issuer.Value != metadata.EntityID {
+		return fmt.Errorf("issuer is not %q", metadata.EntityID)
 	}
 
 	if err := sp.validateSubjectConfirmations(assertion, possibleRequestIDs, now); err != nil {
@@ -1879,22 +1925,27 @@ func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, e
 		return nil, errSignatureElementNotPresent
 	}
 
+	// This is also for a certificate that is configured, as the entity ID and the endpoints are those of the metadata.
+	if _, err = sp.CurrentIDPMetadata(); err != nil {
+		return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
+	}
+
 	var certs []*x509.Certificate
-	if sp.IDPMetadata != nil && sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate == nil {
+	if sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate == nil {
 		certs, err = sp.getIDPSigningCerts()
 		if err != nil {
 			return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
 		}
 	}
 
-	if sp.IDPMetadata != nil && sp.IDPCertificateFingerprint != nil && sp.IDPCertificateFingerprintAlgorithm != nil && sp.IDPCertificate == nil {
+	if sp.IDPCertificateFingerprint != nil && sp.IDPCertificateFingerprintAlgorithm != nil && sp.IDPCertificate == nil {
 		certs, err = sp.getCertBasedOnFingerprint(el)
 		if err != nil {
 			return nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
 		}
 	}
 
-	if sp.IDPMetadata != nil && sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate != nil {
+	if sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate != nil {
 		cert, err := parseCert(*sp.IDPCertificate)
 		if err != nil {
 			return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
@@ -2022,9 +2073,12 @@ func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
 // MakeLogoutRequest produces a new LogoutRequest object for idpURL. With EncryptNameID it identifies the
 // principal with an EncryptedID in place of the NameID.
 func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequest, error) {
-	if sp.IDPMetadata == nil {
-		return nil, errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
 	}
+
+	metadata := sp.IDPMetadata
 
 	req := LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
@@ -2038,7 +2092,7 @@ func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequ
 		NameID: &NameID{
 			Format:          sp.nameIDFormat(),
 			Value:           nameID,
-			NameQualifier:   sp.IDPMetadata.EntityID,
+			NameQualifier:   metadata.EntityID,
 			SPNameQualifier: sp.Metadata().EntityID,
 		},
 	}
@@ -2071,7 +2125,17 @@ func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequ
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // in order to start the auth process.
 func (sp *ServiceProvider) MakeRedirectLogoutRequest(nameID, relayState string) (*url.URL, error) {
-	req, err := sp.MakeLogoutRequest(sp.GetSLOBindingLocation(HTTPRedirectBinding), nameID)
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
+	}
+
+	location := sp.GetSLOBindingLocation(HTTPRedirectBinding)
+	if location == "" {
+		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
+	}
+
+	req, err := sp.MakeLogoutRequest(location, nameID)
 	if err != nil {
 		return nil, err
 	}
@@ -2093,7 +2157,17 @@ func (r *LogoutRequest) Redirect(relayState string, sp *ServiceProvider) (*url.U
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser to initiate the logout process.
 func (sp *ServiceProvider) MakePostLogoutRequest(nameID, relayState string) ([]byte, error) {
-	req, err := sp.MakeLogoutRequest(sp.GetSLOBindingLocation(HTTPPostBinding), nameID)
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
+	}
+
+	location := sp.GetSLOBindingLocation(HTTPPostBinding)
+	if location == "" {
+		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPPostBinding)
+	}
+
+	req, err := sp.MakeLogoutRequest(location, nameID)
 	if err != nil {
 		return nil, err
 	}
@@ -2171,11 +2245,17 @@ func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // for LogoutResponse.
 func (sp *ServiceProvider) MakeRedirectLogoutResponse(logoutRequestID, relayState string) (*url.URL, error) {
-	if sp.IDPMetadata == nil {
-		return nil, errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
 	}
 
-	resp, err := sp.MakeLogoutResponse(sp.GetSLOBindingLocation(HTTPRedirectBinding), logoutRequestID)
+	location := sp.GetSLOBindingLocation(HTTPRedirectBinding)
+	if location == "" {
+		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
+	}
+
+	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)
 	if err != nil {
 		return nil, err
 	}
@@ -2197,11 +2277,17 @@ func (r *LogoutResponse) Redirect(relayState string, sp *ServiceProvider) (*url.
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser for LogoutResponse.
 func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState string) ([]byte, error) {
-	if sp.IDPMetadata == nil {
-		return nil, errNoIDPMetadata
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
 	}
 
-	resp, err := sp.MakeLogoutResponse(sp.GetSLOBindingLocation(HTTPPostBinding), logoutRequestID)
+	location := sp.GetSLOBindingLocation(HTTPPostBinding)
+	if location == "" {
+		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPPostBinding)
+	}
+
+	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)
 	if err != nil {
 		return nil, err
 	}
@@ -2332,6 +2418,12 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 		return retErr
 	}
 
+	sp, err = sp.withCurrentIDPMetadata()
+	if err != nil {
+		retErr.PrivateErr = fmt.Errorf("cannot validate signature on %s: %w", responseEl.Tag, err)
+		return retErr
+	}
+
 	verifiedEl, err := sp.verifySignature(responseEl)
 	if err != nil {
 		retErr.PrivateErr = err
@@ -2356,6 +2448,8 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 //
 // URL Binding appears to be gzip / flate encoded
 // See https://www.oasis-open.org/committees/download.php/20645/sstc-saml-tech-overview-2%200-draft-10.pdf  6.6.
+//
+//nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRequestIDs []string) error {
 	retErr := &InvalidResponseError{
 		Now: TimeNow(),
@@ -2364,6 +2458,12 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 	parameters, err := redirectParameters(u.RawQuery)
 	if err != nil {
 		retErr.PrivateErr = err
+		return retErr
+	}
+
+	sp, err = sp.withCurrentIDPMetadata()
+	if err != nil {
+		retErr.PrivateErr = fmt.Errorf("cannot validate signature: %w", err)
 		return retErr
 	}
 
@@ -2459,9 +2559,12 @@ func rootElement(buf []byte) (*etree.Element, error) {
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *ServiceProvider) redirectSigningCertificates() ([]*x509.Certificate, error) {
 	hasFingerprint := sp.IDPCertificateFingerprint != nil && sp.IDPCertificateFingerprintAlgorithm != nil
+
+	if _, err := sp.CurrentIDPMetadata(); err != nil {
+		return nil, fmt.Errorf("cannot validate signature: %w", err)
+	}
+
 	switch {
-	case sp.IDPMetadata == nil:
-		return nil, errors.New("cannot validate signature: identity provider metadata is not set")
 	case sp.IDPCertificate != nil && sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil:
 		certificate, err := parseCert(*sp.IDPCertificate)
 		if err != nil {
@@ -2509,8 +2612,13 @@ func (sp *ServiceProvider) validateLogoutResponse(resp *LogoutResponse, possible
 		return err
 	}
 
-	if resp.Issuer == nil || resp.Issuer.Value != sp.IDPMetadata.EntityID {
-		return fmt.Errorf("issuer does not match the IDP metadata (expected %q)", sp.IDPMetadata.EntityID)
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
+		return err
+	}
+
+	if resp.Issuer == nil || resp.Issuer.Value != metadata.EntityID {
+		return fmt.Errorf("issuer does not match the IDP metadata (expected %q)", metadata.EntityID)
 	}
 	// Logout is always in response to a request, so unlike a Response there is no unsolicited form.
 	if resp.InResponseTo == "" || !slices.Contains(possibleRequestIDs, resp.InResponseTo) {

@@ -32,7 +32,7 @@ func TestCanParseTestshibMetadata(t *testing.T) {
 
 	_, err := FetchMetadata(context.Background(),
 		&httpClient,
-		mustParseURL("https://ipa.example.com/idp/saml2/metadata"))
+		mustParseURL("https://ipa.example.com/idp/saml2/metadata"), MetadataOptions{})
 	assert.NoError(t, err)
 }
 

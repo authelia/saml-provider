@@ -1250,3 +1250,36 @@ var xmlLimitMutations = []xmlLimitMutation{
 	{name: "too deep", content: strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), err: xmlrv.ErrTooDeep},
 	{name: "too many namespaces", attrs: xmlLimitDeclarations(xmlrv.MaxNamespacesInScope), err: xmlrv.ErrTooManyNamespaces},
 }
+
+const manyElements = 5000
+
+const (
+	idp1 = "https://idp1.example.org"
+	idp2 = "https://idp2.example.org"
+)
+
+var messagesToTheIDP = map[string]func(*ServiceProvider) (string, error){
+	"AuthnRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
+		return redirectString(sp.MakeRedirectAuthenticationRequest("relay"))
+	},
+	"AuthnRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
+		form, err := sp.MakePostAuthenticationRequest("relay")
+		return string(form), err
+	},
+	"LogoutRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
+		return redirectString(sp.MakeRedirectLogoutRequest("alice", "relay"))
+	},
+	"LogoutRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
+		form, err := sp.MakePostLogoutRequest("alice", "relay")
+		return string(form), err
+	},
+	"LogoutResponse on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
+		return redirectString(sp.MakeRedirectLogoutResponse("id-request", "relay"))
+	},
+	"LogoutResponse on HTTP-POST": func(sp *ServiceProvider) (string, error) {
+		form, err := sp.MakePostLogoutResponse("id-request", "relay")
+		return string(form), err
+	},
+}
+
+const metadataURLWord = "hunter2"

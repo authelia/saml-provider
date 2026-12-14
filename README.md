@@ -180,11 +180,11 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 |:-----------------------------|:---:|:--:|
 | Publish own metadata         | ✅  | ✅ |
 | Consume `EntityDescriptor`   | ✅  | ✅ |
-| Consume `EntitiesDescriptor` | ✅  | ⚠️ |
+| Consume `EntitiesDescriptor` | ✅  | ✅ |
 | Sign published metadata      | ✅  | ❌ |
-| Verify metadata signatures   | ✅  | ❌ |
-| Load metadata from a URL or a file, and refresh it[^mdrefresh] | ✅  | ⚠️ |
-| Refuse metadata with no `validUntil`, or one too far ahead (SAML2Int SDP-MD03)[^mdrefresh] | ✅  | ❌ |
+| Verify metadata signatures   | ✅  | ✅ |
+| Load metadata from a URL or a file, and refresh it[^mdrefresh] | ✅  | ✅ |
+| Refuse metadata with no `validUntil`, or one too far ahead (SAML2Int SDP-MD03)[^mdrefresh] | ✅  | ⚠️ |
 | Publish UI, organization, contacts, scopes, entity attributes[^mdext] | ✅  | ❌ |
 | Consume metadata extensions[^mdext] | ✅  | ⚠️ |
 
@@ -192,8 +192,9 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     and `mdrpi:PublicationInfo`, `alg:DigestMethod` and `alg:SigningMethod` are typed, and every other extension is kept as it was parsed. The SP parses them
     with the metadata of an IdP but doesn't act on them, see the notes below.
 
-[^mdrefresh]: `ServiceProviderMetadataResolver` for the IdP, see the notes below. The SP fetches the metadata of its
-    IdP once, with `samlsp.FetchMetadata`, and neither refreshes it nor checks its `validUntil`.
+[^mdrefresh]: `ServiceProviderMetadataResolver` for the IdP and `IdentityProviderMetadataResolver` for the SP, see the
+    notes below. The SP always refuses metadata that has expired, and refuses metadata with no `validUntil`, or one too
+    far ahead, only if `MaxValidity` is set.
 
 ### Identity Provider Limitations
 
@@ -1303,8 +1304,45 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `EncryptionMethod` elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. `AuthnNameIDFormat` is then
   only listed in metadata. `ServiceProvider.DecryptNameID` decrypts the `EncryptedID` of a `LogoutRequest` that the
   application has received and verified.
-- **Consume `EntitiesDescriptor`:** `samlsp.ParseMetadata` uses the first entity that has an `IDPSSODescriptor`; there
-  is no way to select a different entity.
+- **Metadata of the IdP:** `ParseIdentityProviderMetadata`, and `samlsp.ParseMetadata` which is the same, take an
+  `EntityDescriptor` or an `EntitiesDescriptor` with groups in it, and `IdentityProviderMetadataOptions`.
+  - **One IdP:** metadata with several IdPs is refused unless `EntityID` says which to use, and so is metadata that has
+    that entity ID more than once, or that has no IdP. The order of an aggregate never decides which IdP is trusted.
+  - **Trust (SDP-MD02):** with a `Verifier`, a `MetadataVerifier`, the root element must be signed with one of its
+    certificates, and only what the signature covers is used. Without one a signature is not looked at, so
+    `samlsp.FetchMetadata` and the resolver below then require an https URL, also after a redirect. Anything else that
+    is parsed must come from a source that authenticates it.
+  - **Validity:** metadata that has expired is refused. The IdP has the earliest `validUntil`, and the shortest
+    `cacheDuration`, of its own and those of the groups around it (SAMLMeta §2.3.1). Metadata with no `validUntil` is
+    accepted, as that of many IdPs has none, unless `MaxValidity` is set, which refuses it and one that is further ahead
+    (SDP-MD03).
+  - **Expiry while it is used (SAMLMeta §4.3.1):** `ServiceProvider` checks the `validUntil` of the metadata, and of each
+    `IDPSSODescriptor`, whenever it uses them, however it got the metadata. `MaxClockSkew` after it, what comes from the
+    IdP is refused and no request is made, with `ErrIDPMetadataExpired` as the reason. An IdP of this package publishes a
+    `validUntil` of two days by default, so an SP that loads that once stops working after two days.
+    `AllowExpiredIDPMetadata` is the opt-out: keys that the IdP has withdrawn then stay trusted.
+  - **Metadata that refreshes itself:** `IdentityProviderMetadataResolver` loads the metadata from a `URL` or a `File`
+    and keeps it fresh, for `ServiceProvider.IDPMetadataProvider` or the field of the same name of `samlsp.Options`:
+
+    ```go
+    resolver, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
+        URL:      "https://idp.example.com/metadata",
+        Verifier: &saml.MetadataVerifier{Certificates: anchors}, // optional, as the URL is https
+    })
+    if err != nil { /* the options can't be used */ }
+    if err = resolver.Refresh(ctx); err != nil { /* it couldn't be loaded: stop, or go on without it */ }
+    if err = resolver.Start(ctx); err != nil { /* started twice */ }
+    defer resolver.Close()
+
+    middleware, err := samlsp.New(samlsp.Options{IDPMetadataProvider: resolver /* and the rest */})
+    ```
+
+    The lifecycle, the schedule, the conditional requests, the bounds and what happens when a refresh fails are those of
+    `ServiceProviderMetadataResolver`, except that metadata is kept after it has expired, for
+    `AllowExpiredIDPMetadata`. `ServiceProvider.CurrentIDPMetadata` returns the metadata that is used at the time;
+    `ServiceProvider.IDPMetadata` is not set by the resolver.
+    Each message is made or validated with one version of the metadata, also if it is refreshed meanwhile. The errors
+    and the `Status` of a resolver leave out the password of a `URL` that has one.
 
 ## RelayState
 

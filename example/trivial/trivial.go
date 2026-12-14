@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"time"
 
+	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/samlsp"
 )
 
@@ -47,13 +48,16 @@ func main() {
 		panic(err) // TODO handle error
 	}
 
-	idpMetadataURL, err := url.Parse("https://samltest.id/saml/idp")
+	idpMetadata, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
+		URL: "https://samltest.id/saml/idp",
+	})
 	if err != nil {
 		panic(err) // TODO handle error
 	}
-	idpMetadata, err := samlsp.FetchMetadata(context.Background(), http.DefaultClient,
-		*idpMetadataURL)
-	if err != nil {
+	if err = idpMetadata.Refresh(context.Background()); err != nil {
+		panic(err) // TODO handle error
+	}
+	if err = idpMetadata.Start(context.Background()); err != nil {
 		panic(err) // TODO handle error
 	}
 
@@ -63,11 +67,11 @@ func main() {
 	}
 
 	samlMiddleware, _ = samlsp.New(samlsp.Options{
-		URL:         *rootURL,
-		Key:         keyPair.PrivateKey.(*rsa.PrivateKey),
-		Certificate: keyPair.Leaf,
-		IDPMetadata: idpMetadata,
-		SignRequest: true, // some IdP require the SLO request to be signed
+		URL:                 *rootURL,
+		Key:                 keyPair.PrivateKey.(*rsa.PrivateKey),
+		Certificate:         keyPair.Leaf,
+		IDPMetadataProvider: idpMetadata,
+		SignRequest:         true, // some IdP require the SLO request to be signed
 	})
 	app := http.HandlerFunc(hello)
 	slo := http.HandlerFunc(logout)

@@ -18,3 +18,8 @@ var ecdsaTestCurves = []struct {
 	{"P-384", elliptic.P384(), jose.ES384, dsig.ECDSASHA384SignatureMethod},
 	{"P-521", elliptic.P521(), jose.ES512, dsig.ECDSASHA512SignatureMethod},
 }
+
+const (
+	idp1 = "https://idp1.example.org"
+	idp2 = "https://idp2.example.org"
+)

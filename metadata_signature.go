@@ -66,7 +66,8 @@ func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
 
 // MetadataVerifier verifies the signature of metadata from a source that doesn't authenticate it, such as the
 // aggregate of a federation or metadata fetched over plain http, before it is parsed with
-// ParseServiceProviderMetadata or ParseServiceProvidersMetadata.
+// ParseServiceProviderMetadata or ParseServiceProvidersMetadata. ParseIdentityProviderMetadata and the resolvers are given
+// one, and use it themselves.
 type MetadataVerifier struct {
 	// Certificates are the certificates that the metadata may be signed with. Only the key of a certificate is
 	// used, as SAMLMetaIOP §2.5.1 treats a certificate as a container for a key, but a certificate that is
@@ -83,8 +84,8 @@ type MetadataVerifier struct {
 	MaxValidity time.Duration
 
 	// MaxClockSkew is how far the clock of the publisher of the metadata may be behind or ahead. Zero means
-	// three minutes, or the MaxClockSkew of the ServiceProviderMetadataResolver that the verifier is used by,
-	// and a negative value means none.
+	// three minutes, or the MaxClockSkew of the resolver or the IdentityProviderMetadataOptions that the verifier
+	// is used by, and a negative value means none.
 	MaxClockSkew time.Duration
 
 	// SignatureMethods and DigestMethods list the identifiers of the signature algorithms the metadata may be
@@ -98,6 +99,18 @@ type MetadataVerifier struct {
 	// signature of the metadata must use exclusive canonicalization (SAMLCore §5.4.3 and §5.4.4, which SAMLMeta
 	// §3.1 has metadata follow), and is refused otherwise.
 	RequireExclusiveCanonicalization bool
+}
+
+// withClockSkew returns v, or a copy of it with the MaxClockSkew if it has none, as v belongs to the caller.
+func (v *MetadataVerifier) withClockSkew(maxClockSkew time.Duration) *MetadataVerifier {
+	if v.MaxClockSkew != 0 {
+		return v
+	}
+
+	verifier := *v
+	verifier.MaxClockSkew = maxClockSkew
+
+	return &verifier
 }
 
 // Verify verifies the signature on the root element of metadata, an EntityDescriptor or an

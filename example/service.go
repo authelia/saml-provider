@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 
+	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/samlsp"
 )
 
@@ -140,9 +141,16 @@ func main() {
 		panic(err) // TODO handle error
 	}
 
-	idpMetadata, err := samlsp.FetchMetadata(context.Background(), http.DefaultClient,
-		*idpMetadataURL)
+	idpMetadata, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
+		URL: idpMetadataURL.String(),
+	})
 	if err != nil {
+		panic(err) // TODO handle error
+	}
+	if err = idpMetadata.Refresh(context.Background()); err != nil {
+		panic(err) // TODO handle error
+	}
+	if err = idpMetadata.Start(context.Background()); err != nil {
 		panic(err) // TODO handle error
 	}
 
@@ -152,11 +160,11 @@ func main() {
 	}
 
 	samlSP, err := samlsp.New(samlsp.Options{
-		URL:               *rootURL,
-		Key:               keyPair.PrivateKey.(*rsa.PrivateKey),
-		Certificate:       keyPair.Leaf,
-		AllowIDPInitiated: true,
-		IDPMetadata:       idpMetadata,
+		URL:                 *rootURL,
+		Key:                 keyPair.PrivateKey.(*rsa.PrivateKey),
+		Certificate:         keyPair.Leaf,
+		AllowIDPInitiated:   true,
+		IDPMetadataProvider: idpMetadata,
 	})
 	if err != nil {
 		panic(err) // TODO handle error

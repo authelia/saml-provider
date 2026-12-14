@@ -2,53 +2,22 @@ package samlsp
 
 import (
 	"context"
-	"encoding/xml"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
 
 	"authelia.com/provider/saml"
-	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// ParseMetadata parses arbitrary SAML IDP metadata.
-//
-// Note: this is needed because IDP metadata is sometimes wrapped in
-// an <EntitiesDescriptor>, and sometimes the top level element is an
-// <EntityDescriptor>.
-func ParseMetadata(data []byte) (*saml.EntityDescriptor, error) {
-	entity := &saml.EntityDescriptor{}
+// MetadataOptions are how ParseMetadata and FetchMetadata decide whether to trust metadata, and which entity in it to
+// return. The zero value is for metadata of a single identity provider from a source that authenticates it.
+type MetadataOptions = saml.IdentityProviderMetadataOptions
 
-	if err := xmlrv.Validate(data); err != nil {
-		return nil, err
-	}
-
-	err := xml.Unmarshal(data, entity)
-
-	// this comparison is ugly, but it is how the error is generated in encoding/xml.
-	if err != nil && err.Error() == "expected element type <EntityDescriptor> but have <EntitiesDescriptor>" {
-		entities := &saml.EntitiesDescriptor{}
-		if err := xml.Unmarshal(data, entities); err != nil {
-			return nil, err
-		}
-
-		for i, e := range entities.EntityDescriptors {
-			if len(e.IDPSSODescriptors) > 0 {
-				return &entities.EntityDescriptors[i], nil
-			}
-		}
-
-		return nil, errors.New("no entity found with IDPSSODescriptor")
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	return entity, nil
+// ParseMetadata parses the metadata of an identity provider, as [saml.ParseIdentityProviderMetadata] does: an
+// EntityDescriptor, or an EntitiesDescriptor that has one with an IDPSSODescriptor. Metadata with several identity
+// providers needs MetadataOptions.EntityID, and metadata that has expired is refused.
+func ParseMetadata(data []byte, opts MetadataOptions) (*saml.EntityDescriptor, error) {
+	return saml.ParseIdentityProviderMetadata(data, opts)
 }
 
 // These are variables so that they can be changed by tests.
@@ -59,43 +28,40 @@ var (
 	defaultFetchMetadataTimeout = 30 * time.Second
 )
 
-// FetchMetadata returns metadata from an IDP metadata URL.
+// FetchMetadata returns the metadata of an identity provider from a URL, once. It accepts what ParseMetadata does. A
+// service provider refuses metadata once its validUntil has passed, so one that runs for longer than that uses a
+// [saml.IdentityProviderMetadataResolver] as Options.IDPMetadataProvider instead, which refreshes the metadata.
 //
-// The metadata decides which keys are trusted, so the URL should be one the operator has chosen and
-// should use TLS. Redirects are followed according to httpClient, including to other hosts, and its
-// CheckRedirect can restrict them. If httpClient is nil then a client with a timeout of 30 seconds is
-// used. Otherwise, httpClient or ctx should have a timeout, which [http.DefaultClient] does not.
-func FetchMetadata(ctx context.Context, httpClient *http.Client, metadataURL url.URL) (*saml.EntityDescriptor, error) {
+// The metadata decides which keys are trusted, so it must be authenticated. Without a Verifier in opts that is for the
+// certificate of the server, so metadataURL, and every URL that it redirects to, must be https (SAML2Int SDP-MD02).
+// With one, http is allowed. Redirects are otherwise followed according to httpClient, including to other hosts, and
+// its CheckRedirect can restrict them.
+//
+// The server has 30 seconds to answer if httpClient is nil, and otherwise [saml.DefaultMetadataFetchTimeout], or less if
+// httpClient or ctx has a shorter timeout.
+func FetchMetadata(ctx context.Context, httpClient *http.Client, metadataURL url.URL, opts MetadataOptions) (*saml.EntityDescriptor, error) {
+	var timeout time.Duration
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultFetchMetadataTimeout}
+		timeout = defaultFetchMetadataTimeout
 	}
 
-	req, err := http.NewRequest("GET", metadataURL.String(), nil)
+	resolver, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
+		URL:          metadataURL.String(),
+		EntityID:     opts.EntityID,
+		Verifier:     opts.Verifier,
+		MaxValidity:  opts.MaxValidity,
+		MaxClockSkew: opts.MaxClockSkew,
+		HTTPClient:   httpClient,
+		FetchTimeout: timeout,
+		MaxSize:      maxMetadataSize,
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	req = req.WithContext(ctx)
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	// The body is only read, so a failure to close it says nothing of what was read.
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("failed to fetch metadata: unexpected status code %d", resp.StatusCode)
-	}
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxMetadataSize+1))
-	if err != nil {
+	if err = resolver.Refresh(ctx); err != nil {
 		return nil, err
 	}
 
-	if int64(len(data)) > maxMetadataSize {
-		return nil, fmt.Errorf("failed to fetch metadata: too large, the limit is %d bytes", maxMetadataSize)
-	}
-
-	return ParseMetadata(data)
+	return resolver.IdentityProviderMetadata()
 }
