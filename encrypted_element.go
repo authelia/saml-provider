@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -27,7 +28,7 @@ const (
 	// allows.
 	xmlencElementType = "http://www.w3.org/2001/04/xmlenc#Element"
 
-	// maxEncryptedKeys is the most EncryptedKey elements beside an EncryptedData that are tried, so that an
+	// maxEncryptedKeys is the most EncryptedKey elements of an EncryptedData that are tried, so that an
 	// encrypted element can't be made to cost an unbounded number of private key operations.
 	maxEncryptedKeys = 4
 )
@@ -158,18 +159,8 @@ func (d elementDecrypter) decrypt(encryptedEl *etree.Element) (*etree.Element, e
 		return nil, errors.New("the EncryptedData is not encrypted with a block cipher in GCM mode, and is not covered by a verified signature")
 	}
 
-	// The content encryption key is decrypted here, with each of the keys of this entity that may hold it, and
-	// xmlenc is given the EncryptedData without the EncryptedKey that it would decrypt with a single key.
-	dataEl := encryptedDataEl
-
-	var encryptedKeyEls []*etree.Element
-
-	if embeddedKeyEl := encryptedDataEl.FindElement("./KeyInfo/EncryptedKey"); embeddedKeyEl != nil {
-		encryptedKeyEls = []*etree.Element{embeddedKeyEl}
-
-		dataEl = encryptedDataEl.Copy()
-		dataEl.RemoveChild(dataEl.FindElement("./KeyInfo"))
-	} else if encryptedKeyEls, err = d.encryptedKeys(encryptedEl, encryptedDataEl); err != nil {
+	encryptedKeyEls, err := d.encryptedKeys(encryptedEl, encryptedDataEl)
+	if err != nil {
 		return nil, err
 	}
 
@@ -180,6 +171,13 @@ func (d elementDecrypter) decrypt(encryptedEl *etree.Element) (*etree.Element, e
 	key, err := d.decryptKey(encryptedKeyEls)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt key from response: %s", err)
+	}
+
+	// The content encryption key is decrypted above, with each of the keys of this entity that may hold it, so xmlenc
+	// is given the EncryptedData without the EncryptedKey that it would decrypt with a single key.
+	dataEl := encryptedDataEl.Copy()
+	for _, keyInfoEl := range dataEl.FindElements("./KeyInfo") {
+		dataEl.RemoveChild(keyInfoEl)
 	}
 
 	plaintext, err := xmlenc.Decrypt(key, dataEl)
@@ -217,31 +215,38 @@ func plaintextError(encryptedEl *etree.Element, err error) error {
 	return xmlenc.ErrDecryptionFailed
 }
 
-// encryptedKeys returns the EncryptedKey elements beside encryptedDataEl, in the order to try them. Errata E43
-// has the EncryptedData reference its key with a RetrievalMethod, which is followed when it names a key that is
-// present, and describes the Recipient as a hint to which key is meant for whom: those for this entity come
-// first, then those which name no recipient, then the rest.
+// encryptedKeys returns the EncryptedKey elements inside encryptedDataEl and beside it, in the order to try them, and
+// no more than maxEncryptedKeys of them. There is one for each recipient of an element that is encrypted to several.
+// Errata E43 allows both places, and has the EncryptedData reference a key beside it with a RetrievalMethod. When any
+// of these names a key that is present, the keys beside it that none names are left out. E43 describes the Recipient
+// as a hint to which key is meant for whom: those for this entity come first, then those which name no recipient, then
+// the rest.
 func (d elementDecrypter) encryptedKeys(encryptedEl, encryptedDataEl *etree.Element) ([]*etree.Element, error) {
-	encryptedKeyEls, err := findChildren(encryptedEl, xmlencNamespace, "EncryptedKey")
+	siblingEls, err := findChildren(encryptedEl, xmlencNamespace, "EncryptedKey")
 	if err != nil {
 		return nil, err
 	}
 
-	if retrievalMethodEl := encryptedDataEl.FindElement("./KeyInfo/RetrievalMethod"); retrievalMethodEl != nil {
-		if id, ok := strings.CutPrefix(retrievalMethodEl.SelectAttrValue("URI", ""), "#"); ok && id != "" {
-			var referenced []*etree.Element
+	referenced := make(map[string]bool)
 
-			for _, encryptedKeyEl := range encryptedKeyEls {
-				if encryptedKeyEl.SelectAttrValue("Id", "") == id {
-					referenced = append(referenced, encryptedKeyEl)
-				}
-			}
+	for _, retrievalMethodEl := range encryptedDataEl.FindElements("./KeyInfo/RetrievalMethod") {
+		fragment, ok := strings.CutPrefix(retrievalMethodEl.SelectAttrValue("URI", ""), "#")
+		if !ok {
+			continue
+		}
 
-			if len(referenced) != 0 {
-				encryptedKeyEls = referenced
-			}
+		// The fragment of a URI may have escaped characters, which the Id doesn't (RFC 3986 §2.1).
+		if id, err := url.PathUnescape(fragment); err == nil && id != "" {
+			referenced[id] = true
 		}
 	}
+
+	isReferenced := func(el *etree.Element) bool { return referenced[el.SelectAttrValue("Id", "")] }
+	if slices.ContainsFunc(siblingEls, isReferenced) {
+		siblingEls = slices.DeleteFunc(siblingEls, func(el *etree.Element) bool { return !isReferenced(el) })
+	}
+
+	encryptedKeyEls := slices.Concat(encryptedDataEl.FindElements("./KeyInfo/EncryptedKey"), siblingEls)
 
 	rank := func(encryptedKeyEl *etree.Element) int {
 		switch encryptedKeyEl.SelectAttrValue("Recipient", "") {

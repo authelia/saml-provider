@@ -1332,7 +1332,10 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 - **`EncryptedID` and `EncryptedAttribute`:** an `EncryptedID` in the `Subject` or a `SubjectConfirmation` and every
   `EncryptedAttribute` of an assertion are decrypted after its signature is verified, with the algorithms of
   **Decrypt `EncryptedAssertion`**, so the `Assertion` returned is the same as for plaintext. The `EncryptedKey` may be
-  inside the `EncryptedData` or beside it (errata E43). An `EncryptedID` must hold a `NameID`. Set
+  inside the `EncryptedData` or beside it, and there may be one for each of several recipients (errata E43). Up to four
+  are tried, those whose `Recipient` is the SP first. An `EncryptedID` must hold a `NameID`. A `Subject` or
+  `SubjectConfirmation` with a `BaseID`, or with more than one identifier, is refused. One with no identifier is
+  accepted (SAMLCore §2.4.1), and its `NameID` is then nil. Set
   `ServiceProvider.EncryptNameID`, or `samlsp.Options.EncryptNameID`, to request the encrypted format and to send the
   `NameID` of a `LogoutRequest` as an `EncryptedID`, encrypted to the IdP's encryption key with the algorithms its
   `EncryptionMethod` elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. `AuthnNameIDFormat` is then

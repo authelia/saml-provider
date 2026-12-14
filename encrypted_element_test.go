@@ -358,6 +358,78 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
+	t.Run("key inside the data after that of another recipient", func(t *testing.T) {
+		el := encrypt(t)
+		keyInfo := el.FindElement("./EncryptedData/KeyInfo")
+		keyInfo.InsertChildAt(0, decoy(t, "https://other.example.com/"))
+		keyInfo.InsertChildAt(0, decoy(t, ""))
+
+		nameID, err := testElementDecrypter().decryptNameID(reparse(t, el))
+		require.NoError(t, err)
+		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
+	})
+
+	t.Run("key beside the data that has the key of another recipient", func(t *testing.T) {
+		el := encrypt(t)
+		siblingKey(t, el)
+		el.FindElement("./EncryptedData/KeyInfo").AddChild(decoy(t, "https://other.example.com/"))
+
+		nameID, err := testElementDecrypter().decryptNameID(reparse(t, el))
+		require.NoError(t, err)
+		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
+	})
+
+	t.Run("referenced key after that of another recipient", func(t *testing.T) {
+		el := encrypt(t)
+		siblingKey(t, el)
+
+		other := decoy(t, "https://other.example.com/")
+		other.CreateAttr("Id", "other-key")
+		el.AddChild(other)
+
+		reference := el.FindElement("./EncryptedData/KeyInfo/RetrievalMethod").Copy()
+		reference.CreateAttr("URI", "#other-key")
+		el.FindElement("./EncryptedData/KeyInfo").InsertChildAt(0, reference)
+
+		nameID, err := testElementDecrypter().decryptNameID(reparse(t, el))
+		require.NoError(t, err)
+		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
+	})
+
+	t.Run("escaped reference beside that of another recipient", func(t *testing.T) {
+		el := encrypt(t)
+		key := siblingKey(t, el)
+		key.CreateAttr("Id", "own-key")
+
+		other := decoy(t, "https://other.example.com/")
+		other.CreateAttr("Id", "other-key")
+		el.AddChild(other)
+
+		reference := el.FindElement("./EncryptedData/KeyInfo/RetrievalMethod")
+		reference.CreateAttr("URI", "#own%2Dkey")
+
+		second := reference.Copy()
+		second.CreateAttr("URI", "#other-key")
+		el.FindElement("./EncryptedData/KeyInfo").AddChild(second)
+
+		nameID, err := testElementDecrypter().decryptNameID(reparse(t, el))
+		require.NoError(t, err)
+		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
+	})
+
+	t.Run("too many keys inside the data", func(t *testing.T) {
+		el := encrypt(t)
+		keyInfo := el.FindElement("./EncryptedData/KeyInfo")
+		keyInfo.FindElement("./EncryptedKey").RemoveAttr("Recipient")
+
+		for range maxEncryptedKeys {
+			keyInfo.InsertChildAt(0, decoy(t, ""))
+		}
+
+		_, err := testElementDecrypter().decryptNameID(reparse(t, el))
+		assert.ErrorContains(t, err, "failed to decrypt key from response")
+	})
+
 	t.Run("too many keys", func(t *testing.T) {
 		el := encrypt(t)
 		key := siblingKey(t, el)
