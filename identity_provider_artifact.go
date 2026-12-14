@@ -20,6 +20,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -284,8 +285,7 @@ func (idp *IdentityProvider) artifactKey(artifact Artifact) string {
 // resolve it (SAMLCore §3.5.3), and returns the new artifact that stands for it and its key in the store. The
 // MessageHandle is random, so it has no relationship to the message and can't be guessed (SAMLBind §3.6.4.2).
 func (idp *IdentityProvider) issueArtifact(ctx context.Context, serviceProviderEntityID string, message *etree.Element) (artifact Artifact, key string, err error) {
-	doc := etree.NewDocument()
-	doc.SetRoot(message.Copy())
+	doc := etreeutils.NewDocumentWithRoot(message.Copy())
 
 	buf, err := doc.WriteToBytes()
 	if err != nil {

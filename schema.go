@@ -201,8 +201,7 @@ func (r *LogoutRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) err
 
 // Bytes returns a byte array representation of the LogoutRequest.
 func (r *LogoutRequest) Bytes() ([]byte, error) {
-	doc := etree.NewDocument()
-	doc.SetRoot(r.Element())
+	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
 	buf, err := doc.WriteToBytes()
 	if err != nil {

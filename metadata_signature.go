@@ -10,6 +10,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -42,7 +43,7 @@ func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
 		return nil, err
 	}
 
-	doc := etree.NewDocument()
+	doc := etreeutils.NewDocument()
 	if err = doc.ReadFromBytes(buf); err != nil {
 		return nil, err
 	}
@@ -158,8 +159,7 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	out := etree.NewDocument()
-	out.SetRoot(verified)
+	out := etreeutils.NewDocumentWithRoot(verified)
 
 	return out.WriteToBytes()
 }

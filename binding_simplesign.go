@@ -11,6 +11,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/dsig/etreeutils"
 )
 
 // SimpleSignature is the signature of a message on the HTTP-POST-SimpleSign binding, which is over the octets of the
@@ -193,8 +194,7 @@ func (s detachedSignature) verify(parameter string, keys []signatureVerification
 // postBindingForm returns the fields of a form that sends the message el to a service provider: its XML in base64, and
 // its SimpleSignature, whose fields are empty unless binding is HTTP-POST-SimpleSign.
 func postBindingForm(signingContext *dsig.SigningContext, binding, parameter string, el *etree.Element, relayState string) (string, SimpleSignature, error) {
-	doc := etree.NewDocument()
-	doc.SetRoot(el)
+	doc := etreeutils.NewDocumentWithRoot(el)
 
 	var buf bytes.Buffer
 	if _, err := doc.WriteTo(&buf); err != nil {
