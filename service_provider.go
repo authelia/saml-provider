@@ -1685,13 +1685,18 @@ func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element
 // with the NameID it holds (SAMLCore §2.2.4), and each EncryptedAttribute in its AttributeStatements with the
 // Attribute it holds (SAMLCore §2.7.3.2), in the same place. The assertion that is parsed from it is then the
 // same as one which was sent with them in plaintext. An EncryptedID which holds anything but a NameID isn't
-// supported.
+// supported, and neither is a BaseID, see checkIdentifier.
 //
 // It must only be given an assertion that a verified signature covers, as parseAssertion does.
 func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) error {
 	subjectEls, err := findChildren(assertionEl, samlAssertionNamespace, "Subject")
 	if err != nil {
 		return err
+	}
+
+	// SAMLCore §2.3.3: the schema has no more than one. The identifiers of several would be read as that of the last.
+	if len(subjectEls) > 1 {
+		return errors.New("the Assertion has more than one Subject")
 	}
 
 	for _, subjectEl := range subjectEls {
@@ -1701,7 +1706,11 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 		}
 
 		for _, parentEl := range append([]*etree.Element{subjectEl}, confirmationEls...) {
-			if err = sp.decryptChildElements(parentEl, "EncryptedID", "NameID", true); err != nil {
+			if err = checkIdentifier(parentEl); err != nil {
+				return err
+			}
+
+			if err = sp.decryptChildElements(parentEl, "EncryptedID", "NameID"); err != nil {
 				return err
 			}
 		}
@@ -1713,7 +1722,7 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 	}
 
 	for _, statementEl := range statementEls {
-		if err = sp.decryptChildElements(statementEl, "EncryptedAttribute", "Attribute", false); err != nil {
+		if err = sp.decryptChildElements(statementEl, "EncryptedAttribute", "Attribute"); err != nil {
 			return err
 		}
 	}
@@ -1721,25 +1730,42 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 	return nil
 }
 
-// decryptChildElements replaces each child of parentEl which is the SAML encrypted element named encryptedTag with
-// the element named tag that it holds. With single there may be only one, and no element named tag beside it, as
-// for the identifier of a subject, where the schema has a choice of one. A parentEl with nothing to decrypt is
-// accepted whether or not the encryptionPolicy is valid.
-func (sp *ServiceProvider) decryptChildElements(parentEl *etree.Element, encryptedTag, tag string, single bool) error {
-	encryptedEls, err := findChildren(parentEl, samlAssertionNamespace, encryptedTag)
-	if err != nil || len(encryptedEls) == 0 {
-		return err
-	}
+// checkIdentifier returns an error unless parentEl, a Subject or a SubjectConfirmation, has no more than one
+// identifier, where the schema has an optional choice of one (SAMLCore §2.4.1, §2.4.1.1), and that isn't a BaseID. A
+// BaseID has a type that an extension of SAML defines (§2.2.1), so what it identifies isn't known. It is refused,
+// because an assertion about a principal that can't be told would otherwise look like one that identifies nobody,
+// which is allowed.
+func checkIdentifier(parentEl *etree.Element) error {
+	var found []string
 
-	if single {
-		plainEls, err := findChildren(parentEl, samlAssertionNamespace, tag)
+	for _, tag := range []string{"BaseID", "NameID", "EncryptedID"} {
+		els, err := findChildren(parentEl, samlAssertionNamespace, tag)
 		if err != nil {
 			return err
 		}
 
-		if len(encryptedEls)+len(plainEls) != 1 {
-			return fmt.Errorf("the %s has more than one of %s and %s", parentEl.Tag, tag, encryptedTag)
+		for range els {
+			found = append(found, tag)
 		}
+	}
+
+	switch {
+	case len(found) > 1:
+		return fmt.Errorf("the %s has more than one identifier: %s", parentEl.Tag, strings.Join(found, ", "))
+	case len(found) == 1 && found[0] == "BaseID":
+		return fmt.Errorf("the %s is identified with a BaseID, which is not supported", parentEl.Tag)
+	}
+
+	return nil
+}
+
+// decryptChildElements replaces each child of parentEl which is the SAML encrypted element named encryptedTag with
+// the element named tag that it holds. A parentEl with nothing to decrypt is accepted whether or not the
+// encryptionPolicy is valid.
+func (sp *ServiceProvider) decryptChildElements(parentEl *etree.Element, encryptedTag, tag string) error {
+	encryptedEls, err := findChildren(parentEl, samlAssertionNamespace, encryptedTag)
+	if err != nil || len(encryptedEls) == 0 {
+		return err
 	}
 
 	decrypter, err := sp.elementDecrypter(true)

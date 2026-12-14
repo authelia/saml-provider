@@ -361,7 +361,7 @@ func TestSPRejectsSubjectWithTwoIdentifiers(t *testing.T) {
 			build(assertion.CreateElement("saml:Subject"))
 
 			err := test.SP.decryptAssertionParts(reparse(t, assertion))
-			assert.ErrorContains(t, err, "the Subject has more than one of NameID and EncryptedID")
+			assert.ErrorContains(t, err, "the Subject has more than one identifier")
 		})
 	}
 

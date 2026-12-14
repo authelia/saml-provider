@@ -1052,8 +1052,7 @@ func (a *Assertion) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.4.1.
 type Subject struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:assertion Subject"`
-	// BaseID               *BaseID  ... TODO.
-	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
+	NameID  *NameID  `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which identifies the subject in place of the NameID (SAMLCore
 	// §2.2.4). Element writes it and not the NameID when it is set. It isn't unmarshalled: a service provider
@@ -1142,8 +1141,7 @@ func (s *SessionIndex) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.4.1.1.
 type SubjectConfirmation struct {
-	Method string `xml:",attr"`
-	// BaseID               *BaseID  ... TODO.
+	Method string  `xml:",attr"`
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which identifies the confirming entity in place of the NameID
