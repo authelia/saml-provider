@@ -2,10 +2,7 @@ package saml
 
 import (
 	"context"
-	"errors"
 	"fmt"
-
-	"github.com/beevik/etree"
 )
 
 // receivedArtifact is an artifact that the service provider received, and where to resolve it.
@@ -92,37 +89,4 @@ func (sp *ServiceProvider) artifactReplayStore() ReplayStore {
 func (sp *ServiceProvider) consumeArtifact(ctx context.Context, store ReplayStore, artifact Artifact) error {
 	return consumeMessage(ctx, store, sp.Clock, sp.clockSkew(), replayKindArtifact, firstSet(sp.EntityID, sp.MetadataURL.String()),
 		string(artifact.SourceID[:]), string(artifact.MessageHandle[:]), sp.now().Add(sp.maxIssueDelay()))
-}
-
-// soapArtifactResponse returns the ArtifactResponse in envelope, the SOAP envelope that answers an ArtifactResolve. The
-// body must hold nothing else (SAMLBind §3.2.2.1). A header block that is for this recipient and must be understood is
-// an error, as none is, and the message must then not be processed (SOAP 1.1 §4.2.3).
-func soapArtifactResponse(envelope *etree.Element) (*etree.Element, error) {
-	if envelope.NamespaceURI() != soapEnvelopeNS || envelope.Tag != "Envelope" {
-		return nil, errors.New("expected a SOAP Envelope")
-	}
-
-	headerEls, err := findChildren(envelope, soapEnvelopeNS, "Header")
-	if err != nil {
-		return nil, err
-	}
-
-	for _, headerEl := range headerEls {
-		for _, blockEl := range headerEl.ChildElements() {
-			if soapHeaderMustBeUnderstood(blockEl, nil) {
-				return nil, fmt.Errorf("%w: %s", errSOAPMustUnderstand, blockEl.FullTag())
-			}
-		}
-	}
-
-	bodyEl, err := findOneChild(envelope, soapEnvelopeNS, "Body")
-	if err != nil {
-		return nil, err
-	}
-
-	if len(bodyEl.ChildElements()) != 1 {
-		return nil, errSOAPBodyChildren
-	}
-
-	return findOneChild(bodyEl, samlProtocolNS, "ArtifactResponse")
 }

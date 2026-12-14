@@ -49,7 +49,7 @@ func TestIDPMetadataPublishesRolloverCertificatesForQueryAuthorities(t *testing.
 		metadata.AttributeAuthorityDescriptors[0].KeyDescriptors,
 		metadata.AuthnAuthorityDescriptors[0].KeyDescriptors,
 	} {
-		assert.Len(t, descriptors, 2, "only signing keys are published")
+		assert.Equal(t, []string{"signing", "signing", "encryption"}, keyDescriptorUses(descriptors))
 		assert.Equal(t, expected, signingCertificates(t, descriptors))
 	}
 }

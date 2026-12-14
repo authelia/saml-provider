@@ -280,6 +280,7 @@ const (
 	queryTestAffiliationID     = "https://affiliation.example.com"
 	queryTestOtherProviderID   = "https://sp-other.example.com/saml2/metadata"
 	queryTestPersistentNameID  = "0f1e2d3c4b5a"
+	attributeQueryTestID       = "id-attribute-query-of-sp"
 	queryTestSurnameAttribute  = "urn:oid:2.5.4.4"
 	queryTestUnknownIssuerID   = "https://unknown.example.com/saml2/metadata"
 	queryTestStoredAssertionID = "id-stored"
@@ -1291,6 +1292,7 @@ var packageStatusErrors = map[string]*StatusError{
 	"ErrAudienceMismatch":             ErrAudienceMismatch,
 	"ErrDecryptionFailed":             ErrDecryptionFailed,
 	"ErrArtifactResolution":           ErrArtifactResolution,
+	"ErrAttributeQuery":               ErrAttributeQuery,
 	"ErrUntrustedCertificate":         ErrUntrustedCertificate,
 	"ErrCertificateNotCurrent":        ErrCertificateNotCurrent,
 	"ErrReceivedStatus":               ErrReceivedStatus,

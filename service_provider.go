@@ -127,9 +127,9 @@ type ServiceProvider struct {
 	// RSA keys are supported, and the key to decrypt with is chosen in the same way.
 	DecryptionKeys []DecryptionKey
 
-	// HTTPClient to use during SAML artifact resolution. It should have a timeout, as the default of
-	// 30 seconds only applies when this is not set. Its CheckRedirect is not used because redirects
-	// are not followed.
+	// HTTPClient to use during SAML artifact resolution and for an AttributeQuery. It should have a timeout, as
+	// the default of 30 seconds only applies when this is not set. Its CheckRedirect is not used because
+	// redirects are not followed.
 	HTTPClient *http.Client
 
 	// IDPArtifactSourceID is the SourceID of the artifacts of the identity provider, by which an artifact says who
@@ -145,6 +145,14 @@ type ServiceProvider struct {
 	// response holds an assertion, which anyone who can read it in transit sees unless it is encrypted. It is only meant
 	// for testing, or for a network where something other than TLS provides that confidentiality.
 	AllowInsecureArtifactResolution bool
+
+	// AllowInsecureAttributeQuery allows an AttributeQuery to be sent to an AttributeService whose URL is plain http, on a
+	// host which is not loopback. By default such a query is not sent.
+	//
+	// Enabling this is a risk. The query names a principal and the answer holds their attributes, which anyone who can read
+	// them in transit sees unless they are encrypted. It is only meant for testing, or for a network where something other
+	// than TLS provides that confidentiality.
+	AllowInsecureAttributeQuery bool
 
 	// AllowLongRelayState allows a request to be sent with a RelayState that is longer than MaxRelayStateLength, which
 	// SAMLBind §3.4.3 and §3.5.3 forbid. An identity provider may refuse or truncate it. A LogoutResponse returns the
@@ -702,25 +710,30 @@ func (sp *ServiceProvider) getIDPSigningCerts() ([]*x509.Certificate, error) {
 		return nil, err
 	}
 
-	var certStrs []string
-
-	// We need to include non-empty certs where the "use" attribute is
-	// either set to "signing" or is missing.
-	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
-		for _, keyDescriptor := range idpSSODescriptor.KeyDescriptors {
-			if len(keyDescriptor.KeyInfo.X509Data.X509Certificates) != 0 {
-				switch keyDescriptor.Use {
-				case "", "signing":
-					for _, certificate := range keyDescriptor.KeyInfo.X509Data.X509Certificates {
-						certStrs = append(certStrs, certificate.Data)
-					}
-				}
-			}
-		}
+	var keyDescriptors []KeyDescriptor
+	for _, descriptor := range metadata.IDPSSODescriptors {
+		keyDescriptors = append(keyDescriptors, descriptor.KeyDescriptors...)
 	}
 
-	if len(certStrs) == 0 {
-		return nil, errors.New("cannot find any signing certificate in the IDP SSO descriptor")
+	certs, err := signingCertsOf(keyDescriptors)
+	if err == nil && len(certs) == 0 {
+		err = errors.New("cannot find any signing certificate in the IDP SSO descriptor")
+	}
+
+	return certs, err
+}
+
+// signingCertsOf returns the certificates of keyDescriptors that are for signing or for any use, which may be none.
+func signingCertsOf(keyDescriptors []KeyDescriptor) ([]*x509.Certificate, error) {
+	var certStrs []string
+
+	for _, keyDescriptor := range keyDescriptors {
+		switch keyDescriptor.Use {
+		case "", "signing":
+			for _, certificate := range keyDescriptor.KeyInfo.X509Data.X509Certificates {
+				certStrs = append(certStrs, certificate.Data)
+			}
+		}
 	}
 
 	certs := make([]*x509.Certificate, len(certStrs))
@@ -1153,14 +1166,6 @@ func (sp *ServiceProvider) ParseResponse(req *http.Request, possibleRequestIDs [
 	return sp.parseResponseHTTP(req, possibleRequestIDs)
 }
 
-// These are variables so that they can be changed by tests.
-var (
-	// maxArtifactResponseSize limits the size of a response to an ArtifactResolve.
-	maxArtifactResponseSize int64 = 10 * 1024 * 1024
-	// defaultArtifactResolutionTimeout is used if neither HTTPClient nor [http.DefaultClient] has a timeout.
-	defaultArtifactResolutionTimeout = 30 * time.Second
-)
-
 func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*Assertion, error) {
 	retErr := &InvalidResponseError{Now: sp.now()}
 
@@ -1190,64 +1195,19 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 		return nil, retErr
 	}
 
-	requestBody, err := elementToBytes(artifactResolveRequest.SoapRequest())
+	responseBody, err := sp.postSOAP(ctx, artifact.location, artifactResolveRequest.SoapRequest(), ErrArtifactResolution)
+	if err != nil {
+		retErr.PrivateErr = fmt.Errorf("cannot resolve artifact: %w", err)
+		return nil, retErr
+	}
+
+	currentURL, err := url.Parse(artifact.location)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrServerError, err)
 		return nil, retErr
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, artifact.location, bytes.NewReader(requestBody))
-	if err != nil {
-		retErr.PrivateErr = responseFailure(ErrServerError, err)
-		return nil, retErr
-	}
-
-	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
-	// SOAP 1.1 §6.1.1 requires the header and makes its value a quoted string, which SAMLBind §3.2.3 gives.
-	req.Header.Set("SOAPAction", `"`+soapActionSAML+`"`)
-	// SAMLBind §3.2.3.2.
-	req.Header.Set("Cache-Control", "no-cache, no-store")
-	req.Header.Set("Pragma", "no-cache")
-
-	httpClient := *http.DefaultClient
-	if httpClient.Timeout == 0 {
-		httpClient.Timeout = defaultArtifactResolutionTimeout
-	}
-
-	if sp.HTTPClient != nil {
-		httpClient = *sp.HTTPClient
-	}
-	// A redirect would send the signed request somewhere other than the location in the metadata.
-	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	response, err := httpClient.Do(req) //nolint:gosec // G704: the URL is from the IdP metadata, redirects are not followed, and the artifact is only in the body.
-	if err != nil {
-		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("cannot resolve artifact: %w", err))
-		return nil, retErr
-	}
-
-	// The body is only read, so a failure to close it says nothing of what was read.
-	defer func() { _ = response.Body.Close() }()
-
-	if response.StatusCode != 200 {
-		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("Error during artifact resolution: HTTP status %d (%s)", response.StatusCode, response.Status))
-		return nil, retErr
-	}
-
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxArtifactResponseSize+1))
-	if err != nil {
-		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("Error during artifact resolution: %w", err))
-		return nil, retErr
-	}
-
-	if int64(len(responseBody)) > maxArtifactResponseSize {
-		retErr.PrivateErr = responseFailure(ErrArtifactResolution, fmt.Errorf("Error during artifact resolution: response too large, the limit is %d bytes", maxArtifactResponseSize))
-		return nil, retErr
-	}
-
-	assertion, err := sp.parseXMLArtifactResponse(ctx, responseBody, possibleRequestIDs, artifactResolveRequest.ID, *req.URL)
+	assertion, err := sp.parseXMLArtifactResponse(ctx, responseBody, possibleRequestIDs, artifactResolveRequest.ID, *currentURL)
 	if err != nil {
 		return nil, err
 	}
@@ -1301,26 +1261,9 @@ func (sp *ServiceProvider) parseXMLArtifactResponse(ctx context.Context, soapRes
 		Now:      now,
 	}
 
-	// ensure that the response XML is well-formed before we parse it.
-	if err := xmlrv.Validate(soapResponseXML); err != nil {
-		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("invalid xml: %w", err))
-		return nil, retErr
-	}
-
-	doc := etree.NewDocument()
-	if err := doc.ReadFromBytes(soapResponseXML); err != nil {
-		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("cannot unmarshal response: %w", err))
-		return nil, retErr
-	}
-
-	if doc.Root() == nil {
-		retErr.PrivateErr = responseFailure(ErrMalformedRequest, errors.New("invalid xml: no root"))
-		return nil, retErr
-	}
-
-	artifactResponseEl, err := soapArtifactResponse(doc.Root())
+	artifactResponseEl, err := parseSOAPResponse(soapResponseXML, "ArtifactResponse")
 	if err != nil {
-		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
+		retErr.PrivateErr = err
 		return nil, retErr
 	}
 
@@ -1666,6 +1609,17 @@ func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestI
 // Response. Otherwise only a block cipher in GCM mode is decrypted, as the signature of the assertion is inside the
 // ciphertext and can only be verified once it is decrypted.
 func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, covered bool) (*Assertion, error) {
+	assertionEl, err := sp.decryptAssertion(encryptedAssertionEl, covered)
+	if err != nil {
+		return nil, err
+	}
+
+	return sp.parseAssertion(assertionEl, assertionEl, possibleRequestIDs, now, signatureRequirement)
+}
+
+// decryptAssertion returns the Assertion that encryptedAssertionEl holds, with covered as parseEncryptedAssertion
+// describes it.
+func (sp *ServiceProvider) decryptAssertion(encryptedAssertionEl *etree.Element, covered bool) (*etree.Element, error) {
 	decrypter, err := sp.elementDecrypter(covered)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, err)
@@ -1678,7 +1632,7 @@ func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.E
 		return nil, responseFailure(ErrDecryptionFailed, fmt.Errorf("failed to decrypt EncryptedAssertion: %w", err))
 	}
 
-	return sp.parseAssertion(assertionEl, assertionEl, possibleRequestIDs, now, signatureRequirement)
+	return assertionEl, nil
 }
 
 // encryptionPolicy returns the algorithms the service provider decrypts with, or an error if it is configured with
@@ -1792,7 +1746,28 @@ func (sp *ServiceProvider) elementDecrypter(covered bool) (elementDecrypter, err
 //
 // receivedEl is the same assertion as it was received, which its signature is verified on (see receivedChildren).
 func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
-	verifiedEl, err := sp.verifySignature(receivedEl)
+	assertionEl, err := sp.verifyAssertion(assertionEl, receivedEl, signatureRequirement, sp.getIDPSigningCerts)
+	if err != nil {
+		return nil, err
+	}
+
+	assertion, err := sp.openAssertion(assertionEl)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := sp.validateAssertion(assertion, possibleRequestIDs, now); err != nil {
+		return nil, err
+	}
+
+	return assertion, nil
+}
+
+// verifyAssertion verifies the signature of an assertion as parseAssertion describes, and returns the assertion as a
+// signature covers it. The signature is one of the role whose certificates roleCerts returns, as for
+// verifySignatureOfRole.
+func (sp *ServiceProvider) verifyAssertion(assertionEl, receivedEl *etree.Element, signatureRequirement signatureRequirement, roleCerts func() ([]*x509.Certificate, error)) (*etree.Element, error) {
+	verifiedEl, err := sp.verifySignatureOfRole(receivedEl, roleCerts)
 
 	switch {
 	case signatureRequirement == signatureNotRequired && (err == nil || err == errSignatureElementNotPresent):
@@ -1803,6 +1778,11 @@ func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element
 		assertionEl = verifiedEl
 	}
 
+	return assertionEl, nil
+}
+
+// openAssertion decrypts the parts of an assertion that verifyAssertion returned, and parses it.
+func (sp *ServiceProvider) openAssertion(assertionEl *etree.Element) (*Assertion, error) {
 	// SAMLCore §6.2: an encrypted NameID or Attribute was encrypted before the assertion was signed, so it is
 	// decrypted after the signature is verified, from the content that the signature covers. A signature that
 	// verified now covers the whole of assertionEl: its own, or else that of the Response or ArtifactResponse, which
@@ -1816,10 +1796,6 @@ func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element
 	var assertion Assertion
 	if err := unmarshalElement(assertionEl, &assertion); err != nil {
 		return nil, responseFailure(ErrMalformedRequest, err)
-	}
-
-	if err := sp.validateAssertion(&assertion, possibleRequestIDs, now); err != nil {
-		return nil, err
 	}
 
 	return &assertion, nil
@@ -1961,38 +1937,46 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 		return nil, fmt.Errorf("cannot encrypt to the identity provider without its metadata: %w", err)
 	}
 
+	var keyDescriptors []KeyDescriptor
+	for _, descriptor := range metadata.IDPSSODescriptors {
+		keyDescriptors = append(keyDescriptors, descriptor.KeyDescriptors...)
+	}
+
+	return encrypterTo(metadata.EntityID, keyDescriptors)
+}
+
+// encrypterTo is idpElementEncrypter for the keyDescriptors of a role of the identity provider with that entity ID.
+func encrypterTo(entityID string, keyDescriptors []KeyDescriptor) (*elementEncrypter, error) {
 	policy, err := (*IdentityProvider)(nil).encryptionPolicy()
 	if err != nil {
 		return nil, err
 	}
 
 	for _, use := range []string{"encryption", ""} {
-		for _, descriptor := range metadata.IDPSSODescriptors {
-			for _, keyDescriptor := range descriptor.KeyDescriptors {
-				if keyDescriptor.Use != use {
-					continue
-				}
-
-				cert, err := parseCert(firstCertificateData(keyDescriptor))
-				if err != nil {
-					continue
-				}
-
-				if !isEncryptableKey(cert.PublicKey) {
-					continue
-				}
-
-				encrypter, err := policy.encrypterFor(keyDescriptor.EncryptionMethods, Issuance{}, cert.PublicKey)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", metadata.EntityID, err)
-				}
-
-				return &elementEncrypter{certificate: cert, encrypter: encrypter, recipient: metadata.EntityID}, nil
+		for _, keyDescriptor := range keyDescriptors {
+			if keyDescriptor.Use != use {
+				continue
 			}
+
+			cert, err := parseCert(firstCertificateData(keyDescriptor))
+			if err != nil {
+				continue
+			}
+
+			if !isEncryptableKey(cert.PublicKey) {
+				continue
+			}
+
+			encrypter, err := policy.encrypterFor(keyDescriptor.EncryptionMethods, Issuance{}, cert.PublicKey)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", entityID, err)
+			}
+
+			return &elementEncrypter{certificate: cert, encrypter: encrypter, recipient: entityID}, nil
 		}
 	}
 
-	return nil, fmt.Errorf("the identity provider %q has no encryption key in its metadata that can be encrypted to", metadata.EntityID)
+	return nil, fmt.Errorf("the identity provider %q has no encryption key in its metadata that can be encrypted to", entityID)
 }
 
 // validateAssertion checks that the conditions specified in assertion match
@@ -2000,6 +1984,19 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 // the failure. (The digital signature on the assertion is not checked -- this
 // should be done before calling this function).
 func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
+	if err := sp.validateAssertionIssue(assertion, now); err != nil {
+		return err
+	}
+
+	if err := sp.validateSubjectConfirmations(assertion, possibleRequestIDs, now); err != nil {
+		return err
+	}
+
+	return sp.validateConditions(assertion, now)
+}
+
+// validateAssertionIssue checks that the identity provider issued the assertion, and did so recently.
+func (sp *ServiceProvider) validateAssertionIssue(assertion *Assertion, now time.Time) error {
 	if err := sp.checkResponseInstant("assertion", assertion.IssueInstant, now); err != nil {
 		return err
 	}
@@ -2013,10 +2010,11 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 		return responseFailure(ErrIssuerMismatch, fmt.Errorf("issuer is not %q", metadata.EntityID))
 	}
 
-	if err := sp.validateSubjectConfirmations(assertion, possibleRequestIDs, now); err != nil {
-		return err
-	}
+	return nil
+}
 
+// validateConditions checks that the assertion is valid now, and for this service provider.
+func (sp *ServiceProvider) validateConditions(assertion *Assertion, now time.Time) error {
 	if assertion.Conditions != nil {
 		if sp.clockSkew().beforeValidity(assertion.Conditions.NotBefore, now) {
 			return responseFailure(ErrResponseNotYetValid, errors.New("assertion Conditions is not yet valid"))
@@ -2027,11 +2025,7 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 		}
 	}
 
-	if err := sp.validateAudienceRestriction(assertion); err != nil {
-		return err
-	}
-
-	return nil
+	return sp.validateAudienceRestriction(assertion)
 }
 
 func (sp *ServiceProvider) validateSubjectConfirmations(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
@@ -2139,9 +2133,15 @@ func (sp *ServiceProvider) validateSignature(el *etree.Element) error {
 // canonicalization omits unused namespace declarations, while encoding/xml matches attributes against
 // xmlns:name. A SignatureVerifier doesn't return this content, so el is returned after it succeeds and
 // unmarshalElement is left to remove those declarations.
+func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, error) {
+	return sp.verifySignatureOfRole(el, sp.getIDPSigningCerts)
+}
+
+// verifySignatureOfRole is verifySignature for a role of the identity provider whose signing certificates in its metadata
+// are what roleCerts returns. They are only used if no certificate or fingerprint is configured.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
-func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, error) {
+func (sp *ServiceProvider) verifySignatureOfRole(el *etree.Element, roleCerts func() ([]*x509.Certificate, error)) (*etree.Element, error) {
 	sigEl, err := findChild(el, "http://www.w3.org/2000/09/xmldsig#", "Signature")
 	if err != nil {
 		return nil, responseFailure(ErrInvalidSignature, err)
@@ -2158,7 +2158,7 @@ func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, e
 
 	var certs []*x509.Certificate
 	if sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate == nil {
-		certs, err = sp.getIDPSigningCerts()
+		certs, err = roleCerts()
 		if err != nil {
 			return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
