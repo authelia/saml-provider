@@ -54,11 +54,26 @@ func (e ErrUndeclaredNSPrefix) Error() string {
 
 type NSContext struct {
 	prefixes map[string]string
-	limit    *int
+
+	// limit is how many more elements may be traversed, or nil if there is no limit.
+	limit *int
+}
+
+// WithoutLimit returns this context with no limit on how many elements are traversed. It is for the content of a
+// message, which may have any number of elements. What is done with a SignedInfo before it is verified must keep the
+// limit.
+func (ctx NSContext) WithoutLimit() NSContext {
+	ctx.limit = nil
+
+	return ctx
 }
 
 // CheckLimit checks the traversal limit before calling the handler function
 func (ctx NSContext) CheckLimit() error {
+	if ctx.limit == nil {
+		return nil
+	}
+
 	if *ctx.limit <= 0 {
 		return ErrTraversalLimit
 	}

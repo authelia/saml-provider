@@ -384,6 +384,18 @@ func addAttributes(t *testing.T, body, prefix, attributes string) string {
 
 func signedResponseForSP(t *testing.T) (*IdentityProviderTest, string) {
 	t.Helper()
+
+	test, body := signedResponseWithAttributes(t)
+
+	probe := test.SP
+	_, err := probe.ParseXMLResponse([]byte(body), []string{"id-request"}, probe.AcsURL)
+	require.NoError(t, err)
+
+	return test, body
+}
+
+func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*IdentityProviderTest, string) {
+	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
 	test.SP.IDPMetadata = test.IDP.Metadata()
 
@@ -407,15 +419,16 @@ func signedResponseForSP(t *testing.T) (*IdentityProviderTest, string) {
 	req.Request.ID = "id-request"
 	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+
+	if len(attributes) != 0 {
+		req.Assertion.AttributeStatements = []AttributeStatement{{Attributes: attributes}}
+	}
+
 	require.NoError(t, req.MakeResponse())
 
 	doc := etree.NewDocument()
 	doc.SetRoot(req.ResponseEl)
 	body, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	probe := test.SP
-	_, err = probe.ParseXMLResponse([]byte(body), []string{"id-request"}, probe.AcsURL)
 	require.NoError(t, err)
 
 	return test, body

@@ -17,6 +17,30 @@ func TestNSDetatchLimit(t *testing.T) {
 	require.ErrorIs(t, err, ErrTraversalLimit)
 }
 
+func TestWithoutLimit(t *testing.T) {
+	ctx, err := NewDefaultNSContext().SubContext(declaring("root", 1))
+	require.NoError(t, err)
+
+	unlimited := ctx.WithoutLimit()
+	el := nestedElement(t, 5000)
+
+	detached, err := NSDetatch(unlimited, el)
+	require.NoError(t, err)
+	require.Equal(t, "urn:p", detached.SelectAttrValue("xmlns:p0", ""))
+
+	visited := 0
+
+	require.NoError(t, NSTraverse(unlimited, el, func(NSContext, *etree.Element) error {
+		visited++
+
+		return nil
+	}))
+	require.Equal(t, 5001, visited)
+
+	_, err = NSDetatch(ctx, el)
+	require.ErrorIs(t, err, ErrTraversalLimit)
+}
+
 func TestSubContextSharesContextOfElementWithoutDeclarations(t *testing.T) {
 	ctx, err := NewDefaultNSContext().SubContext(declaring("root", 2))
 	require.NoError(t, err)
