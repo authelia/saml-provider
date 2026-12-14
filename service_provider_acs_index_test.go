@@ -8,7 +8,7 @@ import (
 )
 
 func TestRequestAcsByIndex(t *testing.T) {
-	for _, binding := range []string{HTTPPostBinding, HTTPArtifactBinding} {
+	for _, binding := range []string{HTTPPostBinding, HTTPArtifactBinding, HTTPPostSimpleSignBinding} {
 		t.Run(binding, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.SP.RequestAcsByIndex = true

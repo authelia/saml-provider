@@ -732,10 +732,11 @@ func sentLogoutRequest(t *testing.T, w *httptest.ResponseRecorder) *url.URL {
 	location, err := url.Parse(attribute(`action="`))
 	require.NoError(t, err)
 
-	location.RawQuery = url.Values{
-		"SAMLRequest": {attribute(`name="SAMLRequest" value="`)},
-		"RelayState":  {attribute(`name="RelayState" value="`)},
-	}.Encode()
+	fields := formValues(body)
+	require.True(t, fields.Has("SAMLRequest"))
+	require.True(t, fields.Has("RelayState"))
+
+	location.RawQuery = fields.Encode()
 
 	return location
 }

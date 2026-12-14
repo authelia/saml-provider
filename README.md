@@ -73,7 +73,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | HTTP Artifact (`Response`)     | ✅  | ✅ |
 | SOAP                           | ✅  | ⚠️ |
 | SAML URI                       | ✅  | ❌ |
-| HTTP POST "SimpleSign"         | ✅  | ❌ |
+| HTTP POST "SimpleSign"         | ✅  | ✅ |
 | Reverse SOAP (PAOS)            | N/A | ❌ |
 
 #### Protocol
@@ -1303,18 +1303,18 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 
 ### Service Provider Limitations
 
-- **Single Logout:** a `LogoutRequest` of the IdP is accepted on the HTTP Redirect, HTTP POST and SOAP bindings, and a
-  logout can be started with HTTP Redirect or HTTP POST. The HTTP POST "SimpleSign" binding is not supported for it, and
-  a logout can't be started over SOAP.
+- **Single Logout:** a `LogoutRequest` of the IdP is accepted on the HTTP Redirect, HTTP POST, HTTP POST "SimpleSign"
+  and SOAP bindings, and a logout can be started with any of them but SOAP.
   - **Receiving:** `ServiceProvider.HandleLogoutRequest` validates the request, calls a function of the caller to end the
     sessions, and answers with a signed `LogoutResponse`. The request must be signed on every binding (SAMLCore
     §3.7.3.1), current, not a replay, and have the `Destination` of `SloURL`, which only SOAP may omit. The answer is
     `Responder` if the function fails, as a session may remain. A front channel request that can't be trusted is not
     answered, and goes to the caller as an error.
-  - **`samlsp`:** `Middleware` serves `SloURL`, and lists it in the metadata for HTTP Redirect, HTTP POST and SOAP by
-    default (`Options.LogoutBindings`). Every session that the request names ends, in whichever browser it is, and a late
-    assertion for one is refused (`ErrSessionEnded`). As sessions are kept in cookies, the logout is recorded in a
-    `SessionRevocationStore`, which is looked up for every request with a session: if that fails the request is refused.
+  - **`samlsp`:** `Middleware` serves `SloURL`, and lists it in the metadata for HTTP Redirect, HTTP POST, HTTP POST
+    "SimpleSign" and SOAP by default (`Options.LogoutBindings`). Every session that the request names ends, in whichever
+    browser it is, and a late assertion for one is refused (`ErrSessionEnded`). As sessions are kept in cookies, the
+    logout is recorded in a `SessionRevocationStore`, which is looked up for every request with a session: if that fails
+    the request is refused.
   - **The default `SessionRevocationStore` is in memory.** A service provider that runs as several instances must set
     `Options.SessionRevocationStore` to one that they share, or a session ends only at the instance that received the
     request, while the IdP is told that it ended. The clocks of the instances must agree, as a session is compared with
@@ -1339,6 +1339,23 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   - Logout messages are signed whenever the SP has a `Key`, also if `SignatureMethod` is empty.
   - A received HTTP Redirect logout message may also use an embedded XML signature instead of the `SigAlg` and
     `Signature` query parameters the binding requires. `SignatureVerifier` does not apply to the query parameters.
+- **HTTP POST "SimpleSign":** a `Response`, `LogoutRequest` or `LogoutResponse` that is posted with a `SigAlg` or
+  `Signature` field is taken to be on this binding (SimpleSign §2.10). It must have both, and is refused if the signature
+  isn't valid, even when it has an XML signature that is. An XML signature in it must be valid as well.
+  - The signature covers the whole message and the `RelayState`, so the assertions of a `Response` need not be signed
+    themselves, as with an XML signature of the `Response`. The message must have a `Destination` (SimpleSign §2.4).
+  - The keys are those for HTTP Redirect. A `KeyInfo` field is ignored, so `IDPCertificateFingerprint` only works if the
+    certificate is in the metadata of the IdP. `SignatureVerifier` does not apply.
+  - Only `ParseResponse`, `ValidateLogoutResponseRequest` and `HandleLogoutRequest` see the fields of the form.
+    `ParseXMLResponse` and `ValidateLogoutResponseForm` are given the message alone, and verify its XML signatures.
+  - The metadata always lists an `AssertionConsumerService` for it, after those for HTTP POST and HTTP Artifact.
+    `samlsp.Middleware` asks for a `Response` on it if `ResponseBinding` is set to it.
+  - `MakePostSimpleSignAuthenticationRequest`, `MakePostSimpleSignLogoutRequest` and `MakePostSimpleSignLogoutResponse`,
+    and `PostSimpleSign` of each message, send on it. The message is also signed as on HTTP POST, for an IdP that ignores
+    the fields. `samlsp` uses it for an IdP that has neither HTTP Redirect nor HTTP POST, or for an `AuthnRequest` if
+    `Middleware.Binding` is set to it.
+  - An `AuthnRequest` is only signed if `SignatureMethod` is set. Otherwise it is still sent to the endpoint of this
+    binding, with no `SigAlg` or `Signature` field. Logout messages are signed whenever the SP has a `Key`.
 - **`samlsp` sessions:** a session cookie that isn't accepted, such as one made with another key, starts a new login.
   `RequireAccount` logs why, unless the session has merely expired, and `GetSession` returns an error that wraps the
   reason: compare with `errors.Is(err, samlsp.ErrNoSession)`. Browsers drop a cookie whose name and value are

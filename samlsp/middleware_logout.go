@@ -15,13 +15,13 @@ import (
 const maxLogoutBodySize = 1 << 20
 
 // requestFormPolicy is the Content-Security-Policy of a page that posts a request to the identity provider. The hash is
-// that of the script of saml.AuthnRequest.Post and saml.LogoutRequest.Post.
+// that of the script of saml.AuthnRequest.Post and saml.LogoutRequest.Post, which is also that of their PostSimpleSign.
 const requestFormPolicy = "default-src; " +
 	"script-src 'sha256-AjPdJSbZmeWHnEc5ykvJFay8FTWeTeRbs9dutfZ0HqE='; " +
 	"reflected-xss block; referrer no-referrer;"
 
 // ServeSLO handles requests for the single logout endpoint, SloURL: a LogoutRequest of the identity provider, on the
-// HTTP-Redirect, HTTP-POST or SOAP binding, and the LogoutResponse to the request of HandleStartLogout.
+// HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign or SOAP binding, and the LogoutResponse to the request of HandleStartLogout.
 //
 // The sessions that a LogoutRequest refers to are ended by Session, which must be a LogoutSessionProvider, and the
 // identity provider is answered with Success, or with Responder if one may remain. If Session isn't a LogoutSessionProvider
@@ -99,9 +99,10 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 // LogoutRedirectURI.
 //
 // The user goes to LogoutRedirectURI directly if there is no session, or if the identity provider can't be sent a
-// LogoutRequest, as its metadata has no SingleLogoutService for the HTTP-Redirect or the HTTP-POST binding, or its
-// assertion had no NameID. They also do if the LogoutBindings of the service provider have neither binding, as the
-// identity provider then has nowhere to return the user to. The session at the identity provider then remains.
+// LogoutRequest, as its metadata has no SingleLogoutService for the HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign
+// binding, which are preferred in that order, or its assertion had no NameID. They also do if the LogoutBindings of the
+// service provider have none of those bindings, as the identity provider then has nowhere to return the user to. The
+// session at the identity provider then remains.
 //
 // The application must serve it at a path of its own, and protect it against cross-site request forgery if it matters that
 // another site can log the user out, such as by accepting only a POST with a token.
@@ -124,19 +125,16 @@ func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
 		slog.Default().WarnContext(r.Context(), "saml: cannot end every copy of the session", slog.String("error", logValue(err.Error())))
 	}
 
-	returns := slices.Contains(m.ServiceProvider.LogoutBindings, saml.HTTPRedirectBinding) ||
-		slices.Contains(m.ServiceProvider.LogoutBindings, saml.HTTPPostBinding)
+	returns := slices.ContainsFunc(m.ServiceProvider.LogoutBindings, func(binding string) bool {
+		return binding == saml.HTTPRedirectBinding || binding == saml.HTTPPostBinding || binding == saml.HTTPPostSimpleSignBinding
+	})
 
 	if session == nil || !returns {
 		http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound)
 		return
 	}
 
-	binding, location := saml.HTTPRedirectBinding, m.ServiceProvider.GetSLOBindingLocation(saml.HTTPRedirectBinding)
-	if location == "" {
-		binding, location = saml.HTTPPostBinding, m.ServiceProvider.GetSLOBindingLocation(saml.HTTPPostBinding)
-	}
-
+	binding, location := firstLocation(m.ServiceProvider.GetSLOBindingLocation)
 	if location == "" {
 		http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound)
 		return
@@ -179,10 +177,18 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 		return nil
 	}
 
+	form := request.PostWithNonce(relayState, m.scriptNonce(r))
+
+	if binding == saml.HTTPPostSimpleSignBinding {
+		if form, err = request.PostSimpleSign(relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
+			return err
+		}
+	}
+
 	w.Header().Set("Content-Security-Policy", requestFormPolicy)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
-	_, err = w.Write(xhtml.Page(request.PostWithNonce(relayState, m.scriptNonce(r))))
+	_, err = w.Write(xhtml.Page(form))
 
 	return err
 }

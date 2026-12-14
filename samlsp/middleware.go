@@ -46,8 +46,8 @@ import (
 type Middleware struct {
 	ServiceProvider  saml.ServiceProvider
 	OnError          func(w http.ResponseWriter, r *http.Request, err error)
-	Binding          string // either saml.HTTPPostBinding or saml.HTTPRedirectBinding.
-	ResponseBinding  string // either saml.HTTPPostBinding or saml.HTTPArtifactBinding.
+	Binding          string // saml.HTTPRedirectBinding, saml.HTTPPostBinding or saml.HTTPPostSimpleSignBinding. Empty is the first that the IdP has.
+	ResponseBinding  string // saml.HTTPPostBinding, saml.HTTPArtifactBinding or saml.HTTPPostSimpleSignBinding.
 	RequestTracker   RequestTracker
 	Session          SessionProvider
 	AssertionHandler AssertionHandler
@@ -185,13 +185,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		binding = m.Binding
 		bindingLocation = m.ServiceProvider.GetSSOBindingLocation(binding)
 	} else {
-		binding = saml.HTTPRedirectBinding
-
-		bindingLocation = m.ServiceProvider.GetSSOBindingLocation(binding)
-		if bindingLocation == "" {
-			binding = saml.HTTPPostBinding
-			bindingLocation = m.ServiceProvider.GetSSOBindingLocation(binding)
-		}
+		binding, bindingLocation = firstLocation(m.ServiceProvider.GetSSOBindingLocation)
 	}
 
 	// A request with no destination would be sent to the URL it is served at, which is also a loop.
@@ -245,11 +239,20 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if binding == saml.HTTPPostBinding {
+	if binding == saml.HTTPPostBinding || binding == saml.HTTPPostSimpleSignBinding {
+		form := authReq.PostWithNonce(relayState, m.scriptNonce(r))
+
+		if binding == saml.HTTPPostSimpleSignBinding {
+			if form, err = authReq.PostSimpleSign(relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
+				internalServerError(w, r, cannotStartAuthFlow, err)
+				return
+			}
+		}
+
 		w.Header().Add("Content-Security-Policy", requestFormPolicy)
 		w.Header().Add("Content-type", "text/html")
 
-		if _, err := w.Write(xhtml.Page(authReq.PostWithNonce(relayState, m.scriptNonce(r)))); err != nil { //nolint:gosec // The form is escaped by html/template.
+		if _, err := w.Write(xhtml.Page(form)); err != nil { //nolint:gosec // The form is escaped by html/template.
 			logError(r, "saml: cannot write the authentication request", err)
 		}
 
@@ -257,6 +260,18 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	}
 
 	panic("not reached")
+}
+
+// firstLocation returns the first of the bindings that a request can be sent on through the browser, in the order that they
+// are preferred in, which location returns a location for, and that location. It is empty if there is none.
+func firstLocation(location func(binding string) string) (binding, found string) {
+	for _, binding = range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding} {
+		if found = location(binding); found != "" {
+			break
+		}
+	}
+
+	return binding, found
 }
 
 // CreateSessionFromAssertion is invoked by ServeHTTP when we have a new, valid SAML assertion.

@@ -206,7 +206,7 @@ func TestServeSLORefusesWhatTheIdentityProviderDidNotSign(t *testing.T) {
 	cookie := f.login(t, "alice", "one")
 	f.idp.Key, f.idp.Certificate = newLogoutTestKey(t)
 
-	for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
+	for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding} {
 		f.errs = nil
 		r := f.send(t, binding, f.logoutRequest(t, "alice", "one"))
 		r.AddCookie(cookie)
@@ -251,13 +251,13 @@ func TestSLOIsOnlyServedIfItIsListed(t *testing.T) {
 }
 
 func TestDefaultLogoutBindings(t *testing.T) {
-	assert.Equal(t, []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.SOAPBinding}, DefaultServiceProvider(Options{}).LogoutBindings)
+	assert.Equal(t, []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding}, DefaultServiceProvider(Options{}).LogoutBindings)
 	assert.Empty(t, DefaultServiceProvider(Options{LogoutBindings: []string{}}).LogoutBindings)
 	assert.Equal(t, []string{saml.HTTPPostBinding}, DefaultServiceProvider(Options{LogoutBindings: []string{saml.HTTPPostBinding}}).LogoutBindings)
 }
 
 func TestHandleStartLogout(t *testing.T) {
-	for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
+	for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding} {
 		t.Run(binding, func(t *testing.T) {
 			f := newLogoutFixture(t)
 			f.Middleware.LogoutRedirectURI = "/bye"
@@ -282,7 +282,9 @@ func TestHandleStartLogout(t *testing.T) {
 			assert.Equal(t, testLogoutURL, request.Destination)
 			assert.Equal(t, f.Middleware.ServiceProvider.MetadataURL.String(), request.Issuer.Value)
 
-			if binding == saml.HTTPPostBinding {
+			assert.Equal(t, binding == saml.HTTPPostSimpleSignBinding, hiddenFields(w.Body.String())["Signature"] != "")
+
+			if binding != saml.HTTPRedirectBinding {
 				assert.True(t, strings.HasPrefix(w.Body.String(), xhtml.Head))
 				assert.True(t, strings.HasSuffix(w.Body.String(), xhtml.Foot))
 
@@ -350,6 +352,77 @@ func TestSessionThatALogoutCannotNameIsRefused(t *testing.T) {
 
 			_, err = codec.Decode(value)
 			assert.Equal(t, tc.refused, err != nil)
+		})
+	}
+}
+
+func TestHandleStartLogoutPrefersTheOtherBindings(t *testing.T) {
+	f := newLogoutFixture(t)
+	f.setIDPLogoutServices(saml.HTTPPostSimpleSignBinding, saml.HTTPPostBinding)
+	assert.Empty(t, hiddenFields(f.startLogout(f.login(t, "alice", "one")).Body.String())["Signature"])
+
+	f.setIDPLogoutServices(saml.HTTPPostSimpleSignBinding)
+	f.Middleware.ServiceProvider.LogoutBindings = []string{saml.HTTPPostSimpleSignBinding}
+	assert.NotEmpty(t, hiddenFields(f.startLogout(f.login(t, "bob", "two")).Body.String())["Signature"])
+}
+
+func TestServeSLOReceivesSimpleSign(t *testing.T) {
+	f := newLogoutFixture(t)
+	cookie := f.login(t, "alice", "one")
+
+	f.response(t, f.serve(f.send(t, saml.HTTPPostSimpleSignBinding, f.logoutRequest(t, "alice", "one"))))
+	assert.Empty(t, f.errs)
+	assert.False(t, f.loggedIn(t, cookie))
+
+	f.setIDPLogoutServices(saml.HTTPPostSimpleSignBinding)
+	w := f.startLogout(f.login(t, "bob", "two"))
+	request, relayState := sentLogoutRequest(t, w)
+
+	response, err := f.idp.MakeLogoutResponse(f.Middleware.ServiceProvider.SloURL.String(), request.ID)
+	require.NoError(t, err)
+	form, err := response.PostSimpleSign(relayState, "", f.idp)
+	require.NoError(t, err)
+
+	fields := hiddenFields(string(form))
+	r := postFields(f.Middleware.ServiceProvider.SloURL.String(), fields)
+	r.AddCookie(w.Result().Cookies()[1])
+	assert.Equal(t, http.StatusFound, f.serve(r).Code)
+	assert.Empty(t, f.errs)
+
+	fields["RelayState"] = "other"
+	r = postFields(f.Middleware.ServiceProvider.SloURL.String(), fields)
+	r.AddCookie(w.Result().Cookies()[1])
+	f.serve(r)
+	require.Len(t, f.errs, 1)
+	assert.ErrorIs(t, f.errs[0], saml.ErrInvalidSignature)
+}
+
+func TestServeSLORefusesAChangedSimpleSignRequest(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, fields map[string]string){
+		"no Signature": func(_ *testing.T, fields map[string]string) { delete(fields, "Signature") },
+		"no SigAlg":    func(_ *testing.T, fields map[string]string) { delete(fields, "SigAlg") },
+		"another message": func(t *testing.T, fields map[string]string) {
+			message, err := base64.StdEncoding.DecodeString(fields["SAMLRequest"])
+			require.NoError(t, err)
+
+			fields["SAMLRequest"] = base64.StdEncoding.EncodeToString(append(message, '\n'))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLogoutFixture(t)
+			cookie := f.login(t, "alice", "one")
+
+			request := f.logoutRequest(t, "alice", "one")
+			form, err := request.PostSimpleSign("relay", "", f.idp)
+			require.NoError(t, err)
+
+			fields := hiddenFields(string(form))
+			change(t, fields)
+			f.serve(postFields(request.Destination, fields))
+
+			require.Len(t, f.errs, 1)
+			assert.ErrorIs(t, f.errs[0], saml.ErrInvalidSignature)
+			assert.True(t, f.loggedIn(t, cookie))
 		})
 	}
 }
@@ -578,6 +651,13 @@ func (f *logoutFixture) send(t *testing.T, binding string, request *saml.LogoutR
 		return httptest.NewRequest(http.MethodGet, u.String(), nil)
 	}
 
+	if binding == saml.HTTPPostSimpleSignBinding {
+		form, err := request.PostSimpleSign("relay", "", f.idp)
+		require.NoError(t, err)
+
+		return postFields(request.Destination, hiddenFields(string(form)))
+	}
+
 	doc := etree.NewDocument()
 
 	if binding == saml.SOAPBinding {
@@ -671,6 +751,18 @@ func (f *logoutFixture) response(t *testing.T, w *httptest.ResponseRecorder) sam
 	require.NoError(t, xml.Unmarshal(w.Body.Bytes(), &envelope))
 
 	return envelope.Response
+}
+
+func postFields(target string, fields map[string]string) *http.Request {
+	values := url.Values{}
+	for field, value := range fields {
+		values.Set(field, value)
+	}
+
+	r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(values.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	return r
 }
 
 func sentLogoutRequest(t *testing.T, w *httptest.ResponseRecorder) (saml.LogoutRequest, string) {

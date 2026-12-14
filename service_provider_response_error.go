@@ -86,10 +86,10 @@ func envelopedSignatureFailure(ctx *dsig.ValidationContext, el *etree.Element, c
 	return responseFailure(ErrInvalidSignature, err)
 }
 
-// verifyQuerySignature verifies the signature in rawQuery of the message in the parameter of that name, with the keys of
-// the identity provider.
-func (sp *ServiceProvider) verifyQuerySignature(rawQuery, messageParameter string) error {
-	certs, err := sp.redirectSigningCertificates()
+// verifyDetachedSignature verifies the signature, which must be present, of the message in the parameter of that name, with
+// the keys of the identity provider.
+func (sp *ServiceProvider) verifyDetachedSignature(detached detachedSignature, messageParameter string) error {
+	certs, err := sp.detachedSigningCertificates()
 	if err != nil {
 		return responseFailure(ErrServerError, err)
 	}
@@ -101,7 +101,7 @@ func (sp *ServiceProvider) verifyQuerySignature(rawQuery, messageParameter strin
 
 	keys := certificateVerificationKeys(certs)
 
-	err = verifyRedirectSignature(rawQuery, messageParameter, keys, policy)
+	err = detached.verify(messageParameter, keys, policy)
 	if err == nil {
 		return nil
 	}
@@ -110,7 +110,7 @@ func (sp *ServiceProvider) verifyQuerySignature(rawQuery, messageParameter strin
 		relaxed := *policy
 		relaxed.ignoreCertificateValidityPeriod = true
 
-		if verifyRedirectSignature(rawQuery, messageParameter, keys, &relaxed) == nil {
+		if detached.verify(messageParameter, keys, &relaxed) == nil {
 			err = responseFailure(ErrCertificateNotCurrent, err)
 		}
 	}
