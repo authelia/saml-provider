@@ -770,7 +770,7 @@ var manageNameIDBindings = map[string]func(t *testing.T, test *IdentityProviderT
 		t.Helper()
 
 		el, id := manageNameIDRequestElement(test, manageNameIDTestURL, opts)
-		u, err := redirectURL(manageNameIDTestURL, "SAMLRequest", el, "relay", testSigner(&test.SP, opts.signer, opts.unsigned))
+		u, err := redirectURL(manageNameIDTestURL, el, "relay", testSigner(&test.SP, opts.signer, opts.unsigned))
 		require.NoError(t, err)
 
 		w := httptest.NewRecorder()

@@ -30,7 +30,7 @@ type JWTSessionCodec struct {
 	Clock saml.Clock
 }
 
-var _ SessionCodec = JWTSessionCodec{}
+var _ RevocableSessionCodec = JWTSessionCodec{}
 
 // New creates a Session from the SAML assertion.
 //
@@ -50,6 +50,8 @@ func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
 			claims.Subject = nameID.Value
 		}
 	}
+
+	claims.SAML = NewSAMLSession(assertion, now)
 
 	claims.Attributes = map[string][]string{}
 
@@ -99,7 +101,23 @@ func (c JWTSessionCodec) Decode(signed string) (Session, error) {
 		return nil, errors.New("expected saml-session")
 	}
 
+	// New gives every session with a subject its SAML details. A logout can't end one without them, such as one from
+	// before they were added, and would still be answered with Success.
+	if claims.SAML == nil && claims.Subject != "" {
+		return nil, errors.New("the session doesn't have the details that a logout ends it by")
+	}
+
 	return claims, nil
+}
+
+// SAMLSession implements RevocableSessionCodec. The session must be a JWTSessionClaims, or it panics.
+func (c JWTSessionCodec) SAMLSession(session Session) *SAMLSession {
+	return session.(JWTSessionClaims).SAML
+}
+
+// SessionLifetime implements RevocableSessionCodec. It is MaxAge.
+func (c JWTSessionCodec) SessionLifetime() time.Duration {
+	return c.MaxAge
 }
 
 // JWTSessionClaims represents the JWT claims in the encoded session.
@@ -107,6 +125,9 @@ type JWTSessionClaims struct {
 	jwt.Claims
 	Attributes  Attributes `json:"attr"`
 	SAMLSession bool       `json:"saml-session"`
+
+	// SAML is what the identity provider knows the session by, or nil if the assertion had no NameID.
+	SAML *SAMLSession `json:"saml,omitempty"`
 }
 
 var _ Session = JWTSessionClaims{}

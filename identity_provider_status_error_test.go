@@ -332,7 +332,7 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 
 		unsigned := test.SP
-		unsigned.SignatureMethod = ""
+		unsigned.SignatureMethod, unsigned.Key = "", nil
 
 		r, _ := postLogoutRequest(t, &unsigned, nil)
 		w := serveSLO(test, r)
@@ -411,7 +411,7 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 		test.IDP.ExposeDebug = true
 
 		unsigned := test.SP
-		unsigned.SignatureMethod = ""
+		unsigned.SignatureMethod, unsigned.Key = "", nil
 
 		r, id := soapLogoutRequest(t, &unsigned, func(request *LogoutRequest) {
 			request.Destination = "https://" + hostileMarker + ".example.com/slo"

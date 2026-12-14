@@ -339,7 +339,7 @@ func mustString(t *testing.T, doc *etree.Document) string {
 }
 
 func withoutSignatures(sp ServiceProvider) *ServiceProvider {
-	sp.SignatureMethod = ""
+	sp.SignatureMethod, sp.Key = "", nil
 
 	return &sp
 }

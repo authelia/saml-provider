@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"authelia.com/provider/saml"
 )
@@ -53,6 +54,78 @@ type SessionCodec interface {
 	// Decode parses the serialized session that may have been returned by Encode
 	// and returns a Session.
 	Decode(string) (Session, error)
+}
+
+// SAMLSession is what the identity provider knows a session by, which a LogoutRequest names it with (SAMLCore §3.7.1).
+type SAMLSession struct {
+	// Issuer is the entity ID of the identity provider that issued the assertion which the session was made from.
+	Issuer string `json:"iss"`
+
+	// NameID is the identifier of the principal in the assertion, with all of its attributes.
+	NameID saml.NameID `json:"nid"`
+
+	// SessionIndexes are the SessionIndexes of the AuthnStatements of the assertion.
+	SessionIndexes []string `json:"idx,omitempty"`
+
+	// IssueInstant is that of the assertion, by the clock of the identity provider.
+	IssueInstant time.Time `json:"iat"`
+
+	// CreatedAt is when the session was made, by the clock of the service provider.
+	CreatedAt time.Time `json:"at"`
+}
+
+// NewSAMLSession returns the SAMLSession of a session made from an assertion at createdAt, or nil if it has no NameID, as the
+// identity provider can't name such a session.
+func NewSAMLSession(assertion *saml.Assertion, createdAt time.Time) *SAMLSession {
+	if assertion.Subject == nil || assertion.Subject.NameID == nil {
+		return nil
+	}
+
+	session := &SAMLSession{
+		Issuer:       assertion.Issuer.Value,
+		NameID:       *assertion.Subject.NameID,
+		IssueInstant: assertion.IssueInstant,
+		CreatedAt:    createdAt,
+	}
+
+	for _, statement := range assertion.AuthnStatements {
+		if statement.SessionIndex != "" {
+			session.SessionIndexes = append(session.SessionIndexes, statement.SessionIndex)
+		}
+	}
+
+	return session
+}
+
+// LogoutSessionProvider is a SessionProvider that takes part in single logout. CookieSessionProvider is one.
+type LogoutSessionProvider interface {
+	SessionProvider
+
+	// EndSessions ends the sessions that request, a verified LogoutRequest of the identity provider, refers to: those of
+	// the principal that its NameID identifies which have one of its SessionIndexes, or all of them if it has none. It must
+	// end them in every browser, and also refuse an assertion for one that arrives later but was issued no later than the
+	// request (SAMLCore §3.7.3.1). r may not come from a browser, as the request may be on the SOAP binding.
+	//
+	// It returns an error if a session may remain, which the identity provider is then told of. It may set headers on w
+	// but must not write to it.
+	EndSessions(w http.ResponseWriter, r *http.Request, request *saml.LogoutRequest) error
+
+	// EndCurrentSession ends the session of r, and returns what the identity provider knows it by, or nil if that isn't
+	// known. The error is ErrNoSession if there is no session. If it returns a session with an error, only the session of
+	// the browser is known to have ended. It may set headers on w but must not write to it.
+	EndCurrentSession(w http.ResponseWriter, r *http.Request) (*SAMLSession, error)
+}
+
+// RevocableSessionCodec is a SessionCodec whose sessions can be ended before they expire, with a SessionRevocationStore.
+type RevocableSessionCodec interface {
+	SessionCodec
+
+	// SAMLSession returns what the identity provider knows the session by, or nil if it can't name it. It must not be
+	// possible for the user to change it.
+	SAMLSession(session Session) *SAMLSession
+
+	// SessionLifetime returns how long after it is made a session is accepted at most.
+	SessionLifetime() time.Duration
 }
 
 type indexType int

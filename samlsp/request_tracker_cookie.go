@@ -21,6 +21,19 @@ type CookieRequestTracker struct {
 	MaxAge          time.Duration
 	RelayStateFunc  func(w http.ResponseWriter, r *http.Request) string
 	SameSite        http.SameSite
+
+	// Path is the path of the cookies, which is that of the endpoint that the responses are sent to. If it is empty, it is
+	// that of the AcsURL of ServiceProvider.
+	Path string
+}
+
+// path returns the path of the cookies.
+func (t CookieRequestTracker) path() string {
+	if t.Path != "" {
+		return t.Path
+	}
+
+	return t.ServiceProvider.AcsURL.Path
 }
 
 // TrackRequest starts tracking the SAML request with the given ID. It returns an
@@ -55,7 +68,7 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 		HttpOnly: true,
 		SameSite: t.SameSite,
 		Secure:   t.ServiceProvider.AcsURL.Scheme == "https",
-		Path:     t.ServiceProvider.AcsURL.Path,
+		Path:     t.path(),
 	})
 
 	return trackedRequest.Index, nil
@@ -72,7 +85,7 @@ func (t CookieRequestTracker) StopTrackingRequest(w http.ResponseWriter, r *http
 	cookie.Value = ""
 	cookie.Domain = t.ServiceProvider.AcsURL.Hostname()
 	cookie.Expires = time.Unix(1, 0) // past time as close to epoch as possible, but not zero time.Time{}.
-	cookie.Path = t.ServiceProvider.AcsURL.Path
+	cookie.Path = t.path()
 	http.SetCookie(w, cookie)
 
 	return nil

@@ -317,8 +317,8 @@ type ServiceProvider struct {
 	// dsig.ECDSASHA512SignatureMethod.
 	SignatureMethod string
 
-	// LogoutBindings specify the bindings available for SLO endpoint. If empty,
-	// HTTP-POST binding is used.
+	// LogoutBindings are the bindings that the metadata lists a SingleLogoutService at SloURL for. If it is empty the
+	// metadata lists none. HandleLogoutRequest serves HTTPRedirectBinding, HTTPPostBinding and SOAPBinding.
 	LogoutBindings []string
 
 	// ValidateAudienceRestriction allows you to override the default audience validation
@@ -413,7 +413,8 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 		keyDescriptors = append(keyDescriptors, descriptor)
 	}
 
-	// The key is published even if SignatureMethod is empty, as an ArtifactResolve is signed with it all the same.
+	// The key is published even if SignatureMethod is empty, as an ArtifactResolve and logout messages are signed with it all
+	// the same.
 	if sp.Certificate != nil && (sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key)) {
 		keyDescriptors = append(keyDescriptors, KeyDescriptor{
 			Use: "signing",
@@ -429,10 +430,11 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 
 	sloEndpoints := make([]Endpoint, len(sp.LogoutBindings))
 	for i, binding := range sp.LogoutBindings {
-		sloEndpoints[i] = Endpoint{
-			Binding:          binding,
-			Location:         sp.SloURL.String(),
-			ResponseLocation: sp.SloURL.String(),
+		sloEndpoints[i] = Endpoint{Binding: binding, Location: sp.SloURL.String()}
+
+		// A response over SOAP comes back on the connection of the request.
+		if binding != SOAPBinding {
+			sloEndpoints[i].ResponseLocation = sp.SloURL.String()
 		}
 	}
 
@@ -505,12 +507,12 @@ func (r *AuthnRequest) Redirect(relayState string, sp *ServiceProvider) (*url.UR
 	unsigned := *r
 	unsigned.Signature = nil
 
-	return redirectURL(r.Destination, "SAMLRequest", unsigned.Element(), relayState, sp)
+	return redirectURL(r.Destination, unsigned.Element(), relayState, sp)
 }
 
-// redirectURL returns a URL for the HTTP-Redirect binding which delivers the message, signed in the
+// redirectURL returns a URL for the HTTP-Redirect binding which delivers the request, signed in the
 // query if the service provider has a signature method, as SAMLBind §3.4.4.1 describes.
-func redirectURL(destination, parameter string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
+func redirectURL(destination string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
 	var signingContext *dsig.SigningContext
 
 	if sp != nil && len(sp.SignatureMethod) > 0 {
@@ -520,7 +522,7 @@ func redirectURL(destination, parameter string, message *etree.Element, relaySta
 		}
 	}
 
-	return redirectURLWithContext(destination, parameter, message, relayState, signingContext)
+	return redirectURLWithContext(destination, "SAMLRequest", message, relayState, signingContext)
 }
 
 // redirectURLWithContext returns a URL for the HTTP-Redirect binding which delivers the message, signed in
@@ -848,7 +850,8 @@ func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
 }
 
 // defaultSigningContext returns a context which signs with SignatureMethod, or the default for the key if that is empty, as
-// a service provider that doesn't sign its authentication requests still signs its metadata and an ArtifactResolve.
+// a service provider that doesn't sign its authentication requests still signs its metadata, an ArtifactResolve and its
+// logout messages.
 func (sp *ServiceProvider) defaultSigningContext() (*dsig.SigningContext, error) {
 	if sp.SignatureMethod != "" || isNilPrivateKey(sp.Key) {
 		return sp.signingContextWith(sp.SignatureMethod)
@@ -2181,13 +2184,15 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 	return validationContext, detached, nil
 }
 
-// SignLogoutRequest adds the `Signature` element to the `LogoutRequest`.
+// SignLogoutRequest adds the `Signature` element to the `LogoutRequest`. It replaces the one that is there, and signs
+// with SignatureMethod, or the default for the type of Key if that is empty.
 func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
-	signingContext, err := GetSigningContext(sp)
+	signingContext, err := sp.defaultSigningContext()
 	if err != nil {
 		return err
 	}
 
+	req.Signature = nil
 	assertionEl := req.Element()
 
 	signedRequestEl, err := signingContext.SignEnveloped(assertionEl)
@@ -2201,15 +2206,34 @@ func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
 	return nil
 }
 
-// MakeLogoutRequest produces a new LogoutRequest object for idpURL. With EncryptNameID it identifies the
-// principal with an EncryptedID in place of the NameID.
+// MakeLogoutRequest is MakeSessionLogoutRequest for a NameID with the value nameID, the format of AuthnNameIDFormat and
+// the entity IDs of both providers as its qualifiers, and for no session index. Such a request only ends the session if
+// that is the NameID that the identity provider asserted, and if it doesn't need the index, which SAMLProf §4.4.4.1
+// requires. Use MakeSessionLogoutRequest if the assertion is at hand.
 func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequest, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
 		return nil, err
 	}
 
-	metadata := sp.IDPMetadata
+	return sp.MakeSessionLogoutRequest(idpURL, NameID{
+		Format:          sp.nameIDFormat(),
+		Value:           nameID,
+		NameQualifier:   metadata.EntityID,
+		SPNameQualifier: firstSet(sp.EntityID, sp.MetadataURL.String()),
+	})
+}
+
+// MakeSessionLogoutRequest produces a new LogoutRequest object for idpURL, the Location of a SingleLogoutService of the
+// identity provider. The nameID must be the one of the assertion that the session was made from, with all of its
+// attributes, and sessionIndexes those of its AuthnStatements, of which there must be at least one (SAMLProf §4.4.4.1).
+// With EncryptNameID it identifies the principal with an EncryptedID in place of the NameID. It is signed if the service
+// provider has a Key, with SignatureMethod or the default for the key.
+func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID, sessionIndexes ...string) (*LogoutRequest, error) {
+	sp, err := sp.withCurrentIDPMetadata()
+	if err != nil {
+		return nil, err
+	}
 
 	req := LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
@@ -2220,12 +2244,11 @@ func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequ
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
 			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
 		},
-		NameID: &NameID{
-			Format:          sp.nameIDFormat(),
-			Value:           nameID,
-			NameQualifier:   metadata.EntityID,
-			SPNameQualifier: sp.Metadata().EntityID,
-		},
+		NameID: &nameID,
+	}
+
+	for _, index := range sessionIndexes {
+		req.SessionIndexes = append(req.SessionIndexes, SessionIndex{Value: index})
 	}
 
 	// SAMLCore §6.2: the NameID is encrypted first, and the signature is then calculated over the message
@@ -2243,7 +2266,7 @@ func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequ
 		req.NameID = nil
 	}
 
-	if sp.SignatureMethod != "" {
+	if sp.signsLogoutMessages() {
 		if err := sp.SignLogoutRequest(&req); err != nil {
 			return nil, err
 		}
@@ -2275,7 +2298,7 @@ func (sp *ServiceProvider) MakeRedirectLogoutRequest(nameID, relayState string) 
 }
 
 // Redirect returns a URL suitable for using the redirect binding with the request, which is signed in
-// the query if the service provider has a signature method.
+// the query if the service provider has a Key, with SignatureMethod or the default for the key.
 // It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
 func (r *LogoutRequest) Redirect(relayState string, sp *ServiceProvider) (*url.URL, error) {
 	if err := sp.CheckRelayState(relayState); err != nil {
@@ -2286,7 +2309,7 @@ func (r *LogoutRequest) Redirect(relayState string, sp *ServiceProvider) (*url.U
 	unsigned := *r
 	unsigned.Signature = nil
 
-	return redirectURL(r.Destination, "SAMLRequest", unsigned.Element(), relayState, sp)
+	return logoutRedirectURL(r.Destination, "SAMLRequest", unsigned.Element(), relayState, sp)
 }
 
 // MakePostLogoutRequest creates a SAML authentication request using
@@ -2355,30 +2378,15 @@ func (r *LogoutRequest) Post(relayState string) []byte {
 
 // MakeLogoutResponse produces a new LogoutResponse object for idpURL and logoutRequestID.
 func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*LogoutResponse, error) {
-	response := LogoutResponse{
-		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		InResponseTo: logoutRequestID,
-		Version:      "2.0",
-		IssueInstant: sp.now(),
-		Destination:  idpURL,
-		Issuer: &Issuer{
-			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
-		},
-		Status: Status{
-			StatusCode: StatusCode{
-				Value: StatusSuccess,
-			},
-		},
-	}
+	response := sp.newLogoutResponse(idpURL, logoutRequestID, Status{StatusCode: StatusCode{Value: StatusSuccess}})
 
-	if sp.SignatureMethod != "" {
-		if err := sp.SignLogoutResponse(&response); err != nil {
+	if sp.signsLogoutMessages() {
+		if err := sp.SignLogoutResponse(response); err != nil {
 			return nil, err
 		}
 	}
 
-	return &response, nil
+	return response, nil
 }
 
 // MakeRedirectLogoutResponse creates a SAML LogoutResponse using
@@ -2390,7 +2398,7 @@ func (sp *ServiceProvider) MakeRedirectLogoutResponse(logoutRequestID, relayStat
 		return nil, err
 	}
 
-	location := sp.GetSLOBindingLocation(HTTPRedirectBinding)
+	_, location := sp.logoutResponseEndpoint(HTTPRedirectBinding)
 	if location == "" {
 		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
 	}
@@ -2404,13 +2412,13 @@ func (sp *ServiceProvider) MakeRedirectLogoutResponse(logoutRequestID, relayStat
 }
 
 // Redirect returns a URL suitable for using the redirect binding with the LogoutResponse, which is
-// signed in the query if the service provider has a signature method.
+// signed in the query if the service provider has a Key, with SignatureMethod or the default for the key.
 func (r *LogoutResponse) Redirect(relayState string, sp *ServiceProvider) (*url.URL, error) {
 	// SAMLBind §3.4.4.1 requires any signature on the message to be removed, as it is signed in the query.
 	unsigned := *r
 	unsigned.Signature = nil
 
-	return redirectURL(r.Destination, "SAMLResponse", unsigned.Element(), relayState, sp)
+	return logoutRedirectURL(r.Destination, "SAMLResponse", unsigned.Element(), relayState, sp)
 }
 
 // MakePostLogoutResponse creates a SAML LogoutResponse using
@@ -2422,7 +2430,7 @@ func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState st
 		return nil, err
 	}
 
-	location := sp.GetSLOBindingLocation(HTTPPostBinding)
+	_, location := sp.logoutResponseEndpoint(HTTPPostBinding)
 	if location == "" {
 		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPPostBinding)
 	}
@@ -2473,13 +2481,15 @@ func (r *LogoutResponse) Post(relayState string) []byte {
 	return rv.Bytes()
 }
 
-// SignLogoutResponse adds the `Signature` element to the `LogoutResponse`.
+// SignLogoutResponse adds the `Signature` element to the `LogoutResponse`. It replaces the one that is there, and signs
+// with SignatureMethod, or the default for the type of Key if that is empty.
 func (sp *ServiceProvider) SignLogoutResponse(resp *LogoutResponse) error {
-	signingContext, err := GetSigningContext(sp)
+	signingContext, err := sp.defaultSigningContext()
 	if err != nil {
 		return err
 	}
 
+	resp.Signature = nil
 	assertionEl := resp.Element()
 
 	signedRequestEl, err := signingContext.SignEnveloped(assertionEl)

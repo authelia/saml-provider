@@ -354,7 +354,7 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 func TestEncryptedSubjectSurvivesResume(t *testing.T) {
 	f := newEncryptedSubjectFixture(t)
 
-	u, err := redirectURL(signatureTestSSOURL, "SAMLRequest",
+	u, err := redirectURL(signatureTestSSOURL,
 		f.requestElement(t, HTTPRedirectBinding, f.encrypted(t, f.alice())), "relay", &f.test.SP)
 	require.NoError(t, err)
 
@@ -497,7 +497,7 @@ func (f *encryptedSubjectFixture) redirect(t *testing.T, el *etree.Element, sign
 		sp.SignatureMethod = ""
 	}
 
-	u, err := redirectURL(signatureTestSSOURL, "SAMLRequest", el, "relay", &sp)
+	u, err := redirectURL(signatureTestSSOURL, el, "relay", &sp)
 	require.NoError(t, err)
 	assert.Equal(t, u.Query().Has("Signature"), signed)
 

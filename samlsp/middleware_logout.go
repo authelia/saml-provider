@@ -1,0 +1,197 @@
+package samlsp
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+
+	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/xhtml"
+)
+
+// maxLogoutBodySize limits how much of the body of a request to the single logout endpoint is read.
+const maxLogoutBodySize = 1 << 20
+
+// requestFormPolicy is the Content-Security-Policy of a page that posts a request to the identity provider. The hash is
+// that of the script of saml.AuthnRequest.Post and saml.LogoutRequest.Post.
+const requestFormPolicy = "default-src; " +
+	"script-src 'sha256-AjPdJSbZmeWHnEc5ykvJFay8FTWeTeRbs9dutfZ0HqE='; " +
+	"reflected-xss block; referrer no-referrer;"
+
+// ServeSLO handles requests for the single logout endpoint, SloURL: a LogoutRequest of the identity provider, on the
+// HTTP-Redirect, HTTP-POST or SOAP binding, and the LogoutResponse to the request of HandleStartLogout.
+//
+// The sessions that a LogoutRequest refers to are ended by Session, which must be a LogoutSessionProvider, and the
+// identity provider is answered with Success, or with Responder if one may remain. If Session isn't a LogoutSessionProvider
+// the session of the browser is deleted and the answer is Responder. See saml.ServiceProvider.HandleLogoutRequest. A
+// request that can't be trusted goes to OnError, and any other error is logged with [slog.Default], as the response is
+// then that of the identity provider.
+//
+// After a LogoutResponse with a Success the user is redirected to LogoutRedirectURI. One that is invalid, or which isn't a
+// Success, goes to OnError. The session at this service provider ended before the request was sent.
+func (m *Middleware) ServeSLO(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxLogoutBodySize)
+
+	// The query of a GET is left to the checks of its signature. This doesn't read the body of a SOAP message, which isn't
+	// a form.
+	if r.Method == http.MethodPost {
+		if err := r.ParseForm(); err != nil {
+			m.OnError(w, r, err)
+			return
+		}
+	}
+
+	if r.PostForm.Has("SAMLResponse") || r.URL.Query().Has("SAMLResponse") {
+		m.serveLogoutResponse(w, r)
+		return
+	}
+
+	answered, err := m.ServiceProvider.HandleLogoutRequest(w, r, func(request *saml.LogoutRequest) error {
+		provider, ok := m.Session.(LogoutSessionProvider)
+		if !ok {
+			return errors.Join(m.Session.DeleteSession(w, r), fmt.Errorf("%w: %T is not a LogoutSessionProvider", ErrSessionsNotRevocable, m.Session))
+		}
+
+		return provider.EndSessions(w, r, request)
+	})
+
+	switch {
+	case err == nil:
+	case answered:
+		slog.Default().WarnContext(r.Context(), "saml: logout request failed", slog.String("error", logValue(fmt.Sprintf("%+v", err))))
+	default:
+		m.OnError(w, r, err)
+	}
+}
+
+// serveLogoutResponse handles the LogoutResponse to the request of HandleStartLogout.
+func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request) {
+	trackedRequests := m.LogoutRequestTracker.GetTrackedRequests(r)
+	possibleRequestIDs := make([]string, 0, len(trackedRequests))
+
+	for _, tracked := range trackedRequests {
+		possibleRequestIDs = append(possibleRequestIDs, tracked.SAMLRequestID)
+	}
+
+	// The request stays tracked if the response is refused, as anyone can send one, and the valid one may still arrive.
+	if err := m.ServiceProvider.ValidateLogoutResponseRequest(r, possibleRequestIDs); err != nil {
+		m.OnError(w, r, err)
+		return
+	}
+
+	if index := relayState(r); index != "" {
+		if _, err := m.LogoutRequestTracker.GetTrackedRequest(r, index); err == nil {
+			if err = m.LogoutRequestTracker.StopTrackingRequest(w, r, index); err != nil {
+				m.OnError(w, r, err)
+				return
+			}
+		}
+	}
+
+	http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound) //nolint:gosec // The location is configured by the caller.
+}
+
+// HandleStartLogout ends the session of the user, and sends the browser to the identity provider with a LogoutRequest, to
+// end the session there and at the other service providers (SAMLProf §4.4.3.1). The session at this service provider ends
+// first, so that it has whatever becomes of the request (SAML2Int §3.2.3). The user returns to ServeSLO, and from there to
+// LogoutRedirectURI.
+//
+// The user goes to LogoutRedirectURI directly if there is no session, or if the identity provider can't be sent a
+// LogoutRequest, as its metadata has no SingleLogoutService for the HTTP-Redirect or the HTTP-POST binding, or its
+// assertion had no NameID. They also do if the LogoutBindings of the service provider have neither binding, as the
+// identity provider then has nowhere to return the user to. The session at the identity provider then remains.
+//
+// The application must serve it at a path of its own, and protect it against cross-site request forgery if it matters that
+// another site can log the user out, such as by accepting only a POST with a token.
+func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
+	provider, ok := m.Session.(LogoutSessionProvider)
+	if !ok {
+		m.OnError(w, r, errors.Join(m.Session.DeleteSession(w, r), fmt.Errorf("saml: cannot start a logout: %T is not a LogoutSessionProvider", m.Session)))
+		return
+	}
+
+	session, err := provider.EndCurrentSession(w, r)
+
+	switch {
+	case errors.Is(err, ErrNoSession):
+	case err != nil && session == nil:
+		m.OnError(w, r, err)
+		return
+	case err != nil:
+		// The cookie is removed, and the identity provider can still be told.
+		slog.Default().WarnContext(r.Context(), "saml: cannot end every copy of the session", slog.String("error", logValue(err.Error())))
+	}
+
+	returns := slices.Contains(m.ServiceProvider.LogoutBindings, saml.HTTPRedirectBinding) ||
+		slices.Contains(m.ServiceProvider.LogoutBindings, saml.HTTPPostBinding)
+
+	if session == nil || !returns {
+		http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound)
+		return
+	}
+
+	binding, location := saml.HTTPRedirectBinding, m.ServiceProvider.GetSLOBindingLocation(saml.HTTPRedirectBinding)
+	if location == "" {
+		binding, location = saml.HTTPPostBinding, m.ServiceProvider.GetSLOBindingLocation(saml.HTTPPostBinding)
+	}
+
+	if location == "" {
+		http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound)
+		return
+	}
+
+	if err = m.sendLogoutRequest(w, r, session, binding, location); err != nil {
+		m.OnError(w, r, err)
+	}
+}
+
+// sendLogoutRequest sends the browser to location with a LogoutRequest for session.
+func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, session *SAMLSession, binding, location string) error {
+	request, err := m.ServiceProvider.MakeSessionLogoutRequest(location, session.NameID, session.SessionIndexes...)
+	if err != nil {
+		return err
+	}
+
+	relayState, err := m.LogoutRequestTracker.TrackRequest(w, r, request.ID)
+	if err != nil {
+		return err
+	}
+
+	// A RequestTracker may return any RelayState.
+	if err = m.ServiceProvider.CheckRelayState(relayState); err != nil {
+		return err
+	}
+
+	// SAMLBind §3.4.5.1 and §3.5.5.1.
+	w.Header().Set("Cache-Control", "no-cache, no-store")
+	w.Header().Set("Pragma", "no-cache")
+
+	if binding == saml.HTTPRedirectBinding {
+		u, err := request.Redirect(relayState, &m.ServiceProvider)
+		if err != nil {
+			return err
+		}
+
+		http.Redirect(w, r, u.String(), http.StatusFound)
+
+		return nil
+	}
+
+	w.Header().Set("Content-Security-Policy", requestFormPolicy)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
+	_, err = w.Write(xhtml.Page(request.Post(relayState)))
+
+	return err
+}
+
+// logoutRedirectURI returns LogoutRedirectURI, or the DefaultRedirectURI of the service provider if it is empty.
+func (m *Middleware) logoutRedirectURI() string {
+	if m.LogoutRedirectURI != "" {
+		return m.LogoutRedirectURI
+	}
+
+	return m.ServiceProvider.DefaultRedirectURI
+}

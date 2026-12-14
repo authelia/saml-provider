@@ -35,7 +35,21 @@ type Options struct {
 	CookieSameSite        http.SameSite
 	CookieName            string
 	RelayStateFunc        func(w http.ResponseWriter, r *http.Request) string
-	LogoutBindings        []string
+
+	// LogoutBindings sets saml.ServiceProvider.LogoutBindings, the bindings that the metadata lists the single logout
+	// endpoint for. Defaults to saml.HTTPRedirectBinding, saml.HTTPPostBinding and saml.SOAPBinding. An empty slice that
+	// isn't nil lists none, and the endpoint is then not served. Set it without saml.SOAPBinding if the session provider
+	// can only end the session of the browser.
+	LogoutBindings []string
+
+	// LogoutRedirectURI is where the user is redirected to after Middleware.HandleStartLogout. Defaults to
+	// DefaultRedirectURI.
+	LogoutRedirectURI string
+
+	// SessionRevocationStore records the sessions that a logout ended, for the default session provider. Defaults to a
+	// MemorySessionRevocationStore, which is private to the session provider that is made: a service provider that runs as
+	// several instances must set a store that they share.
+	SessionRevocationStore SessionRevocationStore
 
 	// IDPMetadataProvider sets saml.ServiceProvider.IDPMetadataProvider, which gives the metadata of the identity
 	// provider in place of IDPMetadata. A saml.IdentityProviderMetadataResolver is one, which keeps it fresh: metadata
@@ -95,6 +109,9 @@ type Options struct {
 	IgnoreSigningCertificateValidityPeriod bool
 }
 
+// defaultMaxClockSkew is the clock skew that saml.ServiceProvider allows when its MaxClockSkew is zero.
+const defaultMaxClockSkew = 3 * time.Minute
+
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
 	if signer != nil {
 		if public, ok := signer.Public().(*ecdsa.PublicKey); ok {
@@ -133,15 +150,40 @@ func DefaultSessionProvider(opts Options) CookieSessionProvider {
 		cookieName = defaultSessionCookieName
 	}
 
-	return CookieSessionProvider{
-		Name:     cookieName,
-		Domain:   opts.URL.Host,
-		MaxAge:   defaultSessionMaxAge,
-		HTTPOnly: true,
-		Secure:   opts.URL.Scheme == "https",
-		SameSite: opts.CookieSameSite,
-		Codec:    DefaultSessionCodec(opts),
+	revocations := opts.SessionRevocationStore
+	if revocations == nil {
+		store := NewMemorySessionRevocationStore(0)
+		store.Clock = opts.Clock
+		revocations = store
 	}
+
+	return CookieSessionProvider{
+		Name:            cookieName,
+		Domain:          opts.URL.Host,
+		MaxAge:          defaultSessionMaxAge,
+		HTTPOnly:        true,
+		Secure:          opts.URL.Scheme == "https",
+		SameSite:        opts.CookieSameSite,
+		Codec:           DefaultSessionCodec(opts),
+		Revocations:     revocations,
+		MaxAssertionAge: maxAssertionAge(opts),
+		Clock:           opts.Clock,
+	}
+}
+
+// maxAssertionAge returns how long after it is issued an assertion is accepted at most: the maxIssueDelay, with the clock
+// skew at both ends.
+func maxAssertionAge(opts Options) time.Duration {
+	skew := opts.MaxClockSkew
+
+	switch {
+	case skew == 0:
+		skew = defaultMaxClockSkew
+	case skew < 0:
+		skew = 0
+	}
+
+	return maxIssueDelay(opts) + 2*skew
 }
 
 // maxIssueDelay returns the MaxIssueDelay of the options, or the default if it is not set.
@@ -179,6 +221,20 @@ func DefaultRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) 
 	}
 }
 
+// DefaultLogoutRequestTracker returns the default tracker of the LogoutRequests of Middleware.HandleStartLogout for the
+// provided options, a CookieRequestTracker whose cookies are for the path of the SloURL of serviceProvider. It doesn't use
+// RelayStateFunc, as a user returns from a logout to LogoutRedirectURI.
+func DefaultLogoutRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) CookieRequestTracker {
+	return CookieRequestTracker{
+		ServiceProvider: serviceProvider,
+		NamePrefix:      "samlslo_",
+		Codec:           DefaultTrackedRequestCodec(opts),
+		MaxAge:          maxIssueDelay(opts),
+		SameSite:        opts.CookieSameSite,
+		Path:            serviceProvider.SloURL.Path,
+	}
+}
+
 // DefaultServiceProvider returns the default saml.ServiceProvider for the provided
 // options.
 func DefaultServiceProvider(opts Options) saml.ServiceProvider {
@@ -200,8 +256,10 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		opts.DefaultRedirectURI = "/"
 	}
 
-	if len(opts.LogoutBindings) == 0 {
-		opts.LogoutBindings = []string{saml.HTTPPostBinding}
+	if opts.LogoutBindings == nil {
+		// SAML2Int §3.2.1 and §3.2.2 require HTTP-Redirect. It is first as the cookies of a SameSite=Lax session, and of the
+		// tracked request, aren't sent with a cross-site POST.
+		opts.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.SOAPBinding}
 	}
 
 	return saml.ServiceProvider{
@@ -276,6 +334,8 @@ func New(opts Options) (*Middleware, error) {
 		OnError:          DefaultOnError,
 		Session:          DefaultSessionProvider(opts),
 		AssertionHandler: DefaultAssertionHandler(opts),
+
+		LogoutRedirectURI: opts.LogoutRedirectURI,
 	}
 
 	if err := m.ServiceProvider.CheckEncryptionKeys(); err != nil {
@@ -283,6 +343,8 @@ func New(opts Options) (*Middleware, error) {
 	}
 
 	m.RequestTracker = DefaultRequestTracker(opts, &m.ServiceProvider)
+
+	m.LogoutRequestTracker = DefaultLogoutRequestTracker(opts, &m.ServiceProvider)
 	if opts.UseArtifactResponse {
 		m.ResponseBinding = saml.HTTPArtifactBinding
 	}

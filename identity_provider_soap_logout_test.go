@@ -60,7 +60,7 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 			name: "unsigned",
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				unsigned := test.SP
-				unsigned.SignatureMethod = ""
+				unsigned.SignatureMethod, unsigned.Key = "", nil
 
 				return soapLogoutRequest(t, &unsigned, nil)
 			},
@@ -254,7 +254,7 @@ func TestServeSOAPLogoutInheritedNamespacePrefix(t *testing.T) {
 	t.Run("unsigned", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		unsigned := test.SP
-		unsigned.SignatureMethod = ""
+		unsigned.SignatureMethod, unsigned.Key = "", nil
 		el, id := soapLogoutRequestElement(t, &unsigned, nil)
 
 		response := soapLogoutResponse(t, serveSOAPLogout(test, soapLogoutInheritedNamespaces(t, el)))
@@ -398,7 +398,7 @@ func soapLogoutRequestElement(t *testing.T, sp *ServiceProvider, mutate func(*Lo
 	t.Helper()
 
 	unsigned := *sp
-	unsigned.SignatureMethod = ""
+	unsigned.SignatureMethod, unsigned.Key = "", nil
 	request, err := unsigned.MakeLogoutRequest(soapLogoutTestURL, "alice")
 	require.NoError(t, err)
 

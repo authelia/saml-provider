@@ -126,14 +126,14 @@ func TestServeSLORejectsUnauthenticatedRequests(t *testing.T) {
 	for name, request := range map[string]func(*testing.T, *IdentityProviderTest) *http.Request{
 		"unsigned redirect": func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			unsigned := test.SP
-			unsigned.SignatureMethod = ""
+			unsigned.SignatureMethod, unsigned.Key = "", nil
 			r, _ := redirectLogoutRequest(t, &unsigned, nil)
 
 			return r
 		},
 		"unsigned post": func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			unsigned := test.SP
-			unsigned.SignatureMethod = ""
+			unsigned.SignatureMethod, unsigned.Key = "", nil
 			r, _ := postLogoutRequest(t, &unsigned, nil)
 
 			return r
@@ -486,7 +486,7 @@ func redirectLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*Logou
 
 	unsigned := *request
 	unsigned.Signature = nil
-	u, err := redirectURL(logoutTestSLOURL, "SAMLRequest", unsigned.Element(), "relay", sp)
+	u, err := redirectURL(logoutTestSLOURL, unsigned.Element(), "relay", sp)
 	require.NoError(t, err)
 
 	return httptest.NewRequest(http.MethodGet, u.String(), nil), request.ID
@@ -496,7 +496,7 @@ func postLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*LogoutReq
 	t.Helper()
 
 	unsigned := *sp
-	unsigned.SignatureMethod = ""
+	unsigned.SignatureMethod, unsigned.Key = "", nil
 	request, err := unsigned.MakeLogoutRequest(logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 

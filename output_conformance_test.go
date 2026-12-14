@@ -120,7 +120,7 @@ func TestLongRelayStateOfARequestIsReturnedExactly(t *testing.T) {
 	require.NoError(t, err)
 
 	request.Signature = nil
-	u, err := redirectURL(logoutTestSLOURL, "SAMLRequest", request.Element(), relayState, &test.SP)
+	u, err := redirectURL(logoutTestSLOURL, request.Element(), relayState, &test.SP)
 	require.NoError(t, err)
 
 	location, _ := redirectedLogoutResponse(t, serveSLO(test, httptest.NewRequest(http.MethodGet, u.String(), nil)))
