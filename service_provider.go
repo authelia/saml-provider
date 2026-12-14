@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unsafe"
@@ -323,6 +324,19 @@ type ServiceProvider struct {
 	// metadata lists none. HandleLogoutRequest serves HTTPRedirectBinding, HTTPPostBinding and SOAPBinding.
 	LogoutBindings []string
 
+	// RequestAcsByIndex has an AuthnRequest name the AssertionConsumerService by its index in Metadata, in an
+	// AssertionConsumerServiceIndex, instead of by AcsURL and the binding of the response, which are mutually exclusive
+	// with it (SAMLCore §3.4.1). The identity provider must have the metadata of this service provider, with the indexes that
+	// Metadata gives. The response is still only accepted at AcsURL.
+	RequestAcsByIndex bool
+
+	// ScriptNonce, if it is not nil, returns the nonce of the script that submits the form of a page which HandleLogoutRequest
+	// or samlsp writes in answer to the request, or an empty string for none. It is for an application that is served with a
+	// Content-Security-Policy of its own, which must allow the script by that nonce. The policy that the page is sent with
+	// doesn't need it, as that allows the script by its hash. XHTML 1.0 has no nonce attribute, so the page isn't valid
+	// XHTML with one.
+	ScriptNonce func(r *http.Request) string
+
 	// ValidateAudienceRestriction allows you to override the default audience validation
 	// for an assertion. If nil, the default audience validation is used.
 	ValidateAudienceRestriction func(assertion *Assertion) error
@@ -458,21 +472,55 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 				AuthnRequestsSigned:  &authnRequestsSigned,
 				WantAssertionsSigned: &wantAssertionsSigned,
 
-				AssertionConsumerServices: []IndexedEndpoint{
-					{
-						Binding:  HTTPPostBinding,
-						Location: sp.AcsURL.String(),
-						Index:    1,
-					},
-					{
-						Binding:  HTTPArtifactBinding,
-						Location: sp.AcsURL.String(),
-						Index:    2,
-					},
-				},
+				AssertionConsumerServices: sp.assertionConsumerServices(),
 			},
 		},
 	}
+}
+
+// assertionConsumerServices returns the endpoints that the metadata lists for responses.
+func (sp *ServiceProvider) assertionConsumerServices() []IndexedEndpoint {
+	return []IndexedEndpoint{
+		{
+			Binding:  HTTPPostBinding,
+			Location: sp.AcsURL.String(),
+			Index:    1,
+		},
+		{
+			Binding:  HTTPArtifactBinding,
+			Location: sp.AcsURL.String(),
+			Index:    2,
+		},
+	}
+}
+
+// requestAcs has req name the AssertionConsumerService that receives the response on binding: by its location and binding,
+// or by its index if RequestAcsByIndex is set. A request must not have both (SAMLCore §3.4.1).
+func (sp *ServiceProvider) requestAcs(req *AuthnRequest, binding string) error {
+	if !sp.RequestAcsByIndex {
+		req.AssertionConsumerServiceURL, req.ProtocolBinding = sp.AcsURL.String(), binding
+
+		return nil
+	}
+
+	for _, endpoint := range sp.assertionConsumerServices() {
+		if endpoint.Binding == binding {
+			req.AssertionConsumerServiceIndex = strconv.Itoa(endpoint.Index)
+
+			return nil
+		}
+	}
+
+	return fmt.Errorf("saml: the metadata has no AssertionConsumerService to request by index for the binding %q", binding)
+}
+
+// scriptNonce returns the nonce of ScriptNonce for r, or an empty string if it is not set.
+func (sp *ServiceProvider) scriptNonce(r *http.Request) string {
+	if sp.ScriptNonce == nil {
+		return ""
+	}
+
+	return sp.ScriptNonce(r)
 }
 
 // MakeRedirectAuthenticationRequest creates a SAML authentication request using
@@ -805,7 +853,7 @@ func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string)
 }
 
 // MakeAuthenticationRequest produces a new AuthnRequest object to send to the idpURL
-// that uses the specified binding (HTTPRedirectBinding or HTTPPostBinding).
+// that uses the specified binding (HTTPRedirectBinding or HTTPPostBinding). The response is requested on resultBinding.
 func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding string, resultBinding string) (*AuthnRequest, error) {
 	allowCreate := true
 
@@ -815,12 +863,10 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 	}
 
 	req := AuthnRequest{
-		AssertionConsumerServiceURL: sp.AcsURL.String(),
-		Destination:                 idpURL,
-		ProtocolBinding:             resultBinding, // default binding for the response.
-		ID:                          fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant:                sp.now(),
-		Version:                     "2.0",
+		Destination:  idpURL,
+		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
+		IssueInstant: sp.now(),
+		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
 			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
@@ -836,6 +882,11 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 		RequestedAuthnContext: sp.RequestedAuthnContext,
 		Scoping:               sp.Scoping,
 	}
+
+	if err := sp.requestAcs(&req, resultBinding); err != nil {
+		return nil, err
+	}
+
 	// We don't need to sign the XML document if the IDP uses HTTP-Redirect binding.
 	if len(sp.SignatureMethod) > 0 && binding == HTTPPostBinding {
 		if err := sp.SignAuthnRequest(&req); err != nil {
@@ -995,6 +1046,12 @@ func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]b
 // Post returns an HTML form suitable for using the HTTP-POST binding with the request. It is for the body of a page, which
 // SAMLBind §3.5.4 requires to be XHTML. The caller must check relayState with ServiceProvider.CheckRelayState.
 func (r *AuthnRequest) Post(relayState string) []byte {
+	return r.PostWithNonce(relayState, "")
+}
+
+// PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
+// Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
+func (r *AuthnRequest) PostWithNonce(relayState, nonce string) []byte {
 	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
 	reqBuf, err := doc.WriteToBytes()
@@ -1010,16 +1067,18 @@ func (r *AuthnRequest) Post(relayState string) []byte {
 		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
 		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
 		`</form>` +
-		`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
+		`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
 		`document.getElementById('SAMLRequestForm').submit();</script>`))
 	data := struct {
 		URL         string
 		SAMLRequest string
 		RelayState  string
+		Nonce       string
 	}{
 		URL:         r.Destination,
 		SAMLRequest: encodedReqBuf,
 		RelayState:  relayState,
+		Nonce:       nonce,
 	}
 
 	rv := bytes.Buffer{}
@@ -2343,6 +2402,12 @@ func (sp *ServiceProvider) MakePostLogoutRequest(nameID, relayState string) ([]b
 // Post returns an HTML form suitable for using the HTTP-POST binding with the request. It is for the body of a page, which
 // SAMLBind §3.5.4 requires to be XHTML. The caller must check relayState with ServiceProvider.CheckRelayState.
 func (r *LogoutRequest) Post(relayState string) []byte {
+	return r.PostWithNonce(relayState, "")
+}
+
+// PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
+// Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
+func (r *LogoutRequest) PostWithNonce(relayState, nonce string) []byte {
 	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
 	reqBuf, err := doc.WriteToBytes()
@@ -2358,16 +2423,18 @@ func (r *LogoutRequest) Post(relayState string) []byte {
 		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
 		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
 		`</form>` +
-		`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
+		`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
 		`document.getElementById('SAMLRequestForm').submit();</script>`))
 	data := struct {
 		URL         string
 		SAMLRequest string
 		RelayState  string
+		Nonce       string
 	}{
 		URL:         r.Destination,
 		SAMLRequest: encodedReqBuf,
 		RelayState:  relayState,
+		Nonce:       nonce,
 	}
 
 	rv := bytes.Buffer{}
@@ -2448,6 +2515,12 @@ func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState st
 // Post returns an HTML form suitable for using the HTTP-POST binding with the LogoutResponse. It is for the body of a page,
 // which SAMLBind §3.5.4 requires to be XHTML.
 func (r *LogoutResponse) Post(relayState string) []byte {
+	return r.PostWithNonce(relayState, "")
+}
+
+// PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
+// Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
+func (r *LogoutResponse) PostWithNonce(relayState, nonce string) []byte {
 	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
 	reqBuf, err := doc.WriteToBytes()
@@ -2463,16 +2536,18 @@ func (r *LogoutResponse) Post(relayState string) []byte {
 		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
 		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
 		`</form>` +
-		`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
+		`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
 		`document.getElementById('SAMLResponseForm').submit();</script>`))
 	data := struct {
 		URL          string
 		SAMLResponse string
 		RelayState   string
+		Nonce        string
 	}{
 		URL:          r.Destination,
 		SAMLResponse: encodedReqBuf,
 		RelayState:   relayState,
+		Nonce:        nonce,
 	}
 
 	rv := bytes.Buffer{}

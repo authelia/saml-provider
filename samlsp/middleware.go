@@ -238,7 +238,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		w.Header().Add("Content-Security-Policy", requestFormPolicy)
 		w.Header().Add("Content-type", "text/html")
 
-		if _, err := w.Write(xhtml.Page(authReq.Post(relayState))); err != nil { //nolint:gosec // The form is escaped by html/template.
+		if _, err := w.Write(xhtml.Page(authReq.PostWithNonce(relayState, m.scriptNonce(r)))); err != nil { //nolint:gosec // The form is escaped by html/template.
 			logError(r, "saml: cannot write the authentication request", err)
 		}
 

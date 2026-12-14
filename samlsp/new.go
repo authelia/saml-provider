@@ -4,11 +4,13 @@ package samlsp
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/rsa"
 	"crypto/x509"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -65,8 +67,8 @@ type Options struct {
 	EncryptNameID bool
 
 	// EncryptionCertificate and EncryptionKey set the saml.ServiceProvider fields of the same name, the key pair that
-	// the identity provider encrypts to. If they are nil, Certificate and Key are used. Key is always what requests,
-	// and the session and tracked request cookies, are signed with.
+	// the identity provider encrypts to. If they are nil, Certificate and Key are used. Key is always what requests
+	// are signed with, and the session and tracked request cookies too unless there is a SessionKey.
 	EncryptionCertificate *x509.Certificate
 	EncryptionKey         crypto.PrivateKey
 
@@ -104,6 +106,29 @@ type Options struct {
 	// than saml.MaxRelayStateLength bytes.
 	AllowLongRelayState bool
 
+	// MetadataPath, AcsPath and SloPath are the paths that the middleware serves the metadata, the AssertionConsumerService
+	// and the SingleLogoutService at. Each is relative to URL, or replaces its path if it begins with a slash, and they must
+	// differ. AcsPath and SloPath must not have a semicolon, which the path of a cookie can't have. They default to
+	// saml/metadata, saml/acs and saml/slo. The URL of the metadata is also the entity ID if EntityID is empty, so
+	// MetadataPath then changes what the identity provider knows the service provider by.
+	MetadataPath string
+	AcsPath      string
+	SloPath      string
+
+	// SessionKey signs the cookies of the default session and tracked request codecs in place of Key. With a key of its own
+	// for what only this service provider reads, Key can be changed, or kept in a hardware security module, without an
+	// effect on sessions, and whoever has SessionKey can't sign SAML messages. It is an RSA, ECDSA or Ed25519 key. Changing
+	// it ends every session and every login that is in progress.
+	SessionKey crypto.Signer
+
+	// RequestAcsByIndex sets the saml.ServiceProvider field of the same name, which requests the response at the index that
+	// the metadata of the service provider gives its AssertionConsumerService, instead of at its URL.
+	RequestAcsByIndex bool
+
+	// ScriptNonce sets the saml.ServiceProvider field of the same name, which returns the nonce for the script of a page that
+	// posts a message to the identity provider.
+	ScriptNonce func(r *http.Request) string
+
 	// IgnoreSigningCertificateValidityPeriod sets the saml.ServiceProvider field of the same name, which accepts a
 	// signature of the identity provider even if its signing certificate is expired or not yet valid.
 	IgnoreSigningCertificateValidityPeriod bool
@@ -113,31 +138,54 @@ type Options struct {
 const defaultMaxClockSkew = 3 * time.Minute
 
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
-	if signer != nil {
-		if public, ok := signer.Public().(*ecdsa.PublicKey); ok {
-			switch public.Curve.Params().BitSize {
-			case 384:
-				return jose.ES384
-			case 521:
-				return jose.ES512
-			default:
-				return jose.ES256
-			}
+	if signer == nil {
+		return jose.RS256
+	}
+
+	switch public := signer.Public().(type) {
+	case *ecdsa.PublicKey:
+		switch public.Curve.Params().BitSize {
+		case 384:
+			return jose.ES384
+		case 521:
+			return jose.ES512
+		default:
+			return jose.ES256
 		}
+	case ed25519.PublicKey:
+		return jose.EdDSA
 	}
 
 	return jose.RS256
+}
+
+// cookieKey returns the key that signs the session and tracked request cookies: SessionKey, or else Key.
+func cookieKey(opts Options) crypto.Signer {
+	if opts.SessionKey != nil {
+		return opts.SessionKey
+	}
+
+	return opts.Key
+}
+
+// endpointURL returns the URL of the endpoint at path, or at defaultPath if it is empty.
+func endpointURL(opts Options, path, defaultPath string) url.URL {
+	if path == "" {
+		path = defaultPath
+	}
+
+	return *opts.URL.ResolveReference(&url.URL{Path: path})
 }
 
 // DefaultSessionCodec returns the default SessionCodec for the provided options,
 // a JWTSessionCodec configured to issue signed tokens.
 func DefaultSessionCodec(opts Options) JWTSessionCodec {
 	return JWTSessionCodec{
-		SigningMethod: getDefaultSigningMethod(opts.Key),
+		SigningMethod: getDefaultSigningMethod(cookieKey(opts)),
 		Audience:      opts.URL.String(),
 		Issuer:        opts.URL.String(),
 		MaxAge:        defaultSessionMaxAge,
-		Key:           opts.Key,
+		Key:           cookieKey(opts),
 		Clock:         opts.Clock,
 	}
 }
@@ -199,11 +247,11 @@ func maxIssueDelay(opts Options) time.Duration {
 // options, a JWTTrackedRequestCodec that uses a JWT to encode TrackedRequests.
 func DefaultTrackedRequestCodec(opts Options) JWTTrackedRequestCodec {
 	return JWTTrackedRequestCodec{
-		SigningMethod: getDefaultSigningMethod(opts.Key),
+		SigningMethod: getDefaultSigningMethod(cookieKey(opts)),
 		Audience:      opts.URL.String(),
 		Issuer:        opts.URL.String(),
 		MaxAge:        maxIssueDelay(opts),
-		Key:           opts.Key,
+		Key:           cookieKey(opts),
 		Clock:         opts.Clock,
 	}
 }
@@ -231,17 +279,13 @@ func DefaultLogoutRequestTracker(opts Options, serviceProvider *saml.ServiceProv
 		Codec:           DefaultTrackedRequestCodec(opts),
 		MaxAge:          maxIssueDelay(opts),
 		SameSite:        opts.CookieSameSite,
-		Path:            serviceProvider.SloURL.Path,
+		Path:            serviceProvider.SloURL.EscapedPath(),
 	}
 }
 
 // DefaultServiceProvider returns the default saml.ServiceProvider for the provided
 // options.
 func DefaultServiceProvider(opts Options) saml.ServiceProvider {
-	metadataURL := opts.URL.ResolveReference(&url.URL{Path: "saml/metadata"})
-	acsURL := opts.URL.ResolveReference(&url.URL{Path: "saml/acs"})
-	sloURL := opts.URL.ResolveReference(&url.URL{Path: "saml/slo"})
-
 	var forceAuthn *bool
 	if opts.ForceAuthn {
 		forceAuthn = &opts.ForceAuthn
@@ -268,9 +312,9 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		Certificate:             opts.Certificate,
 		HTTPClient:              opts.HTTPClient,
 		Intermediates:           opts.Intermediates,
-		MetadataURL:             *metadataURL,
-		AcsURL:                  *acsURL,
-		SloURL:                  *sloURL,
+		MetadataURL:             endpointURL(opts, opts.MetadataPath, "saml/metadata"),
+		AcsURL:                  endpointURL(opts, opts.AcsPath, "saml/acs"),
+		SloURL:                  endpointURL(opts, opts.SloPath, "saml/slo"),
 		IDPMetadata:             opts.IDPMetadata,
 		IDPMetadataProvider:     opts.IDPMetadataProvider,
 		AllowExpiredIDPMetadata: opts.AllowExpiredIDPMetadata,
@@ -288,6 +332,8 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		MaxIssueDelay:           opts.MaxIssueDelay,
 		Clock:                   opts.Clock,
 		ReplayStore:             opts.ReplayStore,
+		RequestAcsByIndex:       opts.RequestAcsByIndex,
+		ScriptNonce:             opts.ScriptNonce,
 
 		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
 		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
@@ -325,7 +371,8 @@ func DefaultAssertionHandler(_ Options) NopAssertionHandler {
 // in the returned Middleware.
 //
 // It returns the error of [saml.ServiceProvider.CheckEncryptionKeys] if the
-// encryption keys are not valid.
+// encryption keys are not valid, and an error if two endpoints have the same path,
+// or if that of the ACS or the single logout endpoint has a semicolon.
 func New(opts Options) (*Middleware, error) {
 	m := &Middleware{
 		ServiceProvider:  DefaultServiceProvider(opts),
@@ -340,6 +387,16 @@ func New(opts Options) (*Middleware, error) {
 
 	if err := m.ServiceProvider.CheckEncryptionKeys(); err != nil {
 		return nil, err
+	}
+
+	metadataPath, acsPath, sloPath := m.ServiceProvider.MetadataURL.Path, m.ServiceProvider.AcsURL.Path, m.ServiceProvider.SloURL.Path
+	if metadataPath == acsPath || metadataPath == sloPath || acsPath == sloPath {
+		return nil, fmt.Errorf("saml: the paths of the metadata, the AssertionConsumerService and the SingleLogoutService must differ: %q, %q and %q", metadataPath, acsPath, sloPath)
+	}
+
+	// The cookies that track requests have these paths, and a semicolon ends the path of a cookie (RFC 6265 §4.1.1).
+	if strings.Contains(acsPath+sloPath, ";") {
+		return nil, fmt.Errorf("saml: the paths of the AssertionConsumerService and the SingleLogoutService must not have a semicolon: %q and %q", acsPath, sloPath)
 	}
 
 	m.RequestTracker = DefaultRequestTracker(opts, &m.ServiceProvider)
