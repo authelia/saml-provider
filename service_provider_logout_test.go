@@ -22,7 +22,7 @@ import (
 )
 
 func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
-	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding} {
+	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding} {
 		for name, tc := range map[string]struct {
 			err     error
 			outcome LogoutOutcome
@@ -125,7 +125,7 @@ func TestSPRefusesLogoutRequest(t *testing.T) {
 		"no name id":               {mutate: func(r *LogoutRequest) { r.NameID = nil }, expected: ErrRequestDenied, trusted: true},
 		"empty name id":            {mutate: func(r *LogoutRequest) { r.NameID.Value = "" }, expected: ErrRequestDenied, trusted: true},
 	} {
-		for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding, SOAPBinding} {
+		for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding, SOAPBinding} {
 			t.Run(name+"/"+binding, func(t *testing.T) {
 				test, peer := logoutReceiver(t)
 				store := newRecordingReplayStore()
@@ -167,7 +167,7 @@ func TestSPRefusesLogoutRequest(t *testing.T) {
 }
 
 func TestSPRequiresLogoutRequestDestinationOnTheFrontChannel(t *testing.T) {
-	for binding, refused := range map[string]bool{HTTPRedirectBinding: true, HTTPPostBinding: true, SOAPBinding: false} {
+	for binding, refused := range map[string]bool{HTTPRedirectBinding: true, HTTPPostBinding: true, HTTPPostSimpleSignBinding: true, SOAPBinding: false} {
 		t.Run(binding, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
 			request := idpLogoutRequest(test)
@@ -203,7 +203,7 @@ func TestSPRefusesReplayedLogoutRequest(t *testing.T) {
 	_, _, err := receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, HTTPRedirectBinding, request), count)
 	require.NoError(t, err)
 
-	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding, SOAPBinding} {
+	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding, SOAPBinding} {
 		_, _, err = receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, binding, request), count)
 		assert.ErrorIs(t, err, ErrReplayed)
 	}
@@ -529,6 +529,10 @@ func sendLogoutRequest(t *testing.T, peer *ServiceProvider, binding string, requ
 		return httptest.NewRequest(http.MethodGet, "https://sp.example.com/saml2/slo?"+u.RawQuery, nil)
 	}
 
+	if binding == HTTPPostSimpleSignBinding && peer.Key != nil {
+		return postForm("https://sp.example.com/saml2/slo", simpleSignedForm(t, peer, "SAMLRequest", elementXML(t, request.Element()), "relay"))
+	}
+
 	if peer.Key != nil {
 		require.NoError(t, peer.SignLogoutRequest(request))
 	}
@@ -617,7 +621,5 @@ func deliveredLogoutResponse(binding string, w *httptest.ResponseRecorder) *http
 		return httptest.NewRequest(http.MethodGet, w.Header().Get("Location"), nil)
 	}
 
-	fields := formFields(w.Body.String())
-
-	return postForm(logoutTestSLOURL, url.Values{"SAMLResponse": {fields["SAMLResponse"]}, "RelayState": {fields["RelayState"]}})
+	return postForm(logoutTestSLOURL, formValues(w.Body.String()))
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
@@ -22,12 +23,13 @@ type receivedLogoutRequest struct {
 	// sp is the service provider with the metadata of the identity provider that the whole exchange uses.
 	sp *ServiceProvider
 
-	// binding is HTTPRedirectBinding, HTTPPostBinding or SOAPBinding.
+	// binding is HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding or SOAPBinding.
 	binding    string
 	relayState string
 
-	// redirectQuery is the query of a request on the HTTP-Redirect binding that is signed in the query.
-	redirectQuery string
+	// detached is the signature in the query of the HTTP-Redirect binding or the form of the HTTP-POST-SimpleSign binding,
+	// if there is one.
+	detached detachedSignature
 
 	message []byte
 	request LogoutRequest
@@ -38,7 +40,7 @@ type receivedLogoutRequest struct {
 }
 
 // HandleLogoutRequest handles a LogoutRequest that the identity provider sent to SloURL, on the HTTP-Redirect,
-// HTTP-POST or SOAP binding, and answers it with a signed LogoutResponse (SAMLProf §4.4.3.3, §4.4.3.4).
+// HTTP-POST, HTTP-POST-SimpleSign or SOAP binding, and answers it with a signed LogoutResponse (SAMLProf §4.4.3.3, §4.4.3.4).
 //
 // The request must be signed by the identity provider (SAMLCore §3.7.3.1, SAMLProf §4.4.3.3), also over SOAP, where
 // nothing else authenticates it. It must be for SloURL, current, and not a replay, and must identify the principal with
@@ -101,7 +103,8 @@ func (sp *ServiceProvider) HandleLogoutRequest(w http.ResponseWriter, r *http.Re
 	return true, err
 }
 
-// readLogoutRequest reads the LogoutRequest of r, which is on the HTTP-Redirect or the HTTP-POST binding.
+// readLogoutRequest reads the LogoutRequest of r, which is on the HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign
+// binding.
 func (sp *ServiceProvider) readLogoutRequest(r *http.Request) (*receivedLogoutRequest, error) {
 	switch r.Method {
 	case http.MethodGet:
@@ -110,14 +113,16 @@ func (sp *ServiceProvider) readLogoutRequest(r *http.Request) (*receivedLogoutRe
 			return nil, err
 		}
 
-		return &receivedLogoutRequest{sp: sp, binding: HTTPRedirectBinding, relayState: relayState, redirectQuery: redirectQuery, message: message}, nil
+		return &receivedLogoutRequest{sp: sp, binding: HTTPRedirectBinding, relayState: relayState, detached: detachedSignature{redirectQuery: redirectQuery}, message: message}, nil
 	case http.MethodPost:
 		posted, err := readPostedMessage(r, "SAMLRequest")
 		if err != nil {
 			return nil, err
 		}
 
-		return &receivedLogoutRequest{sp: sp, binding: HTTPPostBinding, relayState: posted.relayState, message: posted.buf}, nil
+		detached := detachedSignature{simple: posted.signature, message: posted.buf, relayState: posted.relayState}
+
+		return &receivedLogoutRequest{sp: sp, binding: posted.binding(), relayState: posted.relayState, detached: detached, message: posted.buf}, nil
 	default:
 		return nil, errors.New("method not allowed")
 	}
@@ -173,8 +178,9 @@ func (req *receivedLogoutRequest) validate(ctx context.Context) error {
 }
 
 // verify returns the content of the message at root that is signed by the identity provider. On the HTTP-Redirect binding
-// the signature is in the query (SAMLBind §3.4.4.1), or else in the message as some identity providers send it. If
-// there are both, both must be valid.
+// the signature is in the query (SAMLBind §3.4.4.1), or else in the message as some identity providers send it. On the
+// HTTP-POST-SimpleSign binding it is in the form (SimpleSign §2.5). If there is one in the message as well, both must be
+// valid.
 func (req *receivedLogoutRequest) verify(root *etree.Element) (*etree.Element, error) {
 	// The ID is only used as the InResponseTo of an answer to a request that isn't verified.
 	req.request.ID = root.SelectAttrValue("ID", "")
@@ -184,12 +190,12 @@ func (req *receivedLogoutRequest) verify(root *etree.Element) (*etree.Element, e
 		return nil, ErrInvalidSignature.WithDebugError(err)
 	}
 
-	if signatureEl == nil && req.redirectQuery == "" {
+	if signatureEl == nil && !req.detached.present() {
 		return nil, ErrSignatureRequired.WithDebug("the logout request is not signed")
 	}
 
-	if req.redirectQuery != "" {
-		if err = req.sp.verifyQuerySignature(req.redirectQuery, "SAMLRequest"); err != nil {
+	if req.detached.present() {
+		if err = req.sp.verifyDetachedSignature(req.detached, "SAMLRequest"); err != nil {
 			return nil, ToStatusError(err)
 		}
 	}
@@ -220,7 +226,7 @@ func (req *receivedLogoutRequest) checkSender() error {
 }
 
 // checkContent checks the version and the age of the request, and that it is for SloURL. A Destination is required on the
-// front channel (SAMLBind §3.4.5.2, §3.5.5.2), and over SOAP it must be right if it is there (SAMLCore §3.2.1).
+// front channel (SAMLBind §3.4.5.2, §3.5.5.2, SimpleSign §2.4), and over SOAP it must be right if it is there (SAMLCore §3.2.1).
 func (req *receivedLogoutRequest) checkContent() error {
 	if err := versionError(req.request.Version); err != nil {
 		return err
@@ -306,7 +312,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return writeSOAPResponse(w, nil, el)
 	}
 
-	binding, location := req.sp.logoutResponseEndpoint(req.binding, HTTPRedirectBinding, HTTPPostBinding)
+	binding, location := req.sp.logoutResponseEndpoint(req.binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding)
 	if location == "" {
 		return errors.New("the metadata of the identity provider has no SingleLogoutService that a LogoutResponse can be sent to")
 	}
@@ -329,11 +335,19 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return err
 	}
 
+	form := response.PostWithNonce(req.relayState, req.sp.scriptNonce(r))
+
+	if binding == HTTPPostSimpleSignBinding {
+		if form, err = response.PostSimpleSign(req.relayState, req.sp.scriptNonce(r), req.sp); err != nil {
+			return err
+		}
+	}
+
 	setNoCacheHeaders(w)
 	w.Header().Set("Content-Security-Policy", logoutResponseFormPolicy)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
-	_, err = w.Write(xhtml.Page(response.PostWithNonce(req.relayState, req.sp.scriptNonce(r))))
+	_, err = w.Write(xhtml.Page(form))
 
 	return err
 }
@@ -384,14 +398,20 @@ func (sp *ServiceProvider) signsLogoutMessages() bool {
 
 // logoutRedirectURL is redirectURL for a logout message, which is signed as signsLogoutMessages describes.
 func logoutRedirectURL(destination, parameter string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	if sp == nil || !sp.signsLogoutMessages() {
-		return redirectURLWithContext(destination, parameter, message, relayState, nil)
-	}
-
-	signingContext, err := sp.defaultSigningContext()
+	signingContext, err := sp.logoutSigningContext()
 	if err != nil {
 		return nil, err
 	}
 
 	return redirectURLWithContext(destination, parameter, message, relayState, signingContext)
+}
+
+// logoutSigningContext returns the context that signs logout messages outside of their XML, or nil if the service provider
+// doesn't sign them, as signsLogoutMessages describes.
+func (sp *ServiceProvider) logoutSigningContext() (*dsig.SigningContext, error) {
+	if sp == nil || !sp.signsLogoutMessages() {
+		return nil, nil
+	}
+
+	return sp.defaultSigningContext()
 }

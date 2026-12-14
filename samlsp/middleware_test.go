@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/testsaml"
 )
@@ -124,6 +125,55 @@ func TestMiddlewareRequireAccountNoCredsPostBinding(t *testing.T) {
 		resp.Header().Get("Content-Security-Policy"))
 
 	assert.Equal(t, "text/html", resp.Header().Get("Content-type"))
+}
+
+func TestMiddlewareStartsTheAuthFlowOnSimpleSign(t *testing.T) {
+	for name, tc := range map[string]struct {
+		binding  string
+		services []string
+		method   string
+		signed   bool
+	}{
+		"chosen":                 {saml.HTTPPostSimpleSignBinding, []string{saml.HTTPRedirectBinding, saml.HTTPPostSimpleSignBinding}, dsig.RSASHA256SignatureMethod, true},
+		"the only one":           {"", []string{saml.HTTPPostSimpleSignBinding}, dsig.RSASHA256SignatureMethod, true},
+		"the only one, unsigned": {"", []string{saml.HTTPPostSimpleSignBinding}, "", false},
+		"HTTP-POST is preferred": {"", []string{saml.HTTPPostSimpleSignBinding, saml.HTTPPostBinding}, dsig.RSASHA256SignatureMethod, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test := NewMiddlewareTest(t)
+			test.Middleware.Binding = tc.binding
+			test.Middleware.ServiceProvider.SignatureMethod = tc.method
+			test.Middleware.ServiceProvider.ScriptNonce = func(*http.Request) string { return "nonce" }
+
+			services := make([]saml.Endpoint, 0, len(tc.services))
+			for _, binding := range tc.services {
+				services = append(services, saml.Endpoint{Binding: binding, Location: "https://idp.example.com/sso"})
+			}
+
+			test.Middleware.ServiceProvider.IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = services
+
+			w := httptest.NewRecorder()
+			test.Middleware.HandleStartAuthFlow(w, httptest.NewRequest(http.MethodGet, "/frob", nil))
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, requestFormPolicy, w.Header().Get("Content-Security-Policy"))
+			assert.Equal(t, "no-cache, no-store", w.Header().Get("Cache-Control"))
+			assert.Contains(t, w.Body.String(), `<script type="text/javascript" nonce="nonce">document.getElementById('SAMLSubmitButton').style.visibility="hidden";document.getElementById('SAMLRequestForm').submit();</script>`)
+
+			fields := hiddenFields(w.Body.String())
+			assert.NotEmpty(t, fields["SAMLRequest"])
+			assert.NotEmpty(t, fields["RelayState"])
+
+			if !tc.signed {
+				assert.NotContains(t, fields, "Signature")
+				assert.NotContains(t, fields, "SigAlg")
+
+				return
+			}
+
+			assert.NotEmpty(t, fields["Signature"])
+			assert.Equal(t, dsig.RSASHA256SignatureMethod, fields["SigAlg"])
+		})
+	}
 }
 
 func TestMiddlewareRequireAccountCreds(t *testing.T) {

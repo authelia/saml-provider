@@ -39,9 +39,9 @@ type Options struct {
 	RelayStateFunc        func(w http.ResponseWriter, r *http.Request) string
 
 	// LogoutBindings sets saml.ServiceProvider.LogoutBindings, the bindings that the metadata lists the single logout
-	// endpoint for. Defaults to saml.HTTPRedirectBinding, saml.HTTPPostBinding and saml.SOAPBinding. An empty slice that
-	// isn't nil lists none, and the endpoint is then not served. Set it without saml.SOAPBinding if the session provider
-	// can only end the session of the browser.
+	// endpoint for. Defaults to saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding and
+	// saml.SOAPBinding. An empty slice that isn't nil lists none, and the endpoint is then not served. Set it without
+	// saml.SOAPBinding if the session provider can only end the session of the browser.
 	LogoutBindings []string
 
 	// LogoutRedirectURI is where the user is redirected to after Middleware.HandleStartLogout. Defaults to
@@ -303,7 +303,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 	if opts.LogoutBindings == nil {
 		// SAML2Int §3.2.1 and §3.2.2 require HTTP-Redirect. It is first as the cookies of a SameSite=Lax session, and of the
 		// tracked request, aren't sent with a cross-site POST.
-		opts.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.SOAPBinding}
+		opts.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding}
 	}
 
 	return saml.ServiceProvider{

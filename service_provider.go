@@ -14,7 +14,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"net/http"
 	"net/url"
@@ -321,7 +320,8 @@ type ServiceProvider struct {
 	SignatureMethod string
 
 	// LogoutBindings are the bindings that the metadata lists a SingleLogoutService at SloURL for. If it is empty the
-	// metadata lists none. HandleLogoutRequest serves HTTPRedirectBinding, HTTPPostBinding and SOAPBinding.
+	// metadata lists none. HandleLogoutRequest serves HTTPRedirectBinding, HTTPPostBinding,
+	// HTTPPostSimpleSignBinding and SOAPBinding.
 	LogoutBindings []string
 
 	// RequestAcsByIndex has an AuthnRequest name the AssertionConsumerService by its index in Metadata, in an
@@ -491,6 +491,11 @@ func (sp *ServiceProvider) assertionConsumerServices() []IndexedEndpoint {
 			Location: sp.AcsURL.String(),
 			Index:    2,
 		},
+		{
+			Binding:  HTTPPostSimpleSignBinding,
+			Location: sp.AcsURL.String(),
+			Index:    3,
+		},
 	}
 }
 
@@ -629,7 +634,7 @@ func redirectURLWithContext(destination, parameter string, message *etree.Elemen
 }
 
 // GetSSOBindingLocation returns URL for the IDP's Single Sign On Service binding
-// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there
+// of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
 // is none or CurrentIDPMetadata returns an error.
 func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
 	metadata, err := sp.CurrentIDPMetadata()
@@ -670,7 +675,7 @@ func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
 }
 
 // GetSLOBindingLocation returns URL for the IDP's Single Log Out Service binding
-// of the specified type (HTTPRedirectBinding or HTTPPostBinding), or "" if there
+// of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
 // is none or CurrentIDPMetadata returns an error.
 func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
 	metadata, err := sp.CurrentIDPMetadata()
@@ -853,7 +858,7 @@ func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string)
 }
 
 // MakeAuthenticationRequest produces a new AuthnRequest object to send to the idpURL
-// that uses the specified binding (HTTPRedirectBinding or HTTPPostBinding). The response is requested on resultBinding.
+// that uses the specified binding (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding). The response is requested on resultBinding.
 func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding string, resultBinding string) (*AuthnRequest, error) {
 	allowCreate := true
 
@@ -888,7 +893,7 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 	}
 
 	// We don't need to sign the XML document if the IDP uses HTTP-Redirect binding.
-	if len(sp.SignatureMethod) > 0 && binding == HTTPPostBinding {
+	if len(sp.SignatureMethod) > 0 && (binding == HTTPPostBinding || binding == HTTPPostSimpleSignBinding) {
 		if err := sp.SignAuthnRequest(&req); err != nil {
 			return nil, err
 		}
@@ -1052,41 +1057,7 @@ func (r *AuthnRequest) Post(relayState string) []byte {
 // PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
 // Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
 func (r *AuthnRequest) PostWithNonce(relayState, nonce string) []byte {
-	doc := etreeutils.NewDocumentWithRoot(r.Element())
-
-	reqBuf, err := doc.WriteToBytes()
-	if err != nil {
-		panic(err)
-	}
-
-	encodedReqBuf := base64.StdEncoding.EncodeToString(reqBuf)
-
-	tmpl := template.Must(template.New("saml-post-form").Parse(`` +
-		`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
-		`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
-		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
-		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
-		`</form>` +
-		`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
-		`document.getElementById('SAMLRequestForm').submit();</script>`))
-	data := struct {
-		URL         string
-		SAMLRequest string
-		RelayState  string
-		Nonce       string
-	}{
-		URL:         r.Destination,
-		SAMLRequest: encodedReqBuf,
-		RelayState:  relayState,
-		Nonce:       nonce,
-	}
-
-	rv := bytes.Buffer{}
-	if err := tmpl.Execute(&rv, data); err != nil {
-		panic(err)
-	}
-
-	return rv.Bytes()
+	return postMessageForm("SAMLRequest", r.Destination, r.Element(), relayState, nonce)
 }
 
 // AssertionAttributes is a list of AssertionAttribute.
@@ -1169,6 +1140,11 @@ func (ivr *InvalidResponseError) Error() string {
 
 // ParseResponse extracts the SAML IDP response received in req, resolves
 // artifacts when necessary, validates it, and returns the verified assertion.
+//
+// A posted response with a SigAlg or Signature field is one of the HTTP-POST-SimpleSign binding (SimpleSign §2.10). It
+// is refused if that signature isn't valid, whatever else is signed. As the signature covers the whole message, with the
+// RelayState, the assertions need not be signed themselves, but an XML signature that is present must be valid too. The
+// keys are those for the HTTP-Redirect binding, and a KeyInfo field is ignored. SignatureVerifier does not apply to it.
 func (sp *ServiceProvider) ParseResponse(req *http.Request, possibleRequestIDs []string) (*Assertion, error) {
 	if artifactID := req.Form.Get("SAMLart"); artifactID != "" {
 		return sp.handleArtifactRequest(req.Context(), artifactID, possibleRequestIDs)
@@ -1290,7 +1266,9 @@ func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestI
 		return nil, retErr
 	}
 
-	assertion, err := sp.parseXMLResponse(req.Context(), rawResponseBuf, possibleRequestIDs, *req.URL)
+	detached := detachedSignature{simple: readSimpleSignature(req.PostForm), message: rawResponseBuf, relayState: req.PostForm.Get("RelayState")}
+
+	assertion, err := sp.parseXMLResponse(req.Context(), rawResponseBuf, detached, possibleRequestIDs, *req.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -1442,10 +1420,11 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 // ErrReplayed, as ServiceProvider.ReplayStore describes. ParseResponse gives the store the context of its request,
 // which this function has none of.
 func (sp *ServiceProvider) ParseXMLResponse(decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
-	return sp.parseXMLResponse(context.Background(), decodedResponseXML, possibleRequestIDs, currentURL)
+	return sp.parseXMLResponse(context.Background(), decodedResponseXML, detachedSignature{}, possibleRequestIDs, currentURL)
 }
 
-func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
+// parseXMLResponse is ParseXMLResponse for a response that detached is the signature of, if it is present.
+func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponseXML []byte, detached detachedSignature, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
 	now := sp.now()
 
 	var err error
@@ -1472,7 +1451,23 @@ func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponse
 		return nil, retErr
 	}
 
-	assertion, err := sp.parseResponse(ctx, doc.Root(), doc.Root(), possibleRequestIDs, now, signatureRequired, currentURL)
+	requirement := signatureRequired
+
+	if detached.present() {
+		if sp, err = sp.withCurrentIDPMetadata(); err != nil {
+			retErr.PrivateErr = responseFailure(ErrServerError, err)
+			return nil, retErr
+		}
+
+		if err = sp.verifyDetachedSignature(detached, "SAMLResponse"); err != nil {
+			retErr.PrivateErr = err
+			return nil, retErr
+		}
+
+		requirement = signatureOfBinding
+	}
+
+	assertion, err := sp.parseResponse(ctx, doc.Root(), doc.Root(), possibleRequestIDs, now, requirement, currentURL)
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
@@ -1486,6 +1481,10 @@ type signatureRequirement int
 const (
 	signatureRequired signatureRequirement = iota
 	signatureNotRequired
+
+	// signatureOfBinding is that the signature of the binding has verified, and covers the whole Response as one of its
+	// own does.
+	signatureOfBinding
 )
 
 // validateXMLResponse validates the SAML IDP response and returns
@@ -1510,7 +1509,10 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 
 	// destinationRequired is whether the signature of the Response is what authenticates it, and not that of an
 	// ArtifactResponse.
-	destinationRequired := false
+	destinationRequired := signatureRequirement == signatureOfBinding
+	if signatureRequirement == signatureOfBinding {
+		signatureRequirement = signatureNotRequired
+	}
 
 	// SAMLCore §3.2.2 has a signature that is present be verified, also where that of an ArtifactResponse covers the
 	// Response, and nothing in a Response whose signature is invalid be relied on. So it is refused here, before any
@@ -2434,41 +2436,7 @@ func (r *LogoutRequest) Post(relayState string) []byte {
 // PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
 // Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
 func (r *LogoutRequest) PostWithNonce(relayState, nonce string) []byte {
-	doc := etreeutils.NewDocumentWithRoot(r.Element())
-
-	reqBuf, err := doc.WriteToBytes()
-	if err != nil {
-		panic(err)
-	}
-
-	encodedReqBuf := base64.StdEncoding.EncodeToString(reqBuf)
-
-	tmpl := template.Must(template.New("saml-post-form").Parse(`` +
-		`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
-		`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
-		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
-		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
-		`</form>` +
-		`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
-		`document.getElementById('SAMLRequestForm').submit();</script>`))
-	data := struct {
-		URL         string
-		SAMLRequest string
-		RelayState  string
-		Nonce       string
-	}{
-		URL:         r.Destination,
-		SAMLRequest: encodedReqBuf,
-		RelayState:  relayState,
-		Nonce:       nonce,
-	}
-
-	rv := bytes.Buffer{}
-	if err := tmpl.Execute(&rv, data); err != nil {
-		panic(err)
-	}
-
-	return rv.Bytes()
+	return postMessageForm("SAMLRequest", r.Destination, r.Element(), relayState, nonce)
 }
 
 // MakeLogoutResponse produces a new LogoutResponse object for idpURL and logoutRequestID.
@@ -2547,41 +2515,7 @@ func (r *LogoutResponse) Post(relayState string) []byte {
 // PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
 // Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
 func (r *LogoutResponse) PostWithNonce(relayState, nonce string) []byte {
-	doc := etreeutils.NewDocumentWithRoot(r.Element())
-
-	reqBuf, err := doc.WriteToBytes()
-	if err != nil {
-		panic(err)
-	}
-
-	encodedReqBuf := base64.StdEncoding.EncodeToString(reqBuf)
-
-	tmpl := template.Must(template.New("saml-post-form").Parse(`` +
-		`<form method="post" action="{{.URL}}" id="SAMLResponseForm"><div>` +
-		`<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}" />` +
-		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
-		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
-		`</form>` +
-		`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
-		`document.getElementById('SAMLResponseForm').submit();</script>`))
-	data := struct {
-		URL          string
-		SAMLResponse string
-		RelayState   string
-		Nonce        string
-	}{
-		URL:          r.Destination,
-		SAMLResponse: encodedReqBuf,
-		RelayState:   relayState,
-		Nonce:        nonce,
-	}
-
-	rv := bytes.Buffer{}
-	if err := tmpl.Execute(&rv, data); err != nil {
-		panic(err)
-	}
-
-	return rv.Bytes()
+	return postMessageForm("SAMLResponse", r.Destination, r.Element(), relayState, nonce)
 }
 
 // SignLogoutResponse adds the `Signature` element to the `LogoutResponse`. It replaces the one that is there, and signs
@@ -2638,21 +2572,29 @@ func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, poss
 		return &InvalidResponseError{Now: sp.now(), PrivateErr: responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse form: %w", err))}
 	}
 
-	return sp.ValidateLogoutResponseForm(req.PostForm.Get("SAMLResponse"), possibleRequestIDs)
+	return sp.validateLogoutResponseForm(req.PostForm, possibleRequestIDs)
 }
 
-// ValidateLogoutResponseForm returns a nil error if the logout response is valid.
+// ValidateLogoutResponseForm returns a nil error if the logout response is valid. It is for the HTTP-POST binding. Use
+// ValidateLogoutResponseRequest for one that may be on the HTTP-POST-SimpleSign binding, whose signature is in other
+// fields of the form.
 //
 // The response must be in response to one of possibleRequestIDs, which are the IDs of the requests the
 // caller has sent and not yet received a response to. Use MakeLogoutRequest to obtain the ID of a
 // request, then send it with its Redirect or Post method. A caller should stop accepting an ID once it
 // has been used, or a response can be replayed until it expires.
 func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possibleRequestIDs []string) error {
+	return sp.validateLogoutResponseForm(url.Values{"SAMLResponse": {postFormData}}, possibleRequestIDs)
+}
+
+// validateLogoutResponseForm validates the logout response in the form, which is on the HTTP-POST-SimpleSign binding if
+// it has a signature there, and otherwise on the HTTP-POST binding.
+func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleRequestIDs []string) error {
 	retErr := &InvalidResponseError{
 		Now: sp.now(),
 	}
 
-	rawResponseBuf, err := base64.StdEncoding.DecodeString(postFormData)
+	rawResponseBuf, err := base64.StdEncoding.DecodeString(form.Get("SAMLResponse"))
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse base64: %w", err))
 		return retErr
@@ -2678,8 +2620,22 @@ func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possi
 		return retErr
 	}
 
+	detached := detachedSignature{simple: readSimpleSignature(form), message: rawResponseBuf, relayState: form.Get("RelayState")}
+	if detached.present() {
+		if err = sp.verifyDetachedSignature(detached, "SAMLResponse"); err != nil {
+			retErr.PrivateErr = err
+			return retErr
+		}
+	}
+
 	verifiedEl, err := sp.verifySignature(responseEl)
-	if err != nil {
+
+	switch {
+	case err == nil:
+	case err == errSignatureElementNotPresent && detached.present():
+		// The signature in the form covers the whole message.
+		verifiedEl = responseEl
+	default:
 		retErr.PrivateErr = err
 		return retErr
 	}
@@ -2729,7 +2685,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	signedInQuery := hasSignature || hasAlgorithm
 	if signedInQuery {
-		if err = sp.verifyQuerySignature(u.RawQuery, "SAMLResponse"); err != nil {
+		if err = sp.verifyDetachedSignature(detachedSignature{redirectQuery: u.RawQuery}, "SAMLResponse"); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
@@ -2804,11 +2760,12 @@ func rootElement(buf []byte) (*etree.Element, error) {
 	return doc.Root(), nil
 }
 
-// redirectSigningCertificates returns the certificates which can verify a signature in the query. A
-// fingerprint selects from the certificates in the metadata, because a query has no certificate.
+// detachedSigningCertificates returns the certificates which can verify a detachedSignature. A fingerprint
+// selects from the certificates in the metadata, because a query has no certificate and the KeyInfo of a
+// form, which is optional, is not read.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
-func (sp *ServiceProvider) redirectSigningCertificates() ([]*x509.Certificate, error) {
+func (sp *ServiceProvider) detachedSigningCertificates() ([]*x509.Certificate, error) {
 	hasFingerprint := sp.IDPCertificateFingerprint != nil && sp.IDPCertificateFingerprintAlgorithm != nil
 
 	if _, err := sp.CurrentIDPMetadata(); err != nil {
