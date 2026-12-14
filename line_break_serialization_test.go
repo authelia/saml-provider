@@ -35,7 +35,7 @@ func TestSignedMessagesWithLineBreaksVerifyOnceParsed(t *testing.T) {
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(normalizedByXMLParser(message)))
 
-			certificates := certificateVerificationKeys([]*x509.Certificate{test.Config().Certificate, test.SP.Certificate})
+			certificates := certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate, test.SP.Certificate})
 
 			verified, err := verifyEnvelopedSignature(doc.Root(), certificates, anySignaturePolicy)
 			require.NoError(t, err)
@@ -56,7 +56,7 @@ func TestXMLSec1VerifiesResponseWithLineBreaks(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(lineBreakMessages["Response on HTTP-POST"](t, test)), 0o600))
 
 	certPath := filepath.Join(t.TempDir(), "cert.pem")
-	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: test.Config().Certificate.Raw}), 0o600))
+	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: test.Config().SigningKeys[0].Certificate.Raw}), 0o600))
 
 	out, err := exec.Command(xmlsec1, "--verify", "--lax-key-search", "--id-attr:ID", "urn:oasis:names:tc:SAML:2.0:protocol:Response",
 		"--id-attr:ID", "urn:oasis:names:tc:SAML:2.0:assertion:Assertion", "--pubkey-cert-pem", certPath, path).CombinedOutput()
@@ -147,7 +147,7 @@ func TestVerifiedMetadataKeepsLineBreaks(t *testing.T) {
 	test := lineBreakIDP(t)
 	signed := lineBreakMessages["metadata"](t, test)
 
-	verified, err := (&MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.Config().Certificate}}).Verify([]byte(signed))
+	verified, err := (&MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.Config().SigningKeys[0].Certificate}}).Verify([]byte(signed))
 	require.NoError(t, err)
 
 	var metadata EntityDescriptor

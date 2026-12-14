@@ -16,7 +16,7 @@ import (
 
 func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 	test := issuanceTestIDP(t)
-	bits := test.Config().Key.(*rsa.PrivateKey).N.BitLen()
+	bits := test.Config().SigningKeys[0].Signer.(*rsa.PrivateKey).N.BitLen()
 
 	metadata := test.SP.Metadata()
 	algorithmsListed([]SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits * 2}}, nil)(metadata)

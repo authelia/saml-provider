@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/golden"
 )
 
@@ -36,12 +37,13 @@ func TestServerPublishesRolloverCertificates(t *testing.T) {
 
 	current := mustParseCertificate(golden.Get(t, "idp_cert.pem"))
 	server, err := New(Options{
-		Clock:                testClock{},
-		Certificate:          current,
-		RolloverCertificates: []*x509.Certificate{next},
-		Key:                  mustParsePrivateKey(golden.Get(t, "idp_key.pem")),
-		Store:                &MemoryStore{},
-		URL:                  url.URL{Scheme: "https", Host: "idp.example.com"},
+		Clock: testClock{},
+		SigningKeys: []saml.SigningKey{
+			{Signer: mustParsePrivateKey(golden.Get(t, "idp_key.pem")), Certificate: current},
+			{Certificate: next, PublishOnly: true},
+		},
+		Store: &MemoryStore{},
+		URL:   url.URL{Scheme: "https", Host: "idp.example.com"},
 	})
 	require.NoError(t, err)
 

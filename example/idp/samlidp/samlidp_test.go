@@ -68,7 +68,7 @@ func mustParseURL(s string) url.URL {
 	return *rv
 }
 
-func mustParsePrivateKey(pemStr []byte) crypto.PrivateKey {
+func mustParsePrivateKey(pemStr []byte) crypto.Signer {
 	b, _ := pem.Decode(pemStr)
 	if b == nil {
 		panic("cannot parse PEM")
@@ -101,7 +101,7 @@ type ServerTest struct {
 	SPCertificate *x509.Certificate
 	SP            saml.ServiceProvider
 
-	Key         crypto.PrivateKey
+	Key         crypto.Signer
 	Certificate *x509.Certificate
 	Server      *Server
 	Store       MemoryStore
@@ -134,8 +134,7 @@ func NewServerTest(t *testing.T) *ServerTest {
 
 	test.Server, err = New(Options{
 		Clock:       testClock{},
-		Certificate: test.Certificate,
-		Key:         test.Key,
+		SigningKeys: testSigningKeys(&test),
 		Store:       &test.Store,
 		URL:         url.URL{Scheme: "https", Host: "idp.example.com"},
 	})
@@ -150,4 +149,17 @@ func NewServerTest(t *testing.T) *ServerTest {
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
 
 	return &test
+}
+
+func goldenSigningKeys(t *testing.T) []saml.SigningKey {
+	t.Helper()
+
+	return []saml.SigningKey{{
+		Signer:      mustParsePrivateKey(golden.Get(t, "idp_key.pem")),
+		Certificate: mustParseCertificate(golden.Get(t, "idp_cert.pem")),
+	}}
+}
+
+func testSigningKeys(test *ServerTest) []saml.SigningKey {
+	return []saml.SigningKey{{Signer: test.Key, Certificate: test.Certificate}}
 }

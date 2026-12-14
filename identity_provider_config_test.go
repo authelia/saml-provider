@@ -2,7 +2,6 @@ package saml
 
 import (
 	"context"
-	"crypto"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -234,10 +233,10 @@ func (c *tenantConfig) GetEntityID(ctx context.Context) string {
 	return "https://idp.example.com/" + c.check(ctx)
 }
 
-func (c *tenantConfig) GetKey(ctx context.Context) crypto.PrivateKey {
+func (c *tenantConfig) GetSigningKeys(ctx context.Context) []SigningKey {
 	c.check(ctx)
 
-	return c.IdentityProviderConfig.GetKey(ctx)
+	return c.IdentityProviderConfig.GetSigningKeys(ctx)
 }
 
 func (c *tenantConfig) GetClock(ctx context.Context) Clock {

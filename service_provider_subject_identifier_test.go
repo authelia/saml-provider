@@ -123,7 +123,7 @@ func parseAssertionChangedBeforeSigning(t *testing.T, test *IdentityProviderTest
 	assertionEl := mustElement(req.Assertion.Element())
 	change(assertionEl)
 
-	signingContext, err := req.IDP.signingContext(requestContext(req.HTTPRequest))
+	signingContext, err := req.IDP.defaultSigningContext(requestContext(req.HTTPRequest), &signingExchange{})
 	require.NoError(t, err)
 
 	req.AssertionEl, err = signingContext.SignEnveloped(assertionEl)

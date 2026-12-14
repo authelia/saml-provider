@@ -13,8 +13,7 @@ import (
 // IdentityProviderConfig is an IdentityProviderConfigurator with a field for each setting, which are the same for every
 // request.
 //
-// You must provide a keypair that is used to
-// sign assertions.
+// You must provide at least one key that signs, in SigningKeys.
 //
 // You must provide an implementation of the SessionProvider which
 // handles the actual authentication (i.e. prompting for a username
@@ -22,8 +21,36 @@ import (
 //
 // It must not be changed while it is in use.
 type IdentityProviderConfig struct {
-	Key    crypto.PrivateKey
-	Signer crypto.Signer
+	// SigningKeys are the keys that the identity provider signs with, in order of preference, and those that the
+	// metadata only publishes. The key that a message to a service provider is signed with is:
+	//
+	//  1. the one that the IssuancePolicy names for the service provider, with Issuance.SigningKeyID;
+	//  2. or else the first that can be used with the signature method that the IssuancePolicy chooses for it;
+	//  3. or else the first that can be used with the first of the alg:SigningMethod elements in the metadata of the
+	//     service provider that any key can be used with, with a key of a size that it allows;
+	//  4. or else the first, with the first of its SignatureMethods.
+	//
+	// A key that is PublishOnly is never selected. What the IssuancePolicy chooses is used or the message is not sent.
+	// The metadata is signed with the first key. The keys are read once for everything that answers one request, so the
+	// Response and the Assertion in it are signed with the same key while the keys are being changed.
+	//
+	// The metadata publishes the certificate of every key, each in its own KeyDescriptor, as the Metadata
+	// Interoperability Profile §2.5 describes:
+	//
+	//	Signing or transport authentication keys intended for future use MAY be included as a means
+	//	of preparing for migration from an older to a newer key (i.e., key rollover). Once an
+	//	allowable period of time has elapsed (with this period dependent on deployment-specific
+	//	policies), the older key can be removed, completing the change. Expired keys (those not in
+	//	use anymore by an entity, for reasons other than compromise) SHOULD be removed once the
+	//	rollover process to a new key (or keys) has been completed.
+	//
+	// To change the key without downtime, add the next one as PublishOnly until every service provider has refreshed the
+	// metadata. Then have it sign, by putting it first, and keep the previous one as PublishOnly until nothing that it
+	// signed can still be in flight. A service provider that doesn't refresh the metadata can be kept on the previous key
+	// by its ID, while that key still signs. A compromised key MUST be removed at once instead.
+	//
+	// See CheckSigningKeys for what is required of them. They are never used for encryption, see EncryptionCertificate.
+	SigningKeys []SigningKey
 
 	// Observer is told of each operation that completes and of each warning, as Observer describes. If it is
 	// nil the events are logged with [slog.Default], so that a failure is never silent.
@@ -45,29 +72,6 @@ type IdentityProviderConfig struct {
 	// binding, where such a request gets a SOAP fault.
 	HTTPErrorHandler func(w http.ResponseWriter, r *http.Request, err *StatusError)
 
-	Certificate   *x509.Certificate
-	Intermediates []*x509.Certificate
-
-	// RolloverCertificates are further signing certificates which the metadata publishes after Certificate, each in
-	// its own KeyDescriptor, but which are never used to sign. They allow a signing key to be changed without
-	// downtime: publish the next certificate here until every service provider has refreshed the metadata, then
-	// make it Certificate and keep the previous one here until responses signed with it can no longer be in flight.
-	// The Metadata Interoperability Profile §2.5 describes this:
-	//
-	//	Signing or transport authentication keys intended for future use MAY be included as a means
-	//	of preparing for migration from an older to a newer key (i.e., key rollover). Once an
-	//	allowable period of time has elapsed (with this period dependent on deployment-specific
-	//	policies), the older key can be removed, completing the change. Expired keys (those not in
-	//	use anymore by an entity, for reasons other than compromise) SHOULD be removed once the
-	//	rollover process to a new key (or keys) has been completed.
-	//
-	// A compromised key MUST be removed at once instead. The certificates may have any key type that can sign, so
-	// an RSA key can be replaced with an ECDSA key. They are only published for signing, never for encryption. A
-	// certificate that is nil, equal to Certificate or repeated is left out. Intermediates are not published for
-	// them, as they are only sent with a signature and the profile permits a single certificate in each
-	// KeyDescriptor.
-	RolloverCertificates []*x509.Certificate
-
 	// EncryptionCertificate and EncryptionKey are the key pair that service providers encrypt to, which the
 	// metadata publishes in the KeyDescriptor for encryption, with the algorithms that the identity provider
 	// accepts. What is encrypted to an identity provider is the EncryptedID of a LogoutRequest, ManageNameIDRequest
@@ -88,8 +92,7 @@ type IdentityProviderConfig struct {
 	// lists ECDH-ES and the KeyWrapMethods for it, and the identity provider accepts ConcatKDF with SHA-256,
 	// SHA-384 or SHA-512, and no other key derivation.
 	//
-	// The key must not be a signing key, which is that of Certificate or of one of RolloverCertificates, and a
-	// signing key is never used in its place. If they are nil, the metadata lists no encryption key, and a service
+	// The key must not be a signing key, which is that of one of SigningKeys, and a signing key is never used in its place. If they are nil, the metadata lists no encryption key, and a service
 	// provider must identify the principal in plaintext. See CheckEncryptionKeys for what is required of them, and
 	// DecryptionKeys for how to change them.
 	EncryptionCertificate *x509.Certificate
@@ -106,7 +109,7 @@ type IdentityProviderConfig struct {
 	//     is ValidDuration after the switch for those that refresh it, and no message encrypted to it can still
 	//     arrive. A compromised key MUST be removed at once instead.
 	//
-	// The next certificate is not published ahead of the switch, as RolloverCertificates are for signing, because
+	// The next certificate is not published ahead of the switch, as a SigningKey that is PublishOnly is, because
 	// a service provider may encrypt to any encryption key that it finds in the metadata (Metadata
 	// Interoperability Profile §2.6.1), so a key must be decrypted with before it is published, not after.
 	//
@@ -193,7 +196,6 @@ type IdentityProviderConfig struct {
 	LogoutURL       url.URL
 	SessionProvider SessionProvider
 	AssertionMaker  AssertionMaker
-	SignatureMethod string
 	ValidDuration   *time.Duration
 
 	// LogoutResultHandler completes the HTTP request at the end of a logout which StartLogout began. If it is nil, the
@@ -540,34 +542,9 @@ type IdentityProviderConfig struct {
 
 var _ IdentityProviderConfigurator = (*IdentityProviderConfig)(nil)
 
-// GetKey implements SigningKeyConfigProvider.
-func (c *IdentityProviderConfig) GetKey(_ context.Context) crypto.PrivateKey {
-	return c.Key
-}
-
-// GetSigner implements SigningKeyConfigProvider.
-func (c *IdentityProviderConfig) GetSigner(_ context.Context) crypto.Signer {
-	return c.Signer
-}
-
-// GetCertificate implements SigningKeyConfigProvider.
-func (c *IdentityProviderConfig) GetCertificate(_ context.Context) *x509.Certificate {
-	return c.Certificate
-}
-
-// GetIntermediates implements SigningKeyConfigProvider.
-func (c *IdentityProviderConfig) GetIntermediates(_ context.Context) []*x509.Certificate {
-	return c.Intermediates
-}
-
-// GetRolloverCertificates implements SigningKeyConfigProvider.
-func (c *IdentityProviderConfig) GetRolloverCertificates(_ context.Context) []*x509.Certificate {
-	return c.RolloverCertificates
-}
-
-// GetSignatureMethod implements SigningKeyConfigProvider.
-func (c *IdentityProviderConfig) GetSignatureMethod(_ context.Context) string {
-	return c.SignatureMethod
+// GetSigningKeys implements SigningKeyConfigProvider.
+func (c *IdentityProviderConfig) GetSigningKeys(_ context.Context) []SigningKey {
+	return c.SigningKeys
 }
 
 // GetEncryptionCertificate implements DecryptionKeyConfigProvider.

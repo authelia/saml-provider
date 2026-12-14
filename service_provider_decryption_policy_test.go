@@ -431,7 +431,7 @@ func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, 
 	el.AddChild(responseDoc.Root())
 
 	if signed {
-		signingContext, err := test.IDP.signingContext(context.Background())
+		signingContext, err := test.IDP.defaultSigningContext(context.Background(), &signingExchange{})
 		require.NoError(t, err)
 
 		el, err = signingContext.SignEnveloped(el)

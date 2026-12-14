@@ -98,8 +98,7 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 	require.NoError(t, err)
 
 	idp := saml.NewIdentityProvider(&saml.IdentityProviderStore{}, &saml.IdentityProviderConfig{
-		Key:         key,
-		Certificate: cert,
+		SigningKeys: []saml.SigningKey{{Signer: key, Certificate: cert}},
 		EntityID:    "https://idp.example.org",
 		SSOURL:      mustParseURL("https://idp.example.org/sso"),
 	})

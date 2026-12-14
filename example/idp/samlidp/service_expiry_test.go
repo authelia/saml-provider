@@ -76,8 +76,7 @@ func TestStoredExpiredServiceIsNotTrusted(t *testing.T) {
 	testNow = func() time.Time { return now }
 	server, err := New(Options{
 		Clock:       testClock{},
-		Certificate: test.Certificate,
-		Key:         test.Key,
+		SigningKeys: testSigningKeys(test),
 		Store:       &test.Store,
 		URL:         test.Server.Config.MetadataURL,
 	})

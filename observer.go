@@ -162,6 +162,11 @@ type Event struct {
 	// the logout.
 	RequestID string
 
+	// SigningKeyID is the SigningKey.ID of the key that the message which answered the request was signed with, so that
+	// it can be seen whether a key is still used. It is empty if nothing was signed or the key has no ID. An event of a
+	// message that the identity provider sent on its own account, such as a LogoutRequest, doesn't have it.
+	SigningKeyID string
+
 	// Time is when the event happened.
 	Time time.Time
 }
@@ -178,6 +183,10 @@ func (e Event) String() string {
 		s += " request_id=" + logToken(e.RequestID)
 	}
 
+	if e.SigningKeyID != "" {
+		s += " signing_key_id=" + logToken(e.SigningKeyID)
+	}
+
 	if e.Err != nil {
 		s += " error=" + fmt.Sprintf("%+v", e.Err)
 	}
@@ -186,7 +195,7 @@ func (e Event) String() string {
 }
 
 // LogValue implements [slog.LogValuer]. The value is a group with the keys kind, outcome, service_provider,
-// verified, request_id and error, of which service_provider, verified, request_id and error are left out when
+// verified, request_id, signing_key_id and error, of which all but kind and outcome are left out when
 // they have no value. The error is the group that StatusError.LogValue returns.
 func (e Event) LogValue() slog.Value {
 	attrs := []slog.Attr{
@@ -200,6 +209,10 @@ func (e Event) LogValue() slog.Value {
 
 	if e.RequestID != "" {
 		attrs = append(attrs, slog.String("request_id", e.RequestID))
+	}
+
+	if e.SigningKeyID != "" {
+		attrs = append(attrs, slog.String("signing_key_id", e.SigningKeyID))
 	}
 
 	if e.Err != nil {
@@ -224,6 +237,10 @@ func (e Event) Fields() map[string]any {
 
 	if e.RequestID != "" {
 		fields["request_id"] = e.RequestID
+	}
+
+	if e.SigningKeyID != "" {
+		fields["signing_key_id"] = e.SigningKeyID
 	}
 
 	if e.Err != nil {
@@ -313,6 +330,9 @@ type requestState struct {
 	// requestID is the ID of the request if it can be used as an InResponseTo, and otherwise empty.
 	requestID string
 
+	// signingKeyID is the ID of the key that the answer was signed with, once it was.
+	signingKeyID string
+
 	// respondable is whether a failure may be reported with everything the error has to say: on the front
 	// channel and for the Enhanced Client or Proxy profile, that the endpoint for the response was chosen from
 	// the metadata of the service provider, without which no SAML response is sent at all; on the SOAP
@@ -330,6 +350,7 @@ func (s requestState) event(kind EventKind, err error) Event {
 		ServiceProvider: s.serviceProvider,
 		Verified:        s.verified,
 		RequestID:       s.requestID,
+		SigningKeyID:    s.signingKeyID,
 	}
 
 	if err != nil {

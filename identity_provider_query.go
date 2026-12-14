@@ -131,6 +131,9 @@ type IdpQueryRequest struct {
 
 	// verified is the element that the signature of the service provider covers.
 	verified *etree.Element
+
+	// signing holds the keys that the answer is signed with. See signingExchange.
+	signing *signingExchange
 }
 
 // queryHeader is the content of RequestAbstractType (SAMLCore §3.2.1) that is checked for every request.
@@ -268,6 +271,8 @@ func (idp *IdentityProvider) serveQuery(w http.ResponseWriter, r *http.Request, 
 		writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
 	}
 
+	state.signingKeyID = req.signing.signedWith()
+
 	idp.observe(r, state.event(kind, err))
 }
 
@@ -289,6 +294,8 @@ func (req *IdpQueryRequest) state() requestState {
 	case header.Issuer != nil:
 		state.serviceProvider = header.Issuer.Value
 	}
+
+	state.signingKeyID = req.signing.signedWith()
 
 	return state
 }
@@ -916,6 +923,7 @@ func (req *IdpQueryRequest) spSSODescriptor() *SPSSODescriptor {
 // assertion is signed, saved and encrypted for it by the code that does so for single sign-on.
 func (req *IdpQueryRequest) authnRequest() *IdpAuthnRequest {
 	return &IdpAuthnRequest{
+		signing:                 exchangeOf(&req.signing),
 		IDP:                     req.IDP,
 		HTTPRequest:             req.HTTPRequest,
 		ServiceProviderMetadata: req.ServiceProviderMetadata,
@@ -1005,7 +1013,7 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 		return el, nil
 	}
 
-	signingContext, err := req.IDP.signingContextFor(req.HTTPRequest, req.ServiceProviderMetadata)
+	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing))
 	if err != nil {
 		return err
 	}

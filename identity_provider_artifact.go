@@ -566,6 +566,9 @@ type artifactResolveRequest struct {
 	// and metadata is its metadata.
 	requester string
 	metadata  *EntityDescriptor
+
+	// signing holds the keys that the answer is signed with. See signingExchange.
+	signing *signingExchange
 }
 
 // ServeArtifactResolution handles a SAML ArtifactResolve from a service provider on the SOAP binding, at
@@ -639,6 +642,8 @@ func (idp *IdentityProvider) ServeArtifactResolution(w http.ResponseWriter, r *h
 		writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
 	}
 
+	event.SigningKeyID = req.signing.signedWith()
+
 	idp.observe(r, event)
 }
 
@@ -653,6 +658,8 @@ func (req *artifactResolveRequest) state() requestState {
 	if state.serviceProvider == "" && req.Request.Issuer != nil {
 		state.serviceProvider = req.Request.Issuer.Value
 	}
+
+	state.signingKeyID = req.signing.signedWith()
 
 	return state
 }
@@ -858,7 +865,7 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 		return el, nil
 	}
 
-	signingContext, err := req.IDP.signingContextFor(req.HTTPRequest, req.metadata)
+	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.metadata, exchangeOf(&req.signing))
 	if err != nil {
 		return err
 	}

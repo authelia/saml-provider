@@ -180,9 +180,10 @@ func TestNewRejectsDuplicateServiceEntityID(t *testing.T) {
 	}
 
 	_, err := New(Options{
-		Clock: testClock{},
-		URL:   url.URL{Scheme: "https", Host: "idp.example.com"},
-		Store: store,
+		Clock:       testClock{},
+		SigningKeys: goldenSigningKeys(t),
+		URL:         url.URL{Scheme: "https", Host: "idp.example.com"},
+		Store:       store,
 	})
 	assert.EqualError(t, err, `services "a" and "b" both register entity ID "https://one.example.com/metadata": remove one of them from the store`)
 }
@@ -197,9 +198,10 @@ func TestNewReportsDuplicateServicesInSortedOrder(t *testing.T) {
 	}
 
 	_, err := New(Options{
-		Clock: testClock{},
-		URL:   url.URL{Scheme: "https", Host: "idp.example.com"},
-		Store: reversedListStore{store},
+		Clock:       testClock{},
+		SigningKeys: goldenSigningKeys(t),
+		URL:         url.URL{Scheme: "https", Host: "idp.example.com"},
+		Store:       reversedListStore{store},
 	})
 	assert.EqualError(t, err, `services "a" and "b" both register entity ID "https://one.example.com/metadata": remove one of them from the store`)
 }

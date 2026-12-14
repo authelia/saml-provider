@@ -2,7 +2,6 @@ package saml
 
 import (
 	"context"
-	"crypto"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,7 +29,7 @@ func TestServiceProvidersVerifyAtTheirOwnTime(t *testing.T) {
 func TestServiceProviderChecksCertificatesAtItsOwnTime(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	now := testNow()
-	key := test.Config().Key.(crypto.Signer)
+	key := test.Config().SigningKeys[0].Signer
 
 	useIdentityProviderKeys(&test.SP, certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Minute)))
 
@@ -213,7 +212,7 @@ func TestMaxIssueDelayIsSetForEachIdentityProvider(t *testing.T) {
 
 func TestMetadataVerifierVerifiesAtItsOwnTime(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
-	key := test.Config().Key.(crypto.Signer)
+	key := test.Config().SigningKeys[0].Signer
 	now := testNow()
 
 	signed, err := test.IDP.SignedMetadata(context.Background())

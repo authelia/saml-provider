@@ -288,7 +288,7 @@ func TestIDPSignsWithItsDefaultWhenNoListedAlgorithmCanBeUsed(t *testing.T) {
 
 func TestIDPNegotiatesSHA1OnlyWhenItIsItsOwnMethod(t *testing.T) {
 	test := issuanceTestIDP(t)
-	test.Config().SignatureMethod = dsig.RSASHA1SignatureMethod
+	test.Config().SigningKeys[0].SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
 
 	algorithmMetadata(test, algorithmsListed(
 		signingMethods(dsig.RSASHA1SignatureMethod, dsig.RSASHA256SignatureMethod),
@@ -301,7 +301,7 @@ func TestIDPNegotiatesSHA1OnlyWhenItIsItsOwnMethod(t *testing.T) {
 func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 	test := issuanceTestIDP(t)
 
-	bits := test.Config().Key.(*rsa.PrivateKey).N.BitLen()
+	bits := test.Config().SigningKeys[0].Signer.(*rsa.PrivateKey).N.BitLen()
 
 	for _, tc := range []struct {
 		name            string
@@ -354,9 +354,9 @@ func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 
 func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
 	for name, apply := range map[string]func(*IdentityProvider, *ecdsa.PrivateKey){
-		"key": func(idp *IdentityProvider, key *ecdsa.PrivateKey) { idpConfig(idp).Key = key },
+		"key": func(idp *IdentityProvider, key *ecdsa.PrivateKey) { idpConfig(idp).SigningKeys[0].Signer = key },
 		"opaque signer": func(idp *IdentityProvider, key *ecdsa.PrivateKey) {
-			idpConfig(idp).Key, idpConfig(idp).Signer = nil, opaqueSigner{key}
+			idpConfig(idp).SigningKeys[0].Signer = opaqueSigner{key}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -379,7 +379,7 @@ func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
 			require.NoError(t, err)
 
 			apply(&test.IDP, key)
-			test.Config().Certificate = certificate
+			test.Config().SigningKeys[0].Certificate = certificate
 			test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 			algorithmMetadata(test, algorithmsListed([]SigningMethod{

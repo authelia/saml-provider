@@ -243,7 +243,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 
 		t.Run(service.name+"/cannot sign the response", func(t *testing.T) {
 			f := newQueryFixture(t)
-			f.test.Config().Key, f.test.Config().Signer = nil, nil
+			f.test.Config().SigningKeys[0].Signer = nil
 
 			r := queryPost(t, service.url, service.message(f))
 
@@ -1723,7 +1723,7 @@ func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string
 		Subject:      &Subject{NameID: &NameID{Value: "alice"}},
 	}
 
-	signingContext, err := f.test.IDP.signingContext(context.Background())
+	signingContext, err := f.test.IDP.defaultSigningContext(context.Background(), &signingExchange{})
 	require.NoError(t, err)
 
 	assertionEl, err := assertion.Element()

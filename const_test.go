@@ -1095,14 +1095,14 @@ var (
 var applyKey = idpTestOpts{
 	apply: func(t *testing.T, test *IdentityProviderTest) {
 		test.Key = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
-		idpConfig((&test.IDP)).Key = test.Key
+		idpConfig((&test.IDP)).SigningKeys[0].Signer = test.Key
 	},
 }
 
 var applySigner = idpTestOpts{
 	apply: func(t *testing.T, test *IdentityProviderTest) {
 		test.Signer = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
-		idpConfig((&test.IDP)).Signer = test.Signer
+		idpConfig((&test.IDP)).SigningKeys[0].Signer = test.Signer
 	},
 }
 

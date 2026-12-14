@@ -1156,7 +1156,7 @@ func TestServeArtifactResolutionFaults(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 	assert.Equal(t, w.Header().Get("Allow"), http.MethodPost)
 
-	test.Config().Key = nil
+	test.Config().SigningKeys[0].Signer = nil
 
 	r, _ = artifactResolvePost(t, &test.SP, Artifact{}.String(), nil)
 	assert.Equal(t, soapFaultCode(t, serveArtifactResolution(test, r)), "soapenv:Server")

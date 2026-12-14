@@ -16,15 +16,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
-	"authelia.com/provider/saml/internal/golden"
 )
 
 func TestServerPublishesEncryptionKey(t *testing.T) {
 	current, previous := newEncryptionKeyPair(t), newEncryptionKeyPair(t)
 
 	options := Options{
-		Certificate: mustParseCertificate(golden.Get(t, "idp_cert.pem")),
-		Key:         mustParsePrivateKey(golden.Get(t, "idp_key.pem")),
+		SigningKeys: goldenSigningKeys(t),
 		Store:       &MemoryStore{},
 		URL:         url.URL{Scheme: "https", Host: "idp.example.com"},
 

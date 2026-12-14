@@ -33,7 +33,7 @@ func TestNewRejectsDuplicateUserEmails(t *testing.T) {
 	require.NoError(t, test.Store.Put(context.Background(), "/users/alice", User{Name: "alice", Email: "alice@example.com"}))
 	require.NoError(t, test.Store.Put(context.Background(), "/users/mallory", User{Name: "mallory", Email: "ALICE@example.com"}))
 
-	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.Config.MetadataURL})
+	_, err := New(Options{Clock: testClock{}, SigningKeys: testSigningKeys(test), Store: &test.Store, URL: test.Server.Config.MetadataURL})
 	assert.ErrorContains(t, err, `users "alice" and "mallory" have the same email`)
 }
 
@@ -58,7 +58,7 @@ func TestNewAcceptsUsersWithoutEmail(t *testing.T) {
 	require.NoError(t, test.Store.Put(context.Background(), "/users/dave", User{Name: "dave"}))
 	require.NoError(t, test.Store.Put(context.Background(), "/users/erin", User{Name: "erin", Email: "erin@example.com"}))
 
-	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.Config.MetadataURL})
+	_, err := New(Options{Clock: testClock{}, SigningKeys: testSigningKeys(test), Store: &test.Store, URL: test.Server.Config.MetadataURL})
 	assert.NoError(t, err)
 }
 
@@ -67,8 +67,7 @@ func TestNameIDProviderOption(t *testing.T) {
 
 	server, err := New(Options{
 		Clock:          testClock{},
-		Certificate:    test.Certificate,
-		Key:            test.Key,
+		SigningKeys:    testSigningKeys(test),
 		Store:          &test.Store,
 		URL:            test.Server.Config.MetadataURL,
 		NameIDProvider: saml.PersistentNameIDProvider{Secret: []byte("0123456789abcdef0123456789abcdef")},

@@ -1,7 +1,6 @@
 package saml
 
 import (
-	"crypto"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -129,7 +128,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 	t.Run("another certificate", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		other := *cloneIDP(&test.IDP)
-		idpConfig(&other).Key, idpConfig(&other).Certificate = negotiationKey()
+		idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
 
 		err := parse(t, &test.SP, signedByIDP(t, &other, response))
 		requireOnlyResponseError(t, err, ErrInvalidSignature, ErrUntrustedCertificate)
@@ -141,7 +140,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 		test.SP.IDPCertificateFingerprint, test.SP.IDPCertificateFingerprintAlgorithm = &fingerprint, &algorithm
 
 		other := *cloneIDP(&test.IDP)
-		idpConfig(&other).Key, idpConfig(&other).Certificate = negotiationKey()
+		idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
 
 		err := parse(t, &test.SP, signedByIDP(t, &other, response))
 		requireOnlyResponseError(t, err, ErrInvalidSignature, ErrUntrustedCertificate)
@@ -150,7 +149,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 	t.Run("another key without a certificate", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		other := *cloneIDP(&test.IDP)
-		idpConfig(&other).Key, idpConfig(&other).Certificate = negotiationKey()
+		idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
 		signed := signedByIDP(t, &other, response)
 		signature := signed.SelectElement("Signature")
 		signature.RemoveChild(signature.SelectElement("KeyInfo"))
@@ -161,7 +160,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 	t.Run("another certificate of a trusted key", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		other := *cloneIDP(&test.IDP)
-		idpConfig(&other).Certificate = certificateOfKey(t, test.Config().Key.(crypto.Signer), testNow().Add(-time.Hour), testNow().Add(time.Hour))
+		idpConfig(&other).SigningKeys[0].Certificate = certificateOfKey(t, test.Config().SigningKeys[0].Signer, testNow().Add(-time.Hour), testNow().Add(time.Hour))
 		signed := signedByIDP(t, &other, response)
 		signed.CreateAttr("Consent", "urn:example:consent")
 
@@ -172,10 +171,10 @@ func TestResponseErrorOfASignature(t *testing.T) {
 func TestResponseErrorOfACertificateOutsideItsValidityPeriod(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
 	test.SP.IgnoreSigningCertificateValidityPeriod = false
-	key, now := test.Config().Key.(crypto.Signer), testNow()
+	key, now := test.Config().SigningKeys[0].Signer, testNow()
 	expired := certificateOfKey(t, key, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	current := certificateOfKey(t, newRSAKey(t), now.Add(-time.Hour), now.Add(time.Hour))
-	test.Config().Certificate = expired
+	test.Config().SigningKeys[0].Certificate = expired
 	signed := signedByIDP(t, &test.IDP, response)
 
 	parse := func(message *etree.Element) error {

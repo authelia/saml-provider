@@ -19,8 +19,7 @@ func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 
 	server, err := New(Options{
 		Clock:       testClock{},
-		Certificate: test.Certificate,
-		Key:         test.Key,
+		SigningKeys: testSigningKeys(test),
 		Store:       &test.Store,
 		URL:         url.URL{Scheme: "https", Host: "idp.example.com"},
 		AttributeReleasePolicy: attributeReleasePolicyFunc(func(req saml.AttributeReleaseRequest, session *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {

@@ -377,7 +377,7 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 func TestServeSLOSignsWithECDSA(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	key, certificate := ecdsaIdentityProviderKey(t, test)
-	test.Config().Key, test.Config().Certificate = key, certificate
+	test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = key, certificate
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	for binding, request := range map[string]func(*testing.T, *ServiceProvider, func(*LogoutRequest)) (*http.Request, string){

@@ -24,8 +24,8 @@ func TestIDPMetadataPublishesRolloverCertificates(t *testing.T) {
 	_, ecdsaNext := newECDSATestKey(t, elliptic.P256())
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.Config().Certificate = current
-	test.Config().RolloverCertificates = []*x509.Certificate{next, ecdsaNext}
+	test.Config().SigningKeys[0].Certificate = current
+	test.Config().SigningKeys = append(test.Config().SigningKeys, publishOnlyKeys(next, ecdsaNext)...)
 
 	descriptors := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, "signing", descriptors[0].Use, "the signing certificate stays first")
@@ -38,10 +38,10 @@ func TestIDPMetadataPublishesRolloverCertificatesForQueryAuthorities(t *testing.
 	_, next := newRolloverTestRSAKey(t)
 
 	f := newQueryFixture(t)
-	f.test.Config().RolloverCertificates = []*x509.Certificate{next}
+	f.test.Config().SigningKeys = append(f.test.Config().SigningKeys, publishOnlyKeys(next)...)
 
 	metadata := f.test.IDP.Metadata(context.Background())
-	expected := []string{encodeCertificate(f.test.Config().Certificate), encodeCertificate(next)}
+	expected := []string{encodeCertificate(f.test.Config().SigningKeys[0].Certificate), encodeCertificate(next)}
 
 	require.Len(t, metadata.AttributeAuthorityDescriptors, 1)
 	require.Len(t, metadata.AuthnAuthorityDescriptors, 1)
@@ -60,8 +60,8 @@ func TestIDPMetadataRolloverCertificatesAreNotAdvertisedForEncryption(t *testing
 	_, next := newRolloverTestRSAKey(t)
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.Config().Certificate = current
-	test.Config().RolloverCertificates = []*x509.Certificate{next}
+	test.Config().SigningKeys[0].Certificate = current
+	test.Config().SigningKeys = append(test.Config().SigningKeys, publishOnlyKeys(next)...)
 
 	for _, descriptor := range test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors {
 		if descriptor.Use == "signing" {
@@ -79,8 +79,8 @@ func TestIDPMetadataRolloverCertificatesAreDeduplicated(t *testing.T) {
 	_, next := newRolloverTestRSAKey(t)
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.Config().Certificate = current
-	test.Config().RolloverCertificates = []*x509.Certificate{nil, current, next, next}
+	test.Config().SigningKeys[0].Certificate = current
+	test.Config().SigningKeys = append(test.Config().SigningKeys, publishOnlyKeys(nil, current, next, next)...)
 
 	assert.Equal(t,
 		[]string{encodeCertificate(current), encodeCertificate(next)},
@@ -100,10 +100,9 @@ func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
 	otherKey, otherCert := newRolloverTestRSAKey(t)
 
 	test := NewIdentityProviderTest(t)
-	test.Config().Key = nil
-	test.Config().Signer = oldKey
-	test.Config().Certificate = oldCert
-	test.Config().RolloverCertificates = []*x509.Certificate{newCert}
+	test.Config().SigningKeys[0].Signer = oldKey
+	test.Config().SigningKeys[0].Certificate = oldCert
+	test.Config().SigningKeys = append(test.Config().SigningKeys, publishOnlyKeys(newCert)...)
 
 	signedByOld := rolloverSignedResponse(t, oldKey, oldCert)
 	signedByNew := rolloverSignedResponse(t, newKey, newCert)
@@ -171,9 +170,8 @@ func encodeCertificate(cert *x509.Certificate) string {
 func rolloverSignedResponse(t *testing.T, key crypto.Signer, cert *x509.Certificate) *etree.Element {
 	t.Helper()
 	test := NewIdentityProviderTest(t)
-	test.Config().Key = nil
-	test.Config().Signer = key
-	test.Config().Certificate = cert
+	test.Config().SigningKeys[0].Signer = key
+	test.Config().SigningKeys[0].Certificate = cert
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
@@ -189,4 +187,14 @@ func rolloverSignedResponse(t *testing.T, key crypto.Signer, cert *x509.Certific
 	require.NoError(t, parsed.ReadFromBytes(serialized))
 
 	return parsed.Root()
+}
+
+func publishOnlyKeys(certificates ...*x509.Certificate) []SigningKey {
+	keys := make([]SigningKey, 0, len(certificates))
+
+	for _, certificate := range certificates {
+		keys = append(keys, SigningKey{Certificate: certificate, PublishOnly: true})
+	}
+
+	return keys
 }
