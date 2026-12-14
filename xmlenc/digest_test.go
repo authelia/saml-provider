@@ -16,6 +16,8 @@ import (
 func TestDigestMethodsUseStandardAlgorithmIdentifiers(t *testing.T) {
 	assert.Equal(t, "http://www.w3.org/2000/09/xmldsig#sha1", SHA1.Algorithm())
 	assert.Equal(t, "http://www.w3.org/2001/04/xmlenc#sha256", SHA256.Algorithm())
+	assert.Equal(t, "http://www.w3.org/2001/04/xmldsig-more#sha384", SHA384.Algorithm())
+	assert.Equal(t, "http://www.w3.org/2001/04/xmlenc#sha384", XMLEncSHA384.Algorithm())
 	assert.Equal(t, "http://www.w3.org/2001/04/xmlenc#sha512", SHA512.Algorithm())
 	assert.Equal(t, "http://www.w3.org/2001/04/xmlenc#ripemd160", RIPEMD160.Algorithm())
 }
@@ -63,6 +65,8 @@ func TestDecryptDigestIdentifiers(t *testing.T) {
 		err        string
 	}{
 		{"standard sha256", SHA256, "http://www.w3.org/2001/04/xmlenc#sha256", ""},
+		{"xml signature sha384", SHA384, "http://www.w3.org/2001/04/xmldsig-more#sha384", ""},
+		{"xml encryption sha384", SHA384, "http://www.w3.org/2001/04/xmlenc#sha384", ""},
 		{"standard sha512", SHA512, "http://www.w3.org/2001/04/xmlenc#sha512", ""},
 		{"standard ripemd160", RIPEMD160, "http://www.w3.org/2001/04/xmlenc#ripemd160", ""},
 		{"legacy sha256", SHA256, "http://www.w3.org/2000/09/xmldsig#sha256", ""},

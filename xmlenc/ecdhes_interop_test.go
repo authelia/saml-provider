@@ -23,8 +23,11 @@ func TestXMLSec1DecryptsECDHES(t *testing.T) {
 
 	for name, curve := range map[string]elliptic.Curve{"P-256": elliptic.P256(), "P-384": elliptic.P384(), "P-521": elliptic.P521()} {
 		for _, wrap := range []AESKeyWrap{AES128KW, AES192KW, AES256KW} {
-			for _, cipher := range []BlockCipher{AES128GCM, AES256CBC} {
-				t.Run(name+" "+wrap.Algorithm()+" "+cipher.Algorithm(), func(t *testing.T) {
+			for _, tc := range []struct {
+				cipher BlockCipher
+				digest DigestMethod
+			}{{AES128GCM, SHA256}, {AES256GCM, SHA384}, {AES256CBC, SHA512}} {
+				t.Run(name+" "+wrap.Algorithm()+" "+tc.cipher.Algorithm(), func(t *testing.T) {
 					key, cert := ecTestCertificate(t, curve)
 
 					der, err := x509.MarshalPKCS8PrivateKey(key)
@@ -34,7 +37,7 @@ func TestXMLSec1DecryptsECDHES(t *testing.T) {
 					keyPath := writePEM(t, dir, "key.pem", "PRIVATE KEY", der)
 					certPath := writePEM(t, dir, "cert.pem", "CERTIFICATE", cert.Raw)
 
-					el, err := ECDHES{BlockCipher: cipher, KeyWrap: wrap}.Encrypt(cert, []byte(`<secret xmlns="urn:example">alice</secret>`), nil)
+					el, err := ECDHES{BlockCipher: tc.cipher, KeyWrap: wrap, DigestMethod: tc.digest}.Encrypt(cert, []byte(`<secret xmlns="urn:example">alice</secret>`), nil)
 					require.NoError(t, err)
 
 					el.CreateAttr("Type", "http://www.w3.org/2001/04/xmlenc#Element")

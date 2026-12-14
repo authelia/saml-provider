@@ -3,6 +3,7 @@ package xmlenc
 import (
 	"crypto"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
@@ -54,6 +55,8 @@ func TestOAEPMGF1PAlwaysMasksWithSHA1(t *testing.T) {
 	}{
 		{SHA1, crypto.SHA1},
 		{SHA256, crypto.SHA256},
+		{SHA384, crypto.SHA384},
+		{XMLEncSHA384, crypto.SHA384},
 		{SHA512, crypto.SHA512},
 	} {
 		t.Run(tc.digest.Algorithm(), func(t *testing.T) {
@@ -85,6 +88,8 @@ func TestOAEP11RoundTrip(t *testing.T) {
 		{nil, crypto.SHA1},
 		{SHA1, crypto.SHA1},
 		{SHA256, crypto.SHA256},
+		{SHA384, crypto.SHA384},
+		{XMLEncSHA384, crypto.SHA384},
 		{SHA512, crypto.SHA512},
 	} {
 		for _, mgf := range []struct {
@@ -169,6 +174,8 @@ func TestOAEPDecryptsXMLSec1Ciphertexts(t *testing.T) {
 		"xmlsec1-mgf1p-sha256-aes256gcm.xml",
 		"xmlsec1-oaep11-sha256-mgf1sha512-aes192gcm.xml",
 		"xmlsec1-oaep11-defaults-aes128cbc.xml",
+		"xmlsec1-mgf1p-sha384-aes128gcm.xml",
+		"xmlsec1-oaep11-sha384-mgf1sha384-aes256gcm.xml",
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc := etree.NewDocument()
@@ -184,7 +191,7 @@ func TestOAEPDecryptsXMLSec1Ciphertexts(t *testing.T) {
 }
 
 func TestOAEPDecryptsWithARegisteredDigestMethod(t *testing.T) {
-	digest := sha384DigestMethod{}
+	digest := sha224DigestMethod{}
 	RegisterDigestMethod(digest)
 	t.Cleanup(func() { delete(digestMethods, digest.Algorithm()) })
 
@@ -195,9 +202,9 @@ func TestOAEPDecryptsWithARegisteredDigestMethod(t *testing.T) {
 	el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 	require.NoError(t, err)
 
-	opts := &rsa.OAEPOptions{Hash: crypto.SHA384, MGFHash: crypto.SHA256}
+	opts := &rsa.OAEPOptions{Hash: crypto.SHA224, MGFHash: crypto.SHA256}
 	_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), opts)
-	assert.NoError(t, err, "the key must be encrypted with SHA-384")
+	assert.NoError(t, err, "the key must be encrypted with SHA-224")
 
 	plaintext, err := Decrypt(key, el)
 	require.NoError(t, err)
@@ -205,7 +212,7 @@ func TestOAEPDecryptsWithARegisteredDigestMethod(t *testing.T) {
 }
 
 func TestOAEPDecryptsWithARegisteredDigestMethodWithoutCryptoHash(t *testing.T) {
-	digest := plainSHA384DigestMethod{}
+	digest := plainSHA224DigestMethod{}
 	RegisterDigestMethod(digest)
 	t.Cleanup(func() { delete(digestMethods, digest.Algorithm()) })
 
@@ -216,13 +223,30 @@ func TestOAEPDecryptsWithARegisteredDigestMethodWithoutCryptoHash(t *testing.T) 
 	el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 	require.NoError(t, err)
 
-	opts := &rsa.OAEPOptions{Hash: crypto.SHA384, MGFHash: crypto.SHA256}
+	opts := &rsa.OAEPOptions{Hash: crypto.SHA224, MGFHash: crypto.SHA256}
 	_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), opts)
-	assert.NoError(t, err, "the key must be encrypted with SHA-384")
+	assert.NoError(t, err, "the key must be encrypted with SHA-224")
 
 	plaintext, err := Decrypt(key, el)
 	require.NoError(t, err)
 	assert.Equal(t, "plaintext", string(plaintext))
+}
+
+func TestOAEPEncryptsWithAStandardIdentifierOfADigestMethodWithoutCryptoHash(t *testing.T) {
+	key, cert := newDigestTestKey(t)
+
+	for _, algorithm := range []string{"http://www.w3.org/2001/04/xmldsig-more#sha384", "http://www.w3.org/2001/04/xmlenc#sha384"} {
+		t.Run(algorithm, func(t *testing.T) {
+			encrypter := OAEP()
+			encrypter.BlockCipher = AES128GCM
+			encrypter.DigestMethod = plainSHA384DigestMethod(algorithm)
+			el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
+			require.NoError(t, err)
+
+			_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), &rsa.OAEPOptions{Hash: crypto.SHA384, MGFHash: crypto.SHA1})
+			assert.NoError(t, err)
+		})
+	}
 }
 
 func TestOAEPRefusesADigestMethodWithAnUnknownHash(t *testing.T) {
@@ -245,19 +269,25 @@ func encryptedKeyCiphertext(t *testing.T, el *etree.Element) []byte {
 	return ciphertext
 }
 
-type sha384DigestMethod struct{}
+type sha224DigestMethod struct{}
 
-func (sha384DigestMethod) Algorithm() string { return "http://www.w3.org/2001/04/xmldsig-more#sha384" }
+func (sha224DigestMethod) Algorithm() string { return "http://www.w3.org/2001/04/xmldsig-more#sha224" }
 
-func (sha384DigestMethod) Hash() hash.Hash { return sha512.New384() }
+func (sha224DigestMethod) Hash() hash.Hash { return sha256.New224() }
 
-func (sha384DigestMethod) CryptoHash() crypto.Hash { return crypto.SHA384 }
+func (sha224DigestMethod) CryptoHash() crypto.Hash { return crypto.SHA224 }
 
-type plainSHA384DigestMethod struct{}
+type plainSHA224DigestMethod struct{}
 
-func (plainSHA384DigestMethod) Algorithm() string {
-	return "http://www.w3.org/2001/04/xmldsig-more#sha384"
+func (plainSHA224DigestMethod) Algorithm() string {
+	return "http://www.w3.org/2001/04/xmldsig-more#sha224"
 }
+
+func (plainSHA224DigestMethod) Hash() hash.Hash { return sha256.New224() }
+
+type plainSHA384DigestMethod string
+
+func (m plainSHA384DigestMethod) Algorithm() string { return string(m) }
 
 func (plainSHA384DigestMethod) Hash() hash.Hash { return sha512.New384() }
 
@@ -265,4 +295,4 @@ type unknownDigestMethod struct{}
 
 func (unknownDigestMethod) Algorithm() string { return "urn:example:digest" }
 
-func (unknownDigestMethod) Hash() hash.Hash { return sha512.New384() }
+func (unknownDigestMethod) Hash() hash.Hash { return sha256.New224() }

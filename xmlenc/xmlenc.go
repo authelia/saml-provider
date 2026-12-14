@@ -41,8 +41,8 @@ type DigestMethod interface {
 
 // CryptoHasher may be implemented by a DigestMethod to identify its hash function, which crypto/rsa needs for
 // RSA-OAEP to use a hash for MGF1 that differs from the digest. A DigestMethod which does not implement it can only
-// be used for RSA-OAEP if its Algorithm is a standard digest identifier, such as SHA-384's
-// http://www.w3.org/2001/04/xmldsig-more#sha384.
+// be used for RSA-OAEP if its Algorithm is a standard digest identifier, such as SHA-224's
+// http://www.w3.org/2001/04/xmldsig-more#sha224.
 type CryptoHasher interface {
 	CryptoHash() crypto.Hash
 }

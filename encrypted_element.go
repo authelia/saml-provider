@@ -580,10 +580,12 @@ func (policy *encryptionPolicy) acceptsKeyTransport(encryptedKeyEl *etree.Elemen
 
 // keyAgreementDigests are the digests of ConcatKDF that are accepted in what is encrypted to this entity by
 // ECDH-ES: SHA-256, which XML Encryption 1.1 §5.4.1 requires, and the stronger SHA-384 and SHA-512. SHA-1, which it
-// keeps only for backwards compatibility, is not.
+// keeps only for backwards compatibility, is not. SHA-384 has the identifiers of RFC 9231 §2.1.3 and XML Encryption 1.1
+// §5.8.3.
 var keyAgreementDigests = []string{
 	"http://www.w3.org/2001/04/xmlenc#sha256",
 	"http://www.w3.org/2001/04/xmldsig-more#sha384",
+	"http://www.w3.org/2001/04/xmlenc#sha384",
 	"http://www.w3.org/2001/04/xmlenc#sha512",
 }
 

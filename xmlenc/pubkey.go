@@ -111,12 +111,13 @@ func digestCryptoHash(digest DigestMethod) (crypto.Hash, bool) {
 }
 
 // digestIdentifierHashes are the hash functions named by the digest identifiers of XML Encryption §5.8, XML
-// Encryption 1.1 §5.7, RFC 9231 §2.1, and the legacy identifiers of this package.
+// Encryption 1.1 §5.8, RFC 9231 §2.1, and the legacy identifiers of this package.
 var digestIdentifierHashes = map[string]crypto.Hash{
 	"http://www.w3.org/2000/09/xmldsig#sha1":        crypto.SHA1,
 	"http://www.w3.org/2001/04/xmldsig-more#sha224": crypto.SHA224,
 	"http://www.w3.org/2001/04/xmlenc#sha256":       crypto.SHA256,
 	"http://www.w3.org/2001/04/xmldsig-more#sha384": crypto.SHA384,
+	"http://www.w3.org/2001/04/xmlenc#sha384":       crypto.SHA384,
 	"http://www.w3.org/2001/04/xmlenc#sha512":       crypto.SHA512,
 	"http://www.w3.org/2001/04/xmlenc#ripemd160":    crypto.RIPEMD160,
 	"http://www.w3.org/2000/09/xmldsig#sha256":      crypto.SHA256,

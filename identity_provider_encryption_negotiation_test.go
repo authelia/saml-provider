@@ -38,6 +38,8 @@ func TestIDPNegotiatesEncryptionWithServiceProvider(t *testing.T) {
 		{"key size that cannot be skipped", []EncryptionMethod{{Algorithm: aes256GCM, KeySize: 128}, method(aes192GCM)}, with(func(n *negotiated) { n.content = aes192GCM })},
 		{"key size that matches", []EncryptionMethod{{Algorithm: aes256GCM, KeySize: 256}}, with(func(n *negotiated) { n.content = aes256GCM })},
 		{"mgf1p with sha-256", []EncryptionMethod{oaepMethod(rsaOAEP, digestSHA256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
+		{"mgf1p with sha-384", []EncryptionMethod{oaepMethod(rsaOAEP, digestSHA384, "")}, with(func(n *negotiated) { n.digest = digestSHA384 })},
+		{"mgf1p with the xml encryption identifier of sha-384", []EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")}, with(func(n *negotiated) { n.digest = digestXMLEnc384 })},
 		{"mgf1p with sha-512", []EncryptionMethod{oaepMethod(rsaOAEP, digestSHA512, "")}, with(func(n *negotiated) { n.digest = digestSHA512 })},
 		{"mgf1p with explicit sha-1", []EncryptionMethod{oaepMethod(rsaOAEP, digestSHA1, "")}, defaults},
 		{"legacy digest identifier written as standard", []EncryptionMethod{oaepMethod(rsaOAEP, digestLegacy256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
@@ -46,6 +48,8 @@ func TestIDPNegotiatesEncryptionWithServiceProvider(t *testing.T) {
 		{"xmlenc11 rsa-oaep defaults", []EncryptionMethod{method(rsaOAEP11)}, with(func(n *negotiated) { n.keyTransport, n.mgf = rsaOAEP11, mgf1SHA1 })},
 		{"xmlenc11 rsa-oaep preferred", []EncryptionMethod{method(rsaOAEP11), method(rsaOAEP)}, with(func(n *negotiated) { n.keyTransport, n.mgf = rsaOAEP11, mgf1SHA1 })},
 		{"xmlenc11 rsa-oaep with sha-256", []EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA256, mgf1SHA256 })},
+		{"xmlenc11 rsa-oaep with sha-384", []EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA384, mgf1SHA384 })},
+		{"xmlenc11 rsa-oaep with the xml encryption identifier of sha-384", []EncryptionMethod{oaepMethod(rsaOAEP11, digestXMLEnc384, mgf1SHA384)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestXMLEnc384, mgf1SHA384 })},
 		{"xmlenc11 rsa-oaep with distinct mgf", []EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA1)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA512, mgf1SHA1 })},
 		{"xmlenc11 rsa-oaep with digest only", []EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, "")}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA256, mgf1SHA1 })},
 		{"unsupported mgf skipped", []EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA224), method(rsaOAEP)}, defaults},
@@ -160,6 +164,23 @@ func TestIDPEncryptionAlgorithmConfiguration(t *testing.T) {
 			name:      "legacy digest identifier in configuration",
 			configure: func(idp *IdentityProvider) { idp.KeyTransportDigestMethods = []string{digestLegacy256} },
 			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
+		},
+		{
+			name:      "xml encryption identifier of sha-384 in configuration",
+			configure: func(idp *IdentityProvider) { idp.KeyTransportDigestMethods = []string{digestXMLEnc384} },
+			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA384},
+		},
+		{
+			name:      "one identifier of sha-384 in configuration allows the other",
+			configure: func(idp *IdentityProvider) { idp.KeyTransportDigestMethods = []string{digestSHA384} },
+			methods:   []EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")},
+			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestXMLEnc384},
+		},
+		{
+			name:      "sha-384 not allowed",
+			configure: func(idp *IdentityProvider) { idp.KeyTransportDigestMethods = []string{digestSHA256} },
+			methods:   []EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")},
+			err:       "key transport",
 		},
 		{
 			name:      "digest not allowed",
@@ -315,6 +336,7 @@ func checkNegotiated(t *testing.T, encryptedData *etree.Element, want negotiated
 	assert.Equal(t, want, got)
 
 	hashes := map[string]crypto.Hash{digestSHA1: crypto.SHA1, digestSHA256: crypto.SHA256, digestSHA512: crypto.SHA512,
+		digestSHA384: crypto.SHA384, digestXMLEnc384: crypto.SHA384, mgf1SHA384: crypto.SHA384,
 		mgf1SHA1: crypto.SHA1, mgf1SHA256: crypto.SHA256, mgf1SHA512: crypto.SHA512}
 
 	mgfHash := crypto.SHA1

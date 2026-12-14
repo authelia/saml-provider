@@ -17,6 +17,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/xmlenc"
 )
 
 func TestIDPCheckECEncryptionKeys(t *testing.T) {
@@ -237,6 +239,27 @@ func TestIDPRefusesECDHItDoesNotAllow(t *testing.T) {
 
 			_, err = decryptAtIDP(t, test, encryptedID)
 			assert.ErrorContains(t, err, tc.err)
+		})
+	}
+}
+
+func TestIDPDecryptsECDHWithAnyKeyDerivationDigest(t *testing.T) {
+	key, cert := ecEncryptionPair(t, elliptic.P256(), 0)
+
+	for _, digest := range []xmlenc.DigestMethod{xmlenc.SHA256, xmlenc.SHA384, xmlenc.XMLEncSHA384, xmlenc.SHA512} {
+		t.Run(digest.Algorithm(), func(t *testing.T) {
+			test := ecdhIDP(t, key, cert)
+
+			encrypter := encrypterToIDPKey(t, test, cert)
+			encrypter.encrypter = xmlenc.ECDHES{BlockCipher: xmlenc.AES128GCM, KeyWrap: xmlenc.AES256KW, DigestMethod: digest}
+
+			encryptedID, err := encrypter.encryptNameID(&testEncryptedNameID)
+			require.NoError(t, err)
+			assert.Equal(t, digest.Algorithm(), encryptedID.FindElement(".//ConcatKDFParams/DigestMethod").SelectAttrValue("Algorithm", ""))
+
+			nameID, err := decryptAtIDP(t, test, encryptedID)
+			require.NoError(t, err)
+			assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 		})
 	}
 }
