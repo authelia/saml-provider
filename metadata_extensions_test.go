@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/xml"
 	"net/http"
@@ -371,7 +372,7 @@ func TestSignedMetadataWithExtensionsFromAFederationIsVerified(t *testing.T) {
 func TestIDPMetadataPublishesOnlyAlgorithmSupportByDefault(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 
-	metadata := test.IDP.Metadata()
+	metadata := test.IDP.Metadata(context.Background())
 
 	require.NotNil(t, metadata.Extensions)
 	assert.Equal(t, &Extensions{
@@ -390,43 +391,43 @@ func TestIDPMetadataPublishesOnlyAlgorithmSupportByDefault(t *testing.T) {
 
 func TestIDPMetadataPublishesMetadataInfo(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	test.IDP.MetadataInfo = federationMetadataInfo()
+	test.Config().MetadataInfo = federationMetadataInfo()
 
-	metadata := test.IDP.Metadata()
+	metadata := test.IDP.Metadata(context.Background())
 
 	role := metadata.IDPSSODescriptors[0]
 	require.NotNil(t, role.Extensions)
-	assert.Equal(t, test.IDP.MetadataInfo.UIInfo, role.Extensions.UIInfo)
-	assert.Equal(t, test.IDP.MetadataInfo.DiscoHints, role.Extensions.DiscoHints)
+	assert.Equal(t, test.Config().MetadataInfo.UIInfo, role.Extensions.UIInfo)
+	assert.Equal(t, test.Config().MetadataInfo.DiscoHints, role.Extensions.DiscoHints)
 	assert.Equal(t, "https://idp.example.com/error", role.ErrorURL)
 
 	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "example.org"}}, role.Extensions.Scopes)
 
-	assert.Equal(t, test.IDP.MetadataInfo.ContactPeople, metadata.ContactPeople)
-	assert.Equal(t, test.IDP.MetadataInfo.Organization, metadata.Organization)
+	assert.Equal(t, test.Config().MetadataInfo.ContactPeople, metadata.ContactPeople)
+	assert.Equal(t, test.Config().MetadataInfo.Organization, metadata.Organization)
 
 	require.NotNil(t, metadata.Extensions)
-	assert.Equal(t, test.IDP.MetadataInfo.EntityAttributes, metadata.Extensions.EntityAttributes.Attributes)
+	assert.Equal(t, test.Config().MetadataInfo.EntityAttributes, metadata.Extensions.EntityAttributes.Attributes)
 	assert.Equal(t, []string{AssuranceCertificationSIRTFI}, metadata.EntityAttributeValues(AssuranceCertificationAttributeName))
 
 	role.Extensions.UIInfo.DisplayNames[0].Value = "changed"
 	metadata.ContactPeople[0].ContactType = "changed"
 	metadata.Extensions.EntityAttributes.Attributes[0].Name = "changed"
 
-	assert.Equal(t, "Example Identity Provider", test.IDP.MetadataInfo.UIInfo.DisplayNames[0].Value)
-	assert.Equal(t, "technical", test.IDP.MetadataInfo.ContactPeople[0].ContactType)
-	assert.Equal(t, AssuranceCertificationAttributeName, test.IDP.MetadataInfo.EntityAttributes[0].Name)
+	assert.Equal(t, "Example Identity Provider", test.Config().MetadataInfo.UIInfo.DisplayNames[0].Value)
+	assert.Equal(t, "technical", test.Config().MetadataInfo.ContactPeople[0].ContactType)
+	assert.Equal(t, AssuranceCertificationAttributeName, test.Config().MetadataInfo.EntityAttributes[0].Name)
 }
 
 func TestIDPMetadataPublishesScopesOnTheAttributeAuthority(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	test.IDP.MetadataInfo = federationMetadataInfo()
+	test.Config().MetadataInfo = federationMetadataInfo()
 
 	ed := &EntityDescriptor{
 		IDPSSODescriptors:             []IDPSSODescriptor{{}},
 		AttributeAuthorityDescriptors: []AttributeAuthorityDescriptor{{}},
 	}
-	test.IDP.describeMetadata(ed)
+	test.IDP.describeMetadata(context.Background(), ed)
 
 	scopes := []Scope{{Value: "example.com"}, {Value: "example.org"}}
 	assert.Equal(t, scopes, ed.IDPSSODescriptors[0].Extensions.Scopes)
@@ -438,21 +439,21 @@ func TestIDPMetadataPublishesScopesOnTheAttributeAuthority(t *testing.T) {
 func TestIDPMetadataPublishesTheScopeOfTheNameIDProvider(t *testing.T) {
 	test, _ := metadataSigningTest(t)
 
-	test.IDP.NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}
-	assert.Equal(t, []Scope{{Value: "example.net"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
+	test.Config().NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}
+	assert.Equal(t, []Scope{{Value: "example.net"}}, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].Extensions.Scopes)
 
-	test.IDP.MetadataInfo.Scopes = []string{"example.com", "Example.NET"}
-	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "Example.NET"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
+	test.Config().MetadataInfo.Scopes = []string{"example.com", "Example.NET"}
+	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "Example.NET"}}, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].Extensions.Scopes)
 
-	test.IDP.MetadataInfo.Scopes = []string{"example.com"}
-	test.IDP.NameIDProvider = ManagedPersistentNameIDProvider{PersistentNameIDProvider: PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}}
-	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "example.net"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
+	test.Config().MetadataInfo.Scopes = []string{"example.com"}
+	test.Config().NameIDProvider = ManagedPersistentNameIDProvider{PersistentNameIDProvider: PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}}
+	assert.Equal(t, []Scope{{Value: "example.com"}, {Value: "example.net"}}, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].Extensions.Scopes)
 
-	test.IDP.NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret}
-	assert.Equal(t, []Scope{{Value: "example.com"}}, test.IDP.Metadata().IDPSSODescriptors[0].Extensions.Scopes)
+	test.Config().NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret}
+	assert.Equal(t, []Scope{{Value: "example.com"}}, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].Extensions.Scopes)
 
-	test.IDP.NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "not a scope"}
-	_, err := test.IDP.SignedMetadata()
+	test.Config().NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "not a scope"}
+	_, err := test.IDP.SignedMetadata(context.Background())
 	assert.EqualError(t, err, `the scope "not a scope" of the NameIDProvider is not a scope`)
 }
 
@@ -471,16 +472,16 @@ func TestSubjectIDRequirementRequests(t *testing.T) {
 
 func TestIDPMetadataHook(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
-	test.IDP.MetadataInfo = federationMetadataInfo()
-	test.IDP.MetadataHook = func(metadata *EntityDescriptor) {
+	test.Config().MetadataInfo = federationMetadataInfo()
+	test.Config().MetadataHook = func(metadata *EntityDescriptor) {
 		assert.True(t, metadata.Extensions != nil && metadata.Extensions.EntityAttributes != nil)
 
 		metadata.Extensions.RegistrationInfo = &RegistrationInfo{RegistrationAuthority: "https://federation.example.org"}
 	}
 
-	assert.Equal(t, "https://federation.example.org", test.IDP.Metadata().Extensions.RegistrationInfo.RegistrationAuthority)
+	assert.Equal(t, "https://federation.example.org", test.IDP.Metadata(context.Background()).Extensions.RegistrationInfo.RegistrationAuthority)
 
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	verified, err := verifier.Verify(signed)
@@ -493,9 +494,9 @@ func TestIDPMetadataHook(t *testing.T) {
 
 func TestSignedIDPMetadataWithExtensionsIsVerified(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
-	test.IDP.MetadataInfo = federationMetadataInfo()
+	test.Config().MetadataInfo = federationMetadataInfo()
 
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -530,7 +531,7 @@ func TestSignedIDPMetadataWithExtensionsIsVerified(t *testing.T) {
 	var metadata EntityDescriptor
 	require.NoError(t, xml.Unmarshal(verified, &metadata))
 
-	expected := test.IDP.Metadata()
+	expected := test.IDP.Metadata(context.Background())
 	assert.Equal(t, expected.Extensions, metadata.Extensions)
 	assert.Equal(t, expected.IDPSSODescriptors[0].Extensions, metadata.IDPSSODescriptors[0].Extensions)
 	assert.Equal(t, expected.Organization, metadata.Organization)
@@ -650,14 +651,14 @@ func TestMetadataInfoValidate(t *testing.T) {
 
 func TestInvalidMetadataInfoIsNotServed(t *testing.T) {
 	test, _ := metadataSigningTest(t)
-	test.IDP.MetadataInfo = federationMetadataInfo()
-	test.IDP.MetadataInfo.ErrorURL = "http://idp.example.com/error"
+	test.Config().MetadataInfo = federationMetadataInfo()
+	test.Config().MetadataInfo.ErrorURL = "http://idp.example.com/error"
 
-	_, err := test.IDP.SignedMetadata()
+	_, err := test.IDP.SignedMetadata(context.Background())
 	assert.EqualError(t, err, `MetadataInfo.ErrorURL: "http://idp.example.com/error" is not an https URL`)
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.IDP.MetadataURL.String(), nil))
+	test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.Config().MetadataURL.String(), nil))
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.False(t, strings.Contains(w.Body.String(), "EntityDescriptor"))

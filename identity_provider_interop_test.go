@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/xml"
@@ -171,11 +172,11 @@ func TestIDPInitiatedUsesDefaultACS(t *testing.T) {
 
 func TestIDPAssertionDeclaresQNamePrefixes(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
+	test.Config().AttributeReleasePolicy = releaseEveryAttribute
 	req := &IdpAuthnRequest{Now: testNow(), IDP: &test.IDP, RequestBuffer: hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer)}
 	req.HTTPRequest, _ = http.NewRequest("POST", "https://idp.example.com/saml/sso", nil)
 	require.NoError(t, req.Validate())
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
 	require.NoError(t, req.MakeAssertionEl())
 
 	doc := etree.NewDocument()
@@ -204,22 +205,22 @@ func TestIDPOmitsEmptyAttributeStatement(t *testing.T) {
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 	assert.Len(t, req.Assertion.AttributeStatements, 0)
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
 	assert.Len(t, req.Assertion.AttributeStatements, 0)
 
-	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
+	test.Config().AttributeReleasePolicy = releaseEveryAttribute
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
 	assert.Len(t, req.Assertion.AttributeStatements, 1)
 
-	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
+	test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
 		return []Attribute{}, nil
 	})
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
 	assert.Len(t, req.Assertion.AttributeStatements, 0)
 }
 
@@ -317,8 +318,8 @@ func interopDescriptor(endpoints ...IndexedEndpoint) SPSSODescriptor {
 func interopIDP(t *testing.T, metadata *EntityDescriptor) *IdentityProviderTest {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
 			if metadata == nil {
 				return nil, os.ErrNotExist
 			}
@@ -326,7 +327,7 @@ func interopIDP(t *testing.T, metadata *EntityDescriptor) *IdentityProviderTest 
 			return metadata, nil
 		},
 	}
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00d", NameID: "alice", UserName: "alice"}
 		},

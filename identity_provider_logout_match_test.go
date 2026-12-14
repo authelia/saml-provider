@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,7 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 
 	test := NewIdentityProviderTest(t)
 	sp := test.SP.Metadata()
-	idpEntityID := test.IDP.Metadata().EntityID
+	idpEntityID := test.IDP.Metadata(context.Background()).EntityID
 
 	full := func(format string) *NameID {
 		return &NameID{Format: format, NameQualifier: idpEntityID, SPNameQualifier: sp.EntityID, Value: "alice@example.com"}
@@ -72,8 +73,8 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, valueOnly := range []bool{false, true} {
-				idp := test.IDP
-				idp.LogoutNameIDValueOnly = valueOnly
+				idp := *cloneIDP(&test.IDP)
+				idpConfig(&idp).LogoutNameIDValueOnly = valueOnly
 
 				req := &IdpLogoutRequest{
 					IDP:                     &idp,
@@ -109,7 +110,7 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 
 func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	idp := test.IDP
+	idp := *cloneIDP(&test.IDP)
 	session := &Session{NameID: "alice@example.com", NameIDFormat: string(TransientNameIDFormat)}
 
 	req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: test.SP.Metadata(), Request: LogoutRequest{NameID: &NameID{Value: "alice@example.com"}}}
@@ -121,7 +122,7 @@ func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 	req.Request.NameID.SPNameQualifier = ""
 	require.True(t, req.MatchesSession(nil, session) != nil)
 
-	idp.LogoutNameIDValueOnly = true
+	idpConfig(&idp).LogoutNameIDValueOnly = true
 
 	require.NoError(t, req.MatchesSession(nil, session))
 
@@ -131,7 +132,7 @@ func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 	sp := test.SP.Metadata()
-	idpEntityID := test.IDP.Metadata().EntityID
+	idpEntityID := test.IDP.Metadata(context.Background()).EntityID
 
 	asserted := NameID{Format: string(TransientNameIDFormat), NameQualifier: idpEntityID, SPNameQualifier: sp.EntityID, Value: "abc"}
 	with := func(change func(*NameID)) *NameID {
@@ -182,9 +183,9 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 				tc.participants(provider)
 			}
 
-			idp := test.IDP
-			idp.SessionProvider = provider
-			idp.LogoutNameIDValueOnly = tc.valueOnly
+			idp := *cloneIDP(&test.IDP)
+			useSessionProvider(&idp, provider)
+			idpConfig(&idp).LogoutNameIDValueOnly = tc.valueOnly
 
 			req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes}}
 			err := req.MatchesSession(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), &Session{NameID: "alice@example.com", Index: "i1"})
@@ -199,8 +200,8 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 
 	t.Run("participants error is returned", func(t *testing.T) {
 		boom := errors.New("boom")
-		idp := test.IDP
-		idp.SessionProvider = &fixedParticipantProvider{err: boom}
+		idp := *cloneIDP(&test.IDP)
+		useSessionProvider(&idp, &fixedParticipantProvider{err: boom})
 
 		req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: &asserted}}
 		require.True(t, errors.Is(req.MatchesSession(nil, &Session{NameID: "alice@example.com"}), boom))
@@ -209,11 +210,11 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 	t.Run("affiliation", func(t *testing.T) {
 		const affiliation = "https://affiliation.example.com"
 
-		idp := test.IDP
-		idp.SessionProvider = &fixedParticipantProvider{participants: []SessionParticipant{{
+		idp := *cloneIDP(&test.IDP)
+		useSessionProvider(&idp, &fixedParticipantProvider{participants: []SessionParticipant{{
 			ServiceProviderEntityID: sp.EntityID,
 			NameID:                  NameID{Format: string(PersistentNameIDFormat), NameQualifier: idpEntityID, SPNameQualifier: affiliation, Value: "abc"},
-		}}}
+		}}})
 
 		nameID := NameID{Format: string(PersistentNameIDFormat), NameQualifier: idpEntityID, SPNameQualifier: affiliation, Value: "abc"}
 		req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: &nameID}}
@@ -228,16 +229,16 @@ type fixedParticipantProvider struct {
 	err          error
 }
 
-func (p *fixedParticipantProvider) AddSessionParticipant(*http.Request, *Session, SessionParticipant) error {
+func (p *fixedParticipantProvider) AddSessionParticipant(context.Context, *Session, SessionParticipant) error {
 	return nil
 }
 
-func (p *fixedParticipantProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+func (p *fixedParticipantProvider) SessionParticipants(context.Context, *Session) ([]SessionParticipant, error) {
 	return p.participants, p.err
 }
 
-func (p *fixedParticipantProvider) CloseSessionParticipants(r *http.Request, session *Session) ([]SessionParticipant, error) {
-	return p.SessionParticipants(r, session)
+func (p *fixedParticipantProvider) CloseSessionParticipants(ctx context.Context, session *Session) ([]SessionParticipant, error) {
+	return p.SessionParticipants(ctx, session)
 }
 
 func spProvidedID(id string) func(*fixedParticipantProvider) {

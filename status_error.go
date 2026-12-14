@@ -26,7 +26,7 @@ import (
 //
 // DebugField is the only field that may hold text which came from the other party: an entity ID, an ID, a
 // URL, the text of a parser error. It is for logs, and is only sent to the other party when
-// IdentityProvider.ExposeDebug is set. Every other field must be set to text that the application chose.
+// IdentityProviderConfig.ExposeDebug is set. Every other field must be set to text that the application chose.
 //
 // The package level errors, such as ErrRequestDenied, are never changed: every With method returns a copy.
 // [errors.Is] matches by ErrorField, so a copy with a debug message or a cause is still that error.
@@ -73,7 +73,7 @@ var (
 	}
 
 	// ErrNotImplemented is a request for something that this identity provider is not set up to do, such as a
-	// query when the SessionProvider is not a QuerySessionProvider.
+	// query when there is no QuerySessionProvider.
 	ErrNotImplemented = &StatusError{
 		ErrorField:         "not_implemented",
 		TopLevelField:      StatusResponder,
@@ -803,7 +803,7 @@ func declaredNamespace(el *etree.Element, prefix string) string {
 }
 
 // StatusDetailDebugNamespace is the namespace of the Debug element, which holds the debug message of an error
-// in the StatusDetail of a response when IdentityProvider.ExposeDebug is set.
+// in the StatusDetail of a response when IdentityProviderConfig.ExposeDebug is set.
 const StatusDetailDebugNamespace = "urn:authelia:saml:2.0:status-detail"
 
 // newDebugStatusDetail returns the Debug element for the debug message.

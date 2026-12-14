@@ -157,7 +157,7 @@ func TestReadSOAPRequestInheritedNamespaces(t *testing.T) {
 
 func TestReceiveSOAPRequestMethod(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.Observer = logObserver(io.Discard)
+	test.Config().Observer = logObserver(io.Discard)
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/slo", nil)
@@ -170,7 +170,7 @@ func TestReceiveSOAPRequestMethod(t *testing.T) {
 
 func TestReceiveSOAPRequestFault(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.Observer = logObserver(io.Discard)
+	test.Config().Observer = logObserver(io.Discard)
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/slo", strings.NewReader("<bad"))

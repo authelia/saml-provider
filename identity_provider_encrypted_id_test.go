@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -71,7 +72,7 @@ func TestIDPEncryptsNameIDByPolicy(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
-			test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{NameIDServiceProviders: tc.providers}
+			test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{NameIDServiceProviders: tc.providers}
 
 			body := respond(t, req)
 			sent := sentAssertionElement(t, test, body)
@@ -88,7 +89,7 @@ func TestIDPEncryptsNameIDByPolicy(t *testing.T) {
 func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 	t.Run("every attribute of a listed service provider", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
-		test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+		test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
 
 		body := respond(t, req)
 		sent := sentAssertionElement(t, test, body)
@@ -110,7 +111,7 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 
 		var asked []string
 
-		test.IDP.ElementEncryptionPolicy = elementEncryptionPolicyFunc{attribute: func(req *IdpAuthnRequest, attribute Attribute) bool {
+		test.Config().ElementEncryptionPolicy = elementEncryptionPolicyFunc{attribute: func(req *IdpAuthnRequest, attribute Attribute) bool {
 			assert.Equal(t, req.ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
 
 			asked = append(asked, attribute.FriendlyName)
@@ -148,7 +149,7 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		requestEncryptedID(req)
 
-		test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+		test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
 
 		body := respond(t, req)
 		sent := sentAssertionElement(t, test, body)
@@ -176,7 +177,7 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		err := req.MakeAssertionEl()
 		assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "error: %v", err)
 		assert.Nil(t, req.AssertionEl)
-		assert.ErrorContains(t, DefaultNameIDPolicyEnforcer{}.EnforceNameIDPolicy(req, nil), "the service provider has no encryption key")
+		assert.ErrorContains(t, DefaultNameIDPolicyEnforcer{}.EnforceNameIDPolicy(context.Background(), req, nil), "the service provider has no encryption key")
 
 		_, err = req.resolveNameID(encryptedPartsSession)
 		assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "error: %v", err)
@@ -186,9 +187,9 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		withoutKey(req)
 
-		test.IDP.ElementEncryptionPolicy = elementEncryptionPolicyFunc{nameID: func(*IdpAuthnRequest) bool { return true }}
+		test.Config().ElementEncryptionPolicy = elementEncryptionPolicyFunc{nameID: func(*IdpAuthnRequest) bool { return true }}
 
-		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 
 		err := req.MakeResponse()
 		assert.ErrorContains(t, err, "the NameID must be encrypted, and the service provider has no encryption key")
@@ -200,11 +201,11 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		withoutKey(req)
 
-		test.IDP.ElementEncryptionPolicy = elementEncryptionPolicyFunc{attribute: func(_ *IdpAuthnRequest, attribute Attribute) bool {
+		test.Config().ElementEncryptionPolicy = elementEncryptionPolicyFunc{attribute: func(_ *IdpAuthnRequest, attribute Attribute) bool {
 			return attribute.FriendlyName == "mail"
 		}}
 
-		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 		assert.ErrorContains(t, req.MakeResponse(), `the attribute "urn:oid:0.9.2342.19200300.100.1.3" must be encrypted`)
 		assert.True(t, req.AssertionEl == nil && req.ResponseEl == nil)
 	})
@@ -236,7 +237,8 @@ func TestSessionParticipantRecordsEncryptedNameID(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
 
 			provider := &propagationSessionProvider{participants: map[string][]SessionParticipant{}}
-			test.IDP.SessionProvider = provider
+			useSessionProvider(&test.IDP, provider)
+
 			req.Session = encryptedPartsSession
 
 			if requested {
@@ -259,7 +261,7 @@ func TestSPDecryptsPartsOfPlaintextAssertion(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
 	requestEncryptedID(req)
 
-	test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+	test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
 
 	body := plaintextAssertionResponse(t, req, func(sent *Assertion) {
 		sent.Subject.SubjectConfirmations[0].EncryptedID = sent.Subject.EncryptedID
@@ -382,7 +384,7 @@ func TestQueryAnswerEncryptsPartsByPolicy(t *testing.T) {
 	f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 
 	serviceProviders := []string{f.test.SP.MetadataURL.String()}
-	f.test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
+	f.test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
 		NameIDServiceProviders:    serviceProviders,
 		AttributeServiceProviders: serviceProviders,
 	}
@@ -410,7 +412,7 @@ func TestQueryAnswerEncryptsPartsByPolicy(t *testing.T) {
 
 func TestEncryptedAttributeKeepsX500Encoding(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
-	test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+	test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
 
 	body := respond(t, req)
 	sent := sentAssertionElement(t, test, body)
@@ -448,11 +450,11 @@ type elementEncryptionPolicyFunc struct {
 	attribute func(*IdpAuthnRequest, Attribute) bool
 }
 
-func (p elementEncryptionPolicyFunc) EncryptNameID(req *IdpAuthnRequest) bool {
+func (p elementEncryptionPolicyFunc) EncryptNameID(_ context.Context, req *IdpAuthnRequest) bool {
 	return p.nameID != nil && p.nameID(req)
 }
 
-func (p elementEncryptionPolicyFunc) EncryptAttribute(req *IdpAuthnRequest, attribute Attribute) bool {
+func (p elementEncryptionPolicyFunc) EncryptAttribute(_ context.Context, req *IdpAuthnRequest, attribute Attribute) bool {
 	return p.attribute != nil && p.attribute(req, attribute)
 }
 
@@ -460,8 +462,8 @@ func encryptedPartsRequest(t *testing.T) (*IdentityProviderTest, *IdpAuthnReques
 	t.Helper()
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.IDPMetadata = test.IDP.Metadata()
-	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
 		return candidates, nil
 	})
 
@@ -489,7 +491,7 @@ func requestEncryptedID(req *IdpAuthnRequest) {
 func respond(t *testing.T, req *IdpAuthnRequest) string {
 	t.Helper()
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(requestContext(req.HTTPRequest), req, encryptedPartsSession))
 	require.NoError(t, req.MakeResponse())
 
 	doc := etree.NewDocument()
@@ -531,7 +533,7 @@ func friendlyNames(statements []AttributeStatement) []string {
 func plaintextAssertionResponse(t *testing.T, req *IdpAuthnRequest, mutate func(sent *Assertion)) string {
 	t.Helper()
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(requestContext(req.HTTPRequest), req, encryptedPartsSession))
 
 	sent, err := req.sentAssertion(req.elementEncrypter)
 	require.NoError(t, err)
@@ -540,7 +542,7 @@ func plaintextAssertionResponse(t *testing.T, req *IdpAuthnRequest, mutate func(
 		mutate(sent)
 	}
 
-	signingContext, err := req.IDP.signingContext()
+	signingContext, err := req.IDP.signingContext(requestContext(req.HTTPRequest))
 	require.NoError(t, err)
 
 	sentEl, err := sent.Element()

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base32"
@@ -38,7 +39,7 @@ var persistentNameIDEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 //
 // AllowCreate is not checked. A derived identifier exists from the moment the secret does, so issuing one creates
 // nothing, and without a store the provider can't tell whether the service provider has seen it before. Use
-// ManagedPersistentNameIDProvider to honour it, or IdentityProvider.NameIDPolicyEnforcer to decide for each
+// ManagedPersistentNameIDProvider to honour it, or IdentityProviderConfig.NameIDPolicyEnforcer to decide for each
 // service provider.
 //
 // The secret can't be changed without changing every identifier at every service provider, so it must be kept for
@@ -84,10 +85,10 @@ func (p PersistentNameIDProvider) Validate() error {
 }
 
 // NameIDFormats implements NameIDProvider. It returns persistent, then the formats of Fallback.
-func (p PersistentNameIDProvider) NameIDFormats() []string {
+func (p PersistentNameIDProvider) NameIDFormats(ctx context.Context) []string {
 	formats := []string{string(PersistentNameIDFormat)}
 
-	for _, format := range p.fallback().NameIDFormats() {
+	for _, format := range p.fallback().NameIDFormats(ctx) {
 		if !slices.Contains(formats, format) {
 			formats = append(formats, format)
 		}
@@ -98,9 +99,9 @@ func (p PersistentNameIDProvider) NameIDFormats() []string {
 
 // NameID implements NameIDProvider. A persistent NameID is derived, whatever req.AllowCreate is, and carries
 // req.NameQualifier and req.SPNameQualifier. Any other format is issued by Fallback.
-func (p PersistentNameIDProvider) NameID(r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
+func (p PersistentNameIDProvider) NameID(ctx context.Context, r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
 	if req.Format != string(PersistentNameIDFormat) {
-		return p.fallback().NameID(r, req, session)
+		return p.fallback().NameID(ctx, r, req, session)
 	}
 
 	principal, err := p.requestPrincipal(req, session)
@@ -121,7 +122,7 @@ func (p PersistentNameIDProvider) NameID(r *http.Request, req NameIDRequest, ses
 // to it, so a service provider that moves from one to the other finds its accounts. It is not qualified by an
 // affiliation, and doesn't change when the NameID is terminated. It returns "" if Scope is empty or the session
 // has no key of the principal.
-func (p PersistentNameIDProvider) PairwiseID(_ *http.Request, idpEntityID string, serviceProvider *EntityDescriptor, session *Session) (string, error) {
+func (p PersistentNameIDProvider) PairwiseID(_ context.Context, _ *http.Request, idpEntityID string, serviceProvider *EntityDescriptor, session *Session) (string, error) {
 	if p.Scope == "" {
 		return "", nil
 	}
@@ -250,38 +251,52 @@ type PersistentNameIDRecord struct {
 	// so that the identifier which replaces it is another.
 	Terminated bool
 
+	// Revision is incremented by the provider before each SavePersistentNameID, which stores the record only if it
+	// replaces the previous revision, so that a change can't undo another which was made since the record was read.
+	Revision uint64
+
 	// SPProvidedIDs holds the alias that a service provider registered for the principal, by its entity ID
 	// (SAMLCore §3.6.3). An identifier of an affiliation may have one for each member.
 	SPProvidedIDs map[string]string
 }
 
+// ErrPersistentNameIDConflict is wrapped by the error of PersistentNameIDStore.SavePersistentNameID when the stored
+// record is not the revision that record follows, as another request has changed it.
+var ErrPersistentNameIDConflict = errors.New("the persistent NameID was changed by another request")
+
+// maxPersistentNameIDAttempts is how often a change of a record is tried while other requests keep changing it.
+const maxPersistentNameIDAttempts = 5
+
 // PersistentNameIDStore keeps the persistent identifiers that a ManagedPersistentNameIDProvider issues. An
 // identifier that doesn't exist is reported with an error that wraps [os.ErrNotExist].
 //
-// The provider reads a record, changes it and saves it without a lock. Two first logins of a principal save the
-// same record, because the identifier is derived. A ManageNameIDRequest that races a login or another request
-// may lose its change to the other, which a store can prevent by serializing the requests of a principal.
+// The provider reads a record, changes it and saves it without a lock, so the save is conditional on the Revision. When
+// a login or a ManageNameIDRequest changed the record in between, the provider reads it again and repeats its change.
 type PersistentNameIDStore interface {
 	// GetPersistentNameID returns the record of the principal in the namespace of nameQualifier and
 	// spNameQualifier, including one that is terminated.
-	GetPersistentNameID(r *http.Request, nameQualifier, spNameQualifier, principal string) (*PersistentNameIDRecord, error)
+	GetPersistentNameID(ctx context.Context, nameQualifier, spNameQualifier, principal string) (*PersistentNameIDRecord, error)
 
 	// FindPersistentNameID returns the record whose Value is value in the namespace of nameQualifier and
 	// spNameQualifier, including one that is terminated. A value that a record had before it was replaced is
 	// not found. The comparison must be exact.
-	FindPersistentNameID(r *http.Request, nameQualifier, spNameQualifier, value string) (*PersistentNameIDRecord, error)
+	FindPersistentNameID(ctx context.Context, nameQualifier, spNameQualifier, value string) (*PersistentNameIDRecord, error)
 
-	// SavePersistentNameID creates the record, or replaces the one with its NameQualifier, SPNameQualifier and
-	// Principal.
-	SavePersistentNameID(r *http.Request, record PersistentNameIDRecord) error
+	// SavePersistentNameID stores the record under its NameQualifier, SPNameQualifier and Principal if, and only if,
+	// the one stored there has Revision record.Revision-1, or none is stored and record.Revision is 1. Otherwise it
+	// stores nothing and returns an error that wraps ErrPersistentNameIDConflict. The comparison and the store must be
+	// atomic with respect to other calls for the same principal and namespace, such as with a conditional UPDATE and
+	// an INSERT under a unique constraint. Every field must be kept, the Generation among them: without it an
+	// identifier that was terminated could be issued again.
+	SavePersistentNameID(ctx context.Context, record PersistentNameIDRecord) error
 }
 
-// ManagedPersistentNameIDProvider is a PersistentNameIDProvider which records the identifiers it issues in a
-// Store. That lets it honour AllowCreate, serve name identifier management as a NameIDManagementProvider, and
+// ManagedPersistentNameIDProvider is a PersistentNameIDProvider which records the identifiers it issues in the
+// PersistentNameIDStore of the identity provider, which is required. That lets it honour AllowCreate, serve name identifier management as a NameIDManagementProvider, and
 // serve name identifier mapping as a NameIDMappingProvider.
 //
 // The first identifier of a principal for a service provider is the one that PersistentNameIDProvider derives, so
-// a Store can be added to a deployment without changing an identifier. An identifier that was issued before then
+// the store can be added to a deployment without changing an identifier. An identifier that was issued before then
 // is recorded when the principal next signs in, and can't be managed or mapped until it is. A record is made when
 // the NameID of an assertion is resolved, which is before the response is sent.
 //
@@ -290,32 +305,30 @@ type PersistentNameIDStore interface {
 type ManagedPersistentNameIDProvider struct {
 	PersistentNameIDProvider
 
-	// Store keeps the identifiers. It is required.
-	Store PersistentNameIDStore
-
 	// IgnoreAllowCreate creates an identifier whether or not the NameIDPolicy of the request has AllowCreate
 	// set, which SAMLCore §3.4.1.1 forbids. It is for service providers that expect a persistent identifier and
 	// never send AllowCreate.
 	IgnoreAllowCreate bool
 }
 
-// Validate returns an error if the provider can't issue identifiers as it is configured, which an application can
-// check when it starts.
-func (p ManagedPersistentNameIDProvider) Validate() error {
-	if p.Store == nil {
-		return errors.New("the managed persistent NameID provider has no Store")
+// persistentNameIDStore returns the PersistentNameIDStore of the identity provider, or an error if it has none.
+func persistentNameIDStore(ctx context.Context, idp *IdentityProvider) (PersistentNameIDStore, error) {
+	if idp != nil && idp.Store != nil {
+		if store := idp.Store.GetPersistentNameIDStore(ctx); store != nil {
+			return store, nil
+		}
 	}
 
-	return p.PersistentNameIDProvider.Validate()
+	return nil, errors.New("the storage of the identity provider has no PersistentNameIDStore")
 }
 
 // NameID implements NameIDProvider. A persistent NameID is the one that is stored for the principal, with the
 // SPProvidedID that the service provider registered. If there is none, or it was terminated, one is created when
 // req.AllowCreate is set, and the error wraps ErrInvalidNameIDPolicy otherwise (SAMLCore §3.4.1.1). Any other
 // format is issued by Fallback.
-func (p ManagedPersistentNameIDProvider) NameID(r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
+func (p ManagedPersistentNameIDProvider) NameID(ctx context.Context, r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
 	if req.Format != string(PersistentNameIDFormat) {
-		return p.fallback().NameID(r, req, session)
+		return p.fallback().NameID(ctx, r, req, session)
 	}
 
 	principal, err := p.requestPrincipal(req, session)
@@ -328,17 +341,32 @@ func (p ManagedPersistentNameIDProvider) NameID(r *http.Request, req NameIDReque
 		serviceProvider = req.ServiceProvider.EntityID
 	}
 
-	return p.issue(r, req.NameQualifier, req.SPNameQualifier, principal, serviceProvider, req.AllowCreate)
+	return p.issue(ctx, req.IDP, req.NameQualifier, req.SPNameQualifier, principal, serviceProvider, req.AllowCreate)
 }
 
 // issue returns the persistent NameID of the principal in the namespace of nameQualifier and spNameQualifier for
 // the service provider with the entity ID, creating it if there is none and it may be created.
-func (p ManagedPersistentNameIDProvider) issue(r *http.Request, nameQualifier, spNameQualifier, principal, serviceProvider string, allowCreate bool) (*NameID, error) {
-	if p.Store == nil {
-		return nil, errors.New("the managed persistent NameID provider has no Store")
+func (p ManagedPersistentNameIDProvider) issue(ctx context.Context, idp *IdentityProvider, nameQualifier, spNameQualifier, principal, serviceProvider string, allowCreate bool) (*NameID, error) {
+	store, err := persistentNameIDStore(ctx, idp)
+	if err != nil {
+		return nil, err
 	}
 
-	record, err := p.Store.GetPersistentNameID(r, nameQualifier, spNameQualifier, principal)
+	var nameID *NameID
+
+	err = retryPersistentNameIDConflict(func() (err error) {
+		nameID, err = p.tryIssue(ctx, store, nameQualifier, spNameQualifier, principal, serviceProvider, allowCreate)
+
+		return err
+	})
+
+	return nameID, err
+}
+
+// tryIssue is issue, except that its error wraps ErrPersistentNameIDConflict if another request saved the record of the
+// principal first.
+func (p ManagedPersistentNameIDProvider) tryIssue(ctx context.Context, store PersistentNameIDStore, nameQualifier, spNameQualifier, principal, serviceProvider string, allowCreate bool) (*NameID, error) {
+	record, err := store.GetPersistentNameID(ctx, nameQualifier, spNameQualifier, principal)
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -353,19 +381,20 @@ func (p ManagedPersistentNameIDProvider) issue(r *http.Request, nameQualifier, s
 		return nil, fmt.Errorf("%w: the principal has no persistent NameID and the request does not allow one to be created", ErrInvalidNameIDPolicy)
 	}
 
-	created := PersistentNameIDRecord{NameQualifier: nameQualifier, SPNameQualifier: spNameQualifier, Principal: principal}
+	created := PersistentNameIDRecord{NameQualifier: nameQualifier, SPNameQualifier: spNameQualifier, Principal: principal, Revision: 1}
 
 	// Errata E12: a request after a Terminate is handled as if there had been no identifier, and the one that the
 	// service provider no longer accepts is not issued to it again.
 	if record != nil {
 		created.Generation = record.Generation + 1
+		created.Revision = record.Revision + 1
 	}
 
 	if created.Value, err = p.derive(nameQualifier, spNameQualifier, principal, created.Generation); err != nil {
 		return nil, err
 	}
 
-	if err = p.Store.SavePersistentNameID(r, created); err != nil {
+	if err = store.SavePersistentNameID(ctx, created); err != nil {
 		return nil, fmt.Errorf("cannot save the persistent NameID: %w", err)
 	}
 
@@ -377,11 +406,7 @@ func (p ManagedPersistentNameIDProvider) issue(r *http.Request, nameQualifier, s
 // omitted it is the service provider (SAMLCore §3.6.3). The error wraps ErrUnknownPrincipal unless the identifier
 // was issued and is still used. The store is asked before anything else is decided, so that every identifier
 // which names nobody takes as long as one that was never issued.
-func (p ManagedPersistentNameIDProvider) find(r *http.Request, nameQualifier, serviceProvider string, nameID *NameID) (*PersistentNameIDRecord, error) {
-	if p.Store == nil {
-		return nil, errors.New("the managed persistent NameID provider has no Store")
-	}
-
+func (p ManagedPersistentNameIDProvider) find(ctx context.Context, store PersistentNameIDStore, nameQualifier, serviceProvider string, nameID *NameID) (*PersistentNameIDRecord, error) {
 	if nameID == nil {
 		return nil, fmt.Errorf("%w: the request has no NameID", ErrUnknownPrincipal)
 	}
@@ -391,7 +416,7 @@ func (p ManagedPersistentNameIDProvider) find(r *http.Request, nameQualifier, se
 		spNameQualifier = serviceProvider
 	}
 
-	record, err := p.Store.FindPersistentNameID(r, nameQualifier, spNameQualifier, nameID.Value)
+	record, err := store.FindPersistentNameID(ctx, nameQualifier, spNameQualifier, nameID.Value)
 
 	switch {
 	case errors.Is(err, os.ErrNotExist) || (err == nil && record == nil):
@@ -411,37 +436,76 @@ func (p ManagedPersistentNameIDProvider) find(r *http.Request, nameQualifier, se
 
 // SetSPProvidedID implements NameIDManagementProvider. The alias is that of the service provider which sent the
 // request, also for an identifier of an affiliation.
-func (p ManagedPersistentNameIDProvider) SetSPProvidedID(r *http.Request, req *IdpManageNameIDRequest, spProvidedID string) error {
+func (p ManagedPersistentNameIDProvider) SetSPProvidedID(ctx context.Context, _ *http.Request, req *IdpManageNameIDRequest, spProvidedID string) error {
 	serviceProvider := req.ServiceProviderMetadata.EntityID
 
-	record, err := p.find(r, req.IDP.entityID(), serviceProvider, req.Request.NameID)
+	return p.change(ctx, req, func(record *PersistentNameIDRecord) {
+		if record.SPProvidedIDs == nil {
+			record.SPProvidedIDs = map[string]string{}
+		}
+
+		record.SPProvidedIDs[serviceProvider] = spProvidedID
+	})
+}
+
+// change makes a change to the record of the identifier that req names, whose SPProvidedIDs it may modify, and saves it.
+// It is made again to a fresh record if another request changed the record first, unless that request terminated the
+// identifier, when the error wraps ErrUnknownPrincipal.
+func (p ManagedPersistentNameIDProvider) change(ctx context.Context, req *IdpManageNameIDRequest, change func(record *PersistentNameIDRecord)) error {
+	store, err := persistentNameIDStore(ctx, req.IDP)
 	if err != nil {
 		return err
 	}
 
-	// The record may share its map with the store.
-	record.SPProvidedIDs = maps.Clone(record.SPProvidedIDs)
-	if record.SPProvidedIDs == nil {
-		record.SPProvidedIDs = map[string]string{}
+	return retryPersistentNameIDConflict(func() error {
+		record, err := p.find(ctx, store, req.IDP.entityID(ctx), req.ServiceProviderMetadata.EntityID, req.Request.NameID)
+		if err != nil {
+			return err
+		}
+
+		// The record may be shared with the store.
+		changed := *record
+		changed.SPProvidedIDs = maps.Clone(record.SPProvidedIDs)
+
+		change(&changed)
+
+		changed.Revision++
+
+		if err = store.SavePersistentNameID(ctx, changed); err != nil {
+			return fmt.Errorf("cannot save the persistent NameID: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// retryPersistentNameIDConflict calls attempt until its error doesn't wrap ErrPersistentNameIDConflict, at most
+// maxPersistentNameIDAttempts times, and returns its last error.
+func retryPersistentNameIDConflict(attempt func() error) error {
+	var err error
+
+	for range maxPersistentNameIDAttempts {
+		if err = attempt(); !errors.Is(err, ErrPersistentNameIDConflict) {
+			return err
+		}
 	}
 
-	record.SPProvidedIDs[serviceProvider] = spProvidedID
-
-	if err = p.Store.SavePersistentNameID(r, *record); err != nil {
-		return fmt.Errorf("cannot save the persistent NameID: %w", err)
-	}
-
-	return nil
+	return err
 }
 
 // SPProvidedID implements NameIDManagementProvider. An identifier without a NameQualifier has no alias, as the
 // namespace of its record is not known.
-func (p ManagedPersistentNameIDProvider) SPProvidedID(r *http.Request, serviceProviderEntityID string, nameID *NameID) (string, error) {
+func (p ManagedPersistentNameIDProvider) SPProvidedID(ctx context.Context, _ *http.Request, idp *IdentityProvider, serviceProviderEntityID string, nameID *NameID) (string, error) {
 	if nameID == nil || nameID.NameQualifier == "" {
 		return "", nil
 	}
 
-	record, err := p.find(r, nameID.NameQualifier, serviceProviderEntityID, nameID)
+	store, err := persistentNameIDStore(ctx, idp)
+	if err != nil {
+		return "", err
+	}
+
+	record, err := p.find(ctx, store, nameID.NameQualifier, serviceProviderEntityID, nameID)
 	if err != nil {
 		return "", err
 	}
@@ -453,26 +517,16 @@ func (p ManagedPersistentNameIDProvider) SPProvidedID(r *http.Request, servicePr
 // terminated and its alias is deleted, and the next one that is created for the principal is another. For an
 // identifier of an affiliation only the alias of the service provider which sent the request is deleted: the
 // identifier is that of every member, and one of them doesn't decide what the others are sent.
-func (p ManagedPersistentNameIDProvider) TerminateNameID(r *http.Request, req *IdpManageNameIDRequest) error {
+func (p ManagedPersistentNameIDProvider) TerminateNameID(ctx context.Context, _ *http.Request, req *IdpManageNameIDRequest) error {
 	serviceProvider := req.ServiceProviderMetadata.EntityID
 
-	record, err := p.find(r, req.IDP.entityID(), serviceProvider, req.Request.NameID)
-	if err != nil {
-		return err
-	}
-
-	if record.SPNameQualifier == serviceProvider {
-		record.Terminated, record.SPProvidedIDs = true, nil
-	} else {
-		record.SPProvidedIDs = maps.Clone(record.SPProvidedIDs)
-		delete(record.SPProvidedIDs, serviceProvider)
-	}
-
-	if err = p.Store.SavePersistentNameID(r, *record); err != nil {
-		return fmt.Errorf("cannot save the persistent NameID: %w", err)
-	}
-
-	return nil
+	return p.change(ctx, req, func(record *PersistentNameIDRecord) {
+		if record.SPNameQualifier == serviceProvider {
+			record.Terminated, record.SPProvidedIDs = true, nil
+		} else {
+			delete(record.SPProvidedIDs, serviceProvider)
+		}
+	})
 }
 
 // MapNameID implements NameIDMappingProvider. The identifier of the request must be a persistent one that this
@@ -480,10 +534,15 @@ func (p ManagedPersistentNameIDProvider) TerminateNameID(r *http.Request, req *I
 // identifier that is returned is the persistent one of the principal for the target, which is created if there is
 // none and req.AllowCreate is set. Another format than persistent can't be supplied, as there is no session to
 // take it from.
-func (p ManagedPersistentNameIDProvider) MapNameID(r *http.Request, req *IdpNameIDMappingRequest) (*NameID, error) {
-	nameQualifier := req.IDP.entityID()
+func (p ManagedPersistentNameIDProvider) MapNameID(ctx context.Context, _ *http.Request, req *IdpNameIDMappingRequest) (*NameID, error) {
+	store, err := persistentNameIDStore(ctx, req.IDP)
+	if err != nil {
+		return nil, err
+	}
 
-	record, err := p.find(r, nameQualifier, req.ServiceProviderMetadata.EntityID, req.Request.NameID)
+	nameQualifier := req.IDP.entityID(ctx)
+
+	record, err := p.find(ctx, store, nameQualifier, req.ServiceProviderMetadata.EntityID, req.Request.NameID)
 
 	if req.Format != "" && req.Format != string(PersistentNameIDFormat) {
 		return nil, fmt.Errorf("%w: only a persistent NameID can be mapped to", ErrInvalidNameIDPolicy)
@@ -495,7 +554,7 @@ func (p ManagedPersistentNameIDProvider) MapNameID(r *http.Request, req *IdpName
 
 	target := req.TargetMetadata.EntityID
 
-	return p.issue(r, nameQualifier, target, record.Principal, target, req.AllowCreate)
+	return p.issue(ctx, req.IDP, nameQualifier, target, record.Principal, target, req.AllowCreate)
 }
 
 // MemoryPersistentNameIDStore is a PersistentNameIDStore that keeps the identifiers in memory, for tests and
@@ -507,7 +566,7 @@ type MemoryPersistentNameIDStore struct {
 }
 
 // GetPersistentNameID implements PersistentNameIDStore.
-func (s *MemoryPersistentNameIDStore) GetPersistentNameID(_ *http.Request, nameQualifier, spNameQualifier, principal string) (*PersistentNameIDRecord, error) {
+func (s *MemoryPersistentNameIDStore) GetPersistentNameID(_ context.Context, nameQualifier, spNameQualifier, principal string) (*PersistentNameIDRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -522,7 +581,7 @@ func (s *MemoryPersistentNameIDStore) GetPersistentNameID(_ *http.Request, nameQ
 }
 
 // FindPersistentNameID implements PersistentNameIDStore.
-func (s *MemoryPersistentNameIDStore) FindPersistentNameID(_ *http.Request, nameQualifier, spNameQualifier, value string) (*PersistentNameIDRecord, error) {
+func (s *MemoryPersistentNameIDStore) FindPersistentNameID(_ context.Context, nameQualifier, spNameQualifier, value string) (*PersistentNameIDRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -538,16 +597,23 @@ func (s *MemoryPersistentNameIDStore) FindPersistentNameID(_ *http.Request, name
 }
 
 // SavePersistentNameID implements PersistentNameIDStore.
-func (s *MemoryPersistentNameIDStore) SavePersistentNameID(_ *http.Request, record PersistentNameIDRecord) error {
+func (s *MemoryPersistentNameIDStore) SavePersistentNameID(_ context.Context, record PersistentNameIDRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	key := [3]string{record.NameQualifier, record.SPNameQualifier, record.Principal}
+
+	// A record that isn't stored has Revision 0.
+	if record.Revision != s.records[key].Revision+1 {
+		return ErrPersistentNameIDConflict
+	}
 
 	if s.records == nil {
 		s.records = map[[3]string]PersistentNameIDRecord{}
 	}
 
 	record.SPProvidedIDs = maps.Clone(record.SPProvidedIDs)
-	s.records[[3]string{record.NameQualifier, record.SPNameQualifier, record.Principal}] = record
+	s.records[key] = record
 
 	return nil
 }

@@ -13,7 +13,7 @@ import (
 
 func TestResumeFormValues(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice"}
 		},

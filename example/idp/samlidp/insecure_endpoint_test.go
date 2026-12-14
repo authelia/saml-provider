@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,7 +31,7 @@ func TestOptionsAllowInsecureServiceProviderEndpoints(t *testing.T) {
 		AllowInsecureServiceProviderEndpoints: true,
 	})
 	require.NoError(t, err)
-	assert.True(t, server.IDP.AllowInsecureServiceProviderEndpoints)
+	assert.True(t, server.Config.AllowInsecureServiceProviderEndpoints)
 	server.AdminAuthorizer = func(*http.Request) bool { return true }
 
 	test := &ServerTest{Server: server}
@@ -62,7 +63,7 @@ func TestPutServiceChecksACSOfCurrentDescriptors(t *testing.T) {
 		descriptor("", "https://b.example.com/acs"))), http.StatusNoContent)
 
 	stored := Service{}
-	require.NoError(t, test.Store.Get("/services/b", &stored))
+	require.NoError(t, test.Store.Get(context.Background(), "/services/b", &stored))
 	assert.Len(t, stored.Metadata.SPSSODescriptors, 2)
 }
 

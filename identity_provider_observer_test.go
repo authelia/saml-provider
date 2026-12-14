@@ -17,7 +17,7 @@ import (
 func TestIDPNilObserverLogs(t *testing.T) {
 	t.Run("ServeSSO", func(t *testing.T) {
 		test := NewIdentityProviderTest(t)
-		test.IDP.Observer = nil
+		test.Config().Observer = nil
 		r := httptest.NewRequest("GET", "https://idp.example.com/saml/sso?SAMLRequest=%21", nil)
 		w := httptest.NewRecorder()
 		test.IDP.ServeSSO(w, r)
@@ -26,8 +26,8 @@ func TestIDPNilObserverLogs(t *testing.T) {
 
 	t.Run("ServeIDPInitiated", func(t *testing.T) {
 		test := NewIdentityProviderTest(t)
-		test.IDP.Observer = nil
-		test.IDP.SessionProvider = &mockSessionProvider{
+		test.Config().Observer = nil
+		test.Config().SessionProvider = &mockSessionProvider{
 			GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 				return &Session{ID: "session-id", NameID: "alice"}
 			},
@@ -42,7 +42,7 @@ func TestIDPNilObserverLogs(t *testing.T) {
 		logged := captureDefaultLog(t)
 
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.Observer = nil
+		test.Config().Observer = nil
 		req := attributeReleaseRequest(t, test, "3")
 		assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 0)
 		assert.Contains(t, logged.String(), "releasing no attributes")
@@ -50,7 +50,7 @@ func TestIDPNilObserverLogs(t *testing.T) {
 
 	t.Run("ServeSLO", func(t *testing.T) {
 		test := NewIdentityProviderTest(t)
-		test.IDP.Observer = nil
+		test.Config().Observer = nil
 		r := httptest.NewRequest("GET", "https://idp.example.com/saml/slo?"+url.Values{
 			"SAMLRequest": {"!"},
 		}.Encode(), nil)
@@ -62,7 +62,7 @@ func TestIDPNilObserverLogs(t *testing.T) {
 
 func TestUnauthenticatedIssuerCannotForgeALogLine(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.Observer = nil
+	test.Config().Observer = nil
 
 	for name, issuer := range map[string]string{
 		"line break":      "https://sp.example.com/x&#10;level=INFO msg=forged",

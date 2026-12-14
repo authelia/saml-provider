@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/xml"
@@ -45,7 +46,7 @@ func TestIDPLogoutRequestRefusedOverXMLLimits(t *testing.T) {
 			test, _ := logoutTestIDP(t)
 
 			logs := &bytes.Buffer{}
-			test.IDP.Observer = logObserver(logs)
+			test.Config().Observer = logObserver(logs)
 
 			request, err := test.SP.MakeLogoutRequest(logoutTestSLOURL, "alice")
 			require.NoError(t, err)
@@ -85,7 +86,7 @@ func TestIDPArtifactResolveRefusedOverXMLLimits(t *testing.T) {
 			assert.ErrorIs(t, err, errSOAPNotXML)
 			assert.Contains(t, logs.String(), "failed to read SOAP request: "+soapFaultStringEnvelope)
 
-			assert.Equal(t, 1, test.IDP.loadDefaultArtifactStore().Len())
+			assert.Equal(t, 1, test.Store().loadDefaultArtifactStore().Len())
 		})
 	}
 }
@@ -194,10 +195,10 @@ func TestMetadataRefusedOverXMLLimits(t *testing.T) {
 			})
 
 			t.Run("verifier", func(t *testing.T) {
-				signed, err := test.IDP.SignedMetadata()
+				signed, err := test.IDP.SignedMetadata(context.Background())
 				require.NoError(t, err)
 
-				verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.IDP.Certificate}}
+				verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.Config().Certificate}}
 
 				_, err = verifier.Verify(m.mutate(t, signed, "EntityDescriptor"))
 				assert.ErrorIs(t, err, m.err)

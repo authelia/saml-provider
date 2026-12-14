@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -65,10 +66,10 @@ func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 
 	t.Run("accepts what the default would not", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = nameIDProviderFunc{f: func(_ *http.Request, req NameIDRequest, _ *Session) (*NameID, error) {
+		test.Config().NameIDProvider = nameIDProviderFunc{f: func(_ *http.Request, req NameIDRequest, _ *Session) (*NameID, error) {
 			return &NameID{Format: string(PersistentNameIDFormat), SPNameQualifier: req.SPNameQualifier, Value: "alice"}, nil
 		}}
-		test.IDP.NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error { return nil })
+		test.Config().NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error { return nil })
 		response := serveSSOWithPolicy(t, test, &Session{ID: "s", NameID: "alice"}, &NameIDPolicy{Format: &email})
 		assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	})
@@ -78,7 +79,7 @@ func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 
 		var seen string
 
-		test.IDP.NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(req *IdpAuthnRequest, _ *Session) error {
+		test.Config().NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(req *IdpAuthnRequest, _ *Session) error {
 			seen = req.ServiceProviderMetadata.EntityID
 			return errors.New("not established for this service provider")
 		})
@@ -89,7 +90,7 @@ func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 
 func TestServeSSODoesNotSendNameIDPolicyErrorText(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
+	test.Config().NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
 		return errors.New("alice has no identifier")
 	})
 	response := serveSSOWithPolicy(t, test, &Session{ID: "s", NameID: "alice"}, &NameIDPolicy{})
@@ -98,7 +99,7 @@ func TestServeSSODoesNotSendNameIDPolicyErrorText(t *testing.T) {
 
 func TestServeIDPInitiatedSkipsNameIDPolicyEnforcer(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
+	test.Config().NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
 		t.Error("the enforcer must not run")
 		return nil
 	})
@@ -119,14 +120,14 @@ func TestServeSSONeverAssertsEncryptedFormatFromSession(t *testing.T) {
 
 type nameIDPolicyEnforcerFunc func(*IdpAuthnRequest, *Session) error
 
-func (f nameIDPolicyEnforcerFunc) EnforceNameIDPolicy(req *IdpAuthnRequest, session *Session) error {
+func (f nameIDPolicyEnforcerFunc) EnforceNameIDPolicy(_ context.Context, req *IdpAuthnRequest, session *Session) error {
 	return f(req, session)
 }
 
 func serveSSOWithPolicy(t *testing.T, test *IdentityProviderTest, session *Session, policy *NameIDPolicy) Response {
 	t.Helper()
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
 	}
 

@@ -16,7 +16,7 @@ import (
 
 func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 	test := issuanceTestIDP(t)
-	bits := test.IDP.Key.(*rsa.PrivateKey).N.BitLen()
+	bits := test.Config().Key.(*rsa.PrivateKey).N.BitLen()
 
 	metadata := test.SP.Metadata()
 	algorithmsListed([]SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits * 2}}, nil)(metadata)
@@ -34,7 +34,7 @@ func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var observer RecordingObserver
 
-			test.IDP.Observer = &observer
+			test.Config().Observer = &observer
 
 			_, err := test.IDP.issuance(IssuanceRequest{ServiceProviderMetadata: metadata, AuthnRequest: tc.request})
 			require.NoError(t, err)
@@ -55,7 +55,7 @@ func TestInvalidSubjectIDWarningIsVerifiedAsItsRequest(t *testing.T) {
 
 		var observer RecordingObserver
 
-		test.IDP.Observer = &observer
+		test.Config().Observer = &observer
 
 		req := attributeReleaseRequest(t, test, "", wanted)
 		req.requestAuthenticated = authenticated
@@ -82,7 +82,7 @@ func TestLogoutParticipantPartialLogoutIsWarning(t *testing.T) {
 
 			var observer RecordingObserver
 
-			f.test.IDP.Observer = &observer
+			f.test.Config().Observer = &observer
 
 			w := f.startLogout(t)
 			w = serveSLO(f.test, respondAsSPWithStatusCode(t, f.a, sentLogoutRequest(t, w), tc.code))
@@ -111,13 +111,13 @@ func TestLogoutResponseWriteFailureKeepsBothCauses(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 
 	policyErr := errors.New("no issuance for this service provider")
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(IssuanceRequest) (Issuance, error) {
+	test.Config().IssuancePolicy = issuancePolicyFunc(func(IssuanceRequest) (Issuance, error) {
 		return Issuance{}, policyErr
 	})
 
 	var observer RecordingObserver
 
-	test.IDP.Observer = &observer
+	test.Config().Observer = &observer
 
 	metadata := test.SP.Metadata()
 	req := &IdpLogoutRequest{
@@ -166,8 +166,8 @@ func TestServeSSOReportsRefusalOfSessionProvider(t *testing.T) {
 
 			var observer RecordingObserver
 
-			test.IDP.Observer = &observer
-			test.IDP.SessionProvider = &mockSessionProvider{
+			test.Config().Observer = &observer
+			test.Config().SessionProvider = &mockSessionProvider{
 				GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 					return tc.get(w, req)
 				},

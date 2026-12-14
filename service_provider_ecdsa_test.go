@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
@@ -136,7 +137,7 @@ func TestIDPEncryptsToSPOfferingECDSACertificate(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 			require.NoError(t, err)
-			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
+			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 
 			descriptor := KeyDescriptor{Use: use}
 			descriptor.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: base64.StdEncoding.EncodeToString(ecdsaCert.Raw)}}

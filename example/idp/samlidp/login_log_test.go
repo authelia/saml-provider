@@ -2,6 +2,7 @@ package samlidp
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,7 +32,7 @@ func TestLoginUsernameCannotForgeALogLine(t *testing.T) {
 			if tc.known {
 				hash, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
 				require.NoError(t, err)
-				require.NoError(t, test.Store.Put("/users/"+user, User{Name: user, HashedPassword: hash}))
+				require.NoError(t, test.Store.Put(context.Background(), "/users/"+user, User{Name: user, HashedPassword: hash}))
 			}
 
 			var output bytes.Buffer

@@ -9,7 +9,7 @@ import (
 const MaxRelayStateLength = 80
 
 // ErrRelayStateTooLong is matched by the error for a message that would be sent with a RelayState that is longer than
-// MaxRelayStateLength. See ServiceProvider.AllowLongRelayState and IdentityProvider.AllowLongRelayState.
+// MaxRelayStateLength. See ServiceProvider.AllowLongRelayState and IdentityProviderConfig.AllowLongRelayState.
 var ErrRelayStateTooLong = errors.New("saml: the RelayState is too long")
 
 // CheckRelayState returns an error that matches ErrRelayStateTooLong if relayState is too long to be sent with a request

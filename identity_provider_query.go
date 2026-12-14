@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -31,7 +32,7 @@ const (
 // encrypted, so this bounds the work of one request.
 const maxAssertionIDRefs = 32
 
-// QuerySessionProvider is an optional interface of a SessionProvider, which is required to serve an
+// QuerySessionProvider is set in IdentityProviderStore.QuerySessionProvider, and is required to serve an
 // AttributeQuery or an AuthnQuery. Without it those requests receive a Responder status with
 // RequestUnsupported, and their services are not listed in the metadata.
 //
@@ -51,7 +52,7 @@ type QuerySessionProvider interface {
 	// assertion unchanged.
 	//
 	// An error sends a Responder status, and is not sent to the service provider.
-	GetQuerySubject(r *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error)
+	GetQuerySubject(ctx context.Context, r *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error)
 
 	// GetAuthnSessions returns the active sessions of the principal that nameID identifies for the service
 	// provider of req, for an AuthnQuery, each of which is stated with its CreateTime, Index,
@@ -61,12 +62,12 @@ type QuerySessionProvider interface {
 	// Success status with no assertion (SAMLCore §3.3.4).
 	//
 	// An error sends a Responder status, and is not sent to the service provider.
-	GetAuthnSessions(r *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error)
+	GetAuthnSessions(ctx context.Context, r *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error)
 }
 
 // AssertionStore keeps the assertions that the identity provider issues, so that a service provider can fetch
 // one by its ID with an AssertionIDRequest (SAMLCore §3.3.1) or on the SAML URI binding (SAMLBind §3.7). It is the
-// IdentityProvider.AssertionStore field.
+// IdentityProviderStore.AssertionStore field.
 type AssertionStore interface {
 	// SaveAssertion is called with each assertion as issued: by single sign-on, and for the answer to an
 	// AttributeQuery or AuthnQuery. assertion belongs to the store, which must keep every field of it. The
@@ -74,14 +75,14 @@ type AssertionStore interface {
 	// be stored as carefully as a session.
 	//
 	// An error is reported to the Observer and doesn't fail the request that issued the assertion.
-	SaveAssertion(r *http.Request, assertion *StoredAssertion) error
+	SaveAssertion(ctx context.Context, assertion *StoredAssertion) error
 
-	// GetAssertion returns the saved assertion with that ID, as it was saved, or nil and no error if it is
-	// unknown or has expired. The assertion is only returned to the service provider it was issued to, and is
-	// not modified. r is a request from the server of the service provider.
+	// GetAssertion returns the saved assertion with that ID, as it was saved, or an error that wraps
+	// [os.ErrNotExist] if it is unknown or has expired. The assertion is only returned to the service provider it was
+	// issued to, and is not modified. The ctx is that of a request from the server of the service provider.
 	//
-	// An error sends a Responder status, and is not sent to the service provider.
-	GetAssertion(r *http.Request, id string) (*StoredAssertion, error)
+	// Another error sends a Responder status, and is not sent to the service provider.
+	GetAssertion(ctx context.Context, id string) (*StoredAssertion, error)
 }
 
 // StoredAssertion is an assertion that an AssertionStore keeps.
@@ -143,8 +144,8 @@ type queryHeader struct {
 
 // ServeAttributeQuery handles a SAML AttributeQuery from a service provider on the SOAP binding, at
 // AttributeServiceURL, and answers on the same connection with a signed Response in a SOAP envelope (SAMLProfiles
-// §6, SAMLCore §3.3.2.3). The SessionProvider must implement QuerySessionProvider, which finds the principal that
-// the Subject of the query names.
+// §6, SAMLCore §3.3.2.3). The identity provider must have a QuerySessionProvider, which finds the
+// principal that the Subject of the query names.
 //
 // The attributes are those that single sign-on can state about the principal, released by the
 // AttributeReleasePolicy, and then narrowed to the ones the query names. DefaultAttributeReleasePolicy releases no
@@ -174,13 +175,13 @@ type queryHeader struct {
 // StatusMethodNotAllowed, one that is not a SOAP 1.1 envelope gets a Client fault, and a failure to sign or write
 // the response gets a Server fault.
 func (idp *IdentityProvider) ServeAttributeQuery(w http.ResponseWriter, r *http.Request) {
-	idp.serveQuery(w, r, attributeQueryMessage, idp.AttributeServiceURL)
+	idp.serveQuery(w, r, attributeQueryMessage, idp.Config.GetAttributeServiceURL(requestContext(r)))
 }
 
 // ServeAuthnQuery handles a SAML AuthnQuery from a service provider on the SOAP binding, at AuthnQueryServiceURL,
 // and answers on the same connection with a signed Response in a SOAP envelope (SAMLProfiles §6, SAMLCore
-// §3.3.2.2). The SessionProvider must implement QuerySessionProvider, which finds the sessions of the principal
-// that the Subject of the query names. Nobody is authenticated by a query.
+// §3.3.2.2). The identity provider must have a QuerySessionProvider, which finds the sessions of the
+// principal that the Subject of the query names. Nobody is authenticated by a query.
 //
 // The sessions are narrowed to the one with the SessionIndex of the query, if it has one, and to those that the
 // AuthnContextEnforcer finds to satisfy its RequestedAuthnContext, if it has one. The answer is one assertion with
@@ -189,7 +190,7 @@ func (idp *IdentityProvider) ServeAttributeQuery(w http.ResponseWriter, r *http.
 //
 // Requests are authenticated and refused as ServeAttributeQuery describes.
 func (idp *IdentityProvider) ServeAuthnQuery(w http.ResponseWriter, r *http.Request) {
-	idp.serveQuery(w, r, authnQueryMessage, idp.AuthnQueryServiceURL)
+	idp.serveQuery(w, r, authnQueryMessage, idp.Config.GetAuthnQueryServiceURL(requestContext(r)))
 }
 
 // ServeAssertionIDRequest handles a SAML AssertionIDRequest from a service provider on the SOAP binding, at
@@ -208,7 +209,7 @@ func (idp *IdentityProvider) ServeAuthnQuery(w http.ResponseWriter, r *http.Requ
 //
 // Requests are authenticated and refused as ServeAttributeQuery describes.
 func (idp *IdentityProvider) ServeAssertionIDRequest(w http.ResponseWriter, r *http.Request) {
-	idp.serveQuery(w, r, assertionIDRequestMessage, idp.AssertionIDRequestServiceURL)
+	idp.serveQuery(w, r, assertionIDRequestMessage, idp.Config.GetAssertionIDRequestServiceURL(requestContext(r)))
 }
 
 // serveQuery handles a request of the assertion query and request protocol whose local name must be message, at
@@ -236,7 +237,7 @@ func (idp *IdentityProvider) serveQuery(w http.ResponseWriter, r *http.Request, 
 		IDP:           idp,
 		HTTPRequest:   r,
 		RequestBuffer: soap.Body,
-		Now:           idp.now(),
+		Now:           idp.now(requestContext(r)),
 		message:       message,
 		endpoint:      endpoint.String(),
 	}
@@ -385,7 +386,7 @@ func (req *IdpQueryRequest) checkReplay() error {
 	}
 
 	return req.IDP.checkReplay(requestContext(req.HTTPRequest), kind, header.Issuer.Value, header.ID,
-		header.IssueInstant.Add(req.IDP.maxIssueDelay()))
+		header.IssueInstant.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))))
 }
 
 // unmarshal replaces the request field of the message of the service with one that decode fills.
@@ -468,7 +469,7 @@ func (req *IdpQueryRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew().checkIssueInstant("request", header.IssueInstant, req.Now, req.IDP.maxIssueDelay()); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", header.IssueInstant, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -558,7 +559,7 @@ func (req *IdpQueryRequest) encryptedSubject(encryptedIDEl *etree.Element) (quer
 		return querySubject{}, ErrRequestUnsupported.WithDebug("the Subject of the query has an EncryptedID, and the service provider has no encryption key to send it back to")
 	}
 
-	decrypter, err := req.IDP.elementDecrypter()
+	decrypter, err := req.IDP.elementDecrypter(requestContext(req.HTTPRequest))
 
 	var nameID *NameID
 	if err == nil {
@@ -610,9 +611,9 @@ func subjectIdentifiers(request *etree.Element) []*etree.Element {
 // answerAttributeQuery returns the assertion that states the attributes an AttributeQuery asks for, or none if
 // no attribute is released.
 func (req *IdpQueryRequest) answerAttributeQuery() ([]*etree.Element, error) {
-	provider, ok := req.IDP.SessionProvider.(QuerySessionProvider)
-	if !ok {
-		return nil, ErrNotImplemented.WithDebug("the session provider does not implement QuerySessionProvider")
+	provider := req.IDP.Store.GetQuerySessionProvider(requestContext(req.HTTPRequest))
+	if provider == nil {
+		return nil, ErrNotImplemented.WithDebug("the identity provider has no QuerySessionProvider")
 	}
 
 	query := req.AttributeQuery
@@ -626,7 +627,7 @@ func (req *IdpQueryRequest) answerAttributeQuery() ([]*etree.Element, error) {
 		return nil, err
 	}
 
-	session, err := provider.GetQuerySubject(req.HTTPRequest, req, subject.NameID)
+	session, err := provider.GetQuerySubject(requestContext(req.HTTPRequest), req.HTTPRequest, req, subject.NameID)
 	if err != nil {
 		return nil, fmt.Errorf("cannot find the subject of the query: %w", err)
 	}
@@ -646,7 +647,7 @@ func (req *IdpQueryRequest) answerAttributeQuery() ([]*etree.Element, error) {
 		return nil, fmt.Errorf("cannot collect attributes: %w", err)
 	}
 
-	released, err := req.IDP.attributeReleasePolicy().ReleaseAttributes(AttributeReleaseRequest{
+	released, err := req.IDP.attributeReleasePolicy(requestContext(req.HTTPRequest)).ReleaseAttributes(requestContext(req.HTTPRequest), AttributeReleaseRequest{
 		HTTPRequest:             req.HTTPRequest,
 		ServiceProviderMetadata: req.ServiceProviderMetadata,
 		Ceiling:                 ceiling,
@@ -723,9 +724,9 @@ func narrowToQueriedAttributes(queried, attributes []Attribute) []Attribute {
 // answerAuthnQuery returns the assertion that states the authentications an AuthnQuery asks for, or none if
 // there is none to state.
 func (req *IdpQueryRequest) answerAuthnQuery() ([]*etree.Element, error) {
-	provider, ok := req.IDP.SessionProvider.(QuerySessionProvider)
-	if !ok {
-		return nil, ErrNotImplemented.WithDebug("the session provider does not implement QuerySessionProvider")
+	provider := req.IDP.Store.GetQuerySessionProvider(requestContext(req.HTTPRequest))
+	if provider == nil {
+		return nil, ErrNotImplemented.WithDebug("the identity provider has no QuerySessionProvider")
 	}
 
 	query := req.AuthnQuery
@@ -735,12 +736,12 @@ func (req *IdpQueryRequest) answerAuthnQuery() ([]*etree.Element, error) {
 		return nil, err
 	}
 
-	sessions, err := provider.GetAuthnSessions(req.HTTPRequest, req, subject.NameID)
+	sessions, err := provider.GetAuthnSessions(requestContext(req.HTTPRequest), req.HTTPRequest, req, subject.NameID)
 	if err != nil {
 		return nil, fmt.Errorf("cannot find the sessions of the subject of the query: %w", err)
 	}
 
-	enforcer := req.IDP.authnContextEnforcer()
+	enforcer := req.IDP.authnContextEnforcer(requestContext(req.HTTPRequest))
 
 	var statements []AuthnStatement
 
@@ -751,7 +752,7 @@ func (req *IdpQueryRequest) answerAuthnQuery() ([]*etree.Element, error) {
 			continue
 		}
 
-		if query.RequestedAuthnContext != nil && enforcer.SatisfiesAuthnContext(query.RequestedAuthnContext, session) != nil {
+		if query.RequestedAuthnContext != nil && enforcer.SatisfiesAuthnContext(requestContext(req.HTTPRequest), query.RequestedAuthnContext, session) != nil {
 			continue
 		}
 
@@ -789,7 +790,7 @@ func sessionSubjectLocality(session *Session) *SubjectLocality {
 // service provider, each as it was signed, and encrypted again if the service provider has an encryption key and
 // the IssuancePolicy doesn't give NoAssertionEncryption for it.
 func (req *IdpQueryRequest) answerAssertionIDRequest() ([]*etree.Element, error) {
-	store := req.IDP.AssertionStore
+	store := req.IDP.Store.GetAssertionStore(requestContext(req.HTTPRequest))
 	if store == nil {
 		return nil, ErrNotImplemented.WithDebug("the identity provider has no AssertionStore")
 	}
@@ -820,7 +821,7 @@ func (req *IdpQueryRequest) answerAssertionIDRequest() ([]*etree.Element, error)
 
 		seen = append(seen, id)
 
-		stored, err := store.GetAssertion(req.HTTPRequest, id)
+		stored, err := storedAssertion(req.HTTPRequest, store, id)
 		if err != nil {
 			return nil, fmt.Errorf("cannot get an assertion: %w", err)
 		}
@@ -840,6 +841,20 @@ func (req *IdpQueryRequest) answerAssertionIDRequest() ([]*etree.Element, error)
 	}
 
 	return assertions, nil
+}
+
+// storedAssertion returns the assertion with the ID from the store, or nil if there is none.
+func storedAssertion(r *http.Request, store AssertionStore, id string) (*StoredAssertion, error) {
+	stored, err := store.GetAssertion(requestContext(r), id)
+
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+
+	return stored, nil
 }
 
 // isFor reports whether the stored assertion is the SAML assertion with that ID and was issued to the service
@@ -920,12 +935,12 @@ func (req *IdpQueryRequest) newAssertion(nameID *NameID) *Assertion {
 		Version:      "2.0",
 		Issuer: Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  req.IDP.entityID(),
+			Value:  req.IDP.entityID(requestContext(req.HTTPRequest)),
 		},
 		Subject: &Subject{NameID: nameID},
 		Conditions: &Conditions{
-			NotBefore:    req.Now.Add(-time.Duration(req.IDP.clockSkew())),
-			NotOnOrAfter: req.Now.Add(req.IDP.maxIssueDelay()),
+			NotBefore:    req.Now.Add(-time.Duration(req.IDP.clockSkew(requestContext(req.HTTPRequest)))),
+			NotOnOrAfter: req.Now.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))),
 			AudienceRestrictions: []AudienceRestriction{
 				{Audiences: []Audience{{Value: req.ServiceProviderMetadata.EntityID}}},
 			},
@@ -968,7 +983,7 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 		IssueInstant: req.Now,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  req.IDP.entityID(),
+			Value:  req.IDP.entityID(requestContext(req.HTTPRequest)),
 		},
 		Status: status,
 	}
@@ -1019,7 +1034,7 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 // one, with whether it is sent encrypted as a whole. A failure is reported as an EventStore, and doesn't stop the
 // assertion being issued.
 func (req *IdpAuthnRequest) saveAssertion(signedAssertionEl *etree.Element, encrypted bool) {
-	if req.IDP == nil || req.IDP.AssertionStore == nil || req.ServiceProviderMetadata == nil {
+	if req.IDP == nil || req.IDP.Store.GetAssertionStore(requestContext(req.HTTPRequest)) == nil || req.ServiceProviderMetadata == nil {
 		return
 	}
 
@@ -1028,7 +1043,7 @@ func (req *IdpAuthnRequest) saveAssertion(signedAssertionEl *etree.Element, encr
 		notOnOrAfter = req.Assertion.Conditions.NotOnOrAfter
 	}
 
-	err := req.IDP.AssertionStore.SaveAssertion(req.HTTPRequest, &StoredAssertion{
+	err := req.IDP.Store.GetAssertionStore(requestContext(req.HTTPRequest)).SaveAssertion(requestContext(req.HTTPRequest), &StoredAssertion{
 		Assertion:       signedAssertionEl.Copy(),
 		ServiceProvider: req.ServiceProviderMetadata.EntityID,
 		NotOnOrAfter:    notOnOrAfter,
@@ -1044,8 +1059,8 @@ func (req *IdpAuthnRequest) saveAssertion(signedAssertionEl *etree.Element, encr
 // AuthnAuthorityDescriptor (SAMLMeta §2.4.5) with a QuerySessionProvider, and an AssertionIDRequestService in
 // those and in the IDPSSODescriptor (SAMLMeta §2.4.3) with an AssertionStore: one on the SOAP binding, and one on
 // the URI binding with a URIRequesterAuthenticator too (SAMLBind §3.7.5.5).
-func (idp *IdentityProvider) addQueryMetadata(ed *EntityDescriptor, keyDescriptors []KeyDescriptor, nameIDFormats []NameIDFormat) {
-	_, queries := idp.SessionProvider.(QuerySessionProvider)
+func (idp *IdentityProvider) addQueryMetadata(ctx context.Context, ed *EntityDescriptor, keyDescriptors []KeyDescriptor, nameIDFormats []NameIDFormat) {
+	queries := idp.Store.GetQuerySessionProvider(ctx) != nil
 
 	role := RoleDescriptor{
 		ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
@@ -1053,29 +1068,29 @@ func (idp *IdentityProvider) addQueryMetadata(ed *EntityDescriptor, keyDescripto
 	}
 
 	var assertionIDRequestServices []Endpoint
-	if idp.AssertionStore != nil && idp.AssertionIDRequestServiceURL.String() != "" {
-		assertionIDRequestServices = []Endpoint{{Binding: SOAPBinding, Location: idp.AssertionIDRequestServiceURL.String()}}
+	if idp.Store.GetAssertionStore(ctx) != nil && urlString(idp.Config.GetAssertionIDRequestServiceURL(ctx)) != "" {
+		assertionIDRequestServices = []Endpoint{{Binding: SOAPBinding, Location: urlString(idp.Config.GetAssertionIDRequestServiceURL(ctx))}}
 	}
 
-	if idp.assertionURIEnabled() {
-		assertionIDRequestServices = append(assertionIDRequestServices, Endpoint{Binding: URIBinding, Location: idp.AssertionURIURL.String()})
+	if idp.assertionURIEnabled(ctx) {
+		assertionIDRequestServices = append(assertionIDRequestServices, Endpoint{Binding: URIBinding, Location: urlString(idp.Config.GetAssertionURIURL(ctx))})
 	}
 
 	ed.IDPSSODescriptors[0].AssertionIDRequestServices = assertionIDRequestServices
 
-	if queries && idp.AuthnQueryServiceURL.String() != "" {
+	if queries && urlString(idp.Config.GetAuthnQueryServiceURL(ctx)) != "" {
 		ed.AuthnAuthorityDescriptors = []AuthnAuthorityDescriptor{{
 			RoleDescriptor:             role,
-			AuthnQueryServices:         []Endpoint{{Binding: SOAPBinding, Location: idp.AuthnQueryServiceURL.String()}},
+			AuthnQueryServices:         []Endpoint{{Binding: SOAPBinding, Location: urlString(idp.Config.GetAuthnQueryServiceURL(ctx))}},
 			AssertionIDRequestServices: assertionIDRequestServices,
 			NameIDFormats:              nameIDFormats,
 		}}
 	}
 
-	if queries && idp.AttributeServiceURL.String() != "" {
+	if queries && urlString(idp.Config.GetAttributeServiceURL(ctx)) != "" {
 		ed.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{{
 			RoleDescriptor:             role,
-			AttributeServices:          []Endpoint{{Binding: SOAPBinding, Location: idp.AttributeServiceURL.String()}},
+			AttributeServices:          []Endpoint{{Binding: SOAPBinding, Location: urlString(idp.Config.GetAttributeServiceURL(ctx))}},
 			AssertionIDRequestServices: assertionIDRequestServices,
 			NameIDFormats:              nameIDFormats,
 		}}

@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,7 +24,7 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 	})
 
 	sp := &f.test.SP
-	handler := f.test.IDP.Handler()
+	handler := f.test.IDP.Handler(context.Background())
 
 	serve := func(r *http.Request) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -134,7 +135,7 @@ func TestHandlerSOAPServicesWithoutFrontChannel(t *testing.T) {
 		}
 	})
 
-	handler := f.test.IDP.Handler()
+	handler := f.test.IDP.Handler(context.Background())
 
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, soapURL, nil))
@@ -159,14 +160,14 @@ func TestHandlerSOAPServicesWithoutFrontChannel(t *testing.T) {
 
 func TestHandlerDoesNotPanicOnSharedPaths(t *testing.T) {
 	t.Run("nothing set", func(t *testing.T) {
-		assert.True(t, (&IdentityProvider{Clock: testClock{}}).Handler() != nil)
+		assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).Handler(context.Background()) != nil)
 
 		f := newQueryFixture(t)
-		f.test.IDP.MetadataURL, f.test.IDP.SSOURL = url.URL{}, url.URL{}
-		f.test.IDP.EntityID = "https://idp.example.com/metadata"
+		f.test.Config().MetadataURL, f.test.Config().SSOURL = url.URL{}, url.URL{}
+		f.test.Config().EntityID = "https://idp.example.com/metadata"
 
 		w := httptest.NewRecorder()
-		f.test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/anything", nil))
+		f.test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/anything", nil))
 
 		assert.Equal(t, w.Code, http.StatusOK)
 		assert.Contains(t, w.Body.String(), "EntityDescriptor")
@@ -174,7 +175,7 @@ func TestHandlerDoesNotPanicOnSharedPaths(t *testing.T) {
 
 	t.Run("every URL the same", func(t *testing.T) {
 		f := newHandlerFixture(t, func(string) string { return handlerTestSharedURL })
-		handler := f.test.IDP.Handler()
+		handler := f.test.IDP.Handler(context.Background())
 
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, handlerTestSharedURL, nil))
@@ -193,7 +194,7 @@ type handlerSessionProvider struct {
 	*querySessionProvider
 }
 
-func (p *handlerSessionProvider) GetECPSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+func (p *handlerSessionProvider) GetECPSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 	return &Session{ID: "session-one", Index: "index-one", CreateTime: testNow(), NameID: "alice", UserName: "alice"}
 }
 
@@ -214,16 +215,16 @@ func newHandlerFixture(t *testing.T, urlOf func(field string) string) *queryFixt
 	}
 
 	idp := &f.test.IDP
-	idp.SessionProvider = &handlerSessionProvider{f.provider}
-	idp.MetadataURL = mustParseURL(urlOf("MetadataURL"))
-	idp.SSOURL = mustParseURL(urlOf("SSOURL"))
-	idp.LogoutURL = mustParseURL(urlOf("LogoutURL"))
-	idp.SOAPLogoutURL = mustParseURL(urlOf("SOAPLogoutURL"))
-	idp.ECPURL = mustParseURL(urlOf("ECPURL"))
-	idp.ArtifactResolutionURL = mustParseURL(urlOf("ArtifactResolutionURL"))
-	idp.AttributeServiceURL = mustParseURL(urlOf("AttributeServiceURL"))
-	idp.AuthnQueryServiceURL = mustParseURL(urlOf("AuthnQueryServiceURL"))
-	idp.AssertionIDRequestServiceURL = mustParseURL(urlOf("AssertionIDRequestServiceURL"))
+	useSessionProvider(idp, &handlerSessionProvider{f.provider})
+	idpConfig(idp).MetadataURL = mustParseURL(urlOf("MetadataURL"))
+	idpConfig(idp).SSOURL = mustParseURL(urlOf("SSOURL"))
+	idpConfig(idp).LogoutURL = mustParseURL(urlOf("LogoutURL"))
+	idpConfig(idp).SOAPLogoutURL = mustParseURL(urlOf("SOAPLogoutURL"))
+	idpConfig(idp).ECPURL = mustParseURL(urlOf("ECPURL"))
+	idpConfig(idp).ArtifactResolutionURL = mustParseURL(urlOf("ArtifactResolutionURL"))
+	idpConfig(idp).AttributeServiceURL = mustParseURL(urlOf("AttributeServiceURL"))
+	idpConfig(idp).AuthnQueryServiceURL = mustParseURL(urlOf("AuthnQueryServiceURL"))
+	idpConfig(idp).AssertionIDRequestServiceURL = mustParseURL(urlOf("AssertionIDRequestServiceURL"))
 
 	return f
 }

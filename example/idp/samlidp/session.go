@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -35,12 +36,12 @@ var sessionMaxAge = time.Hour
 //
 // If neither credentials nor a valid session cookie exist, this function
 // sends a login form and returns nil.
-func (s *Server) GetSession(w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
+func (s *Server) GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
 	if hasCredentials(r) {
-		return s.authenticate(w, r, req)
+		return s.authenticate(ctx, w, r, req)
 	}
 
-	session, err := s.existingSession(r)
+	session, err := s.existingSession(ctx, r)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return nil
@@ -50,19 +51,19 @@ func (s *Server) GetSession(w http.ResponseWriter, r *http.Request, req *saml.Id
 		return session
 	}
 
-	s.sendLoginForm(w, req, "")
+	s.sendLoginForm(ctx, w, req, "")
 
 	return nil
 }
 
 // GetPassiveSession implements saml.PassiveSessionProvider. It returns the existing session. This
 // server only authenticates with a login form, so it can't satisfy ForceAuthn without interaction.
-func (s *Server) GetPassiveSession(r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
+func (s *Server) GetPassiveSession(ctx context.Context, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
 	if req.Request.ForceAuthn != nil && *req.Request.ForceAuthn {
 		return nil
 	}
 
-	session, err := s.existingSession(r)
+	session, err := s.existingSession(ctx, r)
 	if err != nil {
 		s.logger.Printf("ERROR: cannot read session: %s", err)
 		return nil
@@ -73,12 +74,12 @@ func (s *Server) GetPassiveSession(r *http.Request, req *saml.IdpAuthnRequest) *
 
 // GetForcedSession implements saml.ForceAuthnSessionProvider. It authenticates with the credentials in
 // the request or else sends a login form, and doesn't consider any existing session.
-func (s *Server) GetForcedSession(w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
+func (s *Server) GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
 	if hasCredentials(r) {
-		return s.authenticate(w, r, req)
+		return s.authenticate(ctx, w, r, req)
 	}
 
-	s.sendLoginForm(w, req, "")
+	s.sendLoginForm(ctx, w, req, "")
 
 	return nil
 }
@@ -90,7 +91,7 @@ func hasCredentials(r *http.Request) bool {
 
 // authenticate creates a session from the credentials in the request, or else sends a login form with
 // an English-language toast telling the user their password was invalid and returns nil.
-func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
+func (s *Server) authenticate(ctx context.Context, w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
 	// Credentials from another site would log the browser in as a user of that site's choosing.
 	// Service providers post their requests from their own sites, so only a post with credentials
 	// is checked.
@@ -103,16 +104,16 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 
 	// The username is logged quoted, as it is whatever the request has, which could otherwise forge a line of the log.
 	user := User{}
-	if err := s.Store.Get(fmt.Sprintf("/users/%s", r.PostForm.Get("user")), &user); err != nil {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/users/%s", r.PostForm.Get("user")), &user); err != nil {
 		s.logger.Printf("ERROR: User %q doesn't exist", r.PostForm.Get("user"))
-		s.sendLoginForm(w, req, "Invalid username or password")
+		s.sendLoginForm(ctx, w, req, "Invalid username or password")
 
 		return nil
 	}
 
 	if err := bcrypt.CompareHashAndPassword(user.HashedPassword, []byte(r.PostForm.Get("password"))); err != nil {
 		s.logger.Printf("ERROR: Invalid password for user %q", r.PostForm.Get("user"))
-		s.sendLoginForm(w, req, "Invalid username or password")
+		s.sendLoginForm(ctx, w, req, "Invalid username or password")
 
 		return nil
 	}
@@ -134,7 +135,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 	}
 
 	stored := storedSession{Session: *session, UserRevision: user.Revision}
-	if err := s.Store.Put(fmt.Sprintf("/sessions/%s", session.ID), &stored); err != nil {
+	if err := s.Store.Put(ctx, fmt.Sprintf("/sessions/%s", session.ID), &stored); err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return nil
 	}
@@ -164,7 +165,7 @@ func (s *Server) checkLoginOrigin(r *http.Request) error {
 		return nil
 	}
 
-	want := s.IDP.SSOURL.Scheme + "://" + s.IDP.SSOURL.Host
+	want := s.Config.SSOURL.Scheme + "://" + s.Config.SSOURL.Host
 	if !strings.EqualFold(origin, want) {
 		return fmt.Errorf("origin %q is not %q", origin, want)
 	}
@@ -174,14 +175,14 @@ func (s *Server) checkLoginOrigin(r *http.Request) error {
 
 // existingSession returns the session of the cookie in the request, or nil if it doesn't have a
 // current one.
-func (s *Server) existingSession(r *http.Request) (*saml.Session, error) {
+func (s *Server) existingSession(ctx context.Context, r *http.Request) (*saml.Session, error) {
 	sessionCookie, err := r.Cookie("session")
 	if err != nil {
 		return nil, nil //nolint:nilerr // A missing cookie means that there is no session.
 	}
 
 	stored := storedSession{}
-	if err := s.Store.Get(fmt.Sprintf("/sessions/%s", sessionCookie.Value), &stored); err != nil {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/sessions/%s", sessionCookie.Value), &stored); err != nil {
 		if err == ErrNotFound {
 			return nil, nil
 		}
@@ -197,7 +198,7 @@ func (s *Server) existingSession(r *http.Request) (*saml.Session, error) {
 	// user is unchanged. A login which was in progress when the user changed stores a session after
 	// the change has ended the others.
 	user := User{}
-	if err := s.Store.Get(fmt.Sprintf("/users/%s", stored.UserName), &user); err != nil {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/users/%s", stored.UserName), &user); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, nil
 		}
@@ -212,7 +213,7 @@ func (s *Server) existingSession(r *http.Request) (*saml.Session, error) {
 	// A session whose participants are closed is being logged out, or failed to end, and can't be sent an
 	// assertion, so the user authenticates again to a new session.
 	var closed bool
-	if err := s.Store.Get(fmt.Sprintf("/session-participants-closed/%s", stored.ID), &closed); err == nil {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/session-participants-closed/%s", stored.ID), &closed); err == nil {
 		return nil, nil
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
@@ -246,7 +247,7 @@ var defaultLoginFormTemplate = template.Must(template.New("saml-post-form").Pars
 // sendLoginForm produces a form which requests a username and password and directs the user
 // back to the IDP authorize URL to restart the SAML login flow, this time establishing a
 // session based on the credentials that were provided.
-func (s *Server) sendLoginForm(w http.ResponseWriter, req *saml.IdpAuthnRequest, toast string) {
+func (s *Server) sendLoginForm(ctx context.Context, w http.ResponseWriter, req *saml.IdpAuthnRequest, toast string) {
 	tmpl := s.LoginFormTemplate
 	if tmpl == nil {
 		tmpl = defaultLoginFormTemplate
@@ -263,7 +264,7 @@ func (s *Server) sendLoginForm(w http.ResponseWriter, req *saml.IdpAuthnRequest,
 		Signature     string
 	}{
 		Toast:         toast,
-		URL:           loginFormURL(req),
+		URL:           loginFormURL(ctx, req),
 		SAMLRequest:   values.Get("SAMLRequest"),
 		RelayState:    values.Get("RelayState"),
 		RedirectQuery: values.Get(saml.RedirectQueryFormField),
@@ -278,16 +279,18 @@ func (s *Server) sendLoginForm(w http.ResponseWriter, req *saml.IdpAuthnRequest,
 
 // loginFormURL returns where the login form posts to, which resumes whichever flow is in progress
 // once the session exists.
-func loginFormURL(req *saml.IdpAuthnRequest) string {
+func loginFormURL(ctx context.Context, req *saml.IdpAuthnRequest) string {
+	ssoURL, loginURL := req.IDP.Config.GetSSOURL(ctx), req.IDP.Config.GetLoginURL(ctx)
+
 	if len(req.RequestBuffer) != 0 {
-		return req.IDP.SSOURL.String()
+		return ssoURL.String()
 	}
 
 	if req.HTTPRequest != nil {
 		if shortcut := req.HTTPRequest.PathValue("shortcut"); shortcut != "" {
 			// These are decoded values chosen by whoever wrote the link, so they are escaped rather
 			// than cleaned to keep the form, and the password, on the shortcut's own path.
-			u := req.IDP.LoginURL
+			u := loginURL
 			u.RawPath = u.EscapedPath()
 
 			for _, segment := range []string{shortcut, req.HTTPRequest.PathValue("suffix")} {
@@ -301,7 +304,7 @@ func loginFormURL(req *saml.IdpAuthnRequest) string {
 		}
 	}
 
-	return req.IDP.LoginURL.String()
+	return loginURL.String()
 }
 
 // HandleLogin handles the `POST /login` and `GET /login` forms. If credentials are present
@@ -314,7 +317,7 @@ func (s *Server) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session := s.GetSession(w, r, &saml.IdpAuthnRequest{IDP: &s.IDP})
+	session := s.GetSession(r.Context(), w, r, &saml.IdpAuthnRequest{IDP: &s.IDP})
 	if session == nil {
 		return
 	}
@@ -327,8 +330,8 @@ func (s *Server) HandleLogin(w http.ResponseWriter, r *http.Request) {
 
 // HandleListSessions handles the `GET /sessions/` request and responds with a JSON formatted list
 // of session names.
-func (s *Server) HandleListSessions(w http.ResponseWriter, _ *http.Request) {
-	sessions, err := s.Store.List("/sessions/")
+func (s *Server) HandleListSessions(w http.ResponseWriter, r *http.Request) {
+	sessions, err := s.Store.List(r.Context(), "/sessions/")
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -348,7 +351,7 @@ func (s *Server) HandleListSessions(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) HandleGetSession(w http.ResponseWriter, r *http.Request) {
 	session := saml.Session{}
 
-	err := s.Store.Get(fmt.Sprintf("/sessions/%s", r.PathValue("id")), &session)
+	err := s.Store.Get(r.Context(), fmt.Sprintf("/sessions/%s", r.PathValue("id")), &session)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -363,7 +366,7 @@ func (s *Server) HandleGetSession(w http.ResponseWriter, r *http.Request) {
 // HandleDeleteSession handles the `DELETE /sessions/:id` request. It invalidates the
 // specified session.
 func (s *Server) HandleDeleteSession(w http.ResponseWriter, r *http.Request) {
-	err := s.Store.Delete(fmt.Sprintf("/sessions/%s", r.PathValue("id")))
+	err := s.Store.Delete(r.Context(), fmt.Sprintf("/sessions/%s", r.PathValue("id")))
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -382,7 +385,7 @@ func (s *Server) sessionCookie(r *http.Request, value string, maxAge int) *http.
 		HttpOnly: true,
 		// r.URL.Scheme is empty on server requests. The configured URL covers TLS terminated
 		// by a proxy.
-		Secure:   r.TLS != nil || s.IDP.SSOURL.Scheme == "https",
+		Secure:   r.TLS != nil || s.Config.SSOURL.Scheme == "https",
 		SameSite: http.SameSiteLaxMode,
 		Path:     "/",
 	}
@@ -396,12 +399,12 @@ func (s *Server) sessionCookie(r *http.Request, value string, maxAge int) *http.
 // The cookie is SameSite=Lax, so a browser doesn't send it with the cross-site POST of the HTTP-POST
 // binding. That request gets an error rather than a success that would leave the session in place,
 // and service providers must use the HTTP-Redirect binding to end the session.
-func (s *Server) GetLogoutSessions(r *http.Request, req *saml.IdpLogoutRequest) ([]*saml.Session, error) {
+func (s *Server) GetLogoutSessions(ctx context.Context, r *http.Request, req *saml.IdpLogoutRequest) ([]*saml.Session, error) {
 	if _, err := r.Cookie("session"); err != nil && r.Method == http.MethodPost {
 		return nil, errors.New("the session cookie is not sent with a cross-site POST")
 	}
 
-	session, err := s.existingSession(r)
+	session, err := s.existingSession(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -423,17 +426,17 @@ func (s *Server) GetLogoutSessions(r *http.Request, req *saml.IdpLogoutRequest) 
 }
 
 // TerminateSession implements saml.LogoutSessionProvider. It deletes the session and its participants and clears the cookie.
-func (s *Server) TerminateSession(w http.ResponseWriter, r *http.Request, session *saml.Session) error {
+func (s *Server) TerminateSession(ctx context.Context, w http.ResponseWriter, r *http.Request, session *saml.Session) error {
 	// The session is deleted under the lock of AddSessionParticipant, which refuses a session that no longer exists.
 	s.participantsMu.Lock()
 
-	err := s.Store.Delete(fmt.Sprintf("/sessions/%s", session.ID))
+	err := s.Store.Delete(ctx, fmt.Sprintf("/sessions/%s", session.ID))
 	if err == nil {
-		err = s.Store.Delete(fmt.Sprintf("/session-participants/%s", session.ID))
+		err = s.Store.Delete(ctx, fmt.Sprintf("/session-participants/%s", session.ID))
 	}
 
 	if err == nil {
-		err = s.Store.Delete(fmt.Sprintf("/session-participants-closed/%s", session.ID))
+		err = s.Store.Delete(ctx, fmt.Sprintf("/session-participants-closed/%s", session.ID))
 	}
 
 	s.participantsMu.Unlock()
@@ -450,18 +453,18 @@ func (s *Server) TerminateSession(w http.ResponseWriter, r *http.Request, sessio
 // AddSessionParticipant implements saml.SessionParticipantProvider. Under the lock of CloseSessionParticipants it
 // appends the participant to those stored for the session, unless the session has ended or its participants are
 // closed.
-func (s *Server) AddSessionParticipant(_ *http.Request, session *saml.Session, participant saml.SessionParticipant) error {
+func (s *Server) AddSessionParticipant(ctx context.Context, session *saml.Session, participant saml.SessionParticipant) error {
 	s.participantsMu.Lock()
 	defer s.participantsMu.Unlock()
 
-	if err := s.Store.Get(fmt.Sprintf("/sessions/%s", session.ID), &saml.Session{}); errors.Is(err, ErrNotFound) {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/sessions/%s", session.ID), &saml.Session{}); errors.Is(err, ErrNotFound) {
 		return errors.New("the session has ended")
 	} else if err != nil {
 		return err
 	}
 
 	var closed bool
-	if err := s.Store.Get(fmt.Sprintf("/session-participants-closed/%s", session.ID), &closed); err == nil {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/session-participants-closed/%s", session.ID), &closed); err == nil {
 		return saml.ErrSessionParticipantsClosed
 	} else if !errors.Is(err, ErrNotFound) {
 		return err
@@ -470,39 +473,39 @@ func (s *Server) AddSessionParticipant(_ *http.Request, session *saml.Session, p
 	key := fmt.Sprintf("/session-participants/%s", session.ID)
 
 	participants := make([]saml.SessionParticipant, 0, 1)
-	if err := s.Store.Get(key, &participants); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := s.Store.Get(ctx, key, &participants); err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
 
-	return s.Store.Put(key, append(participants, participant))
+	return s.Store.Put(ctx, key, append(participants, participant))
 }
 
 // CloseSessionParticipants implements saml.SessionParticipantProvider. Under the lock of AddSessionParticipant it
 // marks the participants of the session closed and returns them. A closed session is no longer used for a login,
 // and TerminateSession removes the mark with the session.
-func (s *Server) CloseSessionParticipants(_ *http.Request, session *saml.Session) ([]saml.SessionParticipant, error) {
+func (s *Server) CloseSessionParticipants(ctx context.Context, session *saml.Session) ([]saml.SessionParticipant, error) {
 	s.participantsMu.Lock()
 	defer s.participantsMu.Unlock()
 
-	if err := s.Store.Put(fmt.Sprintf("/session-participants-closed/%s", session.ID), true); err != nil {
+	if err := s.Store.Put(ctx, fmt.Sprintf("/session-participants-closed/%s", session.ID), true); err != nil {
 		return nil, err
 	}
 
-	return s.sessionParticipants(session)
+	return s.sessionParticipants(ctx, session)
 }
 
 // SessionParticipants implements saml.SessionParticipantProvider.
-func (s *Server) SessionParticipants(_ *http.Request, session *saml.Session) ([]saml.SessionParticipant, error) {
+func (s *Server) SessionParticipants(ctx context.Context, session *saml.Session) ([]saml.SessionParticipant, error) {
 	s.participantsMu.Lock()
 	defer s.participantsMu.Unlock()
 
-	return s.sessionParticipants(session)
+	return s.sessionParticipants(ctx, session)
 }
 
 // sessionParticipants returns the participants of session. The caller holds participantsMu.
-func (s *Server) sessionParticipants(session *saml.Session) ([]saml.SessionParticipant, error) {
+func (s *Server) sessionParticipants(ctx context.Context, session *saml.Session) ([]saml.SessionParticipant, error) {
 	var participants []saml.SessionParticipant
-	if err := s.Store.Get(fmt.Sprintf("/session-participants/%s", session.ID), &participants); err != nil && !errors.Is(err, ErrNotFound) {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/session-participants/%s", session.ID), &participants); err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
 
@@ -511,7 +514,7 @@ func (s *Server) sessionParticipants(session *saml.Session) ([]saml.SessionParti
 
 // SaveLogoutState implements saml.LogoutStateProvider. Under a lock it stores the state only if it follows the
 // stored revision, as the Store has no conditional write.
-func (s *Server) SaveLogoutState(_ *http.Request, state *saml.LogoutState) error {
+func (s *Server) SaveLogoutState(ctx context.Context, state *saml.LogoutState) error {
 	s.logoutStatesMu.Lock()
 	defer s.logoutStatesMu.Unlock()
 
@@ -519,7 +522,7 @@ func (s *Server) SaveLogoutState(_ *http.Request, state *saml.LogoutState) error
 
 	stored := &saml.LogoutState{}
 
-	switch err := s.Store.Get(key, stored); {
+	switch err := s.Store.Get(ctx, key, stored); {
 	case errors.Is(err, ErrNotFound):
 		if state.Revision != 1 {
 			return saml.ErrLogoutStateConflict
@@ -530,13 +533,13 @@ func (s *Server) SaveLogoutState(_ *http.Request, state *saml.LogoutState) error
 		return saml.ErrLogoutStateConflict
 	}
 
-	return s.Store.Put(key, state)
+	return s.Store.Put(ctx, key, state)
 }
 
 // LoadLogoutState implements saml.LogoutStateProvider. It returns [os.ErrNotExist] if there is no such state.
-func (s *Server) LoadLogoutState(_ *http.Request, id string) (*saml.LogoutState, error) {
+func (s *Server) LoadLogoutState(ctx context.Context, id string) (*saml.LogoutState, error) {
 	state := &saml.LogoutState{}
-	if err := s.Store.Get(fmt.Sprintf("/logout-states/%s", id), state); err != nil {
+	if err := s.Store.Get(ctx, fmt.Sprintf("/logout-states/%s", id), state); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, os.ErrNotExist
 		}
@@ -548,11 +551,11 @@ func (s *Server) LoadLogoutState(_ *http.Request, id string) (*saml.LogoutState,
 }
 
 // DeleteLogoutState implements saml.LogoutStateProvider.
-func (s *Server) DeleteLogoutState(_ *http.Request, id string) error {
+func (s *Server) DeleteLogoutState(ctx context.Context, id string) error {
 	s.logoutStatesMu.Lock()
 	defer s.logoutStatesMu.Unlock()
 
-	return s.Store.Delete(fmt.Sprintf("/logout-states/%s", id))
+	return s.Store.Delete(ctx, fmt.Sprintf("/logout-states/%s", id))
 }
 
 // HandleLogout handles `POST /logout/start`. It logs out the browser of the cookie's session, and of every
@@ -566,7 +569,7 @@ func (s *Server) HandleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := s.existingSession(r)
+	session, err := s.existingSession(r.Context(), r)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return

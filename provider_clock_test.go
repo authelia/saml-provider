@@ -30,7 +30,7 @@ func TestServiceProvidersVerifyAtTheirOwnTime(t *testing.T) {
 func TestServiceProviderChecksCertificatesAtItsOwnTime(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	now := testNow()
-	key := test.IDP.Key.(crypto.Signer)
+	key := test.Config().Key.(crypto.Signer)
 
 	useIdentityProviderKeys(&test.SP, certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Minute)))
 
@@ -63,9 +63,9 @@ func TestIdentityProvidersVerifyAtTheirOwnTime(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			at := *test
-			at.IDP.Clock = tc.clock
-			at.IDP.IgnoreSigningCertificateValidityPeriod = tc.ignore
-			at.IDP.ReplayStore = NewMemoryReplayStore(0)
+			at.Config().Clock = tc.clock
+			at.Config().IgnoreSigningCertificateValidityPeriod = tc.ignore
+			at.Store().ReplayStore = NewMemoryReplayStore(0)
 
 			err := validateURL(t, &at, u.String())
 			if tc.err == "" {
@@ -83,13 +83,13 @@ func TestProvidersIssueAtTheirOwnTime(t *testing.T) {
 	test := signatureTestIDP(t)
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.FixedZone("", 3600))
 	test.SP.Clock = FixedClock(at)
-	test.IDP.Clock = FixedClock(at)
+	test.Config().Clock = FixedClock(at)
 
 	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	assert.Equal(t, at.UTC(), request.IssueInstant)
-	assert.True(t, test.IDP.Metadata().ValidUntil.After(at))
+	assert.True(t, test.IDP.Metadata(context.Background()).ValidUntil.After(at))
 }
 
 func TestProviderWithoutAClockUsesTheTimeOfTheSystem(t *testing.T) {
@@ -141,7 +141,7 @@ func TestServiceProviderInThePastRefusesAReplay(t *testing.T) {
 
 func TestIdentityProviderInThePastRefusesAReplay(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-	idp := &IdentityProvider{Clock: FixedClock(now), MetadataURL: mustParseURL("https://idp.example.com/metadata")}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: FixedClock(now), MetadataURL: mustParseURL("https://idp.example.com/metadata")}}
 
 	check := func() error {
 		return idp.checkReplay(context.Background(), replayKindAuthnRequest, "https://sp.example.com", "id-1", now.Add(time.Minute))
@@ -154,18 +154,18 @@ func TestIdentityProviderInThePastRefusesAReplay(t *testing.T) {
 func TestDefaultArtifactStoreFollowsTheIdentityProvider(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 	ctx := context.Background()
-	idp := &IdentityProvider{Clock: FixedClock(now)}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: FixedClock(now)}}
 
-	require.NoError(t, idp.artifactStore().SaveArtifact(ctx, "a", ArtifactEntry{Expires: now.Add(time.Minute)}))
+	require.NoError(t, idp.artifactStore(ctx).SaveArtifact(ctx, "a", ArtifactEntry{Expires: now.Add(time.Minute)}))
 
-	entry, err := idp.artifactStore().GetArtifact(ctx, "a")
+	entry, err := idp.artifactStore(ctx).GetArtifact(ctx, "a")
 	require.NoError(t, err)
 	assert.NotNil(t, entry)
 
-	idp.Clock = FixedClock(now.Add(time.Minute))
+	idpConfig(idp).Clock = FixedClock(now.Add(time.Minute))
 
-	entry, err = idp.artifactStore().GetArtifact(ctx, "a")
-	require.NoError(t, err)
+	entry, err = idp.artifactStore(ctx).GetArtifact(ctx, "a")
+	require.ErrorIs(t, err, os.ErrNotExist)
 	assert.Nil(t, entry)
 }
 
@@ -196,8 +196,8 @@ func TestMaxIssueDelayIsSetForEachIdentityProvider(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.MaxClockSkew = -1
-			test.IDP.MaxIssueDelay = tc.delay
+			test.Config().MaxClockSkew = -1
+			test.Config().MaxIssueDelay = tc.delay
 
 			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(-tc.age), hardeningIssuer))
 			if tc.ok {
@@ -213,10 +213,10 @@ func TestMaxIssueDelayIsSetForEachIdentityProvider(t *testing.T) {
 
 func TestMetadataVerifierVerifiesAtItsOwnTime(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
-	key := test.IDP.Key.(crypto.Signer)
+	key := test.Config().Key.(crypto.Signer)
 	now := testNow()
 
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	verifier.Certificates = append(verifier.Certificates[:0], certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour)))
@@ -261,7 +261,7 @@ func TestMetadataResolverGivesItsClockToItsVerifier(t *testing.T) {
 func TestEventsHaveTheTimeOfTheProvider(t *testing.T) {
 	test := signatureTestIDP(t)
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
-	test.IDP.Clock = FixedClock(at)
+	test.Config().Clock = FixedClock(at)
 
 	test.IDP.ServeSSO(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, signatureTestSSOURL, nil))
 

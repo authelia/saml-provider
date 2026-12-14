@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509"
 	"net/http"
 	"testing"
@@ -153,7 +154,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 func TestIDPRecordsRequestForTheClockSkewOfAcceptance(t *testing.T) {
 	test, _ := soapLogoutTestIDP(t)
 	store := newRecordingReplayStore()
-	test.IDP.ReplayStore = store
+	test.Store().ReplayStore = store
 
 	issued := testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)
 
@@ -308,14 +309,14 @@ func TestMetadataValidUntilAllowsClockSkew(t *testing.T) {
 		return &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: entity, SPSSODescriptors: []SPSSODescriptor{descriptor}}
 	}
 
-	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(within, nil), now) != nil)
-	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(ago, nil), now) == nil)
-	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(time.Time{}, &within), now) != nil)
-	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(time.Time{}, &ago), now) == nil)
+	assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata(within, nil), now) != nil)
+	assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata(ago, nil), now) == nil)
+	assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata(time.Time{}, &within), now) != nil)
+	assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata(time.Time{}, &ago), now) == nil)
 
-	idp := &IdentityProvider{Clock: testClock{}}
-	assert.NoError(t, idp.CheckServiceProviderMetadata(metadata(within, nil), now))
-	assert.ErrorContains(t, idp.CheckServiceProviderMetadata(metadata(ago, nil), now), "expired")
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
+	assert.NoError(t, idp.CheckServiceProviderMetadata(context.Background(), metadata(within, nil), now))
+	assert.ErrorContains(t, idp.CheckServiceProviderMetadata(context.Background(), metadata(ago, nil), now), "expired")
 }
 
 func TestNewClockSkew(t *testing.T) {
@@ -329,7 +330,7 @@ func TestIDPMaxClockSkew(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			newTest := func() *IdentityProviderTest {
 				test := NewIdentityProviderTest(t, applyKey)
-				test.IDP.MaxClockSkew = tc.setting
+				test.Config().MaxClockSkew = tc.setting
 
 				return test
 			}
@@ -345,7 +346,7 @@ func TestIDPMaxClockSkew(t *testing.T) {
 
 			test := newTest()
 			store := newRecordingReplayStore()
-			test.IDP.ReplayStore = store
+			test.Store().ReplayStore = store
 
 			req, err := lifetimeAssertion(t, test)
 			require.NoError(t, err)
@@ -356,10 +357,10 @@ func TestIDPMaxClockSkew(t *testing.T) {
 			assert.True(t, store.expiries[len(store.expiries)-1].Equal(now.Add(time.Minute+2*tc.skew)))
 
 			metadata := &EntityDescriptor{ValidUntil: now.Add(-tc.skew), SPSSODescriptors: []SPSSODescriptor{{}}}
-			assert.Nil(t, test.IDP.CurrentMetadata(metadata, now))
+			assert.Nil(t, test.IDP.CurrentMetadata(context.Background(), metadata, now))
 
 			metadata.ValidUntil = metadata.ValidUntil.Add(time.Second)
-			assert.NotNil(t, test.IDP.CurrentMetadata(metadata, now))
+			assert.NotNil(t, test.IDP.CurrentMetadata(context.Background(), metadata, now))
 		})
 	}
 }

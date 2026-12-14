@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -120,7 +121,7 @@ func postLogin(t *testing.T, test *ServerTest, target, form string, headers map[
 
 func loginTargets(t *testing.T, test *ServerTest) map[string][2]string {
 	t.Helper()
-	require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
 	shortcut := serveAdminRoute(test.Server, http.MethodGet, "/login/app").Body.String()
 
 	return map[string][2]string{
@@ -133,7 +134,7 @@ func loginTargets(t *testing.T, test *ServerTest) map[string][2]string {
 func storedSessions(t *testing.T, test *ServerTest) []string {
 	t.Helper()
 
-	sessions, err := test.Store.List("/sessions/")
+	sessions, err := test.Store.List(context.Background(), "/sessions/")
 	require.NoError(t, err)
 
 	return sessions

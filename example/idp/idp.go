@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto"
 	"crypto/subtle"
 	"crypto/x509"
@@ -73,6 +74,8 @@ UzreO96WzlBBMtY=
 }()
 
 func main() {
+	ctx := context.Background()
+
 	logr := log.Default()
 	baseURLstr := flag.String("idp", "", "The URL to the IDP")
 	adminToken := flag.String("admin-token", "", "Bearer token for the RESTful interfaces, which are refused if this is empty")
@@ -99,7 +102,7 @@ func main() {
 	}
 
 	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.DefaultCost)
-	err = idpServer.Store.Put("/users/alice", samlidp.User{Name: "alice",
+	err = idpServer.Store.Put(ctx, "/users/alice", samlidp.User{Name: "alice",
 		HashedPassword: hashedPassword,
 		Groups:         []string{"Administrators", "Users"},
 		Email:          "alice@example.com",
@@ -111,7 +114,7 @@ func main() {
 		logr.Fatalf("%s", err)
 	}
 
-	err = idpServer.Store.Put("/users/bob", samlidp.User{
+	err = idpServer.Store.Put(ctx, "/users/bob", samlidp.User{
 		Name:           "bob",
 		HashedPassword: hashedPassword,
 		Groups:         []string{"Users"},

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -145,7 +146,7 @@ func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := idp.signaturePolicy()
+	policy, err := idp.signaturePolicy(requestContext(r))
 	if err != nil {
 		return nil, nil, ErrServerError.WithDebugError(err)
 	}
@@ -194,7 +195,7 @@ func parseRequestRoot(buf []byte, tag string) (*etree.Element, error) {
 // on the front channel (SAMLProfiles §4.5.3.2). It prefers the binding of the request, and otherwise
 // HTTP-Redirect, then HTTP-POST and then HTTP-POST-SimpleSign, which are the only bindings supported. An endpoint whose response location
 // is insecure, as described by AllowInsecureServiceProviderEndpoints, is skipped.
-func (idp *IdentityProvider) manageNameIDResponseEndpoint(metadata *EntityDescriptor, binding string) (*Endpoint, error) {
+func (idp *IdentityProvider) manageNameIDResponseEndpoint(ctx context.Context, metadata *EntityDescriptor, binding string) (*Endpoint, error) {
 	var insecure error
 
 	for _, binding := range []string{binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding} {
@@ -206,7 +207,7 @@ func (idp *IdentityProvider) manageNameIDResponseEndpoint(metadata *EntityDescri
 					continue
 				}
 
-				if err := idp.CheckServiceProviderEndpoint(endpointResponseLocation(endpoints[j])); err != nil {
+				if err := idp.CheckServiceProviderEndpoint(ctx, endpointResponseLocation(endpoints[j])); err != nil {
 					insecure = err
 
 					continue
@@ -252,7 +253,7 @@ func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r 
 			return err
 		}
 
-		return idp.writeResponseForm(w, signingContext, binding, destination, relayState, el)
+		return idp.writeResponseForm(requestContext(r), w, signingContext, binding, destination, relayState, el)
 	default:
 		return fmt.Errorf("unsupported binding %s", binding)
 	}
@@ -332,7 +333,7 @@ func (idp *IdentityProvider) identifySubject(r *http.Request, verified *etree.El
 			return requestSubject{}, ErrRequestDenied.WithDebugError(err)
 		}
 
-		decrypter, err := idp.elementDecrypter()
+		decrypter, err := idp.elementDecrypter(requestContext(r))
 		if err == nil {
 			subject.NameID, err = decrypter.decryptNameID(encryptedIDEl)
 		}
@@ -389,7 +390,7 @@ func (idp *IdentityProvider) checkSubjectNameID(r *http.Request, nameID *NameID,
 		}
 	}
 
-	if q := nameID.NameQualifier; q != "" && nameID.Format == string(PersistentNameIDFormat) && q != idp.entityID() {
+	if q := nameID.NameQualifier; q != "" && nameID.Format == string(PersistentNameIDFormat) && q != idp.entityID(requestContext(r)) {
 		return errors.New("the NameID has the NameQualifier of another identity provider")
 	}
 
@@ -420,5 +421,5 @@ func isAuthenticatedEncryptionData(encryptedDataEl *etree.Element) bool {
 // MaxClockSkew after its IssueInstant, and MaxClockSkew longer. The error is a StatusError, as
 // IdentityProvider.checkReplay describes.
 func (h protocolRequestHeader) checkReplay(idp *IdentityProvider, r *http.Request, kind string) error {
-	return idp.checkReplay(requestContext(r), kind, h.Issuer.Value, h.ID, h.IssueInstant.Add(idp.maxIssueDelay()))
+	return idp.checkReplay(requestContext(r), kind, h.Issuer.Value, h.ID, h.IssueInstant.Add(idp.maxIssueDelay(requestContext(r))))
 }

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -23,10 +24,10 @@ func TestIDPMetadataPublishesRolloverCertificates(t *testing.T) {
 	_, ecdsaNext := newECDSATestKey(t, elliptic.P256())
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.Certificate = current
-	test.IDP.RolloverCertificates = []*x509.Certificate{next, ecdsaNext}
+	test.Config().Certificate = current
+	test.Config().RolloverCertificates = []*x509.Certificate{next, ecdsaNext}
 
-	descriptors := test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors
+	descriptors := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, "signing", descriptors[0].Use, "the signing certificate stays first")
 	assert.Equal(t,
 		[]string{encodeCertificate(current), encodeCertificate(next), encodeCertificate(ecdsaNext)},
@@ -37,10 +38,10 @@ func TestIDPMetadataPublishesRolloverCertificatesForQueryAuthorities(t *testing.
 	_, next := newRolloverTestRSAKey(t)
 
 	f := newQueryFixture(t)
-	f.test.IDP.RolloverCertificates = []*x509.Certificate{next}
+	f.test.Config().RolloverCertificates = []*x509.Certificate{next}
 
-	metadata := f.test.IDP.Metadata()
-	expected := []string{encodeCertificate(f.test.IDP.Certificate), encodeCertificate(next)}
+	metadata := f.test.IDP.Metadata(context.Background())
+	expected := []string{encodeCertificate(f.test.Config().Certificate), encodeCertificate(next)}
 
 	require.Len(t, metadata.AttributeAuthorityDescriptors, 1)
 	require.Len(t, metadata.AuthnAuthorityDescriptors, 1)
@@ -59,10 +60,10 @@ func TestIDPMetadataRolloverCertificatesAreNotAdvertisedForEncryption(t *testing
 	_, next := newRolloverTestRSAKey(t)
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.Certificate = current
-	test.IDP.RolloverCertificates = []*x509.Certificate{next}
+	test.Config().Certificate = current
+	test.Config().RolloverCertificates = []*x509.Certificate{next}
 
-	for _, descriptor := range test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors {
+	for _, descriptor := range test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors {
 		if descriptor.Use == "signing" {
 			continue
 		}
@@ -78,19 +79,19 @@ func TestIDPMetadataRolloverCertificatesAreDeduplicated(t *testing.T) {
 	_, next := newRolloverTestRSAKey(t)
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.Certificate = current
-	test.IDP.RolloverCertificates = []*x509.Certificate{nil, current, next, next}
+	test.Config().Certificate = current
+	test.Config().RolloverCertificates = []*x509.Certificate{nil, current, next, next}
 
 	assert.Equal(t,
 		[]string{encodeCertificate(current), encodeCertificate(next)},
-		signingCertificates(t, test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors))
+		signingCertificates(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors))
 }
 
 func TestIDPMetadataWithoutRolloverCertificatesPublishesOneSigningKey(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	assert.Equal(t,
 		[]string{encodeCertificate(test.Certificate)},
-		signingCertificates(t, test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors))
+		signingCertificates(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors))
 }
 
 func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
@@ -99,17 +100,17 @@ func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
 	otherKey, otherCert := newRolloverTestRSAKey(t)
 
 	test := NewIdentityProviderTest(t)
-	test.IDP.Key = nil
-	test.IDP.Signer = oldKey
-	test.IDP.Certificate = oldCert
-	test.IDP.RolloverCertificates = []*x509.Certificate{newCert}
+	test.Config().Key = nil
+	test.Config().Signer = oldKey
+	test.Config().Certificate = oldCert
+	test.Config().RolloverCertificates = []*x509.Certificate{newCert}
 
 	signedByOld := rolloverSignedResponse(t, oldKey, oldCert)
 	signedByNew := rolloverSignedResponse(t, newKey, newCert)
 	signedByOther := rolloverSignedResponse(t, otherKey, otherCert)
 
 	testNow = time.Now
-	metadata := test.IDP.Metadata()
+	metadata := test.IDP.Metadata(context.Background())
 
 	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: metadata}
 	assert.NoError(t, sp.validateSignature(signedByOld))
@@ -170,13 +171,13 @@ func encodeCertificate(cert *x509.Certificate) string {
 func rolloverSignedResponse(t *testing.T, key crypto.Signer, cert *x509.Certificate) *etree.Element {
 	t.Helper()
 	test := NewIdentityProviderTest(t)
-	test.IDP.Key = nil
-	test.IDP.Signer = key
-	test.IDP.Certificate = cert
+	test.Config().Key = nil
+	test.Config().Signer = key
+	test.Config().Certificate = cert
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())
 
 	doc := etree.NewDocument()

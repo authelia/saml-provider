@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -11,6 +12,9 @@ import (
 
 // NameIDRequest describes the NameID that a NameIDProvider is asked to issue.
 type NameIDRequest struct {
+	// IDP is the identity provider that the NameID is issued by, whose Store has what a provider records.
+	IDP *IdentityProvider
+
 	// ServiceProvider is the metadata of the service provider the assertion is for.
 	ServiceProvider *EntityDescriptor
 
@@ -43,19 +47,19 @@ type NameIDRequest struct {
 //
 // IdpLogoutRequest.MatchesSession only finds Session.NameID by itself, when Session.NameIDFormat is
 // set and the NameID was issued in that format. Single logout by any other NameID, such as a random
-// transient one or one that names an affiliation, needs a SessionProvider which is a
+// transient one or one that names an affiliation, needs a
 // SessionParticipantProvider, which records the NameID asserted to each service provider.
 type NameIDProvider interface {
 	// NameIDFormats returns the formats the provider can issue, in order of preference. They're
 	// advertised in the metadata of the identity provider.
-	NameIDFormats() []string
+	NameIDFormats(ctx context.Context) []string
 
 	// NameID must return ErrInvalidNameIDPolicy (wrapped or not) before creating anything when it
 	// can't issue req.Format, because resolution may try other formats after it. The NameID should
 	// carry req.Format and req.SPNameQualifier. Any of Format, SPNameQualifier and NameQualifier left
 	// empty is filled in with req.Format, req.SPNameQualifier and the entity ID of the identity
 	// provider, on a copy.
-	NameID(r *http.Request, req NameIDRequest, session *Session) (*NameID, error)
+	NameID(ctx context.Context, r *http.Request, req NameIDRequest, session *Session) (*NameID, error)
 }
 
 // DefaultNameIDProvider issues the NameID of the session when the requested format is the NameIDFormat
@@ -69,7 +73,7 @@ type NameIDProvider interface {
 // same for every service provider (SAMLCore §8.3.8).
 //
 // The identity provider asserts a transient NameID again to a service provider that already received
-// one in the session, if the SessionProvider is a SessionParticipantProvider, so a random value is
+// one in the session, if there is a SessionParticipantProvider, so a random value is
 // usually issued once for each service provider in a session. It is recorded only when the response is
 // sent, so concurrent first requests to a service provider may each issue their own, which are each
 // recorded and each sent a LogoutRequest.
@@ -80,7 +84,7 @@ type DefaultNameIDProvider struct {
 }
 
 // NameIDFormats implements NameIDProvider.
-func (p DefaultNameIDProvider) NameIDFormats() []string {
+func (p DefaultNameIDProvider) NameIDFormats(_ context.Context) []string {
 	if len(p.Formats) == 0 {
 		return []string{string(TransientNameIDFormat)}
 	}
@@ -90,7 +94,7 @@ func (p DefaultNameIDProvider) NameIDFormats() []string {
 
 // NameID implements NameIDProvider. The NameQualifier is left empty, and is set to the entity ID of
 // the identity provider when the NameID is resolved.
-func (DefaultNameIDProvider) NameID(_ *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
+func (DefaultNameIDProvider) NameID(_ context.Context, _ *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
 	var value string
 
 	switch {
@@ -118,9 +122,9 @@ func (DefaultNameIDProvider) NameID(_ *http.Request, req NameIDRequest, session 
 }
 
 // nameIDProvider returns the NameIDProvider of idp, or DefaultNameIDProvider if there is none.
-func (idp *IdentityProvider) nameIDProvider() NameIDProvider {
-	if idp.NameIDProvider != nil {
-		return idp.NameIDProvider
+func (idp *IdentityProvider) nameIDProvider(ctx context.Context) NameIDProvider {
+	if idp.Config.GetNameIDProvider(ctx) != nil {
+		return idp.Config.GetNameIDProvider(ctx)
 	}
 
 	return DefaultNameIDProvider{}
@@ -168,7 +172,7 @@ func (req *IdpAuthnRequest) resolveNameID(session *Session) (*NameID, error) {
 		spNameQualifier = *policy.SPNameQualifier
 	}
 
-	provider := req.IDP.nameIDProvider()
+	provider := req.IDP.nameIDProvider(requestContext(req.HTTPRequest))
 
 	var candidates []string
 
@@ -195,9 +199,10 @@ func (req *IdpAuthnRequest) resolveNameID(session *Session) (*NameID, error) {
 
 	for _, candidate := range candidates {
 		nameID, err := req.issueNameID(provider, NameIDRequest{
+			IDP:             req.IDP,
 			ServiceProvider: req.ServiceProviderMetadata,
 			Format:          candidate,
-			NameQualifier:   req.IDP.entityID(),
+			NameQualifier:   req.IDP.entityID(requestContext(req.HTTPRequest)),
 			SPNameQualifier: spNameQualifier,
 			AllowCreate:     policy.AllowCreate != nil && *policy.AllowCreate,
 		}, session)
@@ -222,7 +227,7 @@ func (req *IdpAuthnRequest) issueNameID(provider NameIDProvider, nameIDReq NameI
 		}
 	}
 
-	nameID, err := provider.NameID(req.HTTPRequest, nameIDReq, session)
+	nameID, err := provider.NameID(requestContext(req.HTTPRequest), req.HTTPRequest, nameIDReq, session)
 	if err != nil {
 		return nil, err
 	}
@@ -240,15 +245,15 @@ func (req *IdpAuthnRequest) issueNameID(provider NameIDProvider, nameIDReq NameI
 
 // participantTransientNameID returns the transient NameID that was most recently asserted to the service
 // provider in the session with spNameQualifier, as recorded by the SessionParticipantProvider, or nil if
-// there is none or the SessionProvider isn't one. Asserting it again keeps the service provider one
+// there is no such NameID or provider. Asserting it again keeps the service provider one
 // participant of a logout (SAMLProfiles §4.4.2), whose LogoutRequest names one NameID.
 func (req *IdpAuthnRequest) participantTransientNameID(session *Session, spNameQualifier string) (*NameID, error) {
-	provider, ok := req.IDP.SessionProvider.(SessionParticipantProvider)
-	if !ok {
+	provider := req.IDP.Store.GetSessionParticipantProvider(requestContext(req.HTTPRequest))
+	if provider == nil {
 		return nil, nil
 	}
 
-	participants, err := provider.SessionParticipants(req.HTTPRequest, session)
+	participants, err := provider.SessionParticipants(requestContext(req.HTTPRequest), session)
 	if err != nil {
 		return nil, fmt.Errorf("cannot load the participants of the session: %w", err)
 	}
@@ -300,7 +305,7 @@ func (req *IdpAuthnRequest) completeNameID(nameID *NameID, format, spNameQualifi
 	}
 
 	if issued.NameQualifier == "" {
-		issued.NameQualifier = req.IDP.entityID()
+		issued.NameQualifier = req.IDP.entityID(requestContext(req.HTTPRequest))
 	}
 
 	return &issued
@@ -308,11 +313,11 @@ func (req *IdpAuthnRequest) completeNameID(nameID *NameID, format, spNameQualifi
 
 // openNameIDFormats returns the candidate formats when the request leaves the format open: the format
 // of the NameID in the Subject of the request, which the assertion must have (SAMLCore §3.4.1), then
-// those the metadata of the service provider lists that provider supports, in order, then the format
+// those the service provider is registered with or its metadata lists that provider supports, in order, then the format
 // of the session, then transient. An unspecified format is never a candidate, and neither is the
 // encrypted format.
 func (req *IdpAuthnRequest) openNameIDFormats(provider NameIDProvider, session *Session) []string {
-	supported := provider.NameIDFormats()
+	supported := provider.NameIDFormats(requestContext(req.HTTPRequest))
 
 	var candidates []string
 
@@ -327,11 +332,9 @@ func (req *IdpAuthnRequest) openNameIDFormats(provider NameIDProvider, session *
 		add(subject.NameID.Format)
 	}
 
-	for _, descriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
-		for _, format := range descriptor.NameIDFormats {
-			if slices.Contains(supported, string(format)) {
-				add(string(format))
-			}
+	for _, format := range serviceProviderNameIDFormats(req.ServiceProviderMetadata) {
+		if slices.Contains(supported, format) {
+			add(format)
 		}
 	}
 
@@ -341,26 +344,46 @@ func (req *IdpAuthnRequest) openNameIDFormats(provider NameIDProvider, session *
 	return candidates
 }
 
+// serviceProviderNameIDFormats returns the formats that the service provider is registered with, if it is a
+// NameIDFormatsServiceProvider that has any, or else those that its metadata lists.
+func serviceProviderNameIDFormats(metadata *EntityDescriptor) []string {
+	if registered, ok := metadata.Registration().(NameIDFormatsServiceProvider); ok {
+		if formats := registered.GetNameIDFormats(); len(formats) != 0 {
+			return formats
+		}
+	}
+
+	var formats []string
+
+	for _, descriptor := range metadata.SPSSODescriptors {
+		for _, format := range descriptor.NameIDFormats {
+			formats = append(formats, string(format))
+		}
+	}
+
+	return formats
+}
+
 // checkAffiliation returns an error unless affiliationID is the entity ID of an affiliation, which is
 // current and lists serviceProviderID as a member (SAMLMeta §2.5). It uses the ServiceProviderProvider
 // directly, because an affiliation has no SPSSODescriptor. The error wraps ErrInvalidNameIDPolicy,
 // unless the ServiceProviderProvider failed for another reason than that the entity doesn't exist.
 func (idp *IdentityProvider) checkAffiliation(r *http.Request, serviceProviderID, affiliationID string) error {
-	entity, err := idp.ServiceProviderProvider.GetServiceProvider(r, affiliationID)
+	entity, err := idp.registeredMetadata(requestContext(r), affiliationID)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return fmt.Errorf("%w: the affiliation %q is unknown", ErrInvalidNameIDPolicy, affiliationID)
 	case err != nil:
 		return fmt.Errorf("cannot get the affiliation %q: %w", affiliationID, err)
-	case entity != nil && entity.EntityID != affiliationID:
+	case entity.EntityID != affiliationID:
 		return fmt.Errorf("%w: the metadata returned for the affiliation %q is of %q", ErrInvalidNameIDPolicy, affiliationID, entity.EntityID)
-	case entity == nil || entity.AffiliationDescriptor == nil:
+	case entity.AffiliationDescriptor == nil:
 		return fmt.Errorf("%w: the entity %q is not an affiliation", ErrInvalidNameIDPolicy, affiliationID)
 	}
 
-	now := idp.now()
+	now := idp.now(requestContext(r))
 
-	if idp.clockSkew().expiredAt(entity.ValidUntil, now) || idp.clockSkew().roleExpiredAt(entity.AffiliationDescriptor.ValidUntil, now) {
+	if idp.clockSkew(requestContext(r)).expiredAt(entity.ValidUntil, now) || idp.clockSkew(requestContext(r)).roleExpiredAt(entity.AffiliationDescriptor.ValidUntil, now) {
 		return fmt.Errorf("%w: the affiliation %q has expired", ErrInvalidNameIDPolicy, affiliationID)
 	}
 

@@ -723,7 +723,7 @@ func newAttributeQueryFixture(t *testing.T) *attributeQueryFixture {
 
 	f := &attributeQueryFixture{idp: idp, sp: &idp.test.SP, nameID: *idp.subject().NameID}
 	f.otherKey, _ = propagationServiceProviderKey(t)
-	f.sp.IDPMetadata = idp.test.IDP.Metadata()
+	f.sp.IDPMetadata = idp.test.IDP.Metadata(context.Background())
 	f.answer = func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		idp.test.IDP.ServeAttributeQuery(w, r)
@@ -752,7 +752,7 @@ func (f *attributeQueryFixture) authority() *AttributeAuthorityDescriptor {
 }
 
 func (f *attributeQueryFixture) idpCertificate() *x509.Certificate {
-	return f.idp.test.IDP.Certificate
+	return f.idp.test.Config().Certificate
 }
 
 func (f *attributeQueryFixture) parse(t *testing.T, answer []byte) (*AttributeQueryResult, error) {
@@ -846,7 +846,7 @@ func (f *attributeQueryFixture) encryptAssertion(t *testing.T, assertionEl *etre
 		method = "http://www.w3.org/2001/04/xmlenc#aes128-cbc"
 	}
 
-	policy, err := (*IdentityProvider)(nil).encryptionPolicy()
+	policy, err := newEncryptionPolicy("IdentityProviderConfig", nil, nil, nil, nil)
 	require.NoError(t, err)
 
 	encrypter, err := policy.encrypterFor([]EncryptionMethod{{Algorithm: method}}, Issuance{}, f.sp.Certificate.PublicKey)

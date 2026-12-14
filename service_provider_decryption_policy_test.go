@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"io"
@@ -343,7 +344,7 @@ func decryptionPolicyResponse(t *testing.T, sign ResponseSigning, content string
 		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
 	}
 
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
+	test.Config().IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
 		issuance := r.Defaults
 		issuance.Sign = sign
 		issuance.ContentEncryptionMethod = content
@@ -425,12 +426,12 @@ func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, 
 	el.CreateAttr("InResponseTo", "id-resolve")
 	el.CreateAttr("Version", "2.0")
 	el.CreateAttr("IssueInstant", testNow().UTC().Format(timeFormat))
-	el.CreateElement("saml:Issuer").SetText(test.IDP.Metadata().EntityID)
+	el.CreateElement("saml:Issuer").SetText(test.IDP.Metadata(context.Background()).EntityID)
 	el.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", StatusSuccess)
 	el.AddChild(responseDoc.Root())
 
 	if signed {
-		signingContext, err := test.IDP.signingContext()
+		signingContext, err := test.IDP.signingContext(context.Background())
 		require.NoError(t, err)
 
 		el, err = signingContext.SignEnveloped(el)

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/x509"
@@ -38,12 +39,12 @@ func TestEnvelopedSignatureMethods(t *testing.T) {
 
 		t.Run(path+"/only the listed methods are accepted", func(t *testing.T) {
 			err := verify(t, func(idp *IdentityProvider) {
-				idp.SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
+				idpConfig(idp).SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 			}, dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod)
 			assert.Contains(t, errorText(err), "is not allowed")
 
 			err = verify(t, func(idp *IdentityProvider) {
-				idp.DigestMethods = []string{dsig.SHA512DigestMethod}
+				idpConfig(idp).DigestMethods = []string{dsig.SHA512DigestMethod}
 			}, dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod)
 			assert.Contains(t, errorText(err), "is not allowed")
 		})
@@ -136,13 +137,13 @@ func TestRedirectSignatureMethods(t *testing.T) {
 
 		t.Run(path+"/sha-1 signature allowed without its digest", func(t *testing.T) {
 			assert.NoError(t, verify(t, func(idp *IdentityProvider) {
-				idp.SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
+				idpConfig(idp).SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
 			}, dsig.RSASHA1SignatureMethod))
 		})
 
 		t.Run(path+"/only the listed methods are accepted", func(t *testing.T) {
 			err := verify(t, func(idp *IdentityProvider) {
-				idp.SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
+				idpConfig(idp).SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 			}, dsig.RSASHA256SignatureMethod)
 			assert.Contains(t, errorText(err), "is not allowed")
 		})
@@ -185,7 +186,7 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 }
 
 func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
-	policy, err := (&IdentityProvider{Clock: testClock{}}).signaturePolicy()
+	policy, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).signaturePolicy(context.Background())
 	require.NoError(t, err)
 
 	assert.Equal(t, policy.signatureMethods, []string{
@@ -199,11 +200,11 @@ func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
 	for _, method := range []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod} {
 		assert.False(t, slices.Contains(policy.signatureMethods, method))
 
-		_, err = (&IdentityProvider{Clock: testClock{}, SignatureMethods: []string{method}}).signaturePolicy()
+		_, err = (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, SignatureMethods: []string{method}}}).signaturePolicy(context.Background())
 		assert.NoError(t, err)
 	}
 
-	_, err = (&IdentityProvider{Clock: testClock{}, DigestMethods: []string{dsig.SHA1DigestMethod}}).signaturePolicy()
+	_, err = (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, DigestMethods: []string{dsig.SHA1DigestMethod}}}).signaturePolicy(context.Background())
 	assert.NoError(t, err)
 }
 
@@ -212,23 +213,23 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 
 	t.Run("signature method", func(t *testing.T) {
 		test := signatureTestIDP(t)
-		test.IDP.SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsaSHA1}
+		test.Config().SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsaSHA1}
 
 		err := validateURL(t, test, signedRedirectURL(t, test).String())
-		assert.Contains(t, errorText(err), `IdentityProvider.SignatureMethods: unsupported algorithm "`+dsaSHA1+`"`)
+		assert.Contains(t, errorText(err), `IdentityProviderConfig.SignatureMethods: unsupported algorithm "`+dsaSHA1+`"`)
 	})
 
 	t.Run("digest method", func(t *testing.T) {
 		test := signatureTestIDP(t)
-		test.IDP.DigestMethods = []string{dsig.RSASHA256SignatureMethod}
+		test.Config().DigestMethods = []string{dsig.RSASHA256SignatureMethod}
 
 		err := validateURL(t, test, signedRedirectURL(t, test).String())
-		assert.Contains(t, errorText(err), `IdentityProvider.DigestMethods: unsupported algorithm "`+dsig.RSASHA256SignatureMethod+`"`)
+		assert.Contains(t, errorText(err), `IdentityProviderConfig.DigestMethods: unsupported algorithm "`+dsig.RSASHA256SignatureMethod+`"`)
 	})
 
 	t.Run("SOAP", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.IDP.SignatureMethods = []string{dsaSHA1}
+		test.Config().SignatureMethods = []string{dsaSHA1}
 
 		el := signAsTestSP(t, test, unsignedTestLogoutRequest(t, test, soapLogoutTestURL), dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod)
 
@@ -243,7 +244,7 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 
 	t.Run("metadata verifier", func(t *testing.T) {
 		test, verifier := metadataSigningTest(t)
-		signed, err := test.IDP.SignedMetadata()
+		signed, err := test.IDP.SignedMetadata(context.Background())
 		require.NoError(t, err)
 
 		verifier.SignatureMethods = []string{dsaSHA1}
@@ -300,7 +301,7 @@ func TestIdentityProviderRequireExclusiveCanonicalization(t *testing.T) {
 	assert.NoError(t, validatePost(t, test, inclusive))
 	assert.Error(t, validatePost(t, test, documentReference))
 
-	test.IDP.RequireExclusiveCanonicalization = true
+	test.Config().RequireExclusiveCanonicalization = true
 
 	assert.NoError(t, validatePost(t, test, exclusive))
 	assert.Contains(t, errorText(validatePost(t, test, inclusive)), "is not exclusive canonicalization")
@@ -308,8 +309,8 @@ func TestIdentityProviderRequireExclusiveCanonicalization(t *testing.T) {
 }
 
 func allowSHA1(idp *IdentityProvider) {
-	idp.SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
-	idp.DigestMethods = []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
+	idpConfig(idp).SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
+	idpConfig(idp).DigestMethods = []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
 }
 
 func signElementWithMethods(t *testing.T, el *etree.Element, key crypto.Signer, cert *x509.Certificate, signatureMethod, digestMethod string, mutate func(signedInfo *etree.Element)) *etree.Element {

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -40,8 +41,8 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 		{
 			name: "service provider lookup fails",
 			modify: func(test *IdentityProviderTest, _ *AuthnRequest) {
-				test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-					GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+				test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+					GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
 						return nil, errors.New("database " + hostileMarker + " is down")
 					},
 				}
@@ -50,7 +51,7 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 		},
 		{
 			name:   "signature required",
-			modify: func(test *IdentityProviderTest, _ *AuthnRequest) { test.IDP.WantAuthnRequestsSigned = true },
+			modify: func(test *IdentityProviderTest, _ *AuthnRequest) { test.Config().WantAuthnRequestsSigned = true },
 			err:    ErrSignatureRequired, httpStatus: http.StatusBadRequest, silent: true,
 		},
 		{
@@ -84,7 +85,7 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 		for _, exposeDebug := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/expose debug %v", tc.name, exposeDebug), func(t *testing.T) {
 				test := NewIdentityProviderTest(t, applyKey)
-				test.IDP.ExposeDebug = exposeDebug
+				test.Config().ExposeDebug = exposeDebug
 
 				request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 				require.NoError(t, err)
@@ -145,7 +146,7 @@ func TestHTTPErrorHandler(t *testing.T) {
 
 	var handled *StatusError
 
-	test.IDP.HTTPErrorHandler = func(w http.ResponseWriter, r *http.Request, err *StatusError) {
+	test.Config().HTTPErrorHandler = func(w http.ResponseWriter, r *http.Request, err *StatusError) {
 		handled = err
 
 		assert.NotNil(t, r)
@@ -184,7 +185,7 @@ func TestSessionProviderWritesStatusError(t *testing.T) {
 		"the account is locked", http.StatusForbidden)
 	require.NoError(t, err)
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			assert.True(t, req.Respondable())
 			assert.NoError(t, req.WriteErrorResponse(w, locked.
@@ -256,7 +257,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 
 	t.Run("login form", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.SessionProvider = &mockSessionProvider{
+		test.Config().SessionProvider = &mockSessionProvider{
 			GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 				w.WriteHeader(http.StatusOK)
 
@@ -273,7 +274,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		useSession(test)
 
-		test.IDP.AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error {
+		test.Config().AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error {
 			return fmt.Errorf("%w: no format for %s", ErrInvalidNameIDPolicy, hostileMarker)
 		})
 
@@ -350,7 +351,7 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 	for _, exposeDebug := range []bool{false, true} {
 		t.Run(fmt.Sprintf("respondable/expose debug %v", exposeDebug), func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
-			test.IDP.ExposeDebug = exposeDebug
+			test.Config().ExposeDebug = exposeDebug
 
 			r, id := postLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
 				request.Destination = "https://" + hostileMarker + ".example.com/slo"
@@ -407,8 +408,8 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 	t.Run("logout", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.IDP.Observer = test.Events
-		test.IDP.ExposeDebug = true
+		test.Config().Observer = test.Events
+		test.Config().ExposeDebug = true
 
 		unsigned := test.SP
 		unsigned.SignatureMethod, unsigned.Key = "", nil
@@ -434,8 +435,8 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 
 	t.Run("logout of a verified requester", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.IDP.Observer = test.Events
-		test.IDP.ExposeDebug = true
+		test.Config().Observer = test.Events
+		test.Config().ExposeDebug = true
 
 		r, _ := soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
 			request.Destination = "https://" + hostileMarker + ".example.com/slo"
@@ -448,7 +449,7 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 		assert.Contains(t, debugDetail(response.Status), hostileMarker)
 		assert.True(t, lastEvent(t, test).Verified)
 
-		test.IDP.ExposeDebug = false
+		test.Config().ExposeDebug = false
 
 		r, _ = soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
 			request.Destination = "https://" + hostileMarker + ".example.com/slo"
@@ -465,8 +466,8 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 	for _, service := range queryServices {
 		t.Run(service.name, func(t *testing.T) {
 			f := newQueryFixture(t)
-			f.test.IDP.Observer = f.test.Events
-			f.test.IDP.ExposeDebug = true
+			f.test.Config().Observer = f.test.Events
+			f.test.Config().ExposeDebug = true
 
 			message := service.message(f)
 			message.CreateAttr("Destination", "https://"+hostileMarker+".example.com/query")
@@ -510,8 +511,8 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 
 func TestServeArtifactResolutionReportsEvents(t *testing.T) {
 	test, _ := artifactTestIDP(t)
-	test.IDP.Observer = test.Events
-	test.IDP.ExposeDebug = true
+	test.Config().Observer = test.Events
+	test.Config().ExposeDebug = true
 
 	artifact, authnRequestID := issueTestArtifact(t, test, &test.SP)
 	test.Events.Reset()
@@ -570,7 +571,7 @@ func TestServeArtifactResolutionReportsEvents(t *testing.T) {
 
 func TestServeSOAPManageNameIDReportsEvents(t *testing.T) {
 	test, _ := manageNameIDTestIDP(t)
-	test.IDP.Observer = test.Events
+	test.Config().Observer = test.Events
 
 	serve := func(opts manageNameIDOptions, signer *ServiceProvider) *httptest.ResponseRecorder {
 		el, _ := manageNameIDRequestElement(test, soapManageNameIDTestURL, opts)
@@ -606,8 +607,8 @@ func TestServeSOAPManageNameIDReportsEvents(t *testing.T) {
 
 func TestFrontChannelServicesAnswerMalformedRequestsWithHTTP(t *testing.T) {
 	test, _ := manageNameIDTestIDP(t)
-	test.IDP.Observer = test.Events
-	test.IDP.LogoutURL = mustParseURL(logoutTestSLOURL)
+	test.Config().Observer = test.Events
+	test.Config().LogoutURL = mustParseURL(logoutTestSLOURL)
 
 	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString([]byte("<" + hostileMarker))}}
 
@@ -674,6 +675,6 @@ func postAuthnRequest(t *testing.T, request *AuthnRequest) *http.Request {
 func assertSignedByIDP(t *testing.T, test *IdentityProviderTest, el *etree.Element) {
 	t.Helper()
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	assert.NoError(t, test.SP.validateSignature(el))
 }

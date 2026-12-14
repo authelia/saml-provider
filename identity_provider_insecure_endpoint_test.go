@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -59,18 +60,18 @@ func TestIsSecureEndpointLocation(t *testing.T) {
 }
 
 func TestCheckServiceProviderEndpoint(t *testing.T) {
-	idp := &IdentityProvider{Clock: testClock{}}
-	assert.NoError(t, idp.CheckServiceProviderEndpoint("https://sp.example.com/acs"))
-	assert.NoError(t, idp.CheckServiceProviderEndpoint("http://localhost:8080/acs"))
-	err := idp.CheckServiceProviderEndpoint("http://sp.example.com/acs")
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
+	assert.NoError(t, idp.CheckServiceProviderEndpoint(context.Background(), "https://sp.example.com/acs"))
+	assert.NoError(t, idp.CheckServiceProviderEndpoint(context.Background(), "http://localhost:8080/acs"))
+	err := idp.CheckServiceProviderEndpoint(context.Background(), "http://sp.example.com/acs")
 	assert.True(t, errors.Is(err, ErrInsecureEndpoint), "error: %v", err)
 
-	idp.AllowInsecureServiceProviderEndpoints = true
-	assert.NoError(t, idp.CheckServiceProviderEndpoint("http://sp.example.com/acs"))
-	assert.NoError(t, idp.CheckServiceProviderEndpoint("HTTP://sp.example.com/acs"))
+	idpConfig(idp).AllowInsecureServiceProviderEndpoints = true
+	assert.NoError(t, idp.CheckServiceProviderEndpoint(context.Background(), "http://sp.example.com/acs"))
+	assert.NoError(t, idp.CheckServiceProviderEndpoint(context.Background(), "HTTP://sp.example.com/acs"))
 
 	for _, location := range []string{"", "/acs", "//sp.example.com/acs", "http:///acs", "ftp://sp.example.com/acs", "http://%zz/"} {
-		assert.True(t, errors.Is(idp.CheckServiceProviderEndpoint(location), ErrInsecureEndpoint), "location %q", location)
+		assert.True(t, errors.Is(idp.CheckServiceProviderEndpoint(context.Background(), location), ErrInsecureEndpoint), "location %q", location)
 	}
 }
 
@@ -96,9 +97,9 @@ func TestCheckServiceProviderBackChannelEndpoint(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			idp := &IdentityProvider{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}
+			idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}}
 
-			err := idp.CheckServiceProviderBackChannelEndpoint(tc.location)
+			err := idp.CheckServiceProviderBackChannelEndpoint(context.Background(), tc.location)
 			if tc.ok {
 				assert.NoError(t, err)
 			} else {
@@ -127,7 +128,7 @@ func TestIDPRefusesInsecureACS(t *testing.T) {
 
 func TestIDPAllowsInsecureACSWhenEnabled(t *testing.T) {
 	test := insecureEndpointTestIDP(t, insecureACS)
-	test.IDP.AllowInsecureServiceProviderEndpoints = true
+	test.Config().AllowInsecureServiceProviderEndpoints = true
 
 	for name, attrs := range map[string]string{
 		"by url":   `AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`,
@@ -188,9 +189,9 @@ func TestIDPMixedACSEndpoints(t *testing.T) {
 	})
 
 	t.Run("enabled default", func(t *testing.T) {
-		test.IDP.AllowInsecureServiceProviderEndpoints = true
+		test.Config().AllowInsecureServiceProviderEndpoints = true
 
-		t.Cleanup(func() { test.IDP.AllowInsecureServiceProviderEndpoints = false })
+		t.Cleanup(func() { test.Config().AllowInsecureServiceProviderEndpoints = false })
 
 		req, err := hardeningValidate(test, insecureEndpointRequest(``))
 		require.NoError(t, err)
@@ -200,13 +201,13 @@ func TestIDPMixedACSEndpoints(t *testing.T) {
 
 func TestIDPServeSSORefusesInsecureACS(t *testing.T) {
 	test := insecureEndpointTestIDP(t, insecureACS)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			t.Error("request must be rejected before the session is looked up")
 			return nil
 		},
 	}
-	test.IDP.AssertionMaker = refusingAssertionMaker{t}
+	test.Config().AssertionMaker = refusingAssertionMaker{t}
 
 	request := insecureEndpointRequest(`AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`)
 	body := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(request)}}.Encode()
@@ -228,8 +229,8 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 	t.Run("refused", func(t *testing.T) {
 		test := insecureEndpointTestIDP(t, insecureACS)
-		test.IDP.SessionProvider = &mockSessionProvider{GetSessionFunc: session}
-		test.IDP.AssertionMaker = refusingAssertionMaker{t}
+		useSessionProvider(&test.IDP, &mockSessionProvider{GetSessionFunc: session})
+		test.Config().AssertionMaker = refusingAssertionMaker{t}
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
@@ -240,7 +241,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 	t.Run("secure endpoint chosen", func(t *testing.T) {
 		test := insecureEndpointTestIDP(t, insecureACS, secureACS)
-		test.IDP.SessionProvider = &mockSessionProvider{GetSessionFunc: session}
+		useSessionProvider(&test.IDP, &mockSessionProvider{GetSessionFunc: session})
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
@@ -251,8 +252,8 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 	t.Run("enabled", func(t *testing.T) {
 		test := insecureEndpointTestIDP(t, insecureACS)
-		test.IDP.AllowInsecureServiceProviderEndpoints = true
-		test.IDP.SessionProvider = &mockSessionProvider{GetSessionFunc: session}
+		test.Config().AllowInsecureServiceProviderEndpoints = true
+		useSessionProvider(&test.IDP, &mockSessionProvider{GetSessionFunc: session})
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
@@ -322,7 +323,7 @@ func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
 
 	t.Run("enabled", func(t *testing.T) {
 		test, provider := insecureLogoutTestIDP(t, Endpoint{Binding: HTTPRedirectBinding, Location: "http://sp.example.com/saml2/slo"})
-		test.IDP.AllowInsecureServiceProviderEndpoints = true
+		test.Config().AllowInsecureServiceProviderEndpoints = true
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
 		location, _ := redirectedLogoutResponse(t, serveSLO(test, r))
 		assert.Equal(t, location.Scheme, "http")
@@ -342,8 +343,8 @@ func insecureEndpointTestIDP(t *testing.T, acs ...IndexedEndpoint) *IdentityProv
 	test := NewIdentityProviderTest(t, applyKey)
 	metadata := test.SP.Metadata()
 	metadata.SPSSODescriptors[0].AssertionConsumerServices = acs
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID == test.SP.MetadataURL.String() {
 				return metadata, nil
 			}
@@ -363,7 +364,7 @@ func insecureEndpointRequest(acsAttrs string) []byte {
 
 type refusingAssertionMaker struct{ t *testing.T }
 
-func (m refusingAssertionMaker) MakeAssertion(*IdpAuthnRequest, *Session) error {
+func (m refusingAssertionMaker) MakeAssertion(context.Context, *IdpAuthnRequest, *Session) error {
 	m.t.Error("no assertion must be made for an insecure endpoint")
 	return errors.New("refused")
 }
@@ -373,8 +374,8 @@ func insecureLogoutTestIDP(t *testing.T, slo ...Endpoint) (*IdentityProviderTest
 	test, provider := logoutTestIDP(t)
 	metadata := test.SP.Metadata()
 	metadata.SPSSODescriptors[0].SingleLogoutServices = slo
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 
 	return test, provider

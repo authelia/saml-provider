@@ -115,7 +115,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | `EncryptedID` and `EncryptedAttribute`       | ✅  | ✅  |
 
 [^sha1]: The IdP and the SP refuse a signature that they receive if its signature or digest algorithm is SHA-1,
-    unless `SignatureMethods` and `DigestMethods` of the `IdentityProvider` or the `ServiceProvider` list it. The SP
+    unless `SignatureMethods` and `DigestMethods` of the `IdentityProviderConfig` or the `ServiceProvider` list it. The SP
     holds every signature it verifies to them: of a `Response`, an `Assertion`, an `ArtifactResponse` and a
     `LogoutResponse`, the `SigAlg` of the HTTP-Redirect binding, and a signature that a `SignatureVerifier` verifies.
 
@@ -196,9 +196,46 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     notes below. The SP always refuses metadata that has expired, and refuses metadata with no `validUntil`, or one too
     far ahead, only if `MaxValidity` is set.
 
+### Identity Provider Configuration
+
+An `IdentityProvider` has a `Store`, an `IdentityProviderStorage`, for what it looks up and records, and a `Config`, an
+`IdentityProviderConfigurator`, for its settings. It asks both with the `context.Context` of the request.
+`IdentityProviderStore` and `IdentityProviderConfig` are the implementations with a field for each store and setting:
+
+```go
+store := &saml.IdentityProviderStore{
+    ServiceProviderProvider: serviceProviders,
+}
+
+config := &saml.IdentityProviderConfig{
+    Key:             key,
+    Certificate:     certificate,
+    MetadataURL:     metadataURL,
+    SSOURL:          ssoURL,
+    SessionProvider: sessions,
+}
+
+idp := saml.NewIdentityProvider(store, config)
+```
+
+- **Settings that differ by request:** embed an `IdentityProviderConfig` or `IdentityProviderStore` and replace the
+  methods that differ, such as `GetEntityID(ctx)`. Each is composed of a small interface for each part, such as
+  `EndpointConfigProvider` and `LogoutStorageProvider`. The same context must always get the same answer. `Handler(ctx)`
+  reads the URLs once, so it is needed for each set.
+- **Default stores:** the replay and artifact stores that are used when none is set belong to the
+  `IdentityProviderStore`, so every `IdentityProvider` made with one store shares them. A storage that returns no
+  `ReplayStore` has every message that needs one refused.
+- **Service providers:** `Store.GetServiceProvider(ctx, entityID)` looks up a `RegisteredServiceProvider`, which has an
+  entity ID and metadata. An `*EntityDescriptor` is one. An application can return its own record, which
+  `ServiceProviderMetadata.Registration()` then gives back to every policy and provider without another lookup. A record
+  that is also an `IssuanceServiceProvider` or a `NameIDFormatsServiceProvider` has its own signing, encryption and
+  assertion settings, or its own NameID formats.
+- **Context:** every store, provider, policy and enforcer takes the context first, also when it is given the
+  `*http.Request`.
+
 ### Identity Provider Limitations
 
-- **Entity ID:** the IdP has a single entity ID for every SP, `IdentityProvider.EntityID` (`samlidp.Options.EntityID`),
+- **Entity ID:** the IdP has a single entity ID for every SP, `IdentityProviderConfig.EntityID` (`samlidp.Options.EntityID`),
   or `MetadataURL` if that is empty. It is the `entityID` of the metadata, the `Issuer` of every message and the
   `NameQualifier` of every `NameID`, and the metadata is still served at `MetadataURL`. It must be an absolute URI of
   at most 256 characters (SAML2Int SDP-G04), or the metadata and every message are refused. The entity ID of an SP
@@ -209,7 +246,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 
     | Requirement                   | Status     | Notes                                                                 |
     |:------------------------------|:-----------|:----------------------------------------------------------------------|
-    | SDP-G01 clock skew            | Default    | `IdentityProvider.MaxClockSkew` defaults to three minutes, and is allowed for in either direction on every time that an SP or a metadata publisher states: an `IssueInstant` (with `MaxIssueDelay` or `MaxAuthnRequestAge`), the `NotOnOrAfter` of a `LogoutRequest`, and the `validUntil` of metadata, also against `MaxValidity`. It is not held to the three to five minutes of the profile |
+    | SDP-G01 clock skew            | Default    | `IdentityProviderConfig.MaxClockSkew` defaults to three minutes, and is allowed for in either direction on every time that an SP or a metadata publisher states: an `IssueInstant` (with `MaxIssueDelay` or `MaxAuthnRequestAge`), the `NotOnOrAfter` of a `LogoutRequest`, and the `validUntil` of metadata, also against `MaxValidity`. It is not held to the three to five minutes of the profile |
     | SDP-G02 256 characters        | Deployment | Not checked for a `NameID` or attribute value of the `Session`; what the IdP generates is shorter |
     | SDP-G03 no DTD                | Enforced   | No message the IdP makes has one                                      |
     | SDP-G04 entity ID             | Enforced   | See **Entity ID**                                                     |
@@ -231,22 +268,22 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 
 - **Single Logout:** the front channel and the SOAP back channel are supported; the Asynchronous Single Logout Profile
   Extension is not. `IdentityProvider.ServeSLO` handles a `LogoutRequest` from an SP on the HTTP Redirect or HTTP POST
-  binding at `IdentityProvider.LogoutURL`, and answers with a signed `LogoutResponse`. The request must be signed.
+  binding at `IdentityProviderConfig.LogoutURL`, and answers with a signed `LogoutResponse`. The request must be signed.
   `IdentityProvider.StartLogout` starts a logout from the IdP (SAMLProfiles §4.4).
-  - A `SessionProvider` that implements `SessionParticipantProvider` has every SP that receives an assertion recorded as
+  - With an `IdentityProviderStore.SessionParticipantProvider` every SP that receives an assertion is recorded as
     a participant of the session, with the NameID and `SessionIndex` it was given. The participant is recorded each
     time the response is sent, just before it is, by `IdpAuthnRequest.PublishResponse`, which `WriteResponse` calls; a
     caller that sends the form of `PostBinding` itself must send it from `PublishResponse`.
   - `StartLogout`, and a `LogoutRequest` from an SP, send the browser to each participant in turn, with the SP that sent
     the request left out. A participant is sent a signed `LogoutRequest` at its `SingleLogoutService`, HTTP Redirect
-    preferred, then HTTP POST and then HTTP POST "SimpleSign", and answers at `IdentityProvider.LogoutURL`. A
+    preferred, then HTTP POST and then HTTP POST "SimpleSign", and answers at `IdentityProviderConfig.LogoutURL`. A
     participant whose only usable `SingleLogoutService` is on the SOAP binding is sent its `LogoutRequest` over SOAP
     instead, during the same request, without the browser. The logout state is saved between requests by
-    `LogoutStateProvider`, and expires after `IdentityProvider.LogoutStateLifetime` (5 minutes by default). Each save
+    `LogoutStateProvider`, and expires after `IdentityProviderConfig.LogoutStateLifetime` (5 minutes by default). Each save
     carries the next `LogoutState.Revision`, and `SaveLogoutState` must store it only if it follows the stored
     revision, atomically, so that concurrent copies of one response can't overwrite newer progress or recreate a
     finished logout. The copy that loses gets `409 Conflict`. It finishes by redirecting to the return URL of
-    `StartLogout`, or with `LogoutResultHandler` if the `SessionProvider` implements it, or by sending the SP that
+    `StartLogout`, or with the `LogoutResultHandler` if there is one, or by sending the SP that
     started it a `LogoutResponse`. If the state can't be saved, the logout still finishes, as partial, so that the
     browser isn't stranded. Without a working store duplicate responses can't be told apart, so the finish may happen
     more than once.
@@ -275,16 +312,16 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     participant didn't report success.
   - A participant without a `SingleLogoutService` that is HTTP Redirect, HTTP POST (or its "SimpleSign") or SOAP and
     passes the check of insecure endpoints is skipped, and counts as not logged out.
-  - `StartLogout` and an SP-started logout need a `SessionProvider` that implements all of `LogoutSessionProvider`,
-    `SessionParticipantProvider` and `LogoutStateProvider`. Without them a request from an SP is only answered for the
+  - `StartLogout` and an SP-started logout need `IdentityProviderStore.LogoutSessionProvider`,
+    `SessionParticipantProvider` and `LogoutStateProvider` to be set, which may all be one value. Without them a request from an SP is only answered for the
     session at the IdP.
   - `samlidp` ends the session of the browser if the request matches it with `IdpLogoutRequest.MatchesSession(r,
     session)`: the whole NameID (value, Format and qualifiers, none of them omitted) and any session indexes must
     match. `Session.NameID` is only compared when `Session.NameIDFormat` is set. It also matches the NameID that was
     recorded for the requesting SP in a `SessionParticipant`, which is how a transient NameID or one with an
-    affiliation is found. Set `IdentityProvider.LogoutNameIDValueOnly` to compare only the value, with
-    `Session.NameID` and with the NameID of a `SessionParticipant` of the requesting SP. With a `SessionProvider`
-    that implements `SessionParticipantProvider`, a request only matches a session that the requesting SP is a
+    affiliation is found. Set `IdentityProviderConfig.LogoutNameIDValueOnly` to compare only the value, with
+    `Session.NameID` and with the NameID of a `SessionParticipant` of the requesting SP. With a
+    `SessionParticipantProvider`, a request only matches a session that the requesting SP is a
     participant of (SAMLProfiles §4.4.4.1), so an SP that knows a NameID shared by every SP, such as an email address,
     can't end the session of a user who never logged in to it; it is answered `Success`, as a request for a user
     with no session is. Without one any trusted SP that sends that NameID matches. Its `SameSite=Lax` cookie
@@ -292,19 +329,19 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `StartLogout` for the session of the cookie, and refuses with 403 a request that isn't from the same origin, so
     that another site can't log the user out.
   - `IdentityProvider.ServeSOAPLogout` handles a `LogoutRequest` on the SOAP binding at
-    `IdentityProvider.SOAPLogoutURL`, which the metadata lists when it is set and the `SessionProvider` implements
+    `IdentityProviderConfig.SOAPLogoutURL`, which the metadata lists when it is set and there is a
     `LogoutSessionProvider`. It may share its path with `LogoutURL`: `Handler` then sends a POST with a `text/xml` body
     to `ServeSOAPLogout` and anything else to `ServeSLO`. The request must
     carry an enveloped signature by its issuer; one that is unsigned or can't be verified is answered
     `Requester/RequestDenied`, a message that isn't a `LogoutRequest` `Requester/RequestUnsupported`, and a request
     that isn't a SOAP 1.1 envelope gets a SOAP fault. The signed `LogoutResponse` is answered on the same connection.
     `TerminateSession` is called without the browser's cookies, and headers it sets are discarded.
-  - With a `SessionProvider` that also implements `SessionParticipantProvider`, a SOAP `LogoutRequest` ends the
+  - With a `SessionParticipantProvider` as well, a SOAP `LogoutRequest` ends the
     session and then logs every other participant out over SOAP before it is answered. `LogoutStateProvider`
     is not needed, as nothing is saved. A participant with no SOAP `SingleLogoutService` can't be reached without the
     browser, so it is skipped, and the answer is `Success` with a `PartialLogout` second-level status. The status is
     otherwise as for the front channel.
-  - A `LogoutRequest` over SOAP is sent with `IdentityProvider.HTTPClient`, which defaults to a client with a 10 second
+  - A `LogoutRequest` over SOAP is sent with `IdentityProviderConfig.HTTPClient`, which defaults to a client with a 10 second
     timeout. A client that is set is copied, and the copy never follows a redirect and has the 10 second timeout if
     its `Timeout` is 0. The SP's `LogoutResponse` is verified if it is signed, and may be unsigned only when it comes
     back over TLS on the connection the IdP opened; over plain http, with `AllowInsecureServiceProviderEndpoints`, it
@@ -319,7 +356,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     loopback host is refused, as the IdP itself would connect to it (`CheckServiceProviderBackChannelEndpoint`).
     `AllowInsecureServiceProviderEndpoints` allows any `http` URL.
 - **Enhanced Client or Proxy (ECP):** `IdentityProvider.ServeECP` handles an `AuthnRequest` that a non-browser client
-  relays in a SOAP envelope at `IdentityProvider.ECPURL`, and answers on the same connection with the signed `Response`
+  relays in a SOAP envelope at `IdentityProviderConfig.ECPURL`, and answers on the same connection with the signed `Response`
   in a SOAP envelope, with the `ecp:Response` header block, and `ecp:RequestAuthenticated` when the request's signature
   was verified (SAMLProfiles §4.2, ECP v2.0 §2.3.4 to §2.3.6). The metadata lists a SOAP `SingleSignOnService` when
   `ECPURL` is set and the `SessionProvider` implements `ECPSessionProvider`, and `ECPURL` may share its path with
@@ -328,7 +365,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     answers `401` itself when there are none. `GetSession` and browser sessions are not used. `IsPassive` is answered
     `Responder/NoPassive`, and `ForceAuthn` is left to the provider. Once the principal is authenticated the request
     is used up, as for Web SSO: a replay is answered `Requester/RequestDenied`, and the assertion is given to
-    `IdentityProvider.AssertionStore`.
+    `IdentityProviderStore.AssertionStore`.
   - The `Response` is bound to an `AssertionConsumerService` with the PAOS binding from the SP's metadata, named by the
     request or the default. A request that fails before that endpoint is known, such as one from an unknown SP, with a
     missing or invalid signature, or naming an unlisted ACS, gets a SOAP `Client` fault; later failures are error
@@ -342,22 +379,23 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `http` on a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8` or `::1`). This covers the
   `AssertionConsumerService` and the `SingleLogoutService` that receives a `LogoutResponse`. A request that names an
   `http` ACS by URL or index is refused with an HTTP error, and when none is named an `http` endpoint is skipped for a
-  secure one, even if it is the default. Set `IdentityProvider.AllowInsecureServiceProviderEndpoints`, or
+  secure one, even if it is the default. Set `IdentityProviderConfig.AllowInsecureServiceProviderEndpoints`, or
   `samlidp.Options.AllowInsecureServiceProviderEndpoints`, to allow any `http` URL, only for testing. `samlidp` refuses
   to register an SP whose HTTP-POST ACS endpoints are all refused, using `CheckServiceProviderMetadata`, and the
   identity provider only uses metadata that `CurrentMetadata` finds unexpired.
-- **Artifact Resolution and HTTP Artifact:** off unless `IdentityProvider.ArtifactResolutionURL` is set. Then the
+- **Artifact Resolution and HTTP Artifact:** off unless `IdentityProviderConfig.ArtifactResolutionURL` is set. Then the
   metadata lists the `ArtifactResolutionService` (SOAP, index 0), and an SSO `Response`, error responses included, is
   delivered by artifact when the selected `AssertionConsumerService` has the HTTP Artifact binding: because the request
   names it by index, URL or `ProtocolBinding`, or because it is the default. The browser posts a form to the ACS with
   a type 0x0004 artifact, which keeps it out of URLs, logs and the `Referer` header, or is redirected there with
   `ArtifactRedirectEncoding`, and the SP resolves it at `IdentityProvider.ServeArtifactResolution`.
+  - An `IdentityProviderStorage` of your own that returns no `ArtifactStore` leaves the binding off, whatever the URL is.
   - The `ArtifactResolve` must be signed by the SP the response was issued for. Any other request that is understood
     gets a `Success` response with no message, as SAMLCore §3.5.3 requires: unsigned or unverifiable, expired, or for
     an artifact that is unknown, expired, already resolved or issued for another SP. An artifact that another SP
     presents is used up. The `ArtifactResponse` is always signed. The endpoint must be served over TLS.
   - An artifact is single use and lives for `ArtifactLifetime`, one minute by default. The response waits in
-    `IdentityProvider.ArtifactStore`, and single use is enforced with `ReplayStore`. Both default to in-memory stores
+    `IdentityProviderStore.ArtifactStore`, and single use is enforced with `ReplayStore`. Both default to in-memory stores
     that are private to the process, so an IdP which runs as several instances must set stores they share. The
     stored response holds the assertion, which is only encrypted if the SP publishes an encryption key.
   - Only the SSO `Response` is sent by artifact. Logout messages are not, and the IdP does not receive artifacts.
@@ -365,7 +403,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 - **Assertion Query/Request and Attribute Query:** `AttributeQuery`, `AuthnQuery` and `AssertionIDRequest` are served
   on the SOAP binding (SAMLProf §6), and an assertion can also be fetched by its ID on the SAML URI binding (SAMLBind
   §3.7). `AuthzDecisionQuery` is not supported. Each has its own handler and URL: `ServeAttributeQuery` at
-  `IdentityProvider.AttributeServiceURL`, `ServeAuthnQuery` at `AuthnQueryServiceURL`, `ServeAssertionIDRequest` at
+  `IdentityProviderConfig.AttributeServiceURL`, `ServeAuthnQuery` at `AuthnQueryServiceURL`, `ServeAssertionIDRequest` at
   `AssertionIDRequestServiceURL` and `ServeAssertionURI` at `AssertionURIURL`, and `Handler` serves those that are
   set.
   - The request must carry an enveloped signature by its issuer, as for a `LogoutRequest` over SOAP, and is answered
@@ -373,7 +411,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `Requester/RequestDenied`, another message `Requester/RequestUnsupported`, and a wrong version, age or
     `Destination` the status single sign-on uses. A request that isn't a SOAP 1.1 envelope gets a SOAP fault.
     A request that was already answered is a replay, and is answered `Requester/RequestDenied`.
-  - Queries need a `SessionProvider` that implements `QuerySessionProvider`, which finds the principal and its
+  - Queries need an `IdentityProviderStore.QuerySessionProvider`, which finds the principal and its
     sessions by the `NameID` of the query. Without it they are answered `Responder/RequestUnsupported`, and the
     metadata has no `AttributeAuthorityDescriptor` or `AuthnAuthorityDescriptor`. The provider decides which NameIDs
     an SP may ask about, and a transient NameID can only be found if the application stores the ones it issues. The
@@ -388,14 +426,14 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     to state the answer is `Success` with no assertion (SAMLCore §3.3.4).
   - An `AttributeQuery` is never answered with more than single sign-on would state. The attributes are those of the
     default `AttributeConsumingService` in the SP metadata, narrowed to the attributes and values the query names, so
-    an SP whose metadata requests none receives none. `IdentityProvider.AttributeReleasePolicy` decides for queries
+    an SP whose metadata requests none receives none. `IdentityProviderConfig.AttributeReleasePolicy` decides for queries
     too, and gets an `AttributeReleaseRequest` with that service as `Ceiling` and the attributes of the query as
     `Requested`; whatever it releases is still narrowed to the query. An attribute named twice or without a `Name` is
     answered `Requester/InvalidAttrNameOrValue`.
   - An `AuthnQuery` is answered with one `AuthnStatement` for each session that `GetAuthnSessions` returns, has the
-    `SessionIndex` of the query, and satisfies its `RequestedAuthnContext` by `IdentityProvider.AuthnContextEnforcer`.
+    `SessionIndex` of the query, and satisfies its `RequestedAuthnContext` by `IdentityProviderConfig.AuthnContextEnforcer`.
     Nobody is authenticated by it.
-  - An `AssertionIDRequest` needs `IdentityProvider.AssertionStore`, which is given every assertion that single
+  - An `AssertionIDRequest` needs `IdentityProviderStore.AssertionStore`, which is given every assertion that single
     sign-on or a query issues as a `StoredAssertion`: signed, before encryption, and with whether it was sent as an
     `EncryptedAssertion`. Without it the request is answered `Responder/RequestUnsupported` and the service isn't in
     the metadata. An assertion is only returned to the SP it was issued to, and at most 32 are returned for one
@@ -404,7 +442,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `IssuancePolicy` decides as for single sign-on. `samlidp` implements neither interface.
   - The URI binding is a `GET` of `AssertionURIURL` with a single `ID` parameter, answered with the stored assertion
     as `application/samlassertion+xml` and `Cache-Control: no-cache, no-store`. It needs `AssertionStore` and
-    `IdentityProvider.URIRequesterAuthenticator`, which names the SP that sent the request; without them it is not
+    `IdentityProviderConfig.URIRequesterAuthenticator`, which names the SP that sent the request; without them it is not
     served or listed in the metadata. The library authenticates nobody itself: the application does, by HTTP basic
     authentication, mutual TLS or a header from a trusted proxy (SAMLConformance §3.5). Errors are an HTTP status with
     an empty body: 405 for another method, 400 for a query that isn't a single `ID`, 403 for a requester that isn't
@@ -431,13 +469,13 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     endpoint has it, with the XML signatures it has on HTTP POST. A custom `ResponseFormTemplate` or
     `LogoutRequestFormTemplate` must post `SigAlg` and `Signature` when `Signature` isn't empty, and leave the
     `RelayState` field out when that is empty too, because the signature covers the field if it is there.
-- **The page of a response:** `IdentityProvider.ResponseFormWriter` writes the page that posts the `Response` to an
+- **The page of a response:** `IdentityProviderConfig.ResponseFormWriter` writes the page that posts the `Response` to an
   `AuthnRequest`, such as one of the application with headers of its own, in place of `ResponseFormTemplate`. It is given
   the fields of the form. It isn't called with an assertion once a logout of the session has begun, or for an artifact, an
   ECP response or a logout message.
 - **Verify signed `AuthnRequest`:** any signature on the HTTP Redirect or HTTP POST bindings is verified, and one is
-  required if the SP metadata sets `AuthnRequestsSigned` or `IdentityProvider.WantAuthnRequestsSigned` is set. The
-  algorithms of the signature are held to `IdentityProvider.SignatureMethods` and `DigestMethods` (see **Accepted
+  required if the SP metadata sets `AuthnRequestsSigned` or `IdentityProviderConfig.WantAuthnRequestsSigned` is set. The
+  algorithms of the signature are held to `IdentityProviderConfig.SignatureMethods` and `DigestMethods` (see **Accepted
   signature algorithms**). A custom login form must send `IdpAuthnRequest.RedirectQuery` in the `SAMLRedirectQuery`
   field, because the signature of a redirect does not survive being re-presented as a POST. It must also send the
   `SigAlg` and `Signature` of `IdpAuthnRequest.SimpleSignature` in fields of those names when it isn't nil.
@@ -454,7 +492,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `IgnoreSigningCertificateValidityPeriod` is set (see **Expired signing certificates**). A key given as a
     `ds:KeyValue` has no certificate, so it has no validity period. The size of neither is checked.
 - **`NameIDPolicy`:** a request that the assertion can't satisfy receives an `InvalidNameIDPolicy` status. The
-  `NameIDProvider` of `IdentityProvider` issues the `NameID`, and `DefaultNameIDProvider` is used if there is none. The
+  `NameIDProvider` of `IdentityProviderConfig` issues the `NameID`, and `DefaultNameIDProvider` is used if there is none. The
   metadata advertises `NameIDProvider.NameIDFormats`, which is transient by default.
   - A format that the request names is the only one tried. If it leaves the format open (omitted or unspecified), the
     format of the NameID in the request's `Subject` is tried first, if it has one, then the formats of the SP metadata
@@ -478,7 +516,8 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     nothing records whether the SP has seen it. `Secret` can't be changed without changing every identifier at every
     SP, so keep it as long as the user directory. Call `Validate` at startup. `samlidp.Options.NameIDProvider` sets
     the provider of the example IdP.
-  - `ManagedPersistentNameIDProvider` adds a `PersistentNameIDStore` (`MemoryPersistentNameIDStore` is for tests).
+  - `ManagedPersistentNameIDProvider` records the identifiers in `IdentityProviderStore.PersistentNameIDStore`, which
+    it requires (`MemoryPersistentNameIDStore` is for tests).
     The first identifier of a principal is the derived one, so a store can be added later, and a stored identifier is
     issued as stored, so `Secret` can then be changed for identifiers created afterwards. It only creates an
     identifier when the request has `AllowCreate` set (SAMLCore §3.4.1.1): otherwise a request for persistent is
@@ -486,10 +525,11 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     set. It implements `NameIDManagementProvider`: a `NewID` becomes the `SPProvidedID` that the SP is asserted from
     then on, and after `Terminate` the identifier is unknown and the next one created is different (errata E12).
     `Terminate` from a member of an affiliation only removes that member's `SPProvidedID`, as the identifier is
-    shared. It implements `NameIDMappingProvider` from one persistent identifier to another. Identifiers issued
+    shared. A save is conditional on `PersistentNameIDRecord.Revision`, so that requests which change an identifier at
+    once can't undo each other. It implements `NameIDMappingProvider` from one persistent identifier to another. Identifiers issued
     before the store was added are recorded at the principal's next login, and can't be managed or mapped before.
   - Unless the session sets a `NameIDFormat` other than transient or persistent, the default configuration asserts a
-    random transient NameID rather than `Session.NameID`, as earlier versions did. If the `SessionProvider` is a
+    random transient NameID rather than `Session.NameID`, as earlier versions did. If there is a
     `SessionParticipantProvider`, the transient NameID last asserted to an SP in the session (with the same
     `SPNameQualifier`) is asserted to it again, so it is usually random once for each SP in each session, and that SP
     receives one `LogoutRequest`. It is only recorded when the response is sent, so concurrent first requests to an SP
@@ -500,7 +540,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `AffiliationDescriptor` that is unexpired and lists the SP as a member. Otherwise the request is refused. If the
     lookup fails for another reason than that the entity doesn't exist, the status is `Responder`.
   - `AllowCreate` is passed to the provider. `ManagedPersistentNameIDProvider` checks it, the other shipped
-    providers don't, and `IdentityProvider.NameIDPolicyEnforcer` can check it, or decide differently for each SP.
+    providers don't, and `IdentityProviderConfig.NameIDPolicyEnforcer` can check it, or decide differently for each SP.
   - The encrypted format asks for an `EncryptedID` and for no particular identifier (errata E6), so the format is
     chosen as if it were left open, and the request is refused if the SP has no encryption key.
   - A NameID of the entity format is asserted without `NameQualifier`, `SPNameQualifier` or `SPProvidedID`, which
@@ -514,7 +554,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   or `RequestVersionTooLow` if it is a version number whose major version is above or below 2, and none otherwise (such
   as 2.1 or a version that isn't a number). A request that is expired, issued in the future, past its `NotOnOrAfter` (a
   `LogoutRequest`) or has the wrong `Destination` is `Requester` with `RequestDenied`. The `Destination` of an
-  `AuthnRequest` is only checked when `IdentityProvider.WantAuthnRequestsSigned` is set or the request has one. A
+  `AuthnRequest` is only checked when `IdentityProviderConfig.WantAuthnRequestsSigned` is set or the request has one. A
   `ProtocolBinding` other than HTTP POST or HTTP POST "SimpleSign", or HTTP Artifact when `ArtifactResolutionURL` is
   set, is `Responder` with `UnsupportedBinding`, sent to the default endpoint of the metadata with a supported
   binding, provided any `AssertionConsumerServiceURL` of the request is listed there. A failure of `AssertionMaker` is
@@ -540,7 +580,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   doesn't state, receives `NoAuthnContext`. `minimum`, `maximum` and `better` need
   `DefaultAuthnContextEnforcer.Strength` to rank classes or declaration references. Without it,
   `minimum` and `maximum` only match a listed value, and `better` never matches. The service provider parses these elements and does not act on them. Set
-  `IdentityProvider.AuthnContextEnforcer` to decide differently.
+  `IdentityProviderConfig.AuthnContextEnforcer` to decide differently.
 - **`Scoping` and `ProxyRestriction`:** the `Scoping` of an `AuthnRequest` (SAMLCore §3.4.1.2) is parsed into
   `IdpAuthnRequest.Request.Scoping`, so a `SessionProvider`, an `AssertionMaker`, an `IssuancePolicy`
   (`req.AuthnRequest`) and an `AttributeReleasePolicy` can log it or decide by it. The IdP authenticates principals
@@ -575,7 +615,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 
   ```go
   none, one := 0, 1
-  idp.IssuancePolicy = saml.DefaultIssuancePolicy{ServiceProviders: map[string]saml.ServiceProviderIssuance{
+  config.IssuancePolicy = saml.DefaultIssuancePolicy{ServiceProviders: map[string]saml.ServiceProviderIssuance{
       // Not a proxy: nothing may be issued on the basis of its assertions.
       "https://app.example.com/metadata": {ProxyRestriction: &saml.ProxyRestriction{Count: &none}},
       // A proxy, for one further hop, to these audiences only.
@@ -594,7 +634,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `AuthnFailed` status. The request must name the principal with a `NameID` of the same value, and the same format,
   qualifiers and `SPProvidedID` where it gives them. If it lists `SubjectConfirmation` elements, the assertion must have
   a bearer confirmation meeting one of them, so a request that only accepts holder-of-key is refused. Set
-  `IdentityProvider.SubjectEnforcer` to accept another identifier for the same principal, or the confirmations of a
+  `IdentityProviderConfig.SubjectEnforcer` to accept another identifier for the same principal, or the confirmations of a
   custom `AssertionMaker`.
 - **Attribute release:** `DefaultAssertionMaker` only states the attributes that the SP requests with the
   `RequestedAttribute` elements of an `AttributeConsumingService` in its metadata, and states none if it requests none
@@ -606,7 +646,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `RequestedAttribute` lists values, only those values are released. An SP may also request the email, common name,
   given name, surname or user name of the user under a name of its own, such as `email` or `first_name`, in the `basic`
   or `unspecified` format, and these are omitted when the session has no value. Set
-  `IdentityProvider.AttributeReleasePolicy`, or `samlidp.Options.AttributeReleasePolicy`, to decide differently for
+  `IdentityProviderConfig.AttributeReleasePolicy`, or `samlidp.Options.AttributeReleasePolicy`, to decide differently for
   each SP, for example to release attributes to an SP whose metadata requests none. A custom `AssertionMaker` decides
   for itself.
 - **Required attributes:** `isRequired` is not acted on by default, as metadata often marks attributes as required
@@ -627,7 +667,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     | `EntityCategoryAnonymous`              | `AnonymousAccessAttributes`        | eduPersonScopedAffiliation, schacHomeOrganization                                                                  |
 
     ```go
-    idp.AttributeReleasePolicy = saml.DefaultAttributeReleasePolicy{
+    config.AttributeReleasePolicy = saml.DefaultAttributeReleasePolicy{
         EntityCategoryAttributes: map[string][]saml.Attribute{
             saml.EntityCategoryResearchAndScholarship: saml.ResearchAndScholarshipAttributes(),
             saml.EntityCategoryPseudonymous:           saml.PseudonymousAccessAttributes(),
@@ -660,7 +700,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `Secret` and not with `Terminate`. Both values must be `uniqueID@scope` with the characters and lengths of the
   profile (`ValidateSubjectIdentifier`): a `Session.SubjectID` that isn't is left out and reported to the `Observer`, and an invalid
   `pairwise-id` or `Scope` fails the request. The IdP metadata lists that `Scope`, and those of
-  `IdentityProvider.MetadataInfo.Scopes`, as `shibmd:Scope`.
+  `IdentityProviderConfig.MetadataInfo.Scopes`, as `shibmd:Scope`.
 - **Subject identifier requirement:** `DefaultAttributeReleasePolicy` honours the `subject-id:req` entity attribute
   of SP metadata (`EntityDescriptor.SubjectIDRequirement`), as SDP-IDP15 of SAML2Int requires, for single sign-on and
   an `AttributeQuery`. An SP that signals `subject-id` or `pairwise-id` receives that attribute, one that signals
@@ -678,12 +718,12 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 - **Client address:** assertions state the IP address of the HTTP request. Behind a proxy that is the proxy's address,
   so the `SessionProvider` should set `Session.ClientAddress` to the address of the user.
 - **Assertion lifetime:** an assertion is valid from `MaxClockSkew` before it is made until
-  `IdentityProvider.AssertionLifetime` after, which defaults to `MaxIssueDelay` and sets both the `Conditions` and the
-  bearer `SubjectConfirmationData` `NotOnOrAfter`. It is independent of `IdentityProvider.MaxAuthnRequestAge`, the
+  `IdentityProviderConfig.AssertionLifetime` after, which defaults to `MaxIssueDelay` and sets both the `Conditions` and the
+  bearer `SubjectConfirmationData` `NotOnOrAfter`. It is independent of `IdentityProviderConfig.MaxAuthnRequestAge`, the
   oldest `AuthnRequest` accepted, which also defaults to `MaxIssueDelay`. A `LogoutRequest` older than `MaxIssueDelay`
-  is refused, and so is one that is past its `NotOnOrAfter`. `MaxIssueDelay` is a setting of `IdentityProvider` and of
+  is refused, and so is one that is past its `NotOnOrAfter`. `MaxIssueDelay` is a setting of `IdentityProviderConfig` and of
   `ServiceProvider` each, and defaults to `DefaultMaxIssueDelay`, 90 seconds.
-- **Clock:** `Clock`, a setting of `IdentityProvider` and of `ServiceProvider` each, gives the time of what the provider
+- **Clock:** `Clock`, a setting of `IdentityProviderConfig` and of `ServiceProvider` each, gives the time of what the provider
   issues and the time at which what it receives must be valid, the certificates of signatures included. It defaults to
   the clock of the system. `FixedClock` is a `Clock` that stands still, for tests and to verify a message as of a given
   time. The replay and artifact stores that a provider makes for itself follow its `Clock`, but a store that is set on it
@@ -691,7 +731,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   ahead of that of the provider, the store forgets a message that the provider still accepts, and the message can be
   replayed. `MetadataVerifier` and the metadata resolvers have a `Clock` too, and a `Verifier` without one uses that of
   its resolver. `samlsp.Options.Clock` also sets the time of the session and tracked request tokens.
-- **Clock skew:** `MaxClockSkew`, a setting of `IdentityProvider` and of `ServiceProvider` each, is how far the clock
+- **Clock skew:** `MaxClockSkew`, a setting of `IdentityProviderConfig` and of `ServiceProvider` each, is how far the clock
   of another party may be behind or ahead, and is allowed for in
   the same way wherever a time that another party stated is checked, by the IdP and by the SP (SAML2Int SDP-G01). A
   time is valid from `MaxClockSkew` before its `NotBefore`, inclusive, until `MaxClockSkew` after its `NotOnOrAfter`,
@@ -708,7 +748,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   the clock of whoever publishes the metadata, with the same default; a `Verifier` of a resolver that sets none uses
   that of the resolver. The validity
   of an X.509 certificate is not a time of this kind, and is checked as before.
-- **`SessionNotOnOrAfter`:** only stated when `IdentityProvider.IncludeSessionNotOnOrAfter` is set, as
+- **`SessionNotOnOrAfter`:** only stated when `IdentityProviderConfig.IncludeSessionNotOnOrAfter` is set, as
   `Session.ExpireTime`, and omitted if that is zero. An SP that honours it ends its session when the IdP's ends. With
   it set, `DefaultAssertionMaker` refuses a session that has already expired. `samlsp` does not honour it.
 - **Errors:** every failure of the IdP is a `*StatusError`, which is shaped like the `RFC6749Error` of
@@ -749,7 +789,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     ```
 
     `ServeSSO`, `ServeSLO`, `ServeManageNameID` and `ServeECP` do this. The HTTP answer is the status text alone;
-    set `IdentityProvider.HTTPErrorHandler` to render your own page. On the SOAP binding the response goes back on
+    set `IdentityProviderConfig.HTTPErrorHandler` to render your own page. On the SOAP binding the response goes back on
     the connection of the request, and SAMLBind §3.2.3.3 has a SAML processing error answered with a status and a
     SOAP fault kept for errors of SOAP itself, so every SAML message is answered: with the status codes alone until
     the requester is verified (so that `unknown_service_provider` and `invalid_signature` are the same answer), and
@@ -758,7 +798,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `StatusDetail` are text that the package or the application chose: there is no `WithStatusMessagef`, and
     `WithStatusMessage` must be given constant text. Entity IDs, IDs, URLs and the text of parser errors go in
     `WithDebugf`. `Error()` is the name and the `StatusMessage`, and never the debug message.
-  - **`ExposeDebug`:** off by default. With `IdentityProvider.ExposeDebug` the debug message is added to the response
+  - **`ExposeDebug`:** off by default. With `IdentityProviderConfig.ExposeDebug` the debug message is added to the response
     as `<Debug xmlns="urn:authelia:saml:2.0:status-detail">` in the `StatusDetail`, and the `StatusMessage` stays the
     constant text. The response is signed by the IdP and carried by the browser of the user, so this lets whoever
     can send a request have text of their choosing signed by the IdP. It is for setting up an SP, not for
@@ -792,7 +832,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
       look at the metadata, and never a reason to trust the certificate or to load it from the message.
     - Neither comes with a signature that a `SignatureVerifier` refuses, whose own error is in the chain instead.
 
-- **Observer:** the package logs nothing. `IdentityProvider.Observer` receives an `Event` for each operation that
+- **Observer:** the package logs nothing. `IdentityProviderConfig.Observer` receives an `Event` for each operation that
   completes, whether it succeeds or fails, which makes it the audit trail, and for each thing that goes wrong
   without failing one. If it is nil the events are logged with `slog.Default()`, so a failure is never silent.
   - **`Event`:** `Kind` (`sso`, `idp_initiated_sso`, `ecp`, `logout`, `logout_propagation`, `artifact_resolve`,
@@ -814,7 +854,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     the formatter does that.
 
     ```go
-    idp.Observer = saml.ObserverFunc(func(ctx context.Context, event saml.Event) {
+    config.Observer = saml.ObserverFunc(func(ctx context.Context, event saml.Event) {
         logrus.WithContext(ctx).WithFields(event.Fields()).Info("saml")
     })
     ```
@@ -824,7 +864,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `slog.Default()`.
 - **Replay detection:** the ID of every `AuthnRequest` that is answered for a session, and of every verified
   `LogoutRequest` and `ManageNameIDRequest` on any binding, `AttributeQuery`, `AuthnQuery`, `AssertionIDRequest` and
-  `NameIDMappingRequest`, is recorded in `IdentityProvider.ReplayStore` until the request expires, and a
+  `NameIDMappingRequest`, is recorded in `IdentityProviderStore.ReplayStore` until the request expires, and a
   request presented again is answered with `Requester` and `RequestDenied`. A request that a login form re-presents
   is not a replay. The default store is a bounded `MemoryReplayStore` that is private to the process, so an IdP which
   runs as several instances must set a `ReplayStore` they share, and the same `MaxClockSkew` on each. If the store
@@ -839,7 +879,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   receives the first the IdP allows, which is AES-128-GCM and RSA-OAEP-MGF1P with SHA-1 by default, as SAML2Int
   SDP-ALG01 requires. An SP that can only decrypt CBC must list it in the `EncryptionMethod` elements of its key, or
   the `IssuancePolicy` must name it for that SP (see **Issuance for each service provider**). Set
-  `IdentityProvider.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods` to restrict or
+  `IdentityProviderConfig.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods` to restrict or
   reorder them for every SP; without them GCM comes before CBC. 3DES, RSA PKCS#1 v1.5, Diffie-Hellman key agreement
   and an OAEP label (`OAEPparams`) are never used, and algorithms the IdP doesn't recognise as any type are ignored.
   SAMLConformance §4.2 lists 3DES and RSA PKCS#1 v1.5 as mandatory to implement, but they are refused on purpose: 3DES
@@ -854,13 +894,13 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     one type of algorithm (Metadata Profile for Algorithm Support §2.3), so an elliptic curve key whose
     `EncryptionMethod` elements list a key transport but not ECDH-ES is not encrypted to, and key wrap is its own
     type: the first of `kw-aes256`, `kw-aes192` and `kw-aes128` that the SP lists and
-    `IdentityProvider.KeyWrapMethods` allows is used, or the first that it allows, `kw-aes256` by default, if the SP
+    `IdentityProviderConfig.KeyWrapMethods` allows is used, or the first that it allows, `kw-aes256` by default, if the SP
     lists none. `KeyTransportMethods` and `KeyTransportDigestMethods` don't apply to it. ConcatKDF names the key wrap
     in its `AlgorithmID` and neither party. What the IdP encrypts this way is decrypted by `xmlsec1` 1.3.13 on every
     curve and key wrap, and it decrypts what `xmlsec1` encrypts. `xmlenc.ECDHES` is the encrypter, and the
     `xmlenc.AESKeyWrap` decrypters accept the private key of the recipient.
 - **`EncryptedID` and `EncryptedAttribute`:** the `NameID` of an assertion is sent as an `EncryptedID` when the
-  `NameIDPolicy` has the encrypted format, or when `IdentityProvider.ElementEncryptionPolicy` requires it for the SP,
+  `NameIDPolicy` has the encrypted format, or when `IdentityProviderConfig.ElementEncryptionPolicy` requires it for the SP,
   and that policy also chooses the attributes sent as `EncryptedAttribute`. `DefaultElementEncryptionPolicy` lists the
   SPs for either, and encrypts nothing by default. They are encrypted before the assertion is signed (SAMLCore §6.2),
   to the key and with the algorithms that **Encrypt `Assertion`** describes, and the assertion is still encrypted as a
@@ -881,10 +921,10 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   a query is made like any other assertion, so its `NameID` and attributes are encrypted when the policy says so, and
   `AssertionStore` is given the assertion as it was signed, with those parts encrypted.
 - **Name Identifier Management:** `IdentityProvider.ServeManageNameID` handles a `ManageNameIDRequest` from an SP on the
-  HTTP Redirect or HTTP POST binding at `IdentityProvider.ManageNameIDURL`, and `ServeSOAPManageNameID` on the SOAP
+  HTTP Redirect or HTTP POST binding at `IdentityProviderConfig.ManageNameIDURL`, and `ServeSOAPManageNameID` on the SOAP
   binding at `SOAPManageNameIDURL`, and answer with a signed `ManageNameIDResponse` (SAMLProfiles §4.5). The request
   must be signed on every binding. The metadata lists the services, and they are served, only when
-  `IdentityProvider.NameIDProvider` implements `NameIDManagementProvider`, which stores the `SPProvidedID` of a
+  `IdentityProviderConfig.NameIDProvider` implements `NameIDManagementProvider`, which stores the `SPProvidedID` of a
   `NewID` or `NewEncryptedID` and ends the use of an identifier on `Terminate`; otherwise a request is answered
   `Responder/RequestUnsupported`. No session is ended (errata E8). A request that was already answered is a replay,
   and is answered `Requester/RequestDenied`, so that an older request can't undo a later change.
@@ -904,9 +944,9 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     supported. It is for the application to call. The IdP doesn't send the request through the browser, and accepts
     no `ManageNameIDResponse` there. HTTP Artifact is not supported.
 - **Name Identifier Mapping:** `IdentityProvider.ServeNameIDMapping` handles a signed `NameIDMappingRequest` on the SOAP
-  binding at `IdentityProvider.NameIDMappingURL` (SAMLProfiles §7). The request may name the principal with a `NameID`
+  binding at `IdentityProviderConfig.NameIDMappingURL` (SAMLProfiles §7). The request may name the principal with a `NameID`
   or an `EncryptedID`. The metadata lists it when
-  `IdentityProvider.NameIDProvider` implements `NameIDMappingProvider` and `IdentityProvider.NameIDMappingPolicy` is
+  `IdentityProviderConfig.NameIDProvider` implements `NameIDMappingProvider` and `IdentityProviderConfig.NameIDMappingPolicy` is
   set. Without a policy every request is refused: `DefaultNameIDMappingPolicy` lists, for each requester, the SPs
   whose identifiers it may obtain. A request that was already answered is a replay, and is answered
   `Requester/RequestDenied`.
@@ -918,7 +958,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     an empty `NameID`, as the schema requires an identifier.
   - A `BaseID`, and an affiliation as the target, are not supported.
 - **Metadata:** `IdentityProvider.ServeMetadata` serves the metadata from `SignedMetadata`, whose `EntityDescriptor`
-  has a random `ID` and an enveloped signature by `IdentityProvider.Key` or `Signer` that refers to it, as the first
+  has a random `ID` and an enveloped signature by `IdentityProviderConfig.Key` or `Signer` that refers to it, as the first
   child (SAMLMeta §3). It is signed for each request, and isn't cached. `Metadata` returns it unsigned.
   - `MetadataVerifier.Verify` verifies the signature of an `EntityDescriptor` or `EntitiesDescriptor` before it is
     parsed, for metadata from a source that doesn't authenticate it, such as the aggregate of a federation. The root
@@ -943,7 +983,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     prefixes, the typed ones first. Not kept: a `saml:Assertion` in `EntityAttributes`, the order of text and elements
     in an unknown extension that mixes them, and the namespace of a prefix inside a value. The entity attributes of
     an `EntitiesDescriptor` are not passed on to the entities in it.
-  - **What the IdP publishes:** `IdentityProvider.MetadataInfo` (`samlidp.Options.MetadataInfo`) holds what a
+  - **What the IdP publishes:** `IdentityProviderConfig.MetadataInfo` (`samlidp.Options.MetadataInfo`) holds what a
     federation and the SAML V2.0 Deployment Profile for Federation Interoperability (SAML2Int) ask of IdP metadata,
     and nothing of it is published by default:
 
@@ -971,7 +1011,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     `SignedMetadata` returns the same error, so `ServeMetadata` answers 500 and serves nothing, as for an invalid entity
     ID; `Metadata` doesn't check. It does not require what SAML2Int requires to be present (a display name and logo,
     a technical contact with an email address, an `errorURL`, a scope), as an IdP outside a federation needs none of it.
-  - `IdentityProvider.MetadataHook` is called by `Metadata` with the finished `EntityDescriptor`, for whatever has no
+  - `IdentityProviderConfig.MetadataHook` is called by `Metadata` with the finished `EntityDescriptor`, for whatever has no
     setting, such as `mdrpi:RegistrationInfo` or an extension in `Extensions.Other`. What it changes is signed and is
     not checked.
   - **Reading SP metadata:** `EntityDescriptor.EntityAttributeValues`, `EntityCategories` and `HasEntityCategory`
@@ -1012,7 +1052,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     if err = resolver.Start(ctx); err != nil { /* started twice */ }
     defer resolver.Close()
 
-    idp.ServiceProviderProvider = resolver
+    store.ServiceProviderProvider = resolver
     ```
 
     - **Lifecycle:** `NewServiceProviderMetadataResolver` only checks the options. `Refresh` loads every source now
@@ -1065,7 +1105,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     })
     if err != nil { /* the options can't be used */ }
 
-    idp.ServiceProviderProvider = query
+    store.ServiceProviderProvider = query
     ```
 
     - **Trust:** the same as for a source of a `ServiceProviderMetadataResolver`: a `Verifier`, or `AllowUnsigned` with
@@ -1082,7 +1122,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
       metadata that is kept, which entity IDs that don't exist never displace.
     - **Not supported:** the `{sha1}` form of an identifier, which is for a requester that doesn't have the entity ID,
       and the query for all entities, for which a `MetadataSource` with the URL does.
-- **Accepted signature algorithms:** `IdentityProvider.SignatureMethods` and `DigestMethods` list the identifiers of
+- **Accepted signature algorithms:** `IdentityProviderConfig.SignatureMethods` and `DigestMethods` list the identifiers of
   the signature and digest algorithms the IdP accepts on every signature it verifies: the `SigAlg` of the HTTP Redirect
   binding and the XML signature of an `AuthnRequest`, a `LogoutRequest`, a `LogoutResponse`, a `ManageNameIDRequest` or
   its response, and every message on the SOAP binding. Empty means RSA and ECDSA with SHA-256, SHA-384 or SHA-512, and
@@ -1098,7 +1138,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   HTTP-POST-SimpleSign binding. That is a local policy, which SAMLMeta §2.4.1.1 (errata E69) leaves to the relying
   party. The Metadata Interoperability Profile treats a certificate in metadata only as a container for a key, which may
   be expired (§2.5.1), and doesn't allow a consumer to use anything else in it (§2.6.1).
-  - Set `IgnoreSigningCertificateValidityPeriod` of the `IdentityProvider`, the `ServiceProvider` or `samlsp.Options` to
+  - Set `IgnoreSigningCertificateValidityPeriod` of the `IdentityProviderConfig`, the `ServiceProvider` or `samlsp.Options` to
     follow the profile. The signature must still be made with a trusted key. On the SP it also applies to the
     certificate of `IDPCertificate` or `IDPCertificateFingerprint`.
   - A key is then trusted for as long as it is in the metadata, so refresh the metadata, or have it carry a `validUntil`,
@@ -1129,13 +1169,13 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   For ECDSA keys it defaults to the hash matching the curve: SHA-256 for P-256, SHA-384 for P-384 and SHA-512 for P-521.
   An ECDSA key on a curve of fewer than 256 bits, such as P-224, is refused (SAML2Int SDP-MD07): nothing is signed
   with it and `ServeMetadata` answers 500. The size of an RSA signing key is not checked.
-- **Issuance for each service provider:** `IdentityProvider.IssuancePolicy` decides, for each SP, what is signed, with
+- **Issuance for each service provider:** `IdentityProviderConfig.IssuancePolicy` decides, for each SP, what is signed, with
   which algorithms, and how its assertions are issued. Without one, every SP gets the settings of the IdP and both
   signatures, with the algorithms its metadata lists if it lists any (see **Negotiated from metadata** below). `DefaultIssuancePolicy.ServiceProviders` maps an entity ID to what differs for it, and a field that is
   zero leaves the setting of the IdP as it is:
 
   ```go
-  idp.IssuancePolicy = saml.DefaultIssuancePolicy{ServiceProviders: map[string]saml.ServiceProviderIssuance{
+  config.IssuancePolicy = saml.DefaultIssuancePolicy{ServiceProviders: map[string]saml.ServiceProviderIssuance{
       "https://legacy.example.com/metadata": {
           Sign:              saml.SignAssertion,
           SignatureMethod:   "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
@@ -1144,9 +1184,9 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   }}
   ```
 
-  A policy of your own implements `Issuance(req IssuanceRequest) (Issuance, error)` and returns `req.Defaults`, which
-  holds the settings of the IdP and the algorithms negotiated with the SP, changed as it wants. It is given the metadata of the SP, the assertion consumer
-  service and the session.
+  A policy of your own implements `Issuance(ctx context.Context, req IssuanceRequest) (Issuance, error)` and returns
+  `req.Defaults`, which holds the settings of the IdP and the algorithms negotiated with the SP, changed as it wants. It
+  is given the metadata of the SP, the assertion consumer service and the session.
   - `Sign` is `SignResponseAndAssertion` (the default), `SignAssertion` or `SignResponse`. One of the two is always
     signed, on every binding, and a `Response` that reports an error is always signed, as it has no assertion.
     `SignResponse` still signs the assertion for an SP whose metadata sets `WantAssertionsSigned`, which is what
@@ -1156,7 +1196,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   - `SignatureMethod` and `DigestMethod` apply to every message the IdP signs for that SP: the `Response` and
     `Assertion`, an `ArtifactResponse`, the `Response` to a query, a `LogoutRequest` or `LogoutResponse` (as the
     `SigAlg` on the HTTP-Redirect binding), and the messages of name identifier management and mapping. The metadata
-    of the IdP always uses `IdentityProvider.SignatureMethod`. The digest is that of the signature method unless
+    of the IdP always uses `IdentityProviderConfig.SignatureMethod`. The digest is that of the signature method unless
     `DigestMethod` names SHA-1, SHA-256, SHA-384 or SHA-512, so naming RSA-SHA1 for an SP is all it takes to sign
     with SHA-1 for it, and for no other. A method for another type of key than the IdP has, or one that isn't
     supported, sends nothing to that SP.
@@ -1166,7 +1206,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     for the type of its key with SHA-256, SHA-384 or SHA-512, whose `MinKeySize` and `MaxKeySize` hold the size of
     its key (the modulus of an RSA key, the curve of an ECDSA key), and one of those three digests. `req.Defaults`
     holds the result, so a policy of your own sees it and replaces it by setting another. An SP that lists none of a
-    type gets `IdentityProvider.SignatureMethod` and its digest, as before. SHA-1 is never chosen this way, whatever
+    type gets `IdentityProviderConfig.SignatureMethod` and its digest, as before. SHA-1 is never chosen this way, whatever
     the SP lists first, unless it is the `SignatureMethod` of the IdP itself. If the SP lists algorithms and the IdP
     can use none of them (only ECDSA methods and an RSA key, only RSASSA-PSS, only SHA-1), the message is signed
     with the settings of the IdP anyway and the reason is reported to the `Observer`, once for a response: the profile doesn't make the
@@ -1239,19 +1279,19 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   HTTP error, and the assertion is neither sent in plaintext nor encrypted to another key. This is a local policy:
   the SAML V2.0 Metadata Interoperability Profile treats the certificate as a container for the key, which may be
   expired or carry any usage flags. To interoperate with SPs following it, set
-  `IdentityProvider.EncryptionKeyEnforcer` to a `DefaultEncryptionKeyEnforcer` with `IgnoreValidityPeriod`,
+  `IdentityProviderConfig.EncryptionKeyEnforcer` to a `DefaultEncryptionKeyEnforcer` with `IgnoreValidityPeriod`,
   `IgnoreKeyUsage` or a lower `MinimumRSAKeySize`, each of which relaxes only its own check, or to a custom enforcer
   to decide differently for each SP: it is given a `ServiceProviderEncryptionKey` with the `PublicKey` and the
   `Certificate`, which is nil for a `ds:KeyValue`, and is asked before anything is encrypted to any key. With
   `samlidp`, set it on `Server.IDP`. The certificates used to verify signed requests from SPs are not checked, and
   neither are signing keys that an SP gives only as a `ds:KeyValue`.
-- **Signing key rollover:** `IdentityProvider.RolloverCertificates` (`samlidp.Options.RolloverCertificates`) publishes
+- **Signing key rollover:** `IdentityProviderConfig.RolloverCertificates` (`samlidp.Options.RolloverCertificates`) publishes
   further signing certificates in the metadata after `Certificate`, each in its own `KeyDescriptor`, as the Metadata
   Interoperability Profile §2.5 allows, but never signs with them. Publish the next certificate there until every SP has
   refreshed the metadata, then swap it into `Certificate` and keep the previous one there for a while. They are not
   published for encryption, and `Intermediates` are only sent with signatures, for `Certificate`. An SP that only
   reads the first signing key only trusts the next one once it is `Certificate` and the SP has refreshed the metadata.
-- **Encryption key and its rollover:** `IdentityProvider.EncryptionCertificate` and `EncryptionKey`
+- **Encryption key and its rollover:** `IdentityProviderConfig.EncryptionCertificate` and `EncryptionKey`
   (`samlidp.Options` has both) are the key pair that SPs encrypt an `EncryptedID` or `NewEncryptedID` to. The metadata
   publishes the certificate in the one `KeyDescriptor` with `use="encryption"`, and the signing keys with
   `use="signing"` only. The IdP can sign with an ECDSA key or a `Signer` and still be encrypted to.
@@ -1272,7 +1312,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     used to decrypt, so that one key does not both sign and agree keys. Otherwise the metadata lists no encryption
     key. A separate key is the better practice: with the fallback, changing the signing key also changes
     the encryption key.
-  - **Rollover:** `IdentityProvider.DecryptionKeys` (`samlidp.Options.DecryptionKeys`) are key pairs which are
+  - **Rollover:** `IdentityProviderConfig.DecryptionKeys` (`samlidp.Options.DecryptionKeys`) are key pairs which are
     decrypted with but never published. To change the encryption key without downtime:
     1. Add the next key pair to `DecryptionKeys`, on every instance of the IdP.
     2. Make it `EncryptionCertificate` and `EncryptionKey`, and move the previous pair to `DecryptionKeys`. An SP with
@@ -1513,7 +1553,7 @@ sections 3.4.3, 3.5.3 and 3.6.3.1 of SAMLBindings.)
 
 A request of the service provider or an IdP-initiated response with a longer _RelayState_ is refused, with an error that
 matches `ErrRelayStateTooLong` or with 400 Bad Request. Set `AllowLongRelayState` on the `ServiceProvider`, the
-`IdentityProvider` or the `samlsp.Options` to send it anyway, such as for a deep link to a peer that is known to accept
+`IdentityProviderConfig` or the `samlsp.Options` to send it anyway, such as for a deep link to a peer that is known to accept
 it. A response always returns the _RelayState_ of its request unchanged, whatever its length. `AuthnRequest.Post` and
 `LogoutRequest.Post` return no error, so check the value with `ServiceProvider.CheckRelayState` before you call them.
 

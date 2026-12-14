@@ -97,10 +97,14 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 	cert, err := x509.ParseCertificate(der)
 	require.NoError(t, err)
 
-	idp := saml.IdentityProvider{Key: key, Certificate: cert, EntityID: "https://idp.example.org"}
-	idp.SSOURL = mustParseURL("https://idp.example.org/sso")
+	idp := saml.NewIdentityProvider(&saml.IdentityProviderStore{}, &saml.IdentityProviderConfig{
+		Key:         key,
+		Certificate: cert,
+		EntityID:    "https://idp.example.org",
+		SSOURL:      mustParseURL("https://idp.example.org/sso"),
+	})
 
-	signed, err := idp.SignedMetadata()
+	signed, err := idp.SignedMetadata(t.Context())
 	require.NoError(t, err)
 
 	unsigned := testIDPEntity("https://idp.example.org", "")

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -123,7 +124,7 @@ func TestServeSSOResponderWhenAssertionMakerFails(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	useSession(test)
 
-	test.IDP.AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
+	test.Config().AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
 
 	w, id := serveSSOModified(t, test, func(*AuthnRequest) {})
 	assertRequestStatus(t, w, id, StatusResponder, "")
@@ -136,7 +137,7 @@ func TestServeSSOResponderWhenEncryptionFails(t *testing.T) {
 
 	called := false
 
-	test.IDP.EncryptionKeyEnforcer = encryptionKeyEnforcerFunc(func(*IdpAuthnRequest, ServiceProviderEncryptionKey) error {
+	test.Config().EncryptionKeyEnforcer = encryptionKeyEnforcerFunc(func(*IdpAuthnRequest, ServiceProviderEncryptionKey) error {
 		called = true
 
 		return errors.New("boom")
@@ -152,7 +153,7 @@ func TestServeSSOInvalidNameIDPolicyFromAssertionMaker(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	useSession(test)
 
-	test.IDP.AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error {
+	test.Config().AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error {
 		return fmt.Errorf("x: %w", ErrInvalidNameIDPolicy)
 	})
 
@@ -161,7 +162,7 @@ func TestServeSSOInvalidNameIDPolicyFromAssertionMaker(t *testing.T) {
 }
 
 func TestErrorStatusCodes(t *testing.T) {
-	idp := &IdentityProvider{Clock: testClock{}}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
 	for name, tc := range map[string]struct {
 		err         error
@@ -173,7 +174,7 @@ func TestErrorStatusCodes(t *testing.T) {
 		"other":                 {errors.New("cannot find service provider"), StatusResponder, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			top, second := statusCodes(idp.ErrorStatus(tc.err))
+			top, second := statusCodes(idp.ErrorStatus(nil, tc.err))
 			assert.Equal(t, top, tc.top)
 			assert.Equal(t, second, tc.second)
 		})
@@ -207,7 +208,7 @@ func TestRespondableAfterValidate(t *testing.T) {
 	req, err = validate(t, func(r *AuthnRequest) { r.Version = "3.0" })
 	assert.True(t, errors.Is(err, ErrRequestVersionTooHigh), "%v", err)
 	assert.True(t, req.Respondable())
-	assert.Equal(t, req.IDP.ErrorStatus(err).StatusCode.Value, StatusVersionMismatch)
+	assert.Equal(t, req.IDP.ErrorStatus(nil, err).StatusCode.Value, StatusVersionMismatch)
 	require.NoError(t, req.MakeErrorResponse(err))
 }
 
@@ -258,12 +259,12 @@ func assertRequestStatus(t *testing.T, w *httptest.ResponseRecorder, id, top, se
 
 type encryptionKeyEnforcerFunc func(*IdpAuthnRequest, ServiceProviderEncryptionKey) error
 
-func (f encryptionKeyEnforcerFunc) EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
+func (f encryptionKeyEnforcerFunc) EnforceEncryptionKey(_ context.Context, req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
 	return f(req, key)
 }
 
 func useSession(test *IdentityProviderTest) {
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00f00", UserName: "alice", NameID: "alice"}
 		},

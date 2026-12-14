@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -115,8 +116,8 @@ func TestServeSSOMatchesConfirmationOfCustomAssertion(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
-				if err := (DefaultAssertionMaker{}).MakeAssertion(req, session); err != nil {
+			test.Config().AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
+				if err := (DefaultAssertionMaker{}).MakeAssertion(requestContext(req.HTTPRequest), req, session); err != nil {
 					return err
 				}
 
@@ -161,7 +162,7 @@ func TestSatisfiesConfirmationDataPeriod(t *testing.T) {
 func TestServeSSOUsesConfiguredSubjectEnforcer(t *testing.T) {
 	t.Run("accepts what the default would not", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.SubjectEnforcer = subjectEnforcerFunc(func(*IdpAuthnRequest, *Session) error { return nil })
+		test.Config().SubjectEnforcer = subjectEnforcerFunc(func(*IdpAuthnRequest, *Session) error { return nil })
 		w := serveSSOWithSubject(t, test, subjectSession(),
 			&Subject{NameID: &NameID{Format: string(EmailAddressNameIDFormat), Value: "alice@example.com"}})
 		assert.Equal(t, subjectResponse(t, w).Status.StatusCode.Value, StatusSuccess)
@@ -172,7 +173,7 @@ func TestServeSSOUsesConfiguredSubjectEnforcer(t *testing.T) {
 
 		var seen *Session
 
-		test.IDP.SubjectEnforcer = subjectEnforcerFunc(func(_ *IdpAuthnRequest, session *Session) error {
+		test.Config().SubjectEnforcer = subjectEnforcerFunc(func(_ *IdpAuthnRequest, session *Session) error {
 			seen = session
 			return errors.New("not the same principal")
 		})
@@ -186,7 +187,7 @@ func TestServeSSOUsesConfiguredSubjectEnforcer(t *testing.T) {
 
 	t.Run("not used without a subject", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.SubjectEnforcer = subjectEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
+		test.Config().SubjectEnforcer = subjectEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
 			return errors.New("called")
 		})
 		w := serveSSOWithSubject(t, test, subjectSession(), nil)
@@ -237,14 +238,14 @@ func TestServeSSOSubjectFormatIsFirstCandidate(t *testing.T) {
 
 type subjectEnforcerFunc func(*IdpAuthnRequest, *Session) error
 
-func (f subjectEnforcerFunc) EnforceSubject(req *IdpAuthnRequest, session *Session) error {
+func (f subjectEnforcerFunc) EnforceSubject(_ context.Context, req *IdpAuthnRequest, session *Session) error {
 	return f(req, session)
 }
 
 func serveSSOWithSubject(t *testing.T, test *IdentityProviderTest, session *Session, subject *Subject) *httptest.ResponseRecorder {
 	t.Helper()
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
 	}
 
@@ -291,7 +292,7 @@ func assertAuthnFailed(t *testing.T, response Response) {
 
 type assertionMakerFunc func(*IdpAuthnRequest, *Session) error
 
-func (f assertionMakerFunc) MakeAssertion(req *IdpAuthnRequest, session *Session) error {
+func (f assertionMakerFunc) MakeAssertion(_ context.Context, req *IdpAuthnRequest, session *Session) error {
 	return f(req, session)
 }
 

@@ -41,8 +41,10 @@ func TestMetadataResolverLoadsASignedAggregate(t *testing.T) {
 	isNotExist(t, resolver, "https://idp.example.org")
 	isNotExist(t, resolver, "https://unknown.example.org")
 
-	metadata, err := resolver.GetServiceProvider(nil, sp2)
+	registered, err := resolver.GetServiceProvider(context.Background(), sp2)
 	require.NoError(t, err)
+
+	metadata := registered.GetMetadata()
 	assert.True(t, metadata.ValidUntil.Equal(rt.clock.Now().Add(7*24*time.Hour)))
 	assert.Len(t, metadata.SPSSODescriptors, 1)
 
@@ -693,10 +695,10 @@ func TestMetadataResolverSourcesInOrder(t *testing.T) {
 	}
 
 	acs := func() string {
-		metadata, err := resolver.GetServiceProvider(nil, sp2)
+		metadata, err := resolver.GetServiceProvider(context.Background(), sp2)
 		require.NoError(t, err)
 
-		return metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location
+		return metadata.GetMetadata().SPSSODescriptors[0].AssertionConsumerServices[0].Location
 	}
 
 	assert.Equal(t, sp2+"/acs", acs())
@@ -805,13 +807,13 @@ func TestMetadataResolverConcurrentUse(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for range 200 {
-				metadata, err := resolver.GetServiceProvider(nil, sp1)
-				if err != nil || metadata.EntityID != sp1 {
+				metadata, err := resolver.GetServiceProvider(context.Background(), sp1)
+				if err != nil || metadata.GetEntityID() != sp1 {
 					t.Errorf("sp1 must always be served: %v", err)
 				}
 
-				_, _ = resolver.GetServiceProvider(nil, sp2)
-				_, _ = resolver.GetServiceProvider(nil, "https://local.example.org")
+				_, _ = resolver.GetServiceProvider(context.Background(), sp2)
+				_, _ = resolver.GetServiceProvider(context.Background(), "https://local.example.org")
 				_ = resolver.Status()
 			}
 		})
@@ -1009,7 +1011,7 @@ func TestMetadataResolverAsTheProviderOfAnIdentityProvider(t *testing.T) {
 
 	require.NoError(t, resolver.Refresh(context.Background()))
 
-	test.IDP.ServiceProviderProvider = resolver
+	test.Store().ServiceProviderProvider = resolver
 
 	metadata, err := test.IDP.serviceProvider(httptest.NewRequest(http.MethodGet, "/", nil), sp1)
 	require.NoError(t, err)
@@ -1199,16 +1201,16 @@ func (s *metadataServer) count() (hits, notModified int) {
 func isNotExist(t *testing.T, resolver *ServiceProviderMetadataResolver, entityID string) {
 	t.Helper()
 
-	_, err := resolver.GetServiceProvider(nil, entityID)
+	_, err := resolver.GetServiceProvider(context.Background(), entityID)
 	assert.True(t, errors.Is(err, os.ErrNotExist), "%s: %v", entityID, err)
 }
 
 func isServed(t *testing.T, resolver *ServiceProviderMetadataResolver, entityID string) {
 	t.Helper()
 
-	metadata, err := resolver.GetServiceProvider(nil, entityID)
+	metadata, err := resolver.GetServiceProvider(context.Background(), entityID)
 	if assert.NoError(t, err, entityID) {
-		assert.Equal(t, entityID, metadata.EntityID)
+		assert.Equal(t, entityID, metadata.GetEntityID())
 	}
 }
 

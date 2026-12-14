@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -27,7 +28,7 @@ type Service struct {
 // metadata URL. If an appropriate service provider cannot be found then
 // the returned error must be [os.ErrNotExist]. A registered service comes first, and the ServiceProviderProvider
 // of the server is asked for any other.
-func (s *Server) GetServiceProvider(r *http.Request, serviceProviderID string) (*saml.EntityDescriptor, error) {
+func (s *Server) GetServiceProvider(ctx context.Context, serviceProviderID string) (saml.RegisteredServiceProvider, error) {
 	s.idpConfigMu.RLock()
 	rv, ok := s.serviceProviders[serviceProviderID]
 	s.idpConfigMu.RUnlock()
@@ -37,7 +38,7 @@ func (s *Server) GetServiceProvider(r *http.Request, serviceProviderID string) (
 	}
 
 	if s.ServiceProviderProvider != nil {
-		return s.ServiceProviderProvider.GetServiceProvider(r, serviceProviderID)
+		return s.ServiceProviderProvider.GetServiceProvider(ctx, serviceProviderID)
 	}
 
 	return nil, os.ErrNotExist
@@ -45,8 +46,8 @@ func (s *Server) GetServiceProvider(r *http.Request, serviceProviderID string) (
 
 // HandleListServices handles the `GET /services/` request and responds with a JSON formatted list
 // of service names.
-func (s *Server) HandleListServices(w http.ResponseWriter, _ *http.Request) {
-	services, err := s.Store.List("/services/")
+func (s *Server) HandleListServices(w http.ResponseWriter, r *http.Request) {
+	services, err := s.Store.List(r.Context(), "/services/")
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -68,7 +69,7 @@ func (s *Server) HandleListServices(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) HandleGetService(w http.ResponseWriter, r *http.Request) {
 	service := Service{}
 
-	err := s.Store.Get(fmt.Sprintf("/services/%s", r.PathValue("id")), &service)
+	err := s.Store.Get(r.Context(), fmt.Sprintf("/services/%s", r.PathValue("id")), &service)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -102,7 +103,7 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 	if s.ServiceProviderMetadataVerifier != nil {
 		verifier := *s.ServiceProviderMetadataVerifier
 		if verifier.Clock == nil {
-			verifier.Clock = s.IDP.Clock
+			verifier.Clock = s.Config.Clock
 		}
 
 		if data, err = verifier.Verify(data); err != nil {
@@ -121,7 +122,7 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.IDP.CheckServiceProviderMetadata(metadata, s.now()); err != nil {
+	if err := s.IDP.CheckServiceProviderMetadata(r.Context(), metadata, s.now()); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 
@@ -144,7 +145,7 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 	// registered with no record to deregister it from.
 	previous := Service{}
 
-	err = s.Store.Get(fmt.Sprintf("/services/%s", id), &previous)
+	err = s.Store.Get(r.Context(), fmt.Sprintf("/services/%s", id), &previous)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -154,7 +155,7 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 
 	hasPrevious := err == nil
 
-	err = s.Store.Put(fmt.Sprintf("/services/%s", id), &service)
+	err = s.Store.Put(r.Context(), fmt.Sprintf("/services/%s", id), &service)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -181,7 +182,7 @@ func (s *Server) HandleDeleteService(w http.ResponseWriter, r *http.Request) {
 
 	service := Service{}
 
-	err := s.Store.Get(fmt.Sprintf("/services/%s", id), &service)
+	err := s.Store.Get(r.Context(), fmt.Sprintf("/services/%s", id), &service)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -189,7 +190,7 @@ func (s *Server) HandleDeleteService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.Store.Delete(fmt.Sprintf("/services/%s", id)); err != nil {
+	if err := s.Store.Delete(r.Context(), fmt.Sprintf("/services/%s", id)); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 
@@ -214,8 +215,8 @@ func (s *Server) deregisterServiceProvider(id, entityID string) {
 
 // initializeServices reads all the stored services and initializes the underlying
 // identity provider to accept them.
-func (s *Server) initializeServices() error {
-	serviceNames, err := s.Store.List("/services/")
+func (s *Server) initializeServices(ctx context.Context) error {
+	serviceNames, err := s.Store.List(ctx, "/services/")
 	if err != nil {
 		return err
 	}
@@ -224,7 +225,7 @@ func (s *Server) initializeServices() error {
 
 	for _, serviceName := range serviceNames {
 		service := Service{}
-		if err := s.Store.Get(fmt.Sprintf("/services/%s", serviceName), &service); err != nil {
+		if err := s.Store.Get(ctx, fmt.Sprintf("/services/%s", serviceName), &service); err != nil {
 			return err
 		}
 

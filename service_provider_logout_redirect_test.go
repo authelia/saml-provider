@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -406,9 +407,9 @@ func newLogoutResponseFixture(t *testing.T) *logoutResponseFixture {
 	test := NewIdentityProviderTest(t, applyKey)
 
 	sp := test.SP
-	sp.IDPMetadata = test.IDP.Metadata()
+	sp.IDPMetadata = test.IDP.Metadata(context.Background())
 	sp.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	f := &logoutResponseFixture{sp: sp, key: test.IDP.Key.(crypto.Signer), cert: test.Certificate}
+	f := &logoutResponseFixture{sp: sp, key: test.Config().Key.(crypto.Signer), cert: test.Certificate}
 	f.setMessage(t, sp.SloURL.String())
 
 	return f

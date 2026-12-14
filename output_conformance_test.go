@@ -200,8 +200,8 @@ func TestRelayStateLimitOfAnIDPInitiatedResponse(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.AllowLongRelayState = tc.allow
-			test.IDP.SessionProvider = &mockSessionProvider{
+			test.Config().AllowLongRelayState = tc.allow
+			test.Config().SessionProvider = &mockSessionProvider{
 				GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 					return &Session{ID: "session", NameID: "alice", UserName: "alice"}
 				},

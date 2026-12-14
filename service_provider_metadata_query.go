@@ -275,16 +275,14 @@ func (q *ServiceProviderMetadataQuery) entityURL(entityID string) string {
 
 // GetServiceProvider returns the metadata of the service provider. It is [os.ErrNotExist] if the responder doesn't know
 // it, and another error if the metadata can't be loaded or can't be used. The metadata is shared with every other caller
-// and must not be changed. If r is cancelled, this returns, and the request to the responder goes on for the others that
+// and must not be changed. If ctx is cancelled, this returns, and the request to the responder goes on for the others that
 // wait for it.
-func (q *ServiceProviderMetadataQuery) GetServiceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+func (q *ServiceProviderMetadataQuery) GetServiceProvider(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 	// A segment that is one or two dots is removed from a path, also if it is percent-encoded.
 	if serviceProviderID == "" || serviceProviderID == "." || serviceProviderID == ".." ||
 		utf8.RuneCountInString(serviceProviderID) > maxServiceProviderIDLength {
 		return nil, os.ErrNotExist
 	}
-
-	ctx := requestContext(r)
 
 	entry, pending := q.lookup(ctx, serviceProviderID)
 	if pending != nil {

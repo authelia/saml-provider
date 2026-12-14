@@ -166,9 +166,9 @@ func TestErrorStatusEncoding(t *testing.T) {
 	err := ErrUnknownPrincipal.WithDebugf("no principal for %s", hostile)
 
 	t.Run("debug is not exposed by default", func(t *testing.T) {
-		idp := &IdentityProvider{Clock: testClock{}}
+		idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
-		status := idp.ErrorStatus(err)
+		status := idp.ErrorStatus(nil, err)
 		top, second := statusCodes(status)
 		assert.Equal(t, top, StatusRequester)
 		assert.Equal(t, second, StatusUnknownPrincipal)
@@ -177,9 +177,9 @@ func TestErrorStatusEncoding(t *testing.T) {
 	})
 
 	t.Run("exposed debug is a namespaced StatusDetail child", func(t *testing.T) {
-		idp := &IdentityProvider{Clock: testClock{}, ExposeDebug: true}
+		idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, ExposeDebug: true}}
 
-		status := idp.ErrorStatus(err)
+		status := idp.ErrorStatus(nil, err)
 
 		assert.Equal(t, status.StatusMessage.Value, "the principal is unknown")
 
@@ -199,11 +199,11 @@ func TestErrorStatusEncoding(t *testing.T) {
 		assert.False(t, strings.Contains(written, "<script>"))
 		require.NoError(t, etree.NewDocument().ReadFromString(written))
 
-		assert.Nil(t, idp.ErrorStatus(ErrUnknownPrincipal).StatusDetail)
+		assert.Nil(t, idp.ErrorStatus(nil, ErrUnknownPrincipal).StatusDetail)
 	})
 
 	t.Run("a requester that is not established gets the status codes alone", func(t *testing.T) {
-		idp := &IdentityProvider{Clock: testClock{}, ExposeDebug: true}
+		idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, ExposeDebug: true}}
 
 		status := idp.status(nil, err.WithStatusDetail(testStatusDetail("detail")), requestState{})
 		top, second := statusCodes(status)
@@ -214,7 +214,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 	})
 
 	t.Run("an unknown error is Responder and says nothing", func(t *testing.T) {
-		status := (&IdentityProvider{Clock: testClock{}}).ErrorStatus(errors.New("dial tcp 10.0.0.1: connection refused"))
+		status := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).ErrorStatus(nil, errors.New("dial tcp 10.0.0.1: connection refused"))
 		top, second := statusCodes(status)
 		assert.Equal(t, top, StatusResponder)
 		assert.Equal(t, second, "")
@@ -223,17 +223,17 @@ func TestErrorStatusEncoding(t *testing.T) {
 	})
 
 	t.Run("codes that are not valid are not sent", func(t *testing.T) {
-		idp := &IdentityProvider{Clock: testClock{}}
+		idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
-		top, second := statusCodes(idp.ErrorStatus(&StatusError{ErrorField: "x", TopLevelField: StatusSuccess, SecondLevelField: StatusPartialLogout}))
+		top, second := statusCodes(idp.ErrorStatus(nil, &StatusError{ErrorField: "x", TopLevelField: StatusSuccess, SecondLevelField: StatusPartialLogout}))
 		assert.Equal(t, top, StatusResponder)
 		assert.Equal(t, second, "")
 
-		top, second = statusCodes(idp.ErrorStatus(ErrRequestDenied.WithSecondLevel("not a uri\n")))
+		top, second = statusCodes(idp.ErrorStatus(nil, ErrRequestDenied.WithSecondLevel("not a uri\n")))
 		assert.Equal(t, top, StatusRequester)
 		assert.Equal(t, second, "")
 
-		top, second = statusCodes(idp.ErrorStatus(ErrRequestDenied.WithSecondLevel("https://example.com/status/custom")))
+		top, second = statusCodes(idp.ErrorStatus(nil, ErrRequestDenied.WithSecondLevel("https://example.com/status/custom")))
 		assert.Equal(t, top, StatusRequester)
 		assert.Equal(t, second, "https://example.com/status/custom")
 	})
@@ -241,31 +241,31 @@ func TestErrorStatusEncoding(t *testing.T) {
 
 func TestStatusErrorStatusDetail(t *testing.T) {
 	observer := &RecordingObserver{}
-	idp := &IdentityProvider{Clock: testClock{}, Observer: observer}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, Observer: observer}}
 
 	detail := testStatusDetail("locked until tomorrow")
 	err := ErrAuthnFailed.WithStatusDetail(detail, nil)
 
 	detail.SetText("changed afterwards")
 
-	status := idp.ErrorStatus(err)
+	status := idp.ErrorStatus(nil, err)
 	children := statusDetailChildren(status)
 	require.Len(t, children, 1)
 	assert.Equal(t, children[0].Text(), "locked until tomorrow")
 	assert.Equal(t, children[0].NamespaceURI(), "https://example.com/ns/status")
 
 	children[0].SetText("changed in the status")
-	assert.Equal(t, statusDetailChildren(idp.ErrorStatus(err))[0].Text(), "locked until tomorrow")
+	assert.Equal(t, statusDetailChildren(idp.ErrorStatus(nil, err))[0].Text(), "locked until tomorrow")
 	assert.Len(t, observer.Events(), 0)
 
-	idp.ExposeDebug = true
+	idpConfig(idp).ExposeDebug = true
 
-	children = statusDetailChildren(idp.ErrorStatus(err.WithDebug("why")))
+	children = statusDetailChildren(idp.ErrorStatus(nil, err.WithDebug("why")))
 	require.Len(t, children, 2)
 	assert.Equal(t, children[0].Tag, "Reason")
 	assert.Equal(t, children[1].Tag, "Debug")
 
-	idp.ExposeDebug = false
+	idpConfig(idp).ExposeDebug = false
 
 	unqualified := etree.NewElement("Reason")
 
@@ -285,7 +285,7 @@ func TestStatusErrorStatusDetail(t *testing.T) {
 			bad := ErrAuthnFailed.WithStatusDetail(testStatusDetail("kept"), child)
 			assert.ErrorContains(t, bad.Validate(), "StatusDetail")
 
-			children := statusDetailChildren(idp.ErrorStatus(bad))
+			children := statusDetailChildren(idp.ErrorStatus(nil, bad))
 			require.Len(t, children, 1)
 			assert.Equal(t, children[0].Text(), "kept")
 
@@ -516,7 +516,7 @@ func TestStatusErrorFromStatus(t *testing.T) {
 	assert.False(t, strings.Contains(err.Error(), "please"))
 	assert.False(t, strings.Contains(fmt.Sprintf("%+v", err), "\n"))
 
-	sent := (&IdentityProvider{Clock: testClock{}}).ErrorStatus(err)
+	sent := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).ErrorStatus(nil, err)
 	assert.Equal(t, sent.StatusMessage.Value, ErrReceivedStatus.StatusMessageField)
 	assert.Nil(t, sent.StatusDetail)
 

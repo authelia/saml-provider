@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -45,13 +46,13 @@ type NameIDManagementProvider interface {
 	// The NameID that is recorded with a SessionParticipant doesn't need to be changed: the identity provider
 	// asks SPProvidedID for the alias when it matches a LogoutRequest of the service provider with a session,
 	// and when it sends the service provider a LogoutRequest, so the sessions that exist follow the change.
-	SetSPProvidedID(r *http.Request, req *IdpManageNameIDRequest, spProvidedID string) error
+	SetSPProvidedID(ctx context.Context, r *http.Request, req *IdpManageNameIDRequest, spProvidedID string) error
 
 	// SPProvidedID returns the alias that SetSPProvidedID last recorded for the principal that nameID names at
 	// the service provider with the entity ID, or "" if there is none, such as after TerminateNameID. nameID is
 	// the identifier that the identity provider issued, whatever its SPProvidedID attribute holds. An
 	// identifier that isn't recognized is not an error here, or may be reported with ErrUnknownPrincipal:
-	// both mean no alias.
+	// both mean no alias. idp is the identity provider that asks, whose Store has what a provider records.
 	//
 	// It only reads, and is called while a single logout is handled: for the identifier of a LogoutRequest
 	// that the service provider signed and which carries an SPProvidedID that was not recorded when the session
@@ -59,7 +60,7 @@ type NameIDManagementProvider interface {
 	// then the request of that logout, which may come from another service provider or from the browser.
 	// Another error fails the match with the session, which sends a Responder status, and leaves a propagated
 	// LogoutRequest with the identifier that was recorded.
-	SPProvidedID(r *http.Request, serviceProviderEntityID string, nameID *NameID) (string, error)
+	SPProvidedID(ctx context.Context, r *http.Request, idp *IdentityProvider, serviceProviderEntityID string, nameID *NameID) (string, error)
 
 	// TerminateNameID ends the use of the identifier between the identity provider and the service provider:
 	// the service provider no longer accepts assertions with it (SAMLCore §3.6.3). State that is kept for the
@@ -69,7 +70,7 @@ type NameIDManagementProvider interface {
 	// not changed by the identity provider: the service provider can still end one with a LogoutRequest that
 	// carries the identifier it was established with, and a logout is still propagated to it with that
 	// identifier. SPProvidedID must return "" from then on, as the alias went with the identifier.
-	TerminateNameID(r *http.Request, req *IdpManageNameIDRequest) error
+	TerminateNameID(ctx context.Context, r *http.Request, req *IdpManageNameIDRequest) error
 }
 
 // spProvidedID returns the alias that the service provider with the entity ID most recently registered for the
@@ -79,7 +80,7 @@ type NameIDManagementProvider interface {
 // provider using the identifier, so it is looked up whenever an identifier is compared or sent, rather than copied
 // to every record of the identifier.
 func (idp *IdentityProvider) spProvidedID(r *http.Request, serviceProviderEntityID string, nameID *NameID) (string, error) {
-	provider, ok := idp.nameIDProvider().(NameIDManagementProvider)
+	provider, ok := idp.nameIDProvider(requestContext(r)).(NameIDManagementProvider)
 	if !ok {
 		return "", nil
 	}
@@ -87,7 +88,7 @@ func (idp *IdentityProvider) spProvidedID(r *http.Request, serviceProviderEntity
 	issued := *nameID
 	issued.SPProvidedID = ""
 
-	alias, err := provider.SPProvidedID(r, serviceProviderEntityID, &issued)
+	alias, err := provider.SPProvidedID(requestContext(r), r, idp, serviceProviderEntityID, &issued)
 	if errors.Is(err, ErrUnknownPrincipal) {
 		return "", nil
 	}
@@ -150,7 +151,7 @@ type IdpManageNameIDRequest struct {
 //
 // The error is ErrMalformedRequest, and such a request is never answered with a SAML response.
 func NewIdpManageNameIDRequest(idp *IdentityProvider, r *http.Request) (*IdpManageNameIDRequest, error) {
-	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, Now: idp.now()}
+	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, Now: idp.now(requestContext(r))}
 
 	signature, binding, err := readFrontChannelRequest(r)
 	if err != nil {
@@ -250,7 +251,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.IDP.maxIssueDelay(), req.Now, endpoint); err != nil {
+	if err = req.header().checkRequestStage(req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, endpoint); err != nil {
 		return err
 	}
 
@@ -280,7 +281,7 @@ func (req *IdpManageNameIDRequest) verifyRequester(root *etree.Element) (string,
 			return "", err
 		}
 
-		return req.IDP.SOAPManageNameIDURL.String(), req.useVerifiedRequest()
+		return urlString(req.IDP.Config.GetSOAPManageNameIDURL(requestContext(req.HTTPRequest))), req.useVerifiedRequest()
 	}
 
 	detached := detachedSignature{redirectQuery: req.RedirectQuery, simple: req.SimpleSignature, message: req.RequestBuffer, relayState: req.RelayState}
@@ -298,11 +299,11 @@ func (req *IdpManageNameIDRequest) verifyRequester(root *etree.Element) (string,
 		return "", errors.New("signed request has no destination")
 	}
 
-	if req.ResponseEndpoint, err = req.IDP.manageNameIDResponseEndpoint(req.ServiceProviderMetadata, req.binding); err != nil {
+	if req.ResponseEndpoint, err = req.IDP.manageNameIDResponseEndpoint(requestContext(req.HTTPRequest), req.ServiceProviderMetadata, req.binding); err != nil {
 		return "", ErrNoResponseEndpoint.WithDebugError(err)
 	}
 
-	return req.IDP.ManageNameIDURL.String(), nil
+	return urlString(req.IDP.Config.GetManageNameIDURL(requestContext(req.HTTPRequest))), nil
 }
 
 // useVerifiedRequest replaces Request with the content that the signature covers, and repeats the trust checks
@@ -392,7 +393,7 @@ func (req *IdpManageNameIDRequest) decryptNewID() (string, error) {
 		return "", errors.New("it is not encrypted with a block cipher in GCM mode")
 	}
 
-	decrypter, err := req.IDP.elementDecrypter()
+	decrypter, err := req.IDP.elementDecrypter(requestContext(req.HTTPRequest))
 	if err != nil {
 		return "", err
 	}
@@ -418,7 +419,7 @@ func (req *IdpManageNameIDRequest) MakeResponse(status Status) *ManageNameIDResp
 		Version:      "2.0",
 		IssueInstant: req.Now,
 		// SAMLProfiles §4.5.4.2: the Issuer MUST be the responding entity.
-		Issuer: &Issuer{Format: string(EntityNameIDFormat), Value: req.IDP.entityID()},
+		Issuer: &Issuer{Format: string(EntityNameIDFormat), Value: req.IDP.entityID(requestContext(req.HTTPRequest))},
 		Status: status,
 	}
 
@@ -537,7 +538,7 @@ func (idp *IdentityProvider) ServeSOAPManageNameID(w http.ResponseWriter, r *htt
 		return
 	}
 
-	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now(), binding: SOAPBinding}
+	req := &IdpManageNameIDRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now(requestContext(r)), binding: SOAPBinding}
 
 	var err error
 
@@ -555,7 +556,7 @@ func (idp *IdentityProvider) ServeSOAPManageNameID(w http.ResponseWriter, r *htt
 // manageNameID has the NameIDProvider do what the verified req asks, and returns nil if it was done, or the error
 // whose status the ManageNameIDResponse has.
 func (idp *IdentityProvider) manageNameID(r *http.Request, req *IdpManageNameIDRequest) error {
-	provider, ok := idp.nameIDProvider().(NameIDManagementProvider)
+	provider, ok := idp.nameIDProvider(requestContext(r)).(NameIDManagementProvider)
 	if !ok {
 		return ErrNotImplemented.WithDebug("cannot manage name identifier: the name identifier provider does not implement NameIDManagementProvider")
 	}
@@ -571,9 +572,9 @@ func (idp *IdentityProvider) manageNameID(r *http.Request, req *IdpManageNameIDR
 	var err error
 
 	if req.Request.Terminate {
-		err = provider.TerminateNameID(r, req)
+		err = provider.TerminateNameID(requestContext(r), r, req)
 	} else {
-		err = provider.SetSPProvidedID(r, req, req.Request.NewID)
+		err = provider.SetSPProvidedID(requestContext(r), r, req, req.Request.NewID)
 	}
 
 	switch {

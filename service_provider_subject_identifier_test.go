@@ -118,12 +118,12 @@ func TestSPIgnoresAnIdentifierOfAnotherNamespace(t *testing.T) {
 func parseAssertionChangedBeforeSigning(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequest, change func(assertionEl *etree.Element)) (*Assertion, error) {
 	t.Helper()
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(requestContext(req.HTTPRequest), req, encryptedPartsSession))
 
 	assertionEl := mustElement(req.Assertion.Element())
 	change(assertionEl)
 
-	signingContext, err := req.IDP.signingContext()
+	signingContext, err := req.IDP.signingContext(requestContext(req.HTTPRequest))
 	require.NoError(t, err)
 
 	req.AssertionEl, err = signingContext.SignEnveloped(assertionEl)

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,7 +25,7 @@ func TestIDPInitiatedFindsServiceProviderBeforeSession(t *testing.T) {
 
 func TestIDPInitiatedWrappedNotExistIsUnknownServiceProvider(t *testing.T) {
 	test := hardeningIDPWithSessionCheck(t)
-	test.IDP.ServiceProviderProvider = wrappedNotExistProvider()
+	test.Store().ServiceProviderProvider = wrappedNotExistProvider()
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
@@ -35,7 +36,7 @@ func TestIDPInitiatedWrappedNotExistIsUnknownServiceProvider(t *testing.T) {
 
 func TestIDPValidateWrappedNotExistIsUnknownServiceProvider(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.ServiceProviderProvider = wrappedNotExistProvider()
+	test.Store().ServiceProviderProvider = wrappedNotExistProvider()
 
 	_, err := interopValidate(test, "")
 
@@ -61,8 +62,8 @@ func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 
 	var observer RecordingObserver
 
-	test.IDP.Observer = &observer
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().Observer = &observer
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			require.NoError(t, req.WriteErrorResponse(w, ErrRequestDenied))
 			assert.Nil(t, req.ResponseEl.SelectAttr("InResponseTo"))
@@ -84,7 +85,7 @@ func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 
 func wrappedNotExistProvider() *mockServiceProviderProvider {
 	return &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			return nil, fmt.Errorf("cannot load service provider %s: %w", serviceProviderID, os.ErrNotExist)
 		},
 	}

@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -20,7 +21,7 @@ func TestECPEndToEnd(t *testing.T) {
 	test, provider, sp := newECPEndToEnd(t)
 
 	idpURL := sp.GetSSOBindingLocation(SOAPBinding)
-	require.Equal(t, idpURL, test.IDP.ECPURL.String())
+	require.Equal(t, idpURL, test.Config().ECPURL.String())
 
 	request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
 	require.NoError(t, err)
@@ -178,14 +179,14 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 	t.Helper()
 
 	test := signatureTestIDP(t)
-	test.IDP.Observer = logObserver(io.Discard)
+	test.Config().Observer = logObserver(io.Discard)
 
 	sp := test.SP
 	sp.AcsURL = mustParseURL(ecpTestPAOSURL)
 	sp.SignatureMethod = dsig.RSASHA256SignatureMethod
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID != sp.MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
@@ -206,18 +207,18 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 		NameID:     "alice",
 		UserName:   "alice",
 	}}
-	test.IDP.SessionProvider = provider
+	useSessionProvider(&test.IDP, provider)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		test.IDP.Handler().ServeHTTP(w, r)
+		test.IDP.Handler(requestContext(r)).ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
 
-	test.IDP.MetadataURL = mustParseURL(server.URL + "/saml/metadata")
-	test.IDP.SSOURL = mustParseURL(server.URL + "/saml/sso")
-	test.IDP.ECPURL = mustParseURL(server.URL + "/saml/ecp")
+	test.Config().MetadataURL = mustParseURL(server.URL + "/saml/metadata")
+	test.Config().SSOURL = mustParseURL(server.URL + "/saml/sso")
+	test.Config().ECPURL = mustParseURL(server.URL + "/saml/ecp")
 
-	sp.IDPMetadata = test.IDP.Metadata()
+	sp.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return test, provider, &sp
 }

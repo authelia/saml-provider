@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/xml"
@@ -39,7 +40,7 @@ func TestContinueLogoutRedirect(t *testing.T) {
 	assert.Equal(t, location.Query().Get("RelayState"), state.ID)
 	assert.True(t, location.Query().Get("SigAlg") != "")
 	assert.True(t, location.Query().Get("Signature") != "")
-	require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys([]*x509.Certificate{test.IDP.Certificate}), anySignaturePolicy))
+	require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys([]*x509.Certificate{test.Config().Certificate}), anySignaturePolicy))
 	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
 
 	compressed, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))
@@ -56,9 +57,9 @@ func TestContinueLogoutRedirect(t *testing.T) {
 	require.NotNil(t, request.NotOnOrAfter)
 	assert.True(t, request.NotOnOrAfter.Equal(state.ExpireTime))
 	assert.Equal(t, request.Destination, "https://sp.example.com/saml2/slo")
-	assert.Equal(t, request.Issuer.Value, test.IDP.MetadataURL.String())
+	assert.Equal(t, request.Issuer.Value, test.Config().MetadataURL.String())
 
-	saved, err := provider.LoadLogoutState(r, state.ID)
+	saved, err := provider.LoadLogoutState(r.Context(), state.ID)
 	require.NoError(t, err)
 	assert.Equal(t, saved.Current, 0)
 	assert.Equal(t, saved.PendingRequestID, request.ID)
@@ -93,10 +94,10 @@ func TestContinueLogoutPost(t *testing.T) {
 	assert.Equal(t, children[0].Tag, "Issuer")
 	assert.Equal(t, children[1].Tag, "Signature")
 
-	_, err = verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.IDP.Certificate}), anySignaturePolicy)
+	_, err = verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.Config().Certificate}), anySignaturePolicy)
 	require.NoError(t, err)
 
-	saved, err := provider.LoadLogoutState(r, state.ID)
+	saved, err := provider.LoadLogoutState(r.Context(), state.ID)
 	require.NoError(t, err)
 	assert.Equal(t, saved.Current, 0)
 	assert.True(t, saved.PendingRequestID != "")
@@ -112,7 +113,7 @@ func TestContinueLogoutSkipsUnknownServiceProvider(t *testing.T) {
 	require.NoError(t, test.IDP.continueLogout(w, r, provider, state))
 	require.Equal(t, w.Code, http.StatusFound)
 
-	saved, err := provider.LoadLogoutState(r, state.ID)
+	saved, err := provider.LoadLogoutState(r.Context(), state.ID)
 	require.NoError(t, err)
 	assert.Equal(t, saved.Participants[0].Outcome, LogoutOutcomeSkipped)
 	assert.True(t, saved.Participants[0].Reason != "")
@@ -124,8 +125,8 @@ func TestContinueLogoutSkipsInsecureEndpoint(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	metadata := test.SP.Metadata()
 	metadata.SPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPRedirectBinding, Location: "http://sp.example.com/slo"}}
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 
 	provider := &memoryLogoutStateProvider{}
@@ -178,8 +179,8 @@ func TestContinueLogoutSaveFailureFinishes(t *testing.T) {
 
 func TestContinueLogoutSigningFailureFinishes(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.IDP.Key = nil
-	test.IDP.Signer = nil
+	test.Config().Key = nil
+	test.Config().Signer = nil
 	provider := &memoryLogoutStateProvider{}
 	state := propagationState(test.SP.MetadataURL.String())
 	state.Participants = append(state.Participants, LogoutParticipant{ServiceProviderEntityID: "done", Outcome: LogoutOutcomeSuccess})
@@ -222,7 +223,7 @@ type memoryLogoutStateProvider struct {
 	deleted []string
 }
 
-func (p *memoryLogoutStateProvider) SaveLogoutState(_ *http.Request, state *LogoutState) error {
+func (p *memoryLogoutStateProvider) SaveLogoutState(_ context.Context, state *LogoutState) error {
 	if p.saveErr != nil {
 		return p.saveErr
 	}
@@ -242,7 +243,7 @@ func (p *memoryLogoutStateProvider) SaveLogoutState(_ *http.Request, state *Logo
 	return nil
 }
 
-func (p *memoryLogoutStateProvider) LoadLogoutState(_ *http.Request, id string) (*LogoutState, error) {
+func (p *memoryLogoutStateProvider) LoadLogoutState(_ context.Context, id string) (*LogoutState, error) {
 	state, ok := p.states[id]
 	if !ok {
 		return nil, os.ErrNotExist
@@ -254,7 +255,7 @@ func (p *memoryLogoutStateProvider) LoadLogoutState(_ *http.Request, id string) 
 	return &loaded, nil
 }
 
-func (p *memoryLogoutStateProvider) DeleteLogoutState(_ *http.Request, id string) error {
+func (p *memoryLogoutStateProvider) DeleteLogoutState(_ context.Context, id string) error {
 	p.deleted = append(p.deleted, id)
 	delete(p.states, id)
 

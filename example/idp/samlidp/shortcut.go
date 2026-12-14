@@ -29,8 +29,8 @@ type Shortcut struct {
 
 // HandleListShortcuts handles the `GET /shortcuts/` request and responds with a JSON formatted list
 // of shortcut names.
-func (s *Server) HandleListShortcuts(w http.ResponseWriter, _ *http.Request) {
-	shortcuts, err := s.Store.List("/shortcuts/")
+func (s *Server) HandleListShortcuts(w http.ResponseWriter, r *http.Request) {
+	shortcuts, err := s.Store.List(r.Context(), "/shortcuts/")
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -50,7 +50,7 @@ func (s *Server) HandleListShortcuts(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) HandleGetShortcut(w http.ResponseWriter, r *http.Request) {
 	shortcut := Shortcut{}
 
-	err := s.Store.Get(fmt.Sprintf("/shortcuts/%s", r.PathValue("id")), &shortcut)
+	err := s.Store.Get(r.Context(), fmt.Sprintf("/shortcuts/%s", r.PathValue("id")), &shortcut)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -73,7 +73,7 @@ func (s *Server) HandlePutShortcut(w http.ResponseWriter, r *http.Request) {
 
 	shortcut.Name = r.PathValue("id")
 
-	err := s.Store.Put(fmt.Sprintf("/shortcuts/%s", r.PathValue("id")), &shortcut)
+	err := s.Store.Put(r.Context(), fmt.Sprintf("/shortcuts/%s", r.PathValue("id")), &shortcut)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -84,7 +84,7 @@ func (s *Server) HandlePutShortcut(w http.ResponseWriter, r *http.Request) {
 
 // HandleDeleteShortcut handles the `DELETE /shortcuts/:id` request.
 func (s *Server) HandleDeleteShortcut(w http.ResponseWriter, r *http.Request) {
-	err := s.Store.Delete(fmt.Sprintf("/shortcuts/%s", r.PathValue("id")))
+	err := s.Store.Delete(r.Context(), fmt.Sprintf("/shortcuts/%s", r.PathValue("id")))
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -114,7 +114,7 @@ func (s *Server) HandleIDPInitiated(w http.ResponseWriter, r *http.Request) {
 	shortcutName := r.PathValue("shortcut")
 
 	shortcut := Shortcut{}
-	if err := s.Store.Get(fmt.Sprintf("/shortcuts/%s", shortcutName), &shortcut); err != nil {
+	if err := s.Store.Get(r.Context(), fmt.Sprintf("/shortcuts/%s", shortcutName), &shortcut); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 

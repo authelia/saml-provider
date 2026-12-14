@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -39,7 +40,7 @@ func TestSessionOfMissingUserIsNotUsed(t *testing.T) {
 	hardeningAddUser(t, test)
 	cookie := loggedInCookie(t, test)
 
-	require.NoError(t, test.Store.Delete("/users/alice"))
+	require.NoError(t, test.Store.Delete(context.Background(), "/users/alice"))
 	assertLoggedOut(t, test, cookie)
 }
 
@@ -57,10 +58,10 @@ func TestSessionFromEarlierUserRevisionIsNotUsed(t *testing.T) {
 	cookie := loggedInCookie(t, test)
 
 	var stale map[string]any
-	require.NoError(t, test.Store.Get("/sessions/"+cookie.Value, &stale))
+	require.NoError(t, test.Store.Get(context.Background(), "/sessions/"+cookie.Value, &stale))
 
 	require.Equal(t, adminRequest(test, http.MethodPut, "/users/alice", `{"email":"alice@example.org"}`), http.StatusNoContent)
-	require.NoError(t, test.Store.Put("/sessions/"+cookie.Value, stale))
+	require.NoError(t, test.Store.Put(context.Background(), "/sessions/"+cookie.Value, stale))
 	assertLoggedOut(t, test, cookie)
 }
 
@@ -69,14 +70,14 @@ func TestUserRevisionIsNotTakenFromTheRequest(t *testing.T) {
 	require.Equal(t, adminRequest(test, http.MethodPut, "/users/carol", `{"revision":"chosen"}`), http.StatusNoContent)
 
 	user := User{}
-	require.NoError(t, test.Store.Get("/users/carol", &user))
+	require.NoError(t, test.Store.Get(context.Background(), "/users/carol", &user))
 	assert.True(t, user.Revision != "" && user.Revision != "chosen", user.Revision)
 }
 
 func addBobSession(t *testing.T, test *ServerTest) *http.Cookie {
 	t.Helper()
-	require.NoError(t, test.Store.Put("/users/bob", User{Name: "bob", Email: "bob@example.com"}))
-	require.NoError(t, test.Store.Put("/sessions/bob-session", saml.Session{
+	require.NoError(t, test.Store.Put(context.Background(), "/users/bob", User{Name: "bob", Email: "bob@example.com"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/sessions/bob-session", saml.Session{
 		ID:         "bob-session",
 		UserName:   "bob",
 		NameID:     "bob@example.com",
@@ -104,6 +105,6 @@ type failingListStore struct {
 	Store
 }
 
-func (failingListStore) List(string) ([]string, error) {
+func (failingListStore) List(context.Context, string) ([]string, error) {
 	return nil, errors.New("store unavailable")
 }

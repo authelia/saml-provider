@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/elliptic"
 	"encoding/base64"
 	"html"
@@ -34,7 +35,7 @@ func TestSPRequestsEncryptedNameID(t *testing.T) {
 
 func TestIDPEncryptsFormatOfSPMetadataForSPOfThisLibrary(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
-	test.IDP.NameIDProvider = DefaultNameIDProvider{Formats: []string{string(TransientNameIDFormat), string(EmailAddressNameIDFormat)}}
+	test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(TransientNameIDFormat), string(EmailAddressNameIDFormat)}}
 	test.SP.AuthnNameIDFormat = EmailAddressNameIDFormat
 	test.SP.EncryptNameID = true
 
@@ -59,7 +60,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 	test.SP.EncryptNameID = true
 	test.SP.AuthnNameIDFormat = PersistentNameIDFormat
 
-	decrypter, err := test.IDP.elementDecrypter()
+	decrypter, err := test.IDP.elementDecrypter(context.Background())
 	require.NoError(t, err)
 
 	check := func(t *testing.T, el *etree.Element) {
@@ -72,13 +73,13 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
-		assert.Equal(t, test.IDP.Metadata().EntityID, encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
+		assert.Equal(t, test.IDP.Metadata(context.Background()).EntityID, encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
 
 		nameID, err := decrypter.decryptNameID(encryptedID)
 		require.NoError(t, err)
 		assert.Equal(t, NameID{
 			Format:          string(PersistentNameIDFormat),
-			NameQualifier:   test.IDP.Metadata().EntityID,
+			NameQualifier:   test.IDP.Metadata(context.Background()).EntityID,
 			SPNameQualifier: test.SP.MetadataURL.String(),
 			Value:           "alice",
 		}, *nameID)

@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/x509"
@@ -111,14 +112,14 @@ func TestIDPCanProduceMetadata(t *testing.T) {
 			},
 		},
 	}
-	assert.Equal(t, expected, test.IDP.Metadata())
+	assert.Equal(t, expected, test.IDP.Metadata(context.Background()))
 }
 
 func TestIDPHTTPCanHandleMetadataRequest(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	w := httptest.NewRecorder()
 	r, _ := http.NewRequest("GET", "https://idp.example.com/saml/metadata", nil)
-	test.IDP.Handler().ServeHTTP(w, r)
+	test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "application/samlmetadata+xml", w.Header().Get("Content-type"))
 	assert.True(t, strings.HasPrefix(w.Body.String(), "<EntityDescriptor"),
@@ -127,7 +128,7 @@ func TestIDPHTTPCanHandleMetadataRequest(t *testing.T) {
 
 func TestIDPCanHandleRequestWithNewSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			_, err := fmt.Fprintf(w, "RelayState: %s\nSAMLRequest: %s",
 				req.RelayState, req.RequestBuffer)
@@ -155,7 +156,7 @@ func TestIDPCanHandleRequestWithNewSession(t *testing.T) {
 
 func TestIDPCanHandleRequestWithExistingSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{
 				ID:       "f00df00df00d",
@@ -181,7 +182,7 @@ func TestIDPCanHandleRequestWithExistingSession(t *testing.T) {
 
 func TestIDPCanHandlePostRequestWithExistingSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{
 				ID:       "f00df00df00d",
@@ -212,7 +213,7 @@ func TestIDPCanHandlePostRequestWithExistingSession(t *testing.T) {
 
 func TestIDPRejectsInvalidRequest(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			panic("not reached")
 		},
@@ -399,7 +400,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	assert.NoError(t, req.Validate())
 
-	err := DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
+	err := DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{
 		ID:       "f00df00df00d",
 		NameID:   "alice",
 		UserName: "alice",
@@ -452,8 +453,8 @@ func TestIDPMakeAssertion(t *testing.T) {
 	}
 	assert.Equal(t, expected, req.Assertion)
 
-	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
-	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
+	test.Config().AttributeReleasePolicy = releaseEveryAttribute
+	err = DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{
 		ID:             "f00df00df00d",
 		CreateTime:     testNow(),
 		ExpireTime:     testNow().Add(time.Hour),
@@ -569,7 +570,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 
 func TestIDPMarshalAssertion(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
+	test.Config().AttributeReleasePolicy = releaseEveryAttribute
 	req := IdpAuthnRequest{
 		Now: testNow(),
 		IDP: &test.IDP,
@@ -589,7 +590,7 @@ func TestIDPMarshalAssertion(t *testing.T) {
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err := req.Validate()
 	assert.NoError(t, err)
-	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
+	err = DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{
 		ID:       "f00df00df00d",
 		NameID:   "alice",
 		UserName: "alice",
@@ -653,7 +654,7 @@ func TestIDPWriteResponse(t *testing.T) {
 
 func TestIDPIDPInitiatedNewSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			_, err := fmt.Fprintf(w, "RelayState: %s", req.RelayState)
 			require.NoError(t, err)
@@ -671,7 +672,7 @@ func TestIDPIDPInitiatedNewSession(t *testing.T) {
 
 func TestIDPIDPInitiatedExistingSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{
 				ID:       "f00df00df00d",
@@ -690,7 +691,7 @@ func TestIDPIDPInitiatedExistingSession(t *testing.T) {
 
 func TestIDPIDPInitiatedBadServiceProvider(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{
 				ID:       "f00df00df00d",
@@ -708,7 +709,7 @@ func TestIDPIDPInitiatedBadServiceProvider(t *testing.T) {
 
 func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00df00df00d", UserName: "alice"}
 		},
@@ -720,8 +721,8 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 		&metadata)
 	assert.NoError(t, err)
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID == "https://gitlab.example.com/users/auth/saml/metadata" {
 				return &metadata, nil
 			}
@@ -738,7 +739,7 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err = req.Validate()
 	assert.NoError(t, err)
-	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
+	err = DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{
 		ID:       "f00df00df00d",
 		NameID:   "alice",
 		UserName: "alice",
@@ -773,7 +774,7 @@ func TestIDPRequestedAttributes(t *testing.T) {
 	req.SPSSODescriptor = &metadata.SPSSODescriptors[0]
 
 	assert.NoError(t, err)
-	err = DefaultAssertionMaker{}.MakeAssertion(req, &Session{
+	err = DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{
 		ID:             "f00df00df00d",
 		NameID:         "alice",
 		UserName:       "alice",
@@ -837,7 +838,7 @@ func TestIDPRequestedAttributes(t *testing.T) {
 
 func TestIDPNoDestination(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00df00df00d", UserName: "alice"}
 		},
@@ -847,8 +848,8 @@ func TestIDPNoDestination(t *testing.T) {
 	err := xml.Unmarshal(golden.Get(t, "TestIDPNoDestination_idp_metadata.xml"), &metadata)
 	assert.NoError(t, err)
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID == "https://gitlab.example.com/users/auth/saml/metadata" {
 				return &metadata, nil
 			}
@@ -865,7 +866,7 @@ func TestIDPNoDestination(t *testing.T) {
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err = req.Validate()
 	assert.NoError(t, err)
-	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
+	err = DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{
 		ID:       "f00df00df00d",
 		NameID:   "alice",
 		UserName: "alice",
@@ -880,7 +881,7 @@ func TestIDPNoDestination(t *testing.T) {
 
 func TestIDPRejectDecompressionBomb(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			_, err := fmt.Fprintf(w, "RelayState: %s\nSAMLRequest: %s",
 				req.RelayState, req.RequestBuffer)
@@ -917,13 +918,13 @@ func TestIDPHTTPCanHandleSSORequest(t *testing.T) {
 
 	r, _ := http.NewRequest("GET", "https://idp.example.com/saml/sso?RelayState=ThisIsTheRelayState&"+
 		"SAMLRequest="+validRequest, nil)
-	test.IDP.Handler().ServeHTTP(w, r)
+	test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 	assert.Equal(t, http.StatusOK, w.Code)
 
 	w = httptest.NewRecorder()
 	r, _ = http.NewRequest("GET", "https://idp.example.com/saml/sso?RelayState=ThisIsTheRelayState&"+
 		"SAMLRequest=PEF1dGhuUmVxdWVzdA%3D%3D", nil)
-	test.IDP.Handler().ServeHTTP(w, r)
+	test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 
 	{
@@ -944,7 +945,7 @@ func TestIDPHTTPCanHandleSSORequest(t *testing.T) {
 		w = httptest.NewRecorder()
 		r, _ = http.NewRequest("GET", "https://idp.example.com/saml/sso?RelayState=ThisIsTheRelayState&"+
 			"SAMLRequest="+invalidRequest, nil)
-		test.IDP.Handler().ServeHTTP(w, r)
+		test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	}
 }
@@ -1030,14 +1031,9 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 
 	test.Events = &RecordingObserver{}
 
-	test.IDP = IdentityProvider{
-		Clock:       testClock{},
-		Observer:    test.Events,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
-		SSOURL:      mustParseURL("https://idp.example.com/saml/sso"),
+	test.IDP = IdentityProvider{Store: &IdentityProviderStore{
 		ServiceProviderProvider: &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 				if serviceProviderID == test.SP.MetadataURL.String() {
 					return test.SP.Metadata(), nil
 				}
@@ -1045,6 +1041,12 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 				return nil, os.ErrNotExist
 			},
 		},
+	}, Config: &IdentityProviderConfig{
+		Clock:       testClock{},
+		Observer:    test.Events,
+		Certificate: test.Certificate,
+		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
+		SSOURL:      mustParseURL("https://idp.example.com/saml/sso"),
 		SessionProvider: &mockSessionProvider{
 			GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 				return nil
@@ -1053,13 +1055,13 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		EncryptionKeyEnforcer: legacyFixtureEncryptionKeyEnforcer,
 
 		IgnoreSigningCertificateValidityPeriod: true,
-	}
+	}}
 
 	for _, opt := range opts {
 		opt.apply(t, &test)
 	}
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return &test
 }
@@ -1068,16 +1070,16 @@ type mockSessionProvider struct {
 	GetSessionFunc func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
 }
 
-func (msp *mockSessionProvider) GetSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+func (msp *mockSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
 	return msp.GetSessionFunc(w, r, req)
 }
 
 type mockServiceProviderProvider struct {
-	GetServiceProviderFunc func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error)
+	GetServiceProviderFunc func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error)
 }
 
-func (mspp *mockServiceProviderProvider) GetServiceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-	return mspp.GetServiceProviderFunc(r, serviceProviderID)
+func (mspp *mockServiceProviderProvider) GetServiceProvider(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
+	return mspp.GetServiceProviderFunc(ctx, serviceProviderID)
 }
 
 func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
@@ -1089,7 +1091,7 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err := req.Validate()
 	assert.NoError(t, err)
-	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
+	err = DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{
 		ID:       "f00df00df00d",
 		NameID:   "alice",
 		UserName: "alice",
@@ -1104,11 +1106,11 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 
 	certificateStore := &dsig.MemoryX509CertificateStore{
 		Roots: []*x509.Certificate{
-			req.IDP.Certificate,
+			idpConfig(req.IDP).Certificate,
 		},
 	}
 	validationCtx := dsig.NewDefaultValidationContext(certificateStore)
-	validationCtx.Clock = dsig.NewFakeClockAt(req.IDP.Certificate.NotBefore)
+	validationCtx.Clock = dsig.NewFakeClockAt(idpConfig(req.IDP).Certificate.NotBefore)
 	_, err = validationCtx.Validate(req.ResponseEl)
 	assert.NoError(t, err)
 
@@ -1122,4 +1124,35 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 	responseStr, err := doc.WriteToString()
 	assert.NoError(t, err)
 	golden.Assert(t, responseStr, "TestIDPMakeResponse_response.xml")
+}
+
+func useSessionProvider(idp *IdentityProvider, provider SessionProvider) {
+	idpConfig(idp).SessionProvider = provider
+	idpStore(idp).LogoutSessionProvider, _ = provider.(LogoutSessionProvider)
+	idpStore(idp).SessionParticipantProvider, _ = provider.(SessionParticipantProvider)
+	idpStore(idp).LogoutStateProvider, _ = provider.(LogoutStateProvider)
+	idpConfig(idp).LogoutResultHandler, _ = provider.(LogoutResultHandler)
+	idpStore(idp).QuerySessionProvider, _ = provider.(QuerySessionProvider)
+}
+
+func cloneIDP(idp *IdentityProvider) *IdentityProvider {
+	store, config := *idpStore(idp), *idpConfig(idp)
+
+	return NewIdentityProvider(&store, &config)
+}
+
+func idpConfig(idp *IdentityProvider) *IdentityProviderConfig {
+	return idp.Config.(*IdentityProviderConfig)
+}
+
+func (test *IdentityProviderTest) Config() *IdentityProviderConfig {
+	return idpConfig(&test.IDP)
+}
+
+func idpStore(idp *IdentityProvider) *IdentityProviderStore {
+	return idp.Store.(*IdentityProviderStore)
+}
+
+func (test *IdentityProviderTest) Store() *IdentityProviderStore {
+	return idpStore(&test.IDP)
 }

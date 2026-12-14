@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,7 +48,7 @@ func assertedAddresses(t *testing.T, remoteAddr string, session *Session) (strin
 	require.NoError(t, err)
 
 	req.HTTPRequest.RemoteAddr = remoteAddr
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session))
 
 	confirmations := req.Assertion.Subject.SubjectConfirmations
 	require.Len(t, confirmations, 1)

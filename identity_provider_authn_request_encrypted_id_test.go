@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
@@ -26,10 +27,10 @@ func TestServeSSOEncryptedSubject(t *testing.T) {
 
 			var enforced []NameID
 
-			f.test.IDP.SubjectEnforcer = subjectEnforcerFunc(func(req *IdpAuthnRequest, session *Session) error {
+			f.test.Config().SubjectEnforcer = subjectEnforcerFunc(func(req *IdpAuthnRequest, session *Session) error {
 				enforced = append(enforced, *req.Request.Subject.NameID)
 
-				return DefaultSubjectEnforcer{}.EnforceSubject(req, session)
+				return DefaultSubjectEnforcer{}.EnforceSubject(requestContext(req.HTTPRequest), req, session)
 			})
 
 			w := binding.serve(f, t, el, true)
@@ -177,7 +178,7 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 				f := newEncryptedSubjectFixture(t)
 
 				enforced := 0
-				f.test.IDP.SubjectEnforcer = subjectEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
+				f.test.Config().SubjectEnforcer = subjectEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
 					enforced++
 
 					return nil
@@ -290,7 +291,7 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 		t.Helper()
 
 		test, provider := ecpTestIDP(t, nil)
-		test.IDP.Observer = test.Events
+		test.Config().Observer = test.Events
 		provider.session.NameIDFormat = string(EmailAddressNameIDFormat)
 
 		if signed {
@@ -298,8 +299,8 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 		}
 
 		if encryptionKey {
-			test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-				GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+			test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+				GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
 					metadata := test.SP.Metadata()
 					descriptor := &metadata.SPSSODescriptors[0]
 					descriptor.AssertionConsumerServices = append(descriptor.AssertionConsumerServices,
@@ -388,15 +389,15 @@ func newEncryptedSubjectFixture(t *testing.T) *encryptedSubjectFixture {
 
 	f := &encryptedSubjectFixture{test: signatureTestIDP(t)}
 
-	f.test.IDP.SessionProvider = &mockSessionProvider{
+	f.test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			f.requests = append(f.requests, req)
 
 			return subjectSession()
 		},
 	}
-	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID != f.test.SP.MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}

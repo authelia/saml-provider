@@ -669,26 +669,26 @@ var encryptionTestKeys = sync.OnceValue(func() []*rsa.PrivateKey {
 var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityProviderTest) *x509.Certificate{
 	"current key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, current.Key
-		test.IDP.DecryptionKeys = []DecryptionKey{previous}
+		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
+		test.Config().DecryptionKeys = []DecryptionKey{previous}
 
 		return current.Certificate
 	},
 	"decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, current.Key
-		test.IDP.DecryptionKeys = []DecryptionKey{encryptionTestPair(t, 2, "idp"), previous}
+		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
+		test.Config().DecryptionKeys = []DecryptionKey{encryptionTestPair(t, 2, "idp"), previous}
 
 		return previous.Certificate
 	},
 	"decryption key beside the signing key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		previous := encryptionTestPair(t, 1, "idp")
-		test.IDP.DecryptionKeys = []DecryptionKey{previous}
+		test.Config().DecryptionKeys = []DecryptionKey{previous}
 
 		return previous.Certificate
 	},
 	"signing key beside a decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		test.IDP.DecryptionKeys = []DecryptionKey{encryptionTestPair(t, 1, "idp")}
+		test.Config().DecryptionKeys = []DecryptionKey{encryptionTestPair(t, 1, "idp")}
 
 		return test.Certificate
 	},
@@ -697,15 +697,15 @@ var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityPr
 		key := encryptionTestKeys()[2]
 		retired := encryptionTestCertificate(t, key, "idp signing", nil)
 
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, current.Key
-		test.IDP.DecryptionKeys = []DecryptionKey{{Certificate: retired, Key: key}}
+		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
+		test.Config().DecryptionKeys = []DecryptionKey{{Certificate: retired, Key: key}}
 
 		return retired
 	},
 	"opaque decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, &countingDecrypter{key: encryptionTestKeys()[0]}
-		test.IDP.DecryptionKeys = []DecryptionKey{{Certificate: previous.Certificate, Key: &countingDecrypter{key: encryptionTestKeys()[1]}}}
+		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, &countingDecrypter{key: encryptionTestKeys()[0]}
+		test.Config().DecryptionKeys = []DecryptionKey{{Certificate: previous.Certificate, Key: &countingDecrypter{key: encryptionTestKeys()[1]}}}
 
 		return previous.Certificate
 	},
@@ -1047,7 +1047,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 		response := &ManageNameIDResponse{ID: "id-response", Version: "2.0", IssueInstant: testNow()}
 		el := signAsTestSP(t, test, response.Element(), signature, digest)
 
-		policy, err := test.IDP.signaturePolicy()
+		policy, err := test.IDP.signaturePolicy(context.Background())
 		require.NoError(t, err)
 
 		_, err = verifyManageNameIDResponseSignature(el, response, true, test.SP.Metadata(), policy)
@@ -1057,14 +1057,14 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 	"metadata": func(t *testing.T, configure func(*IdentityProvider), signature, digest string) error {
 		key, cert := negotiationKey()
 
-		idp := &IdentityProvider{Clock: testClock{}}
+		idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 		configure(idp)
 
 		verifier := &MetadataVerifier{
 			Clock:            testClock{},
 			Certificates:     []*x509.Certificate{cert},
-			SignatureMethods: idp.SignatureMethods,
-			DigestMethods:    idp.DigestMethods,
+			SignatureMethods: idpConfig(idp).SignatureMethods,
+			DigestMethods:    idpConfig(idp).DigestMethods,
 		}
 
 		NewIdentityProviderTest(t)
@@ -1099,14 +1099,14 @@ var (
 var applyKey = idpTestOpts{
 	apply: func(t *testing.T, test *IdentityProviderTest) {
 		test.Key = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
-		(&test.IDP).Key = test.Key
+		idpConfig((&test.IDP)).Key = test.Key
 	},
 }
 
 var applySigner = idpTestOpts{
 	apply: func(t *testing.T, test *IdentityProviderTest) {
 		test.Signer = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
-		(&test.IDP).Signer = test.Signer
+		idpConfig((&test.IDP)).Signer = test.Signer
 	},
 }
 
@@ -1121,20 +1121,20 @@ var interopProfiles = map[string]interopProfile{
 		IDPKey:      "idp-rsa",
 		IDPMetadata: "idp-rsa.xml",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 		},
 	},
 	"rsa-encrypt-assertion": {
 		IDPKey: "idp-rsa",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: RequireAssertionEncryption}
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: RequireAssertionEncryption}
 		},
 	},
 	"rsa-encrypt-name-id": {
 		IDPKey: "idp-rsa",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
-			idp.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
 				NameIDServiceProviders: []string{interopServiceProviders["sp-rsa-mail"]},
 			}
 		},
@@ -1142,8 +1142,8 @@ var interopProfiles = map[string]interopProfile{
 	"rsa-encrypt-attribute": {
 		IDPKey: "idp-rsa",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
-			idp.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
 				AttributeServiceProviders: []string{interopServiceProviders["sp-rsa-mail"]},
 			}
 		},
@@ -1152,37 +1152,37 @@ var interopProfiles = map[string]interopProfile{
 		IDPKey:  "idp-rsa",
 		Session: interopEmailSession,
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 		},
 	},
 	"rsa-query-encrypt-assertion": {
 		IDPKey:  "idp-rsa",
 		Session: interopEmailSession,
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: RequireAssertionEncryption}
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: RequireAssertionEncryption}
 		},
 	},
 	"rsa-subject": {
 		IDPKey:  "idp-rsa",
 		Session: interopEmailSession,
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 		},
 	},
 	"rsa-ec-encryption-subject": {
 		IDPKey:  "idp-rsa",
 		Session: interopEmailSession,
 		Configure: func(tb testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
-			idp.EncryptionKey, idp.EncryptionCertificate = interopKey(tb, "idp-ec")
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).EncryptionKey, idpConfig(idp).EncryptionCertificate = interopKey(tb, "idp-ec")
 		},
 	},
 	"rsa-ec-encryption": {
 		IDPKey:      "idp-rsa",
 		IDPMetadata: "idp-rsa-ec-encryption.xml",
 		Configure: func(tb testing.TB, idp *IdentityProvider) {
-			idp.IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
-			idp.EncryptionKey, idp.EncryptionCertificate = interopKey(tb, "idp-ec")
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).EncryptionKey, idpConfig(idp).EncryptionCertificate = interopKey(tb, "idp-ec")
 		},
 	},
 }
@@ -1375,7 +1375,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 	},
 	"Response in the artifact store": func(t *testing.T, test *IdentityProviderTest) string {
 		store := newTestArtifactStore(0)
-		test.IDP.ArtifactStore = store
+		test.Store().ArtifactStore = store
 
 		_, key, err := test.IDP.issueArtifact(context.Background(), "https://sp.example.com", lineBreakAuthnRequest(t, test, false).ResponseEl)
 		require.NoError(t, err)
@@ -1399,13 +1399,13 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		return mustString(t, doc)
 	},
 	"metadata": func(t *testing.T, test *IdentityProviderTest) string {
-		test.IDP.MetadataInfo = MetadataInfo{Organization: &Organization{
+		test.Config().MetadataInfo = MetadataInfo{Organization: &Organization{
 			OrganizationNames:        []LocalizedName{{Lang: "en", Value: lineBreakText}},
 			OrganizationDisplayNames: []LocalizedName{{Lang: "en", Value: "example"}},
 			OrganizationURLs:         []LocalizedURI{{Lang: "en", Value: "https://example.com"}},
 		}}
 
-		signed, err := test.IDP.SignedMetadata()
+		signed, err := test.IDP.SignedMetadata(context.Background())
 		require.NoError(t, err)
 
 		return string(signed)

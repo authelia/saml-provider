@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -49,7 +50,7 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 		nameID := NameID{
 			Format:          string(PersistentNameIDFormat),
 			Value:           "alice",
-			NameQualifier:   f.test.IDP.Metadata().EntityID,
+			NameQualifier:   f.test.IDP.Metadata(context.Background()).EntityID,
 			SPNameQualifier: f.a.MetadataURL.String(),
 			SPProvidedID:    "a-alias",
 		}
@@ -206,9 +207,9 @@ func newManagedLogoutFixture(t *testing.T) *managedLogoutFixture {
 	f := &managedLogoutFixture{propagationFixture: newPropagationFixture(t), names: &nameIDManagementProvider{known: []string{"alice"}}}
 
 	idp := &f.test.IDP
-	idp.SessionProvider = matchingLogoutSessionProvider{f.provider}
-	idp.NameIDProvider = f.names
-	idp.SOAPManageNameIDURL = mustParseURL(soapManageNameIDTestURL)
+	useSessionProvider(idp, matchingLogoutSessionProvider{f.provider})
+	idpConfig(idp).NameIDProvider = f.names
+	idpConfig(idp).SOAPManageNameIDURL = mustParseURL(soapManageNameIDTestURL)
 
 	return f
 }

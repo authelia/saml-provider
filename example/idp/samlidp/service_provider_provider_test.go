@@ -39,7 +39,7 @@ func TestServiceProviderProviderIsAskedForUnregisteredServices(t *testing.T) {
 
 	metadata, err := saml.ParseServiceProviderMetadata([]byte(testServiceMetadata(registered, "sp")))
 	require.NoError(t, err)
-	require.NoError(t, store.Put("/services/sp", &Service{Metadata: *metadata}))
+	require.NoError(t, store.Put(context.Background(), "/services/sp", &Service{Metadata: *metadata}))
 
 	server, err := New(Options{
 		URL:                     url.URL{Scheme: "https", Host: "idp.example.com"},
@@ -50,14 +50,14 @@ func TestServiceProviderProviderIsAskedForUnregisteredServices(t *testing.T) {
 
 	r, _ := http.NewRequest(http.MethodGet, "https://idp.example.com/sso", nil)
 
-	metadata, err = server.GetServiceProvider(r, federated)
+	service, err := server.GetServiceProvider(r.Context(), federated)
 	require.NoError(t, err)
-	assert.Equal(t, "https://federation.example.net/acs", metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location)
+	assert.Equal(t, "https://federation.example.net/acs", service.GetMetadata().SPSSODescriptors[0].AssertionConsumerServices[0].Location)
 
-	metadata, err = server.GetServiceProvider(r, registered)
+	service, err = server.GetServiceProvider(r.Context(), registered)
 	require.NoError(t, err)
-	assert.Equal(t, "https://sp.example.net/acs", metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location)
+	assert.Equal(t, "https://sp.example.net/acs", service.GetMetadata().SPSSODescriptors[0].AssertionConsumerServices[0].Location)
 
-	_, err = server.GetServiceProvider(r, "https://unknown.example.com/metadata")
+	_, err = server.GetServiceProvider(r.Context(), "https://unknown.example.com/metadata")
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 }

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/xml"
 	"net/http"
@@ -23,7 +24,7 @@ import (
 func TestSignedMetadataIsVerified(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -40,7 +41,7 @@ func TestSignedMetadataIsVerified(t *testing.T) {
 	var metadata EntityDescriptor
 	require.NoError(t, xml.Unmarshal(verified, &metadata))
 
-	expected := test.IDP.Metadata()
+	expected := test.IDP.Metadata(context.Background())
 
 	assert.Equal(t, id, metadata.ID)
 	assert.Equal(t, expected.EntityID, metadata.EntityID)
@@ -53,9 +54,9 @@ func TestSignedMetadataIsVerified(t *testing.T) {
 func TestSignedMetadataIDIsFreshForEachCall(t *testing.T) {
 	test, _ := metadataSigningTest(t)
 
-	first, err := test.IDP.SignedMetadata()
+	first, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
-	second, err := test.IDP.SignedMetadata()
+	second, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	idOf := func(data []byte) string {
@@ -72,7 +73,7 @@ func TestServeMetadataIsSigned(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.IDP.MetadataURL.String(), nil))
+	test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.Config().MetadataURL.String(), nil))
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "application/samlmetadata+xml", w.Header().Get("Content-Type"))
@@ -83,10 +84,10 @@ func TestServeMetadataIsSigned(t *testing.T) {
 
 func TestServeMetadataFailsWithoutAKeyToSignWith(t *testing.T) {
 	test, _ := metadataSigningTest(t)
-	test.IDP.Key = struct{}{}
+	test.Config().Key = struct{}{}
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.IDP.MetadataURL.String(), nil))
+	test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.Config().MetadataURL.String(), nil))
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.False(t, strings.Contains(w.Body.String(), "EntityDescriptor"))
@@ -95,7 +96,7 @@ func TestServeMetadataFailsWithoutAKeyToSignWith(t *testing.T) {
 func TestMetadataVerifierRefuses(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	other := mustParseCertificate(golden.Get(t, "sp_cert.pem"))
@@ -234,7 +235,7 @@ func TestParseServiceProvidersMetadataRefuses(t *testing.T) {
 func TestXMLSec1VerifiesSignedMetadata(t *testing.T) {
 	test, _ := metadataSigningTest(t)
 
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	xmlsec1, path, _, certPath := xmlsec1Metadata(t, signed)
@@ -331,8 +332,8 @@ func metadataSigningTest(t *testing.T) (*IdentityProviderTest, *MetadataVerifier
 
 	test := NewIdentityProviderTest(t)
 	key, cert := negotiationKey()
-	test.IDP.Key = key
-	test.IDP.Certificate = cert
+	test.Config().Key = key
+	test.Config().Certificate = cert
 
 	return test, &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{cert}}
 }

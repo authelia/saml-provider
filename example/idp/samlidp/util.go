@@ -43,9 +43,9 @@ func writeBodyError(w http.ResponseWriter, err error) {
 
 // now returns the time of the clock of the identity provider, or of the system if it has none.
 func (s *Server) now() time.Time {
-	if s.IDP.Clock == nil {
+	if s.Config.Clock == nil {
 		return time.Now().UTC()
 	}
 
-	return s.IDP.Clock.Now().UTC()
+	return s.Config.Clock.Now().UTC()
 }

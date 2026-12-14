@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -217,13 +218,13 @@ func postBindingForm(signingContext *dsig.SigningContext, binding, parameter str
 
 // writeResponseForm writes the form that posts the signed message el to the destination, as a SAMLResponse on binding,
 // which is HTTP-POST or HTTP-POST-SimpleSign. Nothing is written if it returns an error from making the form.
-func (idp *IdentityProvider) writeResponseForm(w http.ResponseWriter, signingContext *dsig.SigningContext, binding, destination, relayState string, el *etree.Element) error {
+func (idp *IdentityProvider) writeResponseForm(ctx context.Context, w http.ResponseWriter, signingContext *dsig.SigningContext, binding, destination, relayState string, el *etree.Element) error {
 	message, signature, err := postBindingForm(signingContext, binding, "SAMLResponse", el, relayState)
 	if err != nil {
 		return err
 	}
 
-	tmpl := idp.ResponseFormTemplate
+	tmpl := idp.Config.GetResponseFormTemplate(ctx)
 	if tmpl == nil {
 		tmpl = defaultResponseFormTemplate
 	}

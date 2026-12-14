@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -86,13 +87,13 @@ func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 	idpKey, idpCertificate := interopKey(b, "idp-rsa")
 	spKey, spCertificate := interopKey(b, "sp-rsa")
 
-	idp := &IdentityProvider{
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{
 		Clock:       testClock{},
 		Key:         idpKey,
 		Certificate: idpCertificate,
 		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
 		SSOURL:      mustParseURL(signatureTestSSOURL),
-	}
+	}}
 
 	sp := &ServiceProvider{
 		Clock:           testClock{},
@@ -100,14 +101,14 @@ func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 		Certificate:     spCertificate,
 		MetadataURL:     mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:          mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata:     idp.Metadata(),
+		IDPMetadata:     idp.Metadata(context.Background()),
 		SignatureMethod: dsig.RSASHA256SignatureMethod,
 	}
 
 	metadata := sp.Metadata()
 
-	idp.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	idpStore(idp).ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID == metadata.EntityID {
 				return metadata, nil
 			}

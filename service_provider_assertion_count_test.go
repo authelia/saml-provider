@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"encoding/xml"
@@ -51,7 +52,7 @@ func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 
 func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	metadata := test.SP.Metadata()
 	descriptor := &metadata.SPSSODescriptors[0]
@@ -70,7 +71,7 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	assertionEls := make([]*etree.Element, 0, 2)
 
 	for _, nameID := range []string{"alice", "bob"} {
-		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session-" + nameID, NameID: nameID}))
+		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session-" + nameID, NameID: nameID}))
 		require.NoError(t, req.MakeAssertionEl())
 
 		assertionEls = append(assertionEls, req.AssertionEl)
@@ -83,7 +84,7 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 		responseEl.AddChild(el.Copy())
 	}
 
-	signingContext, err := test.IDP.signingContext()
+	signingContext, err := test.IDP.signingContext(context.Background())
 	require.NoError(t, err)
 
 	signedEl, err := signingContext.SignEnveloped(responseEl)

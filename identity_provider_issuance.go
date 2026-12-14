@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"errors"
@@ -69,7 +70,7 @@ type Issuance struct {
 	// http://www.w3.org/2001/04/xmldsig-more#rsa-sha256, which must be one for the type of the key of the
 	// identity provider. Empty means the one of IssuanceRequest.Defaults: the first that the metadata of the
 	// service provider lists and the identity provider can sign with, or else the one that
-	// IdentityProvider.SignatureMethod gives.
+	// IdentityProviderConfig.SignatureMethod gives.
 	SignatureMethod string
 
 	// DigestMethod is the identifier of the digest of what is signed, such as
@@ -80,11 +81,11 @@ type Issuance struct {
 	DigestMethod string
 
 	// AssertionLifetime is how long after it is made that the assertion states it is valid, as
-	// IdentityProvider.AssertionLifetime describes. Zero means what that gives, and it must not be negative.
+	// IdentityProviderConfig.AssertionLifetime describes. Zero means what that gives, and it must not be negative.
 	AssertionLifetime time.Duration
 
 	// IncludeSessionNotOnOrAfter is whether the assertion states when the session ends, as
-	// IdentityProvider.IncludeSessionNotOnOrAfter describes.
+	// IdentityProviderConfig.IncludeSessionNotOnOrAfter describes.
 	IncludeSessionNotOnOrAfter bool
 
 	// AdditionalAudiences are further audiences that the AudienceRestriction of the assertion names, after the
@@ -106,14 +107,14 @@ type Issuance struct {
 	// ContentEncryptionMethod is the identifier of the block cipher that the assertion, and every other element
 	// that the identity provider encrypts for the service provider, is encrypted with, such as
 	// http://www.w3.org/2001/04/xmlenc#aes256-cbc. It is used whatever the EncryptionMethods of the key of the
-	// service provider list, and must be one that IdentityProvider.ContentEncryptionMethods allows. Empty, as it
+	// service provider list, and must be one that IdentityProviderConfig.ContentEncryptionMethods allows. Empty, as it
 	// is in IssuanceRequest.Defaults, means the one negotiated from those EncryptionMethods, as
-	// IdentityProvider.ContentEncryptionMethods describes.
+	// IdentityProviderConfig.ContentEncryptionMethods describes.
 	ContentEncryptionMethod string
 
 	// KeyTransportMethod is the identifier of the algorithm that the key of what is encrypted is itself encrypted
 	// with, such as http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p. It is used whatever the EncryptionMethods of
-	// the key of the service provider list, and must be one that IdentityProvider.KeyTransportMethods allows.
+	// the key of the service provider list, and must be one that IdentityProviderConfig.KeyTransportMethods allows.
 	// Empty, as it is in IssuanceRequest.Defaults, means the one negotiated from those EncryptionMethods, with its
 	// digest and mask generation function.
 	//
@@ -124,16 +125,16 @@ type Issuance struct {
 
 	// KeyWrapMethod is the identifier of the symmetric key wrap algorithm that wraps the key of what is encrypted
 	// when that key is agreed with the elliptic curve key of the service provider by ECDH-ES, such as
-	// http://www.w3.org/2001/04/xmlenc#kw-aes256. It must be one that IdentityProvider.KeyWrapMethods allows, and
+	// http://www.w3.org/2001/04/xmlenc#kw-aes256. It must be one that IdentityProviderConfig.KeyWrapMethods allows, and
 	// is not used for an RSA key. Empty, as it is in IssuanceRequest.Defaults, means the one negotiated from the
-	// EncryptionMethods of the key, as IdentityProvider.KeyWrapMethods describes.
+	// EncryptionMethods of the key, as IdentityProviderConfig.KeyWrapMethods describes.
 	KeyWrapMethod string
 
 	// KeyTransportDigestMethod is the identifier of the digest of KeyTransportMethod, and KeyTransportMGF that of
 	// its mask generation function, such as http://www.w3.org/2009/xmlenc11#mgf1sha256. They are read like the
 	// DigestMethod and MGF of an EncryptionMethod in metadata: empty means the default of the algorithm, SHA-1 and
 	// MGF1 with SHA-1, RSA-OAEP-MGF1P has no other mask generation function, and each must be one that
-	// IdentityProvider.KeyTransportDigestMethods allows. They must be empty if KeyTransportMethod is.
+	// IdentityProviderConfig.KeyTransportDigestMethods allows. They must be empty if KeyTransportMethod is.
 	KeyTransportDigestMethod string
 	KeyTransportMGF          string
 
@@ -204,7 +205,7 @@ type IssuancePolicy interface {
 	// name identifier management and mapping. Only the SignatureMethod and DigestMethod of the answer are then
 	// used, as those messages are always signed, and for all but the first req only has its HTTPRequest,
 	// ServiceProviderMetadata and Defaults. The metadata of the identity provider is not signed for any one
-	// service provider, and always uses IdentityProvider.SignatureMethod.
+	// service provider, and always uses IdentityProviderConfig.SignatureMethod.
 	//
 	// It is asked as well before anything is encrypted for a service provider: an assertion, and the EncryptedID
 	// of a LogoutRequest, a ManageNameIDRequest or a NameIDMappingResponse, with its NewEncryptedID. Outside single
@@ -218,7 +219,7 @@ type IssuancePolicy interface {
 	//
 	// Whatever is returned, the Assertion is signed if the SPSSODescriptor of the service provider sets
 	// WantAssertionsSigned.
-	Issuance(req IssuanceRequest) (Issuance, error)
+	Issuance(ctx context.Context, req IssuanceRequest) (Issuance, error)
 }
 
 // ServiceProviderIssuance is how a DefaultIssuancePolicy issues to one service provider. A field that is zero
@@ -235,10 +236,10 @@ type ServiceProviderIssuance struct {
 	// the service provider lists.
 	DigestMethod string
 
-	// AssertionLifetime replaces IdentityProvider.AssertionLifetime.
+	// AssertionLifetime replaces IdentityProviderConfig.AssertionLifetime.
 	AssertionLifetime time.Duration
 
-	// IncludeSessionNotOnOrAfter replaces IdentityProvider.IncludeSessionNotOnOrAfter, unless it is nil.
+	// IncludeSessionNotOnOrAfter replaces IdentityProviderConfig.IncludeSessionNotOnOrAfter, unless it is nil.
 	IncludeSessionNotOnOrAfter *bool
 
 	// AdditionalAudiences are further audiences of the assertion. See Issuance.AdditionalAudiences.
@@ -282,12 +283,13 @@ type DefaultIssuancePolicy struct {
 	// says otherwise.
 	AssertionEncryption AssertionEncryption
 
-	// ServiceProviders holds what differs for a service provider, by its entity ID.
+	// ServiceProviders holds what differs for a service provider, by its entity ID. One that has no entry here, and is
+	// registered as an IssuanceServiceProvider, is issued to with the settings that it returns.
 	ServiceProviders map[string]ServiceProviderIssuance
 }
 
 // Issuance implements IssuancePolicy.
-func (p DefaultIssuancePolicy) Issuance(req IssuanceRequest) (Issuance, error) {
+func (p DefaultIssuancePolicy) Issuance(_ context.Context, req IssuanceRequest) (Issuance, error) {
 	issuance := req.Defaults
 	issuance.AssertionEncryption = p.AssertionEncryption
 
@@ -297,7 +299,12 @@ func (p DefaultIssuancePolicy) Issuance(req IssuanceRequest) (Issuance, error) {
 
 	override, ok := p.ServiceProviders[req.ServiceProviderMetadata.EntityID]
 	if !ok {
-		return issuance, nil
+		registered, ok := req.ServiceProviderMetadata.Registration().(IssuanceServiceProvider)
+		if !ok {
+			return issuance, nil
+		}
+
+		override = registered.GetIssuance()
 	}
 
 	issuance.Sign = override.Sign
@@ -354,18 +361,18 @@ var issuanceDigestMethods = []string{
 // signer returns what signs for the identity provider: its Signer, or else its Key. A Signer or Key that is a
 // typed nil, such as the *[rsa.PrivateKey] of a failed parse, is taken to be unset, as it would panic when signed
 // with.
-func (idp *IdentityProvider) signer() (crypto.Signer, error) {
-	if !isNilPrivateKey(idp.Signer) {
-		return idp.Signer, nil
+func (idp *IdentityProvider) signer(ctx context.Context) (crypto.Signer, error) {
+	if !isNilPrivateKey(idp.Config.GetSigner(ctx)) {
+		return idp.Config.GetSigner(ctx), nil
 	}
 
-	if isNilPrivateKey(idp.Key) {
-		return nil, errors.New("the identity provider has no signing key: IdentityProvider.Key and IdentityProvider.Signer are not set")
+	if isNilPrivateKey(idp.Config.GetKey(ctx)) {
+		return nil, errors.New("the identity provider has no signing key: IdentityProviderConfig.Key and IdentityProviderConfig.Signer are not set")
 	}
 
-	signer, ok := idp.Key.(crypto.Signer)
+	signer, ok := idp.Config.GetKey(ctx).(crypto.Signer)
 	if !ok {
-		return nil, fmt.Errorf("identity provider key of type %T does not implement crypto.Signer", idp.Key)
+		return nil, fmt.Errorf("identity provider key of type %T does not implement crypto.Signer", idp.Config.GetKey(ctx))
 	}
 
 	return signer, nil
@@ -374,12 +381,12 @@ func (idp *IdentityProvider) signer() (crypto.Signer, error) {
 // defaultSignatureMethod returns the SignatureMethod of the identity provider, or if it is empty RSA with
 // SHA-256, or ECDSA with the hash matching the curve of the key. A key that can't sign is refused when it is
 // signed with.
-func (idp *IdentityProvider) defaultSignatureMethod() string {
-	if idp.SignatureMethod != "" {
-		return idp.SignatureMethod
+func (idp *IdentityProvider) defaultSignatureMethod(ctx context.Context) string {
+	if idp.Config.GetSignatureMethod(ctx) != "" {
+		return idp.Config.GetSignatureMethod(ctx)
 	}
 
-	if signer, err := idp.signer(); err == nil {
+	if signer, err := idp.signer(ctx); err == nil {
 		if public, ok := signer.Public().(*ecdsa.PublicKey); ok {
 			return dsig.DefaultECDSASignatureMethod(public)
 		}
@@ -416,12 +423,12 @@ func checkValidityPrecision(lifetime time.Duration, skew clockSkew) error {
 }
 
 // defaultIssuance returns the Issuance that the settings of the identity provider give.
-func (idp *IdentityProvider) defaultIssuance() (Issuance, error) {
+func (idp *IdentityProvider) defaultIssuance(ctx context.Context) (Issuance, error) {
 	defaults := Issuance{
 		Sign:                       SignResponseAndAssertion,
-		SignatureMethod:            idp.defaultSignatureMethod(),
-		AssertionLifetime:          idp.AssertionLifetime,
-		IncludeSessionNotOnOrAfter: idp.IncludeSessionNotOnOrAfter,
+		SignatureMethod:            idp.defaultSignatureMethod(ctx),
+		AssertionLifetime:          idp.Config.GetAssertionLifetime(ctx),
+		IncludeSessionNotOnOrAfter: idp.Config.GetIncludeSessionNotOnOrAfter(ctx),
 	}
 
 	if defaults.AssertionLifetime < 0 {
@@ -429,10 +436,10 @@ func (idp *IdentityProvider) defaultIssuance() (Issuance, error) {
 	}
 
 	if defaults.AssertionLifetime == 0 {
-		defaults.AssertionLifetime = idp.maxIssueDelay()
+		defaults.AssertionLifetime = idp.maxIssueDelay(ctx)
 	}
 
-	if err := checkValidityPrecision(defaults.AssertionLifetime, idp.clockSkew()); err != nil {
+	if err := checkValidityPrecision(defaults.AssertionLifetime, idp.clockSkew(ctx)); err != nil {
 		return defaults, err
 	}
 
@@ -467,7 +474,7 @@ func (idp *IdentityProvider) issuance(req IssuanceRequest) (Issuance, error) {
 // resolveIssuance is issuance, which logs what this returns as notes: why an algorithm that is used was not
 // negotiated with the service provider although its metadata lists algorithms. See negotiateAlgorithms.
 func (idp *IdentityProvider) resolveIssuance(req IssuanceRequest) (Issuance, []negotiationNote, error) {
-	defaults, err := idp.defaultIssuance()
+	defaults, err := idp.defaultIssuance(requestContext(req.HTTPRequest))
 	if err != nil {
 		return Issuance{}, nil, err
 	}
@@ -479,11 +486,11 @@ func (idp *IdentityProvider) resolveIssuance(req IssuanceRequest) (Issuance, []n
 	req.Defaults = defaults
 
 	var policy IssuancePolicy = DefaultIssuancePolicy{}
-	if idp.IssuancePolicy != nil {
-		policy = idp.IssuancePolicy
+	if idp.Config.GetIssuancePolicy(requestContext(req.HTTPRequest)) != nil {
+		policy = idp.Config.GetIssuancePolicy(requestContext(req.HTTPRequest))
 	}
 
-	issuance, err := policy.Issuance(req)
+	issuance, err := policy.Issuance(requestContext(req.HTTPRequest), req)
 	if err != nil {
 		return Issuance{}, nil, fmt.Errorf("IssuancePolicy: %w", err)
 	}
@@ -530,7 +537,7 @@ func (idp *IdentityProvider) completeIssuance(req IssuanceRequest, issuance Issu
 		issuance.DigestMethod = req.Defaults.DigestMethod
 	}
 
-	lifetime, err := resolveAssertionLifetime(issuance.AssertionLifetime, req.Defaults.AssertionLifetime, idp.clockSkew())
+	lifetime, err := resolveAssertionLifetime(issuance.AssertionLifetime, req.Defaults.AssertionLifetime, idp.clockSkew(requestContext(req.HTTPRequest)))
 	if err != nil {
 		return Issuance{}, err
 	}
@@ -544,12 +551,12 @@ func (idp *IdentityProvider) completeIssuance(req IssuanceRequest, issuance Issu
 	// A signature method that the policy chose is checked against the key here, by the context that signs with
 	// it, so that the error names the policy. That of the identity provider is checked when it is signed with.
 	if issuance.SignatureMethod != req.Defaults.SignatureMethod {
-		if _, err := idp.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod); err != nil {
+		if _, err := idp.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod); err != nil {
 			return Issuance{}, err
 		}
 	}
 
-	if err := idp.checkIssuanceEncryption(issuance); err != nil {
+	if err := idp.checkIssuanceEncryption(requestContext(req.HTTPRequest), issuance); err != nil {
 		return Issuance{}, err
 	}
 
@@ -561,7 +568,7 @@ func (idp *IdentityProvider) completeIssuance(req IssuanceRequest, issuance Issu
 // message, and not when something is encrypted, so that a choice that can't be carried out is found before the
 // service provider it is for is sent an assertion in plaintext, or one encrypted with something else. An issuance that chooses none is not checked: the algorithms
 // of the identity provider are then looked at when they are negotiated with.
-func (idp *IdentityProvider) checkIssuanceEncryption(issuance Issuance) error {
+func (idp *IdentityProvider) checkIssuanceEncryption(ctx context.Context, issuance Issuance) error {
 	switch issuance.AssertionEncryption {
 	case EncryptAssertionWhenPossible, RequireAssertionEncryption, NoAssertionEncryption:
 	default:
@@ -572,7 +579,7 @@ func (idp *IdentityProvider) checkIssuanceEncryption(issuance Issuance) error {
 		return nil
 	}
 
-	policy, err := idp.encryptionPolicy()
+	policy, err := idp.encryptionPolicy(ctx)
 	if err != nil {
 		return err
 	}
@@ -698,7 +705,7 @@ func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
 // isn't known, and the settings of the identity provider are then used.
 func (idp *IdentityProvider) signingContextFor(r *http.Request, metadata *EntityDescriptor) (*dsig.SigningContext, error) {
 	if metadata == nil {
-		return idp.signingContext()
+		return idp.signingContext(requestContext(r))
 	}
 
 	issuance, err := idp.issuance(IssuanceRequest{HTTPRequest: r, ServiceProviderMetadata: metadata})
@@ -706,5 +713,5 @@ func (idp *IdentityProvider) signingContextFor(r *http.Request, metadata *Entity
 		return nil, err
 	}
 
-	return idp.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod)
+	return idp.signingContextWith(requestContext(r), issuance.SignatureMethod, issuance.DigestMethod)
 }

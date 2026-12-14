@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -358,7 +359,7 @@ func TestNewIdentityProviderMetadataResolverRefuses(t *testing.T) {
 func TestParseIdentityProviderMetadataOfThisIdentityProvider(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 
-	data, err := test.IDP.SignedMetadata()
+	data, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	var expected EntityDescriptor

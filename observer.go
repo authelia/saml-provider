@@ -350,7 +350,7 @@ func (s requestState) warning(kind EventKind, err error) Event {
 
 // observe gives event to the Observer of the identity provider.
 func (idp *IdentityProvider) observe(r *http.Request, event Event) {
-	observe(requestContext(r), idp.Observer, idp.Clock, event)
+	observe(requestContext(r), idp.Config.GetObserver(requestContext(r)), idp.Config.GetClock(requestContext(r)), event)
 }
 
 // ErrorStatus returns the Status that reports err to a party that is established, for an application that
@@ -361,14 +361,14 @@ func (idp *IdentityProvider) observe(r *http.Request, event Event) {
 // An error that Validate would refuse is still encoded: a top-level code that an error may not have becomes
 // Responder, a second-level code that is not an absolute URI is left out, and so is a child of the
 // StatusDetail that is not in a namespace of its own, which the Observer is told of.
-func (idp *IdentityProvider) ErrorStatus(err error) Status {
-	return idp.status(nil, err, requestState{respondable: true})
+func (idp *IdentityProvider) ErrorStatus(r *http.Request, err error) Status {
+	return idp.status(r, err, requestState{respondable: true})
 }
 
 // status is the one place where an error becomes the Status of a response, for every profile. A request that
 // is not respondable only gets the status codes, as requestState describes.
 func (idp *IdentityProvider) status(r *http.Request, err error, state requestState) Status {
-	status, refused := ToStatusError(err).status(state.respondable, idp.ExposeDebug)
+	status, refused := ToStatusError(err).status(state.respondable, idp.Config.GetExposeDebug(requestContext(r)))
 
 	for _, reason := range refused {
 		idp.observe(r, state.warning(EventStatusDetail, ErrServerError.WithDebugError(reason)))
@@ -382,8 +382,8 @@ func (idp *IdentityProvider) status(r *http.Request, err error, state requestSta
 func (idp *IdentityProvider) writeHTTPError(w http.ResponseWriter, r *http.Request, err error) {
 	e := ToStatusError(err)
 
-	if idp.HTTPErrorHandler != nil {
-		idp.HTTPErrorHandler(w, r, e)
+	if idp.Config.GetHTTPErrorHandler(requestContext(r)) != nil {
+		idp.Config.GetHTTPErrorHandler(requestContext(r))(w, r, e)
 
 		return
 	}

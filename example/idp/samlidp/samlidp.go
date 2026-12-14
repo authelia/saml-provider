@@ -29,43 +29,43 @@ type Options struct {
 	Logger *log.Logger
 
 	// Observer is told of what the identity provider does. Defaults to one that logs each event to Logger on
-	// one line, with the untrusted parts quoted. See saml.IdentityProvider.Observer.
+	// one line, with the untrusted parts quoted. See saml.IdentityProviderConfig.Observer.
 	Observer saml.Observer
 	Store    Store
 
 	// MaxClockSkew is how far the clock of another party may be behind or ahead. Defaults to
-	// three minutes. See saml.IdentityProvider.MaxClockSkew.
+	// three minutes. See saml.IdentityProviderConfig.MaxClockSkew.
 	MaxClockSkew time.Duration
 
 	// MaxIssueDelay is how long after it was issued a message other than an AuthnRequest is accepted. Defaults to
-	// saml.DefaultMaxIssueDelay. See saml.IdentityProvider.MaxIssueDelay.
+	// saml.DefaultMaxIssueDelay. See saml.IdentityProviderConfig.MaxIssueDelay.
 	MaxIssueDelay time.Duration
 
 	// Clock gives the time of the identity provider, of its sessions, and of the ServiceProviderMetadataVerifier if
-	// that has no Clock of its own. Defaults to that of the system. See saml.IdentityProvider.Clock.
+	// that has no Clock of its own. Defaults to that of the system. See saml.IdentityProviderConfig.Clock.
 	Clock saml.Clock
 
 	// EntityID is the entity identifier of the identity provider. Defaults to the URL of the
-	// metadata, which is URL with /metadata appended. See saml.IdentityProvider.EntityID.
+	// metadata, which is URL with /metadata appended. See saml.IdentityProviderConfig.EntityID.
 	EntityID string
 
 	// MetadataInfo is what the metadata says about the identity provider for a federation and for users, such
-	// as its display name, logo, contacts and scopes. See saml.IdentityProvider.MetadataInfo.
+	// as its display name, logo, contacts and scopes. See saml.IdentityProviderConfig.MetadataInfo.
 	MetadataInfo saml.MetadataInfo
 
 	// RolloverCertificates are further signing certificates which the metadata publishes but which
 	// are never used to sign, so that the signing key can be changed without downtime. See
-	// saml.IdentityProvider.RolloverCertificates.
+	// saml.IdentityProviderConfig.RolloverCertificates.
 	RolloverCertificates []*x509.Certificate
 
 	// EncryptionCertificate and EncryptionKey are the key pair that service providers encrypt to, in place of
 	// Certificate and Key: an RSA key, which is a crypto.Decrypter, or an elliptic curve key, which is an
-	// *ecdsa.PrivateKey or an xmlenc.KeyAgreer. See saml.IdentityProvider.EncryptionCertificate.
+	// *ecdsa.PrivateKey or an xmlenc.KeyAgreer. See saml.IdentityProviderConfig.EncryptionCertificate.
 	EncryptionCertificate *x509.Certificate
 	EncryptionKey         crypto.PrivateKey
 
 	// DecryptionKeys are further key pairs which are decrypted with but which the metadata doesn't publish, so
-	// that the encryption key can be changed without downtime. See saml.IdentityProvider.DecryptionKeys.
+	// that the encryption key can be changed without downtime. See saml.IdentityProviderConfig.DecryptionKeys.
 	DecryptionKeys []saml.DecryptionKey
 
 	// LoginFormTemplate replaces the login form. It must post to {{.URL}} and include the
@@ -90,7 +90,7 @@ type Options struct {
 	// user, and with a Scope also the pairwise-id attribute.
 	NameIDProvider saml.NameIDProvider
 
-	// AllowInsecureServiceProviderEndpoints sets saml.IdentityProvider.AllowInsecureServiceProviderEndpoints,
+	// AllowInsecureServiceProviderEndpoints sets saml.IdentityProviderConfig.AllowInsecureServiceProviderEndpoints,
 	// which allows assertions and logout responses to be sent to plain http endpoints of a service
 	// provider on a host which is not loopback. The assertions can then be read and used by anyone on
 	// the network path, so it is only meant for testing.
@@ -131,8 +131,10 @@ type Server struct {
 	logger            *log.Logger
 	serviceProviders  map[string]*saml.EntityDescriptor
 	serviceIDs        map[string]string
-	IDP               saml.IdentityProvider // the underlying IDP.
-	Store             Store                 // the data store.
+	IDP               saml.IdentityProvider        // the underlying IDP.
+	Config            *saml.IdentityProviderConfig // the configuration of IDP.
+	Storage           *saml.IdentityProviderStore  // the storage of IDP.
+	Store             Store                        // the data store.
 	LoginFormTemplate *template.Template
 	AdminAuthorizer   func(r *http.Request) bool // approves requests to the RESTful interfaces.
 
@@ -154,6 +156,8 @@ const maxLoginDuration = 5 * time.Minute
 
 // New returns a new Server.
 func New(opts Options) (*Server, error) {
+	ctx := context.Background()
+
 	opts.URL.Path = strings.TrimSuffix(opts.URL.Path, "/")
 
 	metadataURL := opts.URL
@@ -181,7 +185,7 @@ func New(opts Options) (*Server, error) {
 	s := &Server{
 		serviceProviders: map[string]*saml.EntityDescriptor{},
 		serviceIDs:       map[string]string{},
-		IDP: saml.IdentityProvider{
+		Config: &saml.IdentityProviderConfig{
 			Key:                  opts.Key,
 			Signer:               opts.Signer,
 			Observer:             observer,
@@ -217,18 +221,24 @@ func New(opts Options) (*Server, error) {
 		ServiceProviderProvider:         opts.ServiceProviderProvider,
 	}
 
-	s.IDP.SessionProvider = s
-	s.IDP.ServiceProviderProvider = s
+	s.Config.SessionProvider = s
+	s.Storage = &saml.IdentityProviderStore{
+		ServiceProviderProvider:    s,
+		LogoutSessionProvider:      s,
+		SessionParticipantProvider: s,
+		LogoutStateProvider:        s,
+	}
+	s.IDP = *saml.NewIdentityProvider(s.Storage, s.Config)
 
-	if err := s.IDP.CheckEncryptionKeys(); err != nil {
+	if err := s.IDP.CheckEncryptionKeys(ctx); err != nil {
 		return nil, err
 	}
 
-	if err := s.initializeServices(); err != nil {
+	if err := s.initializeServices(ctx); err != nil {
 		return nil, err
 	}
 
-	if err := s.checkUserEmails(); err != nil {
+	if err := s.checkUserEmails(ctx); err != nil {
 		return nil, err
 	}
 

@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -26,7 +27,7 @@ import (
 func TestIDPMetadataPublishesTheAlgorithmsItAccepts(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 
-	metadata := test.IDP.Metadata()
+	metadata := test.IDP.Metadata(context.Background())
 
 	require.NotNil(t, metadata.Extensions)
 	assert.Equal(t, signingMethods(
@@ -53,27 +54,27 @@ func TestIDPMetadataPublishesTheAlgorithmsItAccepts(t *testing.T) {
 
 func TestIDPMetadataPublishesTheConfiguredAlgorithmsInOrder(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	test.IDP.SignatureMethods = []string{dsig.ECDSASHA384SignatureMethod, dsig.RSASHA256SignatureMethod}
-	test.IDP.DigestMethods = []string{dsig.SHA512DigestMethod, dsig.SHA256DigestMethod}
+	test.Config().SignatureMethods = []string{dsig.ECDSASHA384SignatureMethod, dsig.RSASHA256SignatureMethod}
+	test.Config().DigestMethods = []string{dsig.SHA512DigestMethod, dsig.SHA256DigestMethod}
 
-	metadata := test.IDP.Metadata()
+	metadata := test.IDP.Metadata(context.Background())
 
 	assert.Equal(t, signingMethods(dsig.ECDSASHA384SignatureMethod, dsig.RSASHA256SignatureMethod), metadata.Extensions.SigningMethods)
 	assert.Equal(t, digestMethods(dsig.SHA512DigestMethod, dsig.SHA256DigestMethod), metadata.Extensions.DigestMethods)
 
-	test.IDP.SignatureMethods = nil
+	test.Config().SignatureMethods = nil
 
-	metadata = test.IDP.Metadata()
+	metadata = test.IDP.Metadata(context.Background())
 	assert.Len(t, metadata.Extensions.SigningMethods, 6)
 	assert.Equal(t, digestMethods(dsig.SHA512DigestMethod, dsig.SHA256DigestMethod), metadata.Extensions.DigestMethods)
 }
 
 func TestIDPMetadataPublishesSHA1OnlyWhenItIsAccepted(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	test.IDP.SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
-	test.IDP.DigestMethods = []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
+	test.Config().SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
+	test.Config().DigestMethods = []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
 
-	metadata := test.IDP.Metadata()
+	metadata := test.IDP.Metadata(context.Background())
 
 	assert.Equal(t, signingMethods(dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod), metadata.Extensions.SigningMethods)
 	assert.Equal(t, digestMethods(dsig.SHA256DigestMethod, dsig.SHA1DigestMethod), metadata.Extensions.DigestMethods)
@@ -83,18 +84,18 @@ func TestIDPMetadataPublishesNothingItWouldRefuse(t *testing.T) {
 	for name, configure := range map[string]func(*IdentityProvider){
 		"default": func(*IdentityProvider) {},
 		"custom": func(idp *IdentityProvider) {
-			idp.SignatureMethods = []string{dsig.ECDSASHA512SignatureMethod, dsig.RSASHA1SignatureMethod}
-			idp.DigestMethods = []string{dsig.SHA384DigestMethod}
+			idpConfig(idp).SignatureMethods = []string{dsig.ECDSASHA512SignatureMethod, dsig.RSASHA1SignatureMethod}
+			idpConfig(idp).DigestMethods = []string{dsig.SHA384DigestMethod}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t)
 			configure(&test.IDP)
 
-			policy, err := test.IDP.signaturePolicy()
+			policy, err := test.IDP.signaturePolicy(context.Background())
 			require.NoError(t, err)
 
-			metadata := test.IDP.Metadata()
+			metadata := test.IDP.Metadata(context.Background())
 
 			published := make([]string, 0, len(metadata.Extensions.SigningMethods))
 			for _, method := range metadata.Extensions.SigningMethods {
@@ -113,9 +114,9 @@ func TestIDPMetadataPublishesNothingItWouldRefuse(t *testing.T) {
 	}
 
 	test := NewIdentityProviderTest(t)
-	test.IDP.SignatureMethods = []string{"http://www.w3.org/2007/05/xmldsig-more#rsa-pss"}
+	test.Config().SignatureMethods = []string{"http://www.w3.org/2007/05/xmldsig-more#rsa-pss"}
 
-	metadata := test.IDP.Metadata()
+	metadata := test.IDP.Metadata(context.Background())
 	assert.Nil(t, metadata.Extensions)
 }
 
@@ -126,7 +127,7 @@ func TestIDPMetadataAlgorithmsAreOfTheEntityForEveryRole(t *testing.T) {
 		IDPSSODescriptors:             []IDPSSODescriptor{{}},
 		AttributeAuthorityDescriptors: []AttributeAuthorityDescriptor{{}},
 	}
-	test.IDP.describeMetadata(ed)
+	test.IDP.describeMetadata(context.Background(), ed)
 
 	assert.Len(t, ed.Extensions.SigningMethods, 6)
 	assert.Nil(t, ed.IDPSSODescriptors[0].Extensions)
@@ -137,14 +138,14 @@ func TestIDPMetadataAlgorithmsAreOfTheEntityForEveryRole(t *testing.T) {
 
 func TestIDPMetadataHookCanRemoveTheAlgorithms(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	test.IDP.MetadataInfo = federationMetadataInfo()
-	test.IDP.MetadataHook = func(metadata *EntityDescriptor) {
+	test.Config().MetadataInfo = federationMetadataInfo()
+	test.Config().MetadataHook = func(metadata *EntityDescriptor) {
 		assert.Len(t, metadata.Extensions.SigningMethods, 6)
 
 		metadata.Extensions.SigningMethods, metadata.Extensions.DigestMethods = nil, nil
 	}
 
-	buf, err := xml.Marshal(test.IDP.Metadata())
+	buf, err := xml.Marshal(test.IDP.Metadata(context.Background()))
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(string(buf), "algsupport"))
 	assert.True(t, strings.Contains(string(buf), "EntityAttributes"))
@@ -153,7 +154,7 @@ func TestIDPMetadataHookCanRemoveTheAlgorithms(t *testing.T) {
 func TestSignedIDPMetadataWithAlgorithmsIsVerified(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -179,7 +180,7 @@ func TestSignedIDPMetadataWithAlgorithmsIsVerified(t *testing.T) {
 
 	var metadata EntityDescriptor
 	require.NoError(t, xml.Unmarshal(verified, &metadata))
-	assert.Equal(t, test.IDP.Metadata().Extensions, metadata.Extensions)
+	assert.Equal(t, test.IDP.Metadata(context.Background()).Extensions, metadata.Extensions)
 
 	require.Equal(t, 1, strings.Count(string(signed), "ecdsa-sha256"))
 
@@ -287,7 +288,7 @@ func TestIDPSignsWithItsDefaultWhenNoListedAlgorithmCanBeUsed(t *testing.T) {
 
 func TestIDPNegotiatesSHA1OnlyWhenItIsItsOwnMethod(t *testing.T) {
 	test := issuanceTestIDP(t)
-	test.IDP.SignatureMethod = dsig.RSASHA1SignatureMethod
+	test.Config().SignatureMethod = dsig.RSASHA1SignatureMethod
 
 	algorithmMetadata(test, algorithmsListed(
 		signingMethods(dsig.RSASHA1SignatureMethod, dsig.RSASHA256SignatureMethod),
@@ -300,7 +301,7 @@ func TestIDPNegotiatesSHA1OnlyWhenItIsItsOwnMethod(t *testing.T) {
 func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 	test := issuanceTestIDP(t)
 
-	bits := test.IDP.Key.(*rsa.PrivateKey).N.BitLen()
+	bits := test.Config().Key.(*rsa.PrivateKey).N.BitLen()
 
 	for _, tc := range []struct {
 		name            string
@@ -334,8 +335,8 @@ func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logged := algorithmLog(test)
-			test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-				GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+			test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+				GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
 					metadata := test.SP.Metadata()
 					algorithmsListed(tc.signing, nil)(metadata)
 
@@ -353,8 +354,10 @@ func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 
 func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
 	for name, apply := range map[string]func(*IdentityProvider, *ecdsa.PrivateKey){
-		"key":           func(idp *IdentityProvider, key *ecdsa.PrivateKey) { idp.Key = key },
-		"opaque signer": func(idp *IdentityProvider, key *ecdsa.PrivateKey) { idp.Key, idp.Signer = nil, opaqueSigner{key} },
+		"key": func(idp *IdentityProvider, key *ecdsa.PrivateKey) { idpConfig(idp).Key = key },
+		"opaque signer": func(idp *IdentityProvider, key *ecdsa.PrivateKey) {
+			idpConfig(idp).Key, idpConfig(idp).Signer = nil, opaqueSigner{key}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
@@ -376,8 +379,8 @@ func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
 			require.NoError(t, err)
 
 			apply(&test.IDP, key)
-			test.IDP.Certificate = certificate
-			test.SP.IDPMetadata = test.IDP.Metadata()
+			test.Config().Certificate = certificate
+			test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 			algorithmMetadata(test, algorithmsListed([]SigningMethod{
 				{Algorithm: dsig.RSASHA512SignatureMethod},
@@ -447,7 +450,7 @@ func TestIssuancePolicyReceivesTheNegotiatedAlgorithms(t *testing.T) {
 
 	var defaults []Issuance
 
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
+	test.Config().IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
 		defaults = append(defaults, req.Defaults)
 
 		return Issuance{IncludeSessionNotOnOrAfter: true}, nil
@@ -467,13 +470,15 @@ func TestIDPNegotiatesTheAlgorithmOfALogoutRequest(t *testing.T) {
 	f := newPropagationFixture(t)
 	logged := algorithmLog(f.test)
 
-	inner := f.test.IDP.ServiceProviderProvider
-	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			metadata, err := inner.GetServiceProvider(r, serviceProviderID)
+	inner := f.test.Store().ServiceProviderProvider
+	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
+			registered, err := inner.GetServiceProvider(ctx, serviceProviderID)
 			if err != nil {
 				return nil, err
 			}
+
+			metadata := registered.GetMetadata()
 
 			switch serviceProviderID {
 			case f.a.MetadataURL.String():
@@ -519,7 +524,7 @@ func TestIDPSignsForAnUnknownServiceProviderWithItsOwnMethod(t *testing.T) {
 func TestIssuancePolicyDecidesTheAlgorithmOfAPropagatedLogoutResponse(t *testing.T) {
 	f := newPropagationFixture(t)
 
-	f.test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+	f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		f.a.MetadataURL.String(): {SignatureMethod: dsig.RSASHA512SignatureMethod},
 	}}
 
@@ -550,14 +555,16 @@ func digestMethods(algorithms ...string) []DigestMethod {
 }
 
 func algorithmMetadata(test *IdentityProviderTest, mutate func(*EntityDescriptor)) {
-	inner := test.IDP.ServiceProviderProvider
+	inner := test.Store().ServiceProviderProvider
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			metadata, err := inner.GetServiceProvider(r, serviceProviderID)
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
+			registered, err := inner.GetServiceProvider(ctx, serviceProviderID)
 			if err != nil {
 				return nil, err
 			}
+
+			metadata := registered.GetMetadata()
 
 			mutate(metadata)
 
@@ -575,7 +582,7 @@ func algorithmsListed(signing []SigningMethod, digests []DigestMethod) func(*Ent
 func algorithmLog(test *IdentityProviderTest) *bytes.Buffer {
 	var buf bytes.Buffer
 
-	test.IDP.Observer = logObserver(&buf)
+	test.Config().Observer = logObserver(&buf)
 
 	return &buf
 }
@@ -599,8 +606,8 @@ func algorithmsNegotiated(t *testing.T, test *IdentityProviderTest, signatureMet
 func mustGetServiceProvider(t *testing.T, test *IdentityProviderTest) *EntityDescriptor {
 	t.Helper()
 
-	metadata, err := test.IDP.ServiceProviderProvider.GetServiceProvider(httptest.NewRequest(http.MethodGet, "/", nil), test.SP.MetadataURL.String())
+	metadata, err := test.Store().ServiceProviderProvider.GetServiceProvider(context.Background(), test.SP.MetadataURL.String())
 	require.NoError(t, err)
 
-	return metadata
+	return metadata.GetMetadata()
 }

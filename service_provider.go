@@ -123,7 +123,7 @@ type ServiceProvider struct {
 	// When the signing key is also the encryption key, because EncryptionCertificate is nil, and it is replaced, or
 	// an EncryptionCertificate is first set, the previous certificate and its key belong here in the same way.
 	//
-	// The requirements, and the limit of four keys, are those of IdentityProvider.DecryptionKeys, except that only
+	// The requirements, and the limit of four keys, are those of IdentityProviderConfig.DecryptionKeys, except that only
 	// RSA keys are supported, and the key to decrypt with is chosen in the same way.
 	DecryptionKeys []DecryptionKey
 
@@ -1947,7 +1947,7 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 
 // encrypterTo is idpElementEncrypter for the keyDescriptors of a role of the identity provider with that entity ID.
 func encrypterTo(entityID string, keyDescriptors []KeyDescriptor) (*elementEncrypter, error) {
-	policy, err := (*IdentityProvider)(nil).encryptionPolicy()
+	policy, err := newEncryptionPolicy("ServiceProvider", nil, nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,10 +30,10 @@ func TestPutUserRefusesAnotherUsersEmail(t *testing.T) {
 
 func TestNewRejectsDuplicateUserEmails(t *testing.T) {
 	test := NewServerTest(t)
-	require.NoError(t, test.Store.Put("/users/alice", User{Name: "alice", Email: "alice@example.com"}))
-	require.NoError(t, test.Store.Put("/users/mallory", User{Name: "mallory", Email: "ALICE@example.com"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/alice", User{Name: "alice", Email: "alice@example.com"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/mallory", User{Name: "mallory", Email: "ALICE@example.com"}))
 
-	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.IDP.MetadataURL})
+	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.Config.MetadataURL})
 	assert.ErrorContains(t, err, `users "alice" and "mallory" have the same email`)
 }
 
@@ -41,9 +42,9 @@ func TestUserWithoutEmailReceivesTransientNameID(t *testing.T) {
 	hardeningAddUser(t, test)
 
 	user := User{}
-	require.NoError(t, test.Store.Get("/users/alice", &user))
+	require.NoError(t, test.Store.Get(context.Background(), "/users/alice", &user))
 	user.Email = ""
-	require.NoError(t, test.Store.Put("/users/alice", user))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/alice", user))
 
 	w := hardeningSubmitLogin(t, test, hardeningStartSSO(t, test), "hunter2")
 	response := samlResponseXML(t, w)
@@ -53,11 +54,11 @@ func TestUserWithoutEmailReceivesTransientNameID(t *testing.T) {
 
 func TestNewAcceptsUsersWithoutEmail(t *testing.T) {
 	test := NewServerTest(t)
-	require.NoError(t, test.Store.Put("/users/carol", User{Name: "carol"}))
-	require.NoError(t, test.Store.Put("/users/dave", User{Name: "dave"}))
-	require.NoError(t, test.Store.Put("/users/erin", User{Name: "erin", Email: "erin@example.com"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/carol", User{Name: "carol"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/dave", User{Name: "dave"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/erin", User{Name: "erin", Email: "erin@example.com"}))
 
-	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.IDP.MetadataURL})
+	_, err := New(Options{Clock: testClock{}, Certificate: test.Certificate, Key: test.Key, Store: &test.Store, URL: test.Server.Config.MetadataURL})
 	assert.NoError(t, err)
 }
 
@@ -69,12 +70,12 @@ func TestNameIDProviderOption(t *testing.T) {
 		Certificate:    test.Certificate,
 		Key:            test.Key,
 		Store:          &test.Store,
-		URL:            test.Server.IDP.MetadataURL,
+		URL:            test.Server.Config.MetadataURL,
 		NameIDProvider: saml.PersistentNameIDProvider{Secret: []byte("0123456789abcdef0123456789abcdef")},
 	})
 	require.NoError(t, err)
 
-	formats := server.IDP.Metadata().IDPSSODescriptors[0].NameIDFormats
+	formats := server.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDFormats
 	assert.Equal(t, formats, []saml.NameIDFormat{saml.PersistentNameIDFormat, saml.TransientNameIDFormat})
 }
 

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -83,7 +84,7 @@ func TestValidateRejectsRedirectSignedWithExpiredCertificate(t *testing.T) {
 	test := signatureTestIDP(t)
 	holdCertificatesToValidity(test)
 
-	test.IDP.MaxClockSkew = 100 * 365 * 24 * time.Hour
+	test.Config().MaxClockSkew = 100 * 365 * 24 * time.Hour
 
 	u := signedRedirectURL(t, test)
 	require.NoError(t, validateURL(t, test, u.String()))
@@ -99,8 +100,8 @@ func TestValidateRejectsBadSignatureFromUndeclaredSigner(t *testing.T) {
 	no := false
 	metadata := test.SP.Metadata()
 	metadata.SPSSODescriptors[0].AuthnRequestsSigned = &no
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 	u.RawQuery = strings.Replace(u.RawQuery, "&Signature=", "&Signature=AAAA", 1)
 
@@ -127,8 +128,8 @@ func TestValidateRequiresSignatureWhenDeclaredByAnyDescriptor(t *testing.T) {
 	second := metadata.SPSSODescriptors[0]
 	second.AuthnRequestsSigned = &yes
 	metadata.SPSSODescriptors = append(metadata.SPSSODescriptors, second)
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 
 	unsigned := test.SP
@@ -144,7 +145,7 @@ func TestValidateRequiresSignatureWhenDeclaredByAnyDescriptor(t *testing.T) {
 func TestValidateRequiresSignatureWhenWantedByIDP(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.SP.SignatureMethod = ""
-	test.IDP.WantAuthnRequestsSigned = true
+	test.Config().WantAuthnRequestsSigned = true
 
 	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
@@ -156,16 +157,16 @@ func TestValidateRequiresSignatureWhenWantedByIDP(t *testing.T) {
 
 func TestValidateAcceptsSignedRequestWhenWantedByIDP(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.IDP.WantAuthnRequestsSigned = true
+	test.Config().WantAuthnRequestsSigned = true
 	require.NoError(t, validateURL(t, test, signedRedirectURL(t, test).String()))
 }
 
 func TestMetadataDeclaresWantAuthnRequestsSigned(t *testing.T) {
 	test := signatureTestIDP(t)
-	assert.Nil(t, test.IDP.Metadata().IDPSSODescriptors[0].WantAuthnRequestsSigned)
+	assert.Nil(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].WantAuthnRequestsSigned)
 
-	test.IDP.WantAuthnRequestsSigned = true
-	want := test.IDP.Metadata().IDPSSODescriptors[0].WantAuthnRequestsSigned
+	test.Config().WantAuthnRequestsSigned = true
+	want := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].WantAuthnRequestsSigned
 	require.NotNil(t, want)
 	assert.True(t, *want)
 }
@@ -302,8 +303,8 @@ func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 	metadata := test.SP.Metadata()
 	metadata.SPSSODescriptors[0].AssertionConsumerServices = append(metadata.SPSSODescriptors[0].AssertionConsumerServices,
 		IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/other-acs", Index: 9})
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 	acsAttr := `xmlns:AssertionConsumerServiceURL="https://sp.example.com/saml2/other-acs"`
 
@@ -405,8 +406,8 @@ func TestSigningCertificatesExcludeChain(t *testing.T) {
 	test.SP.Intermediates = []*x509.Certificate{leaf}
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
 	metadata := test.SP.Metadata()
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 	target := ecdsaRedirectURL(t, test, key, func(r, s *big.Int, _ []byte) []byte {
 		return append(r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))...)
@@ -438,7 +439,7 @@ func TestSignedRedirectExcludesOtherQueryParameters(t *testing.T) {
 	require.NoError(t, err)
 
 	request.Destination = signatureTestSSOURL + "?tenant=1"
-	test.IDP.SSOURL.RawQuery = "tenant=1"
+	test.Config().SSOURL.RawQuery = "tenant=1"
 	u, err := request.Redirect("relay", &test.SP)
 	require.NoError(t, err)
 	assert.Equal(t, u.Query().Get("tenant"), "1")

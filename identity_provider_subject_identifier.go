@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -51,7 +52,7 @@ type PairwiseIDProvider interface {
 	// The uniqueID must be the same whenever it is asked for, differ for each service provider, and not be
 	// derivable from anything the service provider knows. A value that ValidateSubjectIdentifier refuses, or an
 	// error, fails the request: no assertion is made.
-	PairwiseID(r *http.Request, idpEntityID string, serviceProvider *EntityDescriptor, session *Session) (string, error)
+	PairwiseID(ctx context.Context, r *http.Request, idpEntityID string, serviceProvider *EntityDescriptor, session *Session) (string, error)
 }
 
 // subjectIdentifierAttribute returns the attribute name with the one value.
@@ -83,12 +84,12 @@ func (idp *IdentityProvider) principalAttributes(r *http.Request, state requestS
 		}
 	}
 
-	provider, ok := idp.nameIDProvider().(PairwiseIDProvider)
+	provider, ok := idp.nameIDProvider(requestContext(r)).(PairwiseIDProvider)
 	if !ok {
 		return attributes, nil
 	}
 
-	pairwiseID, err := provider.PairwiseID(r, idp.entityID(), serviceProvider, session)
+	pairwiseID, err := provider.PairwiseID(requestContext(r), r, idp.entityID(requestContext(r)), serviceProvider, session)
 	if err != nil {
 		return nil, fmt.Errorf("cannot derive the pairwise-id: %w", err)
 	}

@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
@@ -24,7 +25,7 @@ import (
 func TestAdminRoutesDeniedWithoutAuthorizer(t *testing.T) {
 	test := NewServerTest(t)
 	test.Server.AdminAuthorizer = nil
-	require.NoError(t, test.Store.Put("/users/x", User{Name: "x"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/x", User{Name: "x"}))
 
 	for _, route := range adminRoutes {
 		w := serveAdminRoute(test.Server, route.method, route.path)
@@ -32,7 +33,7 @@ func TestAdminRoutesDeniedWithoutAuthorizer(t *testing.T) {
 	}
 
 	user := User{}
-	assert.NoError(t, test.Store.Get("/users/x", &user), "denied DELETE must not remove the user")
+	assert.NoError(t, test.Store.Get(context.Background(), "/users/x", &user), "denied DELETE must not remove the user")
 }
 
 func TestAdminRoutesDeniedWhenAuthorizerRefuses(t *testing.T) {
@@ -71,7 +72,7 @@ func TestPublicRoutesDoNotRequireAuthorizer(t *testing.T) {
 
 func TestMemoryStoreListIsSafeForConcurrentUse(t *testing.T) {
 	store := &MemoryStore{}
-	require.NoError(t, store.Put("/a/seed", "v"))
+	require.NoError(t, store.Put(context.Background(), "/a/seed", "v"))
 
 	var wg sync.WaitGroup
 	for i := range 4 {
@@ -80,14 +81,14 @@ func TestMemoryStoreListIsSafeForConcurrentUse(t *testing.T) {
 			defer wg.Done()
 
 			for j := range 2000 {
-				assert.NoError(t, store.Put(fmt.Sprintf("/a/%d-%d", i, j), "v"))
+				assert.NoError(t, store.Put(context.Background(), fmt.Sprintf("/a/%d-%d", i, j), "v"))
 			}
 		}()
 		go func() {
 			defer wg.Done()
 
 			for range 200 {
-				_, err := store.List("/a/")
+				_, err := store.List(context.Background(), "/a/")
 				assert.NoError(t, err)
 			}
 		}()
@@ -98,8 +99,8 @@ func TestMemoryStoreListIsSafeForConcurrentUse(t *testing.T) {
 
 func TestIDPInitiatedDoesNotDeadlockWithConfigWriter(t *testing.T) {
 	test := NewServerTest(t)
-	require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
-	require.NoError(t, test.Store.Put("/sessions/s", saml.Session{ID: "s", NameID: "alice", ExpireTime: testNow().Add(time.Hour)}))
+	require.NoError(t, test.Store.Put(context.Background(), "/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/sessions/s", saml.Session{ID: "s", NameID: "alice", ExpireTime: testNow().Add(time.Hour)}))
 	test.Server.Store = &queueWriterStore{Store: &test.Store, mu: &test.Server.idpConfigMu}
 
 	done := make(chan int, 1)
@@ -137,7 +138,7 @@ func TestSessionCookieAttributes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServerTest(t)
 			hardeningAddUser(t, test)
-			test.Server.IDP.SSOURL.Scheme = tc.idpScheme
+			test.Server.Config.SSOURL.Scheme = tc.idpScheme
 
 			r := httptest.NewRequest("POST", tc.target, strings.NewReader("user=alice&password=hunter2"))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -189,7 +190,7 @@ func TestStandaloneLoginFormPostsToLogin(t *testing.T) {
 func TestFirstLoginThroughShortcut(t *testing.T) {
 	test := NewServerTest(t)
 	hardeningAddUser(t, test)
-	require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{
+	require.NoError(t, test.Store.Put(context.Background(), "/shortcuts/app", Shortcut{
 		ServiceProviderID:     "https://sp.example.com/saml2/metadata",
 		URISuffixAsRelayState: true,
 	}))
@@ -252,7 +253,7 @@ func TestShortcutLoginFormStaysOnTheShortcutPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServerTest(t)
 			hardeningAddUser(t, test)
-			require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{
+			require.NoError(t, test.Store.Put(context.Background(), "/shortcuts/app", Shortcut{
 				ServiceProviderID:     "https://sp.example.com/saml2/metadata",
 				URISuffixAsRelayState: true,
 			}))
@@ -269,7 +270,7 @@ func TestShortcutLoginFormRejectsDotSegments(t *testing.T) {
 	for _, suffix := range []string{"%2e%2e", "%2e", ".%2e"} {
 		t.Run(suffix, func(t *testing.T) {
 			test := NewServerTest(t)
-			require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{
+			require.NoError(t, test.Store.Put(context.Background(), "/shortcuts/app", Shortcut{
 				ServiceProviderID:     "https://sp.example.com/saml2/metadata",
 				URISuffixAsRelayState: true,
 			}))
@@ -282,7 +283,7 @@ func TestShortcutLoginFormRejectsDotSegments(t *testing.T) {
 
 func TestShortcutGetIgnoresMalformedQuery(t *testing.T) {
 	test := NewServerTest(t)
-	require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
+	require.NoError(t, test.Store.Put(context.Background(), "/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
 
 	w := serveAdminRoute(test.Server, "GET", "/login/app?a=%zz")
 	assert.Equal(t, http.StatusOK, w.Code)
@@ -294,7 +295,7 @@ func TestSignedRedirectResumesAfterLogin(t *testing.T) {
 	test.SP.SignatureMethod = rsaSHA256SignatureMethod
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
 
-	test.Server.IDP.IgnoreSigningCertificateValidityPeriod = true
+	test.Server.Config.IgnoreSigningCertificateValidityPeriod = true
 
 	form := hardeningStartSSO(t, test)
 
@@ -326,7 +327,7 @@ type queueWriterStore struct {
 	mu *sync.RWMutex
 }
 
-func (s *queueWriterStore) Get(key string, value interface{}) error {
+func (s *queueWriterStore) Get(_ context.Context, key string, value interface{}) error {
 	if strings.HasPrefix(key, "/sessions/") {
 		go func() {
 			s.mu.Lock()
@@ -336,7 +337,7 @@ func (s *queueWriterStore) Get(key string, value interface{}) error {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	return s.Store.Get(key, value)
+	return s.Store.Get(context.Background(), key, value)
 }
 
 func hardeningAddUser(t *testing.T, test *ServerTest) {
@@ -344,7 +345,7 @@ func hardeningAddUser(t *testing.T, test *ServerTest) {
 
 	hash, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
 	require.NoError(t, err)
-	require.NoError(t, test.Store.Put("/users/alice", User{Name: "alice", Email: "alice@example.com", HashedPassword: hash}))
+	require.NoError(t, test.Store.Put(context.Background(), "/users/alice", User{Name: "alice", Email: "alice@example.com", HashedPassword: hash}))
 }
 
 func hardeningHidden(t *testing.T, body, name string) string {

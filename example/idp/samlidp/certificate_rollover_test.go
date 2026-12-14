@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -46,7 +47,7 @@ func TestServerPublishesRolloverCertificates(t *testing.T) {
 
 	var signing []string
 
-	for _, descriptor := range server.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors {
+	for _, descriptor := range server.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors {
 		if descriptor.Use == "signing" {
 			signing = append(signing, descriptor.KeyInfo.X509Data.X509Certificates[0].Data)
 		}

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -67,9 +68,9 @@ func TestMakeResponseFailsWhenParticipantCannotBeRecorded(t *testing.T) {
 
 	t.Run("no session", func(t *testing.T) {
 		test, req := errorResponseRequest(t)
-		test.IDP.SessionProvider = &participantSessionProvider{}
+		useSessionProvider(&test.IDP, &participantSessionProvider{})
 
-		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session))
 		assert.ErrorContains(t, req.MakeResponse(), "session")
 		assert.Nil(t, req.ResponseEl)
 	})
@@ -77,7 +78,7 @@ func TestMakeResponseFailsWhenParticipantCannotBeRecorded(t *testing.T) {
 
 func TestMakeResponseWithoutParticipantProvider(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-5"}
 		},
@@ -95,7 +96,7 @@ func TestLogoutBetweenMakeResponseAndWriteResponse(t *testing.T) {
 	require.NoError(t, req.MakeResponse())
 	require.NotNil(t, req.ResponseEl)
 
-	participants, err := provider.CloseSessionParticipants(nil, session)
+	participants, err := provider.CloseSessionParticipants(context.Background(), session)
 	require.NoError(t, err)
 	assert.Len(t, participants, 0)
 
@@ -114,7 +115,7 @@ func TestWriteResponseAgainAfterLogoutSendsNothing(t *testing.T) {
 	require.NoError(t, req.WriteResponse(first))
 	assertSuccessStatus(t, first)
 
-	participants, err := provider.CloseSessionParticipants(nil, session)
+	participants, err := provider.CloseSessionParticipants(context.Background(), session)
 	require.NoError(t, err)
 	assert.Len(t, participants, 1)
 
@@ -150,7 +151,7 @@ type participantSessionProvider struct {
 	err    error
 }
 
-func (p *participantSessionProvider) AddSessionParticipant(_ *http.Request, session *Session, participant SessionParticipant) error {
+func (p *participantSessionProvider) AddSessionParticipant(_ context.Context, session *Session, participant SessionParticipant) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -167,7 +168,7 @@ func (p *participantSessionProvider) AddSessionParticipant(_ *http.Request, sess
 	return nil
 }
 
-func (p *participantSessionProvider) CloseSessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+func (p *participantSessionProvider) CloseSessionParticipants(context.Context, *Session) ([]SessionParticipant, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -176,7 +177,7 @@ func (p *participantSessionProvider) CloseSessionParticipants(*http.Request, *Se
 	return p.participants(), nil
 }
 
-func (p *participantSessionProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+func (p *participantSessionProvider) SessionParticipants(context.Context, *Session) ([]SessionParticipant, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -196,8 +197,8 @@ type assertionCapture struct {
 	assertion *Assertion
 }
 
-func (a *assertionCapture) MakeAssertion(req *IdpAuthnRequest, session *Session) error {
-	if err := (DefaultAssertionMaker{}).MakeAssertion(req, session); err != nil {
+func (a *assertionCapture) MakeAssertion(ctx context.Context, req *IdpAuthnRequest, session *Session) error {
+	if err := (DefaultAssertionMaker{}).MakeAssertion(ctx, req, session); err != nil {
 		return err
 	}
 
@@ -217,8 +218,8 @@ func newParticipantTest(t *testing.T, session *Session) (*IdentityProviderTest, 
 	}
 	capture := &assertionCapture{}
 
-	test.IDP.SessionProvider = provider
-	test.IDP.AssertionMaker = capture
+	useSessionProvider(&test.IDP, provider)
+	test.Config().AssertionMaker = capture
 
 	return test, provider, capture
 }
@@ -268,7 +269,7 @@ func participantRequest(t *testing.T, session *Session) (*IdentityProviderTest, 
 	req.IDP = &test.IDP
 	req.Session = session
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session))
 
 	return test, provider, req
 }

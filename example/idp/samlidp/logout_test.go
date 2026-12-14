@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	stdhtml "html"
@@ -53,7 +54,7 @@ func TestLogoutWithMatchingSessionIndex(t *testing.T) {
 	test := logoutTest(t)
 	cookie := loggedInCookie(t, test)
 	session := saml.Session{}
-	require.NoError(t, test.Store.Get("/sessions/"+cookie.Value, &session))
+	require.NoError(t, test.Store.Get(context.Background(), "/sessions/"+cookie.Value, &session))
 
 	w, id := logoutRedirect(t, test, issuedNameID(t, test, cookie), cookie, func(r *saml.LogoutRequest) {
 		r.SessionIndexes = []saml.SessionIndex{{Value: "other"}, {Value: session.Index}}
@@ -106,19 +107,19 @@ func TestLogoutRefusesNameIDOfAnotherServiceProvider(t *testing.T) {
 
 func TestLogoutOfNonParticipantIsAnsweredAsWithoutSession(t *testing.T) {
 	test := logoutTest(t)
-	test.Server.IDP.LogoutNameIDValueOnly = true
+	test.Server.Config.LogoutNameIDValueOnly = true
 	cookie := loggedInCookie(t, test)
 	nameID := issuedNameID(t, test, cookie)
 
 	session := saml.Session{}
-	require.NoError(t, test.Store.Get("/sessions/"+cookie.Value, &session))
+	require.NoError(t, test.Store.Get(context.Background(), "/sessions/"+cookie.Value, &session))
 
-	participants, err := test.Server.SessionParticipants(nil, &session)
+	participants, err := test.Server.SessionParticipants(context.Background(), &session)
 	require.NoError(t, err)
 	require.Len(t, participants, 1)
 
 	participants[0].ServiceProviderEntityID = "https://other.example.com/saml2/metadata"
-	require.NoError(t, test.Store.Put("/session-participants/"+session.ID, participants))
+	require.NoError(t, test.Store.Put(context.Background(), "/session-participants/"+session.ID, participants))
 
 	w, id := logoutRedirect(t, test, nameID, cookie, nil)
 	assert.Equal(t, logoutStatus(t, test, w, id), saml.StatusSuccess)
@@ -131,7 +132,7 @@ func TestLogoutOfNonParticipantIsAnsweredAsWithoutSession(t *testing.T) {
 
 func TestLogoutValueOnlyOption(t *testing.T) {
 	test := logoutTest(t)
-	test.Server.IDP.LogoutNameIDValueOnly = true
+	test.Server.Config.LogoutNameIDValueOnly = true
 	cookie := loggedInCookie(t, test)
 
 	w, id := logoutRedirect(t, test, issuedNameID(t, test, cookie), cookie, func(r *saml.LogoutRequest) {
@@ -233,18 +234,18 @@ func TestServerClosedSessionTakesNoParticipants(t *testing.T) {
 	session := &saml.Session{ID: cookie.Value}
 	participant := saml.SessionParticipant{ServiceProviderEntityID: "https://sp-two.example.com"}
 
-	before, err := test.Server.CloseSessionParticipants(nil, session)
+	before, err := test.Server.CloseSessionParticipants(context.Background(), session)
 	require.NoError(t, err)
 
-	err = test.Server.AddSessionParticipant(nil, session, participant)
+	err = test.Server.AddSessionParticipant(context.Background(), session, participant)
 	assert.True(t, errors.Is(err, saml.ErrSessionParticipantsClosed))
 
-	after, err := test.Server.CloseSessionParticipants(nil, session)
+	after, err := test.Server.CloseSessionParticipants(context.Background(), session)
 	require.NoError(t, err)
 	assert.Equal(t, after, before)
 
-	require.NoError(t, test.Server.TerminateSession(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/logout/start", nil), session))
-	assert.True(t, test.Server.AddSessionParticipant(nil, session, participant) != nil)
+	require.NoError(t, test.Server.TerminateSession(context.Background(), httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/logout/start", nil), session))
+	assert.True(t, test.Server.AddSessionParticipant(context.Background(), session, participant) != nil)
 }
 
 func TestServerClosedSessionIsNotUsed(t *testing.T) {
@@ -254,14 +255,14 @@ func TestServerClosedSessionIsNotUsed(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/sso", nil)
 	r.AddCookie(cookie)
 
-	session, err := test.Server.existingSession(r)
+	session, err := test.Server.existingSession(r.Context(), r)
 	require.NoError(t, err)
 	require.NotNil(t, session)
 
-	_, err = test.Server.CloseSessionParticipants(nil, session)
+	_, err = test.Server.CloseSessionParticipants(context.Background(), session)
 	require.NoError(t, err)
 
-	session, err = test.Server.existingSession(r)
+	session, err = test.Server.existingSession(r.Context(), r)
 	require.NoError(t, err)
 	assert.Nil(t, session)
 }
@@ -270,18 +271,18 @@ func TestServerSaveLogoutStateIsConditional(t *testing.T) {
 	test := logoutTest(t)
 
 	state := &saml.LogoutState{ID: "state", Revision: 1}
-	require.NoError(t, test.Server.SaveLogoutState(nil, state))
+	require.NoError(t, test.Server.SaveLogoutState(context.Background(), state))
 
 	stale := *state
 	state.Revision = 2
-	require.NoError(t, test.Server.SaveLogoutState(nil, state))
+	require.NoError(t, test.Server.SaveLogoutState(context.Background(), state))
 
 	stale.Revision = 2
-	assert.True(t, errors.Is(test.Server.SaveLogoutState(nil, &stale), saml.ErrLogoutStateConflict))
+	assert.True(t, errors.Is(test.Server.SaveLogoutState(context.Background(), &stale), saml.ErrLogoutStateConflict))
 
-	require.NoError(t, test.Server.DeleteLogoutState(nil, state.ID))
+	require.NoError(t, test.Server.DeleteLogoutState(context.Background(), state.ID))
 	state.Revision = 3
-	assert.True(t, errors.Is(test.Server.SaveLogoutState(nil, state), saml.ErrLogoutStateConflict))
+	assert.True(t, errors.Is(test.Server.SaveLogoutState(context.Background(), state), saml.ErrLogoutStateConflict))
 }
 
 func logoutTest(t *testing.T) *ServerTest {
@@ -296,7 +297,7 @@ func logoutTest(t *testing.T) *ServerTest {
 	metadata.SPSSODescriptors[0].AuthnRequestsSigned = &unsigned
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = metadata
 
-	test.Server.IDP.IgnoreSigningCertificateValidityPeriod = true
+	test.Server.Config.IgnoreSigningCertificateValidityPeriod = true
 	test.SP.IgnoreSigningCertificateValidityPeriod = true
 
 	return test
@@ -323,9 +324,9 @@ func issuedNameID(t *testing.T, test *ServerTest, cookie *http.Cookie) string {
 	t.Helper()
 
 	session := saml.Session{}
-	require.NoError(t, test.Store.Get("/sessions/"+cookie.Value, &session))
+	require.NoError(t, test.Store.Get(context.Background(), "/sessions/"+cookie.Value, &session))
 
-	participants, err := test.Server.SessionParticipants(nil, &session)
+	participants, err := test.Server.SessionParticipants(context.Background(), &session)
 	require.NoError(t, err)
 	require.Len(t, participants, 1)
 
@@ -335,7 +336,7 @@ func issuedNameID(t *testing.T, test *ServerTest, cookie *http.Cookie) string {
 func sessionStored(t *testing.T, test *ServerTest, cookie *http.Cookie) bool {
 	t.Helper()
 
-	err := test.Store.Get("/sessions/"+cookie.Value, &saml.Session{})
+	err := test.Store.Get(context.Background(), "/sessions/"+cookie.Value, &saml.Session{})
 	if err == ErrNotFound {
 		return false
 	}

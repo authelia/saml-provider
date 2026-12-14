@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -58,7 +59,7 @@ func TestServeSOAPLogoutParticipantFails(t *testing.T) {
 
 func TestServeSOAPLogoutWithoutLogoutStateProvider(t *testing.T) {
 	f, recorder := newSOAPPropagationFixture(t, nil)
-	f.test.IDP.SessionProvider = withoutLogoutState{f.provider, f.provider, f.provider}
+	useSessionProvider(&f.test.IDP, withoutLogoutState{f.provider, f.provider, f.provider})
 
 	response := f.serveSOAPLogoutFromA(t)
 	assertLogoutStatus(t, response, StatusSuccess, "")
@@ -99,8 +100,8 @@ func TestServeSOAPLogoutPropagatesToEverySOAPParticipant(t *testing.T) {
 
 	_, recorderC := soapLogoutSP(t, &c, nil)
 
-	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range []*ServiceProvider{f.a, f.b, &c} {
 				if serviceProviderID == sp.MetadataURL.String() {
 					return sp.Metadata(), nil
@@ -145,7 +146,7 @@ func newSOAPPropagationFixture(t *testing.T, handler soapLogoutSPHandler) (*prop
 		return handler == nil || handler(w, request, response)
 	})
 
-	f.test.IDP.SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
+	f.test.Config().SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
 
 	return f, recorder
 }

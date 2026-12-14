@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestCurrentMetadataNil(t *testing.T) {
-	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(nil, time.Now()) == nil)
+	assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), nil, time.Now()) == nil)
 }
 
 func TestCurrentMetadata(t *testing.T) {
@@ -48,7 +49,7 @@ func TestCurrentMetadata(t *testing.T) {
 			metadata := &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: tc.entity, SPSSODescriptors: tc.descriptors}
 			original := len(metadata.SPSSODescriptors)
 
-			current := (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata, now)
+			current := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata, now)
 			assert.Len(t, metadata.SPSSODescriptors, original)
 
 			if tc.locations == nil {
@@ -73,8 +74,8 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 		metadata := test.SP.Metadata()
 		expired := testNow().Add(-defaultMaxClockSkew)
 		metadata.ValidUntil = expired
-		test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+			GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 		}
 	}
 
@@ -88,7 +89,7 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 	t.Run("idp-initiated", func(t *testing.T) {
 		test := NewIdentityProviderTest(t)
 		expire(test)
-		test.IDP.SessionProvider = &mockSessionProvider{
+		test.Config().SessionProvider = &mockSessionProvider{
 			GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 				return &Session{ID: "session-id", NameID: "alice"}
 			},
@@ -208,10 +209,10 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 		"no post acs":           {descriptors: []SPSSODescriptor{{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPArtifactBinding, Location: "http://sp.example.com/acs"}}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			idp := &IdentityProvider{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}
+			idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}}
 			metadata := &EntityDescriptor{ValidUntil: tc.entity, SPSSODescriptors: tc.descriptors}
 
-			err := idp.CheckServiceProviderMetadata(metadata, now)
+			err := idp.CheckServiceProviderMetadata(context.Background(), metadata, now)
 			switch {
 			case tc.insecureErr:
 				assert.True(t, errors.Is(err, ErrInsecureEndpoint), err)

@@ -12,7 +12,7 @@ import (
 func TestWriteResponseIsNotCached(t *testing.T) {
 	for name, write := range map[string]func(*IdpAuthnRequest, http.ResponseWriter) error{
 		"assertion": func(req *IdpAuthnRequest, w http.ResponseWriter) error {
-			if err := (DefaultAssertionMaker{}).MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}); err != nil {
+			if err := (DefaultAssertionMaker{}).MakeAssertion(requestContext(req.HTTPRequest), req, &Session{ID: "f00d", NameID: "alice"}); err != nil {
 				return err
 			}
 

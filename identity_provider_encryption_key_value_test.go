@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -23,8 +24,8 @@ func TestIDPEncryptsToKeyValueKey(t *testing.T) {
 	requestEncryptedID(req)
 
 	enforcer := &recordingEnforcer{}
-	test.IDP.EncryptionKeyEnforcer = enforcer
-	test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+	test.Config().EncryptionKeyEnforcer = enforcer
+	test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
 
 	spKey := test.SP.Certificate.PublicKey.(*rsa.PublicKey)
 
@@ -80,9 +81,9 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 		req.SPSSODescriptor.KeyDescriptors = append(req.SPSSODescriptor.KeyDescriptors, test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors[0])
 
 		enforcer := &recordingEnforcer{err: refusal}
-		test.IDP.EncryptionKeyEnforcer = enforcer
+		test.Config().EncryptionKeyEnforcer = enforcer
 
-		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 
 		err := req.MakeAssertionEl()
 		assert.True(t, errors.Is(err, refusal), "err=%v", err)
@@ -112,8 +113,8 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			idp := test.IDP
-			idp.EncryptionKeyEnforcer = tc.enforcer
+			idp := *cloneIDP(&test.IDP)
+			idpConfig(&idp).EncryptionKeyEnforcer = tc.enforcer
 
 			descriptor := SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: []KeyDescriptor{
 				{Use: "encryption", KeyInfo: KeyInfo{KeyValues: []KeyValue{NewRSAKeyValue(&tc.key.PublicKey)}}},
@@ -146,10 +147,10 @@ func TestDefaultEncryptionKeyEnforcerRequiresKey(t *testing.T) {
 	req := &IdpAuthnRequest{Now: ecdsaCert.NotBefore}
 	enforcer := DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}
 
-	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(req, ServiceProviderEncryptionKey{}), "neither an RSA nor an elliptic curve")
-	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(req, ServiceProviderEncryptionKey{PublicKey: ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))}), "neither an RSA nor an elliptic curve")
-	assert.NoError(t, enforcer.EnforceEncryptionKey(req, ServiceProviderEncryptionKey{Certificate: ecdsaCert}))
-	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(req, ServiceProviderEncryptionKey{PublicKey: (*ecdsa.PublicKey)(nil)}), "not an elliptic curve public key")
+	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{}), "neither an RSA nor an elliptic curve")
+	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{PublicKey: ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))}), "neither an RSA nor an elliptic curve")
+	assert.NoError(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{Certificate: ecdsaCert}))
+	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{PublicKey: (*ecdsa.PublicKey)(nil)}), "not an elliptic curve public key")
 }
 
 func TestIDPEncryptionKeySelection(t *testing.T) {
@@ -320,7 +321,7 @@ func TestIDPKeyValueFailsClosed(t *testing.T) {
 			_, req := encryptedPartsRequest(t)
 			req.SPSSODescriptor.KeyDescriptors = []KeyDescriptor{parsedKeyDescriptor(t, tc.template, tc.use)}
 
-			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 
 			err := req.MakeResponse()
 			if !tc.plaintext {
@@ -383,7 +384,7 @@ func TestLogoutRequestToParticipantWithKeyValueKey(t *testing.T) {
 	f.encryptParticipants(f.a.MetadataURL.String())
 
 	enforcer := &recordingEnforcer{}
-	f.test.IDP.EncryptionKeyEnforcer = enforcer
+	f.test.Config().EncryptionKeyEnforcer = enforcer
 
 	el := sentLogoutRequestElement(t, f.a, sentLogoutRequest(t, f.startLogout(t)))
 	checkEncryptedLogoutRequest(t, f.test, f.a, el)
@@ -405,7 +406,7 @@ func TestNameIDMappingToKeyValueKey(t *testing.T) {
 	}, f.a, f.b, f.c)
 
 	enforcer := &recordingEnforcer{}
-	f.test.IDP.EncryptionKeyEnforcer = enforcer
+	f.test.Config().EncryptionKeyEnforcer = enforcer
 
 	result := f.send(t, nameIDMappingOptions{})
 	checkStatus(t, result.Response.Status, StatusSuccess, "")
@@ -436,7 +437,7 @@ func TestQueryAnswerEncryptedToKeyValueKey(t *testing.T) {
 	}
 
 	enforcer := &recordingEnforcer{}
-	f.test.IDP.EncryptionKeyEnforcer = enforcer
+	f.test.Config().EncryptionKeyEnforcer = enforcer
 
 	response := f.queryAttributes(t, f.attributeQuery())
 	assertQueryStatus(t, response, StatusSuccess, "")
@@ -477,7 +478,6 @@ func keyValueMetadata(t *testing.T, metadata *EntityDescriptor) *EntityDescripto
 
 	parsed := &EntityDescriptor{}
 
-	//nolint:gosec // G709: the XML is what was marshalled above, into a fixed type.
 	require.NoError(t, xml.Unmarshal(buf, parsed))
 
 	return parsed
@@ -520,7 +520,7 @@ type recordingEnforcer struct {
 	err  error
 }
 
-func (e *recordingEnforcer) EnforceEncryptionKey(_ *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
+func (e *recordingEnforcer) EnforceEncryptionKey(_ context.Context, _ *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
 	e.keys = append(e.keys, key)
 
 	return e.err

@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
@@ -37,7 +38,7 @@ func TestManageNameIDNewID(t *testing.T) {
 			assert.Equal(t, result.Response.InResponseTo, result.RequestID)
 			assert.Equal(t, result.Response.Version, "2.0")
 			require.NotNil(t, result.Response.Issuer)
-			assert.Equal(t, result.Response.Issuer.Value, test.IDP.MetadataURL.String())
+			assert.Equal(t, result.Response.Issuer.Value, test.Config().MetadataURL.String())
 			assert.Equal(t, result.Response.Issuer.Format, string(EntityNameIDFormat))
 
 			if result.Binding == SOAPBinding {
@@ -325,7 +326,7 @@ func TestManageNameIDUnidentifiedNeverReachesProvider(t *testing.T) {
 
 		err := test.IDP.manageNameID(httptest.NewRequest(http.MethodPost, "/", nil), req)
 		assert.True(t, errors.Is(err, ErrUnknownPrincipal), "%v", err)
-		checkStatus(t, test.IDP.ErrorStatus(err), StatusRequester, StatusUnknownPrincipal)
+		checkStatus(t, test.IDP.ErrorStatus(nil, err), StatusRequester, StatusUnknownPrincipal)
 	}
 
 	assert.Len(t, provider.calls, 0)
@@ -335,10 +336,10 @@ func TestManageNameIDAffiliation(t *testing.T) {
 	const affiliation = "https://affiliation.example.com/metadata"
 
 	test, provider := manageNameIDTestIDP(t)
-	known := test.IDP.ServiceProviderProvider
+	known := test.Store().ServiceProviderProvider
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, id string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(ctx context.Context, id string) (RegisteredServiceProvider, error) {
 			if id == affiliation {
 				return &EntityDescriptor{EntityID: affiliation, AffiliationDescriptor: &AffiliationDescriptor{
 					AffiliationOwnerID: "https://owner.example.com",
@@ -346,7 +347,7 @@ func TestManageNameIDAffiliation(t *testing.T) {
 				}}, nil
 			}
 
-			return known.GetServiceProvider(r, id)
+			return known.GetServiceProvider(ctx, id)
 		},
 	}
 
@@ -363,13 +364,13 @@ func TestManageNameIDWithoutProvider(t *testing.T) {
 	for name, send := range manageNameIDBindings {
 		t.Run(name, func(t *testing.T) {
 			test, _ := manageNameIDTestIDP(t)
-			test.IDP.NameIDProvider = nil
+			test.Config().NameIDProvider = nil
 
 			result := send(t, test, manageNameIDOptions{})
 			require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 			checkStatus(t, result.Response.Status, StatusResponder, StatusRequestUnsupported)
 
-			assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ManageNameIDServices, 0)
+			assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].ManageNameIDServices, 0)
 		})
 	}
 }
@@ -653,7 +654,7 @@ func TestServeManageNameIDRefusesResponse(t *testing.T) {
 func TestNameIDServiceMetadata(t *testing.T) {
 	test, _ := manageNameIDTestIDP(t)
 
-	descriptor := test.IDP.Metadata().IDPSSODescriptors[0]
+	descriptor := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0]
 
 	assert.Equal(t, descriptor.ManageNameIDServices, []Endpoint{
 		{Binding: HTTPRedirectBinding, Location: manageNameIDTestURL},
@@ -663,18 +664,18 @@ func TestNameIDServiceMetadata(t *testing.T) {
 	})
 	assert.Len(t, descriptor.NameIDMappingServices, 0)
 
-	test.IDP.SOAPManageNameIDURL = url.URL{}
-	assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ManageNameIDServices, 3)
+	test.Config().SOAPManageNameIDURL = url.URL{}
+	assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].ManageNameIDServices, 3)
 
-	test.IDP.ManageNameIDURL = url.URL{}
-	assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ManageNameIDServices, 0)
+	test.Config().ManageNameIDURL = url.URL{}
+	assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].ManageNameIDServices, 0)
 }
 
 func TestHandlerServesNameIDServices(t *testing.T) {
 	test, provider := manageNameIDTestIDP(t)
-	test.IDP.SOAPManageNameIDURL = mustParseURL(manageNameIDTestURL)
+	test.Config().SOAPManageNameIDURL = mustParseURL(manageNameIDTestURL)
 
-	handler := test.IDP.Handler()
+	handler := test.IDP.Handler(context.Background())
 
 	el, _ := manageNameIDRequestElement(test, manageNameIDTestURL, manageNameIDOptions{})
 
@@ -695,9 +696,9 @@ func TestHandlerServesNameIDServices(t *testing.T) {
 	checkStatus(t, result.Response.Status, StatusSuccess, "")
 	assert.Len(t, provider.calls, 2)
 
-	test.IDP.LogoutURL = mustParseURL(manageNameIDTestURL)
+	test.Config().LogoutURL = mustParseURL(manageNameIDTestURL)
 
-	handler = test.IDP.Handler()
+	handler = test.IDP.Handler(context.Background())
 
 	el, _ = manageNameIDRequestElement(test, manageNameIDTestURL, manageNameIDOptions{})
 
@@ -711,11 +712,11 @@ func TestHandlerServesNameIDServicesAtOneSOAPPath(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
 	idp := &f.test.IDP
-	idp.SOAPLogoutURL = idp.NameIDMappingURL
-	idp.SOAPManageNameIDURL = idp.NameIDMappingURL
-	idp.ManageNameIDURL = idp.NameIDMappingURL
+	idpConfig(idp).SOAPLogoutURL = idpConfig(idp).NameIDMappingURL
+	idpConfig(idp).SOAPManageNameIDURL = idpConfig(idp).NameIDMappingURL
+	idpConfig(idp).ManageNameIDURL = idpConfig(idp).NameIDMappingURL
 
-	handler := idp.Handler()
+	handler := idp.Handler(context.Background())
 	target := f.b.MetadataURL.String()
 
 	mapping := &NameIDMappingRequest{
@@ -767,7 +768,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		test, provider := manageNameIDTestIDP(t)
 
 		store := newRecordingReplayStore()
-		test.IDP.ReplayStore = store
+		test.Store().ReplayStore = store
 
 		serve := func(el *etree.Element) *ManageNameIDResponse {
 			w := httptest.NewRecorder()
@@ -929,7 +930,7 @@ func (p *nameIDManagementProvider) manage(req *IdpManageNameIDRequest, call mana
 	return nil
 }
 
-func (p *nameIDManagementProvider) SPProvidedID(_ *http.Request, serviceProviderEntityID string, nameID *NameID) (string, error) {
+func (p *nameIDManagementProvider) SPProvidedID(_ context.Context, _ *http.Request, _ *IdentityProvider, serviceProviderEntityID string, nameID *NameID) (string, error) {
 	p.lookups = append(p.lookups, *nameID)
 
 	if p.lookupErr != nil {
@@ -939,17 +940,17 @@ func (p *nameIDManagementProvider) SPProvidedID(_ *http.Request, serviceProvider
 	return p.aliases[aliasKey(serviceProviderEntityID, nameID.Value)], nil
 }
 
-func (p *nameIDManagementProvider) SetSPProvidedID(_ *http.Request, req *IdpManageNameIDRequest, spProvidedID string) error {
+func (p *nameIDManagementProvider) SetSPProvidedID(_ context.Context, _ *http.Request, req *IdpManageNameIDRequest, spProvidedID string) error {
 	return p.manage(req, managedNameID{SPProvidedID: spProvidedID})
 }
 
-func (p *nameIDManagementProvider) TerminateNameID(_ *http.Request, req *IdpManageNameIDRequest) error {
+func (p *nameIDManagementProvider) TerminateNameID(_ context.Context, _ *http.Request, req *IdpManageNameIDRequest) error {
 	return p.manage(req, managedNameID{Terminate: true})
 }
 
 func nameIDTestServiceProviders(test *IdentityProviderTest, edit func(*EntityDescriptor), sps ...*ServiceProvider) {
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range sps {
 				if serviceProviderID != sp.MetadataURL.String() {
 					continue
@@ -976,13 +977,13 @@ func manageNameIDTestIDP(t *testing.T, bindings ...string) (*IdentityProviderTes
 	}
 
 	test := signatureTestIDP(t)
-	test.IDP.Observer = logObserver(io.Discard)
-	test.IDP.ManageNameIDURL = mustParseURL(manageNameIDTestURL)
-	test.IDP.SOAPManageNameIDURL = mustParseURL(soapManageNameIDTestURL)
+	test.Config().Observer = logObserver(io.Discard)
+	test.Config().ManageNameIDURL = mustParseURL(manageNameIDTestURL)
+	test.Config().SOAPManageNameIDURL = mustParseURL(soapManageNameIDTestURL)
 
 	provider := &nameIDManagementProvider{known: []string{"p-alice"}}
-	test.IDP.NameIDProvider = provider
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.Config().NameIDProvider = provider
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	nameIDTestServiceProviders(test, func(metadata *EntityDescriptor) {
 		for _, binding := range bindings {
@@ -1007,7 +1008,7 @@ type manageNameIDOptions struct {
 func testNameID(test *IdentityProviderTest, sp *ServiceProvider) *NameID {
 	return &NameID{
 		Format:          string(PersistentNameIDFormat),
-		NameQualifier:   test.IDP.MetadataURL.String(),
+		NameQualifier:   test.Config().MetadataURL.String(),
 		SPNameQualifier: sp.MetadataURL.String(),
 		Value:           "p-alice",
 	}

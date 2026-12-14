@@ -83,14 +83,27 @@ func replayKey(kind string, parts ...string) string {
 	return kind + ":" + hex.EncodeToString(digest.Sum(nil))
 }
 
-// replayStore returns the ReplayStore of the identity provider, or the MemoryReplayStore that it uses when it
-// has none, which is made on first use.
-func (idp *IdentityProvider) replayStore() ReplayStore {
-	if idp.ReplayStore != nil {
-		return idp.ReplayStore
-	}
+// replayStore returns the ReplayStore of the identity provider, or one that fails if the Store has none, so that every
+// message is refused rather than accepted without the check.
+func (idp *IdentityProvider) replayStore(ctx context.Context) ReplayStore {
+	switch store := idp.Store.GetReplayStore(ctx).(type) {
+	case nil:
+		return noReplayStore{}
+	case defaultReplayStore:
+		store.clock = idp.Config.GetClock(ctx)
 
-	return defaultReplayStore{store: loadDefaultReplayStore(&idp.defaultReplayStore), clock: idp.Clock}
+		return store
+	default:
+		return store
+	}
+}
+
+// noReplayStore is the ReplayStore of an identity provider whose Store has none.
+type noReplayStore struct{}
+
+// Consume implements ReplayStore.
+func (noReplayStore) Consume(context.Context, string, time.Time) error {
+	return errors.New("the storage has no ReplayStore")
 }
 
 // replayStore returns the ReplayStore of the service provider, or the MemoryReplayStore that it uses when it has
@@ -144,7 +157,7 @@ func loadDefaultReplayStore(p *unsafe.Pointer) *MemoryReplayStore {
 // ErrRequestNotCurrent, for a message that expired before the store was asked. A failure of the store is
 // ErrServerError, which is Responder, as the message is refused although nothing is known to be wrong with it.
 func (idp *IdentityProvider) checkReplay(ctx context.Context, kind, issuer, id string, expires time.Time) error {
-	return consumeMessage(ctx, idp.replayStore(), idp.Clock, idp.clockSkew(), kind, idp.entityID(), issuer, id, expires)
+	return consumeMessage(ctx, idp.replayStore(ctx), idp.Config.GetClock(ctx), idp.clockSkew(ctx), kind, idp.entityID(ctx), issuer, id, expires)
 }
 
 // consumeMessage consumes the ID of a message of the kind, which issuer sent to the provider with the entity ID
@@ -313,7 +326,7 @@ func (req *IdpAuthnRequest) CheckReplay() error {
 	}
 
 	return req.IDP.checkReplay(requestContext(req.HTTPRequest), replayKindAuthnRequest, req.Request.Issuer.Value,
-		req.Request.ID, req.Request.IssueInstant.Add(req.IDP.maxAuthnRequestAge()))
+		req.Request.ID, req.Request.IssueInstant.Add(req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))))
 }
 
 // checkReplay consumes the ID of the request in the ReplayStore of the identity provider. It is the last check of
@@ -321,7 +334,7 @@ func (req *IdpAuthnRequest) CheckReplay() error {
 // would be refused for its age, which is MaxClockSkew after the sooner of its NotOnOrAfter and MaxIssueDelay after
 // its IssueInstant, and MaxClockSkew longer.
 func (req *IdpLogoutRequest) checkReplay() error {
-	expires := req.Request.IssueInstant.Add(req.IDP.maxIssueDelay())
+	expires := req.Request.IssueInstant.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)))
 	if notOnOrAfter := req.Request.NotOnOrAfter; notOnOrAfter != nil && notOnOrAfter.Before(expires) {
 		expires = *notOnOrAfter
 	}

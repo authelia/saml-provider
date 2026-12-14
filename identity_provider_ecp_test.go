@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -35,12 +36,12 @@ func TestServeECPSuccess(t *testing.T) {
 	assert.Equal(t, response.Response.Status.StatusCode.Value, StatusSuccess)
 	assert.Equal(t, response.Response.InResponseTo, id)
 	assert.Equal(t, response.Response.Destination, ecpTestPAOSURL)
-	assert.Equal(t, response.Response.Issuer.Value, test.IDP.MetadataURL.String())
+	assert.Equal(t, response.Response.Issuer.Value, test.Config().MetadataURL.String())
 
 	assertion := response.Response.Assertion
 	require.NotNil(t, assertion)
 	assert.NotNil(t, assertion.Signature)
-	assert.Equal(t, assertion.Issuer.Value, test.IDP.MetadataURL.String())
+	assert.Equal(t, assertion.Issuer.Value, test.Config().MetadataURL.String())
 	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, test.SP.MetadataURL.String())
 
 	require.Len(t, assertion.Subject.SubjectConfirmations, 1)
@@ -69,7 +70,7 @@ func TestServeECPSuccess(t *testing.T) {
 func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.IDP.WantAuthnRequestsSigned = true
+	test.Config().WantAuthnRequestsSigned = true
 
 	w, id := serveECP(t, test, func(r *AuthnRequest) {
 		require.Equal(t, r.Destination, "")
@@ -235,7 +236,7 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 		},
 		{
 			name: "unsigned and the identity provider requires signatures",
-			idp:  func(test *IdentityProviderTest) { test.IDP.WantAuthnRequestsSigned = true },
+			idp:  func(test *IdentityProviderTest) { test.Config().WantAuthnRequestsSigned = true },
 		},
 		{
 			name: "unsigned and the service provider signs its requests",
@@ -443,7 +444,7 @@ func TestServeECPWithoutECPSessionProvider(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 
 	browser := 0
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			browser++
 
@@ -541,7 +542,7 @@ func TestServeECPPolicyStatuses(t *testing.T) {
 		{
 			name: "assertion maker fails",
 			idp: func(test *IdentityProviderTest) {
-				test.IDP.AssertionMaker = failingAssertionMaker{}
+				test.Config().AssertionMaker = failingAssertionMaker{}
 			},
 			top: StatusResponder,
 		},
@@ -564,7 +565,7 @@ func TestServeECPPolicyStatuses(t *testing.T) {
 
 func TestServeECPSigningFailureIsServerFault(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
-	test.IDP.Key, test.IDP.Signer = nil, nil
+	test.Config().Key, test.Config().Signer = nil, nil
 
 	w, _ := serveECP(t, test, nil)
 
@@ -573,7 +574,7 @@ func TestServeECPSigningFailureIsServerFault(t *testing.T) {
 
 func TestServeECPParticipantRefused(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
-	test.IDP.SessionProvider = &closedParticipantsECPProvider{ecpSessionProvider{session: &Session{ID: "session-one", NameID: "alice"}}}
+	useSessionProvider(&test.IDP, &closedParticipantsECPProvider{ecpSessionProvider{session: &Session{ID: "session-one", NameID: "alice"}}})
 
 	w, id := serveECP(t, test, nil)
 
@@ -586,7 +587,7 @@ func TestECPMetadata(t *testing.T) {
 	t.Run("advertised with the URL and an ECPSessionProvider", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 
-		assert.Equal(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, []Endpoint{
+		assert.Equal(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleSignOnServices, []Endpoint{
 			{Binding: HTTPRedirectBinding, Location: "https://idp.example.com/saml/sso"},
 			{Binding: HTTPPostBinding, Location: "https://idp.example.com/saml/sso"},
 			{Binding: HTTPPostSimpleSignBinding, Location: "https://idp.example.com/saml/sso"},
@@ -596,16 +597,16 @@ func TestECPMetadata(t *testing.T) {
 
 	t.Run("not advertised without the URL", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
-		test.IDP.ECPURL = mustParseURL("")
+		test.Config().ECPURL = mustParseURL("")
 
-		assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, 3)
+		assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleSignOnServices, 3)
 	})
 
 	t.Run("not advertised without an ECPSessionProvider", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
-		test.IDP.SessionProvider = &mockSessionProvider{}
+		useSessionProvider(&test.IDP, &mockSessionProvider{})
 
-		assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, 3)
+		assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleSignOnServices, 3)
 	})
 }
 
@@ -614,25 +615,25 @@ func TestHandlerServesECP(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 
 		w := httptest.NewRecorder()
-		test.IDP.Handler().ServeHTTP(w, ecpPost(ecpEnvelope(t, ecpAuthnRequest(t, &test.SP, nil).Element())))
+		test.IDP.Handler(context.Background()).ServeHTTP(w, ecpPost(ecpEnvelope(t, ecpAuthnRequest(t, &test.SP, nil).Element())))
 
 		assert.Equal(t, parseECPResponse(t, w).Response.Status.StatusCode.Value, StatusSuccess)
 	})
 
 	t.Run("at the path of the SSO URL", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
-		test.IDP.ECPURL = test.IDP.SSOURL
+		test.Config().ECPURL = test.Config().SSOURL
 
 		r := ecpPost(ecpEnvelope(t, ecpAuthnRequest(t, &test.SP, nil).Element()))
-		r.URL.Path = test.IDP.SSOURL.Path
+		r.URL.Path = test.Config().SSOURL.Path
 
 		w := httptest.NewRecorder()
-		test.IDP.Handler().ServeHTTP(w, r)
+		test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 
 		assert.Equal(t, parseECPResponse(t, w).Response.Status.StatusCode.Value, StatusSuccess)
 
 		w = httptest.NewRecorder()
-		test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.IDP.SSOURL.String(), nil))
+		test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.Config().SSOURL.String(), nil))
 
 		assert.Equal(t, w.Code, http.StatusBadRequest)
 	})
@@ -652,7 +653,7 @@ func TestServeECPRefusesReplay(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 
 	store := newRecordingReplayStore()
-	test.IDP.ReplayStore = store
+	test.Store().ReplayStore = store
 
 	request := ecpAuthnRequest(t, &test.SP, nil)
 	body := ecpEnvelope(t, request.Element())
@@ -690,7 +691,7 @@ func TestServeECPSavesAssertion(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 
 	store := &testAssertionStore{}
-	test.IDP.AssertionStore = store
+	test.Store().AssertionStore = store
 
 	w, _ := serveECP(t, test, nil)
 	response := parseECPResponse(t, w)
@@ -721,8 +722,8 @@ func TestServeECPWithArtifactBinding(t *testing.T) {
 	})
 
 	artifacts := newTestArtifactStore(0)
-	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
-	test.IDP.ArtifactStore = artifacts
+	test.Config().ArtifactResolutionURL = mustParseURL(artifactTestURL)
+	test.Store().ArtifactStore = artifacts
 
 	w, _ := serveECP(t, test, func(r *AuthnRequest) {
 		r.ID = "id-default-endpoint"
@@ -772,13 +773,13 @@ type ecpSessionProvider struct {
 	getSession   func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
 }
 
-func (p *ecpSessionProvider) GetSession(w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
+func (p *ecpSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 	http.Error(w, "the browser login page", http.StatusTeapot)
 
 	return nil
 }
 
-func (p *ecpSessionProvider) GetECPSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+func (p *ecpSessionProvider) GetECPSession(_ context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
 	p.requests = append(p.requests, req)
 
 	if p.getSession != nil {
@@ -795,17 +796,17 @@ func (p *ecpSessionProvider) GetECPSession(w http.ResponseWriter, r *http.Reques
 	return p.session
 }
 
-func (p *ecpSessionProvider) AddSessionParticipant(_ *http.Request, _ *Session, participant SessionParticipant) error {
+func (p *ecpSessionProvider) AddSessionParticipant(_ context.Context, _ *Session, participant SessionParticipant) error {
 	p.participants = append(p.participants, participant)
 
 	return nil
 }
 
-func (p *ecpSessionProvider) CloseSessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+func (p *ecpSessionProvider) CloseSessionParticipants(context.Context, *Session) ([]SessionParticipant, error) {
 	return p.participants, nil
 }
 
-func (p *ecpSessionProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+func (p *ecpSessionProvider) SessionParticipants(context.Context, *Session) ([]SessionParticipant, error) {
 	return p.participants, nil
 }
 
@@ -840,11 +841,11 @@ func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProvider
 
 	test := signatureTestIDP(t)
 	test.SP.SignatureMethod = ""
-	test.IDP.ECPURL = mustParseURL(ecpTestURL)
-	test.IDP.Observer = logObserver(io.Discard)
+	test.Config().ECPURL = mustParseURL(ecpTestURL)
+	test.Config().Observer = logObserver(io.Discard)
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID != test.SP.MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
@@ -866,7 +867,7 @@ func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProvider
 		NameID:     "alice",
 		UserName:   "alice",
 	}}
-	test.IDP.SessionProvider = provider
+	useSessionProvider(&test.IDP, provider)
 
 	return test, provider
 }
@@ -1024,12 +1025,12 @@ func boolPointer(v bool) *bool {
 
 type failingAssertionMaker struct{}
 
-func (failingAssertionMaker) MakeAssertion(*IdpAuthnRequest, *Session) error {
+func (failingAssertionMaker) MakeAssertion(context.Context, *IdpAuthnRequest, *Session) error {
 	return errors.New("the directory is unavailable")
 }
 
 type closedParticipantsECPProvider struct{ ecpSessionProvider }
 
-func (*closedParticipantsECPProvider) AddSessionParticipant(*http.Request, *Session, SessionParticipant) error {
+func (*closedParticipantsECPProvider) AddSessionParticipant(context.Context, *Session, SessionParticipant) error {
 	return ErrSessionParticipantsClosed
 }

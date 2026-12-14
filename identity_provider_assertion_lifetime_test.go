@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func TestIDPAssertionLifetime(t *testing.T) {
 	for _, lifetime := range []time.Duration{time.Second, 30 * time.Second, 10 * time.Minute} {
 		t.Run(lifetime.String(), func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.AssertionLifetime = lifetime
+			test.Config().AssertionLifetime = lifetime
 			req, err := lifetimeAssertion(t, test)
 			require.NoError(t, err)
 
@@ -40,14 +41,14 @@ func TestIDPAssertionLifetime(t *testing.T) {
 
 func TestIDPAssertionLifetimeNegative(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AssertionLifetime = -time.Second
+	test.Config().AssertionLifetime = -time.Second
 	_, err := lifetimeAssertion(t, test)
 	assert.ErrorContains(t, err, "AssertionLifetime")
 }
 
 func TestIDPAssertionLifetimeDoesNotChangeRequestAge(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AssertionLifetime = 10 * time.Minute
+	test.Config().AssertionLifetime = 10 * time.Minute
 	old := hardeningRequest(`ID="id-1"`, testNow().Add(-DefaultMaxIssueDelay-defaultMaxClockSkew), hardeningIssuer)
 
 	_, err := hardeningValidate(test, old)
@@ -56,11 +57,11 @@ func TestIDPAssertionLifetimeDoesNotChangeRequestAge(t *testing.T) {
 
 func TestIDPAssertionLifetimeShorterThanItsPrecision(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.MaxClockSkew = -1
+	test.Config().MaxClockSkew = -1
 	now := testNow().Add(600 * time.Microsecond)
 	testNow = func() time.Time { return now }
 
-	test.IDP.AssertionLifetime = 500 * time.Microsecond
+	test.Config().AssertionLifetime = 500 * time.Microsecond
 	_, err := lifetimeAssertion(t, test)
 	assert.ErrorContains(t, err, "millisecond")
 }
@@ -72,11 +73,11 @@ func TestIDPAssertionLifetimeOfItsPrecision(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.MaxClockSkew = tc.skew
+			test.Config().MaxClockSkew = tc.skew
 			now := testNow().Add(600 * time.Microsecond)
 			testNow = func() time.Time { return now }
 
-			test.IDP.AssertionLifetime = tc.lifetime
+			test.Config().AssertionLifetime = tc.lifetime
 			req, err := lifetimeAssertion(t, test)
 			require.NoError(t, err)
 
@@ -92,5 +93,5 @@ func lifetimeAssertion(t *testing.T, test *IdentityProviderTest) (*IdpAuthnReque
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
-	return req, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"})
+	return req, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"})
 }

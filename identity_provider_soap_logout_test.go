@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"errors"
 	"io"
@@ -31,7 +32,7 @@ func TestServeSOAPLogoutSuccess(t *testing.T) {
 	assert.Equal(t, response.InResponseTo, id)
 	assert.Equal(t, response.Destination, "")
 	require.NotNil(t, response.Issuer)
-	assert.Equal(t, response.Issuer.Value, test.IDP.MetadataURL.String())
+	assert.Equal(t, response.Issuer.Value, test.Config().MetadataURL.String())
 	assertLogoutStatus(t, response, StatusSuccess, "")
 
 	require.Len(t, provider.lookups, 1)
@@ -176,8 +177,8 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 
 func TestServeSOAPLogoutServiceProviderLookupError(t *testing.T) {
 	test, provider := soapLogoutTestIDP(t)
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
 			return nil, errors.New("storage unavailable")
 		},
 	}
@@ -191,7 +192,7 @@ func TestServeSOAPLogoutServiceProviderLookupError(t *testing.T) {
 
 func TestServeSOAPLogoutWithoutLogoutSessionProvider(t *testing.T) {
 	test, _ := soapLogoutTestIDP(t)
-	test.IDP.SessionProvider = &mockSessionProvider{}
+	useSessionProvider(&test.IDP, &mockSessionProvider{})
 	r, id := soapLogoutRequest(t, &test.SP, nil)
 
 	response := soapLogoutResponse(t, serveSOAPLogout(test, r))
@@ -296,8 +297,8 @@ func TestServeSOAPLogoutFaults(t *testing.T) {
 
 	t.Run("signing fails", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.IDP.Key = nil
-		test.IDP.Signer = nil
+		test.Config().Key = nil
+		test.Config().Signer = nil
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
 		w := serveSOAPLogout(test, r)
 		assert.Equal(t, soapFaultCode(t, w), "soapenv:Server")
@@ -315,27 +316,27 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 
 	t.Run("listed", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		services := test.IDP.Metadata().IDPSSODescriptors[0].SingleLogoutServices
+		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, append(append([]Endpoint{}, frontChannel...), soapEndpoint))
 	})
 
 	t.Run("without LogoutURL", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.IDP.LogoutURL = mustParseURL("")
-		services := test.IDP.Metadata().IDPSSODescriptors[0].SingleLogoutServices
+		test.Config().LogoutURL = mustParseURL("")
+		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, []Endpoint{soapEndpoint})
 	})
 
 	t.Run("without LogoutSessionProvider", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.IDP.SessionProvider = &mockSessionProvider{}
-		services := test.IDP.Metadata().IDPSSODescriptors[0].SingleLogoutServices
+		useSessionProvider(&test.IDP, &mockSessionProvider{})
+		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, frontChannel)
 	})
 
 	t.Run("unset", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
-		services := test.IDP.Metadata().IDPSSODescriptors[0].SingleLogoutServices
+		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, frontChannel)
 	})
 
@@ -343,7 +344,7 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		r, id := soapLogoutRequest(t, &test.SP, nil)
 		w := httptest.NewRecorder()
-		test.IDP.Handler().ServeHTTP(w, r)
+		test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 
 		response := soapLogoutResponse(t, w)
 		assert.Equal(t, response.InResponseTo, id)
@@ -353,8 +354,8 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 
 	t.Run("handler shared path", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
-		test.IDP.LogoutURL = test.IDP.SOAPLogoutURL
-		handler := test.IDP.Handler()
+		test.Config().LogoutURL = test.Config().SOAPLogoutURL
+		handler := test.IDP.Handler(context.Background())
 
 		r, id := soapLogoutRequest(t, &test.SP, nil)
 		w := httptest.NewRecorder()
@@ -373,11 +374,11 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 
 	t.Run("handler empty path", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.IDP.SOAPLogoutURL = mustParseURL("https://idp.example.com")
+		test.Config().SOAPLogoutURL = mustParseURL("https://idp.example.com")
 
 		r, id := soapLogoutRequest(t, &test.SP, nil)
 		w := httptest.NewRecorder()
-		test.IDP.Handler().ServeHTTP(w, r)
+		test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 
 		response := soapLogoutResponse(t, w)
 		assert.Equal(t, response.InResponseTo, id)
@@ -388,8 +389,8 @@ func soapLogoutTestIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProvi
 	t.Helper()
 
 	test, provider := logoutTestIDP(t)
-	test.IDP.SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
-	test.IDP.Observer = logObserver(io.Discard)
+	test.Config().SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
+	test.Config().Observer = logObserver(io.Discard)
 
 	return test, provider
 }
@@ -515,8 +516,8 @@ func soapLogoutServiceProviderB(t *testing.T, test *IdentityProviderTest) *Servi
 
 	a := &test.SP
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range []*ServiceProvider{a, &b} {
 				if serviceProviderID == sp.MetadataURL.String() {
 					return sp.Metadata(), nil

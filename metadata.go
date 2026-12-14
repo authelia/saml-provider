@@ -147,6 +147,30 @@ type EntityDescriptor struct {
 	Organization                  *Organization
 	ContactPeople                 []ContactPerson              `xml:"ContactPerson"`
 	AdditionalMetadataLocations   []AdditionalMetadataLocation `xml:"AdditionalMetadataLocation"`
+
+	// registration is what Registration returns, or nil if that is the metadata itself.
+	registration RegisteredServiceProvider
+}
+
+// GetEntityID implements RegisteredServiceProvider.
+func (m *EntityDescriptor) GetEntityID() string {
+	return m.EntityID
+}
+
+// GetMetadata implements RegisteredServiceProvider.
+func (m *EntityDescriptor) GetMetadata() *EntityDescriptor {
+	return m
+}
+
+// Registration returns the service provider that the ServiceProviderProvider returned, for metadata that an
+// IdentityProvider got from it, such as the ServiceProviderMetadata of a request. An application finds its own record of
+// the service provider in it with a type assertion, rather than by another lookup. It is m for any other metadata.
+func (m *EntityDescriptor) Registration() RegisteredServiceProvider {
+	if m.registration == nil {
+		return m
+	}
+
+	return m.registration
 }
 
 // AdditionalMetadataLocation represents the SAML element AdditionalMetadataLocation, which says where there is more

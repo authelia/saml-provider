@@ -101,7 +101,7 @@ func TestMetadataQueryAnswers(t *testing.T) {
 			}
 
 			for range 2 {
-				_, err := q.GetServiceProvider(nil, sp1)
+				_, err := q.GetServiceProvider(context.Background(), sp1)
 				assert.ErrorContains(t, err, tc.err)
 				assert.NotErrorIs(t, err, os.ErrNotExist)
 			}
@@ -189,7 +189,7 @@ func TestMetadataQueryServesWhatItHasOnFailure(t *testing.T) {
 
 			rt.clock.Advance(time.Second)
 
-			_, err := q.GetServiceProvider(nil, sp1)
+			_, err := q.GetServiceProvider(context.Background(), sp1)
 			assert.Error(t, err)
 		})
 	}
@@ -207,7 +207,7 @@ func TestMetadataQueryConcurrentLookups(t *testing.T) {
 	first := make(chan error, 1)
 
 	go func() {
-		_, err := q.GetServiceProvider(httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), sp1)
+		_, err := q.GetServiceProvider(ctx, sp1)
 		first <- err
 	}()
 
@@ -235,14 +235,14 @@ func TestMetadataQueryMaxRequests(t *testing.T) {
 
 	q.requests <- struct{}{}
 
-	_, err := q.GetServiceProvider(nil, sp1)
+	_, err := q.GetServiceProvider(context.Background(), sp1)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.ErrorContains(t, err, "too many requests")
 	assert.Equal(t, 0, s.count())
 
 	<-q.requests
 
-	_, err = q.GetServiceProvider(nil, sp2)
+	_, err = q.GetServiceProvider(context.Background(), sp2)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	close(s.block)
 }
@@ -320,7 +320,7 @@ func TestMetadataQueryUnsigned(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = q.GetServiceProvider(nil, sp1)
+	_, err = q.GetServiceProvider(context.Background(), sp1)
 	assert.ErrorContains(t, err, "not https")
 	assert.Equal(t, 0, plain.count())
 }
@@ -454,16 +454,16 @@ func (rt *resolverTest) query(s *metadataResponder, opts ServiceProviderMetadata
 func queryServes(t *testing.T, q *ServiceProviderMetadataQuery, entityID string) {
 	t.Helper()
 
-	metadata, err := q.GetServiceProvider(nil, entityID)
+	metadata, err := q.GetServiceProvider(context.Background(), entityID)
 	if assert.NoError(t, err) {
-		assert.Equal(t, entityID, metadata.EntityID)
+		assert.Equal(t, entityID, metadata.GetEntityID())
 	}
 }
 
 func queryNotExist(t *testing.T, q *ServiceProviderMetadataQuery, entityID string) {
 	t.Helper()
 
-	metadata, err := q.GetServiceProvider(nil, entityID)
+	metadata, err := q.GetServiceProvider(context.Background(), entityID)
 	assert.Nil(t, metadata)
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }

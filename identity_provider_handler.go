@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"mime"
 	"net/http"
@@ -13,6 +14,9 @@ import (
 // AssertionIDRequestServiceURL, AssertionURIURL, ManageNameIDURL, SOAPManageNameIDURL and NameIDMappingURL. A URL
 // with an empty path is served at "/". AssertionURIURL is only served with an AssertionStore and a
 // URIRequesterAuthenticator.
+//
+// The URLs are those that the Config has for ctx when Handler is called, so for a Config whose URLs depend on the
+// context, a handler is needed for each.
 //
 // URLs may share a path, and Handler doesn't panic when they do. A request that is not a SOAP request, which is a
 // POST with a text/xml body that no front-channel binding sends, goes to the front-channel service of its path:
@@ -29,54 +33,54 @@ import (
 // A SOAP request that can't be read, or whose message has no service at the path, goes to the first service on the
 // SOAP binding there, in the order above, which refuses it as it would at a path of its own. So does any other
 // request at a path with no front-channel service.
-func (idp *IdentityProvider) Handler() http.Handler {
+func (idp *IdentityProvider) Handler(ctx context.Context) http.Handler {
 	routes := &handlerRoutes{byPath: map[string]*handlerRoute{}}
 
-	routes.addFront(idp.MetadataURL, idp.ServeMetadata)
-	routes.addFront(idp.SSOURL, idp.ServeSSO)
+	routes.addFront(idp.Config.GetMetadataURL(ctx), idp.ServeMetadata)
+	routes.addFront(idp.Config.GetSSOURL(ctx), idp.ServeSSO)
 
-	if idp.LogoutURL.String() != "" {
-		routes.addFront(idp.LogoutURL, idp.ServeSLO)
+	if urlString(idp.Config.GetLogoutURL(ctx)) != "" {
+		routes.addFront(idp.Config.GetLogoutURL(ctx), idp.ServeSLO)
 	}
 
-	if idp.SOAPLogoutURL.String() != "" {
-		routes.addSOAP(idp.SOAPLogoutURL, "LogoutRequest", idp.ServeSOAPLogout)
+	if urlString(idp.Config.GetSOAPLogoutURL(ctx)) != "" {
+		routes.addSOAP(idp.Config.GetSOAPLogoutURL(ctx), "LogoutRequest", idp.ServeSOAPLogout)
 	}
 
-	if idp.ECPURL.String() != "" {
-		routes.addSOAP(idp.ECPURL, "AuthnRequest", idp.ServeECP)
+	if urlString(idp.Config.GetECPURL(ctx)) != "" {
+		routes.addSOAP(idp.Config.GetECPURL(ctx), "AuthnRequest", idp.ServeECP)
 	}
 
-	if idp.artifactEnabled() {
-		routes.addSOAP(idp.ArtifactResolutionURL, "ArtifactResolve", idp.ServeArtifactResolution)
+	if idp.artifactEnabled(ctx) {
+		routes.addSOAP(idp.Config.GetArtifactResolutionURL(ctx), "ArtifactResolve", idp.ServeArtifactResolution)
 	}
 
-	if idp.AttributeServiceURL.String() != "" {
-		routes.addSOAP(idp.AttributeServiceURL, attributeQueryMessage, idp.ServeAttributeQuery)
+	if urlString(idp.Config.GetAttributeServiceURL(ctx)) != "" {
+		routes.addSOAP(idp.Config.GetAttributeServiceURL(ctx), attributeQueryMessage, idp.ServeAttributeQuery)
 	}
 
-	if idp.AuthnQueryServiceURL.String() != "" {
-		routes.addSOAP(idp.AuthnQueryServiceURL, authnQueryMessage, idp.ServeAuthnQuery)
+	if urlString(idp.Config.GetAuthnQueryServiceURL(ctx)) != "" {
+		routes.addSOAP(idp.Config.GetAuthnQueryServiceURL(ctx), authnQueryMessage, idp.ServeAuthnQuery)
 	}
 
-	if idp.AssertionIDRequestServiceURL.String() != "" {
-		routes.addSOAP(idp.AssertionIDRequestServiceURL, assertionIDRequestMessage, idp.ServeAssertionIDRequest)
+	if urlString(idp.Config.GetAssertionIDRequestServiceURL(ctx)) != "" {
+		routes.addSOAP(idp.Config.GetAssertionIDRequestServiceURL(ctx), assertionIDRequestMessage, idp.ServeAssertionIDRequest)
 	}
 
-	if idp.assertionURIEnabled() {
-		routes.addFront(idp.AssertionURIURL, idp.ServeAssertionURI)
+	if idp.assertionURIEnabled(ctx) {
+		routes.addFront(idp.Config.GetAssertionURIURL(ctx), idp.ServeAssertionURI)
 	}
 
-	if idp.ManageNameIDURL.String() != "" {
-		routes.addFront(idp.ManageNameIDURL, idp.ServeManageNameID)
+	if urlString(idp.Config.GetManageNameIDURL(ctx)) != "" {
+		routes.addFront(idp.Config.GetManageNameIDURL(ctx), idp.ServeManageNameID)
 	}
 
-	if idp.SOAPManageNameIDURL.String() != "" {
-		routes.addSOAP(idp.SOAPManageNameIDURL, "ManageNameIDRequest", idp.ServeSOAPManageNameID)
+	if urlString(idp.Config.GetSOAPManageNameIDURL(ctx)) != "" {
+		routes.addSOAP(idp.Config.GetSOAPManageNameIDURL(ctx), "ManageNameIDRequest", idp.ServeSOAPManageNameID)
 	}
 
-	if idp.NameIDMappingURL.String() != "" {
-		routes.addSOAP(idp.NameIDMappingURL, "NameIDMappingRequest", idp.ServeNameIDMapping)
+	if urlString(idp.Config.GetNameIDMappingURL(ctx)) != "" {
+		routes.addSOAP(idp.Config.GetNameIDMappingURL(ctx), "NameIDMappingRequest", idp.ServeNameIDMapping)
 	}
 
 	mux := http.NewServeMux()
@@ -218,4 +222,9 @@ func isSOAPRequest(r *http.Request) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 
 	return err == nil && mediaType == "text/xml"
+}
+
+// urlString returns u as a string, which the String method can't do for the result of a call.
+func urlString(u url.URL) string {
+	return u.String()
 }

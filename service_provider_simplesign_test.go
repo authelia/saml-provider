@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"encoding/base64"
 	"errors"
@@ -120,7 +121,7 @@ func TestSPSimpleSignResponseOfAnExpiredCertificate(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
 	test.SP.IgnoreSigningCertificateValidityPeriod = false
 	now := testNow()
-	useIdentityProviderKeys(&test.SP, certificateOfKey(t, test.IDP.Key.(crypto.Signer), now.Add(-2*time.Hour), now.Add(-time.Hour)))
+	useIdentityProviderKeys(&test.SP, certificateOfKey(t, test.Config().Key.(crypto.Signer), now.Add(-2*time.Hour), now.Add(-time.Hour)))
 
 	form := simpleSignedForm(t, identityProviderAsPeer(test), "SAMLResponse", string(receivedXML(t, response)), "relay")
 	_, err := parsePostedResponse(t, &test.SP, form)
@@ -187,11 +188,11 @@ func TestSPSimpleSignResponseWithEnvelopedSignatures(t *testing.T) {
 
 func TestSPRequestsAndReceivesASimpleSignResponse(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.SP.IDPMetadata = test.IDP.Metadata()
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return test.SP.Metadata(), nil },
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return test.SP.Metadata(), nil },
 	}
-	test.IDP.SessionProvider = &mockSessionProvider{GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+	test.Config().SessionProvider = &mockSessionProvider{GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 		return &Session{ID: "session", NameID: "alice", UserName: "alice"}
 	}}
 
@@ -219,7 +220,7 @@ func TestSPRequestsAndReceivesASimpleSignResponse(t *testing.T) {
 func TestSPSendsSimpleSignAuthnRequest(t *testing.T) {
 	for _, relayState := range []string{"relay", ""} {
 		test := signatureTestIDP(t)
-		test.SP.IDPMetadata = test.IDP.Metadata()
+		test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 		form, err := test.SP.MakePostSimpleSignAuthenticationRequest(relayState)
 		require.NoError(t, err)
@@ -242,7 +243,7 @@ func TestSPSendsSimpleSignAuthnRequest(t *testing.T) {
 
 func TestSPSendsUnsignedSimpleSignAuthnRequest(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SignatureMethod = ""
 
 	form, err := test.SP.MakePostSimpleSignAuthenticationRequest("relay")
@@ -459,7 +460,7 @@ func TestSPMetadataListsSimpleSign(t *testing.T) {
 }
 
 func identityProviderAsPeer(test *IdentityProviderTest) *ServiceProvider {
-	return &ServiceProvider{Key: test.IDP.Key.(crypto.Signer), Certificate: test.IDP.Certificate}
+	return &ServiceProvider{Key: test.Config().Key.(crypto.Signer), Certificate: test.Config().Certificate}
 }
 
 func formValues(body string) url.Values {

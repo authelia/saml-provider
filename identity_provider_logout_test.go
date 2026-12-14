@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -104,8 +105,8 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 			Location:         "https://sp.example.com/saml2/slo-request",
 			ResponseLocation: "https://sp.example.com/saml2/slo-response",
 		}}
-		test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+			GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 		}
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
 		location, response := redirectedLogoutResponse(t, serveSLO(test, r))
@@ -322,10 +323,27 @@ func TestServeSLOLookupFailure(t *testing.T) {
 	assert.Len(t, provider.terminated, 0)
 }
 
+func TestServeSLOWithASeparateSessionProvider(t *testing.T) {
+	test, provider := logoutTestIDP(t)
+	test.Config().SessionProvider = &mockSessionProvider{}
+
+	r, _ := redirectLogoutRequest(t, &test.SP, nil)
+	_, response := redirectedLogoutResponse(t, serveSLO(test, r))
+	assert.Equal(t, StatusSuccess, response.Status.StatusCode.Value)
+	assert.Len(t, provider.terminated, 1)
+
+	test.Config().SessionProvider, test.Store().LogoutSessionProvider = provider, nil
+
+	r, _ = redirectLogoutRequest(t, &test.SP, nil)
+	_, response = redirectedLogoutResponse(t, serveSLO(test, r))
+	assert.Equal(t, StatusResponder, response.Status.StatusCode.Value)
+	assert.Len(t, provider.terminated, 1)
+}
+
 func TestServeSLOReportsTerminationFailure(t *testing.T) {
 	t.Run("not supported", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
-		test.IDP.SessionProvider = &mockSessionProvider{}
+		useSessionProvider(&test.IDP, &mockSessionProvider{})
 		r, id := redirectLogoutRequest(t, &test.SP, nil)
 		location, response := redirectedLogoutResponse(t, serveSLO(test, r))
 		assert.Equal(t, response.InResponseTo, id)
@@ -359,8 +377,8 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 func TestServeSLOSignsWithECDSA(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	key, certificate := ecdsaIdentityProviderKey(t, test)
-	test.IDP.Key, test.IDP.Certificate = key, certificate
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.Config().Key, test.Config().Certificate = key, certificate
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	for binding, request := range map[string]func(*testing.T, *ServiceProvider, func(*LogoutRequest)) (*http.Request, string){
 		"redirect": redirectLogoutRequest,
@@ -391,7 +409,7 @@ func TestServeSLOSignsWithECDSA(t *testing.T) {
 
 func TestIdentityProviderLogoutMetadataAndHandler(t *testing.T) {
 	test, provider := logoutTestIDP(t)
-	services := test.IDP.Metadata().IDPSSODescriptors[0].SingleLogoutServices
+	services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 	assert.Equal(t, services, []Endpoint{
 		{Binding: HTTPRedirectBinding, Location: logoutTestSLOURL},
 		{Binding: HTTPPostBinding, Location: logoutTestSLOURL},
@@ -400,7 +418,7 @@ func TestIdentityProviderLogoutMetadataAndHandler(t *testing.T) {
 
 	r, _ := redirectLogoutRequest(t, &test.SP, nil)
 	w := httptest.NewRecorder()
-	test.IDP.Handler().ServeHTTP(w, r)
+	test.IDP.Handler(context.Background()).ServeHTTP(w, r)
 	assert.Equal(t, w.Code, http.StatusFound)
 	assert.Len(t, provider.terminated, 1)
 }
@@ -439,13 +457,13 @@ type logoutSessionProvider struct {
 	err         error
 }
 
-func (p *logoutSessionProvider) GetLogoutSessions(_ *http.Request, req *IdpLogoutRequest) ([]*Session, error) {
+func (p *logoutSessionProvider) GetLogoutSessions(_ context.Context, _ *http.Request, req *IdpLogoutRequest) ([]*Session, error) {
 	p.lookups = append(p.lookups, req)
 
 	return p.sessions, p.lookupError
 }
 
-func (p *logoutSessionProvider) TerminateSession(w http.ResponseWriter, _ *http.Request, session *Session) error {
+func (p *logoutSessionProvider) TerminateSession(_ context.Context, w http.ResponseWriter, _ *http.Request, session *Session) error {
 	p.terminated = append(p.terminated, session)
 
 	http.SetCookie(w, &http.Cookie{Name: "session", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
@@ -456,13 +474,13 @@ func (p *logoutSessionProvider) TerminateSession(w http.ResponseWriter, _ *http.
 func logoutTestIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProvider) {
 	t.Helper()
 	test := signatureTestIDP(t)
-	test.IDP.LogoutURL = mustParseURL(logoutTestSLOURL)
+	test.Config().LogoutURL = mustParseURL(logoutTestSLOURL)
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.LogoutBindings = []string{HTTPRedirectBinding, HTTPPostBinding}
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	provider := &logoutSessionProvider{sessions: []*Session{{ID: "session-one", NameID: "alice", Index: "index-one"}}}
-	test.IDP.SessionProvider = provider
+	useSessionProvider(&test.IDP, provider)
 
 	return test, provider
 }

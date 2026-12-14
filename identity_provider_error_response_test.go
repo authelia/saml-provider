@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -26,14 +27,14 @@ func TestWriteErrorResponseWritesSignedStatus(t *testing.T) {
 	doc, response := postedResponse(t, w.Body.String())
 	assert.Equal(t, response.InResponseTo, "id-request")
 	assert.Equal(t, response.Destination, "https://sp.example.com/saml2/acs")
-	assert.Equal(t, response.Issuer.Value, test.IDP.MetadataURL.String())
+	assert.Equal(t, response.Issuer.Value, test.Config().MetadataURL.String())
 	assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
 	require.NotNil(t, response.Status.StatusCode.StatusCode)
 	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusNoPassive)
 	require.NotNil(t, response.Status.StatusMessage)
 	assert.Equal(t, response.Status.StatusMessage.Value, "cannot <authenticate> passively")
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	assert.NoError(t, test.SP.validateSignature(doc.Root()))
 
 	doc.Root().FindElement("./Status/StatusCode").CreateAttr("Value", StatusSuccess)
@@ -73,7 +74,7 @@ func TestWriteErrorResponseOfPlainError(t *testing.T) {
 
 func TestWriteErrorResponseDropsExistingAssertion(t *testing.T) {
 	_, req := errorResponseRequest(t)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())
 
 	w := httptest.NewRecorder()

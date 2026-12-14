@@ -23,7 +23,7 @@ func TestSendManageNameIDRequestNewID(t *testing.T) {
 
 	request := sp.requests[0]
 
-	assert.Equal(t, request.Issuer.Value, test.IDP.MetadataURL.String())
+	assert.Equal(t, request.Issuer.Value, test.Config().MetadataURL.String())
 	assert.Equal(t, request.Issuer.Format, string(EntityNameIDFormat))
 	assert.Equal(t, request.Version, "2.0")
 	assert.Equal(t, request.Destination, server.URL+"/saml2/mni")
@@ -71,7 +71,7 @@ func TestSendManageNameIDRequestEncrypted(t *testing.T) {
 
 func TestSendManageNameIDRequestCannotEncrypt(t *testing.T) {
 	test, sp, _ := sendManageNameIDFixture(t)
-	test.IDP.EncryptionKeyEnforcer = nil
+	test.Config().EncryptionKeyEnforcer = nil
 
 	err := sendManageNameID(test, NameIDChange{NameID: *testNameID(test, &test.SP), NewID: "p-alice-2", Encrypt: true})
 	assert.ErrorContains(t, err, "cannot encrypt the name identifier management request")
@@ -248,7 +248,7 @@ func TestSendManageNameIDRequestUnsignedResponse(t *testing.T) {
 
 	t.Run("over http", func(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t)
-		test.IDP.AllowInsecureServiceProviderEndpoints = true
+		test.Config().AllowInsecureServiceProviderEndpoints = true
 
 		sp := &manageNameIDSP{unsigned: true}
 		server := httptest.NewUnstartedServer(nil)
@@ -369,7 +369,7 @@ func (m *manageNameIDSP) serve(t *testing.T, test *IdentityProviderTest, server 
 
 	t.Cleanup(server.Close)
 
-	test.IDP.HTTPClient = server.Client()
+	test.Config().HTTPClient = server.Client()
 
 	nameIDTestServiceProviders(test, func(metadata *EntityDescriptor) {
 		metadata.SPSSODescriptors[0].ManageNameIDServices = []Endpoint{

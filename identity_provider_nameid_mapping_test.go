@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -37,7 +38,7 @@ func TestNameIDMappingAllowed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, *nameID, NameID{
 		Format:          string(PersistentNameIDFormat),
-		NameQualifier:   f.test.IDP.MetadataURL.String(),
+		NameQualifier:   f.test.Config().MetadataURL.String(),
 		SPNameQualifier: f.b.MetadataURL.String(),
 		SPProvidedID:    "b-alias",
 		Value:           "b-alice",
@@ -94,7 +95,7 @@ func TestNameIDMappingToRequester(t *testing.T) {
 	f.send(t, nameIDMappingOptions{mutate: self}).checkNoIdentifier(t, StatusRequester, StatusInvalidNameIDPolicy)
 	assert.Len(t, f.provider.calls, 0)
 
-	f.test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
+	f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
 		f.a.MetadataURL.String(): {f.a.MetadataURL.String()},
 	}}
 
@@ -105,7 +106,7 @@ func TestNameIDMappingToRequester(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, *nameID, NameID{
 		Format:          string(EmailAddressNameIDFormat),
-		NameQualifier:   f.test.IDP.MetadataURL.String(),
+		NameQualifier:   f.test.Config().MetadataURL.String(),
 		SPNameQualifier: f.a.MetadataURL.String(),
 		Value:           "alice@example.com",
 	})
@@ -141,17 +142,17 @@ func TestNameIDMappingDenied(t *testing.T) {
 		mutate    func(f *nameIDMappingFixture) func(*NameIDMappingRequest)
 	}{
 		"no policy": {
-			configure: func(f *nameIDMappingFixture) { f.test.IDP.NameIDMappingPolicy = nil },
+			configure: func(f *nameIDMappingFixture) { f.test.Config().NameIDMappingPolicy = nil },
 		},
 		"empty policy": {
-			configure: func(f *nameIDMappingFixture) { f.test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{} },
+			configure: func(f *nameIDMappingFixture) { f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{} },
 		},
 		"another target": {
 			mutate: func(f *nameIDMappingFixture) func(*NameIDMappingRequest) { return target(f.c.MetadataURL.String()) },
 		},
 		"another requester": {
 			configure: func(f *nameIDMappingFixture) {
-				f.test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
+				f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
 					f.c.MetadataURL.String(): {f.b.MetadataURL.String()},
 				}}
 			},
@@ -175,7 +176,7 @@ func TestNameIDMappingDenied(t *testing.T) {
 		},
 		"allowed target whose encryption key is refused": {
 			configure: func(f *nameIDMappingFixture) {
-				f.test.IDP.EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 4096}
+				f.test.Config().EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 4096}
 			},
 		},
 	} {
@@ -202,7 +203,7 @@ func TestNameIDMappingCustomPolicy(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
 	policy := &recordingMappingPolicy{}
-	f.test.IDP.NameIDMappingPolicy = policy
+	f.test.Config().NameIDMappingPolicy = policy
 
 	f.send(t, nameIDMappingOptions{}).checkNoIdentifier(t, StatusRequester, StatusInvalidNameIDPolicy)
 	assert.Equal(t, policy.requester, f.a.MetadataURL.String())
@@ -277,7 +278,7 @@ func TestNameIDMappingUnidentifiedIsNeverMapped(t *testing.T) {
 	f.provider.err = nil
 
 	always := &alwaysMappingProvider{}
-	f.test.IDP.NameIDProvider = always
+	f.test.Config().NameIDProvider = always
 
 	f.send(t, nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) {
 		var err error
@@ -301,23 +302,23 @@ func TestNameIDMappingFromTransient(t *testing.T) {
 func TestNameIDMappingWithoutProvider(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
-	assert.Equal(t, f.test.IDP.Metadata().IDPSSODescriptors[0].NameIDMappingServices, []Endpoint{
+	assert.Equal(t, f.test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDMappingServices, []Endpoint{
 		{Binding: SOAPBinding, Location: nameIDMappingTestURL},
 	})
-	assert.Len(t, f.test.IDP.Metadata().IDPSSODescriptors[0].ManageNameIDServices, 0)
+	assert.Len(t, f.test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].ManageNameIDServices, 0)
 
-	f.test.IDP.NameIDProvider = nil
+	f.test.Config().NameIDProvider = nil
 
 	f.send(t, nameIDMappingOptions{}).checkNoIdentifier(t, StatusResponder, StatusRequestUnsupported)
-	assert.Len(t, f.test.IDP.Metadata().IDPSSODescriptors[0].NameIDMappingServices, 0)
+	assert.Len(t, f.test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDMappingServices, 0)
 
-	f.test.IDP.NameIDProvider = f.provider
-	f.test.IDP.NameIDMappingPolicy = nil
-	assert.Len(t, f.test.IDP.Metadata().IDPSSODescriptors[0].NameIDMappingServices, 0)
+	f.test.Config().NameIDProvider = f.provider
+	f.test.Config().NameIDMappingPolicy = nil
+	assert.Len(t, f.test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDMappingServices, 0)
 
-	f.test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{}
-	f.test.IDP.NameIDMappingURL = mustParseURL("")
-	assert.Len(t, f.test.IDP.Metadata().IDPSSODescriptors[0].NameIDMappingServices, 0)
+	f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{}
+	f.test.Config().NameIDMappingURL = mustParseURL("")
+	assert.Len(t, f.test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDMappingServices, 0)
 }
 
 func TestNameIDMappingProviderResult(t *testing.T) {
@@ -340,7 +341,7 @@ func TestNameIDMappingProviderResult(t *testing.T) {
 			if tc.err != nil {
 				f.provider.err = tc.err
 			} else {
-				f.test.IDP.NameIDProvider = &alwaysMappingProvider{nameID: tc.nameID}
+				f.test.Config().NameIDProvider = &alwaysMappingProvider{nameID: tc.nameID}
 			}
 
 			f.send(t, nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) {
@@ -353,7 +354,7 @@ func TestNameIDMappingProviderResult(t *testing.T) {
 
 	t.Run("nil", func(t *testing.T) {
 		f := newNameIDMappingFixture(t)
-		f.test.IDP.NameIDProvider = nilMappingProvider{}
+		f.test.Config().NameIDProvider = nilMappingProvider{}
 
 		f.send(t, nameIDMappingOptions{}).checkNoIdentifier(t, StatusRequester, StatusUnknownPrincipal)
 	})
@@ -388,7 +389,7 @@ func TestNameIDMappingRejectsUnauthenticatedRequests(t *testing.T) {
 func TestNameIDMappingRejectsAlteredRequest(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
-	f.test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
+	f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
 		f.a.MetadataURL.String(): {f.b.MetadataURL.String(), f.c.MetadataURL.String()},
 	}}
 
@@ -500,7 +501,7 @@ func TestServeNameIDMappingEnvelope(t *testing.T) {
 
 	t.Run("handler", func(t *testing.T) {
 		w := httptest.NewRecorder()
-		f.test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, nameIDMappingTestURL, nil))
+		f.test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, nameIDMappingTestURL, nil))
 		assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 	})
 
@@ -535,7 +536,7 @@ func TestNameIDMappingRefusesReplay(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
 	store := newRecordingReplayStore()
-	f.test.IDP.ReplayStore = store
+	f.test.Store().ReplayStore = store
 
 	target := f.b.MetadataURL.String()
 
@@ -592,7 +593,7 @@ type nameIDMappingProvider struct {
 	err    error
 }
 
-func (p *nameIDMappingProvider) MapNameID(_ *http.Request, req *IdpNameIDMappingRequest) (*NameID, error) {
+func (p *nameIDMappingProvider) MapNameID(_ context.Context, _ *http.Request, req *IdpNameIDMappingRequest) (*NameID, error) {
 	p.calls = append(p.calls, *req)
 
 	if p.err != nil {
@@ -622,8 +623,8 @@ func newNameIDMappingFixture(t *testing.T) *nameIDMappingFixture {
 	t.Helper()
 
 	test := signatureTestIDP(t)
-	test.IDP.Observer = logObserver(io.Discard)
-	test.IDP.NameIDMappingURL = mustParseURL(nameIDMappingTestURL)
+	test.Config().Observer = logObserver(io.Discard)
+	test.Config().NameIDMappingURL = mustParseURL(nameIDMappingTestURL)
 
 	f := &nameIDMappingFixture{test: test, a: &test.SP}
 
@@ -645,13 +646,13 @@ func newNameIDMappingFixture(t *testing.T) *nameIDMappingFixture {
 			f.c.MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "c-alice"},
 		},
 	}}
-	test.IDP.NameIDProvider = f.provider
-	test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
+	test.Config().NameIDProvider = f.provider
+	test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
 		f.a.MetadataURL.String(): {f.b.MetadataURL.String()},
 	}}
 
 	for _, sp := range []*ServiceProvider{f.a, f.b, f.c} {
-		sp.IDPMetadata = test.IDP.Metadata()
+		sp.IDPMetadata = test.IDP.Metadata(context.Background())
 	}
 
 	nameIDTestServiceProviders(test, nil, f.a, f.b, f.c)
@@ -714,7 +715,7 @@ func (f *nameIDMappingFixture) send(t *testing.T, opts nameIDMappingOptions) nam
 
 	assert.Equal(t, result.Response.Version, "2.0")
 	require.NotNil(t, result.Response.Issuer)
-	assert.Equal(t, result.Response.Issuer.Value, f.test.IDP.MetadataURL.String())
+	assert.Equal(t, result.Response.Issuer.Value, f.test.Config().MetadataURL.String())
 	assert.Equal(t, result.Response.Issuer.Format, string(EntityNameIDFormat))
 	assert.Equal(t, result.Response.Destination, "")
 
@@ -745,7 +746,7 @@ type recordingMappingPolicy struct {
 	allow             bool
 }
 
-func (p *recordingMappingPolicy) AllowNameIDMapping(_ *http.Request, requester, target *EntityDescriptor) bool {
+func (p *recordingMappingPolicy) AllowNameIDMapping(_ context.Context, _ *http.Request, requester, target *EntityDescriptor) bool {
 	p.requester, p.target = requester.EntityID, target.EntityID
 
 	return p.allow
@@ -757,7 +758,7 @@ type alwaysMappingProvider struct {
 	nameID NameID
 }
 
-func (p *alwaysMappingProvider) MapNameID(*http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
+func (p *alwaysMappingProvider) MapNameID(context.Context, *http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
 	p.calls++
 
 	if p.nameID.Value == "" {
@@ -771,6 +772,6 @@ func (p *alwaysMappingProvider) MapNameID(*http.Request, *IdpNameIDMappingReques
 
 type nilMappingProvider struct{ DefaultNameIDProvider }
 
-func (nilMappingProvider) MapNameID(*http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
+func (nilMappingProvider) MapNameID(context.Context, *http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
 	return nil, nil
 }

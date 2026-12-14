@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
@@ -16,9 +17,9 @@ import (
 func TestIDPEntityIDDefaultsToMetadataURL(t *testing.T) {
 	test, req := entityIDRequest(t, "")
 
-	assert.Equal(t, test.IDP.Metadata().EntityID, "https://idp.example.com/saml/metadata")
+	assert.Equal(t, test.IDP.Metadata(context.Background()).EntityID, "https://idp.example.com/saml/metadata")
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 	assert.Equal(t, req.Assertion.Issuer.Value, "https://idp.example.com/saml/metadata")
 	assert.Equal(t, req.Assertion.Subject.NameID.NameQualifier, "https://idp.example.com/saml/metadata")
 }
@@ -26,10 +27,10 @@ func TestIDPEntityIDDefaultsToMetadataURL(t *testing.T) {
 func TestIDPEntityIDInMetadata(t *testing.T) {
 	test, _ := entityIDRequest(t, entityIDTestValue)
 
-	assert.Equal(t, test.IDP.Metadata().EntityID, entityIDTestValue)
+	assert.Equal(t, test.IDP.Metadata(context.Background()).EntityID, entityIDTestValue)
 
 	w := httptest.NewRecorder()
-	test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.IDP.MetadataURL.String(), nil))
+	test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.Config().MetadataURL.String(), nil))
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
 	var metadata EntityDescriptor
@@ -40,7 +41,7 @@ func TestIDPEntityIDInMetadata(t *testing.T) {
 func TestIDPEntityIDInAssertion(t *testing.T) {
 	_, req := entityIDRequest(t, entityIDTestValue)
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 	assert.Equal(t, req.Assertion.Issuer.Value, entityIDTestValue)
 	assert.Equal(t, req.Assertion.Subject.NameID.NameQualifier, entityIDTestValue)
 
@@ -63,8 +64,8 @@ func TestIDPEntityIDInErrorResponse(t *testing.T) {
 
 func TestIDPEntityIDInLogoutResponse(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.IDP.EntityID = entityIDTestValue
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.Config().EntityID = entityIDTestValue
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	r, id := postLogoutRequest(t, &test.SP, nil)
 	encoded, _, response := postedLogoutResponse(t, serveSLO(test, r))
@@ -75,7 +76,7 @@ func TestIDPEntityIDInLogoutResponse(t *testing.T) {
 
 func TestIDPEntityIDInLogoutRequest(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.IDP.EntityID = entityIDTestValue
+	test.Config().EntityID = entityIDTestValue
 
 	state := &LogoutState{ExpireTime: testNow().Add(time.Minute)}
 	participant := &LogoutParticipant{NameID: NameID{Value: "alice"}}
@@ -88,13 +89,13 @@ func TestIDPEntityIDInLogoutRequest(t *testing.T) {
 
 func TestIDPEntityIDInArtifactSourceID(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.IDP.EntityID = entityIDTestValue
+	test.Config().EntityID = entityIDTestValue
 
 	message := etree.NewElement("samlp:Response")
 
 	artifact, _, err := test.IDP.issueArtifact(t.Context(), test.SP.EntityID, message)
 	require.NoError(t, err)
-	assert.Equal(t, artifact.SourceID, ArtifactSourceID(test.IDP.Metadata().EntityID))
+	assert.Equal(t, artifact.SourceID, ArtifactSourceID(test.IDP.Metadata(context.Background()).EntityID))
 	assert.Equal(t, artifact.SourceID, ArtifactSourceID(entityIDTestValue))
 }
 
@@ -108,11 +109,11 @@ func TestIDPRefusesInvalidEntityID(t *testing.T) {
 			test, req := entityIDRequest(t, entityID)
 
 			w := httptest.NewRecorder()
-			test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.IDP.MetadataURL.String(), nil))
+			test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.Config().MetadataURL.String(), nil))
 			assert.Equal(t, w.Code, http.StatusInternalServerError)
 			assert.False(t, strings.Contains(w.Body.String(), "EntityDescriptor"))
 
-			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 			assert.ErrorContains(t, req.MakeAssertionEl(), "entity ID")
 
 			w = httptest.NewRecorder()
@@ -135,7 +136,7 @@ func TestIDPAcceptsLongestEntityID(t *testing.T) {
 func TestIDPRefusesInvalidEntityIDInLogoutResponse(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	r, _ := postLogoutRequest(t, &test.SP, nil)
-	test.IDP.EntityID = "idp"
+	test.Config().EntityID = "idp"
 
 	w := serveSLO(test, r)
 	assert.Equal(t, w.Code, http.StatusInternalServerError)
@@ -145,7 +146,7 @@ func TestIDPRefusesInvalidEntityIDInLogoutResponse(t *testing.T) {
 func entityIDRequest(t *testing.T, entityID string) (*IdentityProviderTest, *IdpAuthnRequest) {
 	t.Helper()
 	test, req := errorResponseRequest(t)
-	test.IDP.EntityID = entityID
+	test.Config().EntityID = entityID
 
 	return test, req
 }

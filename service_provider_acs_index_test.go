@@ -12,9 +12,9 @@ func TestRequestAcsByIndex(t *testing.T) {
 		t.Run(binding, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.SP.RequestAcsByIndex = true
-			test.IDP.ArtifactResolutionURL = mustParseURL("https://idp.example.com/saml/artifact")
+			test.Config().ArtifactResolutionURL = mustParseURL("https://idp.example.com/saml/artifact")
 
-			request, err := test.SP.MakeAuthenticationRequest(test.IDP.SSOURL.String(), HTTPPostBinding, binding)
+			request, err := test.SP.MakeAuthenticationRequest(test.Config().SSOURL.String(), HTTPPostBinding, binding)
 			require.NoError(t, err)
 
 			el := request.Element()

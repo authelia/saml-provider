@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"testing"
 	"time"
@@ -89,9 +90,9 @@ func TestIDPSessionNotOnOrAfterParsedBySP(t *testing.T) {
 func sessionNotOnOrAfterAssertion(t *testing.T, include bool, session *Session) (*IdpAuthnRequest, error) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.IncludeSessionNotOnOrAfter = include
+	test.Config().IncludeSessionNotOnOrAfter = include
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
-	return req, DefaultAssertionMaker{}.MakeAssertion(req, session)
+	return req, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session)
 }

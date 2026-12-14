@@ -24,6 +24,6 @@ func newTestArtifactStore(capacity int) *MemoryArtifactStore {
 
 func holdCertificatesToValidity(test *IdentityProviderTest) {
 	testNow = FixedClock(test.Certificate.NotBefore.Add(time.Hour)).Now
-	test.IDP.IgnoreSigningCertificateValidityPeriod = false
+	test.Config().IgnoreSigningCertificateValidityPeriod = false
 	test.SP.IgnoreSigningCertificateValidityPeriod = false
 }

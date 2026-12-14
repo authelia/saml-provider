@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +14,7 @@ import (
 func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 	sp := test.SP.Metadata()
-	idpEntityID := test.IDP.Metadata().EntityID
+	idpEntityID := test.IDP.Metadata(context.Background()).EntityID
 
 	const other = "https://other-sp.example.com"
 
@@ -55,9 +56,9 @@ func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			idp := test.IDP
-			idp.SessionProvider = &fixedParticipantProvider{participants: tc.participants}
-			idp.LogoutNameIDValueOnly = tc.valueOnly
+			idp := *cloneIDP(&test.IDP)
+			useSessionProvider(&idp, &fixedParticipantProvider{participants: tc.participants})
+			idpConfig(&idp).LogoutNameIDValueOnly = tc.valueOnly
 
 			format := tc.sessionFormat
 			if format == "" {
@@ -77,16 +78,16 @@ func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 	}
 
 	t.Run("without service provider metadata", func(t *testing.T) {
-		idp := test.IDP
-		idp.SessionProvider = &fixedParticipantProvider{participants: []SessionParticipant{participant(sp.EntityID)}}
-		idp.LogoutNameIDValueOnly = true
+		idp := *cloneIDP(&test.IDP)
+		useSessionProvider(&idp, &fixedParticipantProvider{participants: []SessionParticipant{participant(sp.EntityID)}})
+		idpConfig(&idp).LogoutNameIDValueOnly = true
 
 		req := &IdpLogoutRequest{IDP: &idp, Request: LogoutRequest{NameID: &NameID{Value: "alice@example.com"}}}
 		require.NotNil(t, req.MatchesSession(nil, &Session{NameID: "alice@example.com", NameIDFormat: string(EmailAddressNameIDFormat)}))
 	})
 
 	t.Run("participants not tracked", func(t *testing.T) {
-		idp := test.IDP
+		idp := *cloneIDP(&test.IDP)
 
 		req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: email()}}
 		require.NoError(t, req.MatchesSession(nil, &Session{NameID: "alice@example.com", NameIDFormat: string(EmailAddressNameIDFormat)}))
@@ -157,7 +158,7 @@ func newParticipantCheckFixture(t *testing.T, f *propagationFixture) *ServicePro
 	t.Helper()
 
 	f.session.NameID, f.session.NameIDFormat = "alice@example.com", string(EmailAddressNameIDFormat)
-	f.test.IDP.SessionProvider = matchingLogoutSessionProvider{f.provider}
+	useSessionProvider(&f.test.IDP, matchingLogoutSessionProvider{f.provider})
 
 	c := *f.b
 	c.MetadataURL = mustParseURL("https://sp-c.example.com/saml2/metadata")
@@ -166,8 +167,8 @@ func newParticipantCheckFixture(t *testing.T, f *propagationFixture) *ServicePro
 	c.LogoutBindings = []string{HTTPRedirectBinding}
 	c.Key, c.Certificate = propagationServiceProviderKey(t)
 
-	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range []*ServiceProvider{f.a, f.b, &c} {
 				if serviceProviderID == sp.MetadataURL.String() {
 					return sp.Metadata(), nil
@@ -185,7 +186,7 @@ func (f *propagationFixture) sessionEmailNameID(sp *ServiceProvider) func(*Logou
 	return func(req *LogoutRequest) {
 		req.NameID = &NameID{
 			Format:          string(EmailAddressNameIDFormat),
-			NameQualifier:   f.test.IDP.Metadata().EntityID,
+			NameQualifier:   f.test.IDP.Metadata(context.Background()).EntityID,
 			SPNameQualifier: sp.MetadataURL.String(),
 			Value:           f.session.NameID,
 		}
