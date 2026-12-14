@@ -27,7 +27,7 @@ import (
 func TestValidateECDSAAcceptsXmlsec1Signature(t *testing.T) {
 	for _, name := range []string{"P-256", "P-384", "P-521"} {
 		t.Run(name, func(t *testing.T) {
-			assert.NoError(t, validateXmlsec1Fixture(t, name, func(signed string) string { return signed }))
+			assert.NoError(t, validateXmlsec1Fixture(t, name, name, func(signed string) string { return signed }))
 		})
 	}
 }
@@ -35,7 +35,7 @@ func TestValidateECDSAAcceptsXmlsec1Signature(t *testing.T) {
 func TestValidateECDSARejectsTamperedXmlsec1Signature(t *testing.T) {
 	for _, name := range []string{"P-256", "P-384", "P-521"} {
 		t.Run(name, func(t *testing.T) {
-			err := validateXmlsec1Fixture(t, name, func(signed string) string {
+			err := validateXmlsec1Fixture(t, name, name, func(signed string) string {
 				require.Contains(t, signed, "alice")
 				return strings.Replace(signed, "alice", "mallory", 1)
 			})
@@ -223,9 +223,9 @@ func validateECDSAFixture(t *testing.T, fn func([]byte) []byte) error {
 	return err
 }
 
-func validateXmlsec1Fixture(t *testing.T, name string, modify func(string) string) error {
+func validateXmlsec1Fixture(t *testing.T, name, certName string, modify func(string) string) error {
 	t.Helper()
-	certPEM, err := os.ReadFile(filepath.Join("testdata", "xmlsec1", name+".cert.pem"))
+	certPEM, err := os.ReadFile(filepath.Join("testdata", "xmlsec1", certName+".cert.pem"))
 	require.NoError(t, err)
 	block, _ := pem.Decode(certPEM)
 	require.NotNil(t, block)

@@ -515,7 +515,19 @@ func canonicalizeSignature(ctx etreeutils.NSContext, signatureEl *etree.Element)
 
 			switch alg := AlgorithmID(c14NAlgorithm); alg {
 			case CanonicalXML10ExclusiveAlgorithmId, CanonicalXML10ExclusiveWithCommentsAlgorithmId:
-				err := etreeutils.TransformExcC14n(detachedSignedInfo, "", alg == CanonicalXML10ExclusiveWithCommentsAlgorithmId)
+				// Exclusive XML Canonicalization §4 has the PrefixList as a parameter of a CanonicalizationMethod
+				// as it has of a Transform.
+				inclusiveNamespaces, err := etreeutils.NSFindOneChildCtx(ctx, c14NMethod, exclusiveCanonicalizationNamespace, InclusiveNamespacesTag)
+				if err != nil {
+					return err
+				}
+
+				prefixList := ""
+				if inclusiveNamespaces != nil {
+					prefixList = inclusiveNamespaces.SelectAttrValue(PrefixListAttr, "")
+				}
+
+				err = etreeutils.TransformExcC14n(detachedSignedInfo, prefixList, alg == CanonicalXML10ExclusiveWithCommentsAlgorithmId)
 				if err != nil {
 					return err
 				}

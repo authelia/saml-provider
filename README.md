@@ -1297,6 +1297,12 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `ProxyRestriction` of an assertion is returned in `Assertion.Conditions.ProxyRestriction` and nothing more: it
   never makes an assertion invalid (SAMLCore §2.5.1.6), and an application that issues assertions of its own on the
   basis of one must honour it itself.
+- **Signatures in a signed message:** the SP verifies every signature that the message it accepts, and an assertion in
+  it, has (SAMLCore §2.3.3 and §3.2.2). An assertion in a signed `Response`, and a `Response` in a signed
+  `ArtifactResponse`, needs no signature of its own, but one that it has must be valid, be made with a key of the IdP and
+  use an accepted algorithm. A `Response` or `ArtifactResponse` whose signature isn't valid is refused before its
+  status or any other field is looked at, and an assertion whose signature isn't valid is skipped. A `SignatureVerifier`
+  is called for each of these signatures.
 - **Multiple assertions in a single `Response`:** only the first valid assertion is returned.
 - **Replay detection:** the ID of every assertion that is accepted is recorded in `ServiceProvider.ReplayStore` until
   the assertion expires, and the same assertion presented again is refused with an error that matches `ErrReplayed`

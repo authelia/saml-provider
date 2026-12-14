@@ -6,12 +6,19 @@ import (
 	"github.com/beevik/etree"
 )
 
+// defaultNamespaceToken is what a PrefixList has for the default namespace (Exclusive XML Canonicalization §4).
+const defaultNamespaceToken = "#default"
+
 // TransformExcC14n transforms the passed element into xml-exc-c14n form.
 func TransformExcC14n(el *etree.Element, inclusiveNamespacesPrefixList string, comments bool) error {
 	prefixes := strings.Fields(inclusiveNamespacesPrefixList)
 	prefixSet := make(map[string]struct{}, len(prefixes))
 
 	for _, prefix := range prefixes {
+		if prefix == defaultNamespaceToken {
+			prefix = defaultPrefix
+		}
+
 		prefixSet[prefix] = struct{}{}
 	}
 
