@@ -67,7 +67,9 @@ func signedResponseForSP(t *testing.T) (*IdentityProviderTest, string) {
 	body, err := doc.WriteToString()
 	require.NoError(t, err)
 
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	// The copy has a ReplayStore of its own, so that the test can use the assertion.
+	probe := test.SP
+	_, err = probe.ParseXMLResponse([]byte(body), []string{"id-request"}, probe.AcsURL)
 	require.NoError(t, err)
 
 	return test, body
@@ -436,6 +438,7 @@ func TestParseResponseRefusesASignatureReferencingTheDocument(t *testing.T) {
 // provider sets RequireExclusiveCanonicalization, which a SignatureVerifier doesn't get around.
 func TestServiceProviderRequireExclusiveCanonicalization(t *testing.T) {
 	test, body := signedResponseForSP(t)
+	test.SP.ReplayStore = acceptingReplayStore{}
 
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString(body))

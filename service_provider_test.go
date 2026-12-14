@@ -799,6 +799,7 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 		MetadataURL: mustParseURL("https://29ee6d2e.ngrok.io/saml/metadata"),
 		AcsURL:      mustParseURL("https://29ee6d2e.ngrok.io/saml/acs"),
 		IDPMetadata: &EntityDescriptor{},
+		ReplayStore: acceptingReplayStore{},
 	}
 	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
 	assert.NoError(t, err)

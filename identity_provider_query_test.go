@@ -1899,7 +1899,9 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 			store := newRecordingReplayStore()
 			f.test.IDP.ReplayStore = store
 
+			issued := TimeNow().Add(-10 * time.Second)
 			message := service.message(f)
+			message.CreateAttr("IssueInstant", issued.Format(timeFormat))
 
 			// A request that can't be verified is refused without being recorded, so nobody but the service
 			// provider can use up its IDs.
@@ -1909,7 +1911,7 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 			// SAMLSec §6.1.2: the request is answered once, and is a replay after that.
 			assertQueryStatus(t, f.query(t, service, message), StatusSuccess, "")
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(TimeNow().Add(MaxIssueDelay+2*defaultMaxClockSkew)))
+			assert.True(t, store.expiries[0].Equal(issued.Add(MaxIssueDelay+2*defaultMaxClockSkew)))
 
 			assertQueryStatus(t, f.query(t, service, message), StatusRequester, StatusRequestDenied)
 			assert.Contains(t, f.log.String(), "is a replay")

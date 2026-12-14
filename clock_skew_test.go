@@ -433,8 +433,8 @@ func TestIDPMaxClockSkew(t *testing.T) {
 			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(req.Now.Add(-tc.skew)), "%s", req.Assertion.Conditions.NotBefore)
 
 			now := TimeNow()
-			require.NoError(t, test.IDP.checkReplay(t.Context(), "AuthnRequest", "issuer", "id", now))
-			assert.True(t, store.expiries[len(store.expiries)-1].Equal(now.Add(2*tc.skew)))
+			require.NoError(t, test.IDP.checkReplay(t.Context(), "AuthnRequest", "issuer", "id", now.Add(time.Minute)))
+			assert.True(t, store.expiries[len(store.expiries)-1].Equal(now.Add(time.Minute+2*tc.skew)))
 
 			metadata := &EntityDescriptor{ValidUntil: now.Add(-tc.skew), SPSSODescriptors: []SPSSODescriptor{{}}}
 			assert.Nil(t, test.IDP.CurrentMetadata(metadata, now))

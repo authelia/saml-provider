@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/beevik/etree"
 
@@ -250,6 +251,17 @@ type ServiceProvider struct {
 	// identity provider states (SAML2Int SDP-G01). Zero means three minutes, and a negative value means none,
 	// so that every time is checked exactly.
 	MaxClockSkew time.Duration
+
+	// ReplayStore records the ID of every assertion the service provider accepts until the assertion expires, so that
+	// an assertion which is presented again is refused with ErrReplayed, on any binding and whether or not the response
+	// is solicited (SAMLProf §4.1.4.5). Defaults to a MemoryReplayStore of DefaultMemoryReplayStoreCapacity, which is
+	// private to this ServiceProvider: service providers that run as several instances, or that are made anew for each
+	// request, must set a store that they share, or an assertion can be used once at each of them.
+	ReplayStore ReplayStore
+
+	// defaultReplayStore is the *MemoryReplayStore that replayStore makes when ReplayStore is not set, kept like the
+	// IdentityProvider field of the same name.
+	defaultReplayStore unsafe.Pointer
 }
 
 // clockSkew returns the clock skew that MaxClockSkew allows.
@@ -863,6 +875,9 @@ type AssertionAttribute struct {
 // TopLevelField and SecondLevelField are the status codes of the identity provider, such as StatusNoPassive, by
 // which a service provider can tell a request that was refused from one that failed. The StatusMessage and the
 // StatusDetail of the identity provider are in its debug message, as they are text of another party.
+//
+// PrivateErr matches ErrReplayed if the assertion was accepted before, and ErrServerError if the ReplayStore of the
+// service provider failed, so that it isn't known whether it was.
 type InvalidResponseError struct {
 	PrivateErr error
 	Response   string
@@ -960,7 +975,7 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 		return nil, retErr
 	}
 
-	assertion, err := sp.ParseXMLArtifactResponse(responseBody, possibleRequestIDs, artifactResolveRequest.ID, *req.URL)
+	assertion, err := sp.parseXMLArtifactResponse(ctx, responseBody, possibleRequestIDs, artifactResolveRequest.ID, *req.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -979,7 +994,7 @@ func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestI
 		return nil, retErr
 	}
 
-	assertion, err := sp.ParseXMLResponse(rawResponseBuf, possibleRequestIDs, *req.URL)
+	assertion, err := sp.parseXMLResponse(req.Context(), rawResponseBuf, possibleRequestIDs, *req.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -997,7 +1012,15 @@ func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestI
 // properties are useful in describing which part of the parsing process
 // failed. However, to discourage inadvertent disclosure the diagnostic
 // information, the Error() method returns a static string.
+//
+// The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
+// ErrReplayed, as ServiceProvider.ReplayStore describes. ParseResponse gives the store the context of its request,
+// which this function has none of.
 func (sp *ServiceProvider) ParseXMLArtifactResponse(soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
+	return sp.parseXMLArtifactResponse(context.Background(), soapResponseXML, possibleRequestIDs, artifactRequestID, currentURL)
+}
+
+func (sp *ServiceProvider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
 	now := TimeNow()
 	retErr := &InvalidResponseError{
 		Response: string(soapResponseXML),
@@ -1039,10 +1062,10 @@ func (sp *ServiceProvider) ParseXMLArtifactResponse(soapResponseXML []byte, poss
 		return nil, retErr
 	}
 
-	return sp.parseArtifactResponse(artifactResponseEl, possibleRequestIDs, artifactRequestID, now, currentURL)
+	return sp.parseArtifactResponse(ctx, artifactResponseEl, possibleRequestIDs, artifactRequestID, now, currentURL)
 }
 
-func (sp *ServiceProvider) parseArtifactResponse(artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time, currentURL url.URL) (*Assertion, error) {
+func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time, currentURL url.URL) (*Assertion, error) {
 	retErr := &InvalidResponseError{
 		Now:      now,
 		Response: elementToString(artifactResponseEl),
@@ -1100,7 +1123,7 @@ func (sp *ServiceProvider) parseArtifactResponse(artifactResponseEl *etree.Eleme
 		return nil, retErr
 	}
 
-	assertion, err := sp.parseResponse(responseEl, possibleRequestIDs, now, signatureRequirement, currentURL)
+	assertion, err := sp.parseResponse(ctx, responseEl, possibleRequestIDs, now, signatureRequirement, currentURL)
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
@@ -1120,7 +1143,15 @@ func (sp *ServiceProvider) parseArtifactResponse(artifactResponseEl *etree.Eleme
 // properties are useful in describing which part of the parsing process
 // failed. However, to discourage inadvertent disclosure the diagnostic
 // information, the Error() method returns a static string.
+//
+// The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
+// ErrReplayed, as ServiceProvider.ReplayStore describes. ParseResponse gives the store the context of its request,
+// which this function has none of.
 func (sp *ServiceProvider) ParseXMLResponse(decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
+	return sp.parseXMLResponse(context.Background(), decodedResponseXML, possibleRequestIDs, currentURL)
+}
+
+func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
 	now := TimeNow()
 
 	var err error
@@ -1147,7 +1178,7 @@ func (sp *ServiceProvider) ParseXMLResponse(decodedResponseXML []byte, possibleR
 		return nil, retErr
 	}
 
-	assertion, err := sp.parseResponse(doc.Root(), possibleRequestIDs, now, signatureRequired, currentURL)
+	assertion, err := sp.parseResponse(ctx, doc.Root(), possibleRequestIDs, now, signatureRequired, currentURL)
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
@@ -1171,7 +1202,7 @@ const (
 // and properties are met.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
-func (sp *ServiceProvider) parseResponse(responseEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
+func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
 	var (
 		responseSignatureErr error
 		responseHasSignature bool
@@ -1305,7 +1336,15 @@ func (sp *ServiceProvider) parseResponse(responseEl *etree.Element, possibleRequ
 	// contain only one assertion. This is less that fully correct, but we didn't realize that there could be more
 	// than one assertion at the time of establishing the public interface of ParseXMLResponse(), so for compatibility
 	// we return the first one.
-	return &assertions[0], nil
+	assertion := &assertions[0]
+
+	// Only the assertion that is returned is used. A replay of it is refused, and not passed over for another one in
+	// the same Response, as the Response has then been used.
+	if err := sp.checkReplay(ctx, assertion); err != nil {
+		return nil, err
+	}
+
+	return assertion, nil
 }
 
 func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestIDs []string) error {
@@ -1602,7 +1641,7 @@ func (sp *ServiceProvider) validateSubjectConfirmations(assertion *Assertion, po
 	var failures []string
 
 	for _, subjectConfirmation := range assertion.Subject.SubjectConfirmations {
-		if subjectConfirmation.Method != "urn:oasis:names:tc:SAML:2.0:cm:bearer" {
+		if subjectConfirmation.Method != bearerSubjectConfirmationMethod {
 			continue
 		}
 
