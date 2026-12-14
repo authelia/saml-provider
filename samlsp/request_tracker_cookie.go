@@ -33,7 +33,8 @@ func (t CookieRequestTracker) path() string {
 		return t.Path
 	}
 
-	return t.ServiceProvider.AcsURL.Path
+	// A browser compares the path of a cookie with the path as it requests it, which is escaped (RFC 6265 §5.1.4).
+	return t.ServiceProvider.AcsURL.EscapedPath()
 }
 
 // TrackRequest starts tracking the SAML request with the given ID. It returns an

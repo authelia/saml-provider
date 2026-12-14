@@ -409,6 +409,17 @@ func TestSPLogoutResponsePageAllowsOnlyItsScript(t *testing.T) {
 	assert.Equal(t, "no-cache, no-store", w.Header().Get("Cache-Control"))
 }
 
+func TestSPLogoutResponsePageHasTheScriptNonce(t *testing.T) {
+	test, peer := logoutReceiver(t)
+	test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
+	test.SP.ScriptNonce = func(r *http.Request) string { return r.Method + `"><script>` }
+
+	w, _, err := receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, HTTPPostBinding, idpLogoutRequest(test)), nil)
+	require.NoError(t, err)
+	assert.Contains(t, w.Body.String(), `<script type="text/javascript" nonce="POST&#34;&gt;&lt;script&gt;">`)
+	assert.Equal(t, 1, strings.Count(w.Body.String(), "<script"))
+}
+
 func TestSPAnswersSOAPThatIsNotALogoutRequest(t *testing.T) {
 	test, peer := logoutReceiver(t)
 

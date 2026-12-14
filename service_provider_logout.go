@@ -343,7 +343,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 	w.Header().Set("Content-Security-Policy", logoutResponseFormPolicy)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
-	_, err = w.Write(xhtml.Page(response.Post(req.relayState)))
+	_, err = w.Write(xhtml.Page(response.PostWithNonce(req.relayState, req.sp.scriptNonce(r))))
 
 	return err
 }

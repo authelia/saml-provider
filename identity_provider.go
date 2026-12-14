@@ -731,6 +731,19 @@ type IdentityProvider struct {
 	// Signature, as IdpAuthnRequestForm describes. Defaults to a form which does.
 	ResponseFormTemplate *template.Template
 
+	// ResponseFormWriter, if it is not nil, writes the page that posts the Response to an AuthnRequest, or one of
+	// ServeIDPInitiated, in place of ResponseFormTemplate. It is for an application that renders the form in a page of its
+	// own, or sets headers such as a Content-Security-Policy. The form must post what ResponseFormTemplate must, and
+	// nothing in the Response may change. It is also called for a Response that reports an error, which has no assertion.
+	//
+	// WriteResponse calls it from PublishResponse, so it isn't called with an assertion once a logout of the session has
+	// begun, and with the headers already set that stop the page from being cached (SAMLBind §3.5.5.1). It isn't called on the
+	// HTTP-Artifact binding, for the SOAP envelope of the Enhanced Client or Proxy profile, or for a logout message.
+	//
+	// An error must wrap ErrResponseNotBuilt if nothing was written, and the request is then answered with an error
+	// instead. After any other error nothing more is written.
+	ResponseFormWriter func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error
+
 	// LogoutRequestFormTemplate renders the HTTP-POST form of a LogoutRequest, with an IdpLogoutRequestForm.
 	// It must post SAMLRequest and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and Signature. Defaults to
 	// a form which does.
@@ -3502,7 +3515,8 @@ var ErrResponseNotBuilt = errors.New("the response could not be built")
 //
 // Otherwise, if ACSEndpoint has the HTTP-Artifact binding, the response is kept in the ArtifactStore and the
 // browser is sent to the endpoint with the artifact from ArtifactBinding instead, in a form or, with
-// ArtifactRedirectEncoding, in the query of a redirect.
+// ArtifactRedirectEncoding, in the query of a redirect. The form that posts the response itself is written by the
+// ResponseFormWriter if there is one.
 func (req *IdpAuthnRequest) WriteResponse(w http.ResponseWriter) error {
 	if req.binding == SOAPBinding {
 		return req.writeECPResponse(w)
@@ -3517,14 +3531,11 @@ func (req *IdpAuthnRequest) WriteResponse(w http.ResponseWriter) error {
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}
 
-	tmpl := req.IDP.ResponseFormTemplate
-	if tmpl == nil {
-		tmpl = defaultResponseFormTemplate
-	}
-
-	buf := bytes.NewBuffer(nil)
-	if err := tmpl.Execute(buf, form); err != nil {
-		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
+	write := req.IDP.ResponseFormWriter
+	if write == nil {
+		if write, err = req.IDP.templateFormWriter(form); err != nil {
+			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
+		}
 	}
 
 	published := false
@@ -3534,9 +3545,7 @@ func (req *IdpAuthnRequest) WriteResponse(w http.ResponseWriter) error {
 
 		setNoCacheHeaders(w)
 
-		_, err := io.Copy(w, buf)
-
-		return err
+		return write(w, req, form)
 	})
 
 	// The participant couldn't be recorded, so nothing was written.
@@ -3545,6 +3554,26 @@ func (req *IdpAuthnRequest) WriteResponse(w http.ResponseWriter) error {
 	}
 
 	return err
+}
+
+// templateFormWriter returns a ResponseFormWriter that writes form as ResponseFormTemplate renders it, which is done
+// first, so that a template that fails is an error before the response is published.
+func (idp *IdentityProvider) templateFormWriter(form IdpAuthnRequestForm) (func(http.ResponseWriter, *IdpAuthnRequest, IdpAuthnRequestForm) error, error) {
+	tmpl := idp.ResponseFormTemplate
+	if tmpl == nil {
+		tmpl = defaultResponseFormTemplate
+	}
+
+	var page bytes.Buffer
+	if err := tmpl.Execute(&page, form); err != nil {
+		return nil, err
+	}
+
+	return func(w http.ResponseWriter, _ *IdpAuthnRequest, _ IdpAuthnRequestForm) error {
+		_, err := w.Write(page.Bytes())
+
+		return err
+	}, nil
 }
 
 // setNoCacheHeaders stops a browser or proxy keeping a page which carries a SAML message, as

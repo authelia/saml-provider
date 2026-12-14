@@ -431,6 +431,10 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
     endpoint has it, with the XML signatures it has on HTTP POST. A custom `ResponseFormTemplate` or
     `LogoutRequestFormTemplate` must post `SigAlg` and `Signature` when `Signature` isn't empty, and leave the
     `RelayState` field out when that is empty too, because the signature covers the field if it is there.
+- **The page of a response:** `IdentityProvider.ResponseFormWriter` writes the page that posts the `Response` to an
+  `AuthnRequest`, such as one of the application with headers of its own, in place of `ResponseFormTemplate`. It is given
+  the fields of the form. It isn't called with an assertion once a logout of the session has begun, or for an artifact, an
+  ECP response or a logout message.
 - **Verify signed `AuthnRequest`:** any signature on the HTTP Redirect or HTTP POST bindings is verified, and one is
   required if the SP metadata sets `AuthnRequestsSigned` or `IdentityProvider.WantAuthnRequestsSigned` is set. The
   algorithms of the signature are held to `IdentityProvider.SignatureMethods` and `DigestMethods` (see **Accepted
@@ -1382,6 +1386,13 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `EncryptionMethod` elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. `AuthnNameIDFormat` is then
   only listed in metadata. `ServiceProvider.DecryptNameID` decrypts the `EncryptedID` of a `LogoutRequest`, which
   `HandleLogoutRequest` does itself.
+- **Requesting the endpoint by index:** set `RequestAcsByIndex` on the `ServiceProvider` or `samlsp.Options` to send an
+  `AssertionConsumerServiceIndex` instead of an `AssertionConsumerServiceURL` and a `ProtocolBinding` (SAMLCore §3.4.1).
+  The index is that of the response's binding in the SP's metadata, which the IdP must have.
+- **`samlsp` endpoints, keys and pages:** `samlsp.Options` has `MetadataPath`, `AcsPath` and `SloPath` for the paths of
+  the endpoints, and `SessionKey` for a key that signs the session and tracked request cookies instead of `Key`.
+  `ScriptNonce` returns the nonce for the script of the pages that post a message, for an application that is served with
+  a `Content-Security-Policy` of its own.
 - **Metadata of the SP:** `samlsp.Middleware` serves the metadata from `ServiceProvider.SignedMetadata`, whose
   `EntityDescriptor` has a random `ID` and an enveloped signature by `Key` that refers to it, as the first child (SAMLMeta
   §3), as that of the IdP has. It is signed for each request, whether or not requests are signed: without a

@@ -182,9 +182,18 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	w.Header().Set("Content-Security-Policy", requestFormPolicy)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
-	_, err = w.Write(xhtml.Page(request.Post(relayState)))
+	_, err = w.Write(xhtml.Page(request.PostWithNonce(relayState, m.scriptNonce(r))))
 
 	return err
+}
+
+// scriptNonce returns the nonce for the script of a page that answers r, or an empty string if there is none.
+func (m *Middleware) scriptNonce(r *http.Request) string {
+	if m.ServiceProvider.ScriptNonce == nil {
+		return ""
+	}
+
+	return m.ServiceProvider.ScriptNonce(r)
 }
 
 // logoutRedirectURI returns LogoutRedirectURI, or the DefaultRedirectURI of the service provider if it is empty.
