@@ -59,7 +59,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | Holder-of-Key Web Browser SSO               | ❌  | ❌ |
 | Name Identifier Management                  | ⚠️  | ❌ |
 | Name Identifier Mapping                     | ✅  | ❌ |
-| Assertion Query/Request and Attribute Query | ⚠️  | ❌ |
+| Assertion Query/Request and Attribute Query | ⚠️  | ⚠️  |
 | Identity Provider Discovery                 | ❌  | ❌ |
 | SP Request Initiation                       | N/A | ❌ |
 
@@ -1362,7 +1362,24 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   larger than 4096 bytes, which would send the user to the IdP again without end, so such a session is refused with
   `ErrSessionCookieTooLarge`. An assertion with many attributes needs a `SessionCodec` that leaves some out, or a
   `SessionProvider` that keeps the sessions elsewhere.
-- **SOAP:** used as a client to send `ArtifactResolve`, and to receive a `LogoutRequest`.
+- **SOAP:** used as a client to send `ArtifactResolve` and `AttributeQuery`, and to receive a `LogoutRequest`.
+- **Assertion Query/Request and Attribute Query:** the SP can send an `AttributeQuery` (SAMLProf §6, SAMLCore §3.3.2.3)
+  with `ServiceProvider.QueryAttributes`, which returns the attributes of the principal that a `NameID` names. It does
+  not send the other queries. The answer says nothing of whether the principal is logged in, so it must never start a
+  session. `MakeAttributeQuery` and `ParseXMLAttributeQueryResponse` are for an application that sends the query itself.
+  - Pass the `NameID` of the assertion that the user logged in with, with all of its attributes, such as that of a
+    `samlsp.SAMLSession`. With `EncryptNameID` it is sent as an `EncryptedID`, encrypted to the key of the
+    `AttributeAuthorityDescriptor`.
+  - It is sent to the `AttributeService` on the SOAP binding in the metadata of the IdP, which must be https, or http on a
+    loopback host, unless `AllowInsecureAttributeQuery` is set. It is signed whenever the SP has a `Key`. Without one,
+    `HTTPClient` must authenticate the SP.
+  - The `Response`, or every assertion in it, must be signed with a key of the `AttributeAuthorityDescriptor`. Those of
+    the `IDPSSODescriptor` don't count (SAMLMeta §2.4.1), so for an IdP that lists none for the attribute authority,
+    `IDPCertificate` must be set. If `IDPCertificate` or `IDPCertificateFingerprint` is set it is the only one that is
+    trusted, for this as for a login, so an answer signed with another key of the attribute authority is then refused.
+  - Every assertion must be valid, or the answer is refused. Its `NameID` must be the one that was queried (SAMLCore
+    §3.3.4). An answer without an assertion is not an error if the `Response` is signed: the IdP had nothing to state, or
+    doesn't know the principal.
 - **HTTP Artifact:** an artifact is resolved at the SOAP `ArtifactResolutionService` whose `index` is its
   `EndpointIndex` (SAMLBind §3.6.4.2). It is refused without contacting the IdP if it isn't of type 0x0004, if no such
   endpoint is in the metadata, or if its `SourceID` isn't the SHA-1 of the entity ID of the IdP. Set

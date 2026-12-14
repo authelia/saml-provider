@@ -1146,9 +1146,8 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Equal(t, attributes.AttributeServices, soap(attributeServiceTestURL))
 		assert.Equal(t, attributes.AssertionIDRequestServices, soap(assertionIDRequestTestURL))
 		assert.Equal(t, attributes.NameIDFormats, formats)
-		require.Len(t, attributes.KeyDescriptors, 1)
-		assert.Equal(t, attributes.KeyDescriptors[0].Use, "signing")
-		assert.Equal(t, attributes.KeyDescriptors[0], metadata.IDPSSODescriptors[0].KeyDescriptors[0])
+		assert.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(attributes.KeyDescriptors))
+		assert.Equal(t, metadata.IDPSSODescriptors[0].KeyDescriptors, attributes.KeyDescriptors)
 
 		require.Len(t, metadata.AuthnAuthorityDescriptors, 1)
 
@@ -1157,8 +1156,7 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Equal(t, authn.AuthnQueryServices, soap(authnQueryServiceTestURL))
 		assert.Equal(t, authn.AssertionIDRequestServices, soap(assertionIDRequestTestURL))
 		assert.Equal(t, authn.NameIDFormats, formats)
-		require.Len(t, authn.KeyDescriptors, 1)
-		assert.Equal(t, authn.KeyDescriptors[0].Use, "signing")
+		assert.Equal(t, metadata.IDPSSODescriptors[0].KeyDescriptors, authn.KeyDescriptors)
 	})
 
 	t.Run("queries without an AssertionStore", func(t *testing.T) {

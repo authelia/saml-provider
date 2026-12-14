@@ -1232,13 +1232,10 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 		keyDescriptors = append(keyDescriptors, signingKeyDescriptor(base64.StdEncoding.EncodeToString(cert.Raw)))
 	}
 
-	// The authorities that answer queries sign with the same key, so they publish every signing key and no
-	// encryption key.
-	signingKeyDescriptors := len(keyDescriptors)
-
 	// What is encrypted to the identity provider is the EncryptedID or NewEncryptedID of a request (SAMLProfiles
 	// §4.4.5), which it can only decrypt with a private key it holds: EncryptionKey, or else an RSA Key. A key
-	// that is only a Signer, or an elliptic curve signing key, is not advertised for encryption.
+	// that is only a Signer, or an elliptic curve signing key, is not advertised for encryption. The authorities that
+	// answer queries accept an EncryptedID too, so they publish the same keys (SAMLMeta §2.4.1).
 	if keyDescriptor, ok := idp.encryptionKeyDescriptor(); ok {
 		keyDescriptors = append(keyDescriptors, keyDescriptor)
 	}
@@ -1331,7 +1328,7 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 		}
 	}
 
-	idp.addQueryMetadata(ed, keyDescriptors[:signingKeyDescriptors:signingKeyDescriptors], nameIDFormats)
+	idp.addQueryMetadata(ed, slices.Clone(keyDescriptors), nameIDFormats)
 
 	idp.nameIDServiceMetadata(&ed.IDPSSODescriptors[0])
 

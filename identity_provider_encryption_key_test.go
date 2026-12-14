@@ -121,13 +121,17 @@ func TestIDPMetadataDoesNotPublishDecryptionKeys(t *testing.T) {
 
 			metadata := idp.Metadata()
 
-			encryption := encryptionKeyDescriptors(metadata.IDPSSODescriptors[0].KeyDescriptors)
-			require.Len(t, encryption, 1)
-			assert.Equal(t, encodeCertificate(expected), encryption[0].KeyInfo.X509Data.X509Certificates[0].Data)
-			assert.False(t, strings.Contains(metadataString(t, idp), encodeCertificate(previous.Certificate)))
+			for _, descriptors := range [][]KeyDescriptor{
+				metadata.IDPSSODescriptors[0].KeyDescriptors,
+				metadata.AttributeAuthorityDescriptors[0].KeyDescriptors,
+				metadata.AuthnAuthorityDescriptors[0].KeyDescriptors,
+			} {
+				encryption := encryptionKeyDescriptors(descriptors)
+				require.Len(t, encryption, 1)
+				assert.Equal(t, encodeCertificate(expected), encryption[0].KeyInfo.X509Data.X509Certificates[0].Data)
+			}
 
-			assert.Len(t, encryptionKeyDescriptors(metadata.AttributeAuthorityDescriptors[0].KeyDescriptors), 0)
-			assert.Len(t, encryptionKeyDescriptors(metadata.AuthnAuthorityDescriptors[0].KeyDescriptors), 0)
+			assert.False(t, strings.Contains(metadataString(t, idp), encodeCertificate(previous.Certificate)))
 		})
 	}
 }

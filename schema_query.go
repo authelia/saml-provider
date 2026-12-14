@@ -47,6 +47,11 @@ func (r *AttributeQuery) Element() *etree.Element {
 	return el
 }
 
+// SoapRequest returns a SOAP Envelope element with the request in its Body.
+func (r *AttributeQuery) SoapRequest() *etree.Element {
+	return soapRequestEnvelope(r.Element())
+}
+
 // MarshalXML implements [xml.Marshaler].
 func (r AttributeQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias AttributeQuery

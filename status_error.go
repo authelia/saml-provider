@@ -428,6 +428,16 @@ var (
 		HTTPStatusField:    http.StatusBadGateway,
 	}
 
+	// ErrAttributeQuery is an attribute query that could not be sent or had no answer: the metadata of the identity
+	// provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with an HTTP status
+	// of 200.
+	ErrAttributeQuery = &StatusError{
+		ErrorField:         "attribute_query_failed",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the attributes could not be queried",
+		HTTPStatusField:    http.StatusBadGateway,
+	}
+
 	// ErrUntrustedCertificate is a hint at why a message is refused with ErrInvalidSignature, which the error then
 	// matches as well: the message names a certificate whose key is not one of those that the service provider trusts,
 	// as it does when the identity provider has changed its key and the metadata that the service provider has of it is

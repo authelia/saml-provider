@@ -90,10 +90,10 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 }
 
 func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
-	previous := maxArtifactResponseSize
-	maxArtifactResponseSize = 1024
+	previous := maxSOAPResponseSize
+	maxSOAPResponseSize = 1024
 
-	t.Cleanup(func() { maxArtifactResponseSize = previous })
+	t.Cleanup(func() { maxSOAPResponseSize = previous })
 
 	for _, tc := range []struct {
 		name    string
@@ -125,10 +125,10 @@ func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
 }
 
 func TestArtifactResolutionTimeout(t *testing.T) {
-	previous := defaultArtifactResolutionTimeout
-	defaultArtifactResolutionTimeout = 50 * time.Millisecond
+	previous := defaultSOAPTimeout
+	defaultSOAPTimeout = 50 * time.Millisecond
 
-	t.Cleanup(func() { defaultArtifactResolutionTimeout = previous })
+	t.Cleanup(func() { defaultSOAPTimeout = previous })
 
 	release := make(chan struct{})
 	idp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
