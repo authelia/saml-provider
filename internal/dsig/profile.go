@@ -73,7 +73,7 @@ func (ctx *ValidationContext) parseCanonicalSignedInfo(sig *types.Signature) (*e
 // encoding/xml, which the Reference is parsed with, takes the value of a URI, Algorithm or PrefixList attribute of
 // any prefix, and only one of several elements of a name. So each of those attributes must be the only one of its
 // name and have no prefix, and there must be a single CanonicalizationMethod, Transforms, and InclusiveNamespaces
-// of a transform.
+// of a transform and of the CanonicalizationMethod.
 //
 // strict adds what is only the tidiness of the profile: the Transforms holds nothing but Transform elements, the
 // enveloped signature transform has no content, a canonicalization transform has no content but the
@@ -187,7 +187,7 @@ func checkReferenceProfile(signedInfo *etree.Element, id string, strict bool) er
 }
 
 // checkCanonicalizationMethod returns an error unless signedInfo has a single CanonicalizationMethod with a single
-// Algorithm, which is exclusive canonicalization if strict is set.
+// Algorithm, which is exclusive canonicalization if strict is set, and no more than one InclusiveNamespaces.
 func checkCanonicalizationMethod(signedInfo *etree.Element, strict bool) error {
 	methods := dsigChildren(signedInfo, CanonicalizationMethodTag)
 	if len(methods) != 1 {
@@ -199,6 +199,10 @@ func checkCanonicalizationMethod(signedInfo *etree.Element, strict bool) error {
 		return profileError("the CanonicalizationMethod must have a single Algorithm")
 	}
 
+	if err := checkInclusiveNamespaces(methods[0]); err != nil {
+		return err
+	}
+
 	if strict && !isExclusive(AlgorithmID(algorithm)) {
 		return profileError("the CanonicalizationMethod %s is not exclusive canonicalization, which is required", algorithm)
 	}
@@ -206,18 +210,18 @@ func checkCanonicalizationMethod(signedInfo *etree.Element, strict bool) error {
 	return nil
 }
 
-// checkInclusiveNamespaces returns an error if transform has more than one InclusiveNamespaces, or one whose
-// PrefixList isn't the only attribute of that name, or has a prefix.
-func checkInclusiveNamespaces(transform *etree.Element) error {
+// checkInclusiveNamespaces returns an error if el, a Transform or the CanonicalizationMethod, has more than one
+// InclusiveNamespaces, or one whose PrefixList isn't the only attribute of that name, or has a prefix.
+func checkInclusiveNamespaces(el *etree.Element) error {
 	count := 0
 
-	for _, child := range transform.ChildElements() {
+	for _, child := range el.ChildElements() {
 		if child.Tag != InclusiveNamespacesTag {
 			continue
 		}
 
 		if count++; count > 1 {
-			return profileError("a transform has more than one InclusiveNamespaces")
+			return profileError("the %s has more than one InclusiveNamespaces", el.Tag)
 		}
 
 		if _, ok := singleAttr(child, PrefixListAttr); !ok && hasAttr(child, PrefixListAttr) {

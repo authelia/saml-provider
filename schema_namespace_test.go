@@ -362,8 +362,8 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 			signed, err := signingContext.SignEnveloped(assertionEl)
 			require.NoError(t, err)
 
-			signatureEl := signed.ChildElements()[len(signed.ChildElements())-1]
-			signed.RemoveChild(signatureEl)
+			signatureEl := signed.Child[len(signed.Child)-1]
+			signed.RemoveChildAt(len(signed.Child) - 1)
 			signed.InsertChildAt(signed.SelectElement("saml:Issuer").Index()+1, signatureEl)
 
 			req.AssertionEl = signed

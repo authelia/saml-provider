@@ -982,47 +982,21 @@ func TestDestinationMatchesAcsUrlButNotCurrentUrlWithSignaturePresent(t *testing
 }
 
 func TestServiceProviderMissingDestinationWithSignaturePresent(t *testing.T) {
-	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
-		Clock:       testClock{},
-		Key:         test.Key,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
-		AcsURL:      mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
-	assert.NoError(t, err)
+	test, response := unsignedResponseOfSignedAssertion(t)
+	response.RemoveAttr("Destination")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
-	bytes, _ := removeDestinationFromDocument(addSignatureToDocument(test.responseDom(t))).WriteToBytes()
-	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(bytes))
-	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"`Destination` does not match requested URL or AcsURL (destination \"\", requested \"https://15661444.ngrok.io/saml2/acs\", acs \"https://15661444.ngrok.io/saml2/acs\")")
+	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	require.EqualError(t, privateError(err),
+		"`Destination` does not match requested URL or AcsURL (destination \"\", requested \"https://sp.example.com/saml2/acs\", acs \"https://sp.example.com/saml2/acs\")")
 }
 
 func TestSPMismatchedDestinationsWithSignaturePresent(t *testing.T) {
-	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
-		Clock:       testClock{},
-		Key:         test.Key,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
-		AcsURL:      mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
-	assert.NoError(t, err)
+	test, response := unsignedResponseOfSignedAssertion(t)
+	response.CreateAttr("Destination", "https://wrong/saml2/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
-
-	test.replaceDestination("https://wrong/saml2/acs")
-	bytes, _ := addSignatureToDocument(test.responseDom(t)).WriteToBytes()
-	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(bytes))
-	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"`Destination` does not match requested URL or AcsURL (destination \"https://wrong/saml2/acs\", requested \"https://15661444.ngrok.io/saml2/acs\", acs \"https://15661444.ngrok.io/saml2/acs\")")
+	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	require.EqualError(t, privateError(err),
+		"`Destination` does not match requested URL or AcsURL (destination \"https://wrong/saml2/acs\", requested \"https://sp.example.com/saml2/acs\", acs \"https://sp.example.com/saml2/acs\")")
 }
 
 func TestSPMismatchedDestinationsWithNoSignaturePresent(t *testing.T) {
@@ -1049,26 +1023,12 @@ func TestSPMismatchedDestinationsWithNoSignaturePresent(t *testing.T) {
 }
 
 func TestSPMissingDestinationWithSignaturePresent(t *testing.T) {
-	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
-		Clock:       testClock{},
-		Key:         test.Key,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
-		AcsURL:      mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
-	assert.NoError(t, err)
+	test, response := unsignedResponseOfSignedAssertion(t)
+	response.CreateAttr("Destination", "")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
-
-	test.replaceDestination("")
-	bytes, _ := addSignatureToDocument(test.responseDom(t)).WriteToBytes()
-	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(bytes))
-	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"`Destination` does not match requested URL or AcsURL (destination \"\", requested \"https://15661444.ngrok.io/saml2/acs\", acs \"https://15661444.ngrok.io/saml2/acs\")")
+	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	require.EqualError(t, privateError(err),
+		"`Destination` does not match requested URL or AcsURL (destination \"\", requested \"https://sp.example.com/saml2/acs\", acs \"https://sp.example.com/saml2/acs\")")
 }
 
 func TestSPInvalidAssertions(t *testing.T) {
@@ -2209,7 +2169,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 
 	assertion, err := sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
 	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
-		"response Issuer does not match the IDP metadata (expected \"\")")
+		"cannot validate signature on ArtifactResponse: cannot find any signing certificate in the IDP SSO descriptor")
 	assert.Nil(t, assertion)
 
 	err = xml.Unmarshal(test.IDPMetadata, &sp.IDPMetadata)
@@ -2552,22 +2512,6 @@ func (test *ServiceProviderTest) responseDom(t *testing.T) (doc *etree.Document)
 	doc = etree.NewDocument()
 	err := doc.ReadFromBytes(test.SamlResponse)
 	assert.NoError(t, err)
-
-	return doc
-}
-
-func addSignatureToDocument(doc *etree.Document) *etree.Document {
-	responseEl := doc.FindElement("//Response")
-	signatureEl := doc.CreateElement("xmldsig:Signature")
-	signatureEl.CreateAttr("xmlns:xmldsig", "http://www.w3.org/2000/09/xmldsig#")
-	responseEl.AddChild(signatureEl)
-
-	return doc
-}
-
-func removeDestinationFromDocument(doc *etree.Document) *etree.Document {
-	responseEl := doc.FindElement("//Response")
-	responseEl.RemoveAttr("Destination")
 
 	return doc
 }

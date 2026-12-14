@@ -1221,10 +1221,18 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 
 	metadata := sp.IDPMetadata
 
-	// As in parseResponse, an error is acted on after the attributes have been checked.
-	verifiedEl, sigErr := sp.verifySignature(artifactResponseEl)
-	if sigErr == nil {
+	receivedArtifactResponseEl := artifactResponseEl
+	signatureRequirement := signatureRequired
+
+	// SAMLCore §3.2.2: nothing in a response whose signature is invalid may be relied on.
+	switch verifiedEl, err := sp.verifySignature(artifactResponseEl); err {
+	case nil:
 		artifactResponseEl = verifiedEl
+		signatureRequirement = signatureNotRequired
+	case errSignatureElementNotPresent:
+	default:
+		retErr.PrivateErr = err
+		return nil, retErr
 	}
 
 	{
@@ -1255,25 +1263,19 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 		}
 	}
 
-	var signatureRequirement signatureRequirement
-
-	switch sigErr {
-	case nil:
-		signatureRequirement = signatureNotRequired
-	case errSignatureElementNotPresent:
-		signatureRequirement = signatureRequired
-	default:
-		retErr.PrivateErr = sigErr
-		return nil, retErr
-	}
-
 	responseEl, err := findOneChild(artifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
 	}
 
-	assertion, err := sp.parseResponse(ctx, responseEl, possibleRequestIDs, now, signatureRequirement, currentURL)
+	receivedResponseEl, err := findOneChild(receivedArtifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
+	if err != nil {
+		retErr.PrivateErr = err
+		return nil, retErr
+	}
+
+	assertion, err := sp.parseResponse(ctx, responseEl, receivedResponseEl, possibleRequestIDs, now, signatureRequirement, currentURL)
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
@@ -1328,7 +1330,7 @@ func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponse
 		return nil, retErr
 	}
 
-	assertion, err := sp.parseResponse(ctx, doc.Root(), possibleRequestIDs, now, signatureRequired, currentURL)
+	assertion, err := sp.parseResponse(ctx, doc.Root(), doc.Root(), possibleRequestIDs, now, signatureRequired, currentURL)
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
@@ -1351,8 +1353,12 @@ const (
 // signature on the assertion, and verifying that the specified conditions
 // and properties are met.
 //
+// With signatureNotRequired the signature of the ArtifactResponse that holds the Response has verified, and
+// responseEl is from the content that it covers. receivedEl is the same Response as it was received, which its own
+// signature and those of its assertions are verified on (see receivedChildren), and is otherwise responseEl.
+//
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
-func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
+func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
 		return nil, err
@@ -1360,26 +1366,23 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.
 
 	metadata := sp.IDPMetadata
 
-	var (
-		responseSignatureErr error
-		responseHasSignature bool
-	)
+	// destinationRequired is whether the signature of the Response is what authenticates it, and not that of an
+	// ArtifactResponse.
+	destinationRequired := false
 
-	if signatureRequirement == signatureRequired {
-		var verifiedEl *etree.Element
-
-		verifiedEl, responseSignatureErr = sp.verifySignature(responseEl)
-		if responseSignatureErr != errSignatureElementNotPresent {
-			responseHasSignature = true
-		}
-
-		if responseSignatureErr == nil {
+	// SAMLCore §3.2.2 has a signature that is present be verified, also where that of an ArtifactResponse covers the
+	// Response, and nothing in a Response whose signature is invalid be relied on. So it is refused here, before any
+	// of it is used. Without a signature its assertions must be signed, or be covered by that of the ArtifactResponse.
+	switch verifiedEl, err := sp.verifySignature(receivedEl); err {
+	case nil:
+		if signatureRequirement == signatureRequired {
 			responseEl = verifiedEl
+			signatureRequirement = signatureNotRequired
+			destinationRequired = true
 		}
-
-		// Note: we're deferring taking action on the signature validation until after we've
-		// processed the request attributes, because certain test cases seem to require this mis-feature.
-		// TODO(ross): adjust the test cases so that we can abort here if the Response signature is invalid.
+	case errSignatureElementNotPresent:
+	default:
+		return nil, err
 	}
 
 	// validate request attributes.
@@ -1390,7 +1393,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.
 		}
 
 		// If the response is *not* signed, the Destination may be omitted.
-		if responseHasSignature || response.Destination != "" {
+		if destinationRequired || response.Destination != "" {
 			// Per section 3.4.5.2 of the SAML spec, Destination must match the location at which the response was received, i.e. currentURL.
 			// Historically, we checked against the SP's ACS URL instead of currentURL, which is usually the same but may differ in query params.
 			// To mitigate the risk of switching to comparing against currentURL, we still allow it if the ACS URL matches, even if the current URL doesn't.
@@ -1416,25 +1419,12 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.
 		}
 	}
 
-	if signatureRequirement == signatureRequired {
-		switch responseSignatureErr {
-		case nil:
-			// since the request has a signature, none of the Assertions need one.
-			signatureRequirement = signatureNotRequired
-		case errSignatureElementNotPresent:
-			// the request has no signature, so assertions must be signed.
-			signatureRequirement = signatureRequired // nop.
-		default:
-			return nil, responseSignatureErr
-		}
-	}
-
 	encryptedAssertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
 	if err != nil {
 		return nil, err
 	}
 
-	assertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "Assertion")
+	assertionEls, receivedAssertionEls, err := receivedChildren(responseEl, receivedEl, samlAssertionNamespace, "Assertion")
 	if err != nil {
 		return nil, err
 	}
@@ -1471,8 +1461,8 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl *etree.
 		assertions = append(assertions, *assertion)
 	}
 
-	for _, assertionEl := range assertionEls {
-		assertion, err := sp.parseAssertion(assertionEl, possibleRequestIDs, now, signatureRequirement)
+	for i, assertionEl := range assertionEls {
+		assertion, err := sp.parseAssertion(assertionEl, receivedAssertionEls[i], possibleRequestIDs, now, signatureRequirement)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1544,7 +1534,7 @@ func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.E
 		return nil, fmt.Errorf("failed to decrypt EncryptedAssertion: %w", err)
 	}
 
-	return sp.parseAssertion(assertionEl, possibleRequestIDs, now, signatureRequirement)
+	return sp.parseAssertion(assertionEl, assertionEl, possibleRequestIDs, now, signatureRequirement)
 }
 
 // encryptionPolicy returns the algorithms the service provider decrypts with, or an error if it is configured with
@@ -1650,13 +1640,22 @@ func (sp *ServiceProvider) elementDecrypter(covered bool) (elementDecrypter, err
 	return elementDecrypter{keys: keys, recipient: firstSet(sp.EntityID, sp.MetadataURL.String()), policy: policy, uncovered: !covered}, nil
 }
 
-func (sp *ServiceProvider) parseAssertion(assertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
-	if signatureRequirement == signatureRequired {
-		verifiedEl, sigErr := sp.verifySignature(assertionEl)
-		if sigErr != nil {
-			return nil, sigErr
-		}
+// parseAssertion verifies the signature of an assertion, if it has one, and then parses and validates the assertion.
+// SAMLCore §2.3.3 has a signature that is present be verified, and the contents of an assertion whose signature is
+// invalid not be relied on, and §5.3 has only an assertion without a signature inherit that of the message around it. So
+// with signatureNotRequired, when the signature of the Response or ArtifactResponse covers assertionEl, a signature of
+// its own may be absent but not invalid.
+//
+// receivedEl is the same assertion as it was received, which its signature is verified on (see receivedChildren).
+func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
+	verifiedEl, err := sp.verifySignature(receivedEl)
 
+	switch {
+	case signatureRequirement == signatureNotRequired && (err == nil || err == errSignatureElementNotPresent):
+		// assertionEl is already from the content that a signature covers.
+	case err != nil:
+		return nil, err
+	default:
 		assertionEl = verifiedEl
 	}
 
@@ -2730,6 +2729,29 @@ func findChildren(parentEl *etree.Element, childNS string, childTag string) ([]*
 	}
 
 	return rv, nil
+}
+
+// receivedChildren returns the children of coveredEl with the namespace and tag, and the same elements as they were
+// received. coveredEl is receivedEl, or the content of it that a signature covers.
+//
+// A signature on a child has to be verified as it was received. Exclusive canonicalization, which the content that a
+// signature covers is the output of, leaves out a namespace declaration that no name uses, but the signature of a child
+// may cover one that is declared outside the child, with inclusive canonicalization or a PrefixList (Exclusive XML
+// Canonicalization §3). Canonicalization keeps every element and their order, so the children match by position.
+func receivedChildren(coveredEl, receivedEl *etree.Element, childNS, childTag string) (covered, received []*etree.Element, err error) {
+	if covered, err = findChildren(coveredEl, childNS, childTag); err != nil {
+		return nil, nil, err
+	}
+
+	if received, err = findChildren(receivedEl, childNS, childTag); err != nil {
+		return nil, nil, err
+	}
+
+	if len(covered) != len(received) {
+		return nil, nil, fmt.Errorf("the signature of the %s covers %d of its %d %s elements", receivedEl.Tag, len(covered), len(received), childTag)
+	}
+
+	return covered, received, nil
 }
 
 // findOneChild finds the specified child element. Returns an error if the element doesn't exist.

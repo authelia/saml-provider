@@ -251,6 +251,18 @@ func TestValidateHoldsToTheSAMLReferenceProfile(t *testing.T) {
 			err: ErrInvalidSignature,
 			msg: "more than one InclusiveNamespaces",
 		},
+		"two InclusiveNamespaces of the canonicalization method": {
+			mutate: func(signedInfo *etree.Element) {
+				method := signedInfo.FindElement("./ds:CanonicalizationMethod")
+				for range 2 {
+					ns := method.CreateElement("ec:InclusiveNamespaces")
+					ns.CreateAttr("xmlns:ec", exclusiveCanonicalizationNamespace)
+					ns.CreateAttr(PrefixListAttr, "unused")
+				}
+			},
+			err: ErrInvalidSignature,
+			msg: "more than one InclusiveNamespaces",
+		},
 		"xpath transform": {
 			mutate: func(signedInfo *etree.Element) {
 				xpath := transforms(t, signedInfo).CreateElement("Transform")

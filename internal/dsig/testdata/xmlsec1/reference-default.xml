@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns="urn:example:default" xmlns:xs="http://www.w3.org/2001/XMLSchema" ID="_fixture"><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#_fixture"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"><ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="#default"/></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>N2R6cu8Xl6cGiNAZ7wBtNxSKVkyfyZ1SbQHCAi/iKkU=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>jGHgrplbADeIwR4qfyj3BIojLRjQdXB/IKt8e5vBnUPIvY48zVWQihkK0HSuS3yW
+GN+w4QPQwYXiV3GZi0O/U+c/2Saj7fdmuLkIa7rqUe5nowgZj2IeFj00mGfOd+Yf
+IR3B0KUlUVDArxvW9FzG/ID8FkuRrmPkmQ5Q4grdbyDuvjI7ossZmxB3Vb8B48EH
+6G+ep9Ygub4U60xT1KXWrIJP2JUlNlCqWsfqXCo+ExJ0BsTBWcSFoZY8fk+yQtDC
+uMQwMQexYPScOoXKUWz0IAlhkHsQs84VC/t+JZVx3bZYgzsfID4DGtVscM7CPSWe
+9nB3/6PULNk0H0M7r9MgxQ==</ds:SignatureValue></ds:Signature><samlp:Extensions>content</samlp:Extensions></samlp:Response>
