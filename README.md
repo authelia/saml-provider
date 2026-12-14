@@ -1278,6 +1278,15 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   and RSA-OAEP-MGF1P.
   RSA PKCS#1 v1.5 key transport is disabled by default and can be enabled with
   `xmlenc.RegisterDecrypter(xmlenc.PKCS1v15())`.
+- **Encryption key and its rollover:** `ServiceProvider.EncryptionCertificate` and `EncryptionKey` (`samlsp.Options` has
+  both) are the key pair that the IdP encrypts to, which the metadata publishes with `use="encryption"`. `Key` then
+  only signs, so it can be an ECDSA key or one in an HSM that can't decrypt. The key is an RSA key of at least 2048 bits
+  and any `crypto.Decrypter`; elliptic curve keys are not supported, unlike in the IdP. When they are not set,
+  `Certificate` and `Key` are used if `Key` is a `crypto.Decrypter` and the certificate has an RSA key, and otherwise the
+  metadata lists no encryption key. `DecryptionKeys` are up to four further key pairs that are decrypted with but never
+  published, and the key is changed and chosen as for the IdP, see **Encryption key and its rollover** there. If
+  `ServiceProvider.CheckEncryptionKeys` fails, nothing is decrypted, `samlsp.New` returns its error, and
+  `samlsp.Middleware` responds with 500 to a request for the metadata.
 - **`EncryptedID` and `EncryptedAttribute`:** an `EncryptedID` in the `Subject` or a `SubjectConfirmation` and every
   `EncryptedAttribute` of an assertion are decrypted after its signature is verified, with the algorithms of
   **Decrypt `EncryptedAssertion`**, so the `Assertion` returned is the same as for plaintext. The `EncryptedKey` may be

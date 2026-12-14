@@ -3,6 +3,7 @@ package samlsp
 import (
 	"bytes"
 	"encoding/xml"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,8 +70,17 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFoundHandler().ServeHTTP(w, r)
 }
 
-// ServeMetadata handles requests for the SAML metadata endpoint.
-func (m *Middleware) ServeMetadata(w http.ResponseWriter, _ *http.Request) {
+// ServeMetadata handles requests for the SAML metadata endpoint. It responds with 500 if the encryption keys of the
+// ServiceProvider are not valid, as an identity provider might send assertions in plaintext if it were served metadata
+// without one.
+func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
+	if err := m.ServiceProvider.CheckEncryptionKeys(); err != nil {
+		slog.Default().ErrorContext(r.Context(), "saml: cannot serve metadata", slog.Any("error", err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+
 	buf, _ := xml.MarshalIndent(m.ServiceProvider.Metadata(), "", "  ")
 
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")

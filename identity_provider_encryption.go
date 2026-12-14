@@ -648,9 +648,9 @@ func (policy *encryptionPolicy) keyTransportFor(method EncryptionMethod) (xmlenc
 	return encrypter, true
 }
 
-// DecryptionKey is a key pair that the identity provider decrypts with: an RSA key of at least 2048 bits, or an
-// elliptic curve key on P-256, P-384 or P-521, and the certificate that a service provider encrypted to. See
-// IdentityProvider.DecryptionKeys.
+// DecryptionKey is a key pair that an identity provider or a service provider decrypts with: an RSA key of at least
+// 2048 bits, or for an identity provider also an elliptic curve key on P-256, P-384 or P-521, and the certificate that
+// its peer encrypted to. See IdentityProvider.DecryptionKeys and ServiceProvider.DecryptionKeys.
 type DecryptionKey struct {
 	// Certificate is the certificate of Key. Nothing but its key and, if it has the extension, its key usage is
 	// looked at, so it may have expired.
@@ -685,12 +685,12 @@ func (k decryptionKey) agreesKeys() bool {
 }
 
 const (
-	// minimumEncryptionKeySize is the size in bits of the smallest RSA key that the identity provider publishes
-	// or accepts as its own for encryption (SAML V2.0 Deployment Profile for Federation Interoperability
+	// minimumEncryptionKeySize is the size in bits of the smallest RSA key that an entity publishes or accepts as
+	// its own for encryption (SAML V2.0 Deployment Profile for Federation Interoperability
 	// SDP-MD06).
 	minimumEncryptionKeySize = 2048
 
-	// maxDecryptionKeys is the most IdentityProvider.DecryptionKeys there can be. Each of them may cost a private
+	// maxDecryptionKeys is the most DecryptionKeys an entity can have. Each of them may cost a private
 	// key operation for each EncryptedKey of a request, of which maxEncryptedKeys are tried.
 	maxDecryptionKeys = 4
 )
@@ -715,36 +715,65 @@ func (idp *IdentityProvider) CheckEncryptionKeys() error {
 // The published key is EncryptionCertificate and EncryptionKey, or else Certificate and Key when Key is an RSA
 // private key that the certificate does not rule out for key encipherment. A Signer can't decrypt.
 func (idp *IdentityProvider) encryptionKeys() (published *decryptionKey, keys []decryptionKey, err error) {
-	switch hasCertificate, hasKey := idp.EncryptionCertificate != nil, !isNilPrivateKey(idp.EncryptionKey); {
+	return encryptionKeyConfig{
+		owner:          "IdentityProvider",
+		certificate:    idp.EncryptionCertificate,
+		key:            idp.EncryptionKey,
+		decryptionKeys: idp.DecryptionKeys,
+		fallback:       idp.signingKeyForDecryption,
+	}.keys()
+}
+
+// encryptionKeyConfig is how an entity is configured with the keys that it is encrypted to.
+type encryptionKeyConfig struct {
+	// owner is the type that the fields which an error names are of.
+	owner string
+
+	// certificate, key and decryptionKeys are its EncryptionCertificate, EncryptionKey and DecryptionKeys.
+	certificate    *x509.Certificate
+	key            crypto.PrivateKey
+	decryptionKeys []DecryptionKey
+
+	// fallback returns the key that is used when certificate and key are not set, if there is one.
+	fallback func() (decryptionKey, bool)
+
+	// rsaOnly refuses elliptic curve keys, for an entity that doesn't agree keys with ECDH-ES.
+	rsaOnly bool
+}
+
+// keys returns the key that is published for encryption, which is nil if there is none, and every key that is
+// decrypted with, the published one first. A key pair that isn't valid is an error, and nothing takes its place.
+func (c encryptionKeyConfig) keys() (published *decryptionKey, keys []decryptionKey, err error) {
+	switch hasCertificate, hasKey := c.certificate != nil, !isNilPrivateKey(c.key); {
 	case hasCertificate != hasKey:
-		return nil, nil, errors.New("IdentityProvider.EncryptionCertificate and EncryptionKey must be set together")
+		return nil, nil, fmt.Errorf("%s.EncryptionCertificate and EncryptionKey must be set together", c.owner)
 	case hasCertificate:
-		if err = checkEncryptionKeyPair(idp.EncryptionCertificate, idp.EncryptionKey, "EncryptionCertificate", "EncryptionKey"); err != nil {
+		if err = c.check(c.certificate, c.key, "EncryptionCertificate", "EncryptionKey"); err != nil {
 			return nil, nil, err
 		}
 
-		keys = append(keys, decryptionKey{certificate: idp.EncryptionCertificate, key: idp.EncryptionKey})
+		keys = append(keys, decryptionKey{certificate: c.certificate, key: c.key})
 	default:
-		if key, ok := idp.signingKeyForDecryption(); ok {
+		if key, ok := c.fallback(); ok {
 			keys = append(keys, key)
 		}
 	}
 
 	hasPublished := len(keys) != 0
 
-	if len(idp.DecryptionKeys) > maxDecryptionKeys {
+	if len(c.decryptionKeys) > maxDecryptionKeys {
 		// The keys that repeat count too, so that the limit doesn't depend on what the keys are.
-		return nil, nil, fmt.Errorf("IdentityProvider.DecryptionKeys: more than %d keys", maxDecryptionKeys)
+		return nil, nil, fmt.Errorf("%s.DecryptionKeys: more than %d keys", c.owner, maxDecryptionKeys)
 	}
 
-	for i, pair := range idp.DecryptionKeys {
+	for i, pair := range c.decryptionKeys {
 		field := fmt.Sprintf("DecryptionKeys[%d]", i)
 
 		if pair.Certificate == nil || isNilPrivateKey(pair.Key) {
-			return nil, nil, fmt.Errorf("IdentityProvider.%s: the certificate and the key must both be set", field)
+			return nil, nil, fmt.Errorf("%s.%s: the certificate and the key must both be set", c.owner, field)
 		}
 
-		if err = checkEncryptionKeyPair(pair.Certificate, pair.Key, field, field); err != nil {
+		if err = c.check(pair.Certificate, pair.Key, field, field); err != nil {
 			return nil, nil, err
 		}
 
@@ -761,6 +790,18 @@ func (idp *IdentityProvider) encryptionKeys() (published *decryptionKey, keys []
 	}
 
 	return published, keys, nil
+}
+
+// check returns an error unless cert and key are a key pair that the entity can be encrypted to. The errors name the
+// field of the entity that the certificate or the key is in.
+func (c encryptionKeyConfig) check(cert *x509.Certificate, key crypto.PrivateKey, certificateField, keyField string) error {
+	certificateField, keyField = c.owner+"."+certificateField, c.owner+"."+keyField
+
+	if _, ok := cert.PublicKey.(*rsa.PublicKey); c.rsaOnly && !ok {
+		return fmt.Errorf("%s: the certificate must have an RSA key", certificateField)
+	}
+
+	return checkEncryptionKeyPair(cert, key, certificateField, keyField)
 }
 
 // signingKeyForDecryption returns Certificate and Key as a key to decrypt with, which they are when Key is an
@@ -816,8 +857,8 @@ func allowsKeyEncipherment(cert *x509.Certificate) bool {
 	return cert.KeyUsage == 0 || cert.KeyUsage&x509.KeyUsageKeyEncipherment != 0
 }
 
-// checkEncryptionKeyPair returns an error unless cert and key are a key pair that the identity provider can be
-// encrypted to. The errors name the field of the IdentityProvider that the certificate or the key is in.
+// checkEncryptionKeyPair returns an error unless cert and key are a key pair that an entity can be encrypted to. The
+// errors name the fields that the certificate and the key are in.
 func checkEncryptionKeyPair(cert *x509.Certificate, key crypto.PrivateKey, certificateField, keyField string) error {
 	switch public := cert.PublicKey.(type) {
 	case *rsa.PublicKey:
@@ -825,27 +866,27 @@ func checkEncryptionKeyPair(cert *x509.Certificate, key crypto.PrivateKey, certi
 	case *ecdsa.PublicKey:
 		return checkECEncryptionKeyPair(cert, public, key, certificateField, keyField)
 	default:
-		return fmt.Errorf("IdentityProvider.%s: the certificate has neither an RSA nor an elliptic curve key", certificateField)
+		return fmt.Errorf("%s: the certificate has neither an RSA nor an elliptic curve key", certificateField)
 	}
 }
 
 // checkRSAEncryptionKeyPair is checkEncryptionKeyPair for a certificate with an RSA key.
 func checkRSAEncryptionKeyPair(cert *x509.Certificate, public *rsa.PublicKey, key crypto.PrivateKey, certificateField, keyField string) error {
 	if bits := public.N.BitLen(); bits < minimumEncryptionKeySize {
-		return fmt.Errorf("IdentityProvider.%s: the RSA key has %d bits, which is fewer than %d", certificateField, bits, minimumEncryptionKeySize)
+		return fmt.Errorf("%s: the RSA key has %d bits, which is fewer than %d", certificateField, bits, minimumEncryptionKeySize)
 	}
 
 	if !allowsKeyEncipherment(cert) {
-		return fmt.Errorf("IdentityProvider.%s: the key usage of the certificate does not include key encipherment", certificateField)
+		return fmt.Errorf("%s: the key usage of the certificate does not include key encipherment", certificateField)
 	}
 
 	decrypter, ok := key.(crypto.Decrypter)
 	if !ok {
-		return fmt.Errorf("IdentityProvider.%s: the private key of an RSA certificate must be a crypto.Decrypter", keyField)
+		return fmt.Errorf("%s: the private key of an RSA certificate must be a crypto.Decrypter", keyField)
 	}
 
 	if private, ok := decrypter.Public().(*rsa.PublicKey); !ok || !private.Equal(public) {
-		return fmt.Errorf("IdentityProvider.%s: the private key is not that of the certificate", keyField)
+		return fmt.Errorf("%s: the private key is not that of the certificate", keyField)
 	}
 
 	return nil
@@ -854,16 +895,16 @@ func checkRSAEncryptionKeyPair(cert *x509.Certificate, public *rsa.PublicKey, ke
 // checkECEncryptionKeyPair is checkEncryptionKeyPair for a certificate with an elliptic curve key.
 func checkECEncryptionKeyPair(cert *x509.Certificate, public *ecdsa.PublicKey, key crypto.PrivateKey, certificateField, keyField string) error {
 	if !isEncryptableKey(public) {
-		return fmt.Errorf("IdentityProvider.%s: the elliptic curve key is not on P-256, P-384 or P-521", certificateField)
+		return fmt.Errorf("%s: the elliptic curve key is not on P-256, P-384 or P-521", certificateField)
 	}
 
 	if !allowsKeyAgreement(cert) {
-		return fmt.Errorf("IdentityProvider.%s: the key usage of the certificate does not include key agreement", certificateField)
+		return fmt.Errorf("%s: the key usage of the certificate does not include key agreement", certificateField)
 	}
 
 	publicECDH, err := public.ECDH()
 	if err != nil {
-		return fmt.Errorf("IdentityProvider.%s: %w", certificateField, err)
+		return fmt.Errorf("%s: %w", certificateField, err)
 	}
 
 	var private crypto.PublicKey
@@ -874,7 +915,7 @@ func checkECEncryptionKeyPair(cert *x509.Certificate, public *ecdsa.PublicKey, k
 	case xmlenc.KeyAgreer:
 		private = k.Public()
 	default:
-		return fmt.Errorf("IdentityProvider.%s: the private key of an elliptic curve certificate must be an *ecdsa.PrivateKey or an xmlenc.KeyAgreer", keyField)
+		return fmt.Errorf("%s: the private key of an elliptic curve certificate must be an *ecdsa.PrivateKey or an xmlenc.KeyAgreer", keyField)
 	}
 
 	switch p := private.(type) {
@@ -888,7 +929,7 @@ func checkECEncryptionKeyPair(cert *x509.Certificate, public *ecdsa.PublicKey, k
 		}
 	}
 
-	return fmt.Errorf("IdentityProvider.%s: the private key is not that of the certificate", keyField)
+	return fmt.Errorf("%s: the private key is not that of the certificate", keyField)
 }
 
 // encryptionKeyDescriptor returns the KeyDescriptor which publishes the encryption key of the identity provider,
