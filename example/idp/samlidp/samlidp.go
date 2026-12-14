@@ -58,9 +58,9 @@ type Options struct {
 	// saml.IdentityProviderConfig.RolloverCertificates.
 	RolloverCertificates []*x509.Certificate
 
-	// EncryptionCertificate and EncryptionKey are the key pair that service providers encrypt to, in place of
-	// Certificate and Key: an RSA key, which is a crypto.Decrypter, or an elliptic curve key, which is an
-	// *ecdsa.PrivateKey or an xmlenc.KeyAgreer. See saml.IdentityProviderConfig.EncryptionCertificate.
+	// EncryptionCertificate and EncryptionKey are the key pair that service providers encrypt to, which must
+	// not be that of Certificate: an RSA key, which is a crypto.Decrypter, or an elliptic curve key, which is an
+	// *ecdsa.PrivateKey or an xmlenc.KeyAgreer. Without them the metadata lists no encryption key. See saml.IdentityProviderConfig.EncryptionCertificate.
 	EncryptionCertificate *x509.Certificate
 	EncryptionKey         crypto.PrivateKey
 

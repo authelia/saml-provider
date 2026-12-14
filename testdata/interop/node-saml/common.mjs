@@ -24,7 +24,7 @@ export function serviceProvider(c) {
     entryPoint: "https://idp.example.com/saml/sso",
     logoutUrl: "https://idp.example.com/saml/slo",
     audience: `${base}/metadata`,
-    idpCert: cert("idp-rsa"),
+    idpCert: cert("idp-signing-rsa"),
     idpIssuer: "https://idp.example.com/saml/metadata",
     privateKey: key("sp-rsa"),
     publicCert: cert("sp-rsa"),

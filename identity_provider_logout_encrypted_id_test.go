@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/flate"
 	"context"
-	"crypto"
 	"encoding/base64"
 	"io"
 	"net/url"
@@ -66,7 +65,7 @@ func TestServeLogoutRequestWithUndecryptableEncryptedID(t *testing.T) {
 		t.Helper()
 
 		return func(request *LogoutRequest) {
-			encrypter := &elementEncrypter{certificate: test.Certificate, encrypter: testElementEncrypter(t, method(aes128CBC)).encrypter}
+			encrypter := &elementEncrypter{certificate: test.Encryption.Certificate, encrypter: testElementEncrypter(t, method(aes128CBC)).encrypter}
 
 			encryptedID, err := encrypter.encryptNameID(&NameID{Value: "alice"})
 			require.NoError(t, err)
@@ -96,15 +95,15 @@ func TestServeLogoutRequestWithUndecryptableEncryptedID(t *testing.T) {
 			configure: func(test *IdentityProviderTest) { test.Config().ContentEncryptionMethods = []string{aes128GCM} },
 			mutate:    cbc,
 		},
-		"identity provider with only a signer": {
+		"identity provider without an encryption key": {
 			configure: func(test *IdentityProviderTest) {
-				test.Config().Signer, test.Config().Key = test.Key.(crypto.Signer), nil
+				test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 			},
 		},
 		"not a name id": {
 			mutate: func(t *testing.T, test *IdentityProviderTest) func(*LogoutRequest) {
 				return func(request *LogoutRequest) {
-					encrypter := &elementEncrypter{certificate: test.Certificate, encrypter: testElementEncrypter(t).encrypter}
+					encrypter := &elementEncrypter{certificate: test.Encryption.Certificate, encrypter: testElementEncrypter(t).encrypter}
 
 					encryptedID, err := encrypter.encrypt("EncryptedID", (&Issuer{Value: "alice"}).Element())
 					require.NoError(t, err)

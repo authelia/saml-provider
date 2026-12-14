@@ -732,9 +732,9 @@ func (idp *IdentityProvider) Metadata(ctx context.Context) *EntityDescriptor {
 	}
 
 	// What is encrypted to the identity provider is the EncryptedID or NewEncryptedID of a request (SAMLProfiles
-	// §4.4.5), which it can only decrypt with a private key it holds: EncryptionKey, or else an RSA Key. A key
-	// that is only a Signer, or an elliptic curve signing key, is not advertised for encryption. The authorities that
-	// answer queries accept an EncryptedID too, so they publish the same keys (SAMLMeta §2.4.1).
+	// §4.4.5), which it can only decrypt with a private key it holds: EncryptionKey. A signing key is not advertised
+	// for encryption. The authorities that answer queries accept an EncryptedID too, so they publish the same keys
+	// (SAMLMeta §2.4.1).
 	if keyDescriptor, ok := idp.encryptionKeyDescriptor(ctx); ok {
 		keyDescriptors = append(keyDescriptors, keyDescriptor)
 	}

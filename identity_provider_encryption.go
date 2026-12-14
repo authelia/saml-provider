@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdh"
@@ -711,7 +712,8 @@ const (
 // each certificate has its private key and the other way round, the key is an RSA key of at least 2048 bits or an
 // elliptic curve key on P-256, P-384 or P-521, the private key is that of the certificate, and the certificate
 // allows key encipherment for an RSA key, or key agreement for an elliptic curve key, if it has a key usage
-// extension. The validity period of a certificate is not checked. There are no more than four DecryptionKeys.
+// extension. The validity period of a certificate is not checked. There are no more than four DecryptionKeys. The key
+// of EncryptionCertificate must not be one that the metadata publishes for signing.
 //
 // An identity provider with keys that are not valid publishes no encryption key, serves no metadata and decrypts
 // nothing, so an application should call this when it is configured.
@@ -724,16 +726,36 @@ func (idp *IdentityProvider) CheckEncryptionKeys(ctx context.Context) error {
 // encryptionKeys returns the key that the metadata of the identity provider publishes for encryption, which is
 // nil if it has none, and every key that it decrypts with, the published one first.
 //
-// The published key is EncryptionCertificate and EncryptionKey, or else Certificate and Key when Key is an RSA
-// private key that the certificate does not rule out for key encipherment. A Signer can't decrypt.
+// The published key is EncryptionCertificate and EncryptionKey. A key that the identity provider signs with is never
+// used in its place, and is refused as it, so that one key is not used for both.
 func (idp *IdentityProvider) encryptionKeys(ctx context.Context) (published *decryptionKey, keys []decryptionKey, err error) {
+	if err = idp.checkEncryptionKeyIsSeparate(ctx); err != nil {
+		return nil, nil, err
+	}
+
 	return encryptionKeyConfig{
 		owner:          "IdentityProviderConfig",
 		certificate:    idp.Config.GetEncryptionCertificate(ctx),
 		key:            idp.Config.GetEncryptionKey(ctx),
 		decryptionKeys: idp.Config.GetDecryptionKeys(ctx),
-		fallback:       func() (decryptionKey, bool) { return idp.signingKeyForDecryption(ctx) },
 	}.keys()
+}
+
+// checkEncryptionKeyIsSeparate returns an error if the key of EncryptionCertificate is one that the metadata publishes
+// for signing. DecryptionKeys may hold one, which is how a key that was published for both is retired.
+func (idp *IdentityProvider) checkEncryptionKeyIsSeparate(ctx context.Context) error {
+	encryption := idp.Config.GetEncryptionCertificate(ctx)
+	if encryption == nil {
+		return nil
+	}
+
+	for _, signing := range append([]*x509.Certificate{idp.Config.GetCertificate(ctx)}, idp.Config.GetRolloverCertificates(ctx)...) {
+		if signing != nil && bytes.Equal(signing.RawSubjectPublicKeyInfo, encryption.RawSubjectPublicKeyInfo) {
+			return errors.New("IdentityProviderConfig.EncryptionCertificate: the key is also a signing key, and must be a separate one")
+		}
+	}
+
+	return nil
 }
 
 // encryptionKeyConfig is how an entity is configured with the keys that it is encrypted to.
@@ -746,7 +768,7 @@ type encryptionKeyConfig struct {
 	key            crypto.PrivateKey
 	decryptionKeys []DecryptionKey
 
-	// fallback returns the key that is used when certificate and key are not set, if there is one.
+	// fallback returns the key that is used when certificate and key are not set, if there is one. It may be nil.
 	fallback func() (decryptionKey, bool)
 
 	// rsaOnly refuses elliptic curve keys, for an entity that doesn't agree keys with ECDH-ES.
@@ -765,7 +787,7 @@ func (c encryptionKeyConfig) keys() (published *decryptionKey, keys []decryption
 		}
 
 		keys = append(keys, decryptionKey{certificate: c.certificate, key: c.key})
-	default:
+	case c.fallback != nil:
 		if key, ok := c.fallback(); ok {
 			keys = append(keys, key)
 		}
@@ -814,31 +836,6 @@ func (c encryptionKeyConfig) check(cert *x509.Certificate, key crypto.PrivateKey
 	}
 
 	return checkEncryptionKeyPair(cert, key, certificateField, keyField)
-}
-
-// signingKeyForDecryption returns Certificate and Key as a key to decrypt with, which they are when Key is an
-// RSA private key and Certificate, which holds its public key, either has no key usage extension or allows key
-// encipherment with it. It is not checked further, as it is not when it signs.
-func (idp *IdentityProvider) signingKeyForDecryption(ctx context.Context) (decryptionKey, bool) {
-	if idp.Config.GetCertificate(ctx) == nil {
-		return decryptionKey{}, false
-	}
-
-	if _, ok := idp.Config.GetCertificate(ctx).PublicKey.(*rsa.PublicKey); !ok {
-		return decryptionKey{}, false
-	}
-
-	if !allowsKeyEncipherment(idp.Config.GetCertificate(ctx)) {
-		return decryptionKey{}, false
-	}
-
-	// A nil *rsa.PrivateKey in the interface would not be recognised as no key.
-	key, _ := idp.Config.GetKey(ctx).(*rsa.PrivateKey)
-	if key == nil {
-		return decryptionKey{}, false
-	}
-
-	return decryptionKey{certificate: idp.Config.GetCertificate(ctx), key: key}, true
 }
 
 // isNilPrivateKey returns whether key is nil, or a typed nil, such as a nil *[rsa.PrivateKey] or a nil pointer to a

@@ -7,7 +7,7 @@ set -eu
 
 cd "$(dirname "$0")/keys"
 
-for name in idp-rsa idp-ec sp-rsa sp-ec; do
+for name in idp-signing-rsa idp-rsa idp-ec sp-rsa sp-ec; do
 	[ -f "$name.key" ] && [ -f "$name.crt" ] && continue
 
 	case "$name" in

@@ -318,6 +318,7 @@ func newInteropIDP(tb testing.TB, profile string) *IdentityProvider {
 	tb.Cleanup(func() { testNow, RandReader = previous, randReader })
 
 	key, cert := interopKey(tb, p.IDPKey)
+	encryptionKey, encryptionCert := interopKey(tb, "idp-rsa")
 
 	idp := &IdentityProvider{Store: &IdentityProviderStore{
 		ArtifactStore:        newTestArtifactStore(16),
@@ -339,6 +340,8 @@ func newInteropIDP(tb testing.TB, profile string) *IdentityProvider {
 		Clock:                        testClock{},
 		Key:                          key,
 		Certificate:                  cert,
+		EncryptionKey:                encryptionKey,
+		EncryptionCertificate:        encryptionCert,
 		MetadataURL:                  mustParseURL("https://idp.example.com/saml/metadata"),
 		SSOURL:                       mustParseURL("https://idp.example.com/saml/sso"),
 		AttributeServiceURL:          mustParseURL("https://idp.example.com/saml/attribute"),

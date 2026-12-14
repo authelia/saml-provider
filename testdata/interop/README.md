@@ -61,7 +61,8 @@ The image is Alpine 3.22 with xmlsec1 1.3.13, which `Dockerfile` builds from its
 pysaml2 exactly, but holds the Alpine packages only to their minor version, because Alpine drops a package revision
 as soon as it is replaced. `manifest.json` records the versions of pysaml2 and xmlsec1 that made the fixtures.
 
-The keys are RSA 2048 (`idp-rsa`, `sp-rsa`) and P-256 (`idp-ec`, `sp-ec`), with certificates valid from 2026-01-01
+The keys are RSA 2048 (`idp-signing-rsa`, which the identity provider signs with, `idp-rsa`, which is encrypted to, and
+`sp-rsa`) and P-256 (`idp-ec`, which is encrypted to, and `sp-ec`), with certificates valid from 2026-01-01
 to 2036-01-01. The fixed instant is 2026-01-01T00:00:00Z.
 
 ## Cases
