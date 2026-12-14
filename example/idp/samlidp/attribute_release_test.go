@@ -15,6 +15,7 @@ func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 	hardeningAddUser(t, test)
 
 	var serviceProvider, user string
+
 	server, err := New(Options{
 		Clock:       testClock{},
 		Certificate: test.Certificate,
@@ -27,6 +28,7 @@ func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 		}),
 	})
 	require.NoError(t, err)
+
 	server.IDP.EncryptionKeyEnforcer = test.Server.IDP.EncryptionKeyEnforcer
 	server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
 	test.Server = server

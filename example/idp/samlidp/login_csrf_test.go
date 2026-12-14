@@ -23,6 +23,7 @@ func TestLoginRefusesCrossOriginCredentials(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := NewServerTest(t)
 			hardeningAddUser(t, test)
+
 			for route, target := range loginTargets(t, test) {
 				w := postLogin(t, test, target[0], target[1], headers)
 				assert.Equal(t, w.Code, http.StatusForbidden, route)
@@ -43,6 +44,7 @@ func TestLoginAcceptsSameOriginCredentials(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := NewServerTest(t)
 			hardeningAddUser(t, test)
+
 			for route, target := range loginTargets(t, test) {
 				w := postLogin(t, test, target[0], target[1], headers)
 				assert.Equal(t, w.Code, http.StatusOK, route)
@@ -60,6 +62,7 @@ func TestCrossSiteAuthnRequestStillShowsLoginForm(t *testing.T) {
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Sec-Fetch-Site", "cross-site")
 	r.Header.Set("Origin", "https://sp.example.com")
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, r)
 	assert.Equal(t, w.Code, http.StatusOK)
@@ -77,6 +80,7 @@ func TestLoginComparesOriginWithConfiguredURL(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := NewServerTest(t)
 			hardeningAddUser(t, test)
+
 			values := url.Values{"user": {"alice"}, "password": {"hunter2"}}
 			r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/login", strings.NewReader(values.Encode()))
 			r.Host = tc.host
@@ -84,6 +88,7 @@ func TestLoginComparesOriginWithConfiguredURL(t *testing.T) {
 			r.Header.Set("Origin", tc.origin)
 			r.Header.Set("X-Forwarded-Host", "127.0.0.1:8080")
 			r.Header.Set("X-Forwarded-Proto", "https")
+
 			w := httptest.NewRecorder()
 			test.Server.ServeHTTP(w, r)
 			assert.Equal(t, w.Code, tc.code)
@@ -93,18 +98,23 @@ func TestLoginComparesOriginWithConfiguredURL(t *testing.T) {
 
 func postLogin(t *testing.T, test *ServerTest, target, form string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
+
 	values := url.Values{"user": {"alice"}, "password": {"hunter2"}}
 	if form != "" {
 		values.Set("SAMLRequest", hardeningHidden(t, form, "SAMLRequest"))
 		values.Set("RelayState", hardeningHidden(t, form, "RelayState"))
 	}
+
 	r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(values.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
 	for name, value := range headers {
 		r.Header.Set(name, value)
 	}
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, r)
+
 	return w
 }
 
@@ -112,6 +122,7 @@ func loginTargets(t *testing.T, test *ServerTest) map[string][2]string {
 	t.Helper()
 	require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
 	shortcut := serveAdminRoute(test.Server, http.MethodGet, "/login/app").Body.String()
+
 	return map[string][2]string{
 		"sso":      {"https://idp.example.com/sso", hardeningStartSSO(t, test)},
 		"login":    {"https://idp.example.com/login", ""},
@@ -121,7 +132,9 @@ func loginTargets(t *testing.T, test *ServerTest) map[string][2]string {
 
 func storedSessions(t *testing.T, test *ServerTest) []string {
 	t.Helper()
+
 	sessions, err := test.Store.List("/sessions/")
 	require.NoError(t, err)
+
 	return sessions
 }

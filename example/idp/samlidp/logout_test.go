@@ -32,6 +32,7 @@ func TestLogoutEndsSession(t *testing.T) {
 	assert.False(t, sessionStored(t, test, cookie))
 
 	var cleared *http.Cookie
+
 	for _, c := range w.Result().Cookies() {
 		if c.Name == "session" {
 			cleared = c
@@ -84,6 +85,7 @@ func TestLogoutKeepsOtherSessions(t *testing.T) {
 			w, id := logoutRedirect(t, test, nameID, cookie, tc.mutate)
 			assert.ErrorContains(t, errorString(logoutStatus(t, test, w, id)), "status code")
 			assert.True(t, sessionStored(t, test, cookie))
+
 			for _, c := range w.Result().Cookies() {
 				assert.True(t, c.Name != "session", "the cookie must not be cleared")
 			}
@@ -152,7 +154,9 @@ func TestLogoutPostWithoutCookieIsNotSuccess(t *testing.T) {
 	signer := signingServiceProvider(test)
 	html, err := signer.MakePostLogoutRequest("alice@example.com", "frob")
 	require.NoError(t, err)
+
 	const marker = `name="SAMLRequest" value="`
+
 	start := strings.Index(string(html), marker)
 	require.True(t, start >= 0)
 	encoded, _, _ := strings.Cut(string(html)[start+len(marker):], `"`)
@@ -163,6 +167,7 @@ func TestLogoutPostWithoutCookieIsNotSuccess(t *testing.T) {
 	form := url.Values{"SAMLRequest": {encoded}, "RelayState": {"frob"}}
 	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/logout", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, r)
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
@@ -293,19 +298,24 @@ func logoutTest(t *testing.T) *ServerTest {
 
 	test.Server.IDP.IgnoreSigningCertificateValidityPeriod = true
 	test.SP.IgnoreSigningCertificateValidityPeriod = true
+
 	return test
 }
 
 func logoutRedirect(t *testing.T, test *ServerTest, nameID string, cookie *http.Cookie, mutate func(*saml.LogoutRequest)) (*httptest.ResponseRecorder, string) {
 	t.Helper()
+
 	signer := signingServiceProvider(test)
 	request, err := signer.MakeLogoutRequest(signer.GetSLOBindingLocation(saml.HTTPRedirectBinding), nameID)
 	require.NoError(t, err)
+
 	if mutate != nil {
 		mutate(request)
 	}
+
 	u, err := request.Redirect("frob", &signer)
 	require.NoError(t, err)
+
 	return serveWithCookie(test, u.String(), cookie), request.ID
 }
 
@@ -324,12 +334,14 @@ func issuedNameID(t *testing.T, test *ServerTest, cookie *http.Cookie) string {
 
 func sessionStored(t *testing.T, test *ServerTest, cookie *http.Cookie) bool {
 	t.Helper()
+
 	err := test.Store.Get("/sessions/"+cookie.Value, &saml.Session{})
 	if err == ErrNotFound {
 		return false
 	}
 
 	require.NoError(t, err)
+
 	return true
 }
 
@@ -338,12 +350,14 @@ func logoutStatus(t *testing.T, test *ServerTest, w *httptest.ResponseRecorder, 
 	require.Equal(t, w.Code, http.StatusFound, "body: %s", w.Body.String())
 	location, err := url.Parse(w.Header().Get("Location"))
 	require.NoError(t, err)
+
 	if err := test.SP.ValidateLogoutResponseRedirect(location, []string{id}); err != nil {
 		var invalid *saml.InvalidResponseError
 		require.ErrorAs(t, err, &invalid)
 
 		return invalid.PrivateErr.Error()
 	}
+
 	return saml.StatusSuccess
 }
 
@@ -354,6 +368,7 @@ func (e errorString) Error() string { return string(e) }
 func signingServiceProvider(test *ServerTest) saml.ServiceProvider {
 	signer := test.SP
 	signer.SignatureMethod = rsaSHA256SignatureMethod
+
 	return signer
 }
 

@@ -29,6 +29,7 @@ func TestNewSetsEntityID(t *testing.T) {
 	w := httptest.NewRecorder()
 	server.ServeHTTP(w, httptest.NewRequest(http.MethodGet, server.IDP.MetadataURL.String(), nil))
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
 	var metadata saml.EntityDescriptor
 	require.NoError(t, xml.Unmarshal(w.Body.Bytes(), &metadata))
 	assert.Equal(t, metadata.EntityID, "urn:example:idp")

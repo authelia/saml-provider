@@ -15,7 +15,7 @@ import (
 
 // Service represents a configured SP for whom this IDP provides authentication services.
 type Service struct {
-	// Name is the name of the service provider
+	// Name is the name of the service provider.
 	Name string
 
 	// Metdata is the XML metadata of the service provider.
@@ -25,7 +25,7 @@ type Service struct {
 // GetServiceProvider returns the Service Provider metadata for the
 // service provider ID, which is typically the service provider's
 // metadata URL. If an appropriate service provider cannot be found then
-// the returned error must be os.ErrNotExist. A registered service comes first, and the ServiceProviderProvider
+// the returned error must be [os.ErrNotExist]. A registered service comes first, and the ServiceProviderProvider
 // of the server is asked for any other.
 func (s *Server) GetServiceProvider(r *http.Request, serviceProviderID string) (*saml.EntityDescriptor, error) {
 	s.idpConfigMu.RLock()
@@ -50,6 +50,7 @@ func (s *Server) HandleListServices(w http.ResponseWriter, _ *http.Request) {
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 
@@ -66,12 +67,15 @@ func (s *Server) HandleListServices(w http.ResponseWriter, _ *http.Request) {
 // metadata in XML format.
 func (s *Server) HandleGetService(w http.ResponseWriter, r *http.Request) {
 	service := Service{}
+
 	err := s.Store.Get(fmt.Sprintf("/services/%s", r.PathValue("id")), &service)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
+
 	err = xml.NewEncoder(w).Encode(service.Metadata)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
@@ -91,6 +95,7 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		writeBodyError(w, err)
+
 		return
 	}
 
@@ -103,6 +108,7 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 		if data, err = verifier.Verify(data); err != nil {
 			s.logger.Printf("ERROR: %s", err)
 			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+
 			return
 		}
 	}
@@ -111,12 +117,14 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+
 		return
 	}
 
 	if err := s.IDP.CheckServiceProviderMetadata(metadata, s.now()); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+
 		return
 	}
 
@@ -128,30 +136,36 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.serviceProviders[service.Metadata.EntityID]; ok && s.serviceIDs[service.Metadata.EntityID] != id {
 		s.logger.Printf("ERROR: entity ID %q is already registered by another service", service.Metadata.EntityID)
 		http.Error(w, http.StatusText(http.StatusConflict), http.StatusConflict)
+
 		return
 	}
 
 	// Stop if the previous record cannot be read, because overwriting it would leave its entity ID
 	// registered with no record to deregister it from.
 	previous := Service{}
+
 	err = s.Store.Get(fmt.Sprintf("/services/%s", id), &previous)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
+
 	hasPrevious := err == nil
 
 	err = s.Store.Put(fmt.Sprintf("/services/%s", id), &service)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 
 	if hasPrevious {
 		s.deregisterServiceProvider(id, previous.Metadata.EntityID)
 	}
+
 	s.serviceProviders[service.Metadata.EntityID] = &service.Metadata
 	s.serviceIDs[service.Metadata.EntityID] = id
 
@@ -166,16 +180,19 @@ func (s *Server) HandleDeleteService(w http.ResponseWriter, r *http.Request) {
 	defer s.idpConfigMu.Unlock()
 
 	service := Service{}
+
 	err := s.Store.Get(fmt.Sprintf("/services/%s", id), &service)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 
 	if err := s.Store.Delete(fmt.Sprintf("/services/%s", id)); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 
@@ -190,6 +207,7 @@ func (s *Server) deregisterServiceProvider(id, entityID string) {
 	if s.serviceIDs[entityID] != id {
 		return
 	}
+
 	delete(s.serviceProviders, entityID)
 	delete(s.serviceIDs, entityID)
 }
@@ -201,7 +219,9 @@ func (s *Server) initializeServices() error {
 	if err != nil {
 		return err
 	}
+
 	slices.Sort(serviceNames)
+
 	for _, serviceName := range serviceNames {
 		service := Service{}
 		if err := s.Store.Get(fmt.Sprintf("/services/%s", serviceName), &service); err != nil {
@@ -213,9 +233,11 @@ func (s *Server) initializeServices() error {
 			s.idpConfigMu.Unlock()
 			return fmt.Errorf("services %q and %q both register entity ID %q: remove one of them from the store", other, serviceName, service.Metadata.EntityID)
 		}
+
 		s.serviceProviders[service.Metadata.EntityID] = &service.Metadata
 		s.serviceIDs[service.Metadata.EntityID] = serviceName
 		s.idpConfigMu.Unlock()
 	}
+
 	return nil
 }

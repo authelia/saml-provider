@@ -39,6 +39,7 @@ func TestNewRejectsDuplicateUserEmails(t *testing.T) {
 func TestUserWithoutEmailReceivesTransientNameID(t *testing.T) {
 	test := NewServerTest(t)
 	hardeningAddUser(t, test)
+
 	user := User{}
 	require.NoError(t, test.Store.Get("/users/alice", &user))
 	user.Email = ""
@@ -80,5 +81,6 @@ func TestNameIDProviderOption(t *testing.T) {
 func putUser(test *ServerTest, name, body string) int {
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "https://idp.example.com/users/"+name, strings.NewReader(body)))
+
 	return w.Code
 }

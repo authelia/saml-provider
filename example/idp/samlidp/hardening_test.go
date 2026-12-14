@@ -37,7 +37,9 @@ func TestAdminRoutesDeniedWithoutAuthorizer(t *testing.T) {
 
 func TestAdminRoutesDeniedWhenAuthorizerRefuses(t *testing.T) {
 	test := NewServerTest(t)
+
 	var seen []string
+
 	test.Server.AdminAuthorizer = func(r *http.Request) bool {
 		seen = append(seen, r.Method+" "+r.URL.Path)
 		return false
@@ -59,6 +61,7 @@ func TestAdminRoutesAllowedWhenAuthorized(t *testing.T) {
 
 func TestPublicRoutesDoNotRequireAuthorizer(t *testing.T) {
 	test := NewServerTest(t)
+
 	test.Server.AdminAuthorizer = nil
 	for _, path := range []string{"/metadata", "/login"} {
 		w := serveAdminRoute(test.Server, "GET", path)
@@ -75,18 +78,21 @@ func TestMemoryStoreListIsSafeForConcurrentUse(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
+
 			for j := range 2000 {
 				assert.NoError(t, store.Put(fmt.Sprintf("/a/%d-%d", i, j), "v"))
 			}
 		}()
 		go func() {
 			defer wg.Done()
+
 			for range 200 {
 				_, err := store.List("/a/")
 				assert.NoError(t, err)
 			}
 		}()
 	}
+
 	wg.Wait()
 }
 
@@ -97,11 +103,13 @@ func TestIDPInitiatedDoesNotDeadlockWithConfigWriter(t *testing.T) {
 	test.Server.Store = &queueWriterStore{Store: &test.Store, mu: &test.Server.idpConfigMu}
 
 	done := make(chan int, 1)
+
 	go func() {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "https://idp.example.com/login/app", nil)
 		r.Header.Set("Cookie", "session=s")
 		test.Server.ServeHTTP(w, r)
+
 		done <- w.Code
 	}()
 
@@ -133,11 +141,13 @@ func TestSessionCookieAttributes(t *testing.T) {
 
 			r := httptest.NewRequest("POST", tc.target, strings.NewReader("user=alice&password=hunter2"))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
 			if tc.tls {
 				r.TLS = &tls.ConnectionState{}
 			} else {
 				r.TLS = nil
 			}
+
 			w := httptest.NewRecorder()
 			test.Server.ServeHTTP(w, r)
 
@@ -192,6 +202,7 @@ func TestFirstLoginThroughShortcut(t *testing.T) {
 
 func TestLoginFormCanBeSubmittedAfterRequestDelay(t *testing.T) {
 	start := testNow
+
 	for _, tc := range []struct {
 		name   string
 		delay  time.Duration
@@ -204,7 +215,9 @@ func TestLoginFormCanBeSubmittedAfterRequestDelay(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServerTest(t)
+
 			defer func() { testNow = start }()
+
 			hardeningAddUser(t, test)
 			form := hardeningStartSSO(t, test)
 
@@ -292,6 +305,7 @@ func TestSignedRedirectResumesAfterLogin(t *testing.T) {
 	}
 	r := httptest.NewRequest("POST", hardeningFormAction(t, form), strings.NewReader(values.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, r)
 	hardeningAssertSAMLResponse(t, w, "frob")
@@ -303,6 +317,7 @@ func TestSignedRedirectResumesAfterLogin(t *testing.T) {
 func serveAdminRoute(s *Server, method, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest(method, "https://idp.example.com"+path, strings.NewReader("{}")))
+
 	return w
 }
 
@@ -317,13 +332,16 @@ func (s *queueWriterStore) Get(key string, value interface{}) error {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 		}()
+
 		time.Sleep(50 * time.Millisecond)
 	}
+
 	return s.Store.Get(key, value)
 }
 
 func hardeningAddUser(t *testing.T, test *ServerTest) {
 	t.Helper()
+
 	hash, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
 	require.NoError(t, err)
 	require.NoError(t, test.Store.Put("/users/alice", User{Name: "alice", Email: "alice@example.com", HashedPassword: hash}))
@@ -331,15 +349,19 @@ func hardeningAddUser(t *testing.T, test *ServerTest) {
 
 func hardeningHidden(t *testing.T, body, name string) string {
 	t.Helper()
+
 	m := regexp.MustCompile(`name="` + name + `" value="([^"]*)"`).FindStringSubmatch(body)
 	require.True(t, m != nil, "no %s in %s", name, body)
+
 	return html.UnescapeString(m[1])
 }
 
 func hardeningFormAction(t *testing.T, body string) string {
 	t.Helper()
+
 	m := hardeningFormRE.FindStringSubmatch(body)
 	require.True(t, m != nil, "no form in %s", body)
+
 	return html.UnescapeString(m[1])
 }
 
@@ -353,8 +375,10 @@ func hardeningSubmitLogin(t *testing.T, test *ServerTest, form, password string)
 	}
 	r := httptest.NewRequest("POST", hardeningFormAction(t, form), strings.NewReader(values.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, r)
+
 	return w
 }
 
@@ -371,10 +395,13 @@ func hardeningAssertSAMLResponse(t *testing.T, w *httptest.ResponseRecorder, rel
 
 func hardeningStartSSO(t *testing.T, test *ServerTest) string {
 	t.Helper()
+
 	u, err := test.SP.MakeRedirectAuthenticationRequest("frob")
 	require.NoError(t, err)
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, httptest.NewRequest("GET", u.String(), nil))
 	require.Equal(t, http.StatusOK, w.Code)
+
 	return w.Body.String()
 }

@@ -15,6 +15,7 @@ func randomBytes(n int) []byte {
 	if _, err := io.ReadFull(saml.RandReader, rv); err != nil {
 		panic(err)
 	}
+
 	return rv
 }
 
@@ -25,6 +26,7 @@ func decodeJSONBody(r io.Reader, v any) error {
 	if err != nil {
 		return err
 	}
+
 	return json.Unmarshal(data, v)
 }
 
@@ -35,6 +37,7 @@ func writeBodyError(w http.ResponseWriter, err error) {
 		http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
 		return
 	}
+
 	http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 }
 
