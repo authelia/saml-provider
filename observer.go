@@ -111,6 +111,10 @@ const (
 	// it has expired, which is then unknown.
 	EventMetadataExpired EventKind = "metadata_expired"
 
+	// EventMetadataMismatch is a service provider for which the ServiceProviderProvider returned the metadata of
+	// an entity with another entity ID, which is then unknown.
+	EventMetadataMismatch EventKind = "metadata_mismatch"
+
 	// EventStatusDetail is a child of the StatusDetail of an error that was left out of the response, as
 	// StatusError.WithStatusDetail describes.
 	EventStatusDetail EventKind = "status_detail"

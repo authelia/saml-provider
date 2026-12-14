@@ -1,0 +1,63 @@
+package saml
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlrv"
+)
+
+func TestIDPRefusesMetadataOfAnotherEntity(t *testing.T) {
+	test := signatureTestIDP(t)
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return test.SP.Metadata(), nil },
+	}
+
+	require.NoError(t, validatePost(t, test, signedPostBody(t, &test.SP, nil)))
+	assert.Empty(t, test.Events.Events())
+
+	err := validatePost(t, test, signedPostBody(t, &test.SP, func(request *AuthnRequest) {
+		request.Issuer.Value = "https://SP.example.com/saml2/metadata"
+	}))
+	require.ErrorIs(t, err, ErrUnknownServiceProvider)
+
+	events := test.Events.Events()
+	require.Len(t, events, 1)
+	assert.Equal(t, EventMetadataMismatch, events[0].Kind)
+	assert.Equal(t, OutcomeWarning, events[0].Outcome)
+	assert.Equal(t, "https://SP.example.com/saml2/metadata", events[0].ServiceProvider)
+	assert.Contains(t, errorDebug(events[0].Err), test.SP.MetadataURL.String())
+}
+
+func TestIDPRefusesMetadataOfAnotherAffiliation(t *testing.T) {
+	test := signatureTestIDP(t)
+	serviceProviderID := test.SP.MetadataURL.String()
+
+	withAffiliation(test, nil)
+	require.NoError(t, test.IDP.checkAffiliation(nil, serviceProviderID, testAffiliationID))
+
+	withAffiliation(test, func(entity *EntityDescriptor) { entity.EntityID = "https://other.example.com/metadata" })
+	assert.ErrorIs(t, test.IDP.checkAffiliation(nil, serviceProviderID, testAffiliationID), ErrInvalidNameIDPolicy)
+}
+
+func TestIDPRefusesMalformedDocuments(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, after string
+		err           error
+	}{
+		"document type declaration": {before: `<!DOCTYPE a [<!ENTITY b "c">]>`, err: xmlrv.ErrDirective},
+		"second root element":       {after: "<a/>", err: xmlrv.ErrSecondRoot},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test := signatureTestIDP(t)
+			body := string(signedPostBody(t, &test.SP, nil))
+
+			err := validatePost(t, test, []byte(tc.before+body+tc.after))
+			require.ErrorIs(t, err, ErrMalformedRequest)
+			assert.Contains(t, errorDebug(err), tc.err.Error())
+		})
+	}
+}

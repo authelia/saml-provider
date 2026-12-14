@@ -70,12 +70,22 @@ var (
 
 	// ErrTooManyNamespaces is an element with more than MaxNamespacesInScope namespace declarations in scope.
 	ErrTooManyNamespaces = fmt.Errorf("more than %d namespace declarations in scope", MaxNamespacesInScope)
+
+	// ErrDirective is a document type declaration, or any other markup declaration. SAML2Int SDP-G03 has no
+	// message contain one and SOAP 1.1 section 3 forbids it. The parsers here would ignore what it declares, while
+	// others act on it.
+	ErrDirective = errors.New("a markup declaration, such as a DOCTYPE, is not allowed")
+
+	// ErrSecondRoot is an element after the root element, which a well-formed document can't have (XML 1.0
+	// production 1). The parsers here read one of the elements and ignore the other.
+	ErrSecondRoot = errors.New("more than one root element")
 )
 
 // Validate returns nil if every token of data survives a round trip through encoding/xml unchanged, a
 // ValidationError for the first token that doesn't, or the error of encoding/xml if data can't be read. A start
 // tag deeper than MaxDepth, or with more than MaxNamespacesInScope declarations in scope, is a ValidationError
-// that wraps ErrTooDeep or ErrTooManyNamespaces.
+// that wraps ErrTooDeep or ErrTooManyNamespaces. So is a markup declaration, with ErrDirective, and a second root
+// element, with ErrSecondRoot. A document with no root element is left to the caller.
 //
 // It runs on documents before their signature is verified, so what it allocates is a small multiple of the size
 // of data: the encoder and the decoder that check each token share their buffers with the tokens before.
@@ -124,12 +134,23 @@ type scope struct {
 	// declared is the number of namespaces that each open element declares, and inScope is their sum.
 	declared []int
 	inScope  int
+
+	// rooted is whether the root element has been opened.
+	rooted bool
 }
 
-// update opens or closes the element of token, and returns an error if an element it opens is over a limit.
+// update opens or closes the element of token, and returns an error if an element it opens is over a limit or is a
+// second root element, or if token is a markup declaration.
 func (s *scope) update(token xml.Token) error {
 	switch t := token.(type) {
+	case xml.Directive:
+		return ErrDirective
 	case xml.StartElement:
+		if len(s.declared) == 0 && s.rooted {
+			return ErrSecondRoot
+		}
+
+		s.rooted = true
 		n := 0
 
 		// RawToken doesn't resolve prefixes, so a declaration is an attribute named xmlns or with the prefix xmlns.

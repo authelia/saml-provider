@@ -352,6 +352,8 @@ func (idp *IdentityProvider) checkAffiliation(r *http.Request, serviceProviderID
 		return fmt.Errorf("%w: the affiliation %q is unknown", ErrInvalidNameIDPolicy, affiliationID)
 	case err != nil:
 		return fmt.Errorf("cannot get the affiliation %q: %w", affiliationID, err)
+	case entity != nil && entity.EntityID != affiliationID:
+		return fmt.Errorf("%w: the metadata returned for the affiliation %q is of %q", ErrInvalidNameIDPolicy, affiliationID, entity.EntityID)
 	case entity == nil || entity.AffiliationDescriptor == nil:
 		return fmt.Errorf("%w: the entity %q is not an affiliation", ErrInvalidNameIDPolicy, affiliationID)
 	}

@@ -29,19 +29,16 @@ func TestValidate(t *testing.T) {
 		`<x:Root xmlns:x="http://example.com/"><Element xmlns:x="http://example.com/"/></x:Root>`,
 		`<Root xmlns="http://example.com/"/>`,
 		`&reference;`,
-		`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">`,
-		`<! ">" <X/>>`,
-		`<!name <!-- comment --><nesting <more nesting>>>`,
 		"<Root>\r\n</Root>",
-		`<a>x</a>y<b/>z`,
+		`<a>x<b/>y<b/></a>z`,
 		`<?pi data?><a/>`,
+		"\ufeff<?xml version=\"1.0\"?>\n<a/>\n<!-- comment --><?pi data?>\n",
 
 		`<Root :="value"/>`,
 		`<Root x:="value"/>`,
 		`<Root xmlns="x" xmlns:="y"></Root>`,
 		`<x:>`,
 		`</x:>`,
-		`<Root><! <<!-- -->!-- x --> y></Root>`,
 
 		`<x:Root xmlns:x="a" x:attr="1" y:b="2"/>`,
 		`<a:e xmlns:a="u" xmlns:b="v" b:x="1" a:y="2" b:z="3" c="4" xmlns:_xmlns="w" _xmlns:q="5"/>`,
@@ -94,6 +91,35 @@ func TestValidateUnstableToken(t *testing.T) {
 	}
 }
 
+func TestValidateDocumentShape(t *testing.T) {
+	testCases := []struct {
+		doc          string
+		err          error
+		line, column int64
+	}{
+		{"<!DOCTYPE a><a/>", ErrDirective, 1, 1},
+		{"<?xml version=\"1.0\"?>\n<!DOCTYPE a [<!ENTITY b SYSTEM \"file:///etc/passwd\">]><a>&b;</a>", ErrDirective, 2, 1},
+		{"<a/><!DOCTYPE a>", ErrDirective, 1, 5},
+		{"<a><!b></a>", ErrDirective, 1, 4},
+		{`<! ">" <X/>>`, ErrDirective, 1, 1},
+		{`<!name <!-- comment --><nesting <more nesting>>>`, ErrDirective, 1, 1},
+		{"<Root><! <<!-- -->!-- x --> y></Root>", ErrDirective, 1, 7},
+		{"<a/><a/>", ErrSecondRoot, 1, 5},
+		{"<a><b/></a>\n<!-- comment --><b>", ErrSecondRoot, 2, 17},
+	}
+
+	for _, tc := range testCases {
+		err := Validate([]byte(tc.doc))
+		require.ErrorIs(t, err, tc.err, "doc: %q", tc.doc)
+
+		var validationErr ValidationError
+
+		require.ErrorAs(t, err, &validationErr, "doc: %q", tc.doc)
+		assert.Equal(t, tc.line, validationErr.Line, "doc: %q", tc.doc)
+		assert.Equal(t, tc.column, validationErr.Column, "doc: %q", tc.doc)
+	}
+}
+
 func TestValidateAllocationsBoundedByInputSize(t *testing.T) {
 	const maxBytesPerInputByte = 300
 
@@ -102,7 +128,6 @@ func TestValidateAllocationsBoundedByInputSize(t *testing.T) {
 		"elements":       "<r>" + strings.Repeat("<a>x</a>", 50000) + "</r>",
 		"attributes":     "<r>" + strings.Repeat(`<s:a xmlns:s="u" s:b="c" d="e"/>`, 10000) + "</r>",
 		"comments":       "<r>" + strings.Repeat("<!---->", 50000) + "</r>",
-		"directives":     strings.Repeat("<!a>", 50000) + "<r/>",
 		"text":           "<r>" + strings.Repeat("x", 200000) + "</r>",
 	}
 
