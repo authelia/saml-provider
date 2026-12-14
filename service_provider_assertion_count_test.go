@@ -84,7 +84,7 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 		responseEl.AddChild(el.Copy())
 	}
 
-	signingContext, err := test.IDP.signingContext(context.Background())
+	signingContext, err := test.IDP.defaultSigningContext(context.Background(), &signingExchange{})
 	require.NoError(t, err)
 
 	signedEl, err := signingContext.SignEnveloped(responseEl)

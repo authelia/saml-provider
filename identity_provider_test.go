@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -955,7 +956,7 @@ type IdentityProviderTest struct {
 	SPCertificate *x509.Certificate
 	SP            ServiceProvider
 
-	Key             crypto.PrivateKey
+	Key             crypto.Signer
 	Signer          crypto.Signer
 	Certificate     *x509.Certificate
 	SessionProvider SessionProvider
@@ -1047,7 +1048,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 	}, Config: &IdentityProviderConfig{
 		Clock:       testClock{},
 		Observer:    test.Events,
-		Certificate: test.Certificate,
+		SigningKeys: []SigningKey{{Certificate: test.Certificate}},
 		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
 		SSOURL:      mustParseURL("https://idp.example.com/saml/sso"),
 		SessionProvider: &mockSessionProvider{
@@ -1111,11 +1112,11 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 
 	certificateStore := &dsig.MemoryX509CertificateStore{
 		Roots: []*x509.Certificate{
-			idpConfig(req.IDP).Certificate,
+			idpConfig(req.IDP).SigningKeys[0].Certificate,
 		},
 	}
 	validationCtx := dsig.NewDefaultValidationContext(certificateStore)
-	validationCtx.Clock = dsig.NewFakeClockAt(idpConfig(req.IDP).Certificate.NotBefore)
+	validationCtx.Clock = dsig.NewFakeClockAt(idpConfig(req.IDP).SigningKeys[0].Certificate.NotBefore)
 	_, err = validationCtx.Validate(req.ResponseEl)
 	assert.NoError(t, err)
 
@@ -1142,6 +1143,7 @@ func useSessionProvider(idp *IdentityProvider, provider SessionProvider) {
 
 func cloneIDP(idp *IdentityProvider) *IdentityProvider {
 	store, config := *idpStore(idp), *idpConfig(idp)
+	config.SigningKeys = slices.Clone(config.SigningKeys)
 
 	return NewIdentityProvider(&store, &config)
 }

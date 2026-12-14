@@ -19,10 +19,11 @@ import (
 
 // Options represent the parameters to New() for creating a new IDP server.
 type Options struct {
-	URL         url.URL
-	Key         crypto.PrivateKey
-	Signer      crypto.Signer
-	Certificate *x509.Certificate
+	URL url.URL
+
+	// SigningKeys are the keys that the identity provider signs with, the preferred one first, and those that its
+	// metadata only publishes. See saml.IdentityProviderConfig.SigningKeys.
+	SigningKeys []saml.SigningKey
 
 	// Logger is where the server logs what its own handlers do, and what the identity provider reports if
 	// Observer is nil. Defaults to the standard logger.
@@ -53,13 +54,8 @@ type Options struct {
 	// as its display name, logo, contacts and scopes. See saml.IdentityProviderConfig.MetadataInfo.
 	MetadataInfo saml.MetadataInfo
 
-	// RolloverCertificates are further signing certificates which the metadata publishes but which
-	// are never used to sign, so that the signing key can be changed without downtime. See
-	// saml.IdentityProviderConfig.RolloverCertificates.
-	RolloverCertificates []*x509.Certificate
-
 	// EncryptionCertificate and EncryptionKey are the key pair that service providers encrypt to, which must
-	// not be that of Certificate: an RSA key, which is a crypto.Decrypter, or an elliptic curve key, which is an
+	// not be one of SigningKeys: an RSA key, which is a crypto.Decrypter, or an elliptic curve key, which is an
 	// *ecdsa.PrivateKey or an xmlenc.KeyAgreer. Without them the metadata lists no encryption key. See saml.IdentityProviderConfig.EncryptionCertificate.
 	EncryptionCertificate *x509.Certificate
 	EncryptionKey         crypto.PrivateKey
@@ -186,11 +182,8 @@ func New(opts Options) (*Server, error) {
 		serviceProviders: map[string]*saml.EntityDescriptor{},
 		serviceIDs:       map[string]string{},
 		Config: &saml.IdentityProviderConfig{
-			Key:                  opts.Key,
-			Signer:               opts.Signer,
-			Observer:             observer,
-			Certificate:          opts.Certificate,
-			RolloverCertificates: opts.RolloverCertificates,
+			SigningKeys: opts.SigningKeys,
+			Observer:    observer,
 
 			EncryptionCertificate: opts.EncryptionCertificate,
 			EncryptionKey:         opts.EncryptionKey,
@@ -229,6 +222,10 @@ func New(opts Options) (*Server, error) {
 		LogoutStateProvider:        s,
 	}
 	s.IDP = *saml.NewIdentityProvider(s.Storage, s.Config)
+
+	if err := s.IDP.CheckSigningKeys(ctx); err != nil {
+		return nil, err
+	}
 
 	if err := s.IDP.CheckEncryptionKeys(ctx); err != nil {
 		return nil, err

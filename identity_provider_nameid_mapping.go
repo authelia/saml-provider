@@ -110,6 +110,9 @@ type IdpNameIDMappingRequest struct {
 	// verifiedEl is the element of the request that its signature covers, which the EncryptedID is taken
 	// from.
 	verifiedEl *etree.Element
+
+	// signing holds the keys that the answer is signed with. See signingExchange.
+	signing *signingExchange
 }
 
 func (req *IdpNameIDMappingRequest) header() protocolRequestHeader {
@@ -301,11 +304,13 @@ func (idp *IdentityProvider) ServeNameIDMapping(w http.ResponseWriter, r *http.R
 		response = req.MakeResponse(idp.status(r, err, state))
 	}
 
-	if writeErr := idp.writeSOAPMessage(w, r, req.ServiceProviderMetadata, response); writeErr != nil {
+	if writeErr := idp.writeSOAPMessage(w, r, req.ServiceProviderMetadata, exchangeOf(&req.signing), response); writeErr != nil {
 		err = ErrServerError.WithDebugf("failed to write name identifier mapping response: %s", writeErr).WithWrap(writeErr)
 
 		writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
 	}
+
+	state.signingKeyID = req.signing.signedWith()
 
 	idp.observe(r, state.event(EventNameIDMapping, err))
 }
@@ -324,6 +329,8 @@ func (req *IdpNameIDMappingRequest) state() requestState {
 	case req.Request.Issuer != nil:
 		state.serviceProvider = req.Request.Issuer.Value
 	}
+
+	state.signingKeyID = req.signing.signedWith()
 
 	return state
 }

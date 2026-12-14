@@ -19,7 +19,7 @@ import (
 const metadataNamespace = "urn:oasis:names:tc:SAML:2.0:metadata"
 
 // SignedMetadata returns the metadata of the identity provider as an XML document whose EntityDescriptor has an
-// enveloped signature by the key of the identity provider (SAMLMeta §3), so that it can be published over a
+// enveloped signature by the first of the keys that the identity provider signs with (SAMLMeta §3), so that it can be published over a
 // channel which doesn't authenticate it, or added to a federation which checks who signed it. The signature
 // refers to the ID of the EntityDescriptor, which is random for each call (SAMLMeta §3.1.2), and is its first
 // child, as the schema requires. The document isn't cached, so it is signed again for every call. It returns an
@@ -29,14 +29,15 @@ func (idp *IdentityProvider) SignedMetadata(ctx context.Context) ([]byte, error)
 		return nil, err
 	}
 
-	// The signing context is made first, so that a key or certificate which is not set is refused before Metadata
-	// reads the certificate.
-	signingContext, err := idp.signingContext(ctx)
+	// The keys are read once, by the exchange, so that the metadata always publishes the key that it is signed with.
+	exchange := &signingExchange{}
+
+	signingContext, err := idp.defaultSigningContext(ctx, exchange)
 	if err != nil {
 		return nil, err
 	}
 
-	return signMetadata(idp.Metadata(ctx), signingContext)
+	return signMetadata(idp.metadata(ctx, exchange.configured), signingContext)
 }
 
 // SignedMetadata returns the metadata of the service provider as an XML document whose EntityDescriptor has an

@@ -135,7 +135,7 @@ func TestServiceProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	test.SP.IgnoreSigningCertificateValidityPeriod = false
 	now := testNow()
-	key := test.Config().Key.(crypto.Signer)
+	key := test.Config().SigningKeys[0].Signer
 	valid := certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour))
 	expired := certificateOfKey(t, key, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	other := certificateOfKey(t, newRSAKey(t), now.Add(-time.Hour), now.Add(time.Hour))
@@ -195,7 +195,7 @@ func TestServiceProviderVerifiesSignatureWithoutKeyInfoWithAnyKey(t *testing.T) 
 
 func TestMetadataVerifierHoldsItsCertificatesToTheirValidityPeriod(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
-	key := test.Config().Key.(crypto.Signer)
+	key := test.Config().SigningKeys[0].Signer
 	now := testNow()
 	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)

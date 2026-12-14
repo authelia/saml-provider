@@ -487,8 +487,8 @@ func logoutReceiver(t *testing.T) (*IdentityProviderTest, *ServiceProvider) {
 	return test, &ServiceProvider{
 		Clock:           testClock{},
 		EntityID:        test.SP.IDPMetadata.EntityID,
-		Key:             test.Config().Key.(crypto.Signer),
-		Certificate:     test.Config().Certificate,
+		Key:             test.Config().SigningKeys[0].Signer,
+		Certificate:     test.Config().SigningKeys[0].Certificate,
 		IDPMetadata:     test.SP.IDPMetadata,
 		SignatureMethod: dsig.RSASHA256SignatureMethod,
 	}

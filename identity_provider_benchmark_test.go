@@ -90,8 +90,7 @@ func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 
 	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{
 		Clock:                 testClock{},
-		Key:                   idpKey,
-		Certificate:           idpCertificate,
+		SigningKeys:           []SigningKey{{Signer: idpKey, Certificate: idpCertificate}},
 		EncryptionKey:         encryptionKey,
 		EncryptionCertificate: encryptionCertificate,
 		MetadataURL:           mustParseURL("https://idp.example.com/saml/metadata"),

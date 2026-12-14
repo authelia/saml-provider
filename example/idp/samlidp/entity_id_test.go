@@ -17,8 +17,7 @@ func TestNewSetsEntityID(t *testing.T) {
 	test := NewServerTest(t)
 	server, err := New(Options{
 		Clock:       testClock{},
-		Certificate: test.Certificate,
-		Key:         test.Key,
+		SigningKeys: testSigningKeys(test),
 		Store:       &test.Store,
 		URL:         url.URL{Scheme: "https", Host: "idp.example.com"},
 		EntityID:    "urn:example:idp",

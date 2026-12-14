@@ -191,7 +191,7 @@ func TestSimpleSignResponse(t *testing.T) {
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(sent))
-			_, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.Config().Certificate}), anySignaturePolicy)
+			_, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate}), anySignaturePolicy)
 			assert.NoError(t, err)
 		}
 	}
@@ -411,7 +411,7 @@ func verifySimpleSigned(t *testing.T, test *IdentityProviderTest, body, paramete
 	digest := sha256.Sum256([]byte(signed + "&SigAlg=" + fields["SigAlg"]))
 	signature, err := base64.StdEncoding.DecodeString(fields["Signature"])
 	require.NoError(t, err)
-	require.NoError(t, rsa.VerifyPKCS1v15(test.Config().Certificate.PublicKey.(*rsa.PublicKey), crypto.SHA256, digest[:], signature))
+	require.NoError(t, rsa.VerifyPKCS1v15(test.Config().SigningKeys[0].Certificate.PublicKey.(*rsa.PublicKey), crypto.SHA256, digest[:], signature))
 
 	return string(message)
 }

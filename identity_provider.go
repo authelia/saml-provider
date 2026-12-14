@@ -708,8 +708,11 @@ func (idp *IdentityProvider) maxAuthnRequestAge(ctx context.Context) time.Durati
 
 // Metadata returns the metadata structure for this identity provider.
 func (idp *IdentityProvider) Metadata(ctx context.Context) *EntityDescriptor {
-	certStr := base64.StdEncoding.EncodeToString(idp.Config.GetCertificate(ctx).Raw)
+	return idp.metadata(ctx, idp.Config.GetSigningKeys(ctx))
+}
 
+// metadata returns the Metadata with the certificates of keys, which are SigningKeys.
+func (idp *IdentityProvider) metadata(ctx context.Context, keys []SigningKey) *EntityDescriptor {
 	var validDuration time.Duration
 	if idp.Config.GetValidDuration(ctx) != nil {
 		validDuration = *idp.Config.GetValidDuration(ctx)
@@ -717,17 +720,12 @@ func (idp *IdentityProvider) Metadata(ctx context.Context) *EntityDescriptor {
 		validDuration = DefaultValidDuration
 	}
 
-	keyDescriptors := []KeyDescriptor{signingKeyDescriptor(certStr)}
+	published := publishedSigningCertificates(keys)
+	keyDescriptors := make([]KeyDescriptor, 0, len(published)+1)
 
 	// The Metadata Interoperability Profile §2.5.1 requires each key to be placed in its own KeyDescriptor, with a
 	// single certificate.
-	published := []*x509.Certificate{idp.Config.GetCertificate(ctx)}
-	for _, cert := range idp.Config.GetRolloverCertificates(ctx) {
-		if cert == nil || slices.ContainsFunc(published, cert.Equal) {
-			continue
-		}
-
-		published = append(published, cert)
+	for _, cert := range published {
 		keyDescriptors = append(keyDescriptors, signingKeyDescriptor(base64.StdEncoding.EncodeToString(cert.Raw)))
 	}
 
@@ -1071,6 +1069,8 @@ func (req *IdpAuthnRequest) state() requestState {
 		state.serviceProvider = req.Request.Issuer.Value
 	}
 
+	state.signingKeyID = req.signing.signedWith()
+
 	return state
 }
 
@@ -1082,6 +1082,8 @@ func (req *IdpAuthnRequest) fail(w http.ResponseWriter, kind EventKind, err erro
 	if writeErr := req.writeError(w, err); writeErr != nil {
 		err = ErrServerError.WithDebugf("cannot answer the request: %s", writeErr).WithWrap(ToStatusError(err))
 	}
+
+	state.signingKeyID = req.signing.signedWith()
 
 	req.IDP.observe(req.HTTPRequest, state.event(kind, err))
 }
@@ -1454,6 +1456,9 @@ type IdpAuthnRequest struct {
 	// algorithmFallbackLogged is set by Issuance once it has reported that an algorithm was not negotiated with the
 	// service provider, so that it is reported once for the response and not for each of its parts.
 	algorithmFallbackLogged bool
+
+	// signing holds the keys that each part of the response is signed with. See signingExchange.
+	signing *signingExchange
 }
 
 // RedirectQueryFormField is the POST form field which re-presents a signed HTTP-Redirect request. See
@@ -2676,7 +2681,7 @@ func (req *IdpAuthnRequest) signAssertion(issuance Issuance, sent *Assertion) (*
 	req.Assertion.Signature, sent.Signature = nil, nil
 
 	if issuance.Sign != SignResponse {
-		signingContext, err := req.IDP.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod)
+		signingContext, err := req.signingContext(issuance)
 		if err != nil {
 			return nil, err
 		}
@@ -2953,7 +2958,7 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 			return form, err
 		}
 
-		if signingContext, err = req.IDP.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod); err != nil {
+		if signingContext, err = req.signingContext(issuance); err != nil {
 			return form, err
 		}
 	}
@@ -3525,7 +3530,7 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 		return responseEl, nil
 	}
 
-	signingContext, err := req.IDP.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod)
+	signingContext, err := req.signingContext(issuance)
 	if err != nil {
 		return nil, err
 	}
@@ -3546,65 +3551,4 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 	}
 
 	return responseEl, nil
-}
-
-// signingContext returns a context which signs with the key of the identity provider and its SignatureMethod, or
-// the default for the key if that is empty. It signs what is for no service provider in particular, which is the
-// metadata, and what is for one that isn't known. Every other message is signed with signingContextFor, or with
-// the Issuance of its request.
-func (idp *IdentityProvider) signingContext(ctx context.Context) (*dsig.SigningContext, error) {
-	return idp.signingContextWith(ctx, idp.defaultSignatureMethod(ctx), "")
-}
-
-// signingContextWith returns a context which signs with the key of the identity provider, the signature method,
-// and the digest method, which is that of the signature method if it is empty. Every message that the identity
-// provider signs has its entity ID as the Issuer, so this is also where an invalid entity ID is refused.
-func (idp *IdentityProvider) signingContextWith(ctx context.Context, signatureMethod, digestMethod string) (*dsig.SigningContext, error) {
-	if err := idp.checkEntityID(ctx); err != nil {
-		return nil, err
-	}
-
-	if idp.Config.GetCertificate(ctx) == nil {
-		return nil, errors.New("cannot sign: IdentityProviderConfig.Certificate is not set")
-	}
-
-	// Create a cert chain based off of the IDP cert and its intermediates.
-	certificates := make([][]byte, 0, 1+len(idp.Config.GetIntermediates(ctx)))
-
-	certificates = append(certificates, idp.Config.GetCertificate(ctx).Raw)
-	for i, cert := range idp.Config.GetIntermediates(ctx) {
-		if cert == nil {
-			return nil, fmt.Errorf("cannot sign: IdentityProviderConfig.Intermediates[%d] is nil", i)
-		}
-
-		certificates = append(certificates, cert.Raw)
-	}
-
-	// If signer is set, use it instead of the private key.
-	signer, err := idp.signer(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = checkSigningKeySize(signer.Public()); err != nil {
-		return nil, err
-	}
-
-	signingContext, err := dsig.NewSigningContext(signer, certificates)
-	if err != nil {
-		return nil, err
-	}
-
-	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(canonicalizerPrefixList)
-	if err := signingContext.SetSignatureMethod(signatureMethod); err != nil {
-		return nil, err
-	}
-
-	if digestMethod != "" {
-		if err := signingContext.SetDigestMethod(digestMethod); err != nil {
-			return nil, err
-		}
-	}
-
-	return signingContext, nil
 }

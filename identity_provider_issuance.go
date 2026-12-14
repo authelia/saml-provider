@@ -2,8 +2,6 @@ package saml
 
 import (
 	"context"
-	"crypto"
-	"crypto/ecdsa"
 	"errors"
 	"fmt"
 	"net/http"
@@ -66,11 +64,20 @@ type Issuance struct {
 	// Sign is which of the Response and the Assertion are signed.
 	Sign ResponseSigning
 
+	// SigningKeyID is the ID of the one of IdentityProviderConfig.SigningKeys that the message is signed with. It must
+	// be one that signs. Empty, as it is in IssuanceRequest.Defaults, means the one that can be used with the
+	// SignatureMethod, as IdentityProviderConfig.SigningKeys describes.
+	//
+	// A policy that sets it should also set SignatureMethod, as that of IssuanceRequest.Defaults may be for another
+	// type of key, or make it empty, which means the first that the metadata of the service provider lists and this
+	// key can be used with, or else the first of its SigningKey.SignatureMethods.
+	SigningKeyID string
+
 	// SignatureMethod is the identifier of the signature algorithm, such as
-	// http://www.w3.org/2001/04/xmldsig-more#rsa-sha256, which must be one for the type of the key of the
-	// identity provider. Empty means the one of IssuanceRequest.Defaults: the first that the metadata of the
-	// service provider lists and the identity provider can sign with, or else the one that
-	// IdentityProviderConfig.SignatureMethod gives.
+	// http://www.w3.org/2001/04/xmldsig-more#rsa-sha256, which must be one that one of
+	// IdentityProviderConfig.SigningKeys, or the one that SigningKeyID names, can be used with. Empty without a
+	// SigningKeyID means the one of IssuanceRequest.Defaults: the first that the metadata of the service provider lists
+	// and the identity provider can sign with, or else the one that the first signing key prefers.
 	SignatureMethod string
 
 	// DigestMethod is the identifier of the digest of what is signed, such as
@@ -150,6 +157,10 @@ type Issuance struct {
 	// than those of SAML assertions and protocols. The Response is signed whenever it carries them, whatever Sign
 	// says, so that they are covered by a signature. The Response to a query carries none.
 	ResponseExtensions *ProtocolExtensions
+
+	// signingKey is the index of the key among those of the exchange, once the issuance is complete. What a policy has
+	// in it is never used. It is not the key itself, so that an Issuance that is printed or logged never holds one.
+	signingKey int
 }
 
 // IssuanceRequest describes what an IssuancePolicy is asked about: a Response of single sign-on, or another
@@ -177,8 +188,8 @@ type IssuanceRequest struct {
 	// Response that reports an error before the principal is known, and for every other message.
 	Session *Session
 
-	// Defaults is what the settings of the identity provider give: both signatures, its SignatureMethod, or the
-	// default for its key if that is empty, its AssertionLifetime, or MaxIssueDelay if that is zero, and its
+	// Defaults is what the settings of the identity provider give: both signatures, the SignatureMethod that
+	// its first signing key prefers, its AssertionLifetime, or MaxIssueDelay if that is zero, and its
 	// IncludeSessionNotOnOrAfter. A policy returns it, changed as it wants.
 	//
 	// If the metadata of the service provider lists the signature or digest algorithms it supports, as
@@ -186,6 +197,9 @@ type IssuanceRequest struct {
 	// that the identity provider can sign with, in place of its own (Metadata Profile for Algorithm Support §2.5).
 	// A method with SHA-1 is never chosen that way. A policy that sets either replaces what was negotiated.
 	Defaults Issuance
+
+	// signing holds the keys of the exchange. See signingExchange.
+	signing *signingExchange
 }
 
 // IssuancePolicy is an interface used by IdentityProvider to decide how a Response and its Assertion are issued
@@ -195,17 +209,17 @@ type IssuanceRequest struct {
 type IssuancePolicy interface {
 	// Issuance returns how the message of req is issued. It starts from req.Defaults, which holds the settings
 	// of the identity provider. If an error is returned, or what is returned can't be done, such as a
-	// SignatureMethod for another type of key, nothing is sent.
+	// SigningKeyID that no key has, nothing is sent.
 	//
 	// It is asked once for each part of a Response that is made, so more than once for the same response, and
 	// must give the same answer each time.
 	//
 	// It is also asked before any other message is signed for a service provider: a Response that reports an
 	// error, an ArtifactResponse, the Response to a query, a LogoutRequest or LogoutResponse, and the messages of
-	// name identifier management and mapping. Only the SignatureMethod and DigestMethod of the answer are then
+	// name identifier management and mapping. Only the SigningKeyID, SignatureMethod and DigestMethod of the answer are then
 	// used, as those messages are always signed, and for all but the first req only has its HTTPRequest,
 	// ServiceProviderMetadata and Defaults. The metadata of the identity provider is not signed for any one
-	// service provider, and always uses IdentityProviderConfig.SignatureMethod.
+	// service provider, and is always signed with the first of IdentityProviderConfig.SigningKeys.
 	//
 	// It is asked as well before anything is encrypted for a service provider: an assertion, and the EncryptedID
 	// of a LogoutRequest, a ManageNameIDRequest or a NameIDMappingResponse, with its NewEncryptedID. Outside single
@@ -227,6 +241,10 @@ type IssuancePolicy interface {
 type ServiceProviderIssuance struct {
 	// Sign is which of the Response and the Assertion are signed. See Issuance.Sign.
 	Sign ResponseSigning
+
+	// SigningKeyID is the ID of the signing key. See Issuance.SigningKeyID. Without a SignatureMethod, the one that the
+	// key is used with is negotiated from the metadata of the service provider.
+	SigningKeyID string
 
 	// SignatureMethod is the identifier of the signature algorithm. See Issuance.SignatureMethod. It is used
 	// whatever the metadata of the service provider lists.
@@ -312,6 +330,11 @@ func (p DefaultIssuancePolicy) Issuance(_ context.Context, req IssuanceRequest) 
 	issuance.ProxyRestriction = override.ProxyRestriction
 	issuance.ResponseExtensions = override.ResponseExtensions
 
+	if override.SigningKeyID != "" {
+		// The method of the defaults may be for another key, so it is negotiated again for this one.
+		issuance.SigningKeyID, issuance.SignatureMethod = override.SigningKeyID, ""
+	}
+
 	if override.SignatureMethod != "" {
 		issuance.SignatureMethod = override.SignatureMethod
 	}
@@ -358,43 +381,6 @@ var issuanceDigestMethods = []string{
 	"http://www.w3.org/2001/04/xmlenc#sha512",
 }
 
-// signer returns what signs for the identity provider: its Signer, or else its Key. A Signer or Key that is a
-// typed nil, such as the *[rsa.PrivateKey] of a failed parse, is taken to be unset, as it would panic when signed
-// with.
-func (idp *IdentityProvider) signer(ctx context.Context) (crypto.Signer, error) {
-	if !isNilPrivateKey(idp.Config.GetSigner(ctx)) {
-		return idp.Config.GetSigner(ctx), nil
-	}
-
-	if isNilPrivateKey(idp.Config.GetKey(ctx)) {
-		return nil, errors.New("the identity provider has no signing key: IdentityProviderConfig.Key and IdentityProviderConfig.Signer are not set")
-	}
-
-	signer, ok := idp.Config.GetKey(ctx).(crypto.Signer)
-	if !ok {
-		return nil, fmt.Errorf("identity provider key of type %T does not implement crypto.Signer", idp.Config.GetKey(ctx))
-	}
-
-	return signer, nil
-}
-
-// defaultSignatureMethod returns the SignatureMethod of the identity provider, or if it is empty RSA with
-// SHA-256, or ECDSA with the hash matching the curve of the key. A key that can't sign is refused when it is
-// signed with.
-func (idp *IdentityProvider) defaultSignatureMethod(ctx context.Context) string {
-	if idp.Config.GetSignatureMethod(ctx) != "" {
-		return idp.Config.GetSignatureMethod(ctx)
-	}
-
-	if signer, err := idp.signer(ctx); err == nil {
-		if public, ok := signer.Public().(*ecdsa.PublicKey); ok {
-			return dsig.DefaultECDSASignatureMethod(public)
-		}
-	}
-
-	return dsig.RSASHA256SignatureMethod
-}
-
 // resolveAssertionLifetime returns the lifetime that an Issuance gives, or the default if it gives none, and an error
 // if it is negative or too short to be written (see checkValidityPrecision).
 func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration, skew clockSkew) (time.Duration, error) {
@@ -426,7 +412,7 @@ func checkValidityPrecision(lifetime time.Duration, skew clockSkew) error {
 func (idp *IdentityProvider) defaultIssuance(ctx context.Context) (Issuance, error) {
 	defaults := Issuance{
 		Sign:                       SignResponseAndAssertion,
-		SignatureMethod:            idp.defaultSignatureMethod(ctx),
+		SignatureMethod:            dsig.RSASHA256SignatureMethod,
 		AssertionLifetime:          idp.Config.GetAssertionLifetime(ctx),
 		IncludeSessionNotOnOrAfter: idp.Config.GetIncludeSessionNotOnOrAfter(ctx),
 	}
@@ -479,9 +465,15 @@ func (idp *IdentityProvider) resolveIssuance(req IssuanceRequest) (Issuance, []n
 		return Issuance{}, nil, err
 	}
 
+	// Keys that are not valid only matter when something is signed, which then fails with keysErr.
+	keys, keysErr := exchangeOf(&req.signing).signingKeys(requestContext(req.HTTPRequest), idp)
+	if keysErr == nil {
+		defaults.SignatureMethod = keys[0].methods()[0]
+	}
+
 	own := defaults
 
-	defaults, notes := idp.negotiateAlgorithms(req, defaults)
+	defaults, notes := idp.negotiateAlgorithms(req, defaults, keys)
 
 	req.Defaults = defaults
 
@@ -495,6 +487,13 @@ func (idp *IdentityProvider) resolveIssuance(req IssuanceRequest) (Issuance, []n
 		return Issuance{}, nil, fmt.Errorf("IssuancePolicy: %w", err)
 	}
 
+	keyChosen := issuance.SigningKeyID != ""
+
+	issuance, note, err := selectSigningKey(req, issuance, keys, keysErr)
+	if err != nil {
+		return Issuance{}, nil, fmt.Errorf("IssuancePolicy: %w", err)
+	}
+
 	issuance, err = idp.completeIssuance(req, issuance)
 	if err != nil {
 		return Issuance{}, nil, fmt.Errorf("IssuancePolicy: %w", err)
@@ -503,11 +502,15 @@ func (idp *IdentityProvider) resolveIssuance(req IssuanceRequest) (Issuance, []n
 	// What the policy chose for the service provider is not a failure to negotiate.
 	notes = slices.DeleteFunc(notes, func(note negotiationNote) bool {
 		if note.signature {
-			return issuance.SignatureMethod != own.SignatureMethod
+			return keyChosen || issuance.SignatureMethod != own.SignatureMethod
 		}
 
 		return issuance.DigestMethod != own.DigestMethod
 	})
+
+	if note != "" {
+		notes = append(notes, negotiationNote{signature: true, text: note})
+	}
 
 	return issuance, notes, nil
 }
@@ -528,10 +531,6 @@ func (idp *IdentityProvider) completeIssuance(req IssuanceRequest, issuance Issu
 		return Issuance{}, fmt.Errorf("unknown ResponseSigning %d", issuance.Sign)
 	}
 
-	if issuance.SignatureMethod == "" {
-		issuance.SignatureMethod = req.Defaults.SignatureMethod
-	}
-
 	// The digest of the Defaults is one that was negotiated with the service provider, or empty.
 	if issuance.DigestMethod == "" {
 		issuance.DigestMethod = req.Defaults.DigestMethod
@@ -546,14 +545,6 @@ func (idp *IdentityProvider) completeIssuance(req IssuanceRequest, issuance Issu
 
 	if issuance.DigestMethod != "" && !slices.Contains(issuanceDigestMethods, issuance.DigestMethod) {
 		return Issuance{}, fmt.Errorf("unsupported digest method %q", issuance.DigestMethod)
-	}
-
-	// A signature method that the policy chose is checked against the key here, by the context that signs with
-	// it, so that the error names the policy. That of the identity provider is checked when it is signed with.
-	if issuance.SignatureMethod != req.Defaults.SignatureMethod {
-		if _, err := idp.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod); err != nil {
-			return Issuance{}, err
-		}
 	}
 
 	if err := idp.checkIssuanceEncryption(requestContext(req.HTTPRequest), issuance); err != nil {
@@ -654,7 +645,8 @@ func additionalAudiences(metadata *EntityDescriptor, audiences []string) ([]stri
 
 // Issuance returns how the Response to this request and its Assertion are issued, as the IssuancePolicy of the
 // identity provider decides for a principal with that session, which is nil if there is none. What it returns is
-// complete: the SignatureMethod and the AssertionLifetime are never empty, and Sign allows for the
+// complete: the SignatureMethod and the AssertionLifetime are never empty, SigningKeyID is the ID of the key that is
+// signed with, if it has one, and Sign allows for the
 // WantAssertionsSigned of the service provider. An AssertionMaker other than DefaultAssertionMaker uses it for
 // the AssertionLifetime, IncludeSessionNotOnOrAfter, AdditionalAudiences and ProxyRestriction of the assertion that
 // it makes;
@@ -669,6 +661,7 @@ func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
 		ServiceProviderMetadata: req.ServiceProviderMetadata,
 		SPSSODescriptor:         req.SPSSODescriptor,
 		Session:                 session,
+		signing:                 exchangeOf(&req.signing),
 	}
 
 	// An assertion that answers a query is issued with a request that has no endpoint and no AuthnRequest.
@@ -697,21 +690,4 @@ func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
 	}
 
 	return issuance, nil
-}
-
-// signingContextFor returns a context which signs a message for the service provider with that metadata, with
-// the SignatureMethod and DigestMethod that the IssuancePolicy gives for it, which are those negotiated from the
-// algorithms its metadata lists unless the policy chose others. The metadata is nil when the service provider
-// isn't known, and the settings of the identity provider are then used.
-func (idp *IdentityProvider) signingContextFor(r *http.Request, metadata *EntityDescriptor) (*dsig.SigningContext, error) {
-	if metadata == nil {
-		return idp.signingContext(requestContext(r))
-	}
-
-	issuance, err := idp.issuance(IssuanceRequest{HTTPRequest: r, ServiceProviderMetadata: metadata})
-	if err != nil {
-		return nil, err
-	}
-
-	return idp.signingContextWith(requestContext(r), issuance.SignatureMethod, issuance.DigestMethod)
 }

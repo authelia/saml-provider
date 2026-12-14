@@ -26,7 +26,7 @@ func TestIDPDefaultSignatureMethod(t *testing.T) {
 
 	t.Run("explicit method is kept", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.Config().SignatureMethod = dsig.RSASHA512SignatureMethod
+		test.Config().SigningKeys[0].SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 		signature, _ := interopSignatureMethod(t, test)
 		assert.Equal(t, dsig.RSASHA512SignatureMethod, signature)
 	})

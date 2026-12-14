@@ -42,6 +42,7 @@ func TestServiceProviderProviderIsAskedForUnregisteredServices(t *testing.T) {
 	require.NoError(t, store.Put(context.Background(), "/services/sp", &Service{Metadata: *metadata}))
 
 	server, err := New(Options{
+		SigningKeys:             goldenSigningKeys(t),
 		URL:                     url.URL{Scheme: "https", Host: "idp.example.com"},
 		Store:                   store,
 		ServiceProviderProvider: resolver,

@@ -295,10 +295,21 @@ func TestServeSOAPLogoutFaults(t *testing.T) {
 		assert.Len(t, provider.terminated, 0)
 	})
 
-	t.Run("signing fails", func(t *testing.T) {
+	t.Run("signer fails", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
-		test.Config().Key = nil
-		test.Config().Signer = nil
+		signer := &failingSigner{Signer: test.Key}
+		test.Config().SigningKeys[0].Signer = signer
+		r, _ := soapLogoutRequest(t, &test.SP, nil)
+		w := serveSOAPLogout(test, r)
+
+		assert.True(t, signer.calls > 0)
+		assert.Equal(t, soapFaultCode(t, w), "soapenv:Server")
+		assert.False(t, strings.Contains(w.Body.String(), "LogoutResponse"))
+	})
+
+	t.Run("no signer", func(t *testing.T) {
+		test, _ := soapLogoutTestIDP(t)
+		test.Config().SigningKeys[0].Signer = nil
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
 		w := serveSOAPLogout(test, r)
 		assert.Equal(t, soapFaultCode(t, w), "soapenv:Server")

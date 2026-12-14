@@ -267,7 +267,7 @@ func TestParseResponseRefusesASignatureReferencingTheDocument(t *testing.T) {
 	index := signature.Index()
 	response.RemoveChild(signature)
 
-	signingContext, err := test.IDP.signingContext(context.Background())
+	signingContext, err := test.IDP.defaultSigningContext(context.Background(), &signingExchange{})
 	require.NoError(t, err)
 
 	signingContext.IdAttribute = "NoSuchAttribute"
@@ -325,7 +325,7 @@ func TestServiceProviderRequireExclusiveCanonicalization(t *testing.T) {
 	index := signature.Index()
 	response.RemoveChild(signature)
 
-	signingContext, err := test.IDP.signingContext(context.Background())
+	signingContext, err := test.IDP.defaultSigningContext(context.Background(), &signingExchange{})
 	require.NoError(t, err)
 
 	signingContext.Canonicalizer = dsig.MakeC14N11Canonicalizer()

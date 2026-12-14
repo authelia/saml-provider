@@ -54,8 +54,8 @@ func TestIDPSigningKeyIsNeverUsedForEncryption(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t)
-			test.Config().Key = key
-			test.Config().Certificate = encryptionTestCertificate(t, key, "idp", func(c *x509.Certificate) { c.KeyUsage = usage })
+			test.Config().SigningKeys[0].Signer = key
+			test.Config().SigningKeys[0].Certificate = encryptionTestCertificate(t, key, "idp", func(c *x509.Certificate) { c.KeyUsage = usage })
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 
 			require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
@@ -73,10 +73,10 @@ func TestIDPMetadataEncryptionKeyWithSigningKeyThatCannotDecrypt(t *testing.T) {
 
 	for name, configure := range map[string]func(t *testing.T, test *IdentityProviderTest){
 		"ecdsa signing key": func(t *testing.T, test *IdentityProviderTest) {
-			test.Config().Key, test.Config().Certificate = newECDSATestKey(t, elliptic.P256())
+			test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = newECDSATestKey(t, elliptic.P256())
 		},
 		"signer": func(_ *testing.T, test *IdentityProviderTest) {
-			test.Config().Signer, test.Config().Key = opaqueSigner{test.Key.(crypto.Signer)}, nil
+			test.Config().SigningKeys[0].Signer = opaqueSigner{test.Key}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -91,7 +91,7 @@ func TestIDPMetadataEncryptionKeyWithSigningKeyThatCannotDecrypt(t *testing.T) {
 
 			descriptors := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors
 			require.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
-			assert.Equal(t, encodeCertificate(test.Config().Certificate), descriptors[0].KeyInfo.X509Data.X509Certificates[0].Data)
+			assert.Equal(t, encodeCertificate(test.Config().SigningKeys[0].Certificate), descriptors[0].KeyInfo.X509Data.X509Certificates[0].Data)
 			assert.Equal(t, encodeCertificate(current.Certificate), descriptors[1].KeyInfo.X509Data.X509Certificates[0].Data)
 		})
 	}
@@ -161,19 +161,19 @@ func TestIDPCheckEncryptionKeys(t *testing.T) {
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 		}},
 		"retired signing key as a decryption key": {configure: func(test *IdentityProviderTest) {
-			test.Config().Key, test.Config().Certificate = previous.Key, previous.Certificate
+			test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = previous.Key.(crypto.Signer), previous.Certificate
 			test.Config().DecryptionKeys = []DecryptionKey{previous}
 		}},
 		"signing key": {
 			configure: func(test *IdentityProviderTest) {
-				test.Config().Key, test.Config().Certificate = current.Key, current.Certificate
+				test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = current.Key.(crypto.Signer), current.Certificate
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 			},
 			err: "IdentityProviderConfig.EncryptionCertificate: the key is also a signing key, and must be a separate one",
 		},
 		"signing key with another certificate": {
 			configure: func(test *IdentityProviderTest) {
-				test.Config().Key, test.Config().Certificate = current.Key, usage(x509.KeyUsageDigitalSignature)
+				test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = current.Key.(crypto.Signer), usage(x509.KeyUsageDigitalSignature)
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 			},
 			err: "IdentityProviderConfig.EncryptionCertificate: the key is also a signing key, and must be a separate one",
@@ -229,7 +229,7 @@ func TestIDPCheckEncryptionKeys(t *testing.T) {
 		},
 		"short key": {
 			configure: func(test *IdentityProviderTest) {
-				test.Config().Key, test.Config().Certificate = previous.Key, previous.Certificate
+				test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = previous.Key.(crypto.Signer), previous.Certificate
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = test.Certificate, test.Key
 			},
 			err: "IdentityProviderConfig.EncryptionCertificate: the RSA key has 1024 bits, which is fewer than 2048",
@@ -310,7 +310,7 @@ func TestIDPCheckEncryptionKeysRefusesKeyOfRolloverCertificate(t *testing.T) {
 	current := encryptionTestPair(t, 0, "current")
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.Config().RolloverCertificates = []*x509.Certificate{nil, encryptionTestPair(t, 0, "next signing").Certificate}
+	test.Config().SigningKeys = append(test.Config().SigningKeys, publishOnlyKeys(nil, encryptionTestPair(t, 0, "next signing").Certificate)...)
 	test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 
 	assert.EqualError(t, test.IDP.CheckEncryptionKeys(context.Background()),

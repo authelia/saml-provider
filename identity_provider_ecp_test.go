@@ -565,7 +565,7 @@ func TestServeECPPolicyStatuses(t *testing.T) {
 
 func TestServeECPSigningFailureIsServerFault(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
-	test.Config().Key, test.Config().Signer = nil, nil
+	test.Config().SigningKeys[0].Signer = nil
 
 	w, _ := serveECP(t, test, nil)
 

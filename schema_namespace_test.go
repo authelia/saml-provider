@@ -357,7 +357,7 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 			require.NotNil(t, subjectEl)
 			tc.mutate(t, subjectEl)
 
-			signingContext, err := req.IDP.signingContext(context.Background())
+			signingContext, err := req.IDP.defaultSigningContext(context.Background(), &signingExchange{})
 			require.NoError(t, err)
 
 			signed, err := signingContext.SignEnveloped(assertionEl)

@@ -409,7 +409,7 @@ func newLogoutResponseFixture(t *testing.T) *logoutResponseFixture {
 	sp := test.SP
 	sp.IDPMetadata = test.IDP.Metadata(context.Background())
 	sp.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	f := &logoutResponseFixture{sp: sp, key: test.Config().Key.(crypto.Signer), cert: test.Certificate}
+	f := &logoutResponseFixture{sp: sp, key: test.Config().SigningKeys[0].Signer, cert: test.Certificate}
 	f.setMessage(t, sp.SloURL.String())
 
 	return f

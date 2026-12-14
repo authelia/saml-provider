@@ -85,6 +85,9 @@ type IdpLogoutRequest struct {
 
 	// verifiedEl is the element of the request that its signature covers, which the EncryptedID is taken from.
 	verifiedEl *etree.Element
+
+	// signing holds the keys that the answer is signed with. See signingExchange.
+	signing *signingExchange
 }
 
 // MatchesSession returns an error unless the request is for the session. The NameID of the request must be
@@ -403,6 +406,8 @@ func (req *IdpLogoutRequest) state() requestState {
 		state.serviceProvider = req.Request.Issuer.Value
 	}
 
+	state.signingKeyID = req.signing.signedWith()
+
 	return state
 }
 
@@ -423,6 +428,8 @@ func (req *IdpLogoutRequest) fail(w http.ResponseWriter, err error) {
 		err = ErrServerError.WithDebugf("failed to write logout response: %s", writeErr).WithWrap(errors.Join(writeErr, err))
 	}
 
+	state.signingKeyID = req.signing.signedWith()
+
 	idp.observe(req.HTTPRequest, state.event(EventLogout, err))
 }
 
@@ -437,6 +444,8 @@ func (req *IdpLogoutRequest) answer(w http.ResponseWriter, status Status, reason
 		event.Outcome = OutcomeFailure
 		event.Err = ErrServerError.WithDebugf("failed to write logout response: %s", err).WithWrap(err)
 	}
+
+	event.SigningKeyID = req.signing.signedWith()
 
 	req.IDP.observe(req.HTTPRequest, event)
 }
@@ -1094,7 +1103,7 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 
 	response := req.MakeResponse(status)
 
-	signingContext, err := req.IDP.signingContextFor(req.HTTPRequest, req.ServiceProviderMetadata)
+	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing))
 	if err != nil {
 		return err
 	}

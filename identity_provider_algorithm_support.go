@@ -2,11 +2,10 @@ package saml
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/rsa"
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"authelia.com/provider/saml/internal/dsig"
@@ -43,7 +42,7 @@ func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *E
 // The signature methods that are negotiated with a service provider, for each type of key, and the digests. Those
 // of SHA-1 are not among them: the Metadata Profile for Algorithm Support §2.6 warns that metadata can be used to
 // step down to a weaker algorithm than the parties support, so a service provider is only signed for with SHA-1
-// when the operator chose it, as the SignatureMethod of the identity provider or in an IssuancePolicy.
+// when the operator chose it, in the SignatureMethods of a SigningKey or in an IssuancePolicy.
 var (
 	negotiatedRSASignatureMethods = []string{
 		dsig.RSASHA256SignatureMethod,
@@ -61,26 +60,6 @@ var (
 		dsig.SHA512DigestMethod,
 	}
 )
-
-// negotiatedSigningKey returns the signature methods that are negotiated for the key that the identity provider
-// signs with, and the size of the key in bits as an alg:SigningMethod bounds it: the modulus of an RSA key and
-// the size of the curve of an ECDSA key. There are none for a key that can't sign, which is refused when it is
-// signed with.
-func (idp *IdentityProvider) negotiatedSigningKey(ctx context.Context) (methods []string, bits int) {
-	signer, err := idp.signer(ctx)
-	if err != nil || signer == nil {
-		return nil, 0
-	}
-
-	switch public := signer.Public().(type) {
-	case *rsa.PublicKey:
-		return negotiatedRSASignatureMethods, public.N.BitLen()
-	case *ecdsa.PublicKey:
-		return negotiatedECDSASignatureMethods, public.Curve.Params().BitSize
-	}
-
-	return nil, 0
-}
 
 // negotiationNote is why the signature method, or else the digest method, of a message is not one that the
 // metadata of its service provider lists, although it lists some.
@@ -109,10 +88,10 @@ func algorithmRole(req IssuanceRequest) *RoleDescriptor {
 //
 // The Metadata Profile for Algorithm Support §2.5 requires a metadata consumer to use the intersection of what it
 // and its peer support, and to select the first algorithm the peer lists that it supports, for each type of
-// algorithm. What the identity provider supports here is a method with SHA-256, SHA-384 or SHA-512 for the type of
-// its key, with a key of a size that the service provider supports with it, and the method that defaults has,
-// which is the SignatureMethod of the identity provider; and for a digest the same three, and that of the method
-// of defaults. If the service provider lists none of a type, §2.5 leaves the choice to the identity provider, and
+// algorithm. What the identity provider supports here is a method that one of keys is used with, as
+// SigningKey.SignatureMethods describes, if the key is of a size that the service provider supports with it, and the
+// first such key is then signed with; and for a digest SHA-256, SHA-384 and SHA-512, and SHA-1 if the key prefers a
+// method with it. If the service provider lists none of a type, §2.5 leaves the choice to the identity provider, and
 // defaults is left as it is.
 //
 // If it lists some and none can be used, defaults is also left as it is, which is reported to the Observer. This differs from the
@@ -121,7 +100,7 @@ func algorithmRole(req IssuanceRequest) *RoleDescriptor {
 // every service provider, and it is what such a service provider was sent before its metadata was read for this,
 // when metadata that is out of date or incomplete did no harm. A service provider that really can't verify the
 // signature refuses it.
-func (idp *IdentityProvider) negotiateAlgorithms(req IssuanceRequest, defaults Issuance) (Issuance, []negotiationNote) {
+func (idp *IdentityProvider) negotiateAlgorithms(req IssuanceRequest, defaults Issuance, keys []SigningKey) (Issuance, []negotiationNote) {
 	metadata := req.ServiceProviderMetadata
 	if metadata == nil {
 		return defaults, nil
@@ -130,26 +109,18 @@ func (idp *IdentityProvider) negotiateAlgorithms(req IssuanceRequest, defaults I
 	var notes []negotiationNote
 
 	role := algorithmRole(req)
-	own := defaults.SignatureMethod
 
-	if listed := metadata.SigningMethods(role); len(listed) != 0 {
-		methods, bits := idp.negotiatedSigningKey(requestContext(req.HTTPRequest))
-
-		i := slices.IndexFunc(listed, func(method SigningMethod) bool {
-			return (slices.Contains(methods, method.Algorithm) || method.Algorithm == own) && (bits == 0 || method.allows(bits))
-		})
-		if i >= 0 {
-			defaults.SignatureMethod = listed[i].Algorithm
+	if listed := metadata.SigningMethods(role); len(listed) != 0 && len(keys) != 0 {
+		if key, method, ok := negotiateSigningKey(listed, keys); ok {
+			defaults.signingKey, defaults.SignatureMethod = key, method
 		} else {
-			notes = append(notes, negotiationNote{signature: true, text: fmt.Sprintf(
-				"none of its alg:SigningMethod elements (%s) is a method the identity provider can sign with using its key of %d bits, so %s is used",
-				describeSigningMethods(listed), bits, own)})
+			notes = append(notes, negotiationNote{signature: true, text: describeSigningFallback(listed, keys, defaults.SignatureMethod)})
 		}
 	}
 
 	if listed := metadata.DigestMethods(role); len(listed) != 0 {
 		// The digest that the signature method of the identity provider has is one it uses, even if it is SHA-1.
-		sha1 := slices.Contains(sha1SignatureMethods, own)
+		sha1 := len(keys) != 0 && slices.Contains(sha1SignatureMethods, keys[defaults.signingKey].methods()[0])
 
 		i := slices.IndexFunc(listed, func(method DigestMethod) bool {
 			return slices.Contains(negotiatedDigestMethods, method.Algorithm) || (sha1 && method.Algorithm == dsig.SHA1DigestMethod)
@@ -169,6 +140,22 @@ func (idp *IdentityProvider) negotiateAlgorithms(req IssuanceRequest, defaults I
 	}
 
 	return defaults, notes
+}
+
+// describeSigningFallback returns why none of the methods that a service provider lists is used with any of keys, and what
+// is used in their place.
+func describeSigningFallback(listed []SigningMethod, keys []SigningKey, used string) string {
+	noun, sizes := "key", make([]string, 0, len(keys))
+	if len(keys) > 1 {
+		noun = "keys"
+	}
+
+	for _, key := range keys {
+		sizes = append(sizes, strconv.Itoa(key.bits()))
+	}
+
+	return fmt.Sprintf("none of its alg:SigningMethod elements (%s) is a method the identity provider can sign with using its %s of %s bits, so %s is used",
+		describeSigningMethods(listed), noun, strings.Join(sizes, " and "), used)
 }
 
 // describeSigningMethods returns the algorithms of methods, each with the sizes of key it is bounded to, for a

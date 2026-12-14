@@ -198,7 +198,7 @@ func TestMetadataRefusedOverXMLLimits(t *testing.T) {
 				signed, err := test.IDP.SignedMetadata(context.Background())
 				require.NoError(t, err)
 
-				verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.Config().Certificate}}
+				verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.Config().SigningKeys[0].Certificate}}
 
 				_, err = verifier.Verify(m.mutate(t, signed, "EntityDescriptor"))
 				assert.ErrorIs(t, err, m.err)

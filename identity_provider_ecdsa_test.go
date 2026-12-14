@@ -38,10 +38,9 @@ func TestSPVerifiesIDPSignatureInRawECDSAEncoding(t *testing.T) {
 	require.NoError(t, err)
 
 	test := NewIdentityProviderTest(t)
-	test.Config().Key = nil
-	test.Config().Signer = key
-	test.Config().Certificate = cert
-	test.Config().SignatureMethod = dsig.ECDSASHA384SignatureMethod
+	test.Config().SigningKeys[0].Signer = key
+	test.Config().SigningKeys[0].Certificate = cert
+	test.Config().SigningKeys[0].SignatureMethods = []string{dsig.ECDSASHA384SignatureMethod}
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
@@ -72,15 +71,14 @@ func TestIDPSignsWithECDSAByDefaultForCurve(t *testing.T) {
 			key, cert := newECDSATestKey(t, tc.curve)
 
 			for name, apply := range map[string]func(test *IdentityProviderTest){
-				"key":           func(test *IdentityProviderTest) { test.Config().Key = key },
-				"signer":        func(test *IdentityProviderTest) { test.Config().Signer = key },
-				"opaque signer": func(test *IdentityProviderTest) { test.Config().Signer = opaqueSigner{key} },
+				"key":           func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key },
+				"signer":        func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key },
+				"opaque signer": func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = opaqueSigner{key} },
 			} {
 				t.Run(name, func(t *testing.T) {
 					test := NewIdentityProviderTest(t)
-					test.Config().Key = nil
-					test.Config().Signer = nil
-					test.Config().Certificate = cert
+					test.Config().SigningKeys[0].Signer = nil
+					test.Config().SigningKeys[0].Certificate = cert
 					apply(test)
 					signature, _ := interopSignatureMethod(t, test)
 					assert.Equal(t, tc.method, signature)
@@ -93,38 +91,26 @@ func TestIDPSignsWithECDSAByDefaultForCurve(t *testing.T) {
 func TestIDPRejectsSignatureMethodForOtherKeyType(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 	test := NewIdentityProviderTest(t)
-	test.Config().Key = key
-	test.Config().Signer = nil
-	test.Config().Certificate = cert
-	test.Config().SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.Config().SigningKeys[0].Signer = key
+	test.Config().SigningKeys[0].Certificate = cert
+	test.Config().SigningKeys[0].SignatureMethods = []string{dsig.RSASHA256SignatureMethod}
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
-	assert.ErrorContains(t, req.MakeResponse(), "incompatible")
-}
-
-func TestIDPRejectsKeyWhichCannotSign(t *testing.T) {
-	test := NewIdentityProviderTest(t)
-	test.Config().Key = "not a key"
-	test.Config().Signer = nil
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
-	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
-	assert.ErrorContains(t, req.MakeResponse(), "crypto.Signer")
+	assert.ErrorContains(t, req.MakeResponse(), "is not a signature method of an ECDSA key")
 }
 
 func TestIDPRejectsECDSAKeyShorterThan256Bits(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P224())
 
 	for name, apply := range map[string]func(test *IdentityProviderTest){
-		"key":           func(test *IdentityProviderTest) { test.Config().Key = key },
-		"opaque signer": func(test *IdentityProviderTest) { test.Config().Signer = opaqueSigner{key} },
+		"key":           func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key },
+		"opaque signer": func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = opaqueSigner{key} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t)
-			test.Config().Key = nil
-			test.Config().Signer = nil
-			test.Config().Certificate = cert
+			test.Config().SigningKeys[0].Signer = nil
+			test.Config().SigningKeys[0].Certificate = cert
 			apply(test)
 
 			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
@@ -182,10 +168,9 @@ func TestIDPMetadataListsTheEncryptionMethodsItAccepts(t *testing.T) {
 func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 	test := NewIdentityProviderTest(t)
-	test.Config().Key = key
-	test.Config().Signer = nil
-	test.Config().Certificate = cert
-	test.Config().SignatureMethod = dsig.ECDSASHA256SignatureMethod
+	test.Config().SigningKeys[0].Signer = key
+	test.Config().SigningKeys[0].Certificate = cert
+	test.Config().SigningKeys[0].SignatureMethods = []string{dsig.ECDSASHA256SignatureMethod}
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))

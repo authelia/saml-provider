@@ -230,8 +230,8 @@ func (idp *IdentityProvider) manageNameIDResponseEndpoint(ctx context.Context, m
 // the HTTP-POST binding it is enveloped. On the HTTP-POST-SimpleSign binding there is one in the form as well as the
 // enveloped one. The destination must be an endpoint from metadata which passed CheckServiceProviderEndpoint. It is
 // signed with the algorithms that the IssuancePolicy gives for the service provider with that metadata.
-func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r *http.Request, metadata *EntityDescriptor, binding, destination, relayState string, message signableMessage) error {
-	signingContext, err := idp.signingContextFor(r, metadata)
+func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r *http.Request, metadata *EntityDescriptor, exchange *signingExchange, binding, destination, relayState string, message signableMessage) error {
+	signingContext, err := idp.exchangeSigningContext(r, metadata, exchange)
 	if err != nil {
 		return err
 	}
@@ -262,8 +262,8 @@ func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r 
 // writeSOAPMessage answers the SOAP request r on w with the signed message in a SOAP envelope. It is signed with
 // the algorithms that the IssuancePolicy gives for the service provider with that metadata, which is nil if the
 // requester isn't known.
-func (idp *IdentityProvider) writeSOAPMessage(w http.ResponseWriter, r *http.Request, metadata *EntityDescriptor, message signableMessage) error {
-	signingContext, err := idp.signingContextFor(r, metadata)
+func (idp *IdentityProvider) writeSOAPMessage(w http.ResponseWriter, r *http.Request, metadata *EntityDescriptor, exchange *signingExchange, message signableMessage) error {
+	signingContext, err := idp.exchangeSigningContext(r, metadata, exchange)
 	if err != nil {
 		return err
 	}

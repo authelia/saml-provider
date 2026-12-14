@@ -144,6 +144,9 @@ type IdpManageNameIDRequest struct {
 	// verifiedEl is the element of the request that its signature covers, which the encrypted elements are
 	// taken from.
 	verifiedEl *etree.Element
+
+	// signing holds the keys that the answer is signed with. See signingExchange.
+	signing *signingExchange
 }
 
 // NewIdpManageNameIDRequest returns a new IdpManageNameIDRequest for the given HTTP request to the name
@@ -189,6 +192,8 @@ func (req *IdpManageNameIDRequest) state() requestState {
 	case req.Request.Issuer != nil:
 		state.serviceProvider = req.Request.Issuer.Value
 	}
+
+	state.signingKeyID = req.signing.signedWith()
 
 	return state
 }
@@ -441,14 +446,14 @@ func (req *IdpManageNameIDRequest) WriteResponse(w http.ResponseWriter, status S
 	response := req.MakeResponse(status)
 
 	if req.binding == SOAPBinding {
-		return req.IDP.writeSOAPMessage(w, req.HTTPRequest, req.ServiceProviderMetadata, response)
+		return req.IDP.writeSOAPMessage(w, req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing), response)
 	}
 
 	if req.ResponseEndpoint == nil {
 		return errors.New("the request has no response endpoint")
 	}
 
-	return req.IDP.writeFrontChannelResponse(w, req.HTTPRequest, req.ServiceProviderMetadata, req.ResponseEndpoint.Binding, response.Destination, req.RelayState, response)
+	return req.IDP.writeFrontChannelResponse(w, req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing), req.ResponseEndpoint.Binding, response.Destination, req.RelayState, response)
 }
 
 // ServeManageNameID handles a SAML ManageNameIDRequest from a service provider on the HTTP-Redirect or
@@ -518,6 +523,8 @@ func (req *IdpManageNameIDRequest) answer(w http.ResponseWriter, err error) {
 			idp.writeHTTPError(w, req.HTTPRequest, err)
 		}
 	}
+
+	state.signingKeyID = req.signing.signedWith()
 
 	idp.observe(req.HTTPRequest, state.event(EventNameIDManagement, err))
 }

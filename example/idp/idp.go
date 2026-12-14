@@ -14,10 +14,11 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/example/idp/samlidp"
 )
 
-var key = func() crypto.PrivateKey {
+var key = func() crypto.Signer {
 	b, _ := pem.Decode([]byte(`-----BEGIN RSA PRIVATE KEY-----
 MIIEpAIBAAKCAQEA0OhbMuizgtbFOfwbK7aURuXhZx6VRuAs3nNibiuifwCGz6u9
 yy7bOR0P+zqN0YkjxaokqFgra7rXKCdeABmoLqCC0U+cGmLNwPOOA0PaD5q5xKhQ
@@ -88,9 +89,8 @@ func main() {
 
 	idpServer, err := samlidp.New(samlidp.Options{
 		URL:         *baseURL,
-		Key:         key,
+		SigningKeys: []saml.SigningKey{{Signer: key, Certificate: cert}},
 		Logger:      logr,
-		Certificate: cert,
 		Store:       &samlidp.MemoryStore{},
 		AdminAuthorizer: func(r *http.Request) bool {
 			expected := "Bearer " + *adminToken

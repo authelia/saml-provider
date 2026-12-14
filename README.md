@@ -103,7 +103,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 |:---------------------------------------------|:---:|:---:|
 | Sign `Response` and `Assertion`              | ✅  | N/A |
 | Sign only the `Response` or the `Assertion`, for each SP | ✅  | N/A |
-| Signature and digest algorithm for each SP   | ✅  | N/A |
+| Signing key, signature and digest algorithm for each SP | ✅  | N/A |
 | Negotiate signature and digest algorithms from metadata[^algsupport] | ✅  | ❌  |
 | Verify signed `Response` and `Assertion`     | N/A | ✅  |
 | Sign `AuthnRequest`                          | N/A | ✅  |
@@ -208,8 +208,7 @@ store := &saml.IdentityProviderStore{
 }
 
 config := &saml.IdentityProviderConfig{
-    Key:             key,
-    Certificate:     certificate,
+    SigningKeys:     []saml.SigningKey{{Signer: key, Certificate: certificate}},
     MetadataURL:     metadataURL,
     SSOURL:          ssoURL,
     SessionProvider: sessions,
@@ -253,9 +252,9 @@ idp := saml.NewIdentityProvider(store, config)
     | SDP-MD02 metadata trust       | Deployment | `MetadataVerifier` verifies the signature of SP metadata              |
     | SDP-MD04, SDP-MD05, SDP-MD08  | Enforced   | The metadata lists only the endpoints that are served, and keys as X.509 certificates |
     | SDP-MD06 RSA 2048 bits        | Default    | Enforced for the keys of the IdP that are decrypted with, and by default for the key of an SP that is encrypted to. Not checked for the signing key of the IdP or of an SP |
-    | SDP-MD07 EC 256 bits          | Enforced   | For the key the IdP signs with. Not checked for `RolloverCertificates` or the signing key of an SP |
+    | SDP-MD07 EC 256 bits          | Enforced   | For every one of `SigningKeys`. Not checked for the signing key of an SP |
     | SDP-MD09 to SDP-MD12          | Deployment | `MetadataInfo`; what is set is validated, nothing is required         |
-    | SDP-ALG01 algorithms          | Default    | RSA-SHA256 or ECDSA-SHA256 with the SHA-256 digest (an ECDSA key on a larger curve needs `SignatureMethod` set to ECDSA-SHA256), AES-128-GCM, RSA-OAEP-MGF1P with SHA-1. An SP gets another algorithm only if its metadata lists it first or `IssuancePolicy` names it |
+    | SDP-ALG01 algorithms          | Default    | RSA-SHA256 or ECDSA-SHA256 with the SHA-256 digest (an ECDSA key on a larger curve needs ECDSA-SHA256 first in its `SignatureMethods`), AES-128-GCM, RSA-OAEP-MGF1P with SHA-1. An SP gets another algorithm only if its metadata lists it first or `IssuancePolicy` names it |
     | SDP-IDP02 to SDP-IDP08        | Enforced   | An http endpoint needs `AllowInsecureServiceProviderEndpoints`; `ForceAuthn` needs a `ForceAuthnSessionProvider` |
     | SDP-IDP09, SDP-IDP10          | Default    | `IssuancePolicy` may sign only the assertion for an SP                |
     | SDP-IDP11 encrypted assertion | Default    | Encrypted whenever the SP has an encryption key, and sent in plaintext to one that has none unless `IssuancePolicy` sets `RequireAssertionEncryption`, which refuses it. `NoAssertionEncryption` sends an SP that has a key a plaintext assertion. An `EncryptedID` or `EncryptedAttribute` is only sent on request or by `ElementEncryptionPolicy` |
@@ -839,7 +838,7 @@ idp := saml.NewIdentityProvider(store, config)
     `attribute_query`, `authn_query`, `assertion_id_request`, `name_id_management`, `name_id_mapping`, `metadata`,
     `metadata_refresh`, and the warnings `algorithm_fallback`, `session_termination`, `attribute_release`,
     `principal_unidentified`, `store`, `metadata_expired`, `status_detail`), `Outcome` (`success`, `warning`,
-    `failure`), `Err` (a `*StatusError`), `ServiceProvider`, `Verified`, `RequestID` and `Time`. The context is that
+    `failure`), `Err` (a `*StatusError`), `ServiceProvider`, `Verified`, `RequestID`, `SigningKeyID` and `Time`. The context is that
     of the HTTP request. `Verified` says whether the message was authenticated as one of that SP: until it is, and
     for an `AuthnRequest` that isn't signed, `ServiceProvider` is the `Issuer` that somebody sent.
   - **Not every outcome is an error.** A logout that is answered with `Success` and `PartialLogout`, and an
@@ -958,7 +957,7 @@ idp := saml.NewIdentityProvider(store, config)
     an empty `NameID`, as the schema requires an identifier.
   - A `BaseID`, and an affiliation as the target, are not supported.
 - **Metadata:** `IdentityProvider.ServeMetadata` serves the metadata from `SignedMetadata`, whose `EntityDescriptor`
-  has a random `ID` and an enveloped signature by `IdentityProviderConfig.Key` or `Signer` that refers to it, as the first
+  has a random `ID` and an enveloped signature by the first of `IdentityProviderConfig.SigningKeys` that signs, which refers to it, as the first
   child (SAMLMeta §3). It is signed for each request, and isn't cached. `Metadata` returns it unsigned.
   - `MetadataVerifier.Verify` verifies the signature of an `EntityDescriptor` or `EntitiesDescriptor` before it is
     parsed, for metadata from a source that doesn't authenticate it, such as the aggregate of a federation. The root
@@ -1132,7 +1131,7 @@ idp := saml.NewIdentityProvider(store, config)
   `http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1`, and `http://www.w3.org/2000/09/xmldsig#sha1` in `DigestMethods`.
   An identifier that isn't supported is a configuration error, which refuses every signed message.
   `MetadataVerifier` has the same two fields, with the same default, for the signature of metadata. The lists don't
-  restrict `SignatureMethod`, which is what the IdP signs with, and the SP of this package still accepts SHA-1.
+  restrict the `SignatureMethods` of a `SigningKey`, which are what the IdP signs with, and the SP of this package still accepts SHA-1.
 - **Expired signing certificates:** by default neither the IdP nor the SP verifies a signature with the key of a
   certificate that is expired or not yet valid, whether the signature is an XML signature or one of the HTTP-Redirect or
   HTTP-POST-SimpleSign binding. That is a local policy, which SAMLMeta §2.4.1.1 (errata E69) leaves to the relying
@@ -1165,10 +1164,25 @@ idp := saml.NewIdentityProvider(store, config)
     `EntityDescriptor.SigningMethods(role)` and `DigestMethods(role)` return those that apply to a role, such as
     `&metadata.SPSSODescriptors[0].RoleDescriptor`: those of the role if it lists any, and otherwise those of the
     entity, each of the two types on its own. None means the entity says nothing, not that it supports nothing.
-- **Signature defaults:** `SignatureMethod` defaults to RSA-SHA256 for RSA keys, and SHA-1 is only used if set explicitly.
-  For ECDSA keys it defaults to the hash matching the curve: SHA-256 for P-256, SHA-384 for P-384 and SHA-512 for P-521.
-  An ECDSA key on a curve of fewer than 256 bits, such as P-224, is refused (SAML2Int SDP-MD07): nothing is signed
-  with it and `ServeMetadata` answers 500. The size of an RSA signing key is not checked.
+- **Signing keys:** `IdentityProviderConfig.SigningKeys` (`samlidp.Options.SigningKeys`) are the keys the IdP signs with, in
+  order of preference. Each `SigningKey` holds an `ID`, a `Signer` in memory or in an HSM, its `Certificate` and
+  `Intermediates`, and the `SignatureMethods` it is used with, the preferred one first.
+  - **Selection:** a message to an SP is signed with the key that the `IssuancePolicy` names by `SigningKeyID`; or else the
+    first that can be used with the `SignatureMethod` that the policy names; or else the one negotiated from the metadata
+    of the SP; or else the first. What the policy names is used or nothing is sent. The metadata, and an answer to an SP
+    that isn't known, is signed with the first key. So an IdP with an RSA and an ECDSA key can serve SPs that only
+    support either.
+  - **Consistency:** the keys are read once for each request, so the `Response` and the `Assertion` in it are always signed
+    with the same key, also when `GetSigningKeys` returns other keys from one moment to the next.
+  - **Signature defaults:** a key without `SignatureMethods` prefers RSA-SHA256, or ECDSA with the hash matching the curve:
+    SHA-256 for P-256, SHA-384 for P-384 and SHA-512 for P-521. SHA-1 is only used if it is listed there or named by the
+    policy. A key that has `SignatureMethods` is used with no other, whatever the policy names.
+  - **Validation:** `IdentityProvider.CheckSigningKeys` requires a key that signs, IDs that differ, the private key of each
+    certificate, and methods for its type of key. An ECDSA key on a curve of fewer than 256 bits, such as P-224, is
+    refused (SAML2Int SDP-MD07). The size of an RSA signing key and the validity period of a certificate are not checked.
+    `samlidp.New` returns its error. If it fails, nothing is signed and `ServeMetadata` answers 500.
+  - **Events:** `Event.SigningKeyID` is the ID of the key that the answer to a request was signed with, which shows whether an
+    old key is still used. A key that fails to sign is not named.
 - **Issuance for each service provider:** `IdentityProviderConfig.IssuancePolicy` decides, for each SP, what is signed, with
   which algorithms, and how its assertions are issued. Without one, every SP gets the settings of the IdP and both
   signatures, with the algorithms its metadata lists if it lists any (see **Negotiated from metadata** below). `DefaultIssuancePolicy.ServiceProviders` maps an entity ID to what differs for it, and a field that is
@@ -1193,22 +1207,23 @@ idp := saml.NewIdentityProvider(store, config)
     SAML2Int requires (SDP-IDP09, SDP-MD01), so a change of that metadata never breaks a login. The
     `ArtifactResponse` of the HTTP-Artifact binding and the `Response` to a query are always signed, whatever is
     signed inside them.
-  - `SignatureMethod` and `DigestMethod` apply to every message the IdP signs for that SP: the `Response` and
+  - `SigningKeyID`, `SignatureMethod` and `DigestMethod` apply to every message the IdP signs for that SP: the `Response` and
     `Assertion`, an `ArtifactResponse`, the `Response` to a query, a `LogoutRequest` or `LogoutResponse` (as the
     `SigAlg` on the HTTP-Redirect binding), and the messages of name identifier management and mapping. The metadata
-    of the IdP always uses `IdentityProviderConfig.SignatureMethod`. The digest is that of the signature method unless
+    of the IdP is always signed with the first signing key. The digest is that of the signature method unless
     `DigestMethod` names SHA-1, SHA-256, SHA-384 or SHA-512, so naming RSA-SHA1 for an SP is all it takes to sign
-    with SHA-1 for it, and for no other. A method for another type of key than the IdP has, or one that isn't
-    supported, sends nothing to that SP.
+    with SHA-1 for it, and for no other. A method that no signing key can be used with, or one that isn't
+    supported, sends nothing to that SP. With only a `SigningKeyID`, the method is negotiated for that key.
   - **Negotiated from metadata:** for an SP that the policy names no algorithm for, the IdP reads the
     `alg:SigningMethod` and `alg:DigestMethod` elements of its metadata (those of its `SPSSODescriptor` before those
     of its `EntityDescriptor`) and signs with the first of each, in the order of the SP, that it can use: a method
-    for the type of its key with SHA-256, SHA-384 or SHA-512, whose `MinKeySize` and `MaxKeySize` hold the size of
-    its key (the modulus of an RSA key, the curve of an ECDSA key), and one of those three digests. `req.Defaults`
+    that one of its signing keys is used with, whose `MinKeySize` and `MaxKeySize` hold the size of that key (the
+    modulus of an RSA key, the curve of an ECDSA key), and a digest with SHA-256, SHA-384 or SHA-512. The first such
+    key signs. `req.Defaults`
     holds the result, so a policy of your own sees it and replaces it by setting another. An SP that lists none of a
-    type gets `IdentityProviderConfig.SignatureMethod` and its digest, as before. SHA-1 is never chosen this way, whatever
-    the SP lists first, unless it is the `SignatureMethod` of the IdP itself. If the SP lists algorithms and the IdP
-    can use none of them (only ECDSA methods and an RSA key, only RSASSA-PSS, only SHA-1), the message is signed
+    type gets the first key, the method it prefers and its digest. SHA-1 is never chosen this way, whatever
+    the SP lists first, unless it is one of the `SignatureMethods` of a key. If the SP lists algorithms and the IdP
+    can use none of them (only ECDSA methods and only RSA keys, only RSASSA-PSS, only SHA-1), the message is signed
     with the settings of the IdP anyway and the reason is reported to the `Observer`, once for a response: the profile doesn't make the
     list a policy, the signature is no weaker than the one every other SP gets, and it is what that SP was sent
     before its metadata was read for this. Return an error from an `IssuancePolicy` to refuse instead. The two
@@ -1285,16 +1300,21 @@ idp := saml.NewIdentityProvider(store, config)
   `Certificate`, which is nil for a `ds:KeyValue`, and is asked before anything is encrypted to any key. With
   `samlidp`, set it on `Server.IDP`. The certificates used to verify signed requests from SPs are not checked, and
   neither are signing keys that an SP gives only as a `ds:KeyValue`.
-- **Signing key rollover:** `IdentityProviderConfig.RolloverCertificates` (`samlidp.Options.RolloverCertificates`) publishes
-  further signing certificates in the metadata after `Certificate`, each in its own `KeyDescriptor`, as the Metadata
-  Interoperability Profile §2.5 allows, but never signs with them. Publish the next certificate there until every SP has
-  refreshed the metadata, then swap it into `Certificate` and keep the previous one there for a while. They are not
-  published for encryption, and `Intermediates` are only sent with signatures, for `Certificate`. An SP that only
-  reads the first signing key only trusts the next one once it is `Certificate` and the SP has refreshed the metadata.
+- **Signing key rollover:** the metadata publishes the certificate of every one of `SigningKeys`, each in its own
+  `KeyDescriptor`, as the Metadata Interoperability Profile §2.5 allows, those that sign first. To change the key without
+  downtime:
+  1. Add the next key with `PublishOnly`, which is never signed with, until every SP has refreshed the metadata.
+  2. Put it first without `PublishOnly`. An SP that was given the previous certificate by hand can be kept on the previous
+     key with `ServiceProviderIssuance.SigningKeyID`, and be moved on its own when it is given the next one. An SP that
+     reads the metadata but only trusts the first certificate in it can't: it stops trusting the previous key when it
+     refreshes the metadata after this step, and doesn't trust the next one before. Its key has to change when it
+     refreshes, so that has to be arranged with it.
+  3. Once `Event.SigningKeyID` no longer shows the previous key, set `PublishOnly` on it, and remove it when nothing that it
+     signed can still be in flight. A compromised key must be removed at once instead.
 - **Encryption key and its rollover:** `IdentityProviderConfig.EncryptionCertificate` and `EncryptionKey`
   (`samlidp.Options` has both) are the key pair that SPs encrypt an `EncryptedID` or `NewEncryptedID` to. The metadata
   publishes the certificate in the one `KeyDescriptor` with `use="encryption"`, and the signing keys with
-  `use="signing"` only. The IdP can sign with an ECDSA key or a `Signer` and still be encrypted to.
+  `use="signing"` only. The IdP can sign with an ECDSA key or a key in an HSM and still be encrypted to.
   - **RSA:** an RSA key of at least 2048 bits is a `crypto.Decrypter`, so it can be an `*rsa.PrivateKey` or a key in
     an HSM, the key of an `EncryptedKey` is transported to it with RSA-OAEP, and it is given `*rsa.OAEPOptions` with
     the digest and MGF1 hash of the sender. A device that can't do every combination needs `KeyTransportMethods` and
@@ -1309,8 +1329,7 @@ idp := saml.NewIdentityProvider(store, config)
     is decrypted, and the SP of this package encrypts to it.
   - **Separate from the signing key:** a signing key is never used for encryption. When they are not set, the metadata
     lists no encryption key, nothing but `DecryptionKeys` decrypts, and an SP must identify the principal in plaintext.
-    The key of `Certificate` or of one of `RolloverCertificates` is refused as the encryption key, also in another
-    certificate.
+    The key of one of `SigningKeys` is refused as the encryption key, also in another certificate.
   - **Rollover:** `IdentityProviderConfig.DecryptionKeys` (`samlidp.Options.DecryptionKeys`) are key pairs which are
     decrypted with but never published. To change the encryption key without downtime:
     1. Add the next key pair to `DecryptionKeys`, on every instance of the IdP.
@@ -1323,7 +1342,7 @@ idp := saml.NewIdentityProvider(store, config)
     A signing key that older metadata published for encryption too can be kept in `DecryptionKeys` in the same way.
     The two keys may be of different types, so an RSA encryption key can be replaced by an elliptic curve one, and
     the other way round.
-    The next encryption certificate is not published ahead of the switch, unlike `RolloverCertificates`: an SP may
+    The next encryption certificate is not published ahead of the switch, unlike a `SigningKey` that is `PublishOnly`: an SP may
     encrypt to any encryption key in the metadata as soon as it sees it (Metadata Interoperability Profile §2.6.1),
     so the IdP must decrypt with a key before it publishes it, and only ever publishes one.
   - **Key selection:** the keys tried for an `EncryptedKey` are those of the type it is for, elliptic curve keys when

@@ -36,9 +36,12 @@ func TestIssuanceDefaults(t *testing.T) {
 		AssertionLifetime: DefaultMaxIssueDelay,
 	})
 
-	test.Config().SignatureMethod = dsig.RSASHA512SignatureMethod
+	test.Config().SigningKeys[0].SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 	test.Config().AssertionLifetime = time.Minute
 	test.Config().IncludeSessionNotOnOrAfter = true
+
+	req, err = hardeningValidate(test, hardeningRequest(`ID="id-2"`, testNow(), hardeningIssuer))
+	require.NoError(t, err)
 
 	issuance, err = req.Issuance(nil)
 	require.NoError(t, err)

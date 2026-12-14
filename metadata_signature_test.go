@@ -84,7 +84,7 @@ func TestServeMetadataIsSigned(t *testing.T) {
 
 func TestServeMetadataFailsWithoutAKeyToSignWith(t *testing.T) {
 	test, _ := metadataSigningTest(t)
-	test.Config().Key = struct{}{}
+	test.Config().SigningKeys[0].Signer = nil
 
 	w := httptest.NewRecorder()
 	test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.Config().MetadataURL.String(), nil))
@@ -332,8 +332,8 @@ func metadataSigningTest(t *testing.T) (*IdentityProviderTest, *MetadataVerifier
 
 	test := NewIdentityProviderTest(t)
 	key, cert := negotiationKey()
-	test.Config().Key = key
-	test.Config().Certificate = cert
+	test.Config().SigningKeys[0].Signer = key
+	test.Config().SigningKeys[0].Certificate = cert
 
 	return test, &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{cert}}
 }

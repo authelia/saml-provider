@@ -90,7 +90,7 @@ func TestIDPDoesNotDecryptWithECSigningKey(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.Config().Key, test.Config().Certificate = key, cert
+	test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = key, cert
 	test.Config().EncryptionKey, test.Config().EncryptionCertificate = nil, nil
 
 	assert.Len(t, encryptionKeyDescriptors(test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors), 0)

@@ -112,7 +112,7 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	artifact.AddChild(inner.Root())
 
 	req := &IdpAuthnRequest{IDP: &test.IDP}
-	signingContext, err := req.IDP.signingContext(context.Background())
+	signingContext, err := req.IDP.defaultSigningContext(context.Background(), &signingExchange{})
 	require.NoError(t, err)
 	signed, err := signingContext.SignEnveloped(artifact)
 	require.NoError(t, err)

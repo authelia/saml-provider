@@ -752,7 +752,7 @@ func (f *attributeQueryFixture) authority() *AttributeAuthorityDescriptor {
 }
 
 func (f *attributeQueryFixture) idpCertificate() *x509.Certificate {
-	return f.idp.test.Config().Certificate
+	return f.idp.test.Config().SigningKeys[0].Certificate
 }
 
 func (f *attributeQueryFixture) parse(t *testing.T, answer []byte) (*AttributeQueryResult, error) {

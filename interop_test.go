@@ -338,8 +338,7 @@ func newInteropIDP(tb testing.TB, profile string) *IdentityProvider {
 		},
 	}, Config: &IdentityProviderConfig{
 		Clock:                        testClock{},
-		Key:                          key,
-		Certificate:                  cert,
+		SigningKeys:                  []SigningKey{{ID: "interop", Signer: key, Certificate: cert}},
 		EncryptionKey:                encryptionKey,
 		EncryptionCertificate:        encryptionCert,
 		MetadataURL:                  mustParseURL("https://idp.example.com/saml/metadata"),

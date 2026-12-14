@@ -580,7 +580,10 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 			return err
 		}
 
-		idp.observe(r, logoutStatusEvent(state.requestState(), status, nil))
+		event := logoutStatusEvent(state.requestState(), status, nil)
+		event.SigningKeyID = req.signing.signedWith()
+
+		idp.observe(r, event)
 
 		return nil
 	}

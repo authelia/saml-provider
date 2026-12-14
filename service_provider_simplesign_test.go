@@ -2,7 +2,6 @@ package saml
 
 import (
 	"context"
-	"crypto"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -121,7 +120,7 @@ func TestSPSimpleSignResponseOfAnExpiredCertificate(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
 	test.SP.IgnoreSigningCertificateValidityPeriod = false
 	now := testNow()
-	useIdentityProviderKeys(&test.SP, certificateOfKey(t, test.Config().Key.(crypto.Signer), now.Add(-2*time.Hour), now.Add(-time.Hour)))
+	useIdentityProviderKeys(&test.SP, certificateOfKey(t, test.Config().SigningKeys[0].Signer, now.Add(-2*time.Hour), now.Add(-time.Hour)))
 
 	form := simpleSignedForm(t, identityProviderAsPeer(test), "SAMLResponse", string(receivedXML(t, response)), "relay")
 	_, err := parsePostedResponse(t, &test.SP, form)
@@ -460,7 +459,7 @@ func TestSPMetadataListsSimpleSign(t *testing.T) {
 }
 
 func identityProviderAsPeer(test *IdentityProviderTest) *ServiceProvider {
-	return &ServiceProvider{Key: test.Config().Key.(crypto.Signer), Certificate: test.Config().Certificate}
+	return &ServiceProvider{Key: test.Config().SigningKeys[0].Signer, Certificate: test.Config().SigningKeys[0].Certificate}
 }
 
 func formValues(body string) url.Values {

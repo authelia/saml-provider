@@ -36,25 +36,11 @@ type IdentityProviderConfigurator interface {
 	HTTPClientConfigProvider
 }
 
-// SigningKeyConfigProvider configures the key that the identity provider signs with and its certificates.
+// SigningKeyConfigProvider configures the keys that the identity provider signs with.
 type SigningKeyConfigProvider interface {
-	// GetKey returns the Key, as IdentityProviderConfig describes.
-	GetKey(ctx context.Context) crypto.PrivateKey
-
-	// GetSigner returns the Signer, as IdentityProviderConfig describes.
-	GetSigner(ctx context.Context) crypto.Signer
-
-	// GetCertificate returns the Certificate, as IdentityProviderConfig describes.
-	GetCertificate(ctx context.Context) *x509.Certificate
-
-	// GetIntermediates returns the Intermediates, as IdentityProviderConfig describes.
-	GetIntermediates(ctx context.Context) []*x509.Certificate
-
-	// GetRolloverCertificates returns the RolloverCertificates, as IdentityProviderConfig describes.
-	GetRolloverCertificates(ctx context.Context) []*x509.Certificate
-
-	// GetSignatureMethod returns the SignatureMethod, as IdentityProviderConfig describes.
-	GetSignatureMethod(ctx context.Context) string
+	// GetSigningKeys returns the SigningKeys, as IdentityProviderConfig describes. It is asked once for everything that
+	// answers one request, so it may return other keys for the next.
+	GetSigningKeys(ctx context.Context) []SigningKey
 }
 
 // DecryptionKeyConfigProvider configures the keys that service providers encrypt to.

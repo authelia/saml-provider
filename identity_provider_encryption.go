@@ -749,8 +749,8 @@ func (idp *IdentityProvider) checkEncryptionKeyIsSeparate(ctx context.Context) e
 		return nil
 	}
 
-	for _, signing := range append([]*x509.Certificate{idp.Config.GetCertificate(ctx)}, idp.Config.GetRolloverCertificates(ctx)...) {
-		if signing != nil && bytes.Equal(signing.RawSubjectPublicKeyInfo, encryption.RawSubjectPublicKeyInfo) {
+	for _, signing := range publishedSigningCertificates(idp.Config.GetSigningKeys(ctx)) {
+		if bytes.Equal(signing.RawSubjectPublicKeyInfo, encryption.RawSubjectPublicKeyInfo) {
 			return errors.New("IdentityProviderConfig.EncryptionCertificate: the key is also a signing key, and must be a separate one")
 		}
 	}

@@ -107,7 +107,7 @@ func TestInnerSignaturesAreVerifiedInTheNamespacesTheyWereReceivedWith(t *testin
 
 		el.CreateAttr(declaration, namespace)
 
-		signingContext, err := idp.signingContext(context.Background())
+		signingContext, err := idp.defaultSigningContext(context.Background(), &signingExchange{})
 		require.NoError(t, err)
 
 		signingContext.Canonicalizer = dsig.MakeC14N10RecCanonicalizer()
@@ -202,14 +202,14 @@ func innerSignatureCases(t *testing.T) map[string]innerSignatureCase {
 			t.Helper()
 
 			other := *cloneIDP(idp)
-			idpConfig(&other).Key, idpConfig(&other).Certificate = negotiationKey()
+			idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
 			resign(t, &other, el)
 		}, err: invalid},
 		"signed with an algorithm that is not accepted": {change: func(t *testing.T, idp *IdentityProvider, el *etree.Element) {
 			t.Helper()
 
 			other := *cloneIDP(idp)
-			idpConfig(&other).SignatureMethod = dsig.RSASHA1SignatureMethod
+			idpConfig(&other).SigningKeys[0].SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
 			resign(t, &other, el)
 		}, err: invalid},
 		"with the signature of another element": {change: func(_ *testing.T, _ *IdentityProvider, el *etree.Element) {
@@ -251,7 +251,7 @@ func unsignedResponseOfSignedAssertion(t *testing.T) (*IdentityProviderTest, *et
 func signedByIDP(t *testing.T, idp *IdentityProvider, el *etree.Element) *etree.Element {
 	t.Helper()
 
-	signingContext, err := idp.signingContext(context.Background())
+	signingContext, err := idp.defaultSigningContext(context.Background(), &signingExchange{})
 	require.NoError(t, err)
 
 	signature, err := signingContext.ConstructSignature(el.Copy(), true)
