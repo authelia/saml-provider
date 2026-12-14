@@ -128,16 +128,29 @@ func (s defaultReplayStore) Consume(_ context.Context, key string, expires time.
 	return s.store.consume(key, expires, clockTime(s.clock))
 }
 
+// defaultReplayStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
+var defaultReplayStoreMu sync.Mutex
+
 // loadDefaultReplayStore returns the *MemoryReplayStore at p, the defaultReplayStore field of a provider, and makes
-// it if there is none.
+// it if there is none. The field is written once and never again, so that a caller may copy the provider after this
+// returned, as withCurrentIDPMetadata does, while others call it. A compare-and-swap would not do: one that fails is
+// still a write that races with the copy.
 func loadDefaultReplayStore(p *unsafe.Pointer) *MemoryReplayStore {
 	if store := (*MemoryReplayStore)(atomic.LoadPointer(p)); store != nil {
 		return store
 	}
 
-	atomic.CompareAndSwapPointer(p, nil, unsafe.Pointer(NewMemoryReplayStore(DefaultMemoryReplayStoreCapacity)))
+	defaultReplayStoreMu.Lock()
+	defer defaultReplayStoreMu.Unlock()
 
-	return (*MemoryReplayStore)(atomic.LoadPointer(p))
+	if store := (*MemoryReplayStore)(atomic.LoadPointer(p)); store != nil {
+		return store
+	}
+
+	store := NewMemoryReplayStore(DefaultMemoryReplayStoreCapacity)
+	atomic.StorePointer(p, unsafe.Pointer(store))
+
+	return store
 }
 
 // checkReplay consumes the ID of a message of the kind, which issuer sent to this identity provider, in the
