@@ -430,20 +430,20 @@ func TestDefaultAssertionMakerReleasesX500CustomAttribute(t *testing.T) {
 
 func TestSessionAttributesStateX500Encoding(t *testing.T) {
 	directory := map[string]string{
-		"uid":                    "urn:oid:0.9.2342.19200300.100.1.1",
-		"mail":                   "urn:oid:0.9.2342.19200300.100.1.3",
-		"eduPersonPrincipalName": "urn:oid:1.3.6.1.4.1.5923.1.1.1.6",
-		"sn":                     "urn:oid:2.5.4.4",
-		"givenName":              "urn:oid:2.5.4.42",
-		"cn":                     "urn:oid:2.5.4.3",
-		"displayName":            "urn:oid:2.16.840.1.113730.3.1.241",
-		"scopedAffiliation":      "urn:oid:1.3.6.1.4.1.5923.1.1.1.9",
-		"eduPersonAffiliation":   "urn:oid:1.3.6.1.4.1.5923.1.1.1.1",
+		"uid":                        "urn:oid:0.9.2342.19200300.100.1.1",
+		"mail":                       "urn:oid:0.9.2342.19200300.100.1.3",
+		"eduPersonPrincipalName":     "urn:oid:1.3.6.1.4.1.5923.1.1.1.6",
+		"sn":                         "urn:oid:2.5.4.4",
+		"givenName":                  "urn:oid:2.5.4.42",
+		"cn":                         "urn:oid:2.5.4.3",
+		"displayName":                "urn:oid:2.16.840.1.113730.3.1.241",
+		"eduPersonScopedAffiliation": "urn:oid:1.3.6.1.4.1.5923.1.1.1.9",
+		"eduPersonAffiliation":       "urn:oid:1.3.6.1.4.1.5923.1.1.1.1",
 	}
 
 	attributes := sessionAttributes(fullAttributeSession())
 	assert.Equal(t, friendlyNames([]AttributeStatement{{Attributes: attributes}}), []string{
-		"uid", "mail", "eduPersonPrincipalName", "sn", "givenName", "cn", "displayName", "scopedAffiliation",
+		"uid", "mail", "eduPersonPrincipalName", "sn", "givenName", "cn", "displayName", "eduPersonScopedAffiliation",
 		"", "telephoneNumber", "eduPersonAffiliation",
 	})
 

@@ -34,6 +34,10 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 
 	if t.RelayStateFunc != nil {
 		relayState := t.RelayStateFunc(w, r)
+		if err := t.ServiceProvider.CheckRelayState(relayState); err != nil {
+			return "", err
+		}
+
 		if relayState != "" {
 			trackedRequest.Index = relayState
 		}

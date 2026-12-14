@@ -162,7 +162,7 @@ func (r *LogoutRequest) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *LogoutRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r LogoutRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias LogoutRequest
 
 	aux := &struct {
@@ -172,7 +172,7 @@ func (r *LogoutRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
 		NotOnOrAfter: (*RelaxedTime)(r.NotOnOrAfter),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)
@@ -319,7 +319,7 @@ func (r *AuthnRequest) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *AuthnRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r AuthnRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias AuthnRequest
 
 	aux := &struct {
@@ -327,7 +327,7 @@ func (r *AuthnRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)
@@ -490,7 +490,7 @@ func (r *ArtifactResolve) SoapRequest() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *ArtifactResolve) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r ArtifactResolve) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias ArtifactResolve
 
 	aux := &struct {
@@ -498,7 +498,7 @@ func (r *ArtifactResolve) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)
@@ -592,7 +592,7 @@ func (r *ArtifactResponse) Element() (*etree.Element, error) {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *ArtifactResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r ArtifactResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias ArtifactResponse
 
 	aux := &struct {
@@ -600,7 +600,7 @@ func (r *ArtifactResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error 
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)
@@ -714,7 +714,7 @@ func (r *Response) Element() (*etree.Element, error) {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *Response) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r Response) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias Response
 
 	aux := &struct {
@@ -722,7 +722,7 @@ func (r *Response) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)
@@ -1028,6 +1028,21 @@ func (a *Assertion) Element() (*etree.Element, error) {
 	return el, nil
 }
 
+// MarshalXML implements [xml.Marshaler].
+func (a Assertion) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+	type Alias Assertion
+
+	aux := &struct {
+		IssueInstant RelaxedTime `xml:",attr"`
+		*Alias
+	}{
+		IssueInstant: RelaxedTime(a.IssueInstant),
+		Alias:        (*Alias)(&a),
+	}
+
+	return e.Encode(aux)
+}
+
 // UnmarshalXML implements [xml.Unmarshaler].
 func (a *Assertion) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias Assertion
@@ -1208,7 +1223,7 @@ func (s *SubjectConfirmationData) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (s *SubjectConfirmationData) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+func (s SubjectConfirmationData) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	type Alias SubjectConfirmationData
 
 	aux := &struct {
@@ -1218,7 +1233,7 @@ func (s *SubjectConfirmationData) MarshalXML(e *xml.Encoder, start xml.StartElem
 	}{
 		NotBefore:    optionalTime(s.NotBefore),
 		NotOnOrAfter: optionalTime(s.NotOnOrAfter),
-		Alias:        (*Alias)(s),
+		Alias:        (*Alias)(&s),
 	}
 
 	return e.EncodeElement(aux, start)
@@ -1283,7 +1298,7 @@ func (c *Conditions) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (c *Conditions) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+func (c Conditions) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	type Alias Conditions
 
 	aux := &struct {
@@ -1293,7 +1308,7 @@ func (c *Conditions) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	}{
 		NotBefore:    optionalTime(c.NotBefore),
 		NotOnOrAfter: optionalTime(c.NotOnOrAfter),
-		Alias:        (*Alias)(c),
+		Alias:        (*Alias)(&c),
 	}
 
 	return e.EncodeElement(aux, start)
@@ -1466,7 +1481,7 @@ func (a *AuthnStatement) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (a *AuthnStatement) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+func (a AuthnStatement) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	type Alias AuthnStatement
 
 	aux := &struct {
@@ -1476,7 +1491,7 @@ func (a *AuthnStatement) MarshalXML(e *xml.Encoder, start xml.StartElement) erro
 	}{
 		AuthnInstant:        RelaxedTime(a.AuthnInstant),
 		SessionNotOnOrAfter: (*RelaxedTime)(a.SessionNotOnOrAfter),
-		Alias:               (*Alias)(a),
+		Alias:               (*Alias)(&a),
 	}
 
 	return e.EncodeElement(aux, start)
@@ -1677,7 +1692,12 @@ func (a *Attribute) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.7.3.1.1.
 type AttributeValue struct {
-	Type   string  `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+	Type string `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+
+	// Nil is whether the value is null, which isn't the same as an empty one. A null value is written as an empty element
+	// with xsi:nil, without the Value and the NameID (SAMLCore §2.7.3.1.1).
+	Nil bool `xml:"http://www.w3.org/2001/XMLSchema-instance nil,attr"`
+
 	Value  string  `xml:",chardata"`
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 }
@@ -1690,6 +1710,16 @@ func (a AttributeValue) MarshalXML(e *xml.Encoder, start xml.StartElement) error
 			extAttr("xmlns:xsi", xsiNamespace),
 			extAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema"),
 			extAttr("xsi:type", a.Type))
+	}
+
+	if a.Nil {
+		if a.Type == "" {
+			start.Attr = append(start.Attr, extAttr("xmlns:xsi", xsiNamespace))
+		}
+
+		start.Attr = append(start.Attr, extAttr("xsi:nil", "true"))
+
+		return e.EncodeElement(struct{}{}, start)
 	}
 
 	aux := struct {
@@ -1711,6 +1741,12 @@ func (a *AttributeValue) Element() *etree.Element {
 
 	if a.Type != "" {
 		el.CreateAttr("xsi:type", a.Type)
+	}
+
+	if a.Nil {
+		el.CreateAttr("xsi:nil", "true")
+
+		return el
 	}
 
 	if a.NameID != nil {
@@ -1782,7 +1818,7 @@ func (r *LogoutResponse) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *LogoutResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r LogoutResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias LogoutResponse
 
 	aux := &struct {
@@ -1790,7 +1826,7 @@ func (r *LogoutResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)

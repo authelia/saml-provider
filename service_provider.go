@@ -146,6 +146,11 @@ type ServiceProvider struct {
 	// for testing, or for a network where something other than TLS provides that confidentiality.
 	AllowInsecureArtifactResolution bool
 
+	// AllowLongRelayState allows a request to be sent with a RelayState that is longer than MaxRelayStateLength, which
+	// SAMLBind §3.4.3 and §3.5.3 forbid. An identity provider may refuse or truncate it. A LogoutResponse returns the
+	// RelayState of its request whatever its length, as §3.1.1 requires.
+	AllowLongRelayState bool
+
 	// MetadataURL is the full URL to the metadata endpoint on this host,
 	// i.e. https://example.com/saml/metadata
 	MetadataURL url.URL
@@ -488,9 +493,19 @@ func (sp *ServiceProvider) MakeRedirectAuthenticationRequest(relayState string) 
 	return req.Redirect(relayState, sp)
 }
 
-// Redirect returns a URL suitable for using the redirect binding with the request.
+// Redirect returns a URL suitable for using the redirect binding with the request, which is signed in
+// the query if the service provider has a signature method.
+// It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
 func (r *AuthnRequest) Redirect(relayState string, sp *ServiceProvider) (*url.URL, error) {
-	return redirectURL(r.Destination, "SAMLRequest", r.Element(), relayState, sp)
+	if err := sp.CheckRelayState(relayState); err != nil {
+		return nil, err
+	}
+
+	// SAMLBind §3.4.4.1 requires any signature on the message to be removed, as it is signed in the query.
+	unsigned := *r
+	unsigned.Signature = nil
+
+	return redirectURL(r.Destination, "SAMLRequest", unsigned.Element(), relayState, sp)
 }
 
 // redirectURL returns a URL for the HTTP-Redirect binding which delivers the message, signed in the
@@ -950,6 +965,10 @@ func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser to initiate the login process.
 func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]byte, error) {
+	if err := sp.CheckRelayState(relayState); err != nil {
+		return nil, err
+	}
+
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
 		return nil, err
@@ -968,7 +987,8 @@ func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]b
 	return req.Post(relayState), nil
 }
 
-// Post returns an HTML form suitable for using the HTTP-POST binding with the request.
+// Post returns an HTML form suitable for using the HTTP-POST binding with the request. It is for the body of a page, which
+// SAMLBind §3.5.4 requires to be XHTML. The caller must check relayState with ServiceProvider.CheckRelayState.
 func (r *AuthnRequest) Post(relayState string) []byte {
 	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
@@ -980,12 +1000,12 @@ func (r *AuthnRequest) Post(relayState string) []byte {
 	encodedReqBuf := base64.StdEncoding.EncodeToString(reqBuf)
 
 	tmpl := template.Must(template.New("saml-post-form").Parse(`` +
-		`<form method="post" action="{{.URL}}" id="SAMLRequestForm">` +
+		`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
 		`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
 		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
-		`<input id="SAMLSubmitButton" type="submit" value="Submit" />` +
+		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
 		`</form>` +
-		`<script>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
+		`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
 		`document.getElementById('SAMLRequestForm').submit();</script>`))
 	data := struct {
 		URL         string
@@ -2256,7 +2276,12 @@ func (sp *ServiceProvider) MakeRedirectLogoutRequest(nameID, relayState string) 
 
 // Redirect returns a URL suitable for using the redirect binding with the request, which is signed in
 // the query if the service provider has a signature method.
+// It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
 func (r *LogoutRequest) Redirect(relayState string, sp *ServiceProvider) (*url.URL, error) {
+	if err := sp.CheckRelayState(relayState); err != nil {
+		return nil, err
+	}
+
 	// SAMLBind §3.4.4.1 requires any signature on the message to be removed, as it is signed in the query.
 	unsigned := *r
 	unsigned.Signature = nil
@@ -2268,6 +2293,10 @@ func (r *LogoutRequest) Redirect(relayState string, sp *ServiceProvider) (*url.U
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser to initiate the logout process.
 func (sp *ServiceProvider) MakePostLogoutRequest(nameID, relayState string) ([]byte, error) {
+	if err := sp.CheckRelayState(relayState); err != nil {
+		return nil, err
+	}
+
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
 		return nil, err
@@ -2286,7 +2315,8 @@ func (sp *ServiceProvider) MakePostLogoutRequest(nameID, relayState string) ([]b
 	return req.Post(relayState), nil
 }
 
-// Post returns an HTML form suitable for using the HTTP-POST binding with the request.
+// Post returns an HTML form suitable for using the HTTP-POST binding with the request. It is for the body of a page, which
+// SAMLBind §3.5.4 requires to be XHTML. The caller must check relayState with ServiceProvider.CheckRelayState.
 func (r *LogoutRequest) Post(relayState string) []byte {
 	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
@@ -2298,12 +2328,12 @@ func (r *LogoutRequest) Post(relayState string) []byte {
 	encodedReqBuf := base64.StdEncoding.EncodeToString(reqBuf)
 
 	tmpl := template.Must(template.New("saml-post-form").Parse(`` +
-		`<form method="post" action="{{.URL}}" id="SAMLRequestForm">` +
+		`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
 		`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
 		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
-		`<input id="SAMLSubmitButton" type="submit" value="Submit" />` +
+		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
 		`</form>` +
-		`<script>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
+		`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
 		`document.getElementById('SAMLRequestForm').submit();</script>`))
 	data := struct {
 		URL         string
@@ -2405,7 +2435,8 @@ func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState st
 	return resp.Post(relayState), nil
 }
 
-// Post returns an HTML form suitable for using the HTTP-POST binding with the LogoutResponse.
+// Post returns an HTML form suitable for using the HTTP-POST binding with the LogoutResponse. It is for the body of a page,
+// which SAMLBind §3.5.4 requires to be XHTML.
 func (r *LogoutResponse) Post(relayState string) []byte {
 	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
@@ -2417,12 +2448,12 @@ func (r *LogoutResponse) Post(relayState string) []byte {
 	encodedReqBuf := base64.StdEncoding.EncodeToString(reqBuf)
 
 	tmpl := template.Must(template.New("saml-post-form").Parse(`` +
-		`<form method="post" action="{{.URL}}" id="SAMLResponseForm">` +
+		`<form method="post" action="{{.URL}}" id="SAMLResponseForm"><div>` +
 		`<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}" />` +
 		`<input type="hidden" name="RelayState" value="{{.RelayState}}" />` +
-		`<input id="SAMLSubmitButton" type="submit" value="Submit" />` +
+		`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
 		`</form>` +
-		`<script>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
+		`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
 		`document.getElementById('SAMLResponseForm').submit();</script>`))
 	data := struct {
 		URL          string
