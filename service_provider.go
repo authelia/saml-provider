@@ -1951,7 +1951,10 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
 	}
 
-	detached, err := etreeutils.NSDetatch(ctx, el)
+	// A message may have any number of elements: SAMLCore §2.7.3.1 has no limit to the values of an Attribute, for
+	// one. The copy made here takes time linear in the size of the message, as parsing it did, and dsig still limits
+	// the elements of the SignedInfo, which it verifies before it canonicalizes the message.
+	detached, err := etreeutils.NSDetatch(ctx.WithoutLimit(), el)
 	if err != nil {
 		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
 	}
