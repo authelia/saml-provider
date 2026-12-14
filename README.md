@@ -181,7 +181,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 | Publish own metadata         | ✅  | ✅ |
 | Consume `EntityDescriptor`   | ✅  | ✅ |
 | Consume `EntitiesDescriptor` | ✅  | ✅ |
-| Sign published metadata      | ✅  | ❌ |
+| Sign published metadata      | ✅  | ✅ |
 | Verify metadata signatures   | ✅  | ✅ |
 | Load metadata from a URL or a file, and refresh it[^mdrefresh] | ✅  | ✅ |
 | Refuse metadata with no `validUntil`, or one too far ahead (SAML2Int SDP-MD03)[^mdrefresh] | ✅  | ⚠️ |
@@ -901,6 +901,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   - Metadata whose `validUntil` has passed is refused. `MetadataVerifier.MaxValidity` also refuses metadata with no
     `validUntil`, or one further in the future, so that old metadata with a withdrawn key can't be replayed
     (Metadata Interoperability Profile §2.7).
+  - The signatures of metadata are not kept when it is parsed, as they would not verify once it is marshalled again.
   - **Extensions:** `Extensions` on an `EntityDescriptor`, an `EntitiesDescriptor`, every role descriptor, an
     `Organization` and a `ContactPerson` has typed fields for `mdui:UIInfo` and `mdui:DiscoHints` (Metadata Extensions
     for Login and Discovery User Interface), `mdattr:EntityAttributes` (Metadata Extension for Entity Attributes),
@@ -1322,6 +1323,15 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `EncryptionMethod` elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. `AuthnNameIDFormat` is then
   only listed in metadata. `ServiceProvider.DecryptNameID` decrypts the `EncryptedID` of a `LogoutRequest` that the
   application has received and verified.
+- **Metadata of the SP:** `samlsp.Middleware` serves the metadata from `ServiceProvider.SignedMetadata`, whose
+  `EntityDescriptor` has a random `ID` and an enveloped signature by `Key` that refers to it, as the first child (SAMLMeta
+  §3), as that of the IdP has. It is signed for each request, whether or not requests are signed: without a
+  `SignatureMethod` it is RSA-SHA256, or ECDSA with the hash matching the curve, and the metadata then doesn't list `Key`
+  for signing. Without a `Key` and a `Certificate` that can sign, the response is 500. `Metadata` returns it unsigned.
+  - SAML2Int SDP-MD02 requires that the keys in metadata can change without the key it is trusted by changing too, which
+    a signature by `Key` doesn't give. For that, sign what `Metadata` returns with another key, and publish the result.
+  - **Certificates:** each `KeyDescriptor` holds a single certificate (Metadata Interoperability Profile §2.5.1).
+    `Intermediates` are not published, and are sent after `Certificate` in the `KeyInfo` of every XML signature.
 - **Metadata of the IdP:** `ParseIdentityProviderMetadata`, and `samlsp.ParseMetadata` which is the same, take an
   `EntityDescriptor` or an `EntitiesDescriptor` with groups in it, and `IdentityProviderMetadataOptions`.
   - **One IdP:** metadata with several IdPs is refused unless `EntityID` says which to use, and so is metadata that has

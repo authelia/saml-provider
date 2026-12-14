@@ -35,7 +35,33 @@ func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
 		return nil, err
 	}
 
-	metadata := idp.Metadata()
+	return signMetadata(idp.Metadata(), signingContext)
+}
+
+// SignedMetadata returns the metadata of the service provider as an XML document whose EntityDescriptor has an
+// enveloped signature by Key (SAMLMeta §3), as that of IdentityProvider.SignedMetadata does. It is signed with
+// SignatureMethod, or if that is empty with RSA with SHA-256, or ECDSA with the hash matching the curve of the key. Key
+// signs the metadata even if the metadata doesn't list it, as it doesn't when SignatureMethod is empty. The document
+// isn't cached, so it is signed again for every call.
+//
+// It returns an error if the keys for encryption are not valid, see CheckEncryptionKeys, as an identity provider might
+// send assertions in plaintext if it were given metadata without one.
+func (sp *ServiceProvider) SignedMetadata() ([]byte, error) {
+	if err := sp.CheckEncryptionKeys(); err != nil {
+		return nil, err
+	}
+
+	signingContext, err := sp.metadataSigningContext()
+	if err != nil {
+		return nil, err
+	}
+
+	return signMetadata(sp.Metadata(), signingContext)
+}
+
+// signMetadata returns metadata as an XML document with an enveloped signature, and gives it the random ID that the
+// signature refers to.
+func signMetadata(metadata *EntityDescriptor, signingContext *dsig.SigningContext) ([]byte, error) {
 	metadata.ID = fmt.Sprintf("id-%x", randomBytes(20))
 
 	buf, err := xml.MarshalIndent(metadata, "", "  ")

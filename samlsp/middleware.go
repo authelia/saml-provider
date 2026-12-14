@@ -2,7 +2,6 @@ package samlsp
 
 import (
 	"bytes"
-	"encoding/xml"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -70,22 +69,22 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFoundHandler().ServeHTTP(w, r)
 }
 
-// ServeMetadata handles requests for the SAML metadata endpoint. It responds with 500 if the encryption keys of the
+// ServeMetadata handles requests for the SAML metadata endpoint. The metadata is signed, see
+// saml.ServiceProvider.SignedMetadata. It responds with 500 if it can't be signed, or if the encryption keys of the
 // ServiceProvider are not valid, as an identity provider might send assertions in plaintext if it were served metadata
 // without one.
 func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
-	if err := m.ServiceProvider.CheckEncryptionKeys(); err != nil {
+	buf, err := m.ServiceProvider.SignedMetadata()
+	if err != nil {
 		slog.Default().ErrorContext(r.Context(), "saml: cannot serve metadata", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 
 		return
 	}
 
-	buf, _ := xml.MarshalIndent(m.ServiceProvider.Metadata(), "", "  ")
-
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")
 
-	if _, err := w.Write(buf); err != nil { //nolint:gosec // The metadata is generated from configuration, not the request.
+	if _, err = w.Write(buf); err != nil { //nolint:gosec // The metadata is generated from configuration, not the request.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

@@ -505,10 +505,6 @@ func TestMetadataResolverUsesOnlyTheSignedElement(t *testing.T) {
 	require.NoError(t, resolver.Refresh(context.Background()))
 	isServed(t, resolver, sp1)
 	isNotExist(t, resolver, "https://evil.example.org")
-
-	metadata, err := resolver.GetServiceProvider(nil, sp1)
-	require.NoError(t, err)
-	assert.Nil(t, metadata.Signature)
 }
 
 func TestMetadataResolverUnsignedURL(t *testing.T) {
