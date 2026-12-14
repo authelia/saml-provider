@@ -136,9 +136,9 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 [^ecdsa]: Signatures use the `r||s` encoding XML Signature requires, and DER signatures are rejected unless
     `SignatureVerifier` is set. The IdP encrypts to the elliptic curve key of an SP by ECDH-ES (see **Encrypt
     `Assertion`**), and decrypts with an elliptic curve `EncryptionKey` (see **Encryption key and its rollover**),
-    but never with its ECDSA signing key, so its metadata does not advertise encryption for its ECDSA signing
-    certificate. The SP only decrypts with an RSA key, so its metadata does not advertise encryption for an ECDSA
-    certificate either. An IdP that signs with ECDSA can have an RSA or an elliptic curve `EncryptionKey`. XML signatures are verified against `xmlsec1` 1.3.13
+    but never with a signing key, so its metadata does not advertise encryption for its signing certificate. The SP
+    only decrypts with an RSA key, so its metadata does not advertise encryption for an ECDSA certificate. An IdP that
+    signs with ECDSA can have an RSA or an elliptic curve `EncryptionKey`. XML signatures are verified against `xmlsec1` 1.3.13
     in both directions, on P-256, P-384 and P-521. HTTP-Redirect signatures are covered by unit tests only, and other
     implementations have not been tested.
 
@@ -1307,11 +1307,10 @@ idp := saml.NewIdentityProvider(store, config)
     `KeyWrapMethods`. SHA-1, which XML Encryption 1.1 keeps for backwards compatibility, is not accepted. Its
     certificate must have no `KeyUsage` extension or one with `keyAgreement`. What `xmlsec1` 1.3.13 encrypts to it
     is decrypted, and the SP of this package encrypts to it.
-  - **Fallback:** when they are not set, `Certificate` and `Key` are the encryption key, if `Key` is an RSA private key
-    and the certificate has no `KeyUsage` extension or one with `keyEncipherment`. An ECDSA signing key is never
-    used to decrypt, so that one key does not both sign and agree keys. Otherwise the metadata lists no encryption
-    key. A separate key is the better practice: with the fallback, changing the signing key also changes
-    the encryption key.
+  - **Separate from the signing key:** a signing key is never used for encryption. When they are not set, the metadata
+    lists no encryption key, nothing but `DecryptionKeys` decrypts, and an SP must identify the principal in plaintext.
+    The key of `Certificate` or of one of `RolloverCertificates` is refused as the encryption key, also in another
+    certificate.
   - **Rollover:** `IdentityProviderConfig.DecryptionKeys` (`samlidp.Options.DecryptionKeys`) are key pairs which are
     decrypted with but never published. To change the encryption key without downtime:
     1. Add the next key pair to `DecryptionKeys`, on every instance of the IdP.
@@ -1321,7 +1320,7 @@ idp := saml.NewIdentityProvider(store, config)
        for an SP that refreshes it, and no message encrypted to the old key can still arrive. A compromised key must
        be removed at once instead.
 
-    A previous signing key that was the encryption key by the fallback is kept in `DecryptionKeys` in the same way.
+    A signing key that older metadata published for encryption too can be kept in `DecryptionKeys` in the same way.
     The two keys may be of different types, so an RSA encryption key can be replaced by an elliptic curve one, and
     the other way round.
     The next encryption certificate is not published ahead of the switch, unlike `RolloverCertificates`: an SP may
@@ -1342,7 +1341,7 @@ idp := saml.NewIdentityProvider(store, config)
     certificate, and `keyEncipherment` if the certificate has a `KeyUsage` extension. The validity period is not
     checked, as a key that is being retired may have expired. `samlidp.New` returns its error. If it fails,
     `ServeMetadata` responds with 500, `Metadata` lists no encryption key and nothing is decrypted; no other key is
-    used instead. The signing key of the fallback is only checked for its type and key usage.
+    used instead.
 
 ### Service Provider Limitations
 

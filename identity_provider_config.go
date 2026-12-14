@@ -88,12 +88,10 @@ type IdentityProviderConfig struct {
 	// lists ECDH-ES and the KeyWrapMethods for it, and the identity provider accepts ConcatKDF with SHA-256,
 	// SHA-384 or SHA-512, and no other key derivation.
 	//
-	// If they are nil, Certificate and Key are used, when Key is an RSA private key and the certificate either
-	// has no key usage extension or allows key encipherment. An elliptic curve signing key is never used to
-	// decrypt, so that a key is not used both to sign and to agree keys. Without a key, such as with only an ECDSA
-	// signing key or a Signer, the metadata lists no encryption key, and a service provider must identify the
-	// principal in plaintext. See CheckEncryptionKeys for what is required of them, and DecryptionKeys for how to
-	// change them.
+	// The key must not be a signing key, which is that of Certificate or of one of RolloverCertificates, and a
+	// signing key is never used in its place. If they are nil, the metadata lists no encryption key, and a service
+	// provider must identify the principal in plaintext. See CheckEncryptionKeys for what is required of them, and
+	// DecryptionKeys for how to change them.
 	EncryptionCertificate *x509.Certificate
 	EncryptionKey         crypto.PrivateKey
 
@@ -112,8 +110,8 @@ type IdentityProviderConfig struct {
 	// a service provider may encrypt to any encryption key that it finds in the metadata (Metadata
 	// Interoperability Profile §2.6.1), so a key must be decrypted with before it is published, not after.
 	//
-	// When the signing key is also the encryption key, because EncryptionCertificate is nil, and it is replaced,
-	// the previous certificate and its RSA key belong here in the same way, for as long as in step 3.
+	// A signing key may be listed here, unlike as EncryptionCertificate, as metadata of an identity provider that
+	// used one key for both may still be held by a service provider, for as long as in step 3.
 	//
 	// Only the keys of the type that an EncryptedKey is for are tried: elliptic curve keys for one with an
 	// AgreementMethod, and RSA keys otherwise. Of those, the key is chosen by its KeyInfo, or the RecipientKeyInfo of

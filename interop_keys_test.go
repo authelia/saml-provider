@@ -20,7 +20,7 @@ func TestInteropKeys(t *testing.T) {
 	notBefore := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	notAfter := time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	for _, name := range []string{"idp-rsa", "idp-ec", "sp-rsa", "sp-ec"} {
+	for _, name := range []string{"idp-signing-rsa", "idp-rsa", "idp-ec", "sp-rsa", "sp-ec"} {
 		t.Run(name, func(t *testing.T) {
 			key, cert := interopKey(t, name)
 

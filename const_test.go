@@ -652,7 +652,7 @@ var ecdhKey = sync.OnceValues(func() (*ecdsa.PrivateKey, *x509.Certificate) {
 })
 
 var encryptionTestKeys = sync.OnceValue(func() []*rsa.PrivateKey {
-	keys := make([]*rsa.PrivateKey, 3)
+	keys := make([]*rsa.PrivateKey, 4)
 
 	for i := range keys {
 		key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -681,16 +681,12 @@ var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityPr
 
 		return previous.Certificate
 	},
-	"decryption key beside the signing key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"decryption key without a current key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		previous := encryptionTestPair(t, 1, "idp")
+		test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 		test.Config().DecryptionKeys = []DecryptionKey{previous}
 
 		return previous.Certificate
-	},
-	"signing key beside a decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		test.Config().DecryptionKeys = []DecryptionKey{encryptionTestPair(t, 1, "idp")}
-
-		return test.Certificate
 	},
 	"retired signing key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current := encryptionTestPair(t, 0, "idp")
@@ -1118,20 +1114,20 @@ var interopInstant = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 var interopProfiles = map[string]interopProfile{
 	"rsa": {
-		IDPKey:      "idp-rsa",
+		IDPKey:      "idp-signing-rsa",
 		IDPMetadata: "idp-rsa.xml",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 		},
 	},
 	"rsa-encrypt-assertion": {
-		IDPKey: "idp-rsa",
+		IDPKey: "idp-signing-rsa",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: RequireAssertionEncryption}
 		},
 	},
 	"rsa-encrypt-name-id": {
-		IDPKey: "idp-rsa",
+		IDPKey: "idp-signing-rsa",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 			idpConfig(idp).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
@@ -1140,7 +1136,7 @@ var interopProfiles = map[string]interopProfile{
 		},
 	},
 	"rsa-encrypt-attribute": {
-		IDPKey: "idp-rsa",
+		IDPKey: "idp-signing-rsa",
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 			idpConfig(idp).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
@@ -1149,28 +1145,28 @@ var interopProfiles = map[string]interopProfile{
 		},
 	},
 	"rsa-query": {
-		IDPKey:  "idp-rsa",
+		IDPKey:  "idp-signing-rsa",
 		Session: interopEmailSession,
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 		},
 	},
 	"rsa-query-encrypt-assertion": {
-		IDPKey:  "idp-rsa",
+		IDPKey:  "idp-signing-rsa",
 		Session: interopEmailSession,
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: RequireAssertionEncryption}
 		},
 	},
 	"rsa-subject": {
-		IDPKey:  "idp-rsa",
+		IDPKey:  "idp-signing-rsa",
 		Session: interopEmailSession,
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 		},
 	},
 	"rsa-ec-encryption-subject": {
-		IDPKey:  "idp-rsa",
+		IDPKey:  "idp-signing-rsa",
 		Session: interopEmailSession,
 		Configure: func(tb testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
@@ -1178,7 +1174,7 @@ var interopProfiles = map[string]interopProfile{
 		},
 	},
 	"rsa-ec-encryption": {
-		IDPKey:      "idp-rsa",
+		IDPKey:      "idp-signing-rsa",
 		IDPMetadata: "idp-rsa-ec-encryption.xml",
 		Configure: func(tb testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}

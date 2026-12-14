@@ -141,7 +141,7 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 			return el
 		},
 		"cbc": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
-			encrypter := &elementEncrypter{certificate: test.Certificate, encrypter: testElementEncrypter(t, method(aes128CBC)).encrypter}
+			encrypter := &elementEncrypter{certificate: test.Encryption.Certificate, encrypter: testElementEncrypter(t, method(aes128CBC)).encrypter}
 
 			el, err := encrypter.encryptNewID("sp-alias")
 			require.NoError(t, err)

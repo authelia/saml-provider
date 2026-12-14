@@ -84,15 +84,18 @@ func benchmarkRepeat(budget int, item func(i int) string) string {
 func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 	b.Helper()
 
-	idpKey, idpCertificate := interopKey(b, "idp-rsa")
+	idpKey, idpCertificate := interopKey(b, "idp-signing-rsa")
+	encryptionKey, encryptionCertificate := interopKey(b, "idp-rsa")
 	spKey, spCertificate := interopKey(b, "sp-rsa")
 
 	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{
-		Clock:       testClock{},
-		Key:         idpKey,
-		Certificate: idpCertificate,
-		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
-		SSOURL:      mustParseURL(signatureTestSSOURL),
+		Clock:                 testClock{},
+		Key:                   idpKey,
+		Certificate:           idpCertificate,
+		EncryptionKey:         encryptionKey,
+		EncryptionCertificate: encryptionCertificate,
+		MetadataURL:           mustParseURL("https://idp.example.com/saml/metadata"),
+		SSOURL:                mustParseURL(signatureTestSSOURL),
 	}}
 
 	sp := &ServiceProvider{

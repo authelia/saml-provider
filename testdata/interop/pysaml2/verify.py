@@ -339,7 +339,7 @@ def xmlsec1_verify(path, *args):
         [
             # The options pysaml2 itself verifies with: the key is the certificate given, not one to be trusted.
             "xmlsec1", "--verify", "--enabled-key-data", "raw-x509-cert", "--lax-key-search",
-            "--pubkey-cert-pem", "keys/idp-rsa.crt",
+            "--pubkey-cert-pem", "keys/idp-signing-rsa.crt",
             "--id-attr:ID", "urn:oasis:names:tc:SAML:2.0:protocol:Response",
             "--id-attr:ID", "urn:oasis:names:tc:SAML:2.0:protocol:ArtifactResponse",
             *args, path,

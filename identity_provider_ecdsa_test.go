@@ -142,28 +142,10 @@ func TestIDPRejectsECDSAKeyShorterThan256Bits(t *testing.T) {
 	}
 }
 
-func TestIDPMetadataOmitsEncryptionForECDSACertificate(t *testing.T) {
-	_, cert := newECDSATestKey(t, elliptic.P256())
-	test := NewIdentityProviderTest(t)
-	test.Config().Certificate = cert
-	descriptors := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors
-	assert.Equal(t, []string{"signing"}, keyDescriptorUses(descriptors))
-}
-
-func TestIDPMetadataAdvertisesEncryptionForRSACertificate(t *testing.T) {
+func TestIDPMetadataAdvertisesEncryptionForEncryptionKey(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	descriptors := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
-}
-
-func TestIDPMetadataOmitsEncryptionWithoutDecryptionKey(t *testing.T) {
-	for name, opts := range map[string][]idpTestOpts{"no key": nil, "signer": {applySigner}} {
-		t.Run(name, func(t *testing.T) {
-			test := NewIdentityProviderTest(t, opts...)
-			descriptors := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors
-			assert.Equal(t, []string{"signing"}, keyDescriptorUses(descriptors))
-		})
-	}
 }
 
 func TestIDPMetadataListsTheEncryptionMethodsItAccepts(t *testing.T) {

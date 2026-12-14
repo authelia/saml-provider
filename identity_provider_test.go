@@ -76,7 +76,7 @@ func TestIDPCanProduceMetadata(t *testing.T) {
 									XMLName: xml.Name{},
 									X509Data: X509Data{
 										X509Certificates: []X509Certificate{
-											{Data: "MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UECAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoXDTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28xEjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTvSPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gfnqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90DvTLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ=="},
+											{Data: encodeCertificate(test.Encryption.Certificate)},
 										},
 									},
 								},
@@ -961,7 +961,8 @@ type IdentityProviderTest struct {
 	SessionProvider SessionProvider
 	IDP             IdentityProvider
 
-	Events *RecordingObserver
+	Events     *RecordingObserver
+	Encryption DecryptionKey
 }
 
 func mustParseURL(s string) url.URL {
@@ -1029,6 +1030,8 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 
 	test.Certificate = mustParseCertificate(golden.Get(t, "idp_cert.pem"))
 
+	test.Encryption = encryptionTestPair(t, 3, "idp encryption")
+
 	test.Events = &RecordingObserver{}
 
 	test.IDP = IdentityProvider{Store: &IdentityProviderStore{
@@ -1052,6 +1055,8 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 				return nil
 			},
 		},
+		EncryptionCertificate: test.Encryption.Certificate,
+		EncryptionKey:         test.Encryption.Key,
 		EncryptionKeyEnforcer: legacyFixtureEncryptionKeyEnforcer,
 
 		IgnoreSigningCertificateValidityPeriod: true,
