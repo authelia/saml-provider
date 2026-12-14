@@ -205,7 +205,7 @@ func TestIDPEncryptionAlgorithmConfiguration(t *testing.T) {
 func TestIDPEncryptionNegotiationLeavesPlaintextServiceProvidersAlone(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.ContentEncryptionMethods = []string{tripleDES}
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
 	req.SPSSODescriptor.KeyDescriptors = nil
@@ -220,6 +220,7 @@ func TestIDPEncryptionNegotiationLeavesPlaintextServiceProvidersAlone(t *testing
 func TestSPOfThisLibraryNegotiatesWithIDPOfThisLibrary(t *testing.T) {
 	key, cert := negotiationKey()
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         key,
 		Certificate: cert,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -257,7 +258,7 @@ func negotiatedAssertion(t *testing.T, configure func(*IdentityProvider), method
 		configure(&test.IDP)
 	}
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
 

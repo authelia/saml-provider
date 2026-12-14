@@ -22,7 +22,7 @@ func TestServiceProviderProviderIsAskedForUnregisteredServices(t *testing.T) {
 		federated  = "https://federated.example.com/metadata"
 	)
 
-	validUntil := ` validUntil="` + saml.TimeNow().Add(24*time.Hour).UTC().Format("2006-01-02T15:04:05Z") + `">`
+	validUntil := ` validUntil="` + time.Now().Add(24*time.Hour).UTC().Format("2006-01-02T15:04:05Z") + `">`
 	group := `<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"` + validUntil +
 		testServiceMetadata(registered, "federation") + testServiceMetadata(federated, "federation") + `</EntitiesDescriptor>`
 	path := filepath.Join(t.TempDir(), "federation.xml")

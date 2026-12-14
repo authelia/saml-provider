@@ -429,7 +429,7 @@ func (idp *IdentityProvider) defaultIssuance() (Issuance, error) {
 	}
 
 	if defaults.AssertionLifetime == 0 {
-		defaults.AssertionLifetime = MaxIssueDelay
+		defaults.AssertionLifetime = idp.maxIssueDelay()
 	}
 
 	if err := checkValidityPrecision(defaults.AssertionLifetime, idp.clockSkew()); err != nil {

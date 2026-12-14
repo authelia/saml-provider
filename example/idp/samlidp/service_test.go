@@ -178,6 +178,7 @@ func TestNewRejectsDuplicateServiceEntityID(t *testing.T) {
 	}
 
 	_, err := New(Options{
+		Clock: testClock{},
 		URL:   url.URL{Scheme: "https", Host: "idp.example.com"},
 		Store: store,
 	})
@@ -193,6 +194,7 @@ func TestNewReportsDuplicateServicesInSortedOrder(t *testing.T) {
 	}
 
 	_, err := New(Options{
+		Clock: testClock{},
 		URL:   url.URL{Scheme: "https", Host: "idp.example.com"},
 		Store: reversedListStore{store},
 	})

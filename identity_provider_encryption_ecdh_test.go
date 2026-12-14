@@ -110,7 +110,7 @@ func TestIssuanceChoosesECDH(t *testing.T) {
 func TestElementEncrypterECDH(t *testing.T) {
 	key, cert := ecdhKey()
 
-	policy, err := (&IdentityProvider{}).encryptionPolicy()
+	policy, err := (&IdentityProvider{Clock: testClock{}}).encryptionPolicy()
 	require.NoError(t, err)
 
 	encrypter, err := policy.encrypterFor(nil, Issuance{}, cert.PublicKey)
@@ -200,7 +200,7 @@ func ecdhNegotiatedAssertion(t *testing.T, configure func(*IdentityProvider), is
 		issuanceFor(test, *issuance)
 	}
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
 

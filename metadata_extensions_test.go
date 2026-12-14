@@ -343,10 +343,10 @@ func TestMetadataExtensionsOfAnAggregate(t *testing.T) {
 }
 
 func TestSignedMetadataWithExtensionsFromAFederationIsVerified(t *testing.T) {
-	TimeNow = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	testNow = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
 
 	_, cert := negotiationKey()
-	verifier := &MetadataVerifier{Certificates: []*x509.Certificate{cert}}
+	verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{cert}}
 
 	fixture := strings.Replace(string(golden.Get(t, "TestMetadataExtensions_sp.xml")),
 		`entityID="https://wiki.example.edu/shibboleth"`, `entityID="https://wiki.example.edu/shibboleth" ID="sp1"`, 1)

@@ -255,7 +255,7 @@ func TestServeSSORefusesMalformedScoping(t *testing.T) {
 		t.Run(scoping, func(t *testing.T) {
 			test := hardeningIDPWithSessionCheck(t)
 
-			w := serveSSO(test, replayPostRequest(hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer+scoping), nil))
+			w := serveSSO(test, replayPostRequest(hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+scoping), nil))
 			assert.Equal(t, w.Code, http.StatusBadRequest)
 			assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 		})
@@ -263,7 +263,7 @@ func TestServeSSORefusesMalformedScoping(t *testing.T) {
 
 	test := NewIdentityProviderTest(t, applyKey)
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer+`<Scoping ProxyCount="1"><RequesterID>`+scopingBehindSP+`</RequesterID></Scoping>`))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+`<Scoping ProxyCount="1"><RequesterID>`+scopingBehindSP+`</RequesterID></Scoping>`))
 	require.NoError(t, err)
 	assert.Equal(t, req.Request.Scoping, &Scoping{ProxyCount: scopingInt(1), RequesterIDs: []string{scopingBehindSP}})
 }
@@ -272,10 +272,10 @@ func TestScopingIsBoundedByRequestSize(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
 	fill := func(open, element, closing string) []byte {
-		empty := hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer+open+closing)
+		empty := hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+open+closing)
 		count := (maxAuthnRequestSize - len(empty)) / len(element)
 
-		return hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer+open+strings.Repeat(element, count)+closing)
+		return hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+open+strings.Repeat(element, count)+closing)
 	}
 
 	req, err := hardeningValidate(test, fill(`<Scoping>`, `<RequesterID>a</RequesterID>`, `</Scoping>`))
@@ -288,7 +288,7 @@ func TestScopingIsBoundedByRequestSize(t *testing.T) {
 	assert.True(t, len(req.Request.Scoping.IDPList.IDPEntries) > 500)
 	assert.True(t, len(req.Request.Scoping.IDPList.IDPEntries) < 640)
 
-	oversized := hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer+`<Scoping>`+strings.Repeat(`<RequesterID>a</RequesterID>`, 600)+`</Scoping>`)
+	oversized := hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+`<Scoping>`+strings.Repeat(`<RequesterID>a</RequesterID>`, 600)+`</Scoping>`)
 
 	_, err = hardeningValidate(test, oversized)
 	assert.Contains(t, errorText(err), "exceeds")

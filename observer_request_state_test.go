@@ -125,7 +125,7 @@ func TestLogoutResponseWriteFailureKeepsBothCauses(t *testing.T) {
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil),
 		ServiceProviderMetadata: metadata,
 		SLOEndpoint:             &Endpoint{Binding: HTTPRedirectBinding, Location: "https://sp.example.com/saml2/slo"},
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 	}
 
 	req.fail(httptest.NewRecorder(), ErrRequestDenied)

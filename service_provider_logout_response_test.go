@@ -102,7 +102,7 @@ func TestLogoutResponseExpiryUsesTimeNow(t *testing.T) {
 	u := &url.URL{RawQuery: query}
 	assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(u, []string{"id-request"}))
 
-	TimeNow = func() time.Time { return time.Now().Add(MaxIssueDelay + time.Hour) }
+	testNow = func() time.Time { return time.Now().Add(DefaultMaxIssueDelay + time.Hour) }
 	err := f.sp.ValidateLogoutResponseRedirect(u, []string{"id-request"})
 	require.NotNil(t, err)
 	assert.ErrorContains(t, privateError(err), "expired")
@@ -128,6 +128,7 @@ func signedLogoutResponseForm(t *testing.T, f *logoutResponseFixture, inResponse
 	t.Helper()
 
 	idp := ServiceProvider{
+		Clock:           testClock{},
 		EntityID:        f.sp.IDPMetadata.EntityID,
 		Key:             f.key,
 		Certificate:     f.cert,

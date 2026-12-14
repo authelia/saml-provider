@@ -102,7 +102,7 @@ func TestMetadataVerifierRefuses(t *testing.T) {
 
 	unsignedEntity := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/"/>`
 
-	validUntil := func(d time.Duration) string { return TimeNow().Add(d).UTC().Format(time.RFC3339) }
+	validUntil := func(d time.Duration) string { return testNow().Add(d).UTC().Format(time.RFC3339) }
 
 	testCases := map[string]struct {
 		data     string
@@ -115,12 +115,12 @@ func TestMetadataVerifierRefuses(t *testing.T) {
 		},
 		"another certificate": {
 			data:     string(signed),
-			verifier: &MetadataVerifier{Certificates: []*x509.Certificate{other}},
+			verifier: &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{other}},
 			err:      "cannot verify the signature of the metadata",
 		},
 		"no certificates": {
 			data:     string(signed),
-			verifier: &MetadataVerifier{},
+			verifier: &MetadataVerifier{Clock: testClock{}},
 			err:      "no certificates to verify the metadata with",
 		},
 		"unsigned": {
@@ -153,12 +153,12 @@ func TestMetadataVerifierRefuses(t *testing.T) {
 		},
 		"no validUntil with MaxValidity": {
 			data:     signMetadataXML(t, unsignedEntity),
-			verifier: &MetadataVerifier{Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
+			verifier: &MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
 			err:      "signed metadata has no validUntil",
 		},
 		"validUntil beyond MaxValidity": {
 			data:     signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(14*24*time.Hour+defaultMaxClockSkew+time.Second)+`"/>`),
-			verifier: &MetadataVerifier{Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
+			verifier: &MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
 			err:      "signed metadata is valid for longer than 336h0m0s",
 		},
 	}
@@ -292,10 +292,10 @@ func TestMetadataVerifierAllowsClockSkew(t *testing.T) {
 		"expired the skew ago, with MaxValidity": {validUntil: -defaultMaxClockSkew, maxValidity: maxValidity, err: "signed metadata has expired"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v := &MetadataVerifier{Certificates: verifier.Certificates, MaxValidity: tc.maxValidity}
+			v := &MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: tc.maxValidity}
 
 			data := signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+
-				TimeNow().Add(tc.validUntil).UTC().Format(time.RFC3339)+`"/>`)
+				testNow().Add(tc.validUntil).UTC().Format(time.RFC3339)+`"/>`)
 
 			_, err := v.Verify([]byte(data))
 			if tc.err == "" {
@@ -334,7 +334,7 @@ func metadataSigningTest(t *testing.T) (*IdentityProviderTest, *MetadataVerifier
 	test.IDP.Key = key
 	test.IDP.Certificate = cert
 
-	return test, &MetadataVerifier{Certificates: []*x509.Certificate{cert}}
+	return test, &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{cert}}
 }
 
 func signMetadataXML(t *testing.T, data string) string {

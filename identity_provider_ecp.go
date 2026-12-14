@@ -63,7 +63,7 @@ func (idp *IdentityProvider) ServeECP(w http.ResponseWriter, r *http.Request) {
 		IDP:           idp,
 		HTTPRequest:   r,
 		RequestBuffer: soap.Body,
-		Now:           TimeNow(),
+		Now:           idp.now(),
 		binding:       SOAPBinding,
 	}
 

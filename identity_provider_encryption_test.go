@@ -40,7 +40,7 @@ func TestIDPEncryptionFailsClosed(t *testing.T) {
 			selected := tc.selected
 			req := &IdpAuthnRequest{
 				IDP:                     &test.IDP,
-				Now:                     TimeNow(),
+				Now:                     testNow(),
 				SPSSODescriptor:         &selected,
 				ServiceProviderMetadata: &EntityDescriptor{SPSSODescriptors: append([]SPSSODescriptor{selected}, tc.others...)},
 			}

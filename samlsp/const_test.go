@@ -2,6 +2,7 @@ package samlsp
 
 import (
 	"crypto/elliptic"
+	"time"
 
 	"authelia.com/provider/jose"
 
@@ -23,3 +24,5 @@ const (
 	idp1 = "https://idp1.example.org"
 	idp2 = "https://idp2.example.org"
 )
+
+var testNow = func() time.Time { return time.Now().UTC() }

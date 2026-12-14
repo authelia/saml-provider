@@ -77,7 +77,7 @@ func TestIDPEntityIDInLogoutRequest(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	test.IDP.EntityID = entityIDTestValue
 
-	state := &LogoutState{ExpireTime: TimeNow().Add(time.Minute)}
+	state := &LogoutState{ExpireTime: testNow().Add(time.Minute)}
 	participant := &LogoutParticipant{NameID: NameID{Value: "alice"}}
 
 	request, err := test.IDP.makeLogoutRequest(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), state, participant, nil, &Endpoint{Location: "https://sp.example.com/saml2/slo"})

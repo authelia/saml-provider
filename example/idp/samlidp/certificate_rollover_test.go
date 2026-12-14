@@ -34,6 +34,7 @@ func TestServerPublishesRolloverCertificates(t *testing.T) {
 
 	current := mustParseCertificate(golden.Get(t, "idp_cert.pem"))
 	server, err := New(Options{
+		Clock:                testClock{},
 		Certificate:          current,
 		RolloverCertificates: []*x509.Certificate{next},
 		Key:                  mustParsePrivateKey(golden.Get(t, "idp_key.pem")),

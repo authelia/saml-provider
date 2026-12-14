@@ -90,6 +90,10 @@ type MetadataVerifier struct {
 	// is used by, and a negative value means none.
 	MaxClockSkew time.Duration
 
+	// Clock gives the time that the metadata and the Certificates must be valid at. Nil means the clock of the
+	// system, or the Clock of the resolver or the IdentityProviderMetadataOptions that the verifier is used by.
+	Clock Clock
+
 	// SignatureMethods and DigestMethods list the identifiers of the signature algorithms the metadata may be
 	// signed with, and of the digest algorithms the Reference of the signature may name. They are the
 	// IdentityProvider fields of the same names: empty means every supported algorithm but those of SHA-1, an
@@ -103,14 +107,18 @@ type MetadataVerifier struct {
 	RequireExclusiveCanonicalization bool
 }
 
-// withClockSkew returns v, or a copy of it with the MaxClockSkew if it has none, as v belongs to the caller.
-func (v *MetadataVerifier) withClockSkew(maxClockSkew time.Duration) *MetadataVerifier {
-	if v.MaxClockSkew != 0 {
-		return v
+// withDefaults returns a copy of v with the MaxClockSkew and the Clock if it has none of its own, as v belongs to the
+// caller.
+func (v *MetadataVerifier) withDefaults(maxClockSkew time.Duration, clock Clock) *MetadataVerifier {
+	verifier := *v
+
+	if verifier.MaxClockSkew == 0 {
+		verifier.MaxClockSkew = maxClockSkew
 	}
 
-	verifier := *v
-	verifier.MaxClockSkew = maxClockSkew
+	if verifier.Clock == nil {
+		verifier.Clock = clock
+	}
 
 	return &verifier
 }
@@ -131,6 +139,10 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// The signature and the validUntil are checked at one time.
+	now := clockTime(v.Clock)
+	policy.clock = FixedClock(now)
 
 	if err := xmlrv.Validate(data); err != nil {
 		return nil, err
@@ -155,7 +167,7 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("cannot verify the signature of the metadata: %w", err)
 	}
 
-	if err = v.checkValidUntil(verified); err != nil {
+	if err = v.checkValidUntil(verified, now); err != nil {
 		return nil, err
 	}
 
@@ -166,7 +178,7 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 
 // checkValidUntil returns an error if the validUntil of the verified metadata has passed, or if MaxValidity is set
 // and it has none, or one that is too far in the future. MaxClockSkew is allowed for in both directions.
-func (v *MetadataVerifier) checkValidUntil(verified *etree.Element) error {
+func (v *MetadataVerifier) checkValidUntil(verified *etree.Element, now time.Time) error {
 	attr := verified.SelectAttrValue("validUntil", "")
 	if attr == "" {
 		if v.MaxValidity != 0 {
@@ -181,7 +193,7 @@ func (v *MetadataVerifier) checkValidUntil(verified *etree.Element) error {
 		return fmt.Errorf("signed metadata has an invalid validUntil: %w", err)
 	}
 
-	now, skew := TimeNow(), newClockSkew(v.MaxClockSkew)
+	skew := newClockSkew(v.MaxClockSkew)
 
 	if skew.expiredAt(time.Time(validUntil), now) {
 		return errors.New("signed metadata has expired")

@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/xmlenc"
@@ -86,7 +85,7 @@ func TestIDPArtifactResolveRefusedOverXMLLimits(t *testing.T) {
 			assert.ErrorIs(t, err, errSOAPNotXML)
 			assert.Contains(t, logs.String(), "failed to read SOAP request: "+soapFaultStringEnvelope)
 
-			assert.Equal(t, 1, test.IDP.artifactStore().(*MemoryArtifactStore).Len())
+			assert.Equal(t, 1, test.IDP.loadDefaultArtifactStore().Len())
 		})
 	}
 }
@@ -109,13 +108,13 @@ func TestSPArtifactResponseRefusedOverXMLLimits(t *testing.T) {
 	for _, m := range xmlLimitMutations {
 		t.Run(m.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			TimeNow = func() time.Time {
+			testNow = func() time.Time {
 				rv, _ := time.Parse(timeFormat, "2021-08-17T10:26:57Z")
 				return rv
 			}
-			Clock = dsig.NewFakeClockAt(TimeNow())
 
 			sp := ServiceProvider{
+				Clock:       testClock{},
 				Key:         test.Key,
 				Certificate: test.Certificate,
 				MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
@@ -160,6 +159,7 @@ func TestSPDecryptedAssertionRefusedOverXMLLimits(t *testing.T) {
 		t.Run(m.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			sp := ServiceProvider{
+				Clock:       testClock{},
 				Key:         test.Key,
 				Certificate: test.Certificate,
 				MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -197,7 +197,7 @@ func TestMetadataRefusedOverXMLLimits(t *testing.T) {
 				signed, err := test.IDP.SignedMetadata()
 				require.NoError(t, err)
 
-				verifier := &MetadataVerifier{Certificates: []*x509.Certificate{test.IDP.Certificate}}
+				verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.IDP.Certificate}}
 
 				_, err = verifier.Verify(m.mutate(t, signed, "EntityDescriptor"))
 				assert.ErrorIs(t, err, m.err)
@@ -320,7 +320,7 @@ func unsignedResponseWith(t *testing.T, sp *ServiceProvider, content ...string) 
 	t.Helper()
 
 	return []byte(`<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"` +
-		` ID="id-unsigned" InResponseTo="id-1" Version="2.0" IssueInstant="` + TimeNow().UTC().Format(time.RFC3339) + `"` +
+		` ID="id-unsigned" InResponseTo="id-1" Version="2.0" IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `"` +
 		` Destination="` + sp.AcsURL.String() + `">` +
 		`<saml:Issuer>` + sp.IDPMetadata.EntityID + `</saml:Issuer>` +
 		`<samlp:Status><samlp:StatusCode Value="` + StatusSuccess + `"/></samlp:Status>` +

@@ -178,7 +178,7 @@ func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
 		},
 		"expired": {
 			respond: func(_ http.ResponseWriter, response *ManageNameIDResponse) bool {
-				response.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
+				response.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)
 
 				return true
 			},
@@ -203,7 +203,7 @@ func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
 		},
 		"another message": {
 			respond: func(w http.ResponseWriter, _ *ManageNameIDResponse) bool {
-				_ = writeSOAPResponse(w, nil, (&LogoutResponse{ID: "id-x", Version: "2.0", IssueInstant: TimeNow()}).Element())
+				_ = writeSOAPResponse(w, nil, (&LogoutResponse{ID: "id-x", Version: "2.0", IssueInstant: testNow()}).Element())
 
 				return false
 			},
@@ -344,7 +344,7 @@ func (m *manageNameIDSP) serve(t *testing.T, test *IdentityProviderTest, server 
 			ID:           "id-response",
 			InResponseTo: request.ID,
 			Version:      "2.0",
-			IssueInstant: TimeNow(),
+			IssueInstant: testNow(),
 			Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: sp.MetadataURL.String()},
 			Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 		}

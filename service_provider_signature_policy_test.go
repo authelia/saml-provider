@@ -92,6 +92,7 @@ func TestSPRefusesSHA1LogoutResponseUnlessListed(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 
 		idp := ServiceProvider{
+			Clock:           testClock{},
 			EntityID:        f.sp.IDPMetadata.EntityID,
 			Key:             f.key,
 			Certificate:     f.cert,

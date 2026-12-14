@@ -93,7 +93,7 @@ func TestMemoryStoreListIsSafeForConcurrentUse(t *testing.T) {
 func TestIDPInitiatedDoesNotDeadlockWithConfigWriter(t *testing.T) {
 	test := NewServerTest(t)
 	require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
-	require.NoError(t, test.Store.Put("/sessions/s", saml.Session{ID: "s", NameID: "alice", ExpireTime: saml.TimeNow().Add(time.Hour)}))
+	require.NoError(t, test.Store.Put("/sessions/s", saml.Session{ID: "s", NameID: "alice", ExpireTime: testNow().Add(time.Hour)}))
 	test.Server.Store = &queueWriterStore{Store: &test.Store, mu: &test.Server.idpConfigMu}
 
 	done := make(chan int, 1)
@@ -191,25 +191,25 @@ func TestFirstLoginThroughShortcut(t *testing.T) {
 }
 
 func TestLoginFormCanBeSubmittedAfterRequestDelay(t *testing.T) {
-	start := saml.TimeNow
+	start := testNow
 	for _, tc := range []struct {
 		name   string
 		delay  time.Duration
 		denied bool
 	}{
-		{name: "past the issue delay", delay: saml.MaxIssueDelay + time.Second},
+		{name: "past the issue delay", delay: saml.DefaultMaxIssueDelay + time.Second},
 		{name: "at the limit", delay: maxLoginDuration},
 		{name: "past the limit, within the clock skew", delay: maxLoginDuration + 3*time.Minute - time.Second},
 		{name: "past the limit and the clock skew", delay: maxLoginDuration + 3*time.Minute, denied: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServerTest(t)
-			defer func() { saml.TimeNow = start }()
+			defer func() { testNow = start }()
 			hardeningAddUser(t, test)
 			form := hardeningStartSSO(t, test)
 
-			issued := saml.TimeNow()
-			saml.TimeNow = func() time.Time { return issued.Add(tc.delay) }
+			issued := testNow()
+			testNow = func() time.Time { return issued.Add(tc.delay) }
 
 			w := hardeningSubmitLogin(t, test, form, "hunter2")
 			if !tc.denied {
@@ -281,9 +281,7 @@ func TestSignedRedirectResumesAfterLogin(t *testing.T) {
 	test.SP.SignatureMethod = rsaSHA256SignatureMethod
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
 
-	previousClock := saml.Clock
-	t.Cleanup(func() { saml.Clock = previousClock })
-	saml.Clock = saml.NewFakeClockAt(test.SPCertificate.NotBefore)
+	test.Server.IDP.IgnoreSigningCertificateValidityPeriod = true
 
 	form := hardeningStartSSO(t, test)
 

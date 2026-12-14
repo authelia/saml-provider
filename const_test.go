@@ -377,9 +377,9 @@ var issueInstantBounds = []struct {
 	err      string
 }{
 	{name: "now", offset: func(time.Duration) time.Duration { return 0 }, accepted: true},
-	{name: "within the maximum age", offset: func(time.Duration) time.Duration { return -MaxIssueDelay + time.Second }, accepted: true},
-	{name: "older, within the clock skew", offset: func(skew time.Duration) time.Duration { return -MaxIssueDelay - skew + time.Second }, accepted: true},
-	{name: "older by the clock skew", offset: func(skew time.Duration) time.Duration { return -MaxIssueDelay - skew }, err: "expired at"},
+	{name: "within the maximum age", offset: func(time.Duration) time.Duration { return -DefaultMaxIssueDelay + time.Second }, accepted: true},
+	{name: "older, within the clock skew", offset: func(skew time.Duration) time.Duration { return -DefaultMaxIssueDelay - skew + time.Second }, accepted: true},
+	{name: "older by the clock skew", offset: func(skew time.Duration) time.Duration { return -DefaultMaxIssueDelay - skew }, err: "expired at"},
 	{name: "in the future, at the clock skew", offset: func(skew time.Duration) time.Duration { return skew }, accepted: true},
 	{name: "in the future, beyond the clock skew", offset: func(skew time.Duration) time.Duration { return skew + time.Second }, err: "issued in the future at"},
 }
@@ -1003,7 +1003,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 		test, _ := logoutTestIDP(t)
 		configure(&test.IDP)
 
-		response := &ManageNameIDResponse{ID: "id-response", Version: "2.0", IssueInstant: TimeNow()}
+		response := &ManageNameIDResponse{ID: "id-response", Version: "2.0", IssueInstant: testNow()}
 		el := signAsTestSP(t, test, response.Element(), signature, digest)
 
 		policy, err := test.IDP.signaturePolicy()
@@ -1016,10 +1016,11 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 	"metadata": func(t *testing.T, configure func(*IdentityProvider), signature, digest string) error {
 		key, cert := negotiationKey()
 
-		idp := &IdentityProvider{}
+		idp := &IdentityProvider{Clock: testClock{}}
 		configure(idp)
 
 		verifier := &MetadataVerifier{
+			Clock:            testClock{},
 			Certificates:     []*x509.Certificate{cert},
 			SignatureMethods: idp.SignatureMethods,
 			DigestMethods:    idp.DigestMethods,
@@ -1044,6 +1045,8 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 
 var anySignaturePolicy = &signaturePolicy{
 	signatureMethods: supportedSignatureMethods,
+
+	ignoreCertificateValidityPeriod: true,
 }
 
 var (
@@ -1311,7 +1314,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		return string(message)
 	},
 	"Response in the artifact store": func(t *testing.T, test *IdentityProviderTest) string {
-		store := NewMemoryArtifactStore(0)
+		store := newTestArtifactStore(0)
 		test.IDP.ArtifactStore = store
 
 		_, key, err := test.IDP.issueArtifact(context.Background(), "https://sp.example.com", lineBreakAuthnRequest(t, test, false).ResponseEl)
@@ -1381,3 +1384,5 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		return formMessage(t, response.Post("relay"), "SAMLResponse")
 	},
 }
+
+var testNow = func() time.Time { return time.Now().UTC() }

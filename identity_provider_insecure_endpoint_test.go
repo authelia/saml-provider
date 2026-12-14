@@ -59,7 +59,7 @@ func TestIsSecureEndpointLocation(t *testing.T) {
 }
 
 func TestCheckServiceProviderEndpoint(t *testing.T) {
-	idp := &IdentityProvider{}
+	idp := &IdentityProvider{Clock: testClock{}}
 	assert.NoError(t, idp.CheckServiceProviderEndpoint("https://sp.example.com/acs"))
 	assert.NoError(t, idp.CheckServiceProviderEndpoint("http://localhost:8080/acs"))
 	err := idp.CheckServiceProviderEndpoint("http://sp.example.com/acs")
@@ -96,7 +96,7 @@ func TestCheckServiceProviderBackChannelEndpoint(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			idp := &IdentityProvider{AllowInsecureServiceProviderEndpoints: tc.insecure}
+			idp := &IdentityProvider{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}
 
 			err := idp.CheckServiceProviderBackChannelEndpoint(tc.location)
 			if tc.ok {
@@ -358,7 +358,7 @@ func insecureEndpointTestIDP(t *testing.T, acs ...IndexedEndpoint) *IdentityProv
 func insecureEndpointRequest(acsAttrs string) []byte {
 	return []byte(`<AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ` + acsAttrs + ` ` +
 		`Destination="https://idp.example.com/saml/sso" ID="id-1" ` +
-		`IssueInstant="` + TimeNow().UTC().Format(time.RFC3339) + `" Version="2.0">` + hardeningIssuer + `</AuthnRequest>`)
+		`IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `" Version="2.0">` + hardeningIssuer + `</AuthnRequest>`)
 }
 
 type refusingAssertionMaker struct{ t *testing.T }

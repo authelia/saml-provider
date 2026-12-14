@@ -24,7 +24,7 @@ import (
 func TestIssuanceDefaults(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	issuance, err := req.Issuance(nil)
@@ -32,7 +32,7 @@ func TestIssuanceDefaults(t *testing.T) {
 	assert.Equal(t, issuance, Issuance{
 		Sign:              SignResponseAndAssertion,
 		SignatureMethod:   dsig.RSASHA256SignatureMethod,
-		AssertionLifetime: MaxIssueDelay,
+		AssertionLifetime: DefaultMaxIssueDelay,
 	})
 
 	test.IDP.SignatureMethod = dsig.RSASHA512SignatureMethod
@@ -266,7 +266,7 @@ func TestIssuancePolicyReceivesTheRequest(t *testing.T) {
 		assert.Equal(t, req.Session.ID, "f00f00")
 		assert.Equal(t, req.Defaults, Issuance{
 			SignatureMethod:   dsig.RSASHA256SignatureMethod,
-			AssertionLifetime: MaxIssueDelay,
+			AssertionLifetime: DefaultMaxIssueDelay,
 		})
 	}
 }
@@ -291,21 +291,21 @@ func TestIssuanceAssertionLifetime(t *testing.T) {
 	req := issuanceAssertion(t, test, &Session{ID: "f00d", NameID: "alice"})
 
 	confirmation := req.Assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
-	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(10*time.Minute)))
-	assert.True(t, confirmation.NotOnOrAfter.Equal(TimeNow().Add(10*time.Minute)))
-	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(10*time.Minute)))
+	assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(10*time.Minute)))
+	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
 
 	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://other.example.com/metadata": {AssertionLifetime: 10 * time.Minute},
 	}}
 
 	req = issuanceAssertion(t, test, &Session{ID: "f00d", NameID: "alice"})
-	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(30*time.Second)))
+	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(30*time.Second)))
 }
 
 func TestIssuanceSessionNotOnOrAfter(t *testing.T) {
 	yes, no := true, false
-	expire := TimeNow().Add(time.Hour)
+	expire := testNow().Add(time.Hour)
 
 	for _, tc := range []struct {
 		name     string
@@ -694,7 +694,7 @@ func issuanceAccept(t *testing.T, sp *ServiceProvider, responseXML []byte, possi
 func issuanceAssertion(t *testing.T, test *IdentityProviderTest, session *Session) *IdpAuthnRequest {
 	t.Helper()
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
 

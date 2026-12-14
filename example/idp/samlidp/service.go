@@ -95,7 +95,12 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.ServiceProviderMetadataVerifier != nil {
-		if data, err = s.ServiceProviderMetadataVerifier.Verify(data); err != nil {
+		verifier := *s.ServiceProviderMetadataVerifier
+		if verifier.Clock == nil {
+			verifier.Clock = s.IDP.Clock
+		}
+
+		if data, err = verifier.Verify(data); err != nil {
 			s.logger.Printf("ERROR: %s", err)
 			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 			return
@@ -109,7 +114,7 @@ func (s *Server) HandlePutService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.IDP.CheckServiceProviderMetadata(metadata, saml.TimeNow()); err != nil {
+	if err := s.IDP.CheckServiceProviderMetadata(metadata, s.now()); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return

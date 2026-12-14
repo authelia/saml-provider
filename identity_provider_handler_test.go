@@ -159,7 +159,7 @@ func TestHandlerSOAPServicesWithoutFrontChannel(t *testing.T) {
 
 func TestHandlerDoesNotPanicOnSharedPaths(t *testing.T) {
 	t.Run("nothing set", func(t *testing.T) {
-		assert.True(t, (&IdentityProvider{}).Handler() != nil)
+		assert.True(t, (&IdentityProvider{Clock: testClock{}}).Handler() != nil)
 
 		f := newQueryFixture(t)
 		f.test.IDP.MetadataURL, f.test.IDP.SSOURL = url.URL{}, url.URL{}
@@ -194,7 +194,7 @@ type handlerSessionProvider struct {
 }
 
 func (p *handlerSessionProvider) GetECPSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-	return &Session{ID: "session-one", Index: "index-one", CreateTime: TimeNow(), NameID: "alice", UserName: "alice"}
+	return &Session{ID: "session-one", Index: "index-one", CreateTime: testNow(), NameID: "alice", UserName: "alice"}
 }
 
 func newHandlerFixture(t *testing.T, urlOf func(field string) string) *queryFixture {

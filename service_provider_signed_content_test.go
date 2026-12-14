@@ -20,9 +20,9 @@ import (
 
 func TestParseResponseRejectsExpiredResponseWithUnusedDeclarations(t *testing.T) {
 	test, body := signedResponseForSP(t)
-	issued := TimeNow()
+	issued := testNow()
 	later := issued.Add(10 * time.Hour)
-	TimeNow = func() time.Time { return later }
+	testNow = func() time.Time { return later }
 
 	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 	require.True(t, err != nil, "the response must have expired for this test to mean anything")
@@ -68,12 +68,7 @@ func TestParseResponseAcceptsUnusedDeclarationsThatChangeNothing(t *testing.T) {
 
 func TestValidateLogoutResponseRejectsDestinationInUnusedDeclaration(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	TimeNow = time.Now
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+	testNow = time.Now
 
 	test.SP.IDPMetadata = test.IDP.Metadata()
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
@@ -139,7 +134,7 @@ func TestParseResponseChecksAssertionOnlySignature(t *testing.T) {
 	root := doc.Root()
 	root.RemoveChild(root.SelectElement("Signature"))
 
-	issued := TimeNow()
+	issued := testNow()
 	later := issued.Add(10 * time.Hour)
 	now := later.UTC().Format(time.RFC3339)
 	far := later.Add(100 * time.Hour).UTC().Format(time.RFC3339)
@@ -155,7 +150,7 @@ func TestParseResponseChecksAssertionOnlySignature(t *testing.T) {
 	unsigned, err = doc.WriteToString()
 	require.NoError(t, err)
 
-	TimeNow = func() time.Time { return later }
+	testNow = func() time.Time { return later }
 	_, err = test.SP.ParseXMLResponse([]byte(unsigned), []string{"id-request"}, test.SP.AcsURL)
 	require.True(t, err != nil, "the assertion must have expired for this test to mean anything")
 
@@ -180,12 +175,7 @@ func TestParseResponseKeepsAttributeValueTypes(t *testing.T) {
 
 func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	TimeNow = time.Now
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+	testNow = time.Now
 
 	test.SP.IDPMetadata = test.IDP.Metadata()
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
@@ -215,8 +205,8 @@ func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *
 
 func TestParseResponseRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
 	test, body := signedResponseForSP(t)
-	later := TimeNow().Add(10 * time.Hour)
-	TimeNow = func() time.Time { return later }
+	later := testNow().Add(10 * time.Hour)
+	testNow = func() time.Time { return later }
 
 	body = useInSignature(t, body, "IssueInstant")
 	body = addAttributes(t, body, "<samlp:Response ", `xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`)
@@ -399,19 +389,13 @@ func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*Ident
 	test := NewIdentityProviderTest(t, applyKey)
 	test.SP.IDPMetadata = test.IDP.Metadata()
 
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
 	metadata := test.SP.Metadata()
 	descriptor := &metadata.SPSSODescriptors[0]
 	descriptor.KeyDescriptors = nil
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest("GET", "/", nil),
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		ServiceProviderMetadata: metadata,
 		SPSSODescriptor:         descriptor,
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
@@ -446,12 +430,7 @@ func useInSignature(t *testing.T, body, prefix string) string {
 func logoutResponseWithDeclarationUsedInSignature(t *testing.T) (*IdentityProviderTest, string) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	TimeNow = time.Now
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+	testNow = time.Now
 
 	test.SP.IDPMetadata = test.IDP.Metadata()
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")

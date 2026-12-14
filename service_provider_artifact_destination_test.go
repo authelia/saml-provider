@@ -33,6 +33,7 @@ func TestArtifactResolutionOnlyContactsLocationInMetadata(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			transport := &recordingTransport{}
 			sp := ServiceProvider{
+				Clock:       testClock{},
 				Key:         test.Key,
 				Certificate: test.Certificate,
 				MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -90,6 +91,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					test := NewServiceProviderTest(t)
 					sp := ServiceProvider{
+						Clock:       testClock{},
 						Key:         test.Key,
 						Certificate: test.Certificate,
 						MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -118,6 +120,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 		client := &http.Client{}
 		test := NewServiceProviderTest(t)
 		sp := ServiceProvider{
+			Clock:       testClock{},
 			Key:         test.Key,
 			Certificate: test.Certificate,
 			MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -224,6 +227,7 @@ func artifactRequestTo(t *testing.T, location string) (*ServiceProvider, *http.R
 	t.Helper()
 	test := NewServiceProviderTest(t)
 	sp := &ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),

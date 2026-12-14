@@ -79,7 +79,7 @@ func TestIDPMakeResponseRefusesTypedNilKey(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
 	req := IdpAuthnRequest{
-		Now:           TimeNow(),
+		Now:           testNow(),
 		IDP:           &test.IDP,
 		RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
 	}
@@ -141,11 +141,11 @@ func TestGetSigningContextRefusesNilKeys(t *testing.T) {
 		sp   ServiceProvider
 		err  string
 	}{
-		{"typed-nil rsa key", ServiceProvider{Key: (*rsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"typed-nil ecdsa key", ServiceProvider{Key: (*ecdsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"typed-nil custom key", ServiceProvider{Key: (*wrappedSigner)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"nil key", ServiceProvider{Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"nil certificate", ServiceProvider{Key: test.Key, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Certificate is not set"},
+		{"typed-nil rsa key", ServiceProvider{Clock: testClock{}, Key: (*rsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
+		{"typed-nil ecdsa key", ServiceProvider{Clock: testClock{}, Key: (*ecdsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
+		{"typed-nil custom key", ServiceProvider{Clock: testClock{}, Key: (*wrappedSigner)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
+		{"nil key", ServiceProvider{Clock: testClock{}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
+		{"nil certificate", ServiceProvider{Clock: testClock{}, Key: test.Key, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Certificate is not set"},
 	}
 
 	for _, tc := range testCases {
@@ -178,7 +178,7 @@ func TestSPTypedNilKeyDoesNotDecrypt(t *testing.T) {
 		"ecdsa": (*ecdsa.PrivateKey)(nil),
 	} {
 		t.Run(name, func(t *testing.T) {
-			sp := ServiceProvider{Key: key, Certificate: test.Certificate, MetadataURL: mustParseURL(encryptedElementRecipient)}
+			sp := ServiceProvider{Clock: testClock{}, Key: key, Certificate: test.Certificate, MetadataURL: mustParseURL(encryptedElementRecipient)}
 
 			require.NotPanics(t, func() {
 				decrypter, err := sp.elementDecrypter(true)

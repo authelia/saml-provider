@@ -11,18 +11,18 @@ import (
 )
 
 func TestIDPSessionNotOnOrAfterOmittedByDefault(t *testing.T) {
-	req, err := sessionNotOnOrAfterAssertion(t, false, &Session{ID: "f00d", NameID: "alice", ExpireTime: TimeNow().Add(time.Hour)})
+	req, err := sessionNotOnOrAfterAssertion(t, false, &Session{ID: "f00d", NameID: "alice", ExpireTime: testNow().Add(time.Hour)})
 	require.NoError(t, err)
 	assert.Nil(t, req.Assertion.AuthnStatements[0].SessionNotOnOrAfter)
 }
 
 func TestIDPSessionNotOnOrAfterExpiredSessionWhenNotIncluded(t *testing.T) {
-	_, err := sessionNotOnOrAfterAssertion(t, false, &Session{ID: "f00d", NameID: "alice", ExpireTime: TimeNow().Add(-time.Hour)})
+	_, err := sessionNotOnOrAfterAssertion(t, false, &Session{ID: "f00d", NameID: "alice", ExpireTime: testNow().Add(-time.Hour)})
 	assert.NoError(t, err)
 }
 
 func TestIDPSessionNotOnOrAfter(t *testing.T) {
-	expire := TimeNow().Add(time.Hour)
+	expire := testNow().Add(time.Hour)
 	req, err := sessionNotOnOrAfterAssertion(t, true, &Session{ID: "f00d", NameID: "alice", ExpireTime: expire})
 	require.NoError(t, err)
 
@@ -43,7 +43,7 @@ func TestIDPSessionNotOnOrAfterExpiredSession(t *testing.T) {
 		"already expired": -time.Second,
 	} {
 		t.Run(name, func(t *testing.T) {
-			req, err := sessionNotOnOrAfterAssertion(t, true, &Session{ID: "f00d", NameID: "alice", ExpireTime: TimeNow().Add(offset)})
+			req, err := sessionNotOnOrAfterAssertion(t, true, &Session{ID: "f00d", NameID: "alice", ExpireTime: testNow().Add(offset)})
 			assert.ErrorContains(t, err, "session expired")
 			assert.Nil(t, req.Assertion)
 		})
@@ -52,7 +52,7 @@ func TestIDPSessionNotOnOrAfterExpiredSession(t *testing.T) {
 
 func TestIDPSessionNotOnOrAfterIsUTC(t *testing.T) {
 	zone := time.FixedZone("UTC+10", 10*60*60)
-	expire := TimeNow().Add(time.Hour).In(zone)
+	expire := testNow().Add(time.Hour).In(zone)
 	req, err := sessionNotOnOrAfterAssertion(t, true, &Session{ID: "f00d", NameID: "alice", ExpireTime: expire})
 	require.NoError(t, err)
 
@@ -67,7 +67,7 @@ func TestIDPSessionNotOnOrAfterIsUTC(t *testing.T) {
 }
 
 func TestIDPSessionNotOnOrAfterParsedBySP(t *testing.T) {
-	expire := TimeNow().Add(time.Hour)
+	expire := testNow().Add(time.Hour)
 	req, err := sessionNotOnOrAfterAssertion(t, true, &Session{ID: "f00d", NameID: "alice", ExpireTime: expire})
 	require.NoError(t, err)
 
@@ -90,7 +90,7 @@ func sessionNotOnOrAfterAssertion(t *testing.T, include bool, session *Session) 
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.IncludeSessionNotOnOrAfter = include
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	return req, DefaultAssertionMaker{}.MakeAssertion(req, session)

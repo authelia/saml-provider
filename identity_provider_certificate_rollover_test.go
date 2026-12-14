@@ -15,8 +15,6 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
 
 func TestIDPMetadataPublishesRolloverCertificates(t *testing.T) {
@@ -105,18 +103,15 @@ func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
 	test.IDP.Signer = oldKey
 	test.IDP.Certificate = oldCert
 	test.IDP.RolloverCertificates = []*x509.Certificate{newCert}
-	metadata := test.IDP.Metadata()
 
 	signedByOld := rolloverSignedResponse(t, oldKey, oldCert)
 	signedByNew := rolloverSignedResponse(t, newKey, newCert)
 	signedByOther := rolloverSignedResponse(t, otherKey, otherCert)
 
-	previous := Clock
+	testNow = time.Now
+	metadata := test.IDP.Metadata()
 
-	Clock = dsig.NewFakeClockAt(time.Now())
-	defer func() { Clock = previous }()
-
-	sp := ServiceProvider{IDPMetadata: metadata}
+	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: metadata}
 	assert.NoError(t, sp.validateSignature(signedByOld))
 	assert.NoError(t, sp.validateSignature(signedByNew))
 	assert.True(t, sp.validateSignature(signedByOther) != nil, "a certificate the metadata doesn't publish must not verify")
@@ -179,7 +174,7 @@ func rolloverSignedResponse(t *testing.T, key crypto.Signer, cert *x509.Certific
 	test.IDP.Signer = key
 	test.IDP.Certificate = cert
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())

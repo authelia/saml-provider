@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -466,18 +465,12 @@ func encryptedPartsRequest(t *testing.T) (*IdentityProviderTest, *IdpAuthnReques
 		return candidates, nil
 	})
 
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
 	metadata := test.SP.Metadata()
 	descriptor := &metadata.SPSSODescriptors[0]
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest("GET", "/", nil),
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		ServiceProviderMetadata: metadata,
 		SPSSODescriptor:         descriptor,
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],

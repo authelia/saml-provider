@@ -102,7 +102,7 @@ type ServerTest struct {
 
 func NewServerTest(t *testing.T) *ServerTest {
 	test := ServerTest{}
-	saml.TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Mon Dec 1 01:57:09 UTC 2015")
 		return rv
 	}
@@ -111,6 +111,7 @@ func NewServerTest(t *testing.T) *ServerTest {
 	test.SPKey = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
 	test.SPCertificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
 	test.SP = saml.ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.SPKey,
 		Certificate: test.SPCertificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -124,6 +125,7 @@ func NewServerTest(t *testing.T) *ServerTest {
 
 	var err error
 	test.Server, err = New(Options{
+		Clock:       testClock{},
 		Certificate: test.Certificate,
 		Key:         test.Key,
 		Store:       &test.Store,

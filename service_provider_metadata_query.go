@@ -63,7 +63,7 @@ type ServiceProviderMetadataQueryOptions struct {
 	// HTTPClient makes the requests. If it is nil, a client with no settings of its own is used.
 	HTTPClient *http.Client
 
-	// Clock gives the time. If it is nil, it is that of TimeNow. See ServiceProviderMetadataResolverOptions.
+	// Clock gives the time. If it is nil, it is that of the system. See ServiceProviderMetadataResolverOptions.
 	Clock MetadataClock
 
 	// Observer is told of each request that fails, as an EventMetadataRefresh, but not of a service provider that the
@@ -378,7 +378,7 @@ func (q *ServiceProviderMetadataQuery) load(ctx context.Context, entry *metadata
 	metadata, err := q.fetch(ctx, entry)
 
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		observe(ctx, q.resolver.observer, requestState{}.event(EventMetadataRefresh,
+		observe(ctx, q.resolver.observer, q.resolver.clock, requestState{}.event(EventMetadataRefresh,
 			ErrServerError.WithStatusMessage("the metadata of a service provider could not be loaded").WithDebugError(err)))
 	}
 

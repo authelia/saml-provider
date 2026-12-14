@@ -677,7 +677,16 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `IdentityProvider.AssertionLifetime` after, which defaults to `MaxIssueDelay` and sets both the `Conditions` and the
   bearer `SubjectConfirmationData` `NotOnOrAfter`. It is independent of `IdentityProvider.MaxAuthnRequestAge`, the
   oldest `AuthnRequest` accepted, which also defaults to `MaxIssueDelay`. A `LogoutRequest` older than `MaxIssueDelay`
-  is refused, and so is one that is past its `NotOnOrAfter`.
+  is refused, and so is one that is past its `NotOnOrAfter`. `MaxIssueDelay` is a setting of `IdentityProvider` and of
+  `ServiceProvider` each, and defaults to `DefaultMaxIssueDelay`, 90 seconds.
+- **Clock:** `Clock`, a setting of `IdentityProvider` and of `ServiceProvider` each, gives the time of what the provider
+  issues and the time at which what it receives must be valid, the certificates of signatures included. It defaults to
+  the clock of the system. `FixedClock` is a `Clock` that stands still, for tests and to verify a message as of a given
+  time. The replay and artifact stores that a provider makes for itself follow its `Clock`, but a store that is set on it
+  keeps its own: give a `MemoryReplayStore` or `MemoryArtifactStore` the same `Clock`. If the clock of a `ReplayStore` is
+  ahead of that of the provider, the store forgets a message that the provider still accepts, and the message can be
+  replayed. `MetadataVerifier` and the metadata resolvers have a `Clock` too, and a `Verifier` without one uses that of
+  its resolver. `samlsp.Options.Clock` also sets the time of the session and tracked request tokens.
 - **Clock skew:** `MaxClockSkew`, a setting of `IdentityProvider` and of `ServiceProvider` each, is how far the clock
   of another party may be behind or ahead, and is allowed for in
   the same way wherever a time that another party stated is checked, by the IdP and by the SP (SAML2Int SDP-G01). A
@@ -1016,7 +1025,7 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
       service provider in it is a failure.
     - **Bounds:** `MaxSize` (128 MiB) limits the document that is read, and `FetchTimeout` (1 minute) the whole
       request. `HTTPClient` makes the requests, and decides about redirects and which servers are trusted. `Clock`
-      is a `MetadataClock` for tests; without it the time is that of `TimeNow`.
+      is a `MetadataClock` for tests; without it the time is that of the system.
     - **Not supported:** keeping the cache across a restart.
     - `samlidp.Options.ServiceProviderProvider` takes a resolver for the service providers that aren't registered
       with the demo IdP.

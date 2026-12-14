@@ -43,7 +43,7 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 			ServiceProviderEntityID: f.a.MetadataURL.String(),
 			NameID:                  NameID{Format: string(TransientNameIDFormat), Value: "transient-a"},
 			SessionIndex:            f.session.Index,
-			IssueInstant:            TimeNow(),
+			IssueInstant:            testNow(),
 		}}
 
 		nameID := NameID{
@@ -228,7 +228,7 @@ func (f *managedLogoutFixture) only(sp *ServiceProvider) {
 		ServiceProviderEntityID: sp.MetadataURL.String(),
 		NameID:                  f.asserted(sp),
 		SessionIndex:            f.session.Index,
-		IssueInstant:            TimeNow(),
+		IssueInstant:            testNow(),
 	}}
 }
 

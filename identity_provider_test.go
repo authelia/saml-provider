@@ -33,7 +33,7 @@ import (
 func TestIDPCanProduceMetadata(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	expected := &EntityDescriptor{
-		ValidUntil:    TimeNow().Add(DefaultValidDuration),
+		ValidUntil:    testNow().Add(DefaultValidDuration),
 		CacheDuration: DefaultValidDuration,
 		EntityID:      "https://idp.example.com/saml/metadata",
 		Extensions: &Extensions{
@@ -258,7 +258,7 @@ func TestIDPCanParse(t *testing.T) {
 func TestIDPCanValidate(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	req := IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -281,14 +281,14 @@ func TestIDPCanValidate(t *testing.T) {
 	}, req.ACSEndpoint)
 
 	req = IdpAuthnRequest{
-		Now:           TimeNow(),
+		Now:           testNow(),
 		IDP:           &test.IDP,
 		RequestBuffer: []byte("<AuthnRequest"),
 	}
 	assert.Equal(t, errorDebug(req.Validate()), "XML syntax error on line 1: unexpected EOF")
 
 	req = IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -306,7 +306,7 @@ func TestIDPCanValidate(t *testing.T) {
 	assert.Equal(t, errorDebug(req.Validate()), "expected destination to be \"https://idp.example.com/saml/sso\", not \"https://idp.wrongDestination.com/saml/sso\"")
 
 	req = IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -324,7 +324,7 @@ func TestIDPCanValidate(t *testing.T) {
 	assert.Equal(t, errorDebug(req.Validate()), "request expired at 2014-12-01 01:58:39 +0000 UTC")
 
 	req = IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -342,7 +342,7 @@ func TestIDPCanValidate(t *testing.T) {
 	assert.Equal(t, errorDebug(req.Validate()), "expected SAML request version 2.0 got 4.2")
 
 	req = IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -360,7 +360,7 @@ func TestIDPCanValidate(t *testing.T) {
 	assert.Equal(t, errorDebug(req.Validate()), "cannot handle request from unknown service provider https://unknownSP.example.com/saml2/metadata")
 
 	req = IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -381,7 +381,7 @@ func TestIDPCanValidate(t *testing.T) {
 func TestIDPMakeAssertion(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	req := IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -408,7 +408,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 
 	expected := &Assertion{
 		ID:           "id-00020406080a0c0e10121416181a1c1e20222426",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Version:      "2.0",
 		Issuer: Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -423,15 +423,15 @@ func TestIDPMakeAssertion(t *testing.T) {
 					SubjectConfirmationData: &SubjectConfirmationData{
 						Address:      "",
 						InResponseTo: "id-00020406080a0c0e10121416181a1c1e",
-						NotOnOrAfter: TimeNow().Add(MaxIssueDelay),
+						NotOnOrAfter: testNow().Add(DefaultMaxIssueDelay),
 						Recipient:    "https://sp.example.com/saml2/acs",
 					},
 				},
 			},
 		},
 		Conditions: &Conditions{
-			NotBefore:    TimeNow().Add(-defaultMaxClockSkew),
-			NotOnOrAfter: TimeNow().Add(MaxIssueDelay),
+			NotBefore:    testNow().Add(-defaultMaxClockSkew),
+			NotOnOrAfter: testNow().Add(DefaultMaxIssueDelay),
 			AudienceRestrictions: []AudienceRestriction{
 				{
 					Audiences: []Audience{{Value: "https://sp.example.com/saml2/metadata"}},
@@ -455,8 +455,8 @@ func TestIDPMakeAssertion(t *testing.T) {
 	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
 	err = DefaultAssertionMaker{}.MakeAssertion(&req, &Session{
 		ID:             "f00df00df00d",
-		CreateTime:     TimeNow(),
-		ExpireTime:     TimeNow().Add(time.Hour),
+		CreateTime:     testNow(),
+		ExpireTime:     testNow().Add(time.Hour),
 		Index:          "9999",
 		NameID:         "ba5eba11",
 		Groups:         []string{"Users", "Administrators", "♀"},
@@ -571,7 +571,7 @@ func TestIDPMarshalAssertion(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
 	req := IdpAuthnRequest{
-		Now: TimeNow(),
+		Now: testNow(),
 		IDP: &test.IDP,
 		RequestBuffer: []byte("" +
 			"<AuthnRequest xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\" " +
@@ -634,7 +634,7 @@ func TestIDPMakeResponseSigner(t *testing.T) {
 func TestIDPWriteResponse(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	req := IdpAuthnRequest{
-		Now:           TimeNow(),
+		Now:           testNow(),
 		IDP:           &test.IDP,
 		RelayState:    "THIS_IS_THE_RELAY_STATE",
 		RequestBuffer: golden.Get(t, "TestIDPWriteResponse_RequestBuffer.xml"),
@@ -731,7 +731,7 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 	}
 
 	req := IdpAuthnRequest{
-		Now:           TimeNow(),
+		Now:           testNow(),
 		IDP:           &test.IDP,
 		RequestBuffer: golden.Get(t, "TestIDPCanHandleUnencryptedResponse_request"),
 	}
@@ -858,7 +858,7 @@ func TestIDPNoDestination(t *testing.T) {
 	}
 
 	req := IdpAuthnRequest{
-		Now:           TimeNow(),
+		Now:           testNow(),
 		IDP:           &test.IDP,
 		RequestBuffer: golden.Get(t, "TestIDPNoDestination_request"),
 	}
@@ -1006,7 +1006,7 @@ type idpTestOpts struct {
 
 func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProviderTest {
 	test := IdentityProviderTest{}
-	TimeNow = func() time.Time {
+	testNow = func() time.Time {
 		rv, _ := time.Parse("Mon Jan 2 15:04:05 MST 2006", "Mon Dec 1 01:57:09 UTC 2015")
 		return rv
 	}
@@ -1016,11 +1016,14 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 	test.SPKey = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
 	test.SPCertificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
 	test.SP = ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.SPKey,
 		Certificate: test.SPCertificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
 		IDPMetadata: &EntityDescriptor{},
+
+		IgnoreSigningCertificateValidityPeriod: true,
 	}
 
 	test.Certificate = mustParseCertificate(golden.Get(t, "idp_cert.pem"))
@@ -1028,6 +1031,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 	test.Events = &RecordingObserver{}
 
 	test.IDP = IdentityProvider{
+		Clock:       testClock{},
 		Observer:    test.Events,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://idp.example.com/saml/metadata"),
@@ -1047,6 +1051,8 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 			},
 		},
 		EncryptionKeyEnforcer: legacyFixtureEncryptionKeyEnforcer,
+
+		IgnoreSigningCertificateValidityPeriod: true,
 	}
 
 	for _, opt := range opts {
@@ -1076,7 +1082,7 @@ func (mspp *mockServiceProviderProvider) GetServiceProvider(r *http.Request, ser
 
 func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 	req := IdpAuthnRequest{
-		Now:           TimeNow(),
+		Now:           testNow(),
 		IDP:           &test.IDP,
 		RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
 	}

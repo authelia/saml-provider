@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,15 +57,4 @@ func TestResumeFormValues(t *testing.T) {
 	w = post(values)
 	assert.Equal(t, 200, w.Code)
 	assert.Contains(t, w.Body.String(), "SAMLResponse")
-}
-
-func TestNewFakeClockAt(t *testing.T) {
-	orig := Clock
-
-	t.Cleanup(func() { Clock = orig })
-
-	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	Clock = NewFakeClockAt(at)
-
-	assert.True(t, Clock.Now().Equal(at))
 }

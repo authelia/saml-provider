@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -55,7 +54,7 @@ func TestSPRefusesReplayedAssertionInAnotherResponse(t *testing.T) {
 	forgedEl := mustElement((&Response{
 		ID:           "id-forged",
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 	}).Element())
 	forgedEl.AddChild(req.AssertionEl.Copy())
@@ -65,7 +64,7 @@ func TestSPRefusesReplayedAssertionInAnotherResponse(t *testing.T) {
 	assertion, err := f.parse(body)
 	assertReplayed(t, assertion, err)
 
-	f.sp.ReplayStore = NewMemoryReplayStore(0)
+	f.sp.ReplayStore = newTestReplayStore(0)
 	_, err = f.parse(body)
 	assert.NoError(t, err)
 }
@@ -77,7 +76,7 @@ func TestSPRefusesReplayUntilLastConfirmationExpires(t *testing.T) {
 	body := f.response(t, "", func(a *Assertion) {
 		confirmation := a.Subject.SubjectConfirmations[0]
 		data := *confirmation.SubjectConfirmationData
-		data.NotOnOrAfter = TimeNow().Add(10 * time.Second)
+		data.NotOnOrAfter = testNow().Add(10 * time.Second)
 		sooner := confirmation
 		sooner.SubjectConfirmationData = &data
 		other := sooner
@@ -94,7 +93,7 @@ func TestSPRefusesReplayUntilLastConfirmationExpires(t *testing.T) {
 	assertion, err := f.parse(body)
 	assertReplayed(t, assertion, err)
 
-	f.sp.ReplayStore = NewMemoryReplayStore(0)
+	f.sp.ReplayStore = newTestReplayStore(0)
 	_, err = f.parse(body)
 	assert.NoError(t, err)
 }
@@ -106,7 +105,7 @@ func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
 		remaining time.Duration
 	}{
 		"sooner NotOnOrAfter":  {skew: time.Minute, notAfter: 30 * time.Second, remaining: 30*time.Second + 2*time.Minute},
-		"later NotOnOrAfter":   {skew: time.Minute, notAfter: 24 * time.Hour, remaining: MaxIssueDelay + 2*time.Minute},
+		"later NotOnOrAfter":   {skew: time.Minute, notAfter: 24 * time.Hour, remaining: DefaultMaxIssueDelay + 2*time.Minute},
 		"no clock skew":        {skew: -1, notAfter: 30 * time.Second, remaining: 30 * time.Second},
 		"default clock skew":   {notAfter: 30 * time.Second, remaining: 30*time.Second + 2*defaultMaxClockSkew},
 		"NotOnOrAfter in past": {notAfter: -time.Second, remaining: -time.Second + 2*defaultMaxClockSkew},
@@ -118,7 +117,7 @@ func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
 			store := newRecordingReplayStore()
 			f.sp.ReplayStore = store
 
-			issued := TimeNow()
+			issued := testNow()
 			body := f.response(t, "", func(a *Assertion) {
 				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = issued.Add(tc.notAfter)
 			})
@@ -148,11 +147,11 @@ func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 			f := newSPReplayFixture(t)
 			f.sp.MaxClockSkew = tc.setting
 
-			store := &delayedReplayStore{ReplayStore: NewMemoryReplayStore(0), delay: func() {}}
+			store := &delayedReplayStore{ReplayStore: newTestReplayStore(0), delay: func() {}}
 			f.sp.ReplayStore = store
 
 			body := f.response(t, "", func(a *Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = TimeNow().Add(validity)
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = testNow().Add(validity)
 			})
 
 			_, err := f.parse(body)
@@ -174,9 +173,9 @@ func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 func TestSPRecordsAssertionForIssuerAndServiceProvider(t *testing.T) {
 	replayTestClock(t)
 
-	store := NewMemoryReplayStore(0)
+	store := newTestReplayStore(0)
 	consume := func(sp, idp, id string) error {
-		provider, assertion := clockSkewAssertion(TimeNow())
+		provider, assertion := clockSkewAssertion(testNow())
 		provider.EntityID, provider.ReplayStore = sp, store
 		assertion.Issuer.Value, assertion.ID = idp, id
 
@@ -234,7 +233,7 @@ func TestSPRefusesAssertionWithoutID(t *testing.T) {
 	store := newRecordingReplayStore()
 	f.sp.ReplayStore = store
 
-	_, assertion := clockSkewAssertion(TimeNow())
+	_, assertion := clockSkewAssertion(testNow())
 	assertion.ID = ""
 
 	assert.EqualError(t, f.sp.checkReplay(context.Background(), assertion), "the assertion has no ID")
@@ -306,7 +305,7 @@ func TestSPRefusesAssertionReplayedAcrossBindings(t *testing.T) {
 }
 
 func TestServiceProviderDefaultReplayStore(t *testing.T) {
-	sp := &ServiceProvider{}
+	sp := &ServiceProvider{Clock: testClock{}}
 
 	store := sp.replayStore()
 	require.NotNil(t, store)
@@ -314,7 +313,7 @@ func TestServiceProviderDefaultReplayStore(t *testing.T) {
 
 	duplicate := *sp
 	assert.True(t, duplicate.replayStore() == store)
-	assert.True(t, (&ServiceProvider{}).replayStore() != store)
+	assert.True(t, (&ServiceProvider{Clock: testClock{}}).replayStore() != store)
 
 	custom := newRecordingReplayStore()
 	sp.ReplayStore = custom
@@ -352,12 +351,6 @@ func newSPReplayFixture(t *testing.T) *spReplayFixture {
 
 	test.SP.IDPMetadata = test.IDP.Metadata()
 
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
 	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
 
 	t.Cleanup(func() { RandReader, xmlenc.RandReader = previousRand, previousEncryptionRand })
@@ -376,7 +369,7 @@ func (f *spReplayFixture) request(t *testing.T, requestID string, mutate func(*A
 	req := &IdpAuthnRequest{
 		IDP:                     f.idp,
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "/", nil),
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		ServiceProviderMetadata: metadata,
 		SPSSODescriptor:         descriptor,
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],

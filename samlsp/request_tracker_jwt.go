@@ -18,6 +18,9 @@ type JWTTrackedRequestCodec struct {
 	Issuer        string
 	MaxAge        time.Duration
 	Key           crypto.Signer
+
+	// Clock gives the time that a token is issued at and must be valid at. If it is nil, it is that of the system.
+	Clock saml.Clock
 }
 
 var _ TrackedRequestCodec = JWTTrackedRequestCodec{}
@@ -31,7 +34,7 @@ type JWTTrackedRequestClaims struct {
 
 // Encode returns an encoded string representing the TrackedRequest.
 func (s JWTTrackedRequestCodec) Encode(value TrackedRequest) (string, error) {
-	now := saml.TimeNow()
+	now := clockTime(s.Clock)
 	claims := JWTTrackedRequestClaims{
 		Claims: jwt.Claims{
 			Audience:  jwt.Audience{s.Audience},
@@ -52,7 +55,7 @@ func (s JWTTrackedRequestCodec) Encode(value TrackedRequest) (string, error) {
 func (s JWTTrackedRequestCodec) Decode(signed string) (*TrackedRequest, error) {
 	claims := JWTTrackedRequestClaims{}
 
-	err := verifyJWT(signed, s.SigningMethod, s.Key, s.Audience, s.Issuer, &claims, &claims.Claims)
+	err := verifyJWT(clockTime(s.Clock), signed, s.SigningMethod, s.Key, s.Audience, s.Issuer, &claims, &claims.Claims)
 	if err != nil {
 		return nil, err
 	}

@@ -237,7 +237,7 @@ func newQueryE2E(t *testing.T) *queryE2E {
 	session := attributeReleaseSession()
 	session.NameID = "alice@example.com"
 	session.Index = "index-e2e"
-	session.CreateTime = TimeNow().Add(-10 * 60 * 1e9)
+	session.CreateTime = testNow().Add(-10 * 60 * 1e9)
 	session.AuthnContextClassRef = strongClass
 
 	idp := &e.f.test.IDP

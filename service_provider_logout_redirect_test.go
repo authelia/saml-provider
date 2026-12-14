@@ -166,7 +166,6 @@ func TestSPValidatesRedirectLogoutResponseSignedInTheQuery(t *testing.T) {
 		key, cert := newECDSATestKey(t, elliptic.P256())
 		certificate := base64.StdEncoding.EncodeToString(cert.Raw)
 		f.sp.IDPCertificate = &certificate
-		Clock = dsig.NewFakeClockAt(time.Now())
 
 		assert.NoError(t, f.validate(signQuery(t, key, dsig.ECDSASHA256SignatureMethod, f.message, "")))
 	})
@@ -260,7 +259,6 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 		key, cert := newECDSATestKey(t, elliptic.P256())
 		certificate := base64.StdEncoding.EncodeToString(cert.Raw)
 		f.sp.IDPCertificate = &certificate
-		Clock = dsig.NewFakeClockAt(time.Now())
 
 		query := "SAMLResponse=" + url.QueryEscape(f.message) + "&SigAlg=" + url.QueryEscape(dsig.ECDSASHA256SignatureMethod)
 		h := crypto.SHA256.New()
@@ -273,8 +271,16 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 
 	t.Run("expired certificate", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
-		Clock = dsig.NewFakeClockAt(f.cert.NotAfter.Add(time.Hour))
-		require.True(t, f.validate(f.signed(t, "")) != nil)
+		f.sp.IgnoreSigningCertificateValidityPeriod = false
+		f.sp.MaxClockSkew = 100 * 365 * 24 * time.Hour
+
+		testNow = FixedClock(f.cert.NotAfter.Add(-time.Hour)).Now
+
+		require.NoError(t, f.validate(f.signed(t, "")))
+
+		testNow = FixedClock(f.cert.NotAfter.Add(time.Hour)).Now
+
+		require.Error(t, f.validate(f.signed(t, "")))
 	})
 
 	t.Run("repeated message through the request", func(t *testing.T) {
@@ -300,7 +306,7 @@ func TestSPValidatesRedirectLogoutResponseWithFingerprint(t *testing.T) {
 
 func TestSPStillAcceptsEmbeddedSignatureOnRedirectLogoutResponse(t *testing.T) {
 	f := newLogoutResponseFixture(t)
-	idp := ServiceProvider{Key: f.key, Certificate: f.cert, SignatureMethod: dsig.RSASHA256SignatureMethod}
+	idp := ServiceProvider{Clock: testClock{}, Key: f.key, Certificate: f.cert, SignatureMethod: dsig.RSASHA256SignatureMethod}
 	idp.EntityID = f.sp.IDPMetadata.EntityID
 	idp.IDPMetadata = f.sp.IDPMetadata
 
@@ -326,6 +332,7 @@ func TestSPStillAcceptsEmbeddedSignatureOnRedirectLogoutResponse(t *testing.T) {
 func TestLogoutResponseRedirectRoundTrip(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	sender := ServiceProvider{
+		Clock:           testClock{},
 		EntityID:        f.sp.IDPMetadata.EntityID,
 		Key:             f.key,
 		Certificate:     f.cert,
@@ -347,6 +354,7 @@ func logoutRedirectSP(t *testing.T) (ServiceProvider, *ServiceProviderTest) {
 	t.Helper()
 	test := NewServiceProviderTest(t)
 	s := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -382,12 +390,6 @@ type logoutResponseFixture struct {
 func newLogoutResponseFixture(t *testing.T) *logoutResponseFixture {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	TimeNow = time.Now
-	previous := Clock
-
-	t.Cleanup(func() { Clock = previous })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
 
 	sp := test.SP
 	sp.IDPMetadata = test.IDP.Metadata()
@@ -417,7 +419,7 @@ func (f *logoutResponseFixture) setMessageBody(t *testing.T, destination, inResp
 	t.Helper()
 
 	body := fmt.Sprintf(`<samlp:LogoutResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-response"%s Version="2.0" IssueInstant="%s" Destination="%s">%s<samlp:Status><samlp:StatusCode Value="%s"/></samlp:Status></samlp:LogoutResponse>`,
-		inResponseTo, time.Now().UTC().Format(time.RFC3339), destination, issuer, StatusSuccess)
+		inResponseTo, testNow().UTC().Format(time.RFC3339), destination, issuer, StatusSuccess)
 
 	var compressed bytes.Buffer
 

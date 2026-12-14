@@ -774,7 +774,7 @@ func assertRequiredAttributeUnavailable(t *testing.T, err error) {
 
 	assert.True(t, errors.Is(err, ErrRequiredAttributeUnavailable), "%v", err)
 
-	status := (&IdentityProvider{}).ErrorStatus(err)
+	status := (&IdentityProvider{Clock: testClock{}}).ErrorStatus(err)
 	assert.Equal(t, status.StatusCode.Value, StatusResponder)
 	assert.Nil(t, status.StatusCode.StatusCode)
 }

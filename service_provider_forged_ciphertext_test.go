@@ -26,6 +26,7 @@ func TestSPRejectsForgedCBCCiphertextWithoutPanic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			sp := ServiceProvider{
+				Clock:       testClock{},
 				Key:         test.Key,
 				Certificate: test.Certificate,
 				MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -48,7 +49,7 @@ func TestSPRejectsForgedCBCCiphertextWithoutPanic(t *testing.T) {
 			response.CreateAttr("ID", "id-forged")
 			response.CreateAttr("InResponseTo", "id-1")
 			response.CreateAttr("Version", "2.0")
-			response.CreateAttr("IssueInstant", TimeNow().UTC().Format(time.RFC3339))
+			response.CreateAttr("IssueInstant", testNow().UTC().Format(time.RFC3339))
 			response.CreateAttr("Destination", sp.AcsURL.String())
 			response.CreateElement("saml:Issuer").SetText(sp.IDPMetadata.EntityID)
 			response.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", StatusSuccess)

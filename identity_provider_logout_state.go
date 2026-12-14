@@ -178,7 +178,7 @@ func newLogoutState(idp *IdentityProvider, participants []SessionParticipant, ex
 
 	state := &LogoutState{
 		ID:         base64.RawURLEncoding.EncodeToString(randomBytes(32)),
-		ExpireTime: TimeNow().Add(idp.logoutStateLifetime()),
+		ExpireTime: idp.now().Add(idp.logoutStateLifetime()),
 		Current:    -1,
 	}
 

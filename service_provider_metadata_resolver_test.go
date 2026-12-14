@@ -422,7 +422,7 @@ func TestMetadataResolverSignature(t *testing.T) {
 
 	signed := signMetadataXML(t, testSPRoot(sp1, rt.in(time.Hour)))
 	evil := testSPEntity("https://evil.example.org")
-	other := &MetadataVerifier{Certificates: []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}}
+	other := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}}
 
 	signature := signed[strings.Index(signed, "<ds:Signature") : strings.Index(signed, "</ds:Signature>")+len("</ds:Signature>")]
 	require.True(t, strings.Contains(signature, `URI="#e"`))
@@ -961,7 +961,7 @@ func TestNewServiceProviderMetadataResolverRefuses(t *testing.T) {
 			err:  "metadata source https://md.example.org/ has both a Verifier and AllowUnsigned",
 		},
 		"a verifier with no certificates": {
-			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{URL: "https://md.example.org/", Verifier: &MetadataVerifier{}}}},
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{URL: "https://md.example.org/", Verifier: &MetadataVerifier{Clock: testClock{}}}}},
 			err:  "metadata source https://md.example.org/ has a Verifier with no certificates",
 		},
 		"a URL of another scheme": {
@@ -1028,21 +1028,30 @@ func TestMetadataResolverAsTheProviderOfAnIdentityProvider(t *testing.T) {
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 }
 
-func TestMetadataResolverDefaultClockFollowsTimeNow(t *testing.T) {
-	rt := newResolverTest(t)
+func TestMetadataResolverDefaultClockIsThatOfTheSystem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "metadata.xml")
+	validUntil := func(until time.Time) string {
+		return fmt.Sprintf(` validUntil="%s"`, until.UTC().Format("2006-01-02T15:04:05Z"))
+	}
 
-	require.NoError(t, os.WriteFile(path, []byte(testSPRoot(sp1, rt.in(time.Hour))), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(testSPRoot(sp1, validUntil(time.Now().Add(time.Hour)))), 0o600))
 
 	resolver, err := NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: path}}})
 	require.NoError(t, err)
 
+	before := time.Now()
+
 	require.NoError(t, resolver.Refresh(context.Background()))
 	isServed(t, resolver, sp1)
-	assert.True(t, resolver.Status()[0].LastSuccess.Equal(rt.clock.Now()))
+	assert.False(t, resolver.Status()[0].LastSuccess.Before(before))
+	assert.False(t, resolver.Status()[0].LastSuccess.After(time.Now()))
 
-	rt.clock.Advance(time.Hour + defaultMaxClockSkew)
-	isNotExist(t, resolver, sp1)
+	require.NoError(t, os.WriteFile(path, []byte(testSPRoot(sp1, validUntil(time.Now().Add(-time.Hour)))), 0o600))
+
+	resolver, err = NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: path}}})
+	require.NoError(t, err)
+
+	assert.Error(t, resolver.Refresh(context.Background()))
 }
 
 type resolverTest struct {
@@ -1056,14 +1065,14 @@ func newResolverTest(t *testing.T) *resolverTest {
 
 	clock := newFakeClockAt(time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC))
 
-	previous := TimeNow
-	TimeNow = clock.Now
+	previous := testNow
+	testNow = clock.Now
 
-	t.Cleanup(func() { TimeNow = previous })
+	t.Cleanup(func() { testNow = previous })
 
 	_, cert := negotiationKey()
 
-	return &resolverTest{t: t, clock: clock, verifier: &MetadataVerifier{Certificates: []*x509.Certificate{cert}}}
+	return &resolverTest{t: t, clock: clock, verifier: &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{cert}}}
 }
 
 func (rt *resolverTest) resolver(opts ServiceProviderMetadataResolverOptions) *ServiceProviderMetadataResolver {

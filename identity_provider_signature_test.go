@@ -34,7 +34,7 @@ func TestIDPDefaultSignatureMethod(t *testing.T) {
 func interopSignatureMethod(t *testing.T, test *IdentityProviderTest) (signature, digest string) {
 	t.Helper()
 
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())

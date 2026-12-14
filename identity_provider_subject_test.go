@@ -66,7 +66,7 @@ func TestServeSSOMatchesSubjectConfirmation(t *testing.T) {
 	at := func(offset time.Duration, set func(*SubjectConfirmationData, time.Time)) func() []SubjectConfirmation {
 		return func() []SubjectConfirmation {
 			var d SubjectConfirmationData
-			set(&d, TimeNow().Add(offset))
+			set(&d, testNow().Add(offset))
 
 			return data(d)()
 		}
@@ -132,7 +132,7 @@ func TestServeSSOMatchesConfirmationOfCustomAssertion(t *testing.T) {
 }
 
 func TestSatisfiesConfirmationDataPeriod(t *testing.T) {
-	now := TimeNow()
+	now := testNow()
 	for name, tc := range map[string]struct {
 		requested SubjectConfirmationData
 		asserted  *SubjectConfirmationData

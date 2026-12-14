@@ -1063,7 +1063,7 @@ func (idp *IdentityProvider) serviceProviderElementEncrypter(metadata *EntityDes
 			HTTPRequest:             r,
 			ServiceProviderMetadata: metadata,
 			SPSSODescriptor:         &metadata.SPSSODescriptors[i],
-			Now:                     TimeNow(),
+			Now:                     idp.now(),
 		}
 
 		if req.spEncryptionKeyDescriptor() == nil {

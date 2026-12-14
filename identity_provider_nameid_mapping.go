@@ -159,7 +159,7 @@ func (req *IdpNameIDMappingRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.Now, req.IDP.NameIDMappingURL.String()); err != nil {
+	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.IDP.maxIssueDelay(), req.Now, req.IDP.NameIDMappingURL.String()); err != nil {
 		return err
 	}
 
@@ -279,7 +279,7 @@ func (idp *IdentityProvider) ServeNameIDMapping(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	req := &IdpNameIDMappingRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: TimeNow()}
+	req := &IdpNameIDMappingRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now()}
 
 	var (
 		response *NameIDMappingResponse

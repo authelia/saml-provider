@@ -24,7 +24,7 @@ import (
 
 func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	now := TimeNow()
+	now := testNow()
 	rsa2048, rsa1024 := spCertTestKeys(t)
 	valid := spCertTemplate{key: rsa2048, notBefore: now.Add(-time.Hour), notAfter: now.Add(time.Hour)}
 	with := func(change func(*spCertTemplate)) spCertTemplate {
@@ -100,7 +100,7 @@ func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 func TestIDPEncryptionCertificateRejectionDoesNotFallBack(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.EncryptionKeyEnforcer = nil
-	now := TimeNow()
+	now := testNow()
 	rsa2048, _ := spCertTestKeys(t)
 	expired := makeSPCert(t, spCertTemplate{key: rsa2048, notBefore: now.Add(-48 * time.Hour), notAfter: now.Add(-24 * time.Hour)})
 	valid := makeSPCert(t, spCertTemplate{key: rsa2048, notBefore: now.Add(-time.Hour), notAfter: now.Add(time.Hour)})
@@ -115,7 +115,7 @@ func TestIDPEncryptionCertificateRejectionDoesNotFallBack(t *testing.T) {
 }
 
 func TestIDPEncryptionCertificateElliptic(t *testing.T) {
-	now := TimeNow()
+	now := testNow()
 
 	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	require.NoError(t, err)
@@ -193,7 +193,7 @@ func TestIDPServeSSORefusesRejectedEncryptionCertificate(t *testing.T) {
 		},
 	}
 
-	now := TimeNow()
+	now := testNow()
 	rsa2048, _ := spCertTestKeys(t)
 	test.SP.Key = rsa2048
 	test.SP.Certificate = makeSPCert(t, spCertTemplate{key: rsa2048, notBefore: now.Add(-48 * time.Hour), notAfter: now.Add(-24 * time.Hour)})
@@ -269,7 +269,7 @@ func spCertRequest(idp *IdentityProvider, cert *x509.Certificate, keys ...KeyDes
 
 	return &IdpAuthnRequest{
 		IDP:                     idp,
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		SPSSODescriptor:         &descriptor,
 		ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
 	}

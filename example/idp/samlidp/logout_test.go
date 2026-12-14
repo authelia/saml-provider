@@ -291,9 +291,8 @@ func logoutTest(t *testing.T) *ServerTest {
 	metadata.SPSSODescriptors[0].AuthnRequestsSigned = &unsigned
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = metadata
 
-	previousClock := saml.Clock
-	t.Cleanup(func() { saml.Clock = previousClock })
-	saml.Clock = saml.NewFakeClockAt(test.SPCertificate.NotBefore)
+	test.Server.IDP.IgnoreSigningCertificateValidityPeriod = true
+	test.SP.IgnoreSigningCertificateValidityPeriod = true
 	return test
 }
 

@@ -47,7 +47,7 @@ func TestCheckIssueInstant(t *testing.T) {
 			s := clockSkew(skew)
 
 			for _, tc := range issueInstantBounds {
-				err := s.checkIssueInstant("request", now.Add(tc.offset(skew)), now, MaxIssueDelay)
+				err := s.checkIssueInstant("request", now.Add(tc.offset(skew)), now, DefaultMaxIssueDelay)
 				if tc.accepted {
 					assert.NoError(t, err, tc.name)
 					continue
@@ -56,8 +56,8 @@ func TestCheckIssueInstant(t *testing.T) {
 				assert.ErrorContains(t, err, "request "+tc.err, tc.name)
 			}
 
-			err := s.checkIssueInstant("response", now.Add(-time.Hour), now, MaxIssueDelay)
-			assert.EqualError(t, err, "response expired at "+now.Add(-time.Hour+MaxIssueDelay).String())
+			err := s.checkIssueInstant("response", now.Add(-time.Hour), now, DefaultMaxIssueDelay)
+			assert.EqualError(t, err, "response expired at "+now.Add(-time.Hour+DefaultMaxIssueDelay).String())
 		})
 	}
 }
@@ -144,7 +144,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
 				NewIdentityProviderTest(t, applyKey)
 
-				assert.Equal(t, accepted(t, TimeNow().Add(tc.offset(defaultMaxClockSkew))), tc.accepted)
+				assert.Equal(t, accepted(t, testNow().Add(tc.offset(defaultMaxClockSkew))), tc.accepted)
 			})
 		}
 	}
@@ -155,14 +155,14 @@ func TestIDPRecordsRequestForTheClockSkewOfAcceptance(t *testing.T) {
 	store := newRecordingReplayStore()
 	test.IDP.ReplayStore = store
 
-	issued := TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew + time.Second)
+	issued := testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)
 
 	r, _ := soapLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = issued })
 	assertLogoutStatus(t, soapLogoutResponse(t, serveSOAPLogout(test, r)), StatusSuccess, "")
 
 	require.Equal(t, store.calls(), 1)
-	assert.True(t, store.expiries[0].Equal(issued.Add(MaxIssueDelay+2*defaultMaxClockSkew)))
-	assert.True(t, store.expiries[0].After(TimeNow().Add(defaultMaxClockSkew)))
+	assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
+	assert.True(t, store.expiries[0].After(testNow().Add(defaultMaxClockSkew)))
 }
 
 func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
@@ -174,10 +174,12 @@ func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
 	}{
 		"valid": {mutate: func(*Assertion) {}},
 		"IssueInstant older, within the clock skew": {
-			mutate: func(a *Assertion) { a.IssueInstant = now.Add(-MaxIssueDelay - defaultMaxClockSkew + time.Second) },
+			mutate: func(a *Assertion) {
+				a.IssueInstant = now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)
+			},
 		},
 		"IssueInstant older by the clock skew": {
-			mutate: func(a *Assertion) { a.IssueInstant = now.Add(-MaxIssueDelay - defaultMaxClockSkew) },
+			mutate: func(a *Assertion) { a.IssueInstant = now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew) },
 			err:    "assertion expired at",
 		},
 		"IssueInstant in the future, at the clock skew": {
@@ -233,8 +235,8 @@ func TestSPAllowsClockSkewOnResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test, body := signedResponseForSP(t)
 
-			now := TimeNow().Add(-tc.offset(defaultMaxClockSkew))
-			TimeNow = func() time.Time { return now }
+			now := testNow().Add(-tc.offset(defaultMaxClockSkew))
+			testNow = func() time.Time { return now }
 
 			_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 			if tc.accepted {
@@ -253,11 +255,11 @@ func TestSPAllowsClockSkewOnLogoutResponse(t *testing.T) {
 			f := newLogoutResponseFixture(t)
 
 			issued := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-			TimeNow = func() time.Time { return issued }
+			testNow = func() time.Time { return issued }
 
 			form := signedLogoutResponseForm(t, f, "id-request")
 
-			TimeNow = func() time.Time { return issued.Add(-tc.offset(defaultMaxClockSkew)) }
+			testNow = func() time.Time { return issued.Add(-tc.offset(defaultMaxClockSkew)) }
 
 			err := f.sp.ValidateLogoutResponseForm(form, []string{"id-request"})
 			if tc.accepted {
@@ -281,7 +283,7 @@ func TestSPAllowsClockSkewOnArtifactResponse(t *testing.T) {
 			require.NoError(t, doc.ReadFromString(`<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><samlp:ArtifactResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-response" InResponseTo="id-resolve" Version="2.0" IssueInstant="`+
 				now.Add(tc.offset(defaultMaxClockSkew)).Format(timeFormat)+`"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://other.example.com</saml:Issuer></samlp:ArtifactResponse></soapenv:Body></soapenv:Envelope>`))
 
-			TimeNow = func() time.Time { return now }
+			testNow = func() time.Time { return now }
 
 			_, err := sp.ParseXMLArtifactResponse(mustWriteDocument(t, doc), []string{"id-request"}, "id-resolve", sp.AcsURL)
 
@@ -306,12 +308,12 @@ func TestMetadataValidUntilAllowsClockSkew(t *testing.T) {
 		return &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: entity, SPSSODescriptors: []SPSSODescriptor{descriptor}}
 	}
 
-	assert.True(t, (&IdentityProvider{}).CurrentMetadata(metadata(within, nil), now) != nil)
-	assert.True(t, (&IdentityProvider{}).CurrentMetadata(metadata(ago, nil), now) == nil)
-	assert.True(t, (&IdentityProvider{}).CurrentMetadata(metadata(time.Time{}, &within), now) != nil)
-	assert.True(t, (&IdentityProvider{}).CurrentMetadata(metadata(time.Time{}, &ago), now) == nil)
+	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(within, nil), now) != nil)
+	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(ago, nil), now) == nil)
+	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(time.Time{}, &within), now) != nil)
+	assert.True(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(metadata(time.Time{}, &ago), now) == nil)
 
-	idp := &IdentityProvider{}
+	idp := &IdentityProvider{Clock: testClock{}}
 	assert.NoError(t, idp.CheckServiceProviderMetadata(metadata(within, nil), now))
 	assert.ErrorContains(t, idp.CheckServiceProviderMetadata(metadata(ago, nil), now), "expired")
 }
@@ -337,7 +339,7 @@ func TestIDPMaxClockSkew(t *testing.T) {
 					continue
 				}
 
-				_, err := hardeningValidate(newTest(), hardeningRequest(`ID="id-1"`, TimeNow().Add(bound.offset(tc.skew)), hardeningIssuer))
+				_, err := hardeningValidate(newTest(), hardeningRequest(`ID="id-1"`, testNow().Add(bound.offset(tc.skew)), hardeningIssuer))
 				assert.Equal(t, bound.accepted, err == nil, "%s: %v", bound.name, err)
 			}
 
@@ -349,7 +351,7 @@ func TestIDPMaxClockSkew(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(req.Now.Add(-tc.skew)), "%s", req.Assertion.Conditions.NotBefore)
 
-			now := TimeNow()
+			now := testNow()
 			require.NoError(t, test.IDP.checkReplay(t.Context(), "AuthnRequest", "issuer", "id", now.Add(time.Minute)))
 			assert.True(t, store.expiries[len(store.expiries)-1].Equal(now.Add(time.Minute+2*tc.skew)))
 
@@ -363,11 +365,11 @@ func TestIDPMaxClockSkew(t *testing.T) {
 }
 
 func TestSPMaxClockSkew(t *testing.T) {
-	now := TimeNow()
+	now := testNow()
 
 	for name, tc := range clockSkewSettings {
 		t.Run(name, func(t *testing.T) {
-			sp := ServiceProvider{MaxClockSkew: tc.setting, AllowIDPInitiated: true}
+			sp := ServiceProvider{Clock: testClock{}, MaxClockSkew: tc.setting, AllowIDPInitiated: true}
 
 			confirmation := SubjectConfirmation{SubjectConfirmationData: &SubjectConfirmationData{NotOnOrAfter: now.Add(-tc.skew + time.Second)}}
 			assert.NoError(t, sp.validateBearerSubjectConfirmation(confirmation, nil, now))
@@ -386,7 +388,7 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 		"verifier": {time.Minute, time.Hour, time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
-			verifier := &MetadataVerifier{Certificates: []*x509.Certificate{{}}, MaxClockSkew: tc.verifier}
+			verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{{}}, MaxClockSkew: tc.verifier}
 
 			r, err := NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{
 				Sources:      []MetadataSource{{File: "metadata.xml", Verifier: verifier}},
@@ -403,13 +405,13 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 
 	for name, tc := range clockSkewSettings {
 		t.Run("verifier, "+name, func(t *testing.T) {
-			v := &MetadataVerifier{MaxValidity: time.Hour, MaxClockSkew: tc.setting}
+			v := &MetadataVerifier{Clock: testClock{}, MaxValidity: time.Hour, MaxClockSkew: tc.setting}
 
 			check := func(offset time.Duration) error {
 				el := etree.NewElement("EntityDescriptor")
-				el.CreateAttr("validUntil", RelaxedTime(TimeNow().Add(offset)).String())
+				el.CreateAttr("validUntil", RelaxedTime(testNow().Add(offset)).String())
 
-				return v.checkValidUntil(el)
+				return v.checkValidUntil(el, testNow())
 			}
 
 			assert.NoError(t, check(-tc.skew+time.Second))
@@ -422,6 +424,7 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 
 func clockSkewAssertion(now time.Time) (*ServiceProvider, *Assertion) {
 	sp := &ServiceProvider{
+		Clock:       testClock{},
 		EntityID:    "https://sp.example.com/metadata",
 		AcsURL:      mustParseURL("https://sp.example.com/acs"),
 		IDPMetadata: &EntityDescriptor{EntityID: "https://idp.example.com/metadata"},

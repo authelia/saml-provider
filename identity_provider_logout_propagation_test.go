@@ -262,7 +262,7 @@ func (p *memoryLogoutStateProvider) DeleteLogoutState(_ *http.Request, id string
 }
 
 func propagationState(entityIDs ...string) *LogoutState {
-	state := &LogoutState{ID: "state-id", ExpireTime: TimeNow().Add(time.Minute), Current: -1}
+	state := &LogoutState{ID: "state-id", ExpireTime: testNow().Add(time.Minute), Current: -1}
 
 	for _, id := range entityIDs {
 		state.Participants = append(state.Participants, LogoutParticipant{

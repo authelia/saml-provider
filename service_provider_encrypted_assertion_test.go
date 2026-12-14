@@ -15,6 +15,7 @@ import (
 func TestSPRejectsForgedShortGCMCiphertextWithoutPanic(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	sp := ServiceProvider{
+		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
@@ -37,7 +38,7 @@ func TestSPRejectsForgedShortGCMCiphertextWithoutPanic(t *testing.T) {
 	response.CreateAttr("ID", "id-forged")
 	response.CreateAttr("InResponseTo", "id-1")
 	response.CreateAttr("Version", "2.0")
-	response.CreateAttr("IssueInstant", TimeNow().UTC().Format(time.RFC3339))
+	response.CreateAttr("IssueInstant", testNow().UTC().Format(time.RFC3339))
 	response.CreateAttr("Destination", sp.AcsURL.String())
 	response.CreateElement("saml:Issuer").SetText(sp.IDPMetadata.EntityID)
 	status := response.CreateElement("samlp:Status").CreateElement("samlp:StatusCode")

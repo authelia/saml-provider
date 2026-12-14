@@ -121,14 +121,14 @@ func TestServeQueryRejects(t *testing.T) {
 		{
 			name: "expired",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", TimeNow().Add(-MaxIssueDelay-defaultMaxClockSkew).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(-DefaultMaxIssueDelay-defaultMaxClockSkew).Format(timeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		{
 			name: "issued in the future",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", TimeNow().Add(defaultMaxClockSkew+time.Second).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(defaultMaxClockSkew+time.Second).Format(timeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -706,7 +706,7 @@ func TestServeQueryEncryption(t *testing.T) {
 			entityID = req.ServiceProviderMetadata.EntityID
 
 			assert.NotNil(t, req.HTTPRequest)
-			assert.True(t, req.Now.Equal(TimeNow()))
+			assert.True(t, req.Now.Equal(testNow()))
 			assert.True(t, key.Certificate.Equal(f.test.SPCertificate))
 
 			return nil
@@ -736,13 +736,13 @@ func TestServeAuthnQuery(t *testing.T) {
 
 	one, two := assertion.AuthnStatements[0], assertion.AuthnStatements[1]
 	assert.Equal(t, one.SessionIndex, "index-one")
-	assert.True(t, one.AuthnInstant.Equal(TimeNow().Add(-time.Hour)))
+	assert.True(t, one.AuthnInstant.Equal(testNow().Add(-time.Hour)))
 	require.NotNil(t, one.AuthnContext.AuthnContextClassRef)
 	assert.Equal(t, one.AuthnContext.AuthnContextClassRef.Value, transportClass)
 	assert.True(t, one.SubjectLocality == nil, "the address of the service provider is not that of the principal")
 
 	assert.Equal(t, two.SessionIndex, "index-two")
-	assert.True(t, two.AuthnInstant.Equal(TimeNow().Add(-time.Minute)))
+	assert.True(t, two.AuthnInstant.Equal(testNow().Add(-time.Minute)))
 	require.NotNil(t, two.AuthnContext.AuthnContextClassRef)
 	assert.Equal(t, two.AuthnContext.AuthnContextClassRef.Value, strongClass)
 	require.NotNil(t, two.SubjectLocality)
@@ -1096,7 +1096,7 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 
 	saved := f.store.assertions[id]
 	assert.Equal(t, saved.ServiceProvider, f.test.SP.MetadataURL.String())
-	assert.True(t, saved.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)))
+	assert.True(t, saved.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 	assert.Equal(t, elementString(t, saved.Assertion), elementString(t, assertionEl))
 	assert.True(t, saved.Encrypted, "it was sent encrypted")
 
@@ -1266,7 +1266,7 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 			store := newRecordingReplayStore()
 			f.test.IDP.ReplayStore = store
 
-			issued := TimeNow().Add(-10 * time.Second)
+			issued := testNow().Add(-10 * time.Second)
 			message := service.message(f)
 			message.CreateAttr("IssueInstant", issued.Format(timeFormat))
 
@@ -1275,7 +1275,7 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 
 			assertQueryStatus(t, f.query(t, service, message), StatusSuccess, "")
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(issued.Add(MaxIssueDelay+2*defaultMaxClockSkew)))
+			assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
 
 			assertQueryStatus(t, f.query(t, service, message), StatusRequester, StatusRequestDenied)
 			assert.Contains(t, f.log.String(), "is a replay")
@@ -1418,8 +1418,8 @@ func newQueryFixture(t *testing.T) *queryFixture {
 
 	f.provider.subject = attributeReleaseSession()
 	f.provider.sessions = []*Session{
-		{ID: "session-one", Index: "index-one", CreateTime: TimeNow().Add(-time.Hour)},
-		{ID: "session-two", Index: "index-two", CreateTime: TimeNow().Add(-time.Minute), AuthnContextClassRef: strongClass, ClientAddress: "192.0.2.7"},
+		{ID: "session-one", Index: "index-one", CreateTime: testNow().Add(-time.Hour)},
+		{ID: "session-two", Index: "index-two", CreateTime: testNow().Add(-time.Minute), AuthnContextClassRef: strongClass, ClientAddress: "192.0.2.7"},
 	}
 
 	idp := &f.test.IDP
@@ -1478,7 +1478,7 @@ func (f *queryFixture) attributeQuery(attributes ...Attribute) *AttributeQuery {
 	return &AttributeQuery{
 		ID:           f.nextID("id-attribute-query"),
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Destination:  attributeServiceTestURL,
 		Issuer:       f.issuer(),
 		Subject:      f.subject(),
@@ -1490,7 +1490,7 @@ func (f *queryFixture) authnQuery() *AuthnQuery {
 	return &AuthnQuery{
 		ID:           f.nextID("id-authn-query"),
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Destination:  authnQueryServiceTestURL,
 		Issuer:       f.issuer(),
 		Subject:      f.subject(),
@@ -1501,7 +1501,7 @@ func (f *queryFixture) assertionIDRequest(ids ...string) *AssertionIDRequest {
 	request := &AssertionIDRequest{
 		ID:           f.nextID("id-assertion-id-request"),
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Destination:  assertionIDRequestTestURL,
 		Issuer:       f.issuer(),
 	}
@@ -1687,8 +1687,8 @@ func (f *queryFixture) assertQueryAssertion(t *testing.T, assertion *Assertion, 
 	assert.Equal(t, *assertion.Subject.NameID, *subject.NameID)
 	assert.Len(t, assertion.Subject.SubjectConfirmations, 0)
 	require.NotNil(t, assertion.Conditions)
-	assert.True(t, assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)))
-	assert.True(t, assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)))
+	assert.True(t, assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 	require.Len(t, assertion.Conditions.AudienceRestrictions, 1)
 	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{{Value: f.test.SP.MetadataURL.String()}})
 }
@@ -1714,7 +1714,7 @@ func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string
 
 	assertion := &Assertion{
 		ID:           id,
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Version:      "2.0",
 		Issuer:       Issuer{Value: f.test.IDP.MetadataURL.String()},
 		Subject:      &Subject{NameID: &NameID{Value: "alice"}},
@@ -1733,7 +1733,7 @@ func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string
 		f.store.assertions = map[string]*StoredAssertion{}
 	}
 
-	f.store.assertions[id] = &StoredAssertion{ServiceProvider: serviceProviderID, Assertion: signed, NotOnOrAfter: TimeNow().Add(MaxIssueDelay)}
+	f.store.assertions[id] = &StoredAssertion{ServiceProvider: serviceProviderID, Assertion: signed, NotOnOrAfter: testNow().Add(DefaultMaxIssueDelay)}
 
 	return signed
 }

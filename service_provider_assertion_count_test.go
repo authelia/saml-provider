@@ -12,8 +12,6 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
 
 func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
@@ -55,19 +53,13 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.SP.IDPMetadata = test.IDP.Metadata()
 
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
 	metadata := test.SP.Metadata()
 	descriptor := &metadata.SPSSODescriptors[0]
 	descriptor.KeyDescriptors = nil
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest("GET", "/", nil),
-		Now:                     TimeNow(),
+		Now:                     testNow(),
 		ServiceProviderMetadata: metadata,
 		SPSSODescriptor:         descriptor,
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
@@ -148,6 +140,7 @@ func countingSP(t *testing.T) (*ServiceProvider, *atomic.Int32) {
 	test := NewServiceProviderTest(t)
 	decryptions := &atomic.Int32{}
 	sp := &ServiceProvider{
+		Clock:       testClock{},
 		Key:         countingKey{PrivateKey: test.Key, decryptions: decryptions},
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),

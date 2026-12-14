@@ -70,7 +70,7 @@ func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 
 	content := `<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://idp.example.com/saml/metadata</saml:Issuer>` +
 		`<samlp:Status><samlp:StatusCode Value="` + StatusSuccess + `"/></samlp:Status>`
-	attributes := ` xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-response" Version="2.0" IssueInstant="` + TimeNow().UTC().Format(time.RFC3339) + `"`
+	attributes := ` xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-response" Version="2.0" IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `"`
 	response := `<samlp:Response` + attributes + `>` + content + `</samlp:Response>`
 	artifactResponse := `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><samlp:ArtifactResponse` +
 		attributes + ` InResponseTo="id-resolve">` + content + response + `</samlp:ArtifactResponse></soap:Body></soap:Envelope>`

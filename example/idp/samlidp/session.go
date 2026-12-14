@@ -112,8 +112,8 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 	session := &saml.Session{
 		ID:         base64.StdEncoding.EncodeToString(randomBytes(32)),
 		NameID:     user.Email,
-		CreateTime: saml.TimeNow(),
-		ExpireTime: saml.TimeNow().Add(sessionMaxAge),
+		CreateTime: s.now(),
+		ExpireTime: s.now().Add(sessionMaxAge),
 		Index:      hex.EncodeToString(randomBytes(32)),
 		UserName:   user.Name,
 		// nolint:gocritic // Groups should be a slice here.
@@ -176,7 +176,7 @@ func (s *Server) existingSession(r *http.Request) (*saml.Session, error) {
 		return nil, err
 	}
 
-	if saml.TimeNow().After(stored.ExpireTime) {
+	if s.now().After(stored.ExpireTime) {
 		return nil, nil
 	}
 

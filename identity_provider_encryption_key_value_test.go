@@ -120,7 +120,7 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 			}}}}
 			req := &IdpAuthnRequest{
 				IDP:                     &idp,
-				Now:                     TimeNow(),
+				Now:                     testNow(),
 				SPSSODescriptor:         &descriptor,
 				ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
 			}
@@ -155,7 +155,7 @@ func TestDefaultEncryptionKeyEnforcerRequiresKey(t *testing.T) {
 func TestIDPEncryptionKeySelection(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	rsa2048, _ := spCertTestKeys(t)
-	now := TimeNow()
+	now := testNow()
 
 	certData := base64.StdEncoding.EncodeToString(test.SPCertificate.Raw)
 	certKey := test.SPCertificate.PublicKey.(*rsa.PublicKey)

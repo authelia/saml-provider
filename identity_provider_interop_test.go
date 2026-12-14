@@ -172,7 +172,7 @@ func TestIDPInitiatedUsesDefaultACS(t *testing.T) {
 func TestIDPAssertionDeclaresQNamePrefixes(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
-	req := &IdpAuthnRequest{Now: TimeNow(), IDP: &test.IDP, RequestBuffer: hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer)}
+	req := &IdpAuthnRequest{Now: testNow(), IDP: &test.IDP, RequestBuffer: hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer)}
 	req.HTTPRequest, _ = http.NewRequest("POST", "https://idp.example.com/saml/sso", nil)
 	require.NoError(t, req.Validate())
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice", UserName: "alice"}))
@@ -201,7 +201,7 @@ func TestAttributeValueOmitsEmptyType(t *testing.T) {
 
 func TestIDPOmitsEmptyAttributeStatement(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
@@ -337,7 +337,7 @@ func interopIDP(t *testing.T, metadata *EntityDescriptor) *IdentityProviderTest 
 
 func interopValidate(test *IdentityProviderTest, attrs string) (*IdpAuthnRequest, error) {
 	buf := `<AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-1" Version="2.0" ` + attrs +
-		` IssueInstant="` + TimeNow().UTC().Format(time.RFC3339) + `">` + hardeningIssuer + `</AuthnRequest>`
+		` IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `">` + hardeningIssuer + `</AuthnRequest>`
 
 	return hardeningValidate(test, []byte(buf))
 }

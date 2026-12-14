@@ -114,7 +114,7 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 			name: "expired",
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
-					request.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
+					request.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)
 				})
 			},
 			top: StatusRequester, second: StatusRequestDenied,

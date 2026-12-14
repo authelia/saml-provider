@@ -9,7 +9,7 @@ import (
 
 func TestDefaultAssertionMakerNeverAssertsEmptyNameID(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", UserName: "alice"}))

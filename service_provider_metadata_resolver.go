@@ -88,9 +88,8 @@ type ServiceProviderMetadataResolverOptions struct {
 	// are followed as it decides.
 	HTTPClient *http.Client
 
-	// Clock gives the time and the timers. If it is nil, the timers are real and the time is that of TimeNow,
-	// as everywhere else in this package. The signature is verified at the time of TimeNow whatever the Clock
-	// is, so a test that sets a Clock points TimeNow at it.
+	// Clock gives the time and the timers. If it is nil, they are those of the system. A Verifier whose Clock is nil
+	// uses this one.
 	Clock MetadataClock
 
 	// Observer is told of each refresh in the background that fails, as an EventMetadataRefresh. If it is nil
@@ -231,16 +230,16 @@ type MetadataTimer interface {
 	Stop() bool
 }
 
-// timeNowClock is the real clock, but for the time, which is that of TimeNow.
-type timeNowClock struct{}
+// systemClock is the MetadataClock of the time package.
+type systemClock struct{}
 
-// Now returns the time of TimeNow.
-func (timeNowClock) Now() time.Time {
-	return TimeNow()
+// Now returns the time of the system.
+func (systemClock) Now() time.Time {
+	return clockTime(nil)
 }
 
 // NewTimer returns a timer of the time package.
-func (timeNowClock) NewTimer(d time.Duration) MetadataTimer {
+func (systemClock) NewTimer(d time.Duration) MetadataTimer {
 	return realTimer{time.NewTimer(d)}
 }
 
@@ -289,7 +288,7 @@ func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOpti
 	}
 
 	for i, source := range opts.Sources {
-		s, err := newMetadataSource(i, source, opts.MaxClockSkew)
+		s, err := newMetadataSource(i, source, opts.MaxClockSkew, r.clock)
 		if err != nil {
 			return nil, err
 		}
@@ -307,7 +306,7 @@ func (r *ServiceProviderMetadataResolver) setDefaults() {
 	}
 
 	if r.clock == nil {
-		r.clock = timeNowClock{}
+		r.clock = systemClock{}
 	}
 
 	if r.minInterval == 0 {
@@ -335,7 +334,7 @@ func (r *ServiceProviderMetadataResolver) setDefaults() {
 }
 
 // newMetadataSource returns the state of the source at index, or an error if the source can't be used.
-func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration) (*metadataSource, error) {
+func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration, clock Clock) (*metadataSource, error) {
 	if (source.URL == "") == (source.File == "") {
 		return nil, fmt.Errorf("metadata source %d must have either a URL or a File", index)
 	}
@@ -355,7 +354,7 @@ func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Durat
 	}
 
 	if source.Verifier != nil {
-		s.Verifier = source.Verifier.withClockSkew(maxClockSkew)
+		s.Verifier = source.Verifier.withDefaults(maxClockSkew, clock)
 	}
 
 	if source.URL != "" {
@@ -536,7 +535,7 @@ func (r *ServiceProviderMetadataResolver) run(ctx context.Context, s *metadataSo
 
 		if err := r.refresh(ctx, s); err != nil && ctx.Err() == nil {
 			// The text of the error has the URL or the file of the source, and what the source answered.
-			observe(ctx, r.observer, requestState{}.event(EventMetadataRefresh,
+			observe(ctx, r.observer, r.clock, requestState{}.event(EventMetadataRefresh,
 				ErrServerError.WithStatusMessage("the metadata of a source could not be refreshed").WithDebugError(err)))
 		}
 	}

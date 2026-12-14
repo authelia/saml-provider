@@ -78,8 +78,8 @@ func addBobSession(t *testing.T, test *ServerTest) *http.Cookie {
 		ID:         "bob-session",
 		UserName:   "bob",
 		NameID:     "bob@example.com",
-		CreateTime: saml.TimeNow(),
-		ExpireTime: saml.TimeNow().Add(time.Hour),
+		CreateTime: testNow(),
+		ExpireTime: testNow().Add(time.Hour),
 	}))
 	return &http.Cookie{Name: "session", Value: "bob-session", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }

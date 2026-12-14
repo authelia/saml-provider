@@ -248,8 +248,8 @@ func (slogObserver) Observe(ctx context.Context, event Event) {
 	slog.Default().LogAttrs(ctx, level, "saml "+string(event.Kind)+" "+string(event.Outcome), slog.Any("saml", event))
 }
 
-// observe gives event to observer, or to the default one if it is nil, with the time if it has none.
-func observe(ctx context.Context, observer Observer, event Event) {
+// observe gives event to observer, or to the default one if it is nil, with the time of clock if it has none.
+func observe(ctx context.Context, observer Observer, clock Clock, event Event) {
 	if observer == nil {
 		observer = slogObserver{}
 	}
@@ -259,7 +259,7 @@ func observe(ctx context.Context, observer Observer, event Event) {
 	}
 
 	if event.Time.IsZero() {
-		event.Time = TimeNow()
+		event.Time = clockTime(clock)
 	}
 
 	observer.Observe(ctx, event)
@@ -346,7 +346,7 @@ func (s requestState) warning(kind EventKind, err error) Event {
 
 // observe gives event to the Observer of the identity provider.
 func (idp *IdentityProvider) observe(r *http.Request, event Event) {
-	observe(requestContext(r), idp.Observer, event)
+	observe(requestContext(r), idp.Observer, idp.Clock, event)
 }
 
 // ErrorStatus returns the Status that reports err to a party that is established, for an application that

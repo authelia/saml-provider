@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -135,18 +134,17 @@ func TestInteropArtifactIsResolvedOnce(t *testing.T) {
 
 func TestInteropReplayIgnoresWallClock(t *testing.T) {
 	later := time.Date(2037, 1, 1, 0, 0, 0, 0, time.UTC)
-	timeNow, clock := TimeNow, Clock
-	TimeNow, Clock = func() time.Time { return later }, dsig.NewFakeClockAt(later)
+	previous := testNow
+	testNow = FixedClock(later).Now
 
-	t.Cleanup(func() { TimeNow, Clock = timeNow, clock })
+	t.Cleanup(func() { testNow = previous })
 
 	t.Run("replay", func(t *testing.T) {
 		runInteropCase(t, interopManifestCase(t, "authn-request-post-rsa-sha256"))
 		runInteropCase(t, interopManifestCase(t, "authn-request-redirect-rsa-sha256"))
 	})
 
-	assert.True(t, TimeNow().Equal(later), "TimeNow was not restored after the replay")
-	assert.Equal(t, later, Clock.Now(), "Clock was not restored after the replay")
+	assert.True(t, testNow().Equal(later), "testNow was not restored after the replay")
 }
 
 func TestInteropRejectsUnknownCaseFields(t *testing.T) {
@@ -311,15 +309,16 @@ func newInteropIDP(tb testing.TB, profile string) *IdentityProvider {
 		return nil
 	}
 
-	timeNow, clock, randReader := TimeNow, Clock, RandReader
-	TimeNow, Clock = func() time.Time { return interopInstant }, dsig.NewFakeClockAt(interopInstant)
+	previous, randReader := testNow, RandReader
+	testNow = FixedClock(interopInstant).Now
 	RandReader = rand.NewChaCha8(interopSeed)
 
-	tb.Cleanup(func() { TimeNow, Clock, RandReader = timeNow, clock, randReader })
+	tb.Cleanup(func() { testNow, RandReader = previous, randReader })
 
 	key, cert := interopKey(tb, p.IDPKey)
 
 	idp := &IdentityProvider{
+		Clock:                        testClock{},
 		Key:                          key,
 		Certificate:                  cert,
 		MetadataURL:                  mustParseURL("https://idp.example.com/saml/metadata"),
@@ -330,9 +329,9 @@ func newInteropIDP(tb testing.TB, profile string) *IdentityProvider {
 		AssertionURIURL:              mustParseURL("https://idp.example.com/saml/assertion-uri"),
 		URIRequesterAuthenticator:    interopURIRequester{},
 		ArtifactResolutionURL:        mustParseURL("https://idp.example.com/saml/artifact"),
-		ArtifactStore:                NewMemoryArtifactStore(16),
+		ArtifactStore:                newTestArtifactStore(16),
 		AssertionStore:               &interopAssertionStore{},
-		ReplayStore:                  NewMemoryReplayStore(64),
+		ReplayStore:                  newTestReplayStore(64),
 		WantAuthnRequestsSigned:      true,
 		ServiceProviderProvider: &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(_ *http.Request, entityID string) (*EntityDescriptor, error) {
@@ -427,7 +426,7 @@ func (s *interopAssertionStore) GetAssertion(_ *http.Request, id string) (*Store
 	defer s.mu.Unlock()
 
 	stored, ok := s.assertions[id]
-	if !ok || !TimeNow().Before(stored.NotOnOrAfter) {
+	if !ok || !testNow().Before(stored.NotOnOrAfter) {
 		return nil, nil
 	}
 

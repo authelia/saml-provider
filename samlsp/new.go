@@ -64,6 +64,15 @@ type Options struct {
 	// ahead. Zero means three minutes, and a negative value means none.
 	MaxClockSkew time.Duration
 
+	// MaxIssueDelay sets saml.ServiceProvider.MaxIssueDelay, how long after it was issued a message or an assertion of
+	// the identity provider is accepted. It is also how long a user has to log in, as it is the MaxAge of the default
+	// RequestTracker. Defaults to saml.DefaultMaxIssueDelay.
+	MaxIssueDelay time.Duration
+
+	// Clock sets saml.ServiceProvider.Clock, and the Clock of the default session and tracked request codecs. If it is
+	// nil, the time is that of the system.
+	Clock saml.Clock
+
 	// ReplayStore sets saml.ServiceProvider.ReplayStore, which records the assertions that were accepted, so that each
 	// is accepted once. Defaults to a saml.MemoryReplayStore, which is private to the service provider that is made: one
 	// that runs as several instances must set a store that they share.
@@ -100,6 +109,7 @@ func DefaultSessionCodec(opts Options) JWTSessionCodec {
 		Issuer:        opts.URL.String(),
 		MaxAge:        defaultSessionMaxAge,
 		Key:           opts.Key,
+		Clock:         opts.Clock,
 	}
 }
 
@@ -122,6 +132,15 @@ func DefaultSessionProvider(opts Options) CookieSessionProvider {
 	}
 }
 
+// maxIssueDelay returns the MaxIssueDelay of the options, or the default if it is not set.
+func maxIssueDelay(opts Options) time.Duration {
+	if opts.MaxIssueDelay == 0 {
+		return saml.DefaultMaxIssueDelay
+	}
+
+	return opts.MaxIssueDelay
+}
+
 // DefaultTrackedRequestCodec returns a new TrackedRequestCodec for the provided
 // options, a JWTTrackedRequestCodec that uses a JWT to encode TrackedRequests.
 func DefaultTrackedRequestCodec(opts Options) JWTTrackedRequestCodec {
@@ -129,8 +148,9 @@ func DefaultTrackedRequestCodec(opts Options) JWTTrackedRequestCodec {
 		SigningMethod: getDefaultSigningMethod(opts.Key),
 		Audience:      opts.URL.String(),
 		Issuer:        opts.URL.String(),
-		MaxAge:        saml.MaxIssueDelay,
+		MaxAge:        maxIssueDelay(opts),
 		Key:           opts.Key,
+		Clock:         opts.Clock,
 	}
 }
 
@@ -141,7 +161,7 @@ func DefaultRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) 
 		ServiceProvider: serviceProvider,
 		NamePrefix:      "saml_",
 		Codec:           DefaultTrackedRequestCodec(opts),
-		MaxAge:          saml.MaxIssueDelay,
+		MaxAge:          maxIssueDelay(opts),
 		RelayStateFunc:  opts.RelayStateFunc,
 		SameSite:        opts.CookieSameSite,
 	}
@@ -195,6 +215,8 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		EncryptionKey:           opts.EncryptionKey,
 		DecryptionKeys:          opts.DecryptionKeys,
 		MaxClockSkew:            opts.MaxClockSkew,
+		MaxIssueDelay:           opts.MaxIssueDelay,
+		Clock:                   opts.Clock,
 		ReplayStore:             opts.ReplayStore,
 
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,

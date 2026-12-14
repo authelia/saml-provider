@@ -665,6 +665,24 @@ type IdentityProvider struct {
 	// MaxClockSkew of their own.
 	MaxClockSkew time.Duration
 
+	// MaxIssueDelay is the longest time between the IssueInstant of a message and the time at which it is
+	// received, so that an old one is not accepted. MaxClockSkew is allowed on top of it, at both ends: a message is
+	// accepted from MaxClockSkew before its IssueInstant until MaxIssueDelay and MaxClockSkew after it. Defaults to
+	// DefaultMaxIssueDelay, and must not be negative, as every message would be refused.
+	//
+	// An AuthnRequest has a limit of its own, MaxAuthnRequestAge, and an assertion AssertionLifetime, which both default
+	// to it.
+	MaxIssueDelay time.Duration
+
+	// Clock gives the time of what the identity provider issues, and the time at which what it receives must
+	// be valid, including the certificates that signatures are verified with. If it is nil, it is that of the system.
+	// A ReplayStore or an ArtifactStore with a clock of its own must agree with it, as a MemoryReplayStore does when its Clock
+	// is this one: see ReplayStore.
+	//
+	// A MetadataVerifier and a ServiceProviderMetadataResolver that the identity provider is given metadata by have a
+	// Clock of their own.
+	Clock Clock
+
 	// MaxAuthnRequestAge is the oldest AuthnRequest that will be accepted, which must allow for a
 	// SessionProvider that re-presents the request after a login form. Defaults to MaxIssueDelay. MaxClockSkew
 	// is allowed on top of it, as for every other message: a request is accepted from MaxClockSkew before its
@@ -1145,10 +1163,24 @@ func (idp *IdentityProvider) clockSkew() clockSkew {
 	return newClockSkew(idp.MaxClockSkew)
 }
 
+// now returns the time of the Clock.
+func (idp *IdentityProvider) now() time.Time {
+	return clockTime(idp.Clock)
+}
+
+// maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
+func (idp *IdentityProvider) maxIssueDelay() time.Duration {
+	if idp.MaxIssueDelay == 0 {
+		return DefaultMaxIssueDelay
+	}
+
+	return idp.MaxIssueDelay
+}
+
 // maxAuthnRequestAge returns MaxAuthnRequestAge, or MaxIssueDelay if it is not set.
 func (idp *IdentityProvider) maxAuthnRequestAge() time.Duration {
 	if idp.MaxAuthnRequestAge == 0 {
-		return MaxIssueDelay
+		return idp.maxIssueDelay()
 	}
 
 	return idp.MaxAuthnRequestAge
@@ -1199,7 +1231,7 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 
 	ed := &EntityDescriptor{
 		EntityID:      idp.entityID(),
-		ValidUntil:    TimeNow().Add(validDuration),
+		ValidUntil:    idp.now().Add(validDuration),
 		CacheDuration: validDuration,
 		IDPSSODescriptors: []IDPSSODescriptor{
 			{
@@ -1738,7 +1770,7 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 		IDP:                   idp,
 		HTTPRequest:           r,
 		RelayState:            relayState,
-		Now:                   TimeNow(),
+		Now:                   idp.now(),
 		serviceProviderChosen: true,
 	}
 
@@ -1938,7 +1970,7 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 	req := &IdpAuthnRequest{
 		IDP:         idp,
 		HTTPRequest: r,
-		Now:         TimeNow(),
+		Now:         idp.now(),
 	}
 
 	switch r.Method {
@@ -2667,7 +2699,7 @@ func (DefaultAssertionMaker) MakeAssertion(req *IdpAuthnRequest, session *Sessio
 
 	req.Assertion = &Assertion{
 		ID:           assertionID,
-		IssueInstant: TimeNow(),
+		IssueInstant: req.IDP.now(),
 		Version:      "2.0",
 		Issuer: Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",

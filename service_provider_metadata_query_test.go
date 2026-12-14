@@ -343,7 +343,7 @@ func TestNewServiceProviderMetadataQueryRefusesOptions(t *testing.T) {
 		"unsigned http":   {ServiceProviderMetadataQueryOptions{URL: "http://mdq.example.org/", AllowUnsigned: true}, "must be an https URL"},
 		"negative":        {ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: rt.verifier, MaxEntities: -1}, "negative"},
 		"negative size":   {ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: rt.verifier, MaxSize: -1}, "negative"},
-		"no certificates": {ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: &MetadataVerifier{}}, "no certificates"},
+		"no certificates": {ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: &MetadataVerifier{Clock: testClock{}}}, "no certificates"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			q, err := NewServiceProviderMetadataQuery(tc.opts)

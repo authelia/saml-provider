@@ -330,7 +330,7 @@ func TestServeSLOResponseExpiredState(t *testing.T) {
 	w := f.startLogout(t)
 	location := sentLogoutRequest(t, w)
 	stateID := location.Query().Get("RelayState")
-	f.provider.states[stateID].ExpireTime = TimeNow().Add(-time.Second)
+	f.provider.states[stateID].ExpireTime = testNow().Add(-time.Second)
 
 	w = serveSLO(f.test, respondAsSP(t, f.a, location))
 	assert.Equal(t, w.Code, http.StatusBadRequest)
@@ -673,7 +673,7 @@ func newPropagationFixture(t *testing.T) *propagationFixture {
 				SPNameQualifier: sp.MetadataURL.String(),
 			},
 			SessionIndex: f.session.Index,
-			IssueInstant: TimeNow().Add(time.Duration(i) * time.Second),
+			IssueInstant: testNow().Add(time.Duration(i) * time.Second),
 		}))
 	}
 

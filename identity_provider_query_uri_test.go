@@ -143,7 +143,7 @@ func TestServeAssertionURIExpiredMetadata(t *testing.T) {
 	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
 	f.metadata = func(metadata *EntityDescriptor) {
 		stripEncryptionKeys(metadata)
-		metadata.ValidUntil = TimeNow().Add(-time.Hour)
+		metadata.ValidUntil = testNow().Add(-time.Hour)
 	}
 
 	w := f.get("ID=" + queryTestStoredAssertionID)
@@ -208,7 +208,7 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 			name: "store returns another assertion",
 			setup: func(f *uriFixture) {
 				other := f.storeAssertion(t, "id-else", f.test.SP.MetadataURL.String())
-				f.store.assertions[queryTestStoredAssertionID] = &StoredAssertion{ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: other, NotOnOrAfter: TimeNow()}
+				f.store.assertions[queryTestStoredAssertionID] = &StoredAssertion{ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: other, NotOnOrAfter: testNow()}
 			},
 		},
 		{
@@ -217,7 +217,7 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 				el := etree.NewElement("saml:Response")
 				el.CreateAttr("xmlns:saml", samlAssertionNS)
 				el.CreateAttr("ID", queryTestStoredAssertionID)
-				f.store.assertions = map[string]*StoredAssertion{queryTestStoredAssertionID: {ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: el, NotOnOrAfter: TimeNow()}}
+				f.store.assertions = map[string]*StoredAssertion{queryTestStoredAssertionID: {ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: el, NotOnOrAfter: testNow()}}
 			},
 		},
 	}

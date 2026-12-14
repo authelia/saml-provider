@@ -257,7 +257,7 @@ func assertParticipantRecorded(t *testing.T, test *IdentityProviderTest, provide
 	assert.Equal(t, call.participant.NameID.Value, capture.assertion.Subject.NameID.Value)
 	assert.True(t, call.participant.NameID.Value != "")
 	assert.Equal(t, call.participant.SessionIndex, session.Index)
-	assert.Equal(t, call.participant.IssueInstant, TimeNow())
+	assert.Equal(t, call.participant.IssueInstant, testNow())
 }
 
 func participantRequest(t *testing.T, session *Session) (*IdentityProviderTest, *participantSessionProvider, *IdpAuthnRequest) {

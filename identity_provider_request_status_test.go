@@ -35,13 +35,13 @@ func TestServeSSOVersionMismatch(t *testing.T) {
 
 func TestServeSSOExpiredRequestDenied(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew) })
+	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew) })
 	assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
 }
 
 func TestServeSSOFutureRequestDenied(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = TimeNow().Add(2 * defaultMaxClockSkew) })
+	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = testNow().Add(2 * defaultMaxClockSkew) })
 	assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
 }
 
@@ -161,7 +161,7 @@ func TestServeSSOInvalidNameIDPolicyFromAssertionMaker(t *testing.T) {
 }
 
 func TestErrorStatusCodes(t *testing.T) {
-	idp := &IdentityProvider{}
+	idp := &IdentityProvider{Clock: testClock{}}
 
 	for name, tc := range map[string]struct {
 		err         error
@@ -194,7 +194,7 @@ func TestRespondableAfterValidate(t *testing.T) {
 		body, err := doc.WriteToBytes()
 		require.NoError(t, err)
 
-		req := &IdpAuthnRequest{IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil), RequestBuffer: body, Now: TimeNow()}
+		req := &IdpAuthnRequest{IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil), RequestBuffer: body, Now: testNow()}
 
 		return req, req.Validate()
 	}

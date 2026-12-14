@@ -475,13 +475,13 @@ func TestManageNameIDRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = TimeNow().Add(-MaxIssueDelay - defaultMaxClockSkew)
+				request.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		"issued in the future": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = TimeNow().Add(defaultMaxClockSkew + time.Minute)
+				request.IssueInstant = testNow().Add(defaultMaxClockSkew + time.Minute)
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -721,7 +721,7 @@ func TestHandlerServesNameIDServicesAtOneSOAPPath(t *testing.T) {
 	mapping := &NameIDMappingRequest{
 		ID:           "id-mapping-request",
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Destination:  nameIDMappingTestURL,
 		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
@@ -789,7 +789,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		checkStatus(t, serve(older.Copy()).Status, StatusSuccess, "")
 		require.Equal(t, store.calls(), 1)
 		assert.True(t, strings.HasPrefix(store.keys[0], replayKindManageNameIDRequest+":"))
-		assert.True(t, store.expiries[0].Equal(TimeNow().Add(MaxIssueDelay+2*defaultMaxClockSkew)))
+		assert.True(t, store.expiries[0].Equal(testNow().Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
 
 		newer, _ := manageNameIDRequestElement(test, soapManageNameIDTestURL, newID("alias-two"))
 		checkStatus(t, serve(signTestElement(t, &test.SP, newer)).Status, StatusSuccess, "")
@@ -1017,7 +1017,7 @@ func manageNameIDRequestElement(test *IdentityProviderTest, destination string, 
 	request := &ManageNameIDRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: TimeNow(),
+		IssueInstant: testNow(),
 		Destination:  destination,
 		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: test.SP.MetadataURL.String()},
 		NameID:       testNameID(test, &test.SP),
@@ -1212,7 +1212,7 @@ func smuggledIssueInstant(t *testing.T, el *etree.Element) []byte {
 	require.NoError(t, err)
 
 	end := bytes.IndexByte(body, '>')
-	now := TimeNow().UTC().Format(timeFormat)
+	now := testNow().UTC().Format(timeFormat)
 
 	return append(append(append([]byte{}, body[:end]...), []byte(` xmlns:IssueInstant="`+now+`"`)...), body[end:]...)
 }
