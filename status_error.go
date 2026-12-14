@@ -161,12 +161,13 @@ var (
 		HTTPStatusField:    http.StatusBadRequest,
 	}
 
-	// ErrDestinationMismatch is a request whose Destination is not the endpoint that it was received at.
+	// ErrDestinationMismatch is a message whose Destination is not the endpoint that it was received at, or an
+	// assertion whose Recipient is not the AcsURL of the service provider.
 	ErrDestinationMismatch = &StatusError{
 		ErrorField:         "destination_mismatch",
 		TopLevelField:      StatusRequester,
 		SecondLevelField:   StatusRequestDenied,
-		StatusMessageField: "the request was sent to another destination than it names",
+		StatusMessageField: "the message was sent to another destination than it names",
 		HTTPStatusField:    http.StatusBadRequest,
 	}
 
@@ -360,6 +361,100 @@ var (
 		TopLevelField:      StatusResponder,
 		StatusMessageField: "the response of the other party is not valid",
 		HTTPStatusField:    http.StatusBadGateway,
+	}
+
+	// ErrResponseExpired is a response or an assertion that is older than MaxIssueDelay, or whose NotOnOrAfter has
+	// passed, with MaxClockSkew allowed for. If it was just issued, the clocks of the two providers differ.
+	ErrResponseExpired = &StatusError{
+		ErrorField:         "response_expired",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the response has expired",
+		HTTPStatusField:    http.StatusBadRequest,
+	}
+
+	// ErrResponseNotYetValid is a response or an assertion that was issued in the future, or whose NotBefore has not
+	// been reached, with MaxClockSkew allowed for. The clocks of the two providers differ.
+	ErrResponseNotYetValid = &StatusError{
+		ErrorField:         "response_not_yet_valid",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the response is not valid yet",
+		HTTPStatusField:    http.StatusBadRequest,
+	}
+
+	// ErrIssuerMismatch is a response, an assertion or an artifact of another issuer than the identity provider that
+	// the service provider has the metadata of.
+	ErrIssuerMismatch = &StatusError{
+		ErrorField:         "issuer_mismatch",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the response is not from the identity provider",
+		HTTPStatusField:    http.StatusBadRequest,
+	}
+
+	// ErrInResponseToMismatch is a response or an assertion that does not answer an outstanding request. It can be
+	// one that the user started in another browser or went back to, or one that nobody asked for while
+	// ServiceProvider.AllowIDPInitiated is not set.
+	ErrInResponseToMismatch = &StatusError{
+		ErrorField:         "in_response_to_mismatch",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the response is not to an outstanding request",
+		HTTPStatusField:    http.StatusBadRequest,
+	}
+
+	// ErrAudienceMismatch is an assertion whose AudienceRestriction does not have the service provider in it, or that
+	// has none, or that ServiceProvider.ValidateAudienceRestriction refused.
+	ErrAudienceMismatch = &StatusError{
+		ErrorField:         "audience_mismatch",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the assertion is not for the service provider",
+		HTTPStatusField:    http.StatusBadRequest,
+	}
+
+	// ErrDecryptionFailed is an encrypted assertion, or an encrypted part of one, that the service provider did not
+	// decrypt: none of its keys can, or the algorithm is not one that it accepts.
+	ErrDecryptionFailed = &StatusError{
+		ErrorField:         "decryption_failed",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the assertion could not be decrypted",
+		HTTPStatusField:    http.StatusBadRequest,
+	}
+
+	// ErrArtifactResolution is an artifact that could not be exchanged for the message it stands for: the metadata of
+	// the identity provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with
+	// an HTTP status of 200.
+	ErrArtifactResolution = &StatusError{
+		ErrorField:         "artifact_resolution_failed",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the artifact could not be resolved",
+		HTTPStatusField:    http.StatusBadGateway,
+	}
+
+	// ErrUntrustedCertificate is a hint at why a message is refused with ErrInvalidSignature, which the error then
+	// matches as well: the message names a certificate whose key is not one of those that the service provider trusts,
+	// as it does when the identity provider has changed its key and the metadata that the service provider has of it is
+	// old.
+	//
+	// Nothing has authenticated that certificate, as the signature is not valid, so anyone can cause this error. It is
+	// for telling an operator to look at the metadata, and is never a reason to trust the certificate.
+	ErrUntrustedCertificate = &StatusError{
+		ErrorField:         "untrusted_certificate",
+		TopLevelField:      StatusRequester,
+		SecondLevelField:   StatusRequestDenied,
+		StatusMessageField: "the message names a certificate that is not trusted",
+		HTTPStatusField:    http.StatusBadRequest,
+	}
+
+	// ErrCertificateNotCurrent is why a message is refused with ErrInvalidSignature, which the error then matches as
+	// well: the signature was made with the key of a certificate that the service provider trusts, but which has
+	// expired or is not valid yet. See ServiceProvider.IgnoreSigningCertificateValidityPeriod.
+	//
+	// A message that ServiceProvider.SignatureVerifier refuses doesn't match this or ErrUntrustedCertificate, as only the
+	// verifier knows why: its own error is in the chain of ErrInvalidSignature.
+	ErrCertificateNotCurrent = &StatusError{
+		ErrorField:         "certificate_not_current",
+		TopLevelField:      StatusRequester,
+		SecondLevelField:   StatusRequestDenied,
+		StatusMessageField: "the certificate of the signature has expired or is not valid yet",
+		HTTPStatusField:    http.StatusBadRequest,
 	}
 
 	// ErrReceivedStatus is the error that StatusErrorFromStatus returns for the status of another party.

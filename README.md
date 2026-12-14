@@ -774,8 +774,23 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
 
     ```go
     var statusErr *saml.StatusError
-    if errors.As(err, &statusErr) && statusErr.SecondLevelField == saml.StatusNoPassive { /* not logged in */ }
+    if errors.Is(err, saml.ErrReceivedStatus) && errors.As(err, &statusErr) &&
+        statusErr.SecondLevelField == saml.StatusNoPassive { /* not logged in */ }
     ```
+
+  - **Why the SP refuses a response** can be told with `errors.Is` too. `InvalidResponseError`, which `ParseResponse`
+    and the validation of a `LogoutResponse` return, wraps a `StatusError` for every failure: `ErrInvalidSignature`,
+    `ErrSignatureRequired`, `ErrIssuerMismatch`, `ErrDestinationMismatch`, `ErrInResponseToMismatch`,
+    `ErrResponseExpired`, `ErrResponseNotYetValid`, `ErrAudienceMismatch`, `ErrDecryptionFailed`, `ErrReplayed`,
+    `ErrArtifactResolution`, `ErrMalformedRequest`, `ErrInvalidResponse`, and `ErrServerError` for the configuration
+    of the SP. The codes of these are not those of the IdP, so check for `ErrReceivedStatus` first, as above. `Error()`
+    still says nothing of the reason, and neither should the page that the user gets.
+    - `ErrCertificateNotCurrent` comes with `ErrInvalidSignature` if the signature is of a trusted certificate that is
+      outside its validity period.
+    - `ErrUntrustedCertificate` comes with it if the message names a certificate that isn't trusted, as it does after the
+      IdP has changed its key. Nothing has authenticated that certificate and anyone can cause the error: it is a hint to
+      look at the metadata, and never a reason to trust the certificate or to load it from the message.
+    - Neither comes with a signature that a `SignatureVerifier` refuses, whose own error is in the chain instead.
 
 - **Observer:** the package logs nothing. `IdentityProvider.Observer` receives an `Event` for each operation that
   completes, whether it succeeds or fails, which makes it the audit trail, and for each thing that goes wrong
@@ -1324,6 +1339,12 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   - Logout messages are signed whenever the SP has a `Key`, also if `SignatureMethod` is empty.
   - A received HTTP Redirect logout message may also use an embedded XML signature instead of the `SigAlg` and
     `Signature` query parameters the binding requires. `SignatureVerifier` does not apply to the query parameters.
+- **`samlsp` sessions:** a session cookie that isn't accepted, such as one made with another key, starts a new login.
+  `RequireAccount` logs why, unless the session has merely expired, and `GetSession` returns an error that wraps the
+  reason: compare with `errors.Is(err, samlsp.ErrNoSession)`. Browsers drop a cookie whose name and value are
+  larger than 4096 bytes, which would send the user to the IdP again without end, so such a session is refused with
+  `ErrSessionCookieTooLarge`. An assertion with many attributes needs a `SessionCodec` that leaves some out, or a
+  `SessionProvider` that keeps the sessions elsewhere.
 - **SOAP:** used as a client to send `ArtifactResolve`, and to receive a `LogoutRequest`.
 - **HTTP Artifact:** an artifact is resolved at the SOAP `ArtifactResolutionService` whose `index` is its
   `EndpointIndex` (SAMLBind §3.6.4.2). It is refused without contacting the IdP if it isn't of type 0x0004, if no such

@@ -22,6 +22,16 @@ var ErrSessionsNotRevocable = errors.New("saml: the sessions of other browsers c
 // provider ended the session that it is for.
 var ErrSessionEnded = errors.New("saml: the identity provider ended the session of the assertion")
 
+// maxSessionCookieSize is the most bytes that the name and the value of a cookie can have together for browsers to keep
+// it. RFC 6265 §6.1 has them keep a cookie of at least 4096 bytes, and they silently drop one that is larger.
+const maxSessionCookieSize = 4096
+
+// ErrSessionCookieTooLarge is returned by CookieSessionProvider.CreateSession for a session that doesn't fit in a cookie.
+// A browser silently drops such a cookie, so the user would return without a session and be sent to the identity provider
+// again, without end. It is usually due to the number of attributes in the assertion: have the identity provider send
+// fewer, leave some out with a SessionCodec, or keep the sessions elsewhere with a SessionProvider.
+var ErrSessionCookieTooLarge = errors.New("saml: the session cookie is larger than browsers accept")
+
 var _ LogoutSessionProvider = CookieSessionProvider{}
 
 // CookieSessionProvider is an implementation of SessionProvider that stores
@@ -56,7 +66,7 @@ type CookieSessionProvider struct {
 // setting a cookie.
 //
 // It returns ErrSessionEnded if the identity provider has ended the session since it issued the assertion (SAMLCore
-// §3.7.3.1).
+// §3.7.3.1), and ErrSessionCookieTooLarge if a browser would drop the cookie.
 func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Request, assertion *saml.Assertion) error {
 	session, err := c.Codec.New(assertion)
 	if err != nil {
@@ -75,6 +85,12 @@ func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Requ
 	value, err := c.Codec.Encode(session)
 	if err != nil {
 		return err
+	}
+
+	// The value is written in quotation marks if it has a space or a comma, which count too. The attributes don't.
+	written := (&http.Cookie{Name: c.Name, Value: value}).String() //nolint:gosec // It is only measured.
+	if size := len(written) - len("="); size > maxSessionCookieSize {
+		return fmt.Errorf("%w: it has %d bytes, and they keep one of up to %d", ErrSessionCookieTooLarge, size, maxSessionCookieSize)
 	}
 
 	cookie := c.cookie(r) //nolint:gosec // The cookie attributes are configurable by the caller.
@@ -126,8 +142,9 @@ func (c CookieSessionProvider) DeleteSession(w http.ResponseWriter, r *http.Requ
 }
 
 // GetSession returns the current Session associated with the request, or
-// ErrNoSession if there is no valid session, or if a logout ended it. Any other error is one of Revocations, and the
-// request must be refused, as it isn't known whether the session was ended.
+// an error that matches ErrNoSession if there is no valid session, or if a logout ended it. If there is a cookie that the
+// Codec doesn't accept, the error also wraps that of the Codec. Any other error is one of Revocations, and the request
+// must be refused, as it isn't known whether the session was ended.
 func (c CookieSessionProvider) GetSession(r *http.Request) (Session, error) {
 	session, err := c.decodeSession(r)
 	if err != nil {
@@ -157,7 +174,7 @@ func (c CookieSessionProvider) decodeSession(r *http.Request) (Session, error) {
 
 	session, err := c.Codec.Decode(cookie.Value)
 	if err != nil {
-		return nil, ErrNoSession
+		return nil, fmt.Errorf("%w: %w", ErrNoSession, err)
 	}
 
 	return session, nil

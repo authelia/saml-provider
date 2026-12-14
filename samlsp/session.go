@@ -22,6 +22,10 @@ type SessionWithAttributes interface {
 // ErrNoSession is the error returned when the remote user does not have a session.
 var ErrNoSession = errors.New("saml: session not present")
 
+// ErrSessionExpired is the error that SessionCodec.Decode returns, or wraps, for a session that was valid and has expired.
+// That is how a session normally ends, so RequireAccount doesn't log it.
+var ErrSessionExpired = errors.New("saml: session has expired")
+
 // SessionProvider is an interface implemented by types that can track
 // the active session of a user. The default implementation is CookieSessionProvider.
 type SessionProvider interface {
@@ -35,7 +39,8 @@ type SessionProvider interface {
 	DeleteSession(w http.ResponseWriter, r *http.Request) error
 
 	// GetSession returns the current Session associated with the request, or
-	// ErrNoSession if there is no valid session.
+	// an error that matches ErrNoSession, by [errors.Is], if there is no valid session. It may wrap the reason that the
+	// session of the request isn't accepted, which RequireAccount logs, so that must not have the session in it.
 	GetSession(r *http.Request) (Session, error)
 }
 
@@ -52,7 +57,8 @@ type SessionCodec interface {
 	Encode(s Session) (string, error)
 
 	// Decode parses the serialized session that may have been returned by Encode
-	// and returns a Session.
+	// and returns a Session. The error for a session that has expired should match ErrSessionExpired, and no error
+	// may have the serialized session in it, as it is logged.
 	Decode(string) (Session, error)
 }
 

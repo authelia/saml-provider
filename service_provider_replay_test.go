@@ -165,6 +165,7 @@ func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 			require.Error(t, err, "the assertion was accepted twice")
 			assert.Nil(t, assertion)
 			assert.ErrorIs(t, err, ErrRequestNotCurrent)
+			assert.ErrorIs(t, err, ErrResponseExpired)
 			assert.NotErrorIs(t, err, ErrReplayed)
 		})
 	}

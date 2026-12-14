@@ -344,7 +344,7 @@ func (req *IdpLogoutRequest) checkReplay() error {
 // responses, as it depends on the request IDs that are possible, so it is the latest NotOnOrAfter that counts.
 func (sp *ServiceProvider) checkReplay(ctx context.Context, assertion *Assertion) error {
 	if assertion.ID == "" {
-		return errors.New("the assertion has no ID")
+		return responseFailure(ErrInvalidResponse, errors.New("the assertion has no ID"))
 	}
 
 	var expires time.Time

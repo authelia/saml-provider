@@ -3,6 +3,7 @@ package samlsp
 import (
 	"crypto"
 	"errors"
+	"fmt"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -88,12 +89,16 @@ func (c JWTSessionCodec) Encode(s Session) (string, error) {
 }
 
 // Decode parses the serialized session that may have been returned by Encode
-// and returns a Session.
+// and returns a Session. The error for one that has expired matches ErrSessionExpired.
 func (c JWTSessionCodec) Decode(signed string) (Session, error) {
 	claims := JWTSessionClaims{}
+
 	err := verifyJWT(clockTime(c.Clock), signed, c.SigningMethod, c.Key, c.Audience, c.Issuer, &claims, &claims.Claims)
-	// TODO(ross): check for errors due to bad time and return ErrNoSession.
-	if err != nil {
+
+	switch {
+	case errors.Is(err, jwt.ErrExpired):
+		return nil, fmt.Errorf("%w: %w", ErrSessionExpired, err)
+	case err != nil:
 		return nil, err
 	}
 
