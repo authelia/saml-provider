@@ -119,11 +119,11 @@ func serveInteropNodeSAMLLogout(t *testing.T, c interopCase, provider *logoutSes
 	t.Helper()
 
 	idp := newInteropIDP(t, c.IDPProfile)
-	idp.LogoutURL = mustParseURL("https://idp.example.com/saml/slo")
-	idp.SessionProvider = provider
+	idpConfig(idp).LogoutURL = mustParseURL("https://idp.example.com/saml/slo")
+	useSessionProvider(idp, provider)
 
 	w := httptest.NewRecorder()
-	idp.ServeSLO(w, httptest.NewRequest(http.MethodGet, idp.LogoutURL.String()+"?"+query, nil))
+	idp.ServeSLO(w, httptest.NewRequest(http.MethodGet, idpConfig(idp).LogoutURL.String()+"?"+query, nil))
 
 	return w
 }

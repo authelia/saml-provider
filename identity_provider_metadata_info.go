@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -56,11 +57,11 @@ type MetadataInfo struct {
 // ManagedPersistentNameIDProvider implement it.
 type SubjectIdentifierScopeProvider interface {
 	// SubjectIdentifierScope returns the scope of the identifiers, such as example.com, or "" if there is none.
-	SubjectIdentifierScope() string
+	SubjectIdentifierScope(ctx context.Context) string
 }
 
 // SubjectIdentifierScope implements SubjectIdentifierScopeProvider. It returns Scope.
-func (p PersistentNameIDProvider) SubjectIdentifierScope() string {
+func (p PersistentNameIDProvider) SubjectIdentifierScope(_ context.Context) string {
 	return p.Scope
 }
 
@@ -228,8 +229,8 @@ func isWebURL(value string) bool {
 // metadataScopes returns the scopes that the metadata lists: those of MetadataInfo, then that of the
 // NameIDProvider if it has one that isn't among them. Scopes are compared without regard to case, as the values
 // they are part of are.
-func (idp *IdentityProvider) metadataScopes() []string {
-	scopes := make([]string, 0, len(idp.MetadataInfo.Scopes)+1)
+func (idp *IdentityProvider) metadataScopes(ctx context.Context) []string {
+	scopes := make([]string, 0, len(idp.Config.GetMetadataInfo(ctx).Scopes)+1)
 
 	add := func(scope string) {
 		if scope != "" && !slices.ContainsFunc(scopes, func(other string) bool { return strings.EqualFold(other, scope) }) {
@@ -237,12 +238,12 @@ func (idp *IdentityProvider) metadataScopes() []string {
 		}
 	}
 
-	for _, scope := range idp.MetadataInfo.Scopes {
+	for _, scope := range idp.Config.GetMetadataInfo(ctx).Scopes {
 		add(scope)
 	}
 
-	if provider, ok := idp.nameIDProvider().(SubjectIdentifierScopeProvider); ok {
-		add(provider.SubjectIdentifierScope())
+	if provider, ok := idp.nameIDProvider(ctx).(SubjectIdentifierScopeProvider); ok {
+		add(provider.SubjectIdentifierScope(ctx))
 	}
 
 	return scopes
@@ -250,13 +251,13 @@ func (idp *IdentityProvider) metadataScopes() []string {
 
 // checkMetadataInfo returns an error if MetadataInfo, or the scope of the NameIDProvider that is published with
 // it, is not valid.
-func (idp *IdentityProvider) checkMetadataInfo() error {
-	if err := idp.MetadataInfo.Validate(); err != nil {
+func (idp *IdentityProvider) checkMetadataInfo(ctx context.Context) error {
+	if err := idp.Config.GetMetadataInfo(ctx).Validate(); err != nil {
 		return err
 	}
 
-	if provider, ok := idp.nameIDProvider().(SubjectIdentifierScopeProvider); ok {
-		if scope := provider.SubjectIdentifierScope(); scope != "" && !subjectIdentifierScope.MatchString(scope) {
+	if provider, ok := idp.nameIDProvider(ctx).(SubjectIdentifierScopeProvider); ok {
+		if scope := provider.SubjectIdentifierScope(ctx); scope != "" && !subjectIdentifierScope.MatchString(scope) {
 			return fmt.Errorf("the scope %q of the NameIDProvider is not a scope", scope)
 		}
 	}
@@ -267,10 +268,10 @@ func (idp *IdentityProvider) checkMetadataInfo() error {
 // describeMetadata adds what MetadataInfo holds, the scopes, and the algorithms that are accepted on a signature
 // to the metadata, and then calls MetadataHook. The metadata receives copies, so changing it doesn't change the
 // MetadataInfo.
-func (idp *IdentityProvider) describeMetadata(ed *EntityDescriptor) {
-	info := idp.MetadataInfo
+func (idp *IdentityProvider) describeMetadata(ctx context.Context, ed *EntityDescriptor) {
+	info := idp.Config.GetMetadataInfo(ctx)
 
-	idp.describeAlgorithmSupport(ed)
+	idp.describeAlgorithmSupport(ctx, ed)
 
 	if len(info.EntityAttributes) != 0 {
 		ed.extensions().EntityAttributes = &EntityAttributes{Attributes: cloneAttributes(info.EntityAttributes)}
@@ -284,7 +285,7 @@ func (idp *IdentityProvider) describeMetadata(ed *EntityDescriptor) {
 		ed.ContactPeople = append(ed.ContactPeople, contact)
 	}
 
-	values := idp.metadataScopes()
+	values := idp.metadataScopes(ctx)
 
 	scopes := make([]Scope, 0, len(values))
 	for _, scope := range values {
@@ -316,8 +317,8 @@ func (idp *IdentityProvider) describeMetadata(ed *EntityDescriptor) {
 		}
 	}
 
-	if idp.MetadataHook != nil {
-		idp.MetadataHook(ed)
+	if idp.Config.GetMetadataHook(ctx) != nil {
+		idp.Config.GetMetadataHook(ctx)(ed)
 	}
 }
 

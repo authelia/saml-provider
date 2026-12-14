@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -241,7 +242,7 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 func TestServeAssertionURIRefusesWhenEncrypted(t *testing.T) {
 	policy := func(encryption AssertionEncryption) func(f *uriFixture) {
 		return func(f *uriFixture) {
-			f.test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+			f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 				f.test.SP.MetadataURL.String(): {AssertionEncryption: &encryption},
 			}}
 		}
@@ -285,8 +286,8 @@ func TestServeAssertionURIRefusesWhenEncrypted(t *testing.T) {
 
 func TestServeAssertionURIDisabled(t *testing.T) {
 	testCases := map[string]func(f *uriFixture){
-		"no store":         func(f *uriFixture) { f.test.IDP.AssertionStore = nil },
-		"no authenticator": func(f *uriFixture) { f.test.IDP.URIRequesterAuthenticator = nil },
+		"no store":         func(f *uriFixture) { f.test.Store().AssertionStore = nil },
+		"no authenticator": func(f *uriFixture) { f.test.Config().URIRequesterAuthenticator = nil },
 	}
 
 	for name, setup := range testCases {
@@ -312,7 +313,7 @@ func TestAssertionURIMetadata(t *testing.T) {
 	services := func(t *testing.T, f *uriFixture) [][]Endpoint {
 		t.Helper()
 
-		metadata := f.test.IDP.Metadata()
+		metadata := f.test.IDP.Metadata(context.Background())
 		require.Len(t, metadata.AttributeAuthorityDescriptors, 1)
 		require.Len(t, metadata.AuthnAuthorityDescriptors, 1)
 
@@ -329,8 +330,8 @@ func TestAssertionURIMetadata(t *testing.T) {
 		expected []Endpoint
 	}{
 		{name: "both", setup: func(*uriFixture) {}, expected: []Endpoint{soap, uri}},
-		{name: "uri only", setup: func(f *uriFixture) { f.test.IDP.AssertionIDRequestServiceURL = url.URL{} }, expected: []Endpoint{uri}},
-		{name: "no authenticator", setup: func(f *uriFixture) { f.test.IDP.URIRequesterAuthenticator = nil }, expected: []Endpoint{soap}},
+		{name: "uri only", setup: func(f *uriFixture) { f.test.Config().AssertionIDRequestServiceURL = url.URL{} }, expected: []Endpoint{uri}},
+		{name: "no authenticator", setup: func(f *uriFixture) { f.test.Config().URIRequesterAuthenticator = nil }, expected: []Endpoint{soap}},
 	}
 
 	for _, tc := range testCases {
@@ -350,7 +351,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 		t.Helper()
 
 		w := httptest.NewRecorder()
-		f.test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, location+"?ID="+queryTestStoredAssertionID, nil))
+		f.test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, location+"?ID="+queryTestStoredAssertionID, nil))
 
 		return w
 	}
@@ -367,7 +368,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 	t.Run("shared path", func(t *testing.T) {
 		f := newURIFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
-		f.test.IDP.AssertionURIURL = mustParseURL(assertionIDRequestTestURL)
+		f.test.Config().AssertionURIURL = mustParseURL(assertionIDRequestTestURL)
 
 		w := get(t, f, assertionIDRequestTestURL)
 		assert.Equal(t, http.StatusOK, w.Code)
@@ -375,7 +376,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 
 		w = httptest.NewRecorder()
 		message := signQueryElement(t, &f.test.SP, f.assertionIDRequest(queryTestStoredAssertionID).Element())
-		f.test.IDP.Handler().ServeHTTP(w, queryPost(t, assertionIDRequestTestURL, message))
+		f.test.IDP.Handler(context.Background()).ServeHTTP(w, queryPost(t, assertionIDRequestTestURL, message))
 
 		response := f.answer(t, w)
 		assertQueryStatus(t, response, StatusSuccess, "")
@@ -385,7 +386,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 	t.Run("disabled", func(t *testing.T) {
 		f := newURIFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
-		f.test.IDP.URIRequesterAuthenticator = nil
+		f.test.Config().URIRequesterAuthenticator = nil
 
 		w := get(t, f, assertionURITestURL)
 		assert.Equal(t, http.StatusNotFound, w.Code)
@@ -395,7 +396,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 func TestServeAssertionURIIssuancePolicyFails(t *testing.T) {
 	f := newURIFixture(t)
 	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
-	f.test.IDP.IssuancePolicy = issuancePolicyFunc(func(IssuanceRequest) (Issuance, error) {
+	f.test.Config().IssuancePolicy = issuancePolicyFunc(func(IssuanceRequest) (Issuance, error) {
 		return Issuance{}, errors.New("boom")
 	})
 
@@ -415,7 +416,7 @@ type testURIRequesterAuthenticator struct {
 	calls    int
 }
 
-func (a *testURIRequesterAuthenticator) AuthenticateURIRequester(r *http.Request) (string, error) {
+func (a *testURIRequesterAuthenticator) AuthenticateURIRequester(_ context.Context, r *http.Request) (string, error) {
 	if r == nil {
 		panic("the authenticator must get the HTTP request")
 	}
@@ -442,9 +443,9 @@ func newURIFixture(t *testing.T) *uriFixture {
 	}
 
 	f.authenticator.entityID = f.test.SP.MetadataURL.String()
-	f.test.IDP.AssertionURIURL = mustParseURL(assertionURITestURL)
-	f.test.IDP.URIRequesterAuthenticator = f.authenticator
-	f.test.IDP.Observer = f.observer
+	f.test.Config().AssertionURIURL = mustParseURL(assertionURITestURL)
+	f.test.Config().URIRequesterAuthenticator = f.authenticator
+	f.test.Config().Observer = f.observer
 	f.metadata = stripEncryptionKeys
 
 	return f

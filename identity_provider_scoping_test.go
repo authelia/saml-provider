@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,14 +20,14 @@ func TestServeSSOExposesScoping(t *testing.T) {
 
 			var toSessionProvider, toIssuancePolicy *Scoping
 
-			test.IDP.SessionProvider = &mockSessionProvider{
+			test.Config().SessionProvider = &mockSessionProvider{
 				GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 					toSessionProvider = req.Request.Scoping
 
 					return &Session{ID: "f00f00", UserName: "alice", NameID: "alice"}
 				},
 			}
-			test.IDP.IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
+			test.Config().IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
 				if req.AuthnRequest != nil {
 					toIssuancePolicy = req.AuthnRequest.Request.Scoping
 				}
@@ -38,7 +39,7 @@ func TestServeSSOExposesScoping(t *testing.T) {
 
 			assert.Equal(t, toSessionProvider, sent)
 			assert.Equal(t, toIssuancePolicy, sent)
-			assert.True(t, toSessionProvider.IDPList.Contains(test.IDP.entityID()))
+			assert.True(t, toSessionProvider.IDPList.Contains(test.IDP.entityID(context.Background())))
 		})
 	}
 }
@@ -48,7 +49,7 @@ func TestServeSSOWithoutScoping(t *testing.T) {
 
 	called := false
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			called = true
 
@@ -71,7 +72,7 @@ func TestServeSSOAuthenticatesWhateverTheScoping(t *testing.T) {
 		{"ProxyCount 0", func(*IdentityProviderTest) *Scoping { return &Scoping{ProxyCount: scopingInt(0)} }},
 		{"ProxyCount 3", func(*IdentityProviderTest) *Scoping { return &Scoping{ProxyCount: scopingInt(3)} }},
 		{"IDPList with the identity provider", func(test *IdentityProviderTest) *Scoping {
-			return &Scoping{IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: scopingOtherIDP}, {ProviderID: test.IDP.entityID()}}}}
+			return &Scoping{IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: scopingOtherIDP}, {ProviderID: test.IDP.entityID(context.Background())}}}}
 		}},
 		{"IDPList without the identity provider", func(*IdentityProviderTest) *Scoping {
 			return &Scoping{IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: scopingOtherIDP}}}}
@@ -90,7 +91,7 @@ func TestServeSSOAuthenticatesWhateverTheScoping(t *testing.T) {
 				test := issuanceTestIDP(t)
 
 				assertion := scopingSSO(t, test, binding, tc.scoping(test))
-				assert.Equal(t, assertion.Issuer.Value, test.IDP.entityID())
+				assert.Equal(t, assertion.Issuer.Value, test.IDP.entityID(context.Background()))
 				assert.Nil(t, assertion.Conditions.ProxyRestriction)
 			})
 		}
@@ -119,10 +120,10 @@ func TestValidateVerifiesSignatureOverScoping(t *testing.T) {
 func TestSessionProviderRefusesIDPList(t *testing.T) {
 	test := issuanceTestIDP(t)
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			scoping := req.Request.Scoping
-			if scoping != nil && scoping.IDPList != nil && scoping.IDPList.GetComplete == "" && !scoping.IDPList.Contains(req.IDP.entityID()) {
+			if scoping != nil && scoping.IDPList != nil && scoping.IDPList.GetComplete == "" && !scoping.IDPList.Contains(req.IDP.entityID(requestContext(req.HTTPRequest))) {
 				assert.NoError(t, req.WriteErrorResponse(w, ErrNoSupportedIDP))
 
 				return nil
@@ -135,7 +136,7 @@ func TestSessionProviderRefusesIDPList(t *testing.T) {
 	r, id := scopingRequest(t, test, HTTPPostBinding, &Scoping{IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: scopingOtherIDP}}}})
 	assertRequestStatus(t, serveSSO(test, r), id, StatusResponder, StatusNoSupportedIDP)
 
-	scopingSSO(t, test, HTTPPostBinding, &Scoping{IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: test.IDP.entityID()}}}})
+	scopingSSO(t, test, HTTPPostBinding, &Scoping{IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: test.IDP.entityID(context.Background())}}}})
 }
 
 func TestIssuanceProxyRestriction(t *testing.T) {
@@ -167,7 +168,7 @@ func TestIssuanceProxyRestriction(t *testing.T) {
 func TestIssuanceProxyRestrictionIsForOneServiceProvider(t *testing.T) {
 	test := issuanceTestIDP(t)
 
-	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://another.example.com/metadata": {ProxyRestriction: &ProxyRestriction{Count: scopingInt(0)}},
 	}}
 
@@ -209,7 +210,7 @@ func TestIssuanceRefusesProxyRestrictionThatCannotBeStated(t *testing.T) {
 			issuanceFor(test, ServiceProviderIssuance{ProxyRestriction: &tc.restriction})
 
 			logs := &bytes.Buffer{}
-			test.IDP.Observer = logObserver(logs)
+			test.Config().Observer = logObserver(logs)
 
 			r, _ := scopingRequest(t, test, HTTPPostBinding, nil)
 
@@ -302,7 +303,7 @@ func TestServiceProviderSendsScoping(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, request.Scoping)
 
-	sp.Scoping = &Scoping{ProxyCount: scopingInt(1), IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: test.IDP.entityID()}}}}
+	sp.Scoping = &Scoping{ProxyCount: scopingInt(1), IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: test.IDP.entityID(context.Background())}}}}
 
 	request, err = sp.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
@@ -361,7 +362,7 @@ func scopingEverything(test *IdentityProviderTest) *Scoping {
 		ProxyCount: scopingInt(2),
 		IDPList: &IDPList{
 			IDPEntries: []IDPEntry{
-				{ProviderID: test.IDP.entityID(), Name: "This one", Loc: signatureTestSSOURL},
+				{ProviderID: test.IDP.entityID(context.Background()), Name: "This one", Loc: signatureTestSSOURL},
 				{ProviderID: scopingOtherIDP},
 			},
 			GetComplete: "https://sp.example.com/idplist",

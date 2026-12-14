@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -66,7 +67,7 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 		return fmt.Errorf("cannot find service provider %s: %w", serviceProviderEntityID, err)
 	}
 
-	endpoint, err := idp.manageNameIDRequestEndpoint(metadata)
+	endpoint, err := idp.manageNameIDRequestEndpoint(requestContext(r), metadata)
 	if err != nil {
 		return err
 	}
@@ -74,10 +75,10 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 	request := &ManageNameIDRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: idp.now(),
+		IssueInstant: idp.now(requestContext(r)),
 		Destination:  endpoint.Location,
 		// SAMLProfiles §4.5.4.1: the Issuer MUST be the requesting entity.
-		Issuer:    &Issuer{Format: string(EntityNameIDFormat), Value: idp.entityID()},
+		Issuer:    &Issuer{Format: string(EntityNameIDFormat), Value: idp.entityID(requestContext(r))},
 		NameID:    &change.NameID,
 		NewID:     change.NewID,
 		Terminate: change.Terminate,
@@ -86,13 +87,13 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 	// SAMLCore §6.2: the identifiers are encrypted first, and the signature is then calculated over the message
 	// which contains the encrypted elements.
 	if change.Encrypt {
-		if err = idp.encryptManageNameIDRequest(request, metadata); err != nil {
+		if err = idp.encryptManageNameIDRequest(requestContext(r), request, metadata); err != nil {
 			return fmt.Errorf("cannot encrypt the name identifier management request: %w", err)
 		}
 	}
 
 	// Before the request is sent, so that the service provider doesn't act on one whose response can't be read.
-	policy, err := idp.signaturePolicy()
+	policy, err := idp.signaturePolicy(requestContext(r))
 	if err != nil {
 		return err
 	}
@@ -112,7 +113,7 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 		return err
 	}
 
-	response, err := validateManageNameIDResponse(message, overTLS, request.ID, metadata, policy, idp.clockSkew(), idp.maxIssueDelay(), idp.now())
+	response, err := validateManageNameIDResponse(message, overTLS, request.ID, metadata, policy, idp.clockSkew(requestContext(r)), idp.maxIssueDelay(requestContext(r)), idp.now(requestContext(r)))
 	if err != nil {
 		return fmt.Errorf("invalid name identifier management response: %w", err)
 	}
@@ -126,7 +127,7 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 
 // manageNameIDRequestEndpoint returns the ManageNameIDService on the SOAP binding to send a ManageNameIDRequest
 // to: the first whose Location passes CheckServiceProviderBackChannelEndpoint.
-func (idp *IdentityProvider) manageNameIDRequestEndpoint(metadata *EntityDescriptor) (*Endpoint, error) {
+func (idp *IdentityProvider) manageNameIDRequestEndpoint(ctx context.Context, metadata *EntityDescriptor) (*Endpoint, error) {
 	var lastErr error
 
 	for i := range metadata.SPSSODescriptors {
@@ -137,7 +138,7 @@ func (idp *IdentityProvider) manageNameIDRequestEndpoint(metadata *EntityDescrip
 				continue
 			}
 
-			if err := idp.CheckServiceProviderBackChannelEndpoint(endpoints[j].Location); err != nil {
+			if err := idp.CheckServiceProviderBackChannelEndpoint(ctx, endpoints[j].Location); err != nil {
 				lastErr = err
 
 				continue
@@ -156,8 +157,8 @@ func (idp *IdentityProvider) manageNameIDRequestEndpoint(metadata *EntityDescrip
 
 // encryptManageNameIDRequest replaces the NameID of request with an EncryptedID, and its NewID with a
 // NewEncryptedID, encrypted to the encryption key of the service provider (SAMLProfiles §4.5.5).
-func (idp *IdentityProvider) encryptManageNameIDRequest(request *ManageNameIDRequest, metadata *EntityDescriptor) error {
-	encrypter, err := idp.serviceProviderElementEncrypter(metadata)
+func (idp *IdentityProvider) encryptManageNameIDRequest(ctx context.Context, request *ManageNameIDRequest, metadata *EntityDescriptor) error {
+	encrypter, err := idp.serviceProviderElementEncrypter(ctx, metadata)
 	if err != nil {
 		return err
 	}

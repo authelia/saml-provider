@@ -14,7 +14,7 @@ func TestResponseFormWriterWritesTheResponse(t *testing.T) {
 	session := &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-1"}
 	test, provider, capture := newParticipantTest(t, session)
 
-	test.IDP.ResponseFormWriter = func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error {
+	test.Config().ResponseFormWriter = func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error {
 		assert.Equal(t, "no-cache, no-store", w.Header().Get("Cache-Control"))
 		assert.Equal(t, test.SP.AcsURL.String(), form.URL)
 		assert.Same(t, session, req.Session)
@@ -37,7 +37,7 @@ func TestResponseFormWriterGetsNoAssertionOnceALogoutHasBegun(t *testing.T) {
 	provider.err = errors.New("the session is closed")
 
 	calls := 0
-	test.IDP.ResponseFormWriter = func(w http.ResponseWriter, _ *IdpAuthnRequest, form IdpAuthnRequestForm) error {
+	test.Config().ResponseFormWriter = func(w http.ResponseWriter, _ *IdpAuthnRequest, form IdpAuthnRequestForm) error {
 		calls++
 
 		return defaultResponseFormTemplate.Execute(w, form)
@@ -57,7 +57,7 @@ func TestResponseFormWriterErrors(t *testing.T) {
 	t.Run("nothing written", func(t *testing.T) {
 		test, _, _ := newParticipantTest(t, session)
 		calls := 0
-		test.IDP.ResponseFormWriter = func(w http.ResponseWriter, _ *IdpAuthnRequest, form IdpAuthnRequestForm) error {
+		test.Config().ResponseFormWriter = func(w http.ResponseWriter, _ *IdpAuthnRequest, form IdpAuthnRequestForm) error {
 			if calls++; calls == 1 {
 				return fmt.Errorf("%w: no page", ErrResponseNotBuilt)
 			}
@@ -72,7 +72,7 @@ func TestResponseFormWriterErrors(t *testing.T) {
 
 	t.Run("nothing written for the error either", func(t *testing.T) {
 		test, _, _ := newParticipantTest(t, session)
-		test.IDP.ResponseFormWriter = func(http.ResponseWriter, *IdpAuthnRequest, IdpAuthnRequestForm) error {
+		test.Config().ResponseFormWriter = func(http.ResponseWriter, *IdpAuthnRequest, IdpAuthnRequestForm) error {
 			return ErrResponseNotBuilt
 		}
 
@@ -81,7 +81,7 @@ func TestResponseFormWriterErrors(t *testing.T) {
 
 	t.Run("written in part", func(t *testing.T) {
 		test, _, _ := newParticipantTest(t, session)
-		test.IDP.ResponseFormWriter = func(w http.ResponseWriter, _ *IdpAuthnRequest, _ IdpAuthnRequestForm) error {
+		test.Config().ResponseFormWriter = func(w http.ResponseWriter, _ *IdpAuthnRequest, _ IdpAuthnRequestForm) error {
 			_, err := w.Write([]byte("partial"))
 			require.NoError(t, err)
 

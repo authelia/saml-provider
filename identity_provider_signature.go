@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rsa"
@@ -33,7 +34,7 @@ var redirectSignatureHashes = map[string]crypto.Hash{
 }
 
 // defaultSignatureMethods are the signature algorithms the identity provider accepts on what it receives when
-// IdentityProvider.SignatureMethods is empty: all that it can verify but those of SHA-1.
+// IdentityProviderConfig.SignatureMethods is empty: all that it can verify but those of SHA-1.
 var defaultSignatureMethods = []string{
 	dsig.RSASHA256SignatureMethod,
 	dsig.RSASHA384SignatureMethod,
@@ -44,7 +45,7 @@ var defaultSignatureMethods = []string{
 }
 
 // defaultDigestMethods are the digest algorithms the identity provider accepts in the signature of what it
-// receives when IdentityProvider.DigestMethods is empty: all that it can verify but SHA-1.
+// receives when IdentityProviderConfig.DigestMethods is empty: all that it can verify but SHA-1.
 var defaultDigestMethods = []string{
 	dsig.SHA256DigestMethod,
 	dsig.SHA384DigestMethod,
@@ -152,14 +153,14 @@ func (policy *signaturePolicy) acceptsSignatureAlgorithms(sigEl *etree.Element) 
 
 // signaturePolicy returns the algorithms the identity provider accepts a signature with, or an error if it is
 // configured with an algorithm it can't verify.
-func (idp *IdentityProvider) signaturePolicy() (*signaturePolicy, error) {
-	policy, err := newSignaturePolicy("IdentityProvider", idp.SignatureMethods, idp.DigestMethods, idp.RequireExclusiveCanonicalization)
+func (idp *IdentityProvider) signaturePolicy(ctx context.Context) (*signaturePolicy, error) {
+	policy, err := newSignaturePolicy("IdentityProviderConfig", idp.Config.GetSignatureMethods(ctx), idp.Config.GetDigestMethods(ctx), idp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
 		return nil, err
 	}
 
-	policy.ignoreCertificateValidityPeriod = idp.IgnoreSigningCertificateValidityPeriod
-	policy.clock = idp.Clock
+	policy.ignoreCertificateValidityPeriod = idp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
+	policy.clock = idp.Config.GetClock(ctx)
 
 	return policy, nil
 }
@@ -196,7 +197,7 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 	detached := detachedSignature{redirectQuery: req.RedirectQuery, simple: req.SimpleSignature, message: req.RequestBuffer, relayState: req.RelayState}
 
 	if !detached.present() && signatureEl == nil {
-		if req.IDP.WantAuthnRequestsSigned || req.serviceProviderSignsAuthnRequests() {
+		if req.IDP.Config.GetWantAuthnRequestsSigned(requestContext(req.HTTPRequest)) || req.serviceProviderSignsAuthnRequests() {
 			return ErrSignatureRequired.WithDebug("request is not signed")
 		}
 
@@ -213,7 +214,7 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := req.IDP.signaturePolicy()
+	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest))
 	if err != nil {
 		return ErrServerError.WithDebugError(err)
 	}

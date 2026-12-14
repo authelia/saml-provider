@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -146,7 +147,7 @@ func TestSimpleSignWithEnvelopedSignature(t *testing.T) {
 func TestSimpleSignResume(t *testing.T) {
 	for _, relayState := range []string{"relay", ""} {
 		test := signatureTestIDP(t)
-		test.IDP.WantAuthnRequestsSigned = true
+		test.Config().WantAuthnRequestsSigned = true
 
 		form := simpleSignedForm(t, &test.SP, "SAMLRequest", simpleSignAuthnRequest(t, test, nil), relayState)
 		first, err := NewIdpAuthnRequest(&test.IDP, postForm(signatureTestSSOURL, form))
@@ -165,7 +166,7 @@ func TestSimpleSignResponse(t *testing.T) {
 			test := signatureTestIDP(t)
 			withSimpleSignEndpoints(test)
 
-			test.IDP.SessionProvider = &mockSessionProvider{GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+			test.Config().SessionProvider = &mockSessionProvider{GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 				return &Session{ID: "session", NameID: "alice", UserName: "alice"}
 			}}
 
@@ -190,7 +191,7 @@ func TestSimpleSignResponse(t *testing.T) {
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(sent))
-			_, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.IDP.Certificate}), anySignaturePolicy)
+			_, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.Config().Certificate}), anySignaturePolicy)
 			assert.NoError(t, err)
 		}
 	}
@@ -268,9 +269,9 @@ func TestSimpleSignManageNameID(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	withSimpleSignEndpoints(test)
 
-	test.IDP.ManageNameIDURL = mustParseURL(manageNameIDTestURL)
+	test.Config().ManageNameIDURL = mustParseURL(manageNameIDTestURL)
 	provider := &nameIDManagementProvider{known: []string{"alice"}}
-	test.IDP.NameIDProvider = provider
+	test.Config().NameIDProvider = provider
 
 	request := &ManageNameIDRequest{
 		ID: "id-manage", Version: "2.0", IssueInstant: testNow(), Destination: manageNameIDTestURL,
@@ -294,17 +295,17 @@ func TestSimpleSignManageNameID(t *testing.T) {
 
 func TestSimpleSignMetadata(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.IDP.ManageNameIDURL = mustParseURL(manageNameIDTestURL)
-	test.IDP.NameIDProvider = &nameIDManagementProvider{}
+	test.Config().ManageNameIDURL = mustParseURL(manageNameIDTestURL)
+	test.Config().NameIDProvider = &nameIDManagementProvider{}
 
-	role := test.IDP.Metadata().IDPSSODescriptors[0]
-	assert.Contains(t, role.SingleSignOnServices, Endpoint{Binding: simpleSignTestBinding, Location: test.IDP.SSOURL.String()})
+	role := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0]
+	assert.Contains(t, role.SingleSignOnServices, Endpoint{Binding: simpleSignTestBinding, Location: test.Config().SSOURL.String()})
 	assert.Contains(t, role.SingleLogoutServices, Endpoint{Binding: simpleSignTestBinding, Location: logoutTestSLOURL})
 	assert.Contains(t, role.ManageNameIDServices, Endpoint{Binding: simpleSignTestBinding, Location: manageNameIDTestURL})
 
 	metadata := parseEntity(t, entityMetadata("", spRole("", `<md:AssertionConsumerService index="1" Binding="`+simpleSignTestBinding+`" Location="https://sp.example.com/acs"/>`)))
 	assert.Equal(t, "https://sp.example.com/acs", metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location)
-	assert.NoError(t, test.IDP.CheckServiceProviderMetadata(metadata, testNow()))
+	assert.NoError(t, test.IDP.CheckServiceProviderMetadata(context.Background(), metadata, testNow()))
 
 	err := xml.Unmarshal([]byte(entityMetadata("", spRole("", `<md:AssertionConsumerService index="1" Binding="`+simpleSignTestBinding+`" Location="javascript:alert(1)"/>`))), &EntityDescriptor{})
 	assert.ErrorContains(t, err, "invalid url scheme")
@@ -410,7 +411,7 @@ func verifySimpleSigned(t *testing.T, test *IdentityProviderTest, body, paramete
 	digest := sha256.Sum256([]byte(signed + "&SigAlg=" + fields["SigAlg"]))
 	signature, err := base64.StdEncoding.DecodeString(fields["Signature"])
 	require.NoError(t, err)
-	require.NoError(t, rsa.VerifyPKCS1v15(test.IDP.Certificate.PublicKey.(*rsa.PublicKey), crypto.SHA256, digest[:], signature))
+	require.NoError(t, rsa.VerifyPKCS1v15(test.Config().Certificate.PublicKey.(*rsa.PublicKey), crypto.SHA256, digest[:], signature))
 
 	return string(message)
 }
@@ -432,7 +433,7 @@ func withSimpleSignEndpoints(test *IdentityProviderTest) {
 	role.SingleLogoutServices = []Endpoint{{Binding: simpleSignTestBinding, Location: "https://sp.example.com/saml2/slo"}}
 	role.ManageNameIDServices = []Endpoint{{Binding: simpleSignTestBinding, Location: manageNameIDTestSPURL}}
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 }

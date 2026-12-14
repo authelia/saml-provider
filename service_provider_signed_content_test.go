@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http/httptest"
@@ -70,10 +71,10 @@ func TestValidateLogoutResponseRejectsDestinationInUnusedDeclaration(t *testing.
 	test := NewIdentityProviderTest(t, applyKey)
 	testNow = time.Now
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.MetadataURL = test.IDP.MetadataURL
+	test.SP.MetadataURL = test.Config().MetadataURL
 
 	sign := func(destination string) string {
 		response, err := test.SP.MakeLogoutResponse(destination, "id-request")
@@ -177,10 +178,10 @@ func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *
 	test := NewIdentityProviderTest(t, applyKey)
 	testNow = time.Now
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.MetadataURL = test.IDP.MetadataURL
+	test.SP.MetadataURL = test.Config().MetadataURL
 
 	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
 	require.NoError(t, err)
@@ -266,7 +267,7 @@ func TestParseResponseRefusesASignatureReferencingTheDocument(t *testing.T) {
 	index := signature.Index()
 	response.RemoveChild(signature)
 
-	signingContext, err := test.IDP.signingContext()
+	signingContext, err := test.IDP.signingContext(context.Background())
 	require.NoError(t, err)
 
 	signingContext.IdAttribute = "NoSuchAttribute"
@@ -324,7 +325,7 @@ func TestServiceProviderRequireExclusiveCanonicalization(t *testing.T) {
 	index := signature.Index()
 	response.RemoveChild(signature)
 
-	signingContext, err := test.IDP.signingContext()
+	signingContext, err := test.IDP.signingContext(context.Background())
 	require.NoError(t, err)
 
 	signingContext.Canonicalizer = dsig.MakeC14N11Canonicalizer()
@@ -387,7 +388,7 @@ func signedResponseForSP(t *testing.T) (*IdentityProviderTest, string) {
 func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*IdentityProviderTest, string) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	metadata := test.SP.Metadata()
 	descriptor := &metadata.SPSSODescriptors[0]
@@ -402,7 +403,7 @@ func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*Ident
 	}
 	req.Request.ID = "id-request"
 	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 
 	if len(attributes) != 0 {
 		req.Assertion.AttributeStatements = []AttributeStatement{{Attributes: attributes}}
@@ -432,10 +433,10 @@ func logoutResponseWithDeclarationUsedInSignature(t *testing.T) (*IdentityProvid
 	test := NewIdentityProviderTest(t, applyKey)
 	testNow = time.Now
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.MetadataURL = test.IDP.MetadataURL
+	test.SP.MetadataURL = test.Config().MetadataURL
 
 	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
 	require.NoError(t, err)

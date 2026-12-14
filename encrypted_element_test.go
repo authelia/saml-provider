@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -106,10 +107,10 @@ func TestElementDecrypterRejects(t *testing.T) {
 	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	gcmOnly, err := (&IdentityProvider{Clock: testClock{}, ContentEncryptionMethods: []string{aes128GCM}}).encryptionPolicy()
+	gcmOnly, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, ContentEncryptionMethods: []string{aes128GCM}}}).encryptionPolicy(context.Background())
 	require.NoError(t, err)
 
-	sha256Only, err := (&IdentityProvider{Clock: testClock{}, KeyTransportDigestMethods: []string{digestSHA256}}).encryptionPolicy()
+	sha256Only, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, KeyTransportDigestMethods: []string{digestSHA256}}}).encryptionPolicy(context.Background())
 	require.NoError(t, err)
 
 	flip := func(path string) func(*testing.T, *etree.Element) {
@@ -620,7 +621,7 @@ func testElementEncrypter(t *testing.T, methods ...EncryptionMethod) *elementEnc
 
 	_, cert := negotiationKey()
 
-	policy, err := (*IdentityProvider)(nil).encryptionPolicy()
+	policy, err := newEncryptionPolicy("IdentityProviderConfig", nil, nil, nil, nil)
 	require.NoError(t, err)
 
 	encrypter, err := policy.encrypter(methods)

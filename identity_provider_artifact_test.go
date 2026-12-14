@@ -92,7 +92,7 @@ func TestMemoryArtifactStore(t *testing.T) {
 	store := newTestArtifactStore(2)
 
 	entry, err := store.GetArtifact(ctx, "a")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, os.ErrNotExist)
 	assert.Nil(t, entry)
 
 	message := []byte("<message/>")
@@ -124,7 +124,7 @@ func TestMemoryArtifactStore(t *testing.T) {
 	advance(time.Minute)
 
 	entry, err = store.GetArtifact(ctx, "a")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, os.ErrNotExist)
 	assert.Nil(t, entry)
 
 	advance(time.Minute)
@@ -167,33 +167,33 @@ func TestMemoryArtifactStoreConcurrentUse(t *testing.T) {
 }
 
 func TestIdentityProviderDefaultArtifactStore(t *testing.T) {
-	idp := &IdentityProvider{Clock: testClock{}}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
-	store := idp.artifactStore()
+	store := idp.artifactStore(context.Background())
 	require.NotNil(t, store)
-	assert.True(t, store == idp.artifactStore())
+	assert.True(t, store == idp.artifactStore(context.Background()))
 
-	clone := *idp
-	assert.True(t, clone.artifactStore() == store)
+	clone := *cloneIDP(idp)
+	assert.True(t, clone.artifactStore(context.Background()) == store)
 
 	custom := newTestArtifactStore(1)
-	idp.ArtifactStore = custom
-	assert.True(t, idp.artifactStore() == ArtifactStore(custom))
+	idpStore(idp).ArtifactStore = custom
+	assert.True(t, idp.artifactStore(context.Background()) == ArtifactStore(custom))
 
-	assert.Equal(t, idp.artifactLifetime(), DefaultArtifactLifetime)
+	assert.Equal(t, idp.artifactLifetime(context.Background()), DefaultArtifactLifetime)
 
-	idp.ArtifactLifetime = 5 * time.Second
-	assert.Equal(t, idp.artifactLifetime(), 5*time.Second)
+	idpConfig(idp).ArtifactLifetime = 5 * time.Second
+	assert.Equal(t, idp.artifactLifetime(context.Background()), 5*time.Second)
 }
 
 func TestMetadataArtifactResolutionService(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
-	assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ArtifactResolutionServices, 0)
+	assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].ArtifactResolutionServices, 0)
 
-	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
+	test.Config().ArtifactResolutionURL = mustParseURL(artifactTestURL)
 
-	buf, err := xml.Marshal(test.IDP.Metadata())
+	buf, err := xml.Marshal(test.IDP.Metadata(context.Background()))
 	require.NoError(t, err)
 
 	assert.Contains(t, string(buf), `<ArtifactResolutionService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://idp.example.com/saml/artifact" index="0"></ArtifactResolutionService>`)
@@ -217,17 +217,48 @@ func TestHandlerServesArtifactResolution(t *testing.T) {
 	test, _ := artifactTestIDP(t)
 
 	w := httptest.NewRecorder()
-	test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, artifactTestURL, nil))
+	test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, artifactTestURL, nil))
 	assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 
-	test.IDP.ArtifactResolutionURL = url.URL{}
+	test.Config().ArtifactResolutionURL = url.URL{}
 
 	w = httptest.NewRecorder()
-	test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, artifactTestURL, nil))
+	test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, artifactTestURL, nil))
 	assert.Equal(t, w.Code, http.StatusNotFound)
 
 	r, _ := artifactResolvePost(t, &test.SP, Artifact{}.String(), nil)
 	assert.Equal(t, serveArtifactResolution(test, r).Code, http.StatusNotFound)
+}
+
+func TestArtifactBindingIsNotOfferedWithoutArtifactStore(t *testing.T) {
+	test, _ := artifactTestIDP(t)
+
+	endpoints := []IndexedEndpoint{
+		{Binding: HTTPArtifactBinding, Location: "https://sp.example.com/saml2/artifact", Index: 1},
+		{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs", Index: 2},
+	}
+
+	issuanceMetadata(test, func(descriptor *SPSSODescriptor) { descriptor.AssertionConsumerServices = endpoints })
+
+	body := signedPostBody(t, &test.SP, func(request *AuthnRequest) {
+		request.ProtocolBinding, request.AssertionConsumerServiceURL = "", ""
+	})
+	resolve, _ := artifactResolvePost(t, &test.SP, Artifact{}.String(), nil)
+
+	test.IDP.Store = storageWithoutArtifacts{test.Store()}
+
+	assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].ArtifactResolutionServices, 0)
+
+	w := httptest.NewRecorder()
+	test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, artifactTestURL, nil))
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, http.StatusNotFound, serveArtifactResolution(test, resolve).Code)
+
+	w = serveSSO(test, replayPostRequest(body, nil))
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+
+	doc, _ := postedResponse(t, w.Body.String())
+	assert.Equal(t, "https://sp.example.com/saml2/acs", doc.Root().SelectAttrValue("Destination", ""))
 }
 
 func TestArtifactACSSelection(t *testing.T) {
@@ -407,7 +438,7 @@ func TestArtifactACSSelection(t *testing.T) {
 				artifactACSMetadata(test, tc.endpoints...)
 
 				if !enabled {
-					test.IDP.ArtifactResolutionURL = url.URL{}
+					test.Config().ArtifactResolutionURL = url.URL{}
 				}
 
 				body := signedPostBody(t, &test.SP, tc.mutate)
@@ -430,7 +461,7 @@ func TestArtifactACSSelection(t *testing.T) {
 					require.True(t, req.Respondable(), "error: %v", err)
 					require.True(t, errors.Is(err, ErrUnsupportedBinding), "error: %v", err)
 
-					status := test.IDP.ErrorStatus(err)
+					status := test.IDP.ErrorStatus(nil, err)
 					assert.Equal(t, status.StatusCode.Value, StatusResponder)
 					assert.Equal(t, status.StatusCode.StatusCode.Value, StatusUnsupportedBinding)
 				default:
@@ -447,14 +478,14 @@ func TestArtifactACSSelection(t *testing.T) {
 
 func TestServeSSODeliversResponseByArtifactRedirect(t *testing.T) {
 	test, _ := artifactTestIDP(t)
-	test.IDP.ArtifactRedirectEncoding = true
+	test.Config().ArtifactRedirectEncoding = true
 	artifactACSMetadata(test,
 		IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs", Index: 1},
 		IndexedEndpoint{Binding: HTTPArtifactBinding, Location: "https://sp.example.com/saml2/acs?via=artifact", Index: 2},
 	)
 
 	store := newTestArtifactStore(0)
-	test.IDP.ArtifactStore = store
+	test.Store().ArtifactStore = store
 
 	w, id := artifactSSO(t, test, &test.SP, func(request *AuthnRequest) {
 		request.AssertionConsumerServiceURL = "https://sp.example.com/saml2/acs?via=artifact"
@@ -477,7 +508,7 @@ func TestServeSSODeliversResponseByArtifactRedirect(t *testing.T) {
 
 	assert.Equal(t, store.Len(), 1)
 
-	key := test.IDP.artifactKey(artifact)
+	key := test.IDP.artifactKey(context.Background(), artifact)
 	assert.True(t, strings.HasPrefix(key, "artifact:"))
 	assert.Len(t, key, len("artifact:")+64)
 
@@ -517,10 +548,10 @@ func TestServeSSOArtifactsAreUnique(t *testing.T) {
 
 func TestServeSSODeliversResponseByArtifactForm(t *testing.T) {
 	test, _ := artifactTestIDP(t)
-	test.IDP.ArtifactLifetime = 10 * time.Second
+	test.Config().ArtifactLifetime = 10 * time.Second
 
 	store := newTestArtifactStore(0)
-	test.IDP.ArtifactStore = store
+	test.Store().ArtifactStore = store
 
 	w, _ := artifactSSO(t, test, &test.SP, nil)
 
@@ -545,7 +576,7 @@ func TestServeSSODeliversResponseByArtifactForm(t *testing.T) {
 	artifact, err := ParseArtifact(html.UnescapeString(value))
 	require.NoError(t, err)
 
-	entry, err := store.GetArtifact(context.Background(), test.IDP.artifactKey(artifact))
+	entry, err := store.GetArtifact(context.Background(), test.IDP.artifactKey(context.Background(), artifact))
 	require.NoError(t, err)
 	require.NotNil(t, entry)
 	assert.True(t, entry.Expires.Equal(testNow().Add(10*time.Second)))
@@ -553,7 +584,7 @@ func TestServeSSODeliversResponseByArtifactForm(t *testing.T) {
 
 func TestServeSSODeliversErrorResponseByArtifact(t *testing.T) {
 	test, _ := artifactTestIDP(t)
-	test.IDP.AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
+	test.Config().AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
 
 	artifact, id := issueTestArtifact(t, test, &test.SP)
 
@@ -571,7 +602,7 @@ func TestServeSSODeliversErrorResponseByArtifact(t *testing.T) {
 
 func TestServeSSOArtifactStoreFailure(t *testing.T) {
 	test, logs := artifactTestIDP(t)
-	test.IDP.ArtifactStore = &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0), saveErr: errors.New("store down")}
+	test.Store().ArtifactStore = &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0), saveErr: errors.New("store down")}
 
 	w, _ := artifactSSO(t, test, &test.SP, nil)
 	assert.Equal(t, w.Code, http.StatusInternalServerError)
@@ -582,11 +613,11 @@ func TestServeSSOArtifactStoreFailure(t *testing.T) {
 
 func TestWriteResponseDeletesArtifactThatIsNotSent(t *testing.T) {
 	f := newPropagationFixture(t)
-	f.test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
-	f.test.IDP.Observer = logObserver(io.Discard)
+	f.test.Config().ArtifactResolutionURL = mustParseURL(artifactTestURL)
+	f.test.Config().Observer = logObserver(io.Discard)
 
 	store := &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0)}
-	f.test.IDP.ArtifactStore = store
+	f.test.Store().ArtifactStore = store
 	f.provider.closed = map[string]bool{f.session.ID: true}
 
 	body := signedPostBody(t, f.a, func(request *AuthnRequest) { request.ProtocolBinding = HTTPArtifactBinding })
@@ -596,7 +627,7 @@ func TestWriteResponseDeletesArtifactThatIsNotSent(t *testing.T) {
 	require.NoError(t, req.Validate())
 
 	req.Session = f.session
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, f.session))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, f.session))
 
 	w := httptest.NewRecorder()
 
@@ -617,7 +648,7 @@ func TestPostBindingRefusesArtifactEndpoint(t *testing.T) {
 	req, err := NewIdpAuthnRequest(&test.IDP, replayPostRequest(body, nil))
 	require.NoError(t, err)
 	require.NoError(t, req.Validate())
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00f00", UserName: "alice", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00f00", UserName: "alice", NameID: "alice"}))
 
 	_, err = req.PostBinding()
 	assert.ErrorContains(t, err, "unsupported binding")
@@ -626,11 +657,11 @@ func TestPostBindingRefusesArtifactEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, delivery.URL, "https://sp.example.com/saml2/acs")
 
-	test.IDP.ArtifactResolutionURL = url.URL{}
+	test.Config().ArtifactResolutionURL = url.URL{}
 	_, err = req.ArtifactBinding()
 	assert.NotNil(t, err)
 
-	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
+	test.Config().ArtifactResolutionURL = mustParseURL(artifactTestURL)
 	req.ACSEndpoint = &IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs"}
 	_, err = req.ArtifactBinding()
 	assert.NotNil(t, err)
@@ -667,7 +698,7 @@ func TestServeArtifactResolution(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, message.SelectAttrValue("Destination", ""), "https://sp.example.com/saml2/acs")
 
-	assert.Equal(t, test.IDP.loadDefaultArtifactStore().Len(), 0)
+	assert.Equal(t, test.Store().loadDefaultArtifactStore().Len(), 0)
 	assert.Equal(t, logs.String(), "")
 }
 
@@ -702,10 +733,10 @@ func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	test, _ := artifactTestIDP(t)
 
 	store := &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0), deleteErr: errors.New("store down")}
-	test.IDP.ArtifactStore = store
+	test.Store().ArtifactStore = store
 
 	replay := newRecordingReplayStore()
-	test.IDP.ReplayStore = replay
+	test.Store().ReplayStore = replay
 
 	artifact, authnRequestID := issueTestArtifact(t, test, &test.SP)
 	before := replay.calls()
@@ -717,10 +748,10 @@ func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	parsed, err := ParseArtifact(artifact)
 	require.NoError(t, err)
 	require.Equal(t, replay.calls(), before+1)
-	assert.Equal(t, replay.keys[before], test.IDP.artifactKey(parsed))
+	assert.Equal(t, replay.keys[before], test.IDP.artifactKey(context.Background(), parsed))
 	assert.True(t, replay.expiries[before].Equal(testNow().Add(DefaultArtifactLifetime+defaultMaxClockSkew)))
 
-	other := test.IDP
+	other := *cloneIDP(&test.IDP)
 
 	r, id = artifactResolvePost(t, &test.SP, artifact, nil)
 	w := httptest.NewRecorder()
@@ -783,7 +814,7 @@ func TestServeArtifactResolutionRefusesAnotherServiceProvider(t *testing.T) {
 
 	r, id = artifactResolvePost(t, &test.SP, artifact, nil)
 	assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
-	assert.Equal(t, test.IDP.loadDefaultArtifactStore().Len(), 0)
+	assert.Equal(t, test.Store().loadDefaultArtifactStore().Len(), 0)
 
 	artifact, authnRequestID := issueTestArtifact(t, test, b)
 	r, id = artifactResolvePost(t, b, artifact, nil)
@@ -799,7 +830,7 @@ func TestServeArtifactResolutionExpiredArtifact(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
-			test.IDP.ArtifactStore = tc.store()
+			test.Store().ArtifactStore = tc.store()
 
 			advance := replayTestClock(t)
 
@@ -948,7 +979,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 			test, logs := artifactTestIDP(t)
 
 			replay := newRecordingReplayStore()
-			test.IDP.ReplayStore = replay
+			test.Store().ReplayStore = replay
 
 			artifact, authnRequestID := issueTestArtifact(t, test, &test.SP)
 			recorded := replay.calls()
@@ -1042,8 +1073,8 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		artifact, _ := issueTestArtifact(t, test, &test.SP)
 
-		test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+			GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
 				return nil, errors.New("database down")
 			},
 		}
@@ -1060,7 +1091,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
 		store := &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0)}
-		test.IDP.ArtifactStore = store
+		test.Store().ArtifactStore = store
 
 		artifact, authnRequestID := issueTestArtifact(t, test, &test.SP)
 
@@ -1081,7 +1112,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
 		replay := newRecordingReplayStore()
-		test.IDP.ReplayStore = replay
+		test.Store().ReplayStore = replay
 
 		artifact, _ := issueTestArtifact(t, test, &test.SP)
 
@@ -1096,9 +1127,9 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 	t.Run("stored message is not XML", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
-		artifact := Artifact{SourceID: ArtifactSourceID(test.IDP.MetadataURL.String()), MessageHandle: [20]byte{9}}
+		artifact := Artifact{SourceID: ArtifactSourceID(test.Config().MetadataURL.String()), MessageHandle: [20]byte{9}}
 
-		require.NoError(t, test.IDP.artifactStore().SaveArtifact(context.Background(), test.IDP.artifactKey(artifact), ArtifactEntry{
+		require.NoError(t, test.IDP.artifactStore(context.Background()).SaveArtifact(context.Background(), test.IDP.artifactKey(context.Background(), artifact), ArtifactEntry{
 			ServiceProviderEntityID: test.SP.MetadataURL.String(),
 			Message:                 []byte("not xml <"),
 			Expires:                 testNow().Add(time.Minute),
@@ -1125,7 +1156,7 @@ func TestServeArtifactResolutionFaults(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 	assert.Equal(t, w.Header().Get("Allow"), http.MethodPost)
 
-	test.IDP.Key = nil
+	test.Config().Key = nil
 
 	r, _ = artifactResolvePost(t, &test.SP, Artifact{}.String(), nil)
 	assert.Equal(t, soapFaultCode(t, serveArtifactResolution(test, r)), "soapenv:Server")
@@ -1140,7 +1171,7 @@ func TestArtifactEndToEnd(t *testing.T) {
 
 	t.Run("redirect, encrypted assertion", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
-		test.IDP.ArtifactRedirectEncoding = true
+		test.Config().ArtifactRedirectEncoding = true
 
 		artifactEndToEnd(t, test, logs)
 	})
@@ -1150,8 +1181,8 @@ func TestArtifactEndToEnd(t *testing.T) {
 
 		sp := &test.SP
 
-		test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+			GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 				if serviceProviderID != sp.MetadataURL.String() {
 					return nil, os.ErrNotExist
 				}
@@ -1172,6 +1203,12 @@ func TestArtifactEndToEnd(t *testing.T) {
 	})
 }
 
+type storageWithoutArtifacts struct {
+	*IdentityProviderStore
+}
+
+func (storageWithoutArtifacts) GetArtifactStore(context.Context) ArtifactStore { return nil }
+
 func artifactTestIDP(t *testing.T) (*IdentityProviderTest, *bytes.Buffer) {
 	t.Helper()
 
@@ -1186,9 +1223,9 @@ func artifactTestIDP(t *testing.T) (*IdentityProviderTest, *bytes.Buffer) {
 
 	logs := &bytes.Buffer{}
 
-	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
-	test.IDP.Observer = logObserver(logs)
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.Config().ArtifactResolutionURL = mustParseURL(artifactTestURL)
+	test.Config().Observer = logObserver(logs)
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return test, logs
 }
@@ -1256,7 +1293,7 @@ func issueTestArtifact(t *testing.T, test *IdentityProviderTest, sp *ServiceProv
 
 	w, id := artifactSSO(t, test, sp, nil)
 
-	if test.IDP.ArtifactRedirectEncoding {
+	if test.Config().ArtifactRedirectEncoding {
 		_, artifact := redirectedArtifact(t, w)
 
 		return artifact, id
@@ -1402,8 +1439,8 @@ func assertArtifactResponseStatus(t *testing.T, w *httptest.ResponseRecorder, id
 func artifactACSMetadata(test *IdentityProviderTest, endpoints ...IndexedEndpoint) {
 	sp := test.SP
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID != sp.MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
@@ -1470,7 +1507,7 @@ func (s *keepingArtifactStore) GetArtifact(_ context.Context, key string) (*Arti
 		return &entry, nil
 	}
 
-	return nil, nil
+	return nil, os.ErrNotExist
 }
 
 func (s *keepingArtifactStore) DeleteArtifact(_ context.Context, key string) error {
@@ -1485,12 +1522,12 @@ func (s *keepingArtifactStore) DeleteArtifact(_ context.Context, key string) err
 func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buffer) {
 	t.Helper()
 
-	server := httptest.NewServer(test.IDP.Handler())
+	server := httptest.NewServer(test.IDP.Handler(context.Background()))
 	t.Cleanup(server.Close)
 
-	test.IDP.ArtifactResolutionURL = mustParseURL(server.URL + "/saml/artifact")
-	server.Config.Handler = test.IDP.Handler()
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.Config().ArtifactResolutionURL = mustParseURL(server.URL + "/saml/artifact")
+	server.Config.Handler = test.IDP.Handler(context.Background())
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	require.Equal(t, test.SP.GetArtifactBindingLocation(SOAPBinding), server.URL+"/saml/artifact")
 
@@ -1504,7 +1541,7 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 
 	var acs *http.Request
 
-	if test.IDP.ArtifactRedirectEncoding {
+	if test.Config().ArtifactRedirectEncoding {
 		location, _ := redirectedArtifact(t, w)
 		acs = httptest.NewRequest(http.MethodGet, location.String(), nil)
 	} else {

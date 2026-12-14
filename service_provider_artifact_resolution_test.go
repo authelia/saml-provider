@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -226,7 +227,7 @@ func TestSPWithoutSignatureMethodResolvesAnArtifactEndToEnd(t *testing.T) {
 	metadata := test.SP.Metadata()
 	require.False(t, *metadata.SPSSODescriptors[0].AuthnRequestsSigned)
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
 		return metadata, nil
 	}}
 	artifact, id := issueTestArtifact(t, test, &signed)

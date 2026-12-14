@@ -26,7 +26,7 @@ const (
 )
 
 // keyWrapAlgorithms are the symmetric key wrap algorithms this identity provider can wrap the key of an assertion
-// with when it agrees the key with ECDH-ES, in the default order of IdentityProvider.KeyWrapMethods. XML
+// with when it agrees the key with ECDH-ES, in the default order of IdentityProviderConfig.KeyWrapMethods. XML
 // Encryption 1.1 §5.1 requires every implementation to support AES Key Wrap with a 128-bit and a 256-bit key, and
 // the 256-bit one is first, as it is the stronger.
 var keyWrapAlgorithms = []xmlenc.KeyWrap{
@@ -53,7 +53,7 @@ var keyWrapIdentifiers = []string{
 }
 
 // contentEncryptionCiphers are the block ciphers this identity provider can encrypt an assertion with, in the
-// default order of IdentityProvider.ContentEncryptionMethods. Those in GCM mode are first, as SAML2Int SDP-ALG01
+// default order of IdentityProviderConfig.ContentEncryptionMethods. Those in GCM mode are first, as SAML2Int SDP-ALG01
 // requires AES-128-GCM or AES-256-GCM to be used and CBC doesn't protect the integrity of what it encrypts
 // (errata E93). AES-128-GCM is the first of them because XML Encryption 1.1 §5.1 requires every implementation
 // to support it and leaves AES-256-GCM optional, so it is what a service provider which lists no algorithm is
@@ -68,7 +68,7 @@ var contentEncryptionCiphers = []xmlenc.BlockCipher{
 }
 
 // keyTransportAlgorithms are the key transport algorithms this identity provider can encrypt the key of an
-// assertion with, in the default order of IdentityProvider.KeyTransportMethods. RSA-OAEP-MGF1P is first because
+// assertion with, in the default order of IdentityProviderConfig.KeyTransportMethods. RSA-OAEP-MGF1P is first because
 // XML Encryption §5.1 requires every implementation to support it, and it is the key transport algorithm of
 // SAML2Int SDP-ALG01.
 var keyTransportAlgorithms = []string{
@@ -98,7 +98,7 @@ func (d keyTransportDigest) named(algorithm string) xmlenc.DigestMethod {
 }
 
 // keyTransportDigests are the digests this identity provider can use for RSA-OAEP, in the default order of
-// IdentityProvider.KeyTransportDigestMethods. SHA-1 is first because it is the default of XML Encryption §5.4.2,
+// IdentityProviderConfig.KeyTransportDigestMethods. SHA-1 is first because it is the default of XML Encryption §5.4.2,
 // and so the digest a service provider which names none is certain to support, and the key transport digest of
 // SAML2Int SDP-ALG01. SHA-384 has the identifier of RFC 9231 §2.1.3 and XML Signature 1.1, which implementations
 // write, and that of XML Encryption 1.1 §5.8.3.
@@ -156,12 +156,8 @@ type encryptionPolicy struct {
 
 // encryptionPolicy returns the algorithms the identity provider allows, or an error if it is configured with an
 // algorithm it does not support.
-func (idp *IdentityProvider) encryptionPolicy() (*encryptionPolicy, error) {
-	if idp == nil {
-		return newEncryptionPolicy("IdentityProvider", nil, nil, nil, nil)
-	}
-
-	return newEncryptionPolicy("IdentityProvider", idp.ContentEncryptionMethods, idp.KeyTransportMethods, idp.KeyTransportDigestMethods, idp.KeyWrapMethods)
+func (idp *IdentityProvider) encryptionPolicy(ctx context.Context) (*encryptionPolicy, error) {
+	return newEncryptionPolicy("IdentityProviderConfig", idp.Config.GetContentEncryptionMethods(ctx), idp.Config.GetKeyTransportMethods(ctx), idp.Config.GetKeyTransportDigestMethods(ctx), idp.Config.GetKeyWrapMethods(ctx))
 }
 
 // newEncryptionPolicy returns the policy of the lists of content encryption, key transport, key transport digest
@@ -277,7 +273,7 @@ func lookupKeyTransportDigest(digests []keyTransportDigest, algorithm string) (k
 // this fails rather than choose one the service provider might not support, or send the assertion unencrypted.
 // If it lists none of a type, §2.5 leaves the choice to the identity provider, which uses the first one it allows.
 func (req *IdpAuthnRequest) assertionEncrypter(key crypto.PublicKey) (xmlenc.Encrypter, error) {
-	policy, err := req.IDP.encryptionPolicy()
+	policy, err := req.IDP.encryptionPolicy(requestContext(req.HTTPRequest))
 	if err != nil {
 		return nil, err
 	}
@@ -441,7 +437,7 @@ func (policy *encryptionPolicy) chosenKeyWrap(algorithm string) (xmlenc.KeyWrap,
 		}
 	}
 
-	return nil, fmt.Errorf("the key wrap method %q is not one of IdentityProvider.KeyWrapMethods", algorithm)
+	return nil, fmt.Errorf("the key wrap method %q is not one of IdentityProviderConfig.KeyWrapMethods", algorithm)
 }
 
 // keyWrap returns the first key wrap of methods that the policy allows, or the first the policy allows if methods
@@ -484,7 +480,7 @@ func (policy *encryptionPolicy) chosenContentEncryption(algorithm string) (xmlen
 		}
 	}
 
-	return nil, fmt.Errorf("the content encryption method %q is not one of IdentityProvider.ContentEncryptionMethods", algorithm)
+	return nil, fmt.Errorf("the content encryption method %q is not one of IdentityProviderConfig.ContentEncryptionMethods", algorithm)
 }
 
 // chosenKeyTransport returns an encrypter for the key transport of issuance, which is read as the EncryptionMethod
@@ -497,7 +493,7 @@ func (policy *encryptionPolicy) chosenKeyTransport(issuance Issuance) (xmlenc.RS
 	}
 
 	if !slices.Contains(policy.keyTransports, method.Algorithm) {
-		return xmlenc.RSA{}, fmt.Errorf("the key transport method %q is not one of IdentityProvider.KeyTransportMethods", method.Algorithm)
+		return xmlenc.RSA{}, fmt.Errorf("the key transport method %q is not one of IdentityProviderConfig.KeyTransportMethods", method.Algorithm)
 	}
 
 	digestAlgorithm := keyTransportDigests[0].method.Algorithm()
@@ -512,7 +508,7 @@ func (policy *encryptionPolicy) chosenKeyTransport(issuance Issuance) (xmlenc.RS
 	}
 
 	if _, ok := lookupKeyTransportDigest(policy.digests, digestAlgorithm); !ok {
-		return xmlenc.RSA{}, fmt.Errorf("the key transport digest method %q is not one of IdentityProvider.KeyTransportDigestMethods", digestAlgorithm)
+		return xmlenc.RSA{}, fmt.Errorf("the key transport digest method %q is not one of IdentityProviderConfig.KeyTransportDigestMethods", digestAlgorithm)
 	}
 
 	mgfAlgorithm := keyTransportDigests[0].mgf
@@ -534,7 +530,7 @@ func (policy *encryptionPolicy) chosenKeyTransport(issuance Issuance) (xmlenc.RS
 	case !hasMGF(keyTransportDigests):
 		return xmlenc.RSA{}, fmt.Errorf("unsupported key transport mask generation function %q", mgfAlgorithm)
 	case !hasMGF(policy.digests):
-		return xmlenc.RSA{}, fmt.Errorf("the hash of the key transport mask generation function %q is not one of IdentityProvider.KeyTransportDigestMethods", mgfAlgorithm)
+		return xmlenc.RSA{}, fmt.Errorf("the hash of the key transport mask generation function %q is not one of IdentityProviderConfig.KeyTransportDigestMethods", mgfAlgorithm)
 	}
 
 	encrypter, ok := policy.keyTransportFor(method)
@@ -666,7 +662,7 @@ func (policy *encryptionPolicy) keyTransportFor(method EncryptionMethod) (xmlenc
 
 // DecryptionKey is a key pair that an identity provider or a service provider decrypts with: an RSA key of at least
 // 2048 bits, or for an identity provider also an elliptic curve key on P-256, P-384 or P-521, and the certificate that
-// its peer encrypted to. See IdentityProvider.DecryptionKeys and ServiceProvider.DecryptionKeys.
+// its peer encrypted to. See IdentityProviderConfig.DecryptionKeys and ServiceProvider.DecryptionKeys.
 type DecryptionKey struct {
 	// Certificate is the certificate of Key. Nothing but its key and, if it has the extension, its key usage is
 	// looked at, so it may have expired.
@@ -674,7 +670,7 @@ type DecryptionKey struct {
 
 	// Key is the private key: an *rsa.PrivateKey or another crypto.Decrypter for an RSA key, and an
 	// *ecdsa.PrivateKey, an *ecdh.PrivateKey or another xmlenc.KeyAgreer for an elliptic curve key. See
-	// IdentityProvider.EncryptionKey.
+	// IdentityProviderConfig.EncryptionKey.
 	Key crypto.PrivateKey
 }
 
@@ -719,8 +715,8 @@ const (
 //
 // An identity provider with keys that are not valid publishes no encryption key, serves no metadata and decrypts
 // nothing, so an application should call this when it is configured.
-func (idp *IdentityProvider) CheckEncryptionKeys() error {
-	_, _, err := idp.encryptionKeys()
+func (idp *IdentityProvider) CheckEncryptionKeys(ctx context.Context) error {
+	_, _, err := idp.encryptionKeys(ctx)
 
 	return err
 }
@@ -730,13 +726,13 @@ func (idp *IdentityProvider) CheckEncryptionKeys() error {
 //
 // The published key is EncryptionCertificate and EncryptionKey, or else Certificate and Key when Key is an RSA
 // private key that the certificate does not rule out for key encipherment. A Signer can't decrypt.
-func (idp *IdentityProvider) encryptionKeys() (published *decryptionKey, keys []decryptionKey, err error) {
+func (idp *IdentityProvider) encryptionKeys(ctx context.Context) (published *decryptionKey, keys []decryptionKey, err error) {
 	return encryptionKeyConfig{
-		owner:          "IdentityProvider",
-		certificate:    idp.EncryptionCertificate,
-		key:            idp.EncryptionKey,
-		decryptionKeys: idp.DecryptionKeys,
-		fallback:       idp.signingKeyForDecryption,
+		owner:          "IdentityProviderConfig",
+		certificate:    idp.Config.GetEncryptionCertificate(ctx),
+		key:            idp.Config.GetEncryptionKey(ctx),
+		decryptionKeys: idp.Config.GetDecryptionKeys(ctx),
+		fallback:       func() (decryptionKey, bool) { return idp.signingKeyForDecryption(ctx) },
 	}.keys()
 }
 
@@ -823,26 +819,26 @@ func (c encryptionKeyConfig) check(cert *x509.Certificate, key crypto.PrivateKey
 // signingKeyForDecryption returns Certificate and Key as a key to decrypt with, which they are when Key is an
 // RSA private key and Certificate, which holds its public key, either has no key usage extension or allows key
 // encipherment with it. It is not checked further, as it is not when it signs.
-func (idp *IdentityProvider) signingKeyForDecryption() (decryptionKey, bool) {
-	if idp.Certificate == nil {
+func (idp *IdentityProvider) signingKeyForDecryption(ctx context.Context) (decryptionKey, bool) {
+	if idp.Config.GetCertificate(ctx) == nil {
 		return decryptionKey{}, false
 	}
 
-	if _, ok := idp.Certificate.PublicKey.(*rsa.PublicKey); !ok {
+	if _, ok := idp.Config.GetCertificate(ctx).PublicKey.(*rsa.PublicKey); !ok {
 		return decryptionKey{}, false
 	}
 
-	if !allowsKeyEncipherment(idp.Certificate) {
+	if !allowsKeyEncipherment(idp.Config.GetCertificate(ctx)) {
 		return decryptionKey{}, false
 	}
 
 	// A nil *rsa.PrivateKey in the interface would not be recognised as no key.
-	key, _ := idp.Key.(*rsa.PrivateKey)
+	key, _ := idp.Config.GetKey(ctx).(*rsa.PrivateKey)
 	if key == nil {
 		return decryptionKey{}, false
 	}
 
-	return decryptionKey{certificate: idp.Certificate, key: key}, true
+	return decryptionKey{certificate: idp.Config.GetCertificate(ctx), key: key}, true
 }
 
 // isNilPrivateKey returns whether key is nil, or a typed nil, such as a nil *[rsa.PrivateKey] or a nil pointer to a
@@ -953,13 +949,13 @@ func checkECEncryptionKeyPair(cert *x509.Certificate, public *ecdsa.PublicKey, k
 // own KeyDescriptor with a single certificate (Metadata Interoperability Profile §2.5.1), and a consumer may
 // encrypt to any encryption key it finds (§2.6.1), so only the one key is published, and never one of
 // DecryptionKeys.
-func (idp *IdentityProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
-	published, _, err := idp.encryptionKeys()
+func (idp *IdentityProvider) encryptionKeyDescriptor(ctx context.Context) (KeyDescriptor, bool) {
+	published, _, err := idp.encryptionKeys(ctx)
 	if err != nil || published == nil {
 		return KeyDescriptor{}, false
 	}
 
-	methods := idp.encryptionMethods()
+	methods := idp.encryptionMethods(ctx)
 	if methods == nil {
 		return KeyDescriptor{}, false
 	}
@@ -980,13 +976,13 @@ func (idp *IdentityProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
 // encryptionMethods returns the EncryptionMethods of the encryption key in the metadata of the identity provider
 // (SAMLMeta §2.4.1.1), which are the algorithms it accepts an EncryptedID to be encrypted with, or nil if it has
 // no key to decrypt with or its algorithms are misconfigured. See encryptionPolicy.encryptionMethods.
-func (idp *IdentityProvider) encryptionMethods() []EncryptionMethod {
-	published, _, err := idp.encryptionKeys()
+func (idp *IdentityProvider) encryptionMethods(ctx context.Context) []EncryptionMethod {
+	published, _, err := idp.encryptionKeys(ctx)
 	if err != nil || published == nil {
 		return nil
 	}
 
-	policy, err := idp.encryptionPolicy()
+	policy, err := idp.encryptionPolicy(ctx)
 	if err != nil {
 		return nil
 	}
@@ -1048,18 +1044,18 @@ func (policy *encryptionPolicy) encryptionMethods(agreesKeys bool) []EncryptionM
 // elementDecrypter returns the decrypter of the elements which are encrypted to the identity provider, with the
 // key that its metadata publishes and then its DecryptionKeys. It only accepts the algorithms that the identity
 // provider allows. If the keys are not valid it decrypts with none of them.
-func (idp *IdentityProvider) elementDecrypter() (elementDecrypter, error) {
-	policy, err := idp.encryptionPolicy()
+func (idp *IdentityProvider) elementDecrypter(ctx context.Context) (elementDecrypter, error) {
+	policy, err := idp.encryptionPolicy(ctx)
 	if err != nil {
 		return elementDecrypter{}, err
 	}
 
-	_, keys, err := idp.encryptionKeys()
+	_, keys, err := idp.encryptionKeys(ctx)
 	if err != nil {
 		return elementDecrypter{}, err
 	}
 
-	return elementDecrypter{keys: keys, recipient: idp.entityID(), policy: policy}, nil
+	return elementDecrypter{keys: keys, recipient: idp.entityID(ctx), policy: policy}, nil
 }
 
 // serviceProviderElementEncrypter returns the encrypter of elements to a service provider outside an
@@ -1067,8 +1063,8 @@ func (idp *IdentityProvider) elementDecrypter() (elementDecrypter, error) {
 // SPSSODescriptors that has one, which the EncryptionKeyEnforcer accepts as for an assertion. The enforcer
 // is given a request of the identity provider's own making, to its logout URL, as the HTTP request in which a
 // logout continues is not one from the service provider that is encrypted to.
-func (idp *IdentityProvider) serviceProviderElementEncrypter(metadata *EntityDescriptor) (*elementEncrypter, error) {
-	r, err := http.NewRequestWithContext(context.Background(), http.MethodGet, idp.LogoutURL.String(), nil)
+func (idp *IdentityProvider) serviceProviderElementEncrypter(ctx context.Context, metadata *EntityDescriptor) (*elementEncrypter, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, urlString(idp.Config.GetLogoutURL(ctx)), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1079,7 +1075,7 @@ func (idp *IdentityProvider) serviceProviderElementEncrypter(metadata *EntityDes
 			HTTPRequest:             r,
 			ServiceProviderMetadata: metadata,
 			SPSSODescriptor:         &metadata.SPSSODescriptors[i],
-			Now:                     idp.now(),
+			Now:                     idp.now(ctx),
 		}
 
 		if req.spEncryptionKeyDescriptor() == nil {

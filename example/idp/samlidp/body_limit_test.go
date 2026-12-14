@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func TestAdminBodiesAreLimited(t *testing.T) {
 			test.Server.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "https://idp.example.com"+path, body()))
 			assert.Equal(t, w.Code, http.StatusRequestEntityTooLarge)
 
-			keys, err := test.Store.List(strings.TrimSuffix(strings.TrimSuffix(path, "big"), "padded"))
+			keys, err := test.Store.List(context.Background(), strings.TrimSuffix(strings.TrimSuffix(path, "big"), "padded"))
 			require.NoError(t, err)
 			assert.Len(t, keys, 0)
 		})

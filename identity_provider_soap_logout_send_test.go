@@ -41,7 +41,7 @@ func TestSendSOAPLogoutRequestSuccess(t *testing.T) {
 	require.NotNil(t, request.NotOnOrAfter)
 	assert.True(t, request.NotOnOrAfter.Equal(state.ExpireTime))
 	require.NotNil(t, request.Issuer)
-	assert.Equal(t, request.Issuer.Value, f.test.IDP.MetadataURL.String())
+	assert.Equal(t, request.Issuer.Value, f.test.Config().MetadataURL.String())
 }
 
 func TestSendSOAPLogoutRequestUnsignedResponseAccepted(t *testing.T) {
@@ -67,7 +67,7 @@ func TestSendSOAPLogoutRequestOverHTTP(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, server, recorder := newSOAPLogoutFixture(t, nil)
 			serveLoopbackHTTP(t, f.b, server)
-			f.test.IDP.AllowInsecureServiceProviderEndpoints = true
+			f.test.Config().AllowInsecureServiceProviderEndpoints = true
 
 			if tc.unsigned {
 				f.b.SignatureMethod = ""
@@ -87,7 +87,7 @@ func TestSendSOAPLogoutRequestOverHTTP(t *testing.T) {
 func TestBackChannelLogoutOutlivesCancelledRequest(t *testing.T) {
 	f, _, recorder := newSOAPLogoutFixture(t, nil)
 
-	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 	require.Len(t, state.Participants, 1)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -155,7 +155,7 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 				return true
 			},
 			setup: func(_ *testing.T, f *propagationFixture, server *httptest.Server) {
-				f.test.IDP.HTTPClient = &http.Client{Transport: server.Client().Transport, Timeout: 50 * time.Millisecond}
+				f.test.Config().HTTPClient = &http.Client{Transport: server.Client().Transport, Timeout: 50 * time.Millisecond}
 			},
 		},
 		{
@@ -253,14 +253,14 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, server, recorder := newSOAPLogoutFixture(t, tc.handler)
 
-			endpoint, err := f.test.IDP.logoutRequestEndpoint(f.b.Metadata(), backChannelLogoutBindings...)
+			endpoint, err := f.test.IDP.logoutRequestEndpoint(context.Background(), f.b.Metadata(), backChannelLogoutBindings...)
 			require.NoError(t, err)
 
 			if tc.setup != nil {
 				tc.setup(t, f, server)
 			}
 
-			state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+			state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 			require.Len(t, state.Participants, 1)
 
 			f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
@@ -279,7 +279,7 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 }
 
 func TestHTTPClientDefault(t *testing.T) {
-	client := (&IdentityProvider{Clock: testClock{}}).httpClient()
+	client := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).httpClient(context.Background())
 	assert.Equal(t, client.Timeout, 10*time.Second)
 	require.NotNil(t, client.CheckRedirect)
 	assert.True(t, errors.Is(client.CheckRedirect(nil, nil), http.ErrUseLastResponse))
@@ -290,7 +290,7 @@ func TestHTTPClientSet(t *testing.T) {
 		transport := &http.Transport{}
 		set := &http.Client{Transport: transport}
 
-		client := (&IdentityProvider{Clock: testClock{}, HTTPClient: set}).httpClient()
+		client := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, HTTPClient: set}}).httpClient(context.Background())
 		assert.True(t, client != set)
 		assert.True(t, client.Transport == transport)
 		assert.Equal(t, client.Timeout, 10*time.Second)
@@ -304,7 +304,7 @@ func TestHTTPClientSet(t *testing.T) {
 	t.Run("ShouldKeepTheTimeout", func(t *testing.T) {
 		set := &http.Client{Timeout: 5 * time.Second}
 
-		assert.Equal(t, (&IdentityProvider{Clock: testClock{}, HTTPClient: set}).httpClient().Timeout, 5*time.Second)
+		assert.Equal(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, HTTPClient: set}}).httpClient(context.Background()).Timeout, 5*time.Second)
 	})
 
 	t.Run("ShouldNotFollowARedirect", func(t *testing.T) {
@@ -316,7 +316,7 @@ func TestHTTPClientSet(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		res, err := (&IdentityProvider{Clock: testClock{}, HTTPClient: server.Client()}).httpClient().Get(server.URL + "/slo")
+		res, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, HTTPClient: server.Client()}}).httpClient(context.Background()).Get(server.URL + "/slo")
 		require.NoError(t, err)
 		require.NoError(t, res.Body.Close())
 		assert.Equal(t, res.StatusCode, http.StatusFound)
@@ -341,7 +341,7 @@ func TestLogoutRequestEndpointBindings(t *testing.T) {
 			f := newPropagationFixture(t)
 			f.b.LogoutBindings = tc.bindings
 
-			endpoint, err := f.test.IDP.logoutRequestEndpoint(f.b.Metadata(), tc.prefer...)
+			endpoint, err := f.test.IDP.logoutRequestEndpoint(context.Background(), f.b.Metadata(), tc.prefer...)
 
 			if tc.expected == "" {
 				assert.NotNil(t, err)
@@ -437,9 +437,9 @@ func TestSOAPLogoutLoopbackHTTPEndpoint(t *testing.T) {
 		t.Run("BackChannel"+tc.name, func(t *testing.T) {
 			f, server, recorder := newSOAPLogoutFixture(t, nil)
 			serveLoopbackHTTP(t, f.b, server)
-			f.test.IDP.AllowInsecureServiceProviderEndpoints = tc.insecure
+			f.test.Config().AllowInsecureServiceProviderEndpoints = tc.insecure
 
-			state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+			state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 			require.Len(t, state.Participants, 1)
 
 			f.test.IDP.backChannelLogout(httptest.NewRequest(http.MethodPost, soapLogoutTestURL, nil), state)
@@ -455,7 +455,7 @@ func TestSOAPLogoutLoopbackHTTPEndpoint(t *testing.T) {
 		t.Run("FrontChannel"+tc.name, func(t *testing.T) {
 			f, server, recorder := newSOAPLogoutFixture(t, nil)
 			serveLoopbackHTTP(t, f.b, server)
-			f.test.IDP.AllowInsecureServiceProviderEndpoints = tc.insecure
+			f.test.Config().AllowInsecureServiceProviderEndpoints = tc.insecure
 			f.provider.participants[f.session.ID] = f.provider.participants[f.session.ID][1:]
 
 			w := f.startLogout(t)
@@ -593,10 +593,10 @@ func newSOAPLogoutFixture(t *testing.T, handler soapLogoutSPHandler) (*propagati
 	t.Helper()
 
 	f := newPropagationFixture(t)
-	f.test.IDP.Observer = logObserver(io.Discard)
+	f.test.Config().Observer = logObserver(io.Discard)
 
 	server, recorder := soapLogoutSP(t, f.b, handler)
-	f.test.IDP.HTTPClient = server.Client()
+	f.test.Config().HTTPClient = server.Client()
 
 	return f, server, recorder
 }
@@ -604,10 +604,10 @@ func newSOAPLogoutFixture(t *testing.T, handler soapLogoutSPHandler) (*propagati
 func (f *propagationFixture) sendToB(t *testing.T) *LogoutState {
 	t.Helper()
 
-	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 	require.Len(t, state.Participants, 1)
 
-	endpoint, err := f.test.IDP.logoutRequestEndpoint(f.b.Metadata(), backChannelLogoutBindings...)
+	endpoint, err := f.test.IDP.logoutRequestEndpoint(context.Background(), f.b.Metadata(), backChannelLogoutBindings...)
 	require.NoError(t, err)
 
 	f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,

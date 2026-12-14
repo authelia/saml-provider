@@ -189,7 +189,7 @@ type DefaultAttributeReleasePolicy struct {
 }
 
 // ReleaseAttributes implements AttributeReleasePolicy.
-func (p DefaultAttributeReleasePolicy) ReleaseAttributes(req AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
+func (p DefaultAttributeReleasePolicy) ReleaseAttributes(ctx context.Context, req AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
 	wanted := p.wantedAttributes(req)
 	requirement := req.ServiceProviderMetadata.SubjectIDRequirement()
 	identifier := requiredSubjectIdentifier(requirement, candidates)
@@ -218,7 +218,7 @@ func (p DefaultAttributeReleasePolicy) ReleaseAttributes(req AttributeReleaseReq
 			return nil, requiredAttributeUnavailable(fmt.Sprintf("the subject identifier that subject-id:req requires (%s)", requirement))
 		}
 
-		observeRelease(req, ErrRequiredAttributeUnavailable.WithDebugf("the service provider requires a subject identifier (%s) that can't be stated, which is left out", requirement))
+		observeRelease(ctx, req, ErrRequiredAttributeUnavailable.WithDebugf("the service provider requires a subject identifier (%s) that can't be stated, which is left out", requirement))
 	}
 
 	if p.EnforceIsRequired && req.Ceiling != nil {
@@ -320,13 +320,13 @@ func requiredAttributeUnavailable(what string) error {
 
 // observeRelease reports err as an EventAttributeRelease with a warning, to the Observer of the identity provider
 // that req is served by, or to the default one if it has none.
-func observeRelease(req AttributeReleaseRequest, err *StatusError) {
+func observeRelease(ctx context.Context, req AttributeReleaseRequest, err *StatusError) {
 	switch {
 	case req.AuthnRequest != nil && req.AuthnRequest.IDP != nil:
 		req.AuthnRequest.warn(EventAttributeRelease, err)
 	case req.Query != nil && req.Query.IDP != nil:
 		req.Query.IDP.observe(req.Query.HTTPRequest, req.Query.state().warning(EventAttributeRelease, err))
 	default:
-		observe(context.Background(), nil, nil, requestState{}.warning(EventAttributeRelease, err))
+		observe(ctx, nil, nil, requestState{}.warning(EventAttributeRelease, err))
 	}
 }

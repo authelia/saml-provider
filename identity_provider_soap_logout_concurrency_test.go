@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -29,7 +30,7 @@ func TestBackChannelLogoutIsConcurrent(t *testing.T) {
 		return true
 	})
 
-	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 	require.Len(t, state.Participants, 1)
 	state.Participants = repeatParticipant(state.Participants[0], n)
 
@@ -75,9 +76,9 @@ func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
 
 	testNow = func() time.Time { return now.Add(time.Duration(offset.Load())) }
 
-	f.test.IDP.HTTPClient.Transport = &firstAnswer{RoundTripper: f.test.IDP.HTTPClient.Transport, arrived: fast}
+	f.test.Config().HTTPClient.Transport = &firstAnswer{RoundTripper: f.test.Config().HTTPClient.Transport, arrived: fast}
 
-	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 	state.Participants = repeatParticipant(state.Participants[0], 2)
 
 	f.test.IDP.backChannelLogout(httptest.NewRequest(http.MethodPost, soapLogoutTestURL, nil), state)
@@ -101,9 +102,9 @@ func TestBackChannelLogoutTimeoutBoundsTheLogout(t *testing.T) {
 	})
 	t.Cleanup(func() { close(release) })
 
-	f.test.IDP.HTTPClient.Timeout = timeout
+	f.test.Config().HTTPClient.Timeout = timeout
 
-	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 	state.SessionTerminated = true
 	state.Participants = repeatParticipant(state.Participants[0], 6)
 
@@ -135,7 +136,7 @@ func TestContinueLogoutSendsSOAPRequestsTogether(t *testing.T) {
 		return true
 	})
 
-	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], "")
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], "")
 	require.Len(t, state.Participants, 2)
 	require.Equal(t, f.b.MetadataURL.String(), state.Participants[1].ServiceProviderEntityID)
 

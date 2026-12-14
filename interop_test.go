@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
@@ -37,7 +38,7 @@ func TestInteropIDPMetadata(t *testing.T) {
 		}
 
 		t.Run(name, func(t *testing.T) {
-			got, err := xml.MarshalIndent(newInteropIDP(t, name).Metadata(), "", "  ")
+			got, err := xml.MarshalIndent(newInteropIDP(t, name).Metadata(context.Background()), "", "  ")
 			require.NoError(t, err)
 
 			if other, ok := written[file]; ok {
@@ -318,7 +319,23 @@ func newInteropIDP(tb testing.TB, profile string) *IdentityProvider {
 
 	key, cert := interopKey(tb, p.IDPKey)
 
-	idp := &IdentityProvider{
+	idp := &IdentityProvider{Store: &IdentityProviderStore{
+		ArtifactStore:        newTestArtifactStore(16),
+		AssertionStore:       &interopAssertionStore{},
+		ReplayStore:          newTestReplayStore(64),
+		QuerySessionProvider: interopSessionProvider{session: p.Session},
+		ServiceProviderProvider: &mockServiceProviderProvider{
+			GetServiceProviderFunc: func(_ context.Context, entityID string) (RegisteredServiceProvider, error) {
+				for name, id := range interopServiceProviders {
+					if id == entityID {
+						return interopSPMetadata(tb, name), nil
+					}
+				}
+
+				return nil, os.ErrNotExist
+			},
+		},
+	}, Config: &IdentityProviderConfig{
 		Clock:                        testClock{},
 		Key:                          key,
 		Certificate:                  cert,
@@ -330,23 +347,9 @@ func newInteropIDP(tb testing.TB, profile string) *IdentityProvider {
 		AssertionURIURL:              mustParseURL("https://idp.example.com/saml/assertion-uri"),
 		URIRequesterAuthenticator:    interopURIRequester{},
 		ArtifactResolutionURL:        mustParseURL("https://idp.example.com/saml/artifact"),
-		ArtifactStore:                newTestArtifactStore(16),
-		AssertionStore:               &interopAssertionStore{},
-		ReplayStore:                  newTestReplayStore(64),
 		WantAuthnRequestsSigned:      true,
-		ServiceProviderProvider: &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(_ *http.Request, entityID string) (*EntityDescriptor, error) {
-				for name, id := range interopServiceProviders {
-					if id == entityID {
-						return interopSPMetadata(tb, name), nil
-					}
-				}
-
-				return nil, os.ErrNotExist
-			},
-		},
-		SessionProvider: interopSessionProvider{session: p.Session},
-	}
+		SessionProvider:              interopSessionProvider{session: p.Session},
+	}}
 
 	p.Configure(tb, idp)
 
@@ -372,7 +375,7 @@ func (p interopSessionProvider) get() *Session {
 	}
 }
 
-func (p interopSessionProvider) GetSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+func (p interopSessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 	return p.get()
 }
 
@@ -382,7 +385,7 @@ func (p interopSessionProvider) names(nameID *NameID) bool {
 	return nameID != nil && nameID.Value == session.NameID && nameID.Format == session.NameIDFormat && session.NameIDFormat != ""
 }
 
-func (p interopSessionProvider) GetQuerySubject(_ *http.Request, _ *IdpQueryRequest, nameID *NameID) (*Session, error) {
+func (p interopSessionProvider) GetQuerySubject(_ context.Context, _ *http.Request, _ *IdpQueryRequest, nameID *NameID) (*Session, error) {
 	if !p.names(nameID) {
 		return nil, nil
 	}
@@ -390,7 +393,7 @@ func (p interopSessionProvider) GetQuerySubject(_ *http.Request, _ *IdpQueryRequ
 	return p.get(), nil
 }
 
-func (p interopSessionProvider) GetAuthnSessions(_ *http.Request, _ *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
+func (p interopSessionProvider) GetAuthnSessions(_ context.Context, _ *http.Request, _ *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
 	if !p.names(nameID) {
 		return []*Session{}, nil
 	}
@@ -400,7 +403,7 @@ func (p interopSessionProvider) GetAuthnSessions(_ *http.Request, _ *IdpQueryReq
 
 type interopURIRequester struct{}
 
-func (interopURIRequester) AuthenticateURIRequester(r *http.Request) (string, error) {
+func (interopURIRequester) AuthenticateURIRequester(_ context.Context, r *http.Request) (string, error) {
 	return r.Header.Get(interopRequesterHeader), nil
 }
 
@@ -409,7 +412,7 @@ type interopAssertionStore struct {
 	assertions map[string]*StoredAssertion
 }
 
-func (s *interopAssertionStore) SaveAssertion(_ *http.Request, assertion *StoredAssertion) error {
+func (s *interopAssertionStore) SaveAssertion(_ context.Context, assertion *StoredAssertion) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -422,13 +425,13 @@ func (s *interopAssertionStore) SaveAssertion(_ *http.Request, assertion *Stored
 	return nil
 }
 
-func (s *interopAssertionStore) GetAssertion(_ *http.Request, id string) (*StoredAssertion, error) {
+func (s *interopAssertionStore) GetAssertion(_ context.Context, id string) (*StoredAssertion, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	stored, ok := s.assertions[id]
 	if !ok || !testNow().Before(stored.NotOnOrAfter) {
-		return nil, nil
+		return nil, os.ErrNotExist
 	}
 
 	return stored, nil
@@ -612,7 +615,7 @@ func (r *interopReplay) serveArtifact(tb testing.TB, c interopCase) string {
 	body, err := os.ReadFile(filepath.Join("testdata", "interop", c.Request))
 	require.NoError(tb, err)
 
-	req := httptest.NewRequest(http.MethodPost, r.idp.SSOURL.String(), bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, idpConfig(r.idp).SSOURL.String(), bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	w := httptest.NewRecorder()
@@ -627,7 +630,7 @@ func (r *interopReplay) serveArtifact(tb testing.TB, c interopCase) string {
 
 	artifact, err := ParseArtifact(encoded)
 	require.NoError(tb, err)
-	assert.Equal(tb, ArtifactSourceID(r.idp.entityID()), artifact.SourceID, "the SourceID of the artifact")
+	assert.Equal(tb, ArtifactSourceID(r.idp.entityID(context.Background())), artifact.SourceID, "the SourceID of the artifact")
 	assert.Equal(tb, uint16(0), artifact.EndpointIndex)
 
 	return encoded
@@ -683,9 +686,9 @@ func (r *interopReplay) serve(tb testing.TB, c interopCase) (string, *etree.Elem
 
 	switch c.Binding {
 	case "redirect-signed":
-		req = httptest.NewRequest(http.MethodGet, r.idp.SSOURL.String()+"?"+string(body), nil)
+		req = httptest.NewRequest(http.MethodGet, idpConfig(r.idp).SSOURL.String()+"?"+string(body), nil)
 	case "post-signed":
-		req = httptest.NewRequest(http.MethodPost, r.idp.SSOURL.String(), bytes.NewReader(body))
+		req = httptest.NewRequest(http.MethodPost, idpConfig(r.idp).SSOURL.String(), bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	case "soap":
 		return r.serveSOAP(tb, c, body)
@@ -748,7 +751,7 @@ func (r *interopReplay) serveSOAP(tb testing.TB, c interopCase, body []byte) (st
 func (r *interopReplay) serveURI(tb testing.TB, c interopCase, query []byte) (string, *etree.Element) {
 	tb.Helper()
 
-	req := httptest.NewRequest(http.MethodGet, r.idp.AssertionURIURL.String()+"?"+string(query), nil)
+	req := httptest.NewRequest(http.MethodGet, idpConfig(r.idp).AssertionURIURL.String()+"?"+string(query), nil)
 	req.Header.Set(interopRequesterHeader, interopServiceProviders[c.SP])
 
 	w := httptest.NewRecorder()

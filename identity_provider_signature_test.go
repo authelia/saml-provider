@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,7 +26,7 @@ func TestIDPDefaultSignatureMethod(t *testing.T) {
 
 	t.Run("explicit method is kept", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.SignatureMethod = dsig.RSASHA512SignatureMethod
+		test.Config().SignatureMethod = dsig.RSASHA512SignatureMethod
 		signature, _ := interopSignatureMethod(t, test)
 		assert.Equal(t, dsig.RSASHA512SignatureMethod, signature)
 	})
@@ -36,7 +37,7 @@ func interopSignatureMethod(t *testing.T, test *IdentityProviderTest) (signature
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())
 	signature = req.ResponseEl.FindElement(".//SignatureMethod").SelectAttrValue("Algorithm", "")
 	digest = req.ResponseEl.FindElement(".//DigestMethod").SelectAttrValue("Algorithm", "")

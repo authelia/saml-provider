@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -14,7 +15,7 @@ type MemoryStore struct {
 }
 
 // Get fetches the data stored in `key` and unmarshals it into `value`.
-func (s *MemoryStore) Get(key string, value interface{}) error {
+func (s *MemoryStore) Get(_ context.Context, key string, value interface{}) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -27,7 +28,7 @@ func (s *MemoryStore) Get(key string, value interface{}) error {
 }
 
 // Put marshals `value` and stores it in `key`.
-func (s *MemoryStore) Put(key string, value interface{}) error {
+func (s *MemoryStore) Put(_ context.Context, key string, value interface{}) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -46,7 +47,7 @@ func (s *MemoryStore) Put(key string, value interface{}) error {
 }
 
 // Delete removes `key`.
-func (s *MemoryStore) Delete(key string) error {
+func (s *MemoryStore) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -58,7 +59,7 @@ func (s *MemoryStore) Delete(key string) error {
 // List returns all the keys that start with `prefix`. The prefix is
 // stripped from each returned value. So if keys are ["aa", "ab", "cd"]
 // then List("a") would produce []string{"a", "b"}.
-func (s *MemoryStore) List(prefix string) ([]string, error) {
+func (s *MemoryStore) List(_ context.Context, prefix string) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

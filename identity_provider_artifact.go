@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,7 +43,7 @@ const (
 	replayKindArtifact = "artifact"
 )
 
-// DefaultArtifactLifetime is how long an artifact can be resolved for when IdentityProvider.ArtifactLifetime is
+// DefaultArtifactLifetime is how long an artifact can be resolved for when IdentityProviderConfig.ArtifactLifetime is
 // not set. SAMLCore §3.5.3 asks for the shortest practical time: the service provider resolves the artifact
 // while it handles the request that delivers it.
 const DefaultArtifactLifetime = time.Minute
@@ -149,8 +150,8 @@ type ArtifactStore interface {
 	// artifact can't be derived from it.
 	SaveArtifact(ctx context.Context, key string, entry ArtifactEntry) error
 
-	// GetArtifact returns the entry stored under key, or nil and no error if there is none. An error is
-	// reported to the service provider as a Responder status, without consuming the artifact.
+	// GetArtifact returns the entry stored under key, or an error that wraps [os.ErrNotExist] if there is none or it
+	// has expired. Another error is reported to the service provider as a Responder status, without consuming the artifact.
 	GetArtifact(ctx context.Context, key string) (*ArtifactEntry, error)
 
 	// DeleteArtifact removes the entry stored under key, if there is one. It is called once the artifact was
@@ -212,28 +213,28 @@ func (s *MemoryArtifactStore) save(key string, entry ArtifactEntry, now time.Tim
 
 // GetArtifact implements ArtifactStore. An entry that has expired is not returned.
 func (s *MemoryArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
-	return s.get(key, clockTime(s.Clock)), nil
+	return s.get(key, clockTime(s.Clock))
 }
 
 // get is GetArtifact at now.
-func (s *MemoryArtifactStore) get(key string, now time.Time) *ArtifactEntry {
+func (s *MemoryArtifactStore) get(key string, now time.Time) (*ArtifactEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entry, ok := s.entries[key]
 	if !ok {
-		return nil
+		return nil, os.ErrNotExist
 	}
 
 	if !entry.Expires.After(now) {
 		delete(s.entries, key)
 
-		return nil
+		return nil, os.ErrNotExist
 	}
 
 	entry.Message = bytes.Clone(entry.Message)
 
-	return &entry
+	return &entry, nil
 }
 
 // DeleteArtifact implements ArtifactStore.
@@ -256,31 +257,57 @@ func (s *MemoryArtifactStore) Len() int {
 }
 
 // artifactEnabled reports whether the identity provider delivers responses with the HTTP-Artifact binding, which
-// it does when it has an ArtifactResolutionURL for the service provider to resolve the artifact at.
-func (idp *IdentityProvider) artifactEnabled() bool {
-	return idp.ArtifactResolutionURL.String() != ""
+// it does when it has an ArtifactResolutionURL for the service provider to resolve the artifact at, and an ArtifactStore
+// for the response to wait in.
+func (idp *IdentityProvider) artifactEnabled(ctx context.Context) bool {
+	return urlString(idp.Config.GetArtifactResolutionURL(ctx)) != "" && idp.Store.GetArtifactStore(ctx) != nil
 }
 
-// artifactStore returns the ArtifactStore of the identity provider, or the MemoryArtifactStore that it uses when
-// it has none, which is made on first use like the default ReplayStore.
-func (idp *IdentityProvider) artifactStore() ArtifactStore {
-	if idp.ArtifactStore != nil {
-		return idp.ArtifactStore
-	}
+// artifactStore returns the ArtifactStore of the identity provider, or one that fails if the Store has none.
+func (idp *IdentityProvider) artifactStore(ctx context.Context) ArtifactStore {
+	switch store := idp.Store.GetArtifactStore(ctx).(type) {
+	case nil:
+		return noArtifactStore{}
+	case defaultArtifactStore:
+		store.clock = idp.Config.GetClock(ctx)
 
-	return defaultArtifactStore{MemoryArtifactStore: idp.loadDefaultArtifactStore(), clock: idp.Clock}
+		return store
+	default:
+		return store
+	}
+}
+
+// errNoArtifactStore is the error of a noArtifactStore.
+var errNoArtifactStore = errors.New("the storage has no ArtifactStore")
+
+// noArtifactStore is the ArtifactStore of an identity provider whose Store has none.
+type noArtifactStore struct{}
+
+// SaveArtifact implements ArtifactStore.
+func (noArtifactStore) SaveArtifact(context.Context, string, ArtifactEntry) error {
+	return errNoArtifactStore
+}
+
+// GetArtifact implements ArtifactStore.
+func (noArtifactStore) GetArtifact(context.Context, string) (*ArtifactEntry, error) {
+	return nil, errNoArtifactStore
+}
+
+// DeleteArtifact implements ArtifactStore.
+func (noArtifactStore) DeleteArtifact(context.Context, string) error {
+	return errNoArtifactStore
 }
 
 // loadDefaultArtifactStore returns the *MemoryArtifactStore in the defaultArtifactStore field, and makes it if there is
 // none.
-func (idp *IdentityProvider) loadDefaultArtifactStore() *MemoryArtifactStore {
-	if store := (*MemoryArtifactStore)(atomic.LoadPointer(&idp.defaultArtifactStore)); store != nil {
+func (s *IdentityProviderStore) loadDefaultArtifactStore() *MemoryArtifactStore {
+	if store := (*MemoryArtifactStore)(atomic.LoadPointer(&s.defaultArtifactStore)); store != nil {
 		return store
 	}
 
-	atomic.CompareAndSwapPointer(&idp.defaultArtifactStore, nil, unsafe.Pointer(NewMemoryArtifactStore(DefaultMemoryArtifactStoreCapacity)))
+	atomic.CompareAndSwapPointer(&s.defaultArtifactStore, nil, unsafe.Pointer(NewMemoryArtifactStore(DefaultMemoryArtifactStoreCapacity)))
 
-	return (*MemoryArtifactStore)(atomic.LoadPointer(&idp.defaultArtifactStore))
+	return (*MemoryArtifactStore)(atomic.LoadPointer(&s.defaultArtifactStore))
 }
 
 // defaultArtifactStore is the MemoryArtifactStore of an identity provider that has no ArtifactStore, with the Clock of
@@ -298,22 +325,36 @@ func (s defaultArtifactStore) SaveArtifact(_ context.Context, key string, entry 
 
 // GetArtifact implements ArtifactStore.
 func (s defaultArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
-	return s.get(key, clockTime(s.clock)), nil
+	return s.get(key, clockTime(s.clock))
+}
+
+// storedArtifact returns the entry stored under key, or nil if there is none.
+func (idp *IdentityProvider) storedArtifact(ctx context.Context, key string) (*ArtifactEntry, error) {
+	entry, err := idp.artifactStore(ctx).GetArtifact(ctx, key)
+
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+
+	return entry, nil
 }
 
 // artifactLifetime returns ArtifactLifetime, or DefaultArtifactLifetime if it is not set.
-func (idp *IdentityProvider) artifactLifetime() time.Duration {
-	if idp.ArtifactLifetime <= 0 {
+func (idp *IdentityProvider) artifactLifetime(ctx context.Context) time.Duration {
+	if idp.Config.GetArtifactLifetime(ctx) <= 0 {
 		return DefaultArtifactLifetime
 	}
 
-	return idp.ArtifactLifetime
+	return idp.Config.GetArtifactLifetime(ctx)
 }
 
 // artifactKey returns the key that the message of the artifact has in the ArtifactStore, and the artifact in the
 // ReplayStore. It is a digest, so neither store holds a value that could be presented as an artifact.
-func (idp *IdentityProvider) artifactKey(artifact Artifact) string {
-	return replayKey(replayKindArtifact, idp.entityID(), string(artifact.MessageHandle[:]))
+func (idp *IdentityProvider) artifactKey(ctx context.Context, artifact Artifact) string {
+	return replayKey(replayKindArtifact, idp.entityID(ctx), string(artifact.MessageHandle[:]))
 }
 
 // issueArtifact saves message in the ArtifactStore for the service provider, which is the only one that can
@@ -329,19 +370,19 @@ func (idp *IdentityProvider) issueArtifact(ctx context.Context, serviceProviderE
 
 	artifact = Artifact{
 		EndpointIndex: artifactResolutionServiceIndex,
-		SourceID:      ArtifactSourceID(idp.entityID()),
+		SourceID:      ArtifactSourceID(idp.entityID(ctx)),
 	}
 	copy(artifact.MessageHandle[:], randomBytes(len(artifact.MessageHandle)))
 
-	key = idp.artifactKey(artifact)
+	key = idp.artifactKey(ctx, artifact)
 
 	entry := ArtifactEntry{
 		ServiceProviderEntityID: serviceProviderEntityID,
 		Message:                 buf,
-		Expires:                 idp.now().Add(idp.artifactLifetime()),
+		Expires:                 idp.now(ctx).Add(idp.artifactLifetime(ctx)),
 	}
 
-	if err = idp.artifactStore().SaveArtifact(ctx, key, entry); err != nil {
+	if err = idp.artifactStore(ctx).SaveArtifact(ctx, key, entry); err != nil {
 		return artifact, "", fmt.Errorf("cannot save the message of an artifact: %w", err)
 	}
 
@@ -394,11 +435,11 @@ func (req *IdpAuthnRequest) ArtifactBinding() (IdpAuthnRequestArtifact, error) {
 		return delivery, errors.New("the assertion consumer service does not use the HTTP-Artifact binding")
 	}
 
-	if !req.IDP.artifactEnabled() {
-		return delivery, errors.New("the identity provider has no ArtifactResolutionURL")
+	if !req.IDP.artifactEnabled(requestContext(req.HTTPRequest)) {
+		return delivery, errors.New("the identity provider has no ArtifactResolutionURL or no ArtifactStore")
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(req.ACSEndpoint.Location); err != nil {
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
 		req.ResponseEl, req.responseParticipant = nil, nil
 		return delivery, err
 	}
@@ -446,7 +487,7 @@ func (req *IdpAuthnRequest) writeArtifactResponse(w http.ResponseWriter) error {
 
 	// The message of an artifact that was never sent is of no use to anyone.
 	discard := func(err error) error {
-		if deleteErr := req.IDP.artifactStore().DeleteArtifact(requestContext(req.HTTPRequest), delivery.key); deleteErr != nil {
+		if deleteErr := req.IDP.artifactStore(requestContext(req.HTTPRequest)).DeleteArtifact(requestContext(req.HTTPRequest), delivery.key); deleteErr != nil {
 			req.warn(EventStore, ErrServerError.WithDebugf("failed to delete the message of an artifact that was not sent: %s", deleteErr).WithWrap(deleteErr))
 		}
 
@@ -458,12 +499,12 @@ func (req *IdpAuthnRequest) writeArtifactResponse(w http.ResponseWriter) error {
 		body     bytes.Buffer
 	)
 
-	if req.IDP.ArtifactRedirectEncoding {
+	if req.IDP.Config.GetArtifactRedirectEncoding(requestContext(req.HTTPRequest)) {
 		if location, err = delivery.RedirectURL(); err != nil {
 			return discard(err)
 		}
 	} else {
-		tmpl := req.IDP.ArtifactFormTemplate
+		tmpl := req.IDP.Config.GetArtifactFormTemplate(requestContext(req.HTTPRequest))
 		if tmpl == nil {
 			tmpl = defaultArtifactFormTemplate
 		}
@@ -551,13 +592,13 @@ type artifactResolveRequest struct {
 // Requester, one of another version gets VersionMismatch, and a failure to look up the service provider or of
 // either store gets Responder. A request that is not a POST gets StatusMethodNotAllowed, one that is not a SOAP
 // 1.1 envelope gets a Client fault, and a failure to sign or write the response gets a Server fault. If
-// ArtifactResolutionURL is not set the answer is StatusNotFound.
+// ArtifactResolutionURL is not set, or there is no ArtifactStore, the answer is StatusNotFound.
 //
 // Each request is reported to the Observer as one EventArtifactResolve: OutcomeSuccess if it was given the
 // message, OutcomeWarning with the reason if it was answered with success and no message, and OutcomeFailure if
 // it was answered with an error status.
 func (idp *IdentityProvider) ServeArtifactResolution(w http.ResponseWriter, r *http.Request) {
-	if !idp.artifactEnabled() {
+	if !idp.artifactEnabled(requestContext(r)) {
 		http.NotFound(w, r)
 
 		return
@@ -568,7 +609,7 @@ func (idp *IdentityProvider) ServeArtifactResolution(w http.ResponseWriter, r *h
 		return
 	}
 
-	req := &artifactResolveRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now()}
+	req := &artifactResolveRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now(requestContext(r))}
 
 	// The response answers the request by this ID, if it is valid, when the request gets no further than this.
 	req.Request.ID = soap.Message.SelectAttrValue("ID", "")
@@ -633,13 +674,13 @@ func (req *artifactResolveRequest) resolve() (*etree.Element, error) {
 	}
 
 	// SAMLBind §3.6.4.2: the SourceID names the issuer, and the EndpointIndex the endpoint to resolve it at.
-	if artifact.SourceID != ArtifactSourceID(idp.entityID()) || artifact.EndpointIndex != artifactResolutionServiceIndex {
+	if artifact.SourceID != ArtifactSourceID(idp.entityID(ctx)) || artifact.EndpointIndex != artifactResolutionServiceIndex {
 		return nil, artifactNotResolved("%s sent an artifact that this identity provider did not issue", req.requester)
 	}
 
-	key := idp.artifactKey(artifact)
+	key := idp.artifactKey(ctx, artifact)
 
-	entry, err := idp.artifactStore().GetArtifact(ctx, key)
+	entry, err := idp.storedArtifact(ctx, key)
 	if err != nil {
 		return nil, ErrServerError.WithDebugf("cannot look up the artifact: %s", err).WithWrap(err)
 	}
@@ -653,14 +694,14 @@ func (req *artifactResolveRequest) resolve() (*etree.Element, error) {
 	// response. The ReplayStore makes that hold between concurrent requests and across instances, which the
 	// ArtifactStore is not asked to. Only an authenticated service provider that holds a real artifact gets
 	// this far, so nobody else can add to the store.
-	switch err = idp.replayStore().Consume(ctx, key, entry.Expires.Add(time.Duration(idp.clockSkew()))); {
+	switch err = idp.replayStore(ctx).Consume(ctx, key, entry.Expires.Add(time.Duration(idp.clockSkew(ctx)))); {
 	case errors.Is(err, ErrReplayed):
 		return nil, artifactNotResolved("%s sent an artifact that is already resolved: %w", req.requester, err)
 	case err != nil:
 		return nil, ErrServerError.WithDebugf("cannot check whether the artifact is already resolved: %s", err).WithWrap(err)
 	}
 
-	if err = idp.artifactStore().DeleteArtifact(ctx, key); err != nil {
+	if err = idp.artifactStore(ctx).DeleteArtifact(ctx, key); err != nil {
 		idp.observe(req.HTTPRequest, req.state().warning(EventStore,
 			ErrServerError.WithDebugf("failed to delete the message of a resolved artifact: %s", err).WithWrap(err)))
 	}
@@ -756,12 +797,12 @@ func (req *artifactResolveRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxIssueDelay()); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
 		return artifactNotResolved("%s sent a request that is not current: %w", issuer, err)
 	}
 
 	// SAMLBind §3.2 doesn't require a Destination on SOAP, but one that is present must be this endpoint.
-	if destination := req.IDP.ArtifactResolutionURL.String(); req.Request.Destination != "" && req.Request.Destination != destination {
+	if destination := urlString(req.IDP.Config.GetArtifactResolutionURL(requestContext(req.HTTPRequest))); req.Request.Destination != "" && req.Request.Destination != destination {
 		return artifactNotResolved("the request of %s has the destination %q, not %q", issuer, req.Request.Destination, destination)
 	}
 
@@ -795,7 +836,7 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 		IssueInstant: req.Now,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  req.IDP.entityID(),
+			Value:  req.IDP.entityID(requestContext(req.HTTPRequest)),
 		},
 		Status: status,
 	}

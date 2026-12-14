@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -78,8 +79,8 @@ func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 		}), enforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, IgnoreKeyUsage: true, MinimumRSAKeySize: 1024}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			idp := test.IDP
-			idp.EncryptionKeyEnforcer = tc.enforcer
+			idp := *cloneIDP(&test.IDP)
+			idpConfig(&idp).EncryptionKeyEnforcer = tc.enforcer
 			req := spCertRequest(&idp, makeSPCert(t, tc.cert))
 
 			cert, err := req.spEncryptionKey()
@@ -99,7 +100,7 @@ func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 
 func TestIDPEncryptionCertificateRejectionDoesNotFallBack(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.EncryptionKeyEnforcer = nil
+	test.Config().EncryptionKeyEnforcer = nil
 	now := testNow()
 	rsa2048, _ := spCertTestKeys(t)
 	expired := makeSPCert(t, spCertTemplate{key: rsa2048, notBefore: now.Add(-48 * time.Hour), notAfter: now.Add(-24 * time.Hour)})
@@ -135,7 +136,7 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.EncryptionKeyEnforcer = nil
+			test.Config().EncryptionKeyEnforcer = nil
 
 			tc.template.notBefore, tc.template.notAfter = now.Add(-time.Hour), now.Add(time.Hour)
 
@@ -156,7 +157,7 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 	}
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{MinimumECKeySize: 384}
+	test.Config().EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{MinimumECKeySize: 384}
 
 	req := spCertRequest(&test.IDP, makeSPCert(t, spCertTemplate{key: p256, notBefore: now.Add(-time.Hour), notAfter: now.Add(time.Hour)}))
 	_, err = req.spEncryptionKey()
@@ -166,7 +167,7 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 func TestIDPEncryptionKeyEnforcerPerServiceProvider(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	enforcer := &entityEnforcer{legacy: "https://legacy.example.com/saml2/metadata"}
-	test.IDP.EncryptionKeyEnforcer = enforcer
+	test.Config().EncryptionKeyEnforcer = enforcer
 
 	legacy := spCertRequest(&test.IDP, test.SPCertificate)
 	legacy.ServiceProviderMetadata.EntityID = enforcer.legacy
@@ -182,12 +183,12 @@ func TestIDPEncryptionKeyEnforcerPerServiceProvider(t *testing.T) {
 
 func TestIDPServeSSORefusesRejectedEncryptionCertificate(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.EncryptionKeyEnforcer = nil
+	test.Config().EncryptionKeyEnforcer = nil
 
 	var logs bytes.Buffer
 
-	test.IDP.Observer = logObserver(&logs)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().Observer = logObserver(&logs)
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice"}
 		},
@@ -214,7 +215,7 @@ func TestIDPServeSSORefusesRejectedEncryptionCertificate(t *testing.T) {
 	assert.Contains(t, logs.String(), "encryption key")
 	assert.Contains(t, logs.String(), "expired")
 
-	test.IDP.EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}
+	test.Config().EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}
 	w = httptest.NewRecorder()
 	test.IDP.ServeSSO(w, r)
 	assert.Equal(t, http.StatusOK, w.Code)
@@ -280,11 +281,11 @@ type entityEnforcer struct {
 	seen   []string
 }
 
-func (e *entityEnforcer) EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
+func (e *entityEnforcer) EnforceEncryptionKey(ctx context.Context, req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
 	e.seen = append(e.seen, req.ServiceProviderMetadata.EntityID)
 	if req.ServiceProviderMetadata.EntityID == e.legacy {
-		return DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}.EnforceEncryptionKey(req, key)
+		return DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}.EnforceEncryptionKey(ctx, req, key)
 	}
 
-	return DefaultEncryptionKeyEnforcer{}.EnforceEncryptionKey(req, key)
+	return DefaultEncryptionKeyEnforcer{}.EnforceEncryptionKey(ctx, req, key)
 }

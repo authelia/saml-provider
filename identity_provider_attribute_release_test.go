@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/xml"
@@ -148,7 +149,7 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedNameIDValues(t *testing.T
 
 func TestDefaultAssertionMakerCopiesCustomAttributes(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
+	test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
 		for i := range candidates {
 			for j := range candidates[i].Values {
 				candidates[i].Values[j].Value = "changed"
@@ -167,14 +168,14 @@ func TestDefaultAssertionMakerCopiesCustomAttributes(t *testing.T) {
 		Name:   "urn:oid:1.3.6.1.4.1.5923.1.1.1.10",
 		Values: []AttributeValue{{NameID: &NameID{Value: "alice"}}},
 	})
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session))
 	assert.Equal(t, session.CustomAttributes[0].Values[0].Value, "42")
 	assert.Equal(t, session.CustomAttributes[2].Values[0].NameID.Value, "alice")
 }
 
 func TestDefaultAssertionMakerCopiesCustomAttributeAttrs(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
+	test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
 		for i := range candidates {
 			for j := range candidates[i].Attrs {
 				candidates[i].Attrs[j].Value = "changed"
@@ -187,7 +188,7 @@ func TestDefaultAssertionMakerCopiesCustomAttributeAttrs(t *testing.T) {
 
 	session := attributeReleaseSession()
 	session.CustomAttributes = append(session.CustomAttributes, NewX500Attribute("2.5.4.3", "cn", "alice"))
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session))
 	assert.Equal(t, session.CustomAttributes[len(session.CustomAttributes)-1].Attrs, []xml.Attr{x500EncodingAttr()})
 }
 
@@ -318,7 +319,7 @@ func TestDefaultAssertionMakerUsesConfiguredAttributeReleasePolicy(t *testing.T)
 
 		var candidates []Attribute
 
-		test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, c []Attribute) ([]Attribute, error) {
+		test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, c []Attribute) ([]Attribute, error) {
 			candidates = c
 			return c, nil
 		})
@@ -342,7 +343,7 @@ func TestDefaultAssertionMakerUsesConfiguredAttributeReleasePolicy(t *testing.T)
 
 	t.Run("releases nothing", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
+		test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
 			return nil, nil
 		})
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(mailAttributeName, uriAttrNameFormat)))
@@ -351,19 +352,19 @@ func TestDefaultAssertionMakerUsesConfiguredAttributeReleasePolicy(t *testing.T)
 
 	t.Run("refuses", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
+		test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
 			return nil, errors.New("refused")
 		})
 		req := attributeReleaseRequest(t, test, "")
-		assert.ErrorContains(t, DefaultAssertionMaker{}.MakeAssertion(req, attributeReleaseSession()), "refused")
+		assert.ErrorContains(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, attributeReleaseSession()), "refused")
 	})
 }
 
 func TestServeSSOReleasesAttributesOfRequestedService(t *testing.T) {
 	yes := true
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID != test.SP.MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
@@ -378,13 +379,13 @@ func TestServeSSOReleasesAttributesOfRequestedService(t *testing.T) {
 		},
 	}
 	session := attributeReleaseSession()
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
 	}
 
 	var released []Attribute
 
-	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error) {
+	test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error) {
 		var err error
 
 		assert.NotNil(t, req.AuthnRequest)
@@ -393,7 +394,7 @@ func TestServeSSOReleasesAttributesOfRequestedService(t *testing.T) {
 		assert.Equal(t, req.ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
 		assert.NotNil(t, req.HTTPRequest)
 
-		released, err = DefaultAttributeReleasePolicy{}.ReleaseAttributes(req, session, candidates)
+		released, err = DefaultAttributeReleasePolicy{}.ReleaseAttributes(requestContext(req.HTTPRequest), req, session, candidates)
 
 		return released, err
 	})
@@ -488,9 +489,9 @@ func TestOnlyDirectoryAttributesStateX500Encoding(t *testing.T) {
 
 func TestAssertionElementBindsX500Prefix(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
+	test.Config().AttributeReleasePolicy = releaseEveryAttribute
 	req := attributeReleaseRequest(t, test, "")
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, fullAttributeSession()))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, fullAttributeSession()))
 
 	el, err := req.Assertion.Element()
 	require.NoError(t, err)
@@ -510,11 +511,11 @@ func TestAssertionElementBindsX500Prefix(t *testing.T) {
 
 func TestServeSSOSignedAssertionKeepsX500Encoding(t *testing.T) {
 	test := issuanceTestIDP(t)
-	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
+	test.Config().AttributeReleasePolicy = releaseEveryAttribute
 	issuanceMetadata(test, issuanceUnencrypted)
 
 	session := fullAttributeSession()
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
 	}
 
@@ -536,7 +537,7 @@ func TestServeSSOSignedAssertionKeepsX500Encoding(t *testing.T) {
 
 type attributeReleasePolicyFunc func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error)
 
-func (f attributeReleasePolicyFunc) ReleaseAttributes(req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error) {
+func (f attributeReleasePolicyFunc) ReleaseAttributes(_ context.Context, req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error) {
 	return f(req, session, candidates)
 }
 
@@ -599,7 +600,7 @@ func service(index int, isDefault *bool, attributes ...RequestedAttribute) Attri
 
 func releasedAttributes(t *testing.T, req *IdpAuthnRequest, session *Session) []Attribute {
 	t.Helper()
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(requestContext(req.HTTPRequest), req, session))
 
 	switch len(req.Assertion.AttributeStatements) {
 	case 0:

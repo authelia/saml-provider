@@ -115,7 +115,7 @@ func unvalidatedAuthnRequest(test *IdentityProviderTest) *IdpAuthnRequest {
 
 func withAssertion(req *IdpAuthnRequest) *IdpAuthnRequest {
 	req.Session = &Session{ID: "f00df00df00d", NameID: "alice"}
-	req.Assertion = &Assertion{ID: "id-1", IssueInstant: req.Now, Issuer: Issuer{Value: req.IDP.entityID()}}
+	req.Assertion = &Assertion{ID: "id-1", IssueInstant: req.Now, Issuer: Issuer{Value: req.IDP.entityID(requestContext(req.HTTPRequest))}}
 
 	return req
 }

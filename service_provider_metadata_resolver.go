@@ -405,7 +405,7 @@ func checkMetadataSourceURL(source MetadataSource, name string) error {
 // GetServiceProvider returns the metadata of the service provider from the first source that has it and has not
 // expired, which it has MaxClockSkew after its validUntil, or [os.ErrNotExist]. The metadata is shared with every
 // other caller and must not be changed.
-func (r *ServiceProviderMetadataResolver) GetServiceProvider(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+func (r *ServiceProviderMetadataResolver) GetServiceProvider(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 	now := r.clock.Now()
 
 	for _, s := range r.sources {

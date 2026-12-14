@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -34,8 +35,8 @@ type User struct {
 
 // HandleListUsers handles the `GET /users/` request and responds with a JSON formatted list
 // of user names.
-func (s *Server) HandleListUsers(w http.ResponseWriter, _ *http.Request) {
-	users, err := s.Store.List("/users/")
+func (s *Server) HandleListUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.Store.List(r.Context(), "/users/")
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -59,7 +60,7 @@ func (s *Server) HandleListUsers(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) HandleGetUser(w http.ResponseWriter, r *http.Request) {
 	user := User{}
 
-	err := s.Store.Get(fmt.Sprintf("/users/%s", r.PathValue("id")), &user)
+	err := s.Store.Get(r.Context(), fmt.Sprintf("/users/%s", r.PathValue("id")), &user)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -98,7 +99,7 @@ func (s *Server) HandlePutUser(w http.ResponseWriter, r *http.Request) {
 	defer s.usersMu.Unlock()
 
 	if user.Email != "" {
-		owner, err := s.emailOwner(user.Email, user.Name)
+		owner, err := s.emailOwner(r.Context(), user.Email, user.Name)
 		if err != nil {
 			s.logger.Printf("ERROR: %s", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -127,7 +128,7 @@ func (s *Server) HandlePutUser(w http.ResponseWriter, r *http.Request) {
 	} else {
 		existingUser := User{}
 
-		err := s.Store.Get(fmt.Sprintf("/users/%s", r.PathValue("id")), &existingUser)
+		err := s.Store.Get(r.Context(), fmt.Sprintf("/users/%s", r.PathValue("id")), &existingUser)
 		switch err {
 		case nil:
 			user.HashedPassword = existingUser.HashedPassword
@@ -144,7 +145,7 @@ func (s *Server) HandlePutUser(w http.ResponseWriter, r *http.Request) {
 	user.PlaintextPassword = nil
 	user.Revision = rand.Text()
 
-	err := s.Store.Put(fmt.Sprintf("/users/%s", r.PathValue("id")), &user)
+	err := s.Store.Put(r.Context(), fmt.Sprintf("/users/%s", r.PathValue("id")), &user)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -152,7 +153,7 @@ func (s *Server) HandlePutUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.endUserSessions(user.Name); err != nil {
+	if err := s.endUserSessions(r.Context(), user.Name); err != nil {
 		s.logger.Printf("ERROR: cannot end the sessions of the user: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 
@@ -164,7 +165,7 @@ func (s *Server) HandlePutUser(w http.ResponseWriter, r *http.Request) {
 
 // HandleDeleteUser handles the `DELETE /users/:id` request.
 func (s *Server) HandleDeleteUser(w http.ResponseWriter, r *http.Request) {
-	err := s.Store.Delete(fmt.Sprintf("/users/%s", r.PathValue("id")))
+	err := s.Store.Delete(r.Context(), fmt.Sprintf("/users/%s", r.PathValue("id")))
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -172,7 +173,7 @@ func (s *Server) HandleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.endUserSessions(r.PathValue("id")); err != nil {
+	if err := s.endUserSessions(r.Context(), r.PathValue("id")); err != nil {
 		s.logger.Printf("ERROR: cannot end the sessions of the user: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 
@@ -185,15 +186,15 @@ func (s *Server) HandleDeleteUser(w http.ResponseWriter, r *http.Request) {
 // endUserSessions deletes the stored sessions of the user, whose details they would otherwise keep
 // asserting after the user is changed or deleted. A session it misses, such as one a login stores
 // while it runs, is still refused because its user revision is out of date.
-func (s *Server) endUserSessions(name string) error {
-	ids, err := s.Store.List("/sessions/")
+func (s *Server) endUserSessions(ctx context.Context, name string) error {
+	ids, err := s.Store.List(ctx, "/sessions/")
 	if err != nil {
 		return err
 	}
 
 	for _, id := range ids {
 		session := saml.Session{}
-		if err := s.Store.Get(fmt.Sprintf("/sessions/%s", id), &session); err != nil {
+		if err := s.Store.Get(ctx, fmt.Sprintf("/sessions/%s", id), &session); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
@@ -205,7 +206,7 @@ func (s *Server) endUserSessions(name string) error {
 			continue
 		}
 
-		if err := s.Store.Delete(fmt.Sprintf("/sessions/%s", id)); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := s.Store.Delete(ctx, fmt.Sprintf("/sessions/%s", id)); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
 	}
@@ -215,8 +216,8 @@ func (s *Server) endUserSessions(name string) error {
 
 // emailOwner returns the name of a user other than except whose email is email, ignoring case, or ""
 // if there is none.
-func (s *Server) emailOwner(email, except string) (string, error) {
-	names, err := s.Store.List("/users/")
+func (s *Server) emailOwner(ctx context.Context, email, except string) (string, error) {
+	names, err := s.Store.List(ctx, "/users/")
 	if err != nil {
 		return "", err
 	}
@@ -227,7 +228,7 @@ func (s *Server) emailOwner(email, except string) (string, error) {
 		}
 
 		other := User{}
-		if err := s.Store.Get(fmt.Sprintf("/users/%s", name), &other); err != nil {
+		if err := s.Store.Get(ctx, fmt.Sprintf("/users/%s", name), &other); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
@@ -245,8 +246,8 @@ func (s *Server) emailOwner(email, except string) (string, error) {
 
 // checkUserEmails returns an error if two stored users have the same email, which would make them
 // one principal at every service provider.
-func (s *Server) checkUserEmails() error {
-	names, err := s.Store.List("/users/")
+func (s *Server) checkUserEmails(ctx context.Context) error {
+	names, err := s.Store.List(ctx, "/users/")
 	if err != nil {
 		return err
 	}
@@ -258,7 +259,7 @@ func (s *Server) checkUserEmails() error {
 	emails := make([]userEmail, 0, len(names))
 	for _, name := range names {
 		user := User{}
-		if err := s.Store.Get(fmt.Sprintf("/users/%s", name), &user); err != nil {
+		if err := s.Store.Get(ctx, fmt.Sprintf("/users/%s", name), &user); err != nil {
 			return err
 		}
 

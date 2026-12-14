@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdh"
 	"crypto/ecdsa"
@@ -50,9 +51,9 @@ func TestIDPCheckECEncryptionKeys(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = tc.cert, tc.key
+			test.Config().EncryptionCertificate, test.Config().EncryptionKey = tc.cert, tc.key
 
-			err := test.IDP.CheckEncryptionKeys()
+			err := test.IDP.CheckEncryptionKeys(context.Background())
 			if tc.err == "" {
 				require.NoError(t, err)
 
@@ -69,7 +70,7 @@ func TestIDPMetadataPublishesECEncryptionKey(t *testing.T) {
 
 	test := ecdhIDP(t, key, cert)
 
-	descriptors := encryptionKeyDescriptors(test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors)
+	descriptors := encryptionKeyDescriptors(test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors)
 	require.Len(t, descriptors, 1)
 
 	algorithms := make([]string, 0, len(descriptors[0].EncryptionMethods))
@@ -79,9 +80,9 @@ func TestIDPMetadataPublishesECEncryptionKey(t *testing.T) {
 
 	assert.Equal(t, algorithms, []string{aes128GCM, aes192GCM, aes256GCM, aes128CBC, aes192CBC, aes256CBC, ecdhES, kwAES256, kwAES192, kwAES128})
 
-	test.IDP.KeyWrapMethods = []string{kwAES128}
+	test.Config().KeyWrapMethods = []string{kwAES128}
 
-	descriptors = encryptionKeyDescriptors(test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors)
+	descriptors = encryptionKeyDescriptors(test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors)
 	assert.Equal(t, descriptors[0].EncryptionMethods[len(descriptors[0].EncryptionMethods)-1].Algorithm, kwAES128)
 }
 
@@ -89,11 +90,11 @@ func TestIDPDoesNotDecryptWithECSigningKey(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.Key, test.IDP.Certificate = key, cert
+	test.Config().Key, test.Config().Certificate = key, cert
 
-	assert.Len(t, encryptionKeyDescriptors(test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors), 0)
+	assert.Len(t, encryptionKeyDescriptors(test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors), 0)
 
-	_, keys, err := test.IDP.encryptionKeys()
+	_, keys, err := test.IDP.encryptionKeys(context.Background())
 	require.NoError(t, err)
 	assert.Len(t, keys, 0)
 }
@@ -134,18 +135,18 @@ func TestIDPDecryptsWithRSAAndECKeysTogether(t *testing.T) {
 
 	for name, configure := range map[string]func(*IdentityProvider){
 		"ec published": func(idp *IdentityProvider) {
-			idp.EncryptionCertificate, idp.EncryptionKey = ecCert, ecAgreer
-			idp.DecryptionKeys = []DecryptionKey{{Certificate: rsaPair.Certificate, Key: rsaDecrypter}}
+			idpConfig(idp).EncryptionCertificate, idpConfig(idp).EncryptionKey = ecCert, ecAgreer
+			idpConfig(idp).DecryptionKeys = []DecryptionKey{{Certificate: rsaPair.Certificate, Key: rsaDecrypter}}
 		},
 		"rsa published": func(idp *IdentityProvider) {
-			idp.EncryptionCertificate, idp.EncryptionKey = rsaPair.Certificate, rsaDecrypter
-			idp.DecryptionKeys = []DecryptionKey{{Certificate: ecCert, Key: ecAgreer}}
+			idpConfig(idp).EncryptionCertificate, idpConfig(idp).EncryptionKey = rsaPair.Certificate, rsaDecrypter
+			idpConfig(idp).DecryptionKeys = []DecryptionKey{{Certificate: ecCert, Key: ecAgreer}}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			configure(&test.IDP)
-			require.NoError(t, test.IDP.CheckEncryptionKeys())
+			require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
 
 			for _, cert := range []*x509.Certificate{ecCert, rsaPair.Certificate} {
 				ecAgreer.calls, rsaDecrypter.calls = 0, 0
@@ -176,9 +177,9 @@ func TestIDPChoosesECKeyByRecipientKeyInfo(t *testing.T) {
 	firstAgreer, secondAgreer := &hsmKeyAgreer{key: first}, &hsmKeyAgreer{key: second}
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = firstCert, firstAgreer
-	test.IDP.DecryptionKeys = []DecryptionKey{{Certificate: secondCert, Key: secondAgreer}}
-	require.NoError(t, test.IDP.CheckEncryptionKeys())
+	test.Config().EncryptionCertificate, test.Config().EncryptionKey = firstCert, firstAgreer
+	test.Config().DecryptionKeys = []DecryptionKey{{Certificate: secondCert, Key: secondAgreer}}
+	require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
 
 	encryptedID, err := encrypterToIDPKey(t, test, secondCert).encryptNameID(&testEncryptedNameID)
 	require.NoError(t, err)
@@ -207,7 +208,7 @@ func TestIDPRefusesECDHItDoesNotAllow(t *testing.T) {
 		err       string
 	}{
 		"key wrap the identity provider excludes": {
-			func(idp *IdentityProvider) { idp.KeyWrapMethods = []string{kwAES128} }, nil,
+			func(idp *IdentityProvider) { idpConfig(idp).KeyWrapMethods = []string{kwAES128} }, nil,
 			`the key wrap algorithm "http://www.w3.org/2001/04/xmlenc#kw-aes256" is not allowed`,
 		},
 		"sha-1 key derivation": {nil, func(k *etree.Element) {
@@ -269,8 +270,8 @@ func TestIDPRefusesEncryptedKeyOfAnotherType(t *testing.T) {
 	ecAgreer := &hsmKeyAgreer{key: ecKey}
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = ecCert, ecAgreer
-	require.NoError(t, test.IDP.CheckEncryptionKeys())
+	test.Config().EncryptionCertificate, test.Config().EncryptionKey = ecCert, ecAgreer
+	require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
 
 	encryptedID, err := encrypterToIDPKey(t, test, encryptionTestPair(t, 0, "rsa").Certificate).encryptNameID(&testEncryptedNameID)
 	require.NoError(t, err)
@@ -370,10 +371,10 @@ func ecdhIDP(t *testing.T, key crypto.PrivateKey, cert *x509.Certificate) *Ident
 	t.Helper()
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = cert, key
-	require.NoError(t, test.IDP.CheckEncryptionKeys())
+	test.Config().EncryptionCertificate, test.Config().EncryptionKey = cert, key
+	require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return test
 }
@@ -381,19 +382,19 @@ func ecdhIDP(t *testing.T, key crypto.PrivateKey, cert *x509.Certificate) *Ident
 func encrypterToIDPKey(t *testing.T, test *IdentityProviderTest, cert *x509.Certificate) *elementEncrypter {
 	t.Helper()
 
-	policy, err := test.IDP.encryptionPolicy()
+	policy, err := test.IDP.encryptionPolicy(context.Background())
 	require.NoError(t, err)
 
 	encrypter, err := policy.encrypterFor(nil, Issuance{}, cert.PublicKey)
 	require.NoError(t, err)
 
-	return &elementEncrypter{certificate: cert, publicKey: cert.PublicKey, encrypter: encrypter, recipient: test.IDP.entityID()}
+	return &elementEncrypter{certificate: cert, publicKey: cert.PublicKey, encrypter: encrypter, recipient: test.IDP.entityID(context.Background())}
 }
 
 func decryptAtIDP(t *testing.T, test *IdentityProviderTest, encryptedID *etree.Element) (*NameID, error) {
 	t.Helper()
 
-	decrypter, err := test.IDP.elementDecrypter()
+	decrypter, err := test.IDP.elementDecrypter(context.Background())
 	require.NoError(t, err)
 
 	return decrypter.decryptNameID(reparse(t, encryptedID))

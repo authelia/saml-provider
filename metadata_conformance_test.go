@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"math"
@@ -88,7 +89,7 @@ func TestMetadataOmitsUnsetAttributes(t *testing.T) {
 	assert.NotContains(t, out, "cacheDuration")
 	assert.NotContains(t, out, " ID=")
 	assert.True(t, parsed.ValidUntil.IsZero())
-	assert.NotNil(t, (&IdentityProvider{Clock: testClock{}}).CurrentMetadata(parsed, time.Now()))
+	assert.NotNil(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), parsed, time.Now()))
 
 	buf, err := json.Marshal(metadata)
 	require.NoError(t, err)

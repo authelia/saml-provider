@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -56,24 +57,24 @@ func TestIDPRefusesECDHWithAnAlgorithmTheServiceProviderDoesNotList(t *testing.T
 }
 
 func TestIDPECDHConfiguration(t *testing.T) {
-	encryptedData, err := ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idp.KeyWrapMethods = []string{kwAES128, kwAES256} }, nil)
+	encryptedData, err := ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idpConfig(idp).KeyWrapMethods = []string{kwAES128, kwAES256} }, nil)
 	require.NoError(t, err)
 	checkECDHNegotiated(t, encryptedData, aes128GCM, kwAES128)
 
-	_, err = ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idp.KeyWrapMethods = []string{kwAES128} }, nil, method(kwAES256))
+	_, err = ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idpConfig(idp).KeyWrapMethods = []string{kwAES128} }, nil, method(kwAES256))
 	assert.ErrorContains(t, err, "lists no key wrap algorithm")
 
-	_, err = ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idp.KeyWrapMethods = []string{kwTripleDES} }, nil)
-	assert.ErrorContains(t, err, "IdentityProvider.KeyWrapMethods")
+	_, err = ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idpConfig(idp).KeyWrapMethods = []string{kwTripleDES} }, nil)
+	assert.ErrorContains(t, err, "IdentityProviderConfig.KeyWrapMethods")
 
 	encryptedData, err = ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) {
-		idp.KeyTransportMethods = []string{rsaOAEP11}
-		idp.KeyTransportDigestMethods = []string{digestSHA512}
+		idpConfig(idp).KeyTransportMethods = []string{rsaOAEP11}
+		idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA512}
 	}, nil)
 	require.NoError(t, err)
 	checkECDHNegotiated(t, encryptedData, aes128GCM, kwAES256)
 
-	encryptedData, err = ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idp.ContentEncryptionMethods = []string{aes256CBC} }, nil)
+	encryptedData, err = ecdhNegotiatedAssertion(t, func(idp *IdentityProvider) { idpConfig(idp).ContentEncryptionMethods = []string{aes256CBC} }, nil)
 	require.NoError(t, err)
 	checkECDHNegotiated(t, encryptedData, aes256CBC, kwAES256)
 }
@@ -110,7 +111,7 @@ func TestIssuanceChoosesECDH(t *testing.T) {
 func TestElementEncrypterECDH(t *testing.T) {
 	key, cert := ecdhKey()
 
-	policy, err := (&IdentityProvider{Clock: testClock{}}).encryptionPolicy()
+	policy, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).encryptionPolicy(context.Background())
 	require.NoError(t, err)
 
 	encrypter, err := policy.encrypterFor(nil, Issuance{}, cert.PublicKey)
@@ -202,7 +203,7 @@ func ecdhNegotiatedAssertion(t *testing.T, configure func(*IdentityProvider), is
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
 
 	descriptor := KeyDescriptor{Use: "encryption", EncryptionMethods: methods}
 	descriptor.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}

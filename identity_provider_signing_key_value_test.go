@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/rsa"
 	"encoding/xml"
 	"net/http"
@@ -79,14 +80,14 @@ func TestValidateHoldsKeyValueKeyToSignatureMethods(t *testing.T) {
 
 	t.Run("post", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
-		test.IDP.SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
+		test.Config().SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 
 		assert.Contains(t, errorText(validatePost(t, test, signedPostBody(t, &test.SP, nil))), "is not allowed")
 	})
 
 	t.Run("redirect", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
-		test.IDP.SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
+		test.Config().SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 
 		assert.Contains(t, errorText(validateURL(t, test, signedRedirectURL(t, test).String())), "is not allowed")
 	})
@@ -109,7 +110,7 @@ func TestSigningKeysSkipKeyValueOfAnotherType(t *testing.T) {
 	assert.True(t, key.PublicKey.Equal(keys[0].publicKey))
 
 	test := signatureTestIDP(t)
-	test.IDP.WantAuthnRequestsSigned = true
+	test.Config().WantAuthnRequestsSigned = true
 
 	metadata := test.SP.Metadata()
 	for i := range metadata.SPSSODescriptors {
@@ -252,7 +253,7 @@ func signingKeyValueIDP(t *testing.T, key *rsa.PrivateKey, published *rsa.Public
 	t.Helper()
 
 	test := signatureTestIDP(t)
-	test.IDP.WantAuthnRequestsSigned = true
+	test.Config().WantAuthnRequestsSigned = true
 	test.SP.Key = key
 
 	metadata := signingKeyValueMetadata(t, &test.SP, KeyInfo{KeyValues: []KeyValue{NewRSAKeyValue(published)}})
@@ -269,8 +270,8 @@ func signingKeyValueIDP(t *testing.T, key *rsa.PrivateKey, published *rsa.Public
 }
 
 func useServiceProviderMetadata(test *IdentityProviderTest, metadata *EntityDescriptor) {
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 }
 

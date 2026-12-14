@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -17,19 +18,19 @@ import (
 // §2.4.1. A validUntil has passed once it is MaxClockSkew before now, as the clock of whoever published
 // the metadata may be behind (SAML2Int SDP-G01). The zero time counts as no validUntil, as earlier
 // versions of this package wrote it for a descriptor that had none.
-func (idp *IdentityProvider) CurrentMetadata(metadata *EntityDescriptor, now time.Time) *EntityDescriptor {
+func (idp *IdentityProvider) CurrentMetadata(ctx context.Context, metadata *EntityDescriptor, now time.Time) *EntityDescriptor {
 	if metadata == nil {
 		return nil
 	}
 
-	if idp.clockSkew().expiredAt(metadata.ValidUntil, now) {
+	if idp.clockSkew(ctx).expiredAt(metadata.ValidUntil, now) {
 		return nil
 	}
 
 	current := *metadata
 
 	current.SPSSODescriptors = slices.DeleteFunc(slices.Clone(metadata.SPSSODescriptors), func(descriptor SPSSODescriptor) bool {
-		return idp.clockSkew().roleExpiredAt(descriptor.ValidUntil, now)
+		return idp.clockSkew(ctx).roleExpiredAt(descriptor.ValidUntil, now)
 	})
 	if len(current.SPSSODescriptors) == 0 {
 		return nil
@@ -43,19 +44,19 @@ func (idp *IdentityProvider) CurrentMetadata(metadata *EntityDescriptor, now tim
 // entity. A provider may find that by a lookup which ignores case, for example, but entity IDs are compared exactly
 // (SAMLCore §1.3.1), and the assertion would be for an entity that didn't ask for it.
 func (idp *IdentityProvider) serviceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-	metadata, err := idp.ServiceProviderProvider.GetServiceProvider(r, serviceProviderID)
+	metadata, err := idp.registeredMetadata(requestContext(r), serviceProviderID)
 	if err != nil {
 		return nil, err
 	}
 
-	if metadata != nil && metadata.EntityID != serviceProviderID {
+	if metadata.EntityID != serviceProviderID {
 		idp.observe(r, requestState{serviceProvider: serviceProviderID}.warning(EventMetadataMismatch,
 			ErrUnknownServiceProvider.WithDebugf("the metadata returned for service provider %q is of %q", serviceProviderID, metadata.EntityID)))
 
 		return nil, os.ErrNotExist
 	}
 
-	current := idp.CurrentMetadata(metadata, idp.now())
+	current := idp.CurrentMetadata(requestContext(r), metadata, idp.now(requestContext(r)))
 	if current == nil {
 		idp.observe(r, requestState{serviceProvider: serviceProviderID}.warning(EventMetadataExpired,
 			ErrUnknownServiceProvider.WithDebugf("the metadata of service provider %q has expired", serviceProviderID)))
@@ -64,6 +65,34 @@ func (idp *IdentityProvider) serviceProvider(r *http.Request, serviceProviderID 
 	}
 
 	return current, nil
+}
+
+// registeredMetadata returns the metadata of the service provider or affiliation that the ServiceProviderProvider has for
+// the entity ID, or [os.ErrNotExist] if it has none.
+func (idp *IdentityProvider) registeredMetadata(ctx context.Context, entityID string) (*EntityDescriptor, error) {
+	registered, err := idp.Store.GetServiceProvider(ctx, entityID)
+	if err != nil {
+		return nil, err
+	}
+
+	if registered == nil {
+		return nil, os.ErrNotExist
+	}
+
+	metadata := registered.GetMetadata()
+	if metadata == nil {
+		return nil, os.ErrNotExist
+	}
+
+	if _, ok := registered.(*EntityDescriptor); ok {
+		return metadata, nil
+	}
+
+	// The metadata belongs to the application, which may share it, so the registration is set on a copy.
+	carrier := *metadata
+	carrier.registration = registered
+
+	return &carrier, nil
 }
 
 // ParseServiceProviderMetadata parses the metadata of a service provider. If data is a group of
@@ -197,8 +226,8 @@ func earliestValidUntil(a, b time.Time) time.Time {
 // to register it: a key descriptor has an unrecognized use, the metadata has expired at now, or the
 // identity provider would refuse to send a response to every HTTP-POST assertion consumer service that
 // has not expired, as the service could then never receive an assertion. See
-// IdentityProvider.AllowInsecureServiceProviderEndpoints.
-func (idp *IdentityProvider) CheckServiceProviderMetadata(metadata *EntityDescriptor, now time.Time) error {
+// IdentityProviderConfig.AllowInsecureServiceProviderEndpoints.
+func (idp *IdentityProvider) CheckServiceProviderMetadata(ctx context.Context, metadata *EntityDescriptor, now time.Time) error {
 	for _, descriptor := range metadata.SPSSODescriptors {
 		for _, keyDescriptor := range descriptor.KeyDescriptors {
 			switch keyDescriptor.Use {
@@ -214,7 +243,7 @@ func (idp *IdentityProvider) CheckServiceProviderMetadata(metadata *EntityDescri
 	}
 
 	// Only the descriptors that have not expired are served, so only their endpoints are checked.
-	current := idp.CurrentMetadata(metadata, now)
+	current := idp.CurrentMetadata(ctx, metadata, now)
 	if current == nil {
 		return errors.New("the metadata has expired")
 	}
@@ -227,7 +256,7 @@ func (idp *IdentityProvider) CheckServiceProviderMetadata(metadata *EntityDescri
 				continue
 			}
 
-			if err := idp.CheckServiceProviderEndpoint(endpoint.Location); err != nil {
+			if err := idp.CheckServiceProviderEndpoint(ctx, endpoint.Location); err != nil {
 				refused = err
 				continue
 			}

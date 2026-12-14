@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"io"
@@ -51,7 +52,7 @@ func TestQueryEndToEnd(t *testing.T) {
 		response := e.post(t, sp, e.attributeService, query.Element())
 		assertQueryStatus(t, response, StatusSuccess, "")
 		assert.Equal(t, response.Response.InResponseTo, query.ID)
-		assert.Equal(t, response.Response.Issuer.Value, f.test.IDP.MetadataURL.String())
+		assert.Equal(t, response.Response.Issuer.Value, f.test.Config().MetadataURL.String())
 		require.Len(t, response.Assertions, 1)
 		assert.Equal(t, response.Encrypted, 1)
 
@@ -190,7 +191,7 @@ type queryE2ESessionProvider struct {
 	session *Session
 }
 
-func (p *queryE2ESessionProvider) GetSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+func (p *queryE2ESessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 	return p.session
 }
 
@@ -199,7 +200,7 @@ func (p *queryE2ESessionProvider) matches(req *IdpQueryRequest, nameID *NameID) 
 		nameID.SPNameQualifier == req.ServiceProviderMetadata.EntityID
 }
 
-func (p *queryE2ESessionProvider) GetQuerySubject(_ *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
+func (p *queryE2ESessionProvider) GetQuerySubject(_ context.Context, _ *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
 	if !p.matches(req, nameID) {
 		return nil, nil
 	}
@@ -207,7 +208,7 @@ func (p *queryE2ESessionProvider) GetQuerySubject(_ *http.Request, req *IdpQuery
 	return p.session, nil
 }
 
-func (p *queryE2ESessionProvider) GetAuthnSessions(_ *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
+func (p *queryE2ESessionProvider) GetAuthnSessions(_ context.Context, _ *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
 	if !p.matches(req, nameID) {
 		return nil, nil
 	}
@@ -241,19 +242,19 @@ func newQueryE2E(t *testing.T) *queryE2E {
 	session.AuthnContextClassRef = strongClass
 
 	idp := &e.f.test.IDP
-	idp.SessionProvider = &queryE2ESessionProvider{session: session}
-	idp.MetadataURL = mustParseURL(e.server.URL + "/saml/metadata")
-	idp.SSOURL = mustParseURL(e.server.URL + "/saml/sso")
-	idp.AttributeServiceURL = mustParseURL(e.server.URL + "/saml/attributes")
-	idp.AuthnQueryServiceURL = mustParseURL(e.server.URL + "/saml/authn-query")
-	idp.AssertionIDRequestServiceURL = mustParseURL(e.server.URL + "/saml/assertion-id")
+	useSessionProvider(idp, &queryE2ESessionProvider{session: session})
+	idpConfig(idp).MetadataURL = mustParseURL(e.server.URL + "/saml/metadata")
+	idpConfig(idp).SSOURL = mustParseURL(e.server.URL + "/saml/sso")
+	idpConfig(idp).AttributeServiceURL = mustParseURL(e.server.URL + "/saml/attributes")
+	idpConfig(idp).AuthnQueryServiceURL = mustParseURL(e.server.URL + "/saml/authn-query")
+	idpConfig(idp).AssertionIDRequestServiceURL = mustParseURL(e.server.URL + "/saml/assertion-id")
 
-	handler = idp.Handler()
+	handler = idp.Handler(context.Background())
 
 	e.f.test.SP.AuthnNameIDFormat = EmailAddressNameIDFormat
 	e.f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat), requested(affiliationAttributeName, uriAttrNameFormat))
 
-	res, err := http.Get(idp.MetadataURL.String())
+	res, err := http.Get(idpConfig(idp).MetadataURL.String())
 	require.NoError(t, err)
 
 	defer res.Body.Close()

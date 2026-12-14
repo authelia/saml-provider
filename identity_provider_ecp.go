@@ -63,7 +63,7 @@ func (idp *IdentityProvider) ServeECP(w http.ResponseWriter, r *http.Request) {
 		IDP:           idp,
 		HTTPRequest:   r,
 		RequestBuffer: soap.Body,
-		Now:           idp.now(),
+		Now:           idp.now(requestContext(r)),
 		binding:       SOAPBinding,
 	}
 
@@ -73,7 +73,7 @@ func (idp *IdentityProvider) ServeECP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provider, ok := idp.SessionProvider.(ECPSessionProvider)
+	provider, ok := idp.Config.GetSessionProvider(requestContext(r)).(ECPSessionProvider)
 	if !ok {
 		req.fail(w, EventECP, ErrNotImplemented.WithDebug("cannot serve ECP request: the session provider does not implement ECPSessionProvider"))
 
@@ -88,7 +88,7 @@ func (idp *IdentityProvider) ServeECP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session := provider.GetECPSession(w, r, req)
+	session := provider.GetECPSession(requestContext(r), w, r, req)
 	if session == nil {
 		return
 	}
@@ -166,7 +166,7 @@ func (req *IdpAuthnRequest) writeECPResponse(w http.ResponseWriter) error {
 		return fmt.Errorf("%w: no validated assertion consumer service", ErrResponseNotBuilt)
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(req.ACSEndpoint.Location); err != nil {
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
 		req.ResponseEl, req.responseParticipant = nil, nil
 
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)

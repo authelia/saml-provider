@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/xml"
 	"errors"
@@ -23,19 +24,19 @@ const metadataNamespace = "urn:oasis:names:tc:SAML:2.0:metadata"
 // refers to the ID of the EntityDescriptor, which is random for each call (SAMLMeta §3.1.2), and is its first
 // child, as the schema requires. The document isn't cached, so it is signed again for every call. It returns an
 // error if MetadataInfo is not valid, see MetadataInfo.Validate.
-func (idp *IdentityProvider) SignedMetadata() ([]byte, error) {
-	if err := idp.checkMetadataInfo(); err != nil {
+func (idp *IdentityProvider) SignedMetadata(ctx context.Context) ([]byte, error) {
+	if err := idp.checkMetadataInfo(ctx); err != nil {
 		return nil, err
 	}
 
 	// The signing context is made first, so that a key or certificate which is not set is refused before Metadata
 	// reads the certificate.
-	signingContext, err := idp.signingContext()
+	signingContext, err := idp.signingContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return signMetadata(idp.Metadata(), signingContext)
+	return signMetadata(idp.Metadata(ctx), signingContext)
 }
 
 // SignedMetadata returns the metadata of the service provider as an XML document whose EntityDescriptor has an

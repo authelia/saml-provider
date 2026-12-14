@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,7 @@ import (
 
 func TestPersistentNameIDIsStableAndQualified(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDProvider = persistentTestProvider()
+	test.Config().NameIDProvider = persistentTestProvider()
 
 	first, err := nameIDTestRequest(test, persistentPolicy(true)).resolveNameID(&Session{ID: "one", Index: "i1", UserName: "alice", UserEmail: "alice@example.com"})
 	require.NoError(t, err)
@@ -34,27 +35,27 @@ func TestPersistentNameIDIsStableAndQualified(t *testing.T) {
 }
 
 func TestPersistentNameIDKnownAnswer(t *testing.T) {
-	provider, _ := managedTestProvider()
+	provider, store := managedTestProvider()
 	alice := &Session{UserName: "alice"}
 
-	first, err := provider.NameID(nil, persistentRequest(persistentTestSP, true), alice)
+	first, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
 	require.NoError(t, err)
 	assert.Equal(t, first.Value, "m7gc2dz7n2xz56d2h6dwa5oqt4exvqgayhr3ypq3roachqp3ttka")
 
-	require.NoError(t, provider.TerminateNameID(nil, &IdpManageNameIDRequest{
-		IDP:                     &IdentityProvider{Clock: testClock{}, EntityID: persistentTestIDP},
+	require.NoError(t, provider.TerminateNameID(context.Background(), nil, &IdpManageNameIDRequest{
+		IDP:                     persistentTestIdentityProvider(store),
 		ServiceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
 		Request:                 ManageNameIDRequest{NameID: first, Terminate: true},
 	}))
 
-	second, err := provider.NameID(nil, persistentRequest(persistentTestSP, true), alice)
+	second, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
 	require.NoError(t, err)
 	assert.Equal(t, second.Value, "5shklk6ovey5fwl4w53cuaiq7437drgedu4blmvucdm67r3numyq")
 }
 
 func TestPersistentNameIDDiffers(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDProvider = persistentTestProvider()
+	test.Config().NameIDProvider = persistentTestProvider()
 
 	alice := &Session{ID: "s", UserName: "alice"}
 
@@ -75,8 +76,8 @@ func TestPersistentNameIDDiffers(t *testing.T) {
 	})
 
 	t.Run("for each identity provider", func(t *testing.T) {
-		idp := test.IDP
-		idp.EntityID = "https://login.example.com"
+		idp := *cloneIDP(&test.IDP)
+		idpConfig(&idp).EntityID = "https://login.example.com"
 
 		req := nameIDTestRequest(test, persistentPolicy(true))
 		req.IDP = &idp
@@ -88,7 +89,7 @@ func TestPersistentNameIDDiffers(t *testing.T) {
 	})
 
 	t.Run("for each secret", func(t *testing.T) {
-		test.IDP.NameIDProvider = PersistentNameIDProvider{Secret: []byte("another secret of thirty-two byte")}
+		test.Config().NameIDProvider = PersistentNameIDProvider{Secret: []byte("another secret of thirty-two byte")}
 
 		other, err := nameIDTestRequest(test, persistentPolicy(true)).resolveNameID(alice)
 		require.NoError(t, err)
@@ -98,10 +99,10 @@ func TestPersistentNameIDDiffers(t *testing.T) {
 	t.Run("for a boundary that moves", func(t *testing.T) {
 		provider := persistentTestProvider()
 
-		a, err := provider.NameID(nil, persistentRequest("https://sp.example.com/a", true), &Session{UserName: "lice"})
+		a, err := provider.NameID(context.Background(), nil, persistentRequest("https://sp.example.com/a", true), &Session{UserName: "lice"})
 		require.NoError(t, err)
 
-		b, err := provider.NameID(nil, persistentRequest("https://sp.example.com/", true), &Session{UserName: "alice"})
+		b, err := provider.NameID(context.Background(), nil, persistentRequest("https://sp.example.com/", true), &Session{UserName: "alice"})
 		require.NoError(t, err)
 		assert.True(t, a.Value != b.Value)
 	})
@@ -109,7 +110,7 @@ func TestPersistentNameIDDiffers(t *testing.T) {
 
 func TestPersistentNameIDAffiliation(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDProvider = persistentTestProvider()
+	test.Config().NameIDProvider = persistentTestProvider()
 
 	withAffiliation(test, func(entity *EntityDescriptor) {
 		entity.AffiliationDescriptor.AffiliateMembers = append(entity.AffiliationDescriptor.AffiliateMembers, persistentTestOther)
@@ -139,15 +140,15 @@ func TestPersistentNameIDPrincipal(t *testing.T) {
 	provider := persistentTestProvider()
 	req := persistentRequest(persistentTestSP, true)
 
-	byName, err := provider.NameID(nil, req, &Session{UserName: "alice"})
+	byName, err := provider.NameID(context.Background(), nil, req, &Session{UserName: "alice"})
 	require.NoError(t, err)
 
 	t.Run("the subject identifier comes first", func(t *testing.T) {
-		bySubject, err := provider.NameID(nil, req, &Session{UserName: "alice", SubjectID: "u1234@example.com"})
+		bySubject, err := provider.NameID(context.Background(), nil, req, &Session{UserName: "alice", SubjectID: "u1234@example.com"})
 		require.NoError(t, err)
 		assert.True(t, bySubject.Value != byName.Value)
 
-		renamed, err := provider.NameID(nil, req, &Session{UserName: "alicia", SubjectID: "u1234@example.com"})
+		renamed, err := provider.NameID(context.Background(), nil, req, &Session{UserName: "alicia", SubjectID: "u1234@example.com"})
 		require.NoError(t, err)
 		assert.Equal(t, renamed.Value, bySubject.Value)
 	})
@@ -155,13 +156,13 @@ func TestPersistentNameIDPrincipal(t *testing.T) {
 	t.Run("custom", func(t *testing.T) {
 		provider.Principal = func(session *Session) string { return session.UserEmail }
 
-		byEmail, err := provider.NameID(nil, req, &Session{UserName: "alice", UserEmail: "alice@example.com"})
+		byEmail, err := provider.NameID(context.Background(), nil, req, &Session{UserName: "alice", UserEmail: "alice@example.com"})
 		require.NoError(t, err)
 		assert.True(t, byEmail.Value != byName.Value)
 	})
 
 	t.Run("none", func(t *testing.T) {
-		_, err := persistentTestProvider().NameID(nil, req, &Session{ID: "s", NameID: "alice", UserEmail: "alice@example.com"})
+		_, err := persistentTestProvider().NameID(context.Background(), nil, req, &Session{ID: "s", NameID: "alice", UserEmail: "alice@example.com"})
 		assert.ErrorContains(t, err, "principal")
 		assert.False(t, errors.Is(err, ErrInvalidNameIDPolicy))
 	})
@@ -175,7 +176,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 		provider := PersistentNameIDProvider{Secret: []byte("short")}
 		assert.ErrorContains(t, provider.Validate(), "Secret")
 
-		_, err := provider.NameID(nil, req, alice)
+		_, err := provider.NameID(context.Background(), nil, req, alice)
 		assert.ErrorContains(t, err, "Secret")
 		assert.False(t, errors.Is(err, ErrInvalidNameIDPolicy))
 	})
@@ -184,7 +185,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 		req := req
 		req.NameQualifier = ""
 
-		_, err := persistentTestProvider().NameID(nil, req, alice)
+		_, err := persistentTestProvider().NameID(context.Background(), nil, req, alice)
 		assert.ErrorContains(t, err, "NameQualifier")
 	})
 
@@ -201,11 +202,27 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 
 	t.Run("managed without a store", func(t *testing.T) {
 		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
-		assert.ErrorContains(t, provider.Validate(), "Store")
+		idp := persistentTestIdentityProvider(nil)
 
-		_, err := provider.NameID(nil, req, alice)
-		assert.ErrorContains(t, err, "Store")
-		assert.False(t, errors.Is(err, ErrInvalidNameIDPolicy))
+		for _, idp := range []*IdentityProvider{nil, idp} {
+			req := req
+			req.IDP = idp
+
+			_, err := provider.NameID(context.Background(), nil, req, alice)
+			assert.ErrorContains(t, err, "PersistentNameIDStore")
+			assert.False(t, errors.Is(err, ErrInvalidNameIDPolicy))
+		}
+
+		manage := &IdpManageNameIDRequest{
+			IDP:                     idp,
+			ServiceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
+			Request:                 ManageNameIDRequest{NameID: &NameID{Value: "value"}},
+		}
+		assert.ErrorContains(t, provider.SetSPProvidedID(context.Background(), nil, manage, "alias"), "PersistentNameIDStore")
+		assert.ErrorContains(t, provider.TerminateNameID(context.Background(), nil, manage), "PersistentNameIDStore")
+
+		_, err := provider.SPProvidedID(context.Background(), nil, idp, persistentTestSP, &NameID{NameQualifier: persistentTestIDP, Value: "value"})
+		assert.ErrorContains(t, err, "PersistentNameIDStore")
 	})
 
 	t.Run("managed", func(t *testing.T) {
@@ -216,7 +233,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 
 func TestPersistentNameIDProviderFallback(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDProvider = persistentTestProvider()
+	test.Config().NameIDProvider = persistentTestProvider()
 
 	transient, email := string(TransientNameIDFormat), string(EmailAddressNameIDFormat)
 	session := &Session{ID: "s", UserName: "alice", NameID: "alice@example.com", NameIDFormat: email}
@@ -268,7 +285,7 @@ func TestPersistentNameIDProviderFallback(t *testing.T) {
 		provider := persistentTestProvider()
 		provider.Fallback = DefaultNameIDProvider{Formats: []string{email, transient}}
 
-		assert.Equal(t, provider.NameIDFormats(), []string{string(PersistentNameIDFormat), email, transient})
+		assert.Equal(t, provider.NameIDFormats(context.Background()), []string{string(PersistentNameIDFormat), email, transient})
 	})
 }
 
@@ -277,29 +294,29 @@ func TestPersistentNameIDMetadata(t *testing.T) {
 
 	t.Run("derived", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = persistentTestProvider()
+		test.Config().NameIDProvider = persistentTestProvider()
 
-		assert.Equal(t, test.IDP.Metadata().IDPSSODescriptors[0].NameIDFormats, []NameIDFormat{persistent, transient})
+		assert.Equal(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDFormats, []NameIDFormat{persistent, transient})
 	})
 
 	t.Run("managed", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider, _ = managedTestProvider()
+		test.Config().NameIDProvider, test.Store().PersistentNameIDStore = managedTestProvider()
 
-		assert.Equal(t, test.IDP.Metadata().IDPSSODescriptors[0].NameIDFormats, []NameIDFormat{persistent, transient})
+		assert.Equal(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDFormats, []NameIDFormat{persistent, transient})
 	})
 
 	t.Run("no duplicates", func(t *testing.T) {
 		provider := persistentTestProvider()
 		provider.Fallback = DefaultNameIDProvider{Formats: []string{string(PersistentNameIDFormat), string(TransientNameIDFormat)}}
 
-		assert.Equal(t, provider.NameIDFormats(), []string{string(PersistentNameIDFormat), string(TransientNameIDFormat)})
+		assert.Equal(t, provider.NameIDFormats(context.Background()), []string{string(PersistentNameIDFormat), string(TransientNameIDFormat)})
 	})
 }
 
 func TestPersistentNameIDDerivedIgnoresAllowCreate(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDProvider = persistentTestProvider()
+	test.Config().NameIDProvider = persistentTestProvider()
 
 	alice := &Session{ID: "s", UserName: "alice"}
 	persistent := string(PersistentNameIDFormat)
@@ -322,7 +339,8 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 	t.Run("refused until allowed", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider, store := managedTestProvider()
-		test.IDP.NameIDProvider = provider
+		test.Config().NameIDProvider = provider
+		test.Store().PersistentNameIDStore = store
 
 		_, err := nameIDTestRequest(test, persistentPolicy(false)).resolveNameID(alice)
 		assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "%v", err)
@@ -341,19 +359,19 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 	})
 
 	t.Run("same as derived", func(t *testing.T) {
-		managed, _ := managedTestProvider()
+		managed, store := managedTestProvider()
 
-		stored, err := managed.NameID(nil, persistentRequest(persistentTestSP, true), alice)
+		stored, err := managed.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
 		require.NoError(t, err)
 
-		derived, err := persistentTestProvider().NameID(nil, persistentRequest(persistentTestSP, true), alice)
+		derived, err := persistentTestProvider().NameID(context.Background(), nil, persistentRequest(persistentTestSP, true), alice)
 		require.NoError(t, err)
 		assert.Equal(t, stored, derived)
 	})
 
 	t.Run("open format falls back to transient", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider, _ = managedTestProvider()
+		test.Config().NameIDProvider, test.Store().PersistentNameIDStore = managedTestProvider()
 
 		req := nameIDTestRequest(test, nil)
 		req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
@@ -367,7 +385,8 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider, store := managedTestProvider()
 		provider.IgnoreAllowCreate = true
-		test.IDP.NameIDProvider = provider
+		test.Config().NameIDProvider = provider
+		test.Store().PersistentNameIDStore = store
 
 		nameID, err := nameIDTestRequest(test, persistentPolicy(false)).resolveNameID(alice)
 		require.NoError(t, err)
@@ -378,29 +397,30 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 	t.Run("stored value survives another secret", func(t *testing.T) {
 		provider, store := managedTestProvider()
 
-		before, err := provider.NameID(nil, persistentRequest(persistentTestSP, true), alice)
+		before, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
 		require.NoError(t, err)
 
 		provider.Secret = []byte("another secret of thirty-two byte")
 
-		after, err := provider.NameID(nil, persistentRequest(persistentTestSP, false), alice)
+		after, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, false, store), alice)
 		require.NoError(t, err)
 		assert.Equal(t, after, before)
 
-		created, err := provider.NameID(nil, persistentRequest(persistentTestOther, true), alice)
+		created, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestOther, true, store), alice)
 		require.NoError(t, err)
 		assert.Equal(t, store.Len(), 2)
 
-		derived, err := persistentTestProvider().NameID(nil, persistentRequest(persistentTestOther, true), alice)
+		derived, err := persistentTestProvider().NameID(context.Background(), nil, persistentRequest(persistentTestOther, true), alice)
 		require.NoError(t, err)
 		assert.True(t, created.Value != derived.Value)
 	})
 
 	t.Run("store failure", func(t *testing.T) {
 		boom := errors.New("boom")
-		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider(), Store: failingPersistentNameIDStore{boom}}
+		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
+		store := failingPersistentNameIDStore{boom}
 
-		_, err := provider.NameID(nil, persistentRequest(persistentTestSP, true), alice)
+		_, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
 		assert.True(t, errors.Is(err, boom))
 		assert.False(t, errors.Is(err, ErrInvalidNameIDPolicy))
 	})
@@ -409,41 +429,131 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 func TestMemoryPersistentNameIDStore(t *testing.T) {
 	store := &MemoryPersistentNameIDStore{}
 
-	_, err := store.GetPersistentNameID(nil, "idp", "sp", "alice")
+	_, err := store.GetPersistentNameID(context.Background(), "idp", "sp", "alice")
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 
-	_, err = store.FindPersistentNameID(nil, "idp", "sp", "v1")
+	_, err = store.FindPersistentNameID(context.Background(), "idp", "sp", "v1")
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 
-	record := PersistentNameIDRecord{NameQualifier: "idp", SPNameQualifier: "sp", Principal: "alice", Value: "v1", SPProvidedIDs: map[string]string{"sp": "a"}}
-	require.NoError(t, store.SavePersistentNameID(nil, record))
+	record := PersistentNameIDRecord{NameQualifier: "idp", SPNameQualifier: "sp", Principal: "alice", Value: "v1", Revision: 1, SPProvidedIDs: map[string]string{"sp": "a"}}
+	require.NoError(t, store.SavePersistentNameID(context.Background(), record))
 
 	record.SPProvidedIDs["sp"] = "changed"
 
-	got, err := store.GetPersistentNameID(nil, "idp", "sp", "alice")
+	got, err := store.GetPersistentNameID(context.Background(), "idp", "sp", "alice")
 	require.NoError(t, err)
 	assert.Equal(t, got.SPProvidedIDs["sp"], "a")
 
 	got.SPProvidedIDs["sp"] = "changed"
 
-	found, err := store.FindPersistentNameID(nil, "idp", "sp", "v1")
+	found, err := store.FindPersistentNameID(context.Background(), "idp", "sp", "v1")
 	require.NoError(t, err)
 	assert.Equal(t, found.Principal, "alice")
 	assert.Equal(t, found.SPProvidedIDs["sp"], "a")
 
-	_, err = store.FindPersistentNameID(nil, "idp", "other", "v1")
+	_, err = store.FindPersistentNameID(context.Background(), "idp", "other", "v1")
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 
-	require.NoError(t, store.SavePersistentNameID(nil, PersistentNameIDRecord{NameQualifier: "idp", SPNameQualifier: "sp", Principal: "alice", Value: "v2", Generation: 1}))
+	require.NoError(t, store.SavePersistentNameID(context.Background(), PersistentNameIDRecord{NameQualifier: "idp", SPNameQualifier: "sp", Principal: "alice", Value: "v2", Generation: 1, Revision: 2}))
 	assert.Equal(t, store.Len(), 1)
 
-	_, err = store.FindPersistentNameID(nil, "idp", "sp", "v1")
+	_, err = store.FindPersistentNameID(context.Background(), "idp", "sp", "v1")
 	assert.True(t, errors.Is(err, os.ErrNotExist))
+}
+
+func TestMemoryPersistentNameIDStoreConflict(t *testing.T) {
+	store := &MemoryPersistentNameIDStore{}
+	record := PersistentNameIDRecord{NameQualifier: "idp", SPNameQualifier: "sp", Principal: "alice", Value: "v1"}
+
+	for _, step := range []struct {
+		revision uint64
+		conflict bool
+	}{{0, true}, {2, true}, {1, false}, {1, true}, {3, true}, {2, false}, {1, true}} {
+		record.Revision = step.revision
+		err := store.SavePersistentNameID(context.Background(), record)
+		assert.Equal(t, step.conflict, errors.Is(err, ErrPersistentNameIDConflict), "revision %d: %v", step.revision, err)
+	}
+
+	got, err := store.GetPersistentNameID(context.Background(), "idp", "sp", "alice")
+	require.NoError(t, err)
+	assert.Equal(t, uint64(2), got.Revision)
+}
+
+func TestManagedPersistentNameIDConcurrentChanges(t *testing.T) {
+	setup := func(t *testing.T) (ManagedPersistentNameIDProvider, *racingPersistentNameIDStore, *IdpManageNameIDRequest) {
+		store := &racingPersistentNameIDStore{}
+		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
+
+		nameID, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), &Session{NameID: "alice", UserName: "alice"})
+		require.NoError(t, err)
+
+		return provider, store, &IdpManageNameIDRequest{
+			IDP:                     persistentTestIdentityProvider(store),
+			ServiceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
+			Request:                 ManageNameIDRequest{NameID: nameID},
+		}
+	}
+
+	stored := func(t *testing.T, store *racingPersistentNameIDStore, req *IdpManageNameIDRequest) *PersistentNameIDRecord {
+		record, err := store.FindPersistentNameID(context.Background(), req.Request.NameID.NameQualifier, persistentTestSP, req.Request.NameID.Value)
+		require.NoError(t, err)
+
+		return record
+	}
+
+	t.Run("an alias does not undo a termination", func(t *testing.T) {
+		provider, store, req := setup(t)
+		store.beforeSave = func() { require.NoError(t, provider.TerminateNameID(context.Background(), nil, req)) }
+
+		assert.ErrorIs(t, provider.SetSPProvidedID(context.Background(), nil, req, "alias"), ErrUnknownPrincipal)
+		assert.True(t, stored(t, store, req).Terminated)
+	})
+
+	t.Run("a termination is repeated after an alias", func(t *testing.T) {
+		provider, store, req := setup(t)
+		store.beforeSave = func() { require.NoError(t, provider.SetSPProvidedID(context.Background(), nil, req, "alias")) }
+
+		require.NoError(t, provider.TerminateNameID(context.Background(), nil, req))
+
+		record := stored(t, store, req)
+		assert.True(t, record.Terminated)
+		assert.Empty(t, record.SPProvidedIDs)
+	})
+
+	t.Run("two first logins get one identifier", func(t *testing.T) {
+		store := &racingPersistentNameIDStore{}
+		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
+		other := provider
+		other.Secret = bytes.Repeat([]byte("x"), len(provider.Secret))
+
+		login := func(p ManagedPersistentNameIDProvider) *NameID {
+			nameID, err := p.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), &Session{NameID: "alice", UserName: "alice"})
+			require.NoError(t, err)
+
+			return nameID
+		}
+
+		var first *NameID
+
+		store.beforeSave = func() { first = login(other) }
+		second := login(provider)
+
+		require.NotNil(t, first)
+		assert.Equal(t, first, second)
+	})
+
+	t.Run("gives up", func(t *testing.T) {
+		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
+		store := conflictingPersistentNameIDStore{&MemoryPersistentNameIDStore{}}
+
+		_, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), &Session{NameID: "alice", UserName: "alice"})
+		assert.ErrorIs(t, err, ErrPersistentNameIDConflict)
+	})
 }
 
 func TestPersistentNameIDEncrypted(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
-	test.IDP.NameIDProvider = persistentTestProvider()
+	test.Config().NameIDProvider = persistentTestProvider()
 
 	withSPNameIDFormats(test, PersistentNameIDFormat)
 	req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
@@ -451,7 +561,7 @@ func TestPersistentNameIDEncrypted(t *testing.T) {
 
 	body := respond(t, req)
 
-	want, err := persistentTestProvider().NameID(nil, persistentRequest(persistentTestSP, true), encryptedPartsSession)
+	want, err := persistentTestProvider().NameID(context.Background(), nil, persistentRequest(persistentTestSP, true), encryptedPartsSession)
 	require.NoError(t, err)
 
 	sent := sentAssertionElement(t, test, body)
@@ -468,7 +578,7 @@ func TestPersistentNameIDEncrypted(t *testing.T) {
 func TestPersistentNameIDLogoutMatchesSession(t *testing.T) {
 	session := &Session{ID: "s", Index: "i1", UserName: "alice"}
 	test, provider, capture := newParticipantTest(t, session)
-	test.IDP.NameIDProvider = persistentTestProvider()
+	test.Config().NameIDProvider = persistentTestProvider()
 
 	w := serveParticipantSSO(t, test, persistentPolicy(true))
 	require.Equal(t, w.Code, http.StatusOK, w.Body.String())
@@ -513,18 +623,18 @@ func TestManagedPersistentNameIDSetSPProvidedID(t *testing.T) {
 			assert.Equal(t, again.Value, issued.Value)
 			assert.Equal(t, again.SPProvidedID, "sp-alias")
 
-			alias, err := provider.SPProvidedID(nil, persistentTestSP, issued)
+			alias, err := provider.SPProvidedID(context.Background(), nil, &test.IDP, persistentTestSP, issued)
 			require.NoError(t, err)
 			assert.Equal(t, alias, "sp-alias")
 
-			alias, err = provider.SPProvidedID(nil, persistentTestOther, issued)
+			alias, err = provider.SPProvidedID(context.Background(), nil, &test.IDP, persistentTestOther, issued)
 			require.NoError(t, err)
 			assert.Equal(t, alias, "")
 
 			unknown := *issued
 			unknown.Value = strings.Repeat("a", 52)
 
-			alias, err = provider.SPProvidedID(nil, persistentTestSP, &unknown)
+			alias, err = provider.SPProvidedID(context.Background(), nil, &test.IDP, persistentTestSP, &unknown)
 			assert.True(t, err == nil || errors.Is(err, ErrUnknownPrincipal), "%v", err)
 			assert.Equal(t, alias, "")
 		})
@@ -546,7 +656,7 @@ func TestManagedPersistentNameIDTerminate(t *testing.T) {
 	result = send(t, test, manageNameIDOptions{mutate: terminate})
 	checkStatus(t, result.Response.Status, StatusSuccess, "")
 
-	alias, err := provider.SPProvidedID(nil, persistentTestSP, issued)
+	alias, err := provider.SPProvidedID(context.Background(), nil, &test.IDP, persistentTestSP, issued)
 	assert.True(t, err == nil || errors.Is(err, ErrUnknownPrincipal), "%v", err)
 	assert.Equal(t, alias, "")
 
@@ -600,7 +710,7 @@ func TestManagedPersistentNameIDManagementUnknown(t *testing.T) {
 	t.Run("of another service provider", func(t *testing.T) {
 		test, provider, store, _ := managedManageNameIDTest(t)
 
-		other, err := provider.NameID(nil, persistentRequest(persistentTestOther, true), &Session{UserName: "alice"})
+		other, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestOther, true, store), &Session{UserName: "alice"})
 		require.NoError(t, err)
 
 		other.SPNameQualifier = persistentTestSP
@@ -615,10 +725,10 @@ func TestManagedPersistentNameIDManagementAffiliation(t *testing.T) {
 	provider, store := managedTestProvider()
 	alice := &Session{UserName: "alice"}
 
-	idp := &IdentityProvider{Clock: testClock{}, EntityID: persistentTestIDP}
+	idp := persistentTestIdentityProvider(store)
 
 	request := func(serviceProvider string) NameIDRequest {
-		req := persistentRequest(serviceProvider, true)
+		req := persistentRequest(serviceProvider, true, store)
 		req.SPNameQualifier = testAffiliationID
 
 		return req
@@ -632,30 +742,30 @@ func TestManagedPersistentNameIDManagementAffiliation(t *testing.T) {
 		}
 	}
 
-	issued, err := provider.NameID(nil, request(persistentTestSP), alice)
+	issued, err := provider.NameID(context.Background(), nil, request(persistentTestSP), alice)
 	require.NoError(t, err)
 	assert.Equal(t, issued.SPNameQualifier, testAffiliationID)
 
-	require.NoError(t, provider.SetSPProvidedID(nil, manage(persistentTestSP, issued, false), "alias-one"))
-	require.NoError(t, provider.SetSPProvidedID(nil, manage(persistentTestOther, issued, false), "alias-two"))
+	require.NoError(t, provider.SetSPProvidedID(context.Background(), nil, manage(persistentTestSP, issued, false), "alias-one"))
+	require.NoError(t, provider.SetSPProvidedID(context.Background(), nil, manage(persistentTestOther, issued, false), "alias-two"))
 
-	one, err := provider.NameID(nil, request(persistentTestSP), alice)
+	one, err := provider.NameID(context.Background(), nil, request(persistentTestSP), alice)
 	require.NoError(t, err)
 	assert.Equal(t, one.SPProvidedID, "alias-one")
 
-	two, err := provider.NameID(nil, request(persistentTestOther), alice)
+	two, err := provider.NameID(context.Background(), nil, request(persistentTestOther), alice)
 	require.NoError(t, err)
 	assert.Equal(t, two.SPProvidedID, "alias-two")
 	assert.Equal(t, two.Value, one.Value)
 
-	require.NoError(t, provider.TerminateNameID(nil, manage(persistentTestSP, issued, true)))
+	require.NoError(t, provider.TerminateNameID(context.Background(), nil, manage(persistentTestSP, issued, true)))
 
-	one, err = provider.NameID(nil, request(persistentTestSP), alice)
+	one, err = provider.NameID(context.Background(), nil, request(persistentTestSP), alice)
 	require.NoError(t, err)
 	assert.Equal(t, one.SPProvidedID, "")
 	assert.Equal(t, one.Value, issued.Value)
 
-	two, err = provider.NameID(nil, request(persistentTestOther), alice)
+	two, err = provider.NameID(context.Background(), nil, request(persistentTestOther), alice)
 	require.NoError(t, err)
 	assert.Equal(t, two.SPProvidedID, "alias-two")
 	assert.Equal(t, two.Value, issued.Value)
@@ -687,12 +797,12 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 		mapped, err := f.b.DecryptNameID(reparse(t, result.Element.FindElement("./EncryptedID")))
 		require.NoError(t, err)
 
-		want, err := provider.NameID(nil, persistentRequest(f.b.MetadataURL.String(), false), &Session{UserName: "alice"})
+		want, err := provider.NameID(context.Background(), nil, persistentRequest(f.b.MetadataURL.String(), false, f.test.Store().PersistentNameIDStore), &Session{UserName: "alice"})
 		require.NoError(t, err)
 		assert.Equal(t, mapped, want)
 		assert.True(t, mapped.Value != issued.Value)
 
-		require.NoError(t, provider.SetSPProvidedID(nil, &IdpManageNameIDRequest{
+		require.NoError(t, provider.SetSPProvidedID(context.Background(), nil, &IdpManageNameIDRequest{
 			IDP:                     &f.test.IDP,
 			ServiceProviderMetadata: f.b.Metadata(),
 			Request:                 ManageNameIDRequest{NameID: mapped},
@@ -730,7 +840,7 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 	t.Run("terminated", func(t *testing.T) {
 		f, provider, issued := managedMappingFixture(t)
 
-		require.NoError(t, provider.TerminateNameID(nil, &IdpManageNameIDRequest{
+		require.NoError(t, provider.TerminateNameID(context.Background(), nil, &IdpManageNameIDRequest{
 			IDP:                     &f.test.IDP,
 			ServiceProviderMetadata: f.a.Metadata(),
 			Request:                 ManageNameIDRequest{NameID: issued, Terminate: true},
@@ -828,7 +938,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 
 	t.Run("requested", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseTestProvider()
+		test.Config().NameIDProvider = pairwiseTestProvider()
 
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(PairwiseIDAttributeName, uriAttrNameFormat)))
 		attributes := releasedAttributes(t, req, session)
@@ -848,7 +958,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.True(t, persistentValue.MatchString(uniqueID), uniqueID)
 		assert.False(t, strings.Contains(value, "alice"))
 
-		nameID, err := pairwiseTestProvider().NameID(nil, persistentRequest(persistentTestSP, true), session)
+		nameID, err := pairwiseTestProvider().NameID(context.Background(), nil, persistentRequest(persistentTestSP, true), session)
 		require.NoError(t, err)
 		assert.Equal(t, uniqueID, nameID.Value)
 
@@ -859,7 +969,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 
 	t.Run("not requested", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseTestProvider()
+		test.Config().NameIDProvider = pairwiseTestProvider()
 
 		assert.Len(t, releasedAttributes(t, attributeReleaseRequest(t, test, ""), session), 0)
 
@@ -869,7 +979,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 
 	t.Run("differs for each service provider", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseTestProvider()
+		test.Config().NameIDProvider = pairwiseTestProvider()
 
 		wanted := service(0, nil, requested(PairwiseIDAttributeName, uriAttrNameFormat))
 
@@ -886,11 +996,11 @@ func TestPairwiseIDRelease(t *testing.T) {
 
 	t.Run("a custom policy decides", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseTestProvider()
+		test.Config().NameIDProvider = pairwiseTestProvider()
 
 		var candidates []string
 
-		test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, attributes []Attribute) ([]Attribute, error) {
+		test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, attributes []Attribute) ([]Attribute, error) {
 			candidates = attributeNames(attributes)
 
 			return nil, nil
@@ -903,7 +1013,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 
 	t.Run("no scope", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = persistentTestProvider()
+		test.Config().NameIDProvider = persistentTestProvider()
 
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(PairwiseIDAttributeName, uriAttrNameFormat)))
 		assert.Len(t, releasedAttributes(t, req, session), 0)
@@ -918,7 +1028,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 
 	t.Run("no principal", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseTestProvider()
+		test.Config().NameIDProvider = pairwiseTestProvider()
 
 		transient := string(TransientNameIDFormat)
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(PairwiseIDAttributeName, uriAttrNameFormat)))
@@ -931,10 +1041,10 @@ func TestPairwiseIDRelease(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider := pairwiseTestProvider()
 		provider.Scope = "not a scope"
-		test.IDP.NameIDProvider = provider
+		test.Config().NameIDProvider = provider
 
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(PairwiseIDAttributeName, uriAttrNameFormat)))
-		assert.ErrorContains(t, DefaultAssertionMaker{}.MakeAssertion(req, session), "pairwise-id")
+		assert.ErrorContains(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session), "pairwise-id")
 	})
 
 	t.Run("managed provider derives it without the store", func(t *testing.T) {
@@ -942,7 +1052,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		provider, store := managedTestProvider()
 		provider.Scope = "example.com"
 		provider.IgnoreAllowCreate = true
-		test.IDP.NameIDProvider = provider
+		test.Config().NameIDProvider = provider
 
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(PairwiseIDAttributeName, uriAttrNameFormat)))
 		transient := string(TransientNameIDFormat)
@@ -961,7 +1071,7 @@ func TestPairwiseIDProviderResult(t *testing.T) {
 
 	t.Run("valid", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseIDProviderFunc{value: "abc@example.com"}
+		test.Config().NameIDProvider = pairwiseIDProviderFunc{value: "abc@example.com"}
 
 		attributes := releasedAttributes(t, attributeReleaseRequest(t, test, "", wanted), session)
 		require.Len(t, attributes, 1)
@@ -970,18 +1080,18 @@ func TestPairwiseIDProviderResult(t *testing.T) {
 
 	t.Run("invalid", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseIDProviderFunc{value: "abc"}
+		test.Config().NameIDProvider = pairwiseIDProviderFunc{value: "abc"}
 
-		err := DefaultAssertionMaker{}.MakeAssertion(attributeReleaseRequest(t, test, "", wanted), session)
+		err := DefaultAssertionMaker{}.MakeAssertion(context.Background(), attributeReleaseRequest(t, test, "", wanted), session)
 		assert.ErrorContains(t, err, "pairwise-id")
 	})
 
 	t.Run("error", func(t *testing.T) {
 		boom := errors.New("boom")
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = pairwiseIDProviderFunc{err: boom}
+		test.Config().NameIDProvider = pairwiseIDProviderFunc{err: boom}
 
-		err := DefaultAssertionMaker{}.MakeAssertion(attributeReleaseRequest(t, test, "", wanted), session)
+		err := DefaultAssertionMaker{}.MakeAssertion(context.Background(), attributeReleaseRequest(t, test, "", wanted), session)
 		assert.True(t, errors.Is(err, boom))
 	})
 }
@@ -1013,7 +1123,7 @@ func TestSubjectIDRelease(t *testing.T) {
 
 			var logged bytes.Buffer
 
-			test.IDP.Observer = logObserver(&logged)
+			test.Config().Observer = logObserver(&logged)
 
 			attributes := releasedAttributes(t, attributeReleaseRequest(t, test, "", wanted), &Session{ID: "s", NameID: "alice", SubjectID: value})
 			assert.Len(t, attributes, 0, value)
@@ -1025,7 +1135,7 @@ func TestSubjectIDRelease(t *testing.T) {
 
 func TestServeAttributeQueryPairwiseID(t *testing.T) {
 	f := newQueryFixture(t)
-	f.test.IDP.NameIDProvider = pairwiseTestProvider()
+	f.test.Config().NameIDProvider = pairwiseTestProvider()
 
 	t.Run("requested", func(t *testing.T) {
 		f.requestAttributes(requested(PairwiseIDAttributeName, uriAttrNameFormat), requested(SubjectIDAttributeName, uriAttrNameFormat))
@@ -1039,7 +1149,7 @@ func TestServeAttributeQueryPairwiseID(t *testing.T) {
 		pairwise := attributeNamed(attributes, PairwiseIDAttributeName)
 		require.NotNil(t, pairwise)
 
-		want, err := pairwiseTestProvider().PairwiseID(nil, f.test.IDP.MetadataURL.String(), f.test.SP.Metadata(), f.provider.subject)
+		want, err := pairwiseTestProvider().PairwiseID(context.Background(), nil, f.test.Config().MetadataURL.String(), f.test.SP.Metadata(), f.provider.subject)
 		require.NoError(t, err)
 		assert.Equal(t, queryAttributeValues(*pairwise), []string{want})
 
@@ -1065,7 +1175,7 @@ func persistentTestProvider() PersistentNameIDProvider {
 func managedTestProvider() (ManagedPersistentNameIDProvider, *MemoryPersistentNameIDStore) {
 	store := &MemoryPersistentNameIDStore{}
 
-	return ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider(), Store: store}, store
+	return ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}, store
 }
 
 func persistentPolicy(allowCreate bool) *NameIDPolicy {
@@ -1074,8 +1184,18 @@ func persistentPolicy(allowCreate bool) *NameIDPolicy {
 	return &NameIDPolicy{Format: &format, AllowCreate: &allowCreate}
 }
 
-func persistentRequest(serviceProvider string, allowCreate bool) NameIDRequest {
+func persistentTestIdentityProvider(store PersistentNameIDStore) *IdentityProvider {
+	return NewIdentityProvider(&IdentityProviderStore{PersistentNameIDStore: store}, &IdentityProviderConfig{Clock: testClock{}, EntityID: persistentTestIDP})
+}
+
+func persistentRequest(serviceProvider string, allowCreate bool, store ...PersistentNameIDStore) NameIDRequest {
+	var idp *IdentityProvider
+	if len(store) != 0 {
+		idp = persistentTestIdentityProvider(store[0])
+	}
+
 	return NameIDRequest{
+		IDP:             idp,
 		ServiceProvider: &EntityDescriptor{EntityID: serviceProvider},
 		Format:          string(PersistentNameIDFormat),
 		NameQualifier:   persistentTestIDP,
@@ -1091,17 +1211,39 @@ func nameIDTestRequestFrom(test *IdentityProviderTest, entityID string, policy *
 	return req
 }
 
+type racingPersistentNameIDStore struct {
+	MemoryPersistentNameIDStore
+
+	beforeSave func()
+}
+
+func (s *racingPersistentNameIDStore) SavePersistentNameID(ctx context.Context, record PersistentNameIDRecord) error {
+	if race := s.beforeSave; race != nil {
+		s.beforeSave = nil
+
+		race()
+	}
+
+	return s.MemoryPersistentNameIDStore.SavePersistentNameID(ctx, record)
+}
+
+type conflictingPersistentNameIDStore struct{ *MemoryPersistentNameIDStore }
+
+func (conflictingPersistentNameIDStore) SavePersistentNameID(context.Context, PersistentNameIDRecord) error {
+	return ErrPersistentNameIDConflict
+}
+
 type failingPersistentNameIDStore struct{ err error }
 
-func (s failingPersistentNameIDStore) GetPersistentNameID(*http.Request, string, string, string) (*PersistentNameIDRecord, error) {
+func (s failingPersistentNameIDStore) GetPersistentNameID(context.Context, string, string, string) (*PersistentNameIDRecord, error) {
 	return nil, s.err
 }
 
-func (s failingPersistentNameIDStore) FindPersistentNameID(*http.Request, string, string, string) (*PersistentNameIDRecord, error) {
+func (s failingPersistentNameIDStore) FindPersistentNameID(context.Context, string, string, string) (*PersistentNameIDRecord, error) {
 	return nil, s.err
 }
 
-func (s failingPersistentNameIDStore) SavePersistentNameID(*http.Request, PersistentNameIDRecord) error {
+func (s failingPersistentNameIDStore) SavePersistentNameID(context.Context, PersistentNameIDRecord) error {
 	return s.err
 }
 
@@ -1110,7 +1252,8 @@ func managedManageNameIDTest(t *testing.T) (*IdentityProviderTest, ManagedPersis
 
 	test, _ := manageNameIDTestIDP(t)
 	provider, store := managedTestProvider()
-	test.IDP.NameIDProvider = provider
+	test.Config().NameIDProvider = provider
+	test.Store().PersistentNameIDStore = store
 
 	issued, err := nameIDTestRequest(test, persistentPolicy(true)).resolveNameID(&Session{ID: "s", UserName: "alice"})
 	require.NoError(t, err)
@@ -1122,10 +1265,11 @@ func managedMappingFixture(t *testing.T) (*nameIDMappingFixture, ManagedPersiste
 	t.Helper()
 
 	f := newNameIDMappingFixture(t)
-	provider, _ := managedTestProvider()
-	f.test.IDP.NameIDProvider = provider
+	provider, store := managedTestProvider()
+	f.test.Config().NameIDProvider = provider
+	f.test.Store().PersistentNameIDStore = store
 
-	issued, err := provider.NameID(nil, persistentRequest(f.a.MetadataURL.String(), true), &Session{UserName: "alice"})
+	issued, err := provider.NameID(context.Background(), nil, persistentRequest(f.a.MetadataURL.String(), true, store), &Session{UserName: "alice"})
 	require.NoError(t, err)
 
 	return f, provider, issued
@@ -1155,6 +1299,6 @@ type pairwiseIDProviderFunc struct {
 	err   error
 }
 
-func (p pairwiseIDProviderFunc) PairwiseID(*http.Request, string, *EntityDescriptor, *Session) (string, error) {
+func (p pairwiseIDProviderFunc) PairwiseID(context.Context, *http.Request, string, *EntityDescriptor, *Session) (string, error) {
 	return p.value, p.err
 }

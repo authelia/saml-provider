@@ -150,7 +150,7 @@ func signatureMethodResponse(t *testing.T, sign ResponseSigning, signatureMethod
 		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
 	}
 
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
+	test.Config().IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
 		issuance := r.Defaults
 		issuance.Sign = sign
 		issuance.SignatureMethod = signatureMethod

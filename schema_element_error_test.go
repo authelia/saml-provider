@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -37,7 +38,7 @@ func TestIDPMakeAssertionElReturnsCanonicalizationError(t *testing.T) {
 	for name, sign := range map[string]ResponseSigning{"assertion signed": SignAssertion, "response signed": SignResponse} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.IssuancePolicy = issuancePolicyFunc(func(_ IssuanceRequest) (Issuance, error) {
+			test.Config().IssuancePolicy = issuancePolicyFunc(func(_ IssuanceRequest) (Issuance, error) {
 				return Issuance{Sign: sign, AssertionEncryption: NoAssertionEncryption}, nil
 			})
 
@@ -48,7 +49,7 @@ func TestIDPMakeAssertionElReturnsCanonicalizationError(t *testing.T) {
 				HTTPRequest:   httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil),
 			}
 			require.NoError(t, req.Validate())
-			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(&req, &Session{ID: "f00df00df00d", NameID: "alice"}))
+			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{ID: "f00df00df00d", NameID: "alice"}))
 
 			req.Assertion.Subject.EncryptedID = etree.NewElement("x:EncryptedID")
 

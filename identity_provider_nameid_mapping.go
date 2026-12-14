@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -42,18 +43,18 @@ type NameIDMappingProvider interface {
 	// decrypted, and req.Request.NameID is a random identifier that was never issued. MapNameID is still
 	// called, so that such a request takes as long as one for an unknown principal, and what it returns is
 	// ignored.
-	MapNameID(r *http.Request, req *IdpNameIDMappingRequest) (*NameID, error)
+	MapNameID(ctx context.Context, r *http.Request, req *IdpNameIDMappingRequest) (*NameID, error)
 }
 
 // NameIDMappingPolicy is an interface used by IdentityProvider to decide which requester may obtain the
 // identifiers that a principal has at which service provider, with a NameIDMappingRequest. It is the
-// IdentityProvider.NameIDMappingPolicy field; without one every request is refused.
+// IdentityProviderConfig.NameIDMappingPolicy field; without one every request is refused.
 type NameIDMappingPolicy interface {
 	// AllowNameIDMapping reports whether requester, which has been verified to have made the request, may
 	// obtain the identifier of a principal for target. They are the same entity when the requester asks for
 	// its own identifier in another format. It is asked before the principal is identified, and the answer
 	// to a refused request doesn't tell whether the principal or the target exists.
-	AllowNameIDMapping(r *http.Request, requester, target *EntityDescriptor) bool
+	AllowNameIDMapping(ctx context.Context, r *http.Request, requester, target *EntityDescriptor) bool
 }
 
 // DefaultNameIDMappingPolicy is a NameIDMappingPolicy which allows what Targets lists. With nothing listed it
@@ -65,7 +66,7 @@ type DefaultNameIDMappingPolicy struct {
 }
 
 // AllowNameIDMapping implements NameIDMappingPolicy.
-func (p DefaultNameIDMappingPolicy) AllowNameIDMapping(_ *http.Request, requester, target *EntityDescriptor) bool {
+func (p DefaultNameIDMappingPolicy) AllowNameIDMapping(_ context.Context, _ *http.Request, requester, target *EntityDescriptor) bool {
 	return slices.Contains(p.Targets[requester.EntityID], target.EntityID)
 }
 
@@ -159,7 +160,7 @@ func (req *IdpNameIDMappingRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.IDP.clockSkew(), req.IDP.maxIssueDelay(), req.Now, req.IDP.NameIDMappingURL.String()); err != nil {
+	if err = req.header().checkRequestStage(req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, urlString(req.IDP.Config.GetNameIDMappingURL(requestContext(req.HTTPRequest)))); err != nil {
 		return err
 	}
 
@@ -225,7 +226,7 @@ func (req *IdpNameIDMappingRequest) MakeResponse(status Status) *NameIDMappingRe
 		Version:      "2.0",
 		IssueInstant: req.Now,
 		// SAMLProfiles §7.4.2: the Issuer MUST be the responding identity provider.
-		Issuer: &Issuer{Format: string(EntityNameIDFormat), Value: req.IDP.entityID()},
+		Issuer: &Issuer{Format: string(EntityNameIDFormat), Value: req.IDP.entityID(requestContext(req.HTTPRequest))},
 		Status: status,
 	}
 
@@ -279,7 +280,7 @@ func (idp *IdentityProvider) ServeNameIDMapping(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	req := &IdpNameIDMappingRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now()}
+	req := &IdpNameIDMappingRequest{IDP: idp, HTTPRequest: r, RequestBuffer: soap.Body, Now: idp.now(requestContext(r))}
 
 	var (
 		response *NameIDMappingResponse
@@ -332,7 +333,7 @@ func (req *IdpNameIDMappingRequest) state() requestState {
 // a target learns nothing of any principal, and so does the key that the answer is encrypted to, so that nothing
 // is looked up that couldn't be sent.
 func (idp *IdentityProvider) mapNameID(r *http.Request, req *IdpNameIDMappingRequest) (*NameIDMappingResponse, error) {
-	provider, ok := idp.nameIDProvider().(NameIDMappingProvider)
+	provider, ok := idp.nameIDProvider(requestContext(r)).(NameIDMappingProvider)
 	if !ok {
 		return nil, ErrNotImplemented.WithDebug("cannot map name identifier: the name identifier provider does not implement NameIDMappingProvider")
 	}
@@ -356,7 +357,7 @@ func (idp *IdentityProvider) mapNameID(r *http.Request, req *IdpNameIDMappingReq
 		return nil, ErrUnknownPrincipal.WithDebug("the principal of the request is not identified")
 	}
 
-	nameID, err := provider.MapNameID(r, req)
+	nameID, err := provider.MapNameID(requestContext(r), r, req)
 
 	// What the error of the provider says is not sent: every unknown principal is answered alike, and so is
 	// every policy that can't be satisfied, and any other error is a failure of the identity provider.
@@ -412,16 +413,16 @@ func (idp *IdentityProvider) nameIDMappingTarget(r *http.Request, req *IdpNameID
 		req.TargetMetadata = target
 	}
 
-	policy := idp.NameIDMappingPolicy
+	policy := idp.Config.GetNameIDMappingPolicy(requestContext(r))
 	if policy == nil {
 		policy = DefaultNameIDMappingPolicy{}
 	}
 
-	if !policy.AllowNameIDMapping(r, req.ServiceProviderMetadata, req.TargetMetadata) {
+	if !policy.AllowNameIDMapping(requestContext(r), r, req.ServiceProviderMetadata, req.TargetMetadata) {
 		return nil, refused(fmt.Errorf("the policy does not allow a mapping to %s", req.TargetMetadata.EntityID))
 	}
 
-	encrypter, err := idp.serviceProviderElementEncrypter(req.TargetMetadata)
+	encrypter, err := idp.serviceProviderElementEncrypter(requestContext(r), req.TargetMetadata)
 	if err != nil {
 		return nil, refused(fmt.Errorf("cannot encrypt to %s: %w", req.TargetMetadata.EntityID, err))
 	}
@@ -465,7 +466,7 @@ func (req *IdpNameIDMappingRequest) completeMappedNameID(nameID *NameID) (*NameI
 	}
 
 	if mapped.NameQualifier == "" {
-		mapped.NameQualifier = req.IDP.entityID()
+		mapped.NameQualifier = req.IDP.entityID(requestContext(req.HTTPRequest))
 	}
 
 	return &mapped, nil

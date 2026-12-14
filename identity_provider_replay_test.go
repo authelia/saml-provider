@@ -164,24 +164,24 @@ func TestReplayKey(t *testing.T) {
 }
 
 func TestIdentityProviderDefaultReplayStore(t *testing.T) {
-	idp := &IdentityProvider{Clock: testClock{}}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
-	store := idp.replayStore()
+	store := idp.replayStore(context.Background())
 	require.NotNil(t, store)
-	assert.True(t, store == idp.replayStore())
+	assert.True(t, store == idp.replayStore(context.Background()))
 	assert.Equal(t, store.(defaultReplayStore).store.capacity, DefaultMemoryReplayStoreCapacity)
 
-	duplicate := *idp
-	assert.True(t, duplicate.replayStore() == store)
-	assert.True(t, (&IdentityProvider{Clock: testClock{}}).replayStore() != store)
+	duplicate := *cloneIDP(idp)
+	assert.True(t, duplicate.replayStore(context.Background()) == store)
+	assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).replayStore(context.Background()) != store)
 
 	custom := newRecordingReplayStore()
-	idp.ReplayStore = custom
-	assert.True(t, idp.replayStore() == ReplayStore(custom))
+	idpStore(idp).ReplayStore = custom
+	assert.True(t, idp.replayStore(context.Background()) == ReplayStore(custom))
 }
 
 func TestIdentityProviderDefaultReplayStoreConcurrentFirstUse(t *testing.T) {
-	idp := &IdentityProvider{Clock: testClock{}}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 	stores := make([]ReplayStore, 16)
 
 	var wg sync.WaitGroup
@@ -192,7 +192,7 @@ func TestIdentityProviderDefaultReplayStoreConcurrentFirstUse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			stores[i] = idp.replayStore()
+			stores[i] = idp.replayStore(context.Background())
 		}()
 	}
 
@@ -206,7 +206,7 @@ func TestIdentityProviderDefaultReplayStoreConcurrentFirstUse(t *testing.T) {
 func TestCheckReplayKeysByIssuerKindAndIdentityProvider(t *testing.T) {
 	replayTestClock(t)
 
-	idp := &IdentityProvider{Clock: testClock{}, MetadataURL: mustParseURL("https://idp.example.com/metadata")}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, MetadataURL: mustParseURL("https://idp.example.com/metadata")}}
 	expires := testNow().Add(time.Minute)
 	ctx := context.Background()
 
@@ -215,14 +215,14 @@ func TestCheckReplayKeysByIssuerKindAndIdentityProvider(t *testing.T) {
 	err := idp.checkReplay(ctx, replayKindAuthnRequest, "https://sp-a.example.com", "id-1", expires)
 	assert.True(t, errors.Is(err, ErrReplayed))
 
-	status := idp.ErrorStatus(err)
+	status := idp.ErrorStatus(nil, err)
 	assert.Equal(t, status.StatusCode.Value, StatusRequester)
 	assert.Equal(t, status.StatusCode.StatusCode.Value, StatusRequestDenied)
 
 	require.NoError(t, idp.checkReplay(ctx, replayKindAuthnRequest, "https://sp-b.example.com", "id-1", expires))
 	require.NoError(t, idp.checkReplay(ctx, replayKindLogoutRequest, "https://sp-a.example.com", "id-1", expires))
 
-	other := &IdentityProvider{Clock: testClock{}, MetadataURL: mustParseURL("https://other.example.com/metadata"), ReplayStore: idp.replayStore()}
+	other := &IdentityProvider{Store: &IdentityProviderStore{ReplayStore: idp.replayStore(ctx)}, Config: &IdentityProviderConfig{Clock: testClock{}, MetadataURL: mustParseURL("https://other.example.com/metadata")}}
 	require.NoError(t, other.checkReplay(ctx, replayKindAuthnRequest, "https://sp-a.example.com", "id-1", expires))
 }
 
@@ -236,7 +236,7 @@ func TestCheckReplayStoreFailureIsResponder(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := newRecordingReplayStore()
 			store.err = storeErr
-			idp := &IdentityProvider{Clock: testClock{}, ReplayStore: store}
+			idp := &IdentityProvider{Store: &IdentityProviderStore{ReplayStore: store}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
 			err := idp.checkReplay(context.Background(), replayKindAuthnRequest, "https://sp.example.com", "id-1", testNow())
 			assert.True(t, errors.Is(err, storeErr))
@@ -244,7 +244,7 @@ func TestCheckReplayStoreFailureIsResponder(t *testing.T) {
 
 			assert.True(t, errors.Is(err, ErrServerError))
 
-			status := idp.ErrorStatus(err)
+			status := idp.ErrorStatus(nil, err)
 			assert.Equal(t, status.StatusCode.Value, StatusResponder)
 			assert.Nil(t, status.StatusCode.StatusCode)
 		})
@@ -310,10 +310,10 @@ func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			store := newRecordingReplayStore()
-			test.IDP.ReplayStore = store
+			test.Store().ReplayStore = store
 
 			provider := &loginFormSessionProvider{}
-			test.IDP.SessionProvider = provider
+			useSessionProvider(&test.IDP, provider)
 
 			body := signedPostBody(t, &test.SP, func(request *AuthnRequest) {
 				if forced {
@@ -368,8 +368,8 @@ func TestServeSSODoesNotRecordUnansweredRequests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			store := newRecordingReplayStore()
-			test.IDP.ReplayStore = store
-			test.IDP.SessionProvider = &loginFormSessionProvider{}
+			test.Store().ReplayStore = store
+			useSessionProvider(&test.IDP, &loginFormSessionProvider{})
 
 			body := signedPostBody(t, &test.SP, func(request *AuthnRequest) {
 				forceAuthn := false
@@ -400,8 +400,8 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			useSession(test)
 
 			store := newRecordingReplayStore()
-			test.IDP.ReplayStore = store
-			test.IDP.MaxAuthnRequestAge = maxAge
+			test.Store().ReplayStore = store
+			test.Config().MaxAuthnRequestAge = maxAge
 
 			issued := testNow().Add(-30 * time.Second)
 			body := signedPostBody(t, &test.SP, func(request *AuthnRequest) { request.IssueInstant = issued })
@@ -418,7 +418,7 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			assert.True(t, store.expiries[0].Equal(issued.Add(maxAge).Add(2*defaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.contexts[0].Value(replayTestContextKey{}), "value")
 			assert.Equal(t, store.keys[0], replayKey(replayKindAuthnRequest,
-				test.IDP.MetadataURL.String(), test.SP.MetadataURL.String(), authnRequestID(t, body)))
+				test.Config().MetadataURL.String(), test.SP.MetadataURL.String(), authnRequestID(t, body)))
 		})
 	}
 }
@@ -434,7 +434,7 @@ func TestServeSSOFailsClosedWhenStoreFails(t *testing.T) {
 
 			store := newRecordingReplayStore()
 			store.err = storeErr
-			test.IDP.ReplayStore = store
+			test.Store().ReplayStore = store
 
 			body := signedPostBody(t, &test.SP, nil)
 			id := authnRequestID(t, body)
@@ -454,7 +454,7 @@ func TestServeSSOWrappedReplayError(t *testing.T) {
 
 	store := newRecordingReplayStore()
 	store.err = fmt.Errorf("key exists: %w", ErrReplayed)
-	test.IDP.ReplayStore = store
+	test.Store().ReplayStore = store
 
 	body := signedPostBody(t, &test.SP, nil)
 
@@ -611,7 +611,7 @@ func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test, provider := soapLogoutTestIDP(t)
 			store := newRecordingReplayStore()
-			test.IDP.ReplayStore = store
+			test.Store().ReplayStore = store
 
 			sp := test.SP
 			if tc.unsigned {
@@ -647,7 +647,7 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test, _ := soapLogoutTestIDP(t)
 			store := newRecordingReplayStore()
-			test.IDP.ReplayStore = store
+			test.Store().ReplayStore = store
 
 			var issued time.Time
 
@@ -665,7 +665,7 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 			require.Equal(t, store.calls(), 1)
 			assert.True(t, store.expiries[0].Equal(issued.Add(tc.expires).Add(2*defaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.keys[0], replayKey(replayKindLogoutRequest,
-				test.IDP.MetadataURL.String(), test.SP.MetadataURL.String(), id))
+				test.Config().MetadataURL.String(), test.SP.MetadataURL.String(), id))
 		})
 	}
 }
@@ -674,7 +674,7 @@ func TestLogoutFailsClosedWhenStoreFails(t *testing.T) {
 	test, provider := soapLogoutTestIDP(t)
 	store := newRecordingReplayStore()
 	store.err = errors.New("connection refused")
-	test.IDP.ReplayStore = store
+	test.Store().ReplayStore = store
 
 	r, id := postLogoutRequest(t, &test.SP, nil)
 	_, _, posted := postedLogoutResponse(t, serveSLO(test, r))
@@ -789,7 +789,7 @@ type loginFormSessionProvider struct {
 	session *Session
 }
 
-func (p *loginFormSessionProvider) GetSession(w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
+func (p *loginFormSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
 	if p.session == nil {
 		_, _ = w.Write([]byte("login form"))
 	}
@@ -797,11 +797,11 @@ func (p *loginFormSessionProvider) GetSession(w http.ResponseWriter, _ *http.Req
 	return p.session
 }
 
-func (p *loginFormSessionProvider) GetForcedSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
-	return p.GetSession(w, r, req)
+func (p *loginFormSessionProvider) GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+	return p.GetSession(ctx, w, r, req)
 }
 
-func (p *loginFormSessionProvider) GetPassiveSession(*http.Request, *IdpAuthnRequest) *Session {
+func (p *loginFormSessionProvider) GetPassiveSession(context.Context, *http.Request, *IdpAuthnRequest) *Session {
 	return p.session
 }
 

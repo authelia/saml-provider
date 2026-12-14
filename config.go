@@ -1,0 +1,292 @@
+package saml
+
+import (
+	"context"
+	"crypto"
+	"crypto/x509"
+	"html/template"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+// IdentityProviderConfigurator is the configuration of an IdentityProvider. It is composed of an interface for each part,
+// so that an application can implement or replace one, such as by embedding an IdentityProviderConfig.
+//
+// Each method is called whenever the setting is needed, also concurrently and more than once for a request, and must
+// give the same answer for the same context. The ctx is that of the request that is served, or one that the caller passed
+// when there is none. A method is documented with the field of IdentityProviderConfig that it returns, and returns the
+// zero value for a setting that is not set, which has the default documented there.
+type IdentityProviderConfigurator interface {
+	SigningKeyConfigProvider
+	DecryptionKeyConfigProvider
+	ErrorConfigProvider
+	ClockConfigProvider
+	EndpointConfigProvider
+	MetadataConfigProvider
+	SessionConfigProvider
+	LogoutConfigProvider
+	QueryConfigProvider
+	AssertionConfigProvider
+	NameIDConfigProvider
+	EncryptionConfigProvider
+	SignatureVerificationConfigProvider
+	ResponseConfigProvider
+	ArtifactConfigProvider
+	HTTPClientConfigProvider
+}
+
+// SigningKeyConfigProvider configures the key that the identity provider signs with and its certificates.
+type SigningKeyConfigProvider interface {
+	// GetKey returns the Key, as IdentityProviderConfig describes.
+	GetKey(ctx context.Context) crypto.PrivateKey
+
+	// GetSigner returns the Signer, as IdentityProviderConfig describes.
+	GetSigner(ctx context.Context) crypto.Signer
+
+	// GetCertificate returns the Certificate, as IdentityProviderConfig describes.
+	GetCertificate(ctx context.Context) *x509.Certificate
+
+	// GetIntermediates returns the Intermediates, as IdentityProviderConfig describes.
+	GetIntermediates(ctx context.Context) []*x509.Certificate
+
+	// GetRolloverCertificates returns the RolloverCertificates, as IdentityProviderConfig describes.
+	GetRolloverCertificates(ctx context.Context) []*x509.Certificate
+
+	// GetSignatureMethod returns the SignatureMethod, as IdentityProviderConfig describes.
+	GetSignatureMethod(ctx context.Context) string
+}
+
+// DecryptionKeyConfigProvider configures the keys that service providers encrypt to.
+type DecryptionKeyConfigProvider interface {
+	// GetEncryptionCertificate returns the EncryptionCertificate, as IdentityProviderConfig describes.
+	GetEncryptionCertificate(ctx context.Context) *x509.Certificate
+
+	// GetEncryptionKey returns the EncryptionKey, as IdentityProviderConfig describes.
+	GetEncryptionKey(ctx context.Context) crypto.PrivateKey
+
+	// GetDecryptionKeys returns the DecryptionKeys, as IdentityProviderConfig describes.
+	GetDecryptionKeys(ctx context.Context) []DecryptionKey
+}
+
+// ErrorConfigProvider configures how events and errors are reported.
+type ErrorConfigProvider interface {
+	// GetObserver returns the Observer, as IdentityProviderConfig describes.
+	GetObserver(ctx context.Context) Observer
+
+	// GetExposeDebug returns the ExposeDebug, as IdentityProviderConfig describes.
+	GetExposeDebug(ctx context.Context) bool
+
+	// GetHTTPErrorHandler returns the HTTPErrorHandler, as IdentityProviderConfig describes.
+	GetHTTPErrorHandler(ctx context.Context) func(w http.ResponseWriter, r *http.Request, err *StatusError)
+}
+
+// ClockConfigProvider configures the time, and how old or early a message may be.
+type ClockConfigProvider interface {
+	// GetClock returns the Clock, as IdentityProviderConfig describes.
+	GetClock(ctx context.Context) Clock
+
+	// GetMaxClockSkew returns the MaxClockSkew, as IdentityProviderConfig describes.
+	GetMaxClockSkew(ctx context.Context) time.Duration
+
+	// GetMaxIssueDelay returns the MaxIssueDelay, as IdentityProviderConfig describes.
+	GetMaxIssueDelay(ctx context.Context) time.Duration
+
+	// GetMaxAuthnRequestAge returns the MaxAuthnRequestAge, as IdentityProviderConfig describes.
+	GetMaxAuthnRequestAge(ctx context.Context) time.Duration
+}
+
+// EndpointConfigProvider configures the URLs of the services. One that is not served is empty.
+type EndpointConfigProvider interface {
+	// GetMetadataURL returns the MetadataURL, as IdentityProviderConfig describes.
+	GetMetadataURL(ctx context.Context) url.URL
+
+	// GetSSOURL returns the SSOURL, as IdentityProviderConfig describes.
+	GetSSOURL(ctx context.Context) url.URL
+
+	// GetLoginURL returns the LoginURL, as IdentityProviderConfig describes.
+	GetLoginURL(ctx context.Context) url.URL
+
+	// GetLogoutURL returns the LogoutURL, as IdentityProviderConfig describes.
+	GetLogoutURL(ctx context.Context) url.URL
+
+	// GetSOAPLogoutURL returns the SOAPLogoutURL, as IdentityProviderConfig describes.
+	GetSOAPLogoutURL(ctx context.Context) url.URL
+
+	// GetECPURL returns the ECPURL, as IdentityProviderConfig describes.
+	GetECPURL(ctx context.Context) url.URL
+
+	// GetManageNameIDURL returns the ManageNameIDURL, as IdentityProviderConfig describes.
+	GetManageNameIDURL(ctx context.Context) url.URL
+
+	// GetSOAPManageNameIDURL returns the SOAPManageNameIDURL, as IdentityProviderConfig describes.
+	GetSOAPManageNameIDURL(ctx context.Context) url.URL
+
+	// GetNameIDMappingURL returns the NameIDMappingURL, as IdentityProviderConfig describes.
+	GetNameIDMappingURL(ctx context.Context) url.URL
+
+	// GetAttributeServiceURL returns the AttributeServiceURL, as IdentityProviderConfig describes.
+	GetAttributeServiceURL(ctx context.Context) url.URL
+
+	// GetAuthnQueryServiceURL returns the AuthnQueryServiceURL, as IdentityProviderConfig describes.
+	GetAuthnQueryServiceURL(ctx context.Context) url.URL
+
+	// GetAssertionIDRequestServiceURL returns the AssertionIDRequestServiceURL, as IdentityProviderConfig describes.
+	GetAssertionIDRequestServiceURL(ctx context.Context) url.URL
+
+	// GetAssertionURIURL returns the AssertionURIURL, as IdentityProviderConfig describes.
+	GetAssertionURIURL(ctx context.Context) url.URL
+
+	// GetArtifactResolutionURL returns the ArtifactResolutionURL, as IdentityProviderConfig describes.
+	GetArtifactResolutionURL(ctx context.Context) url.URL
+}
+
+// MetadataConfigProvider configures the identity and the metadata of the identity provider.
+type MetadataConfigProvider interface {
+	// GetEntityID returns the EntityID, as IdentityProviderConfig describes.
+	GetEntityID(ctx context.Context) string
+
+	// GetMetadataInfo returns the MetadataInfo, as IdentityProviderConfig describes.
+	GetMetadataInfo(ctx context.Context) MetadataInfo
+
+	// GetMetadataHook returns the MetadataHook, as IdentityProviderConfig describes.
+	GetMetadataHook(ctx context.Context) func(metadata *EntityDescriptor)
+
+	// GetValidDuration returns the ValidDuration, as IdentityProviderConfig describes.
+	GetValidDuration(ctx context.Context) *time.Duration
+
+	// GetWantAuthnRequestsSigned returns the WantAuthnRequestsSigned, as IdentityProviderConfig describes.
+	GetWantAuthnRequestsSigned(ctx context.Context) bool
+}
+
+// SessionConfigProvider configures the provider that authenticates the user.
+type SessionConfigProvider interface {
+	// GetSessionProvider returns the SessionProvider, as IdentityProviderConfig describes.
+	GetSessionProvider(ctx context.Context) SessionProvider
+}
+
+// LogoutConfigProvider configures single logout.
+type LogoutConfigProvider interface {
+	// GetLogoutResultHandler returns the LogoutResultHandler, as IdentityProviderConfig describes.
+	GetLogoutResultHandler(ctx context.Context) LogoutResultHandler
+
+	// GetLogoutNameIDValueOnly returns the LogoutNameIDValueOnly, as IdentityProviderConfig describes.
+	GetLogoutNameIDValueOnly(ctx context.Context) bool
+
+	// GetLogoutStateLifetime returns the LogoutStateLifetime, as IdentityProviderConfig describes.
+	GetLogoutStateLifetime(ctx context.Context) time.Duration
+}
+
+// QueryConfigProvider configures the assertion query and request protocol.
+type QueryConfigProvider interface {
+	// GetURIRequesterAuthenticator returns the URIRequesterAuthenticator, as IdentityProviderConfig describes.
+	GetURIRequesterAuthenticator(ctx context.Context) URIRequesterAuthenticator
+}
+
+// AssertionConfigProvider configures what is asserted about a principal and how it is issued.
+type AssertionConfigProvider interface {
+	// GetAssertionMaker returns the AssertionMaker, as IdentityProviderConfig describes.
+	GetAssertionMaker(ctx context.Context) AssertionMaker
+
+	// GetAssertionLifetime returns the AssertionLifetime, as IdentityProviderConfig describes.
+	GetAssertionLifetime(ctx context.Context) time.Duration
+
+	// GetIncludeSessionNotOnOrAfter returns the IncludeSessionNotOnOrAfter, as IdentityProviderConfig describes.
+	GetIncludeSessionNotOnOrAfter(ctx context.Context) bool
+
+	// GetAuthnContextEnforcer returns the AuthnContextEnforcer, as IdentityProviderConfig describes.
+	GetAuthnContextEnforcer(ctx context.Context) AuthnContextEnforcer
+
+	// GetSubjectEnforcer returns the SubjectEnforcer, as IdentityProviderConfig describes.
+	GetSubjectEnforcer(ctx context.Context) SubjectEnforcer
+
+	// GetAttributeReleasePolicy returns the AttributeReleasePolicy, as IdentityProviderConfig describes.
+	GetAttributeReleasePolicy(ctx context.Context) AttributeReleasePolicy
+
+	// GetIssuancePolicy returns the IssuancePolicy, as IdentityProviderConfig describes.
+	GetIssuancePolicy(ctx context.Context) IssuancePolicy
+}
+
+// NameIDConfigProvider configures the identifiers of principals.
+type NameIDConfigProvider interface {
+	// GetNameIDProvider returns the NameIDProvider, as IdentityProviderConfig describes.
+	GetNameIDProvider(ctx context.Context) NameIDProvider
+
+	// GetNameIDPolicyEnforcer returns the NameIDPolicyEnforcer, as IdentityProviderConfig describes.
+	GetNameIDPolicyEnforcer(ctx context.Context) NameIDPolicyEnforcer
+
+	// GetNameIDMappingPolicy returns the NameIDMappingPolicy, as IdentityProviderConfig describes.
+	GetNameIDMappingPolicy(ctx context.Context) NameIDMappingPolicy
+}
+
+// EncryptionConfigProvider configures what is encrypted to a service provider, and the algorithms for it.
+type EncryptionConfigProvider interface {
+	// GetEncryptionKeyEnforcer returns the EncryptionKeyEnforcer, as IdentityProviderConfig describes.
+	GetEncryptionKeyEnforcer(ctx context.Context) EncryptionKeyEnforcer
+
+	// GetElementEncryptionPolicy returns the ElementEncryptionPolicy, as IdentityProviderConfig describes.
+	GetElementEncryptionPolicy(ctx context.Context) ElementEncryptionPolicy
+
+	// GetContentEncryptionMethods returns the ContentEncryptionMethods, as IdentityProviderConfig describes.
+	GetContentEncryptionMethods(ctx context.Context) []string
+
+	// GetKeyTransportMethods returns the KeyTransportMethods, as IdentityProviderConfig describes.
+	GetKeyTransportMethods(ctx context.Context) []string
+
+	// GetKeyTransportDigestMethods returns the KeyTransportDigestMethods, as IdentityProviderConfig describes.
+	GetKeyTransportDigestMethods(ctx context.Context) []string
+
+	// GetKeyWrapMethods returns the KeyWrapMethods, as IdentityProviderConfig describes.
+	GetKeyWrapMethods(ctx context.Context) []string
+}
+
+// SignatureVerificationConfigProvider configures the signatures of service providers that are accepted.
+type SignatureVerificationConfigProvider interface {
+	// GetSignatureMethods returns the SignatureMethods, as IdentityProviderConfig describes.
+	GetSignatureMethods(ctx context.Context) []string
+
+	// GetDigestMethods returns the DigestMethods, as IdentityProviderConfig describes.
+	GetDigestMethods(ctx context.Context) []string
+
+	// GetRequireExclusiveCanonicalization returns the RequireExclusiveCanonicalization, as IdentityProviderConfig describes.
+	GetRequireExclusiveCanonicalization(ctx context.Context) bool
+
+	// GetIgnoreSigningCertificateValidityPeriod returns the IgnoreSigningCertificateValidityPeriod, as IdentityProviderConfig describes.
+	GetIgnoreSigningCertificateValidityPeriod(ctx context.Context) bool
+}
+
+// ResponseConfigProvider configures how a message is sent through the browser.
+type ResponseConfigProvider interface {
+	// GetResponseFormTemplate returns the ResponseFormTemplate, as IdentityProviderConfig describes.
+	GetResponseFormTemplate(ctx context.Context) *template.Template
+
+	// GetResponseFormWriter returns the ResponseFormWriter, as IdentityProviderConfig describes.
+	GetResponseFormWriter(ctx context.Context) func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error
+
+	// GetLogoutRequestFormTemplate returns the LogoutRequestFormTemplate, as IdentityProviderConfig describes.
+	GetLogoutRequestFormTemplate(ctx context.Context) *template.Template
+
+	// GetAllowLongRelayState returns the AllowLongRelayState, as IdentityProviderConfig describes.
+	GetAllowLongRelayState(ctx context.Context) bool
+
+	// GetAllowInsecureServiceProviderEndpoints returns the AllowInsecureServiceProviderEndpoints, as IdentityProviderConfig describes.
+	GetAllowInsecureServiceProviderEndpoints(ctx context.Context) bool
+}
+
+// ArtifactConfigProvider configures the HTTP-Artifact binding.
+type ArtifactConfigProvider interface {
+	// GetArtifactLifetime returns the ArtifactLifetime, as IdentityProviderConfig describes.
+	GetArtifactLifetime(ctx context.Context) time.Duration
+
+	// GetArtifactRedirectEncoding returns the ArtifactRedirectEncoding, as IdentityProviderConfig describes.
+	GetArtifactRedirectEncoding(ctx context.Context) bool
+
+	// GetArtifactFormTemplate returns the ArtifactFormTemplate, as IdentityProviderConfig describes.
+	GetArtifactFormTemplate(ctx context.Context) *template.Template
+}
+
+// HTTPClientConfigProvider configures the client for requests to service providers.
+type HTTPClientConfigProvider interface {
+	// GetHTTPClient returns the HTTPClient, as IdentityProviderConfig describes.
+	GetHTTPClient(ctx context.Context) *http.Client
+}

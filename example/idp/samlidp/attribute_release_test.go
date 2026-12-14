@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"net/url"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	server.IDP.EncryptionKeyEnforcer = test.Server.IDP.EncryptionKeyEnforcer
+	server.Config.EncryptionKeyEnforcer = test.Server.Config.EncryptionKeyEnforcer
 	server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
 	test.Server = server
 
@@ -40,6 +41,6 @@ func TestNewUsesAttributeReleasePolicy(t *testing.T) {
 
 type attributeReleasePolicyFunc func(saml.AttributeReleaseRequest, *saml.Session, []saml.Attribute) ([]saml.Attribute, error)
 
-func (f attributeReleasePolicyFunc) ReleaseAttributes(req saml.AttributeReleaseRequest, session *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {
+func (f attributeReleasePolicyFunc) ReleaseAttributes(_ context.Context, req saml.AttributeReleaseRequest, session *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {
 	return f(req, session, candidates)
 }

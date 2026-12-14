@@ -46,7 +46,7 @@ func newSOAPLogoutResponse(idp *IdentityProvider, r *http.Request, buf []byte, o
 		IDP:            idp,
 		HTTPRequest:    r,
 		ResponseBuffer: buf,
-		Now:            idp.now(),
+		Now:            idp.now(requestContext(r)),
 		binding:        SOAPBinding,
 	}
 }
@@ -56,7 +56,7 @@ func NewIdpLogoutResponse(idp *IdentityProvider, r *http.Request) (*IdpLogoutRes
 	resp := &IdpLogoutResponse{
 		IDP:         idp,
 		HTTPRequest: r,
-		Now:         idp.now(),
+		Now:         idp.now(requestContext(r)),
 	}
 
 	var err error
@@ -141,11 +141,11 @@ func (resp *IdpLogoutResponse) checkResponse(state *LogoutState, entityID string
 		return fmt.Errorf("expected SAML response version 2.0 got %v", resp.Response.Version)
 	}
 
-	if resp.binding != SOAPBinding && resp.Response.Destination != "" && resp.Response.Destination != resp.IDP.LogoutURL.String() {
-		return fmt.Errorf("expected destination to be %q, not %q", resp.IDP.LogoutURL.String(), resp.Response.Destination)
+	if resp.binding != SOAPBinding && resp.Response.Destination != "" && resp.Response.Destination != urlString(resp.IDP.Config.GetLogoutURL(requestContext(resp.HTTPRequest))) {
+		return fmt.Errorf("expected destination to be %q, not %q", urlString(resp.IDP.Config.GetLogoutURL(requestContext(resp.HTTPRequest))), resp.Response.Destination)
 	}
 
-	return resp.IDP.clockSkew().checkIssueInstant("response", resp.Response.IssueInstant, resp.Now, resp.IDP.maxIssueDelay())
+	return resp.IDP.clockSkew(requestContext(resp.HTTPRequest)).checkIssueInstant("response", resp.Response.IssueInstant, resp.Now, resp.IDP.maxIssueDelay(requestContext(resp.HTTPRequest)))
 }
 
 // verifySignature verifies the signature of the response, which is required except on SOAP when the response comes
@@ -182,7 +182,7 @@ func (resp *IdpLogoutResponse) verifySignature(state *LogoutState, entityID stri
 		return errors.New("response is signed but the service provider has no signing key")
 	}
 
-	policy, err := resp.IDP.signaturePolicy()
+	policy, err := resp.IDP.signaturePolicy(requestContext(resp.HTTPRequest))
 	if err != nil {
 		return err
 	}

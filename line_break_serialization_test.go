@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -34,7 +35,7 @@ func TestSignedMessagesWithLineBreaksVerifyOnceParsed(t *testing.T) {
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(normalizedByXMLParser(message)))
 
-			certificates := certificateVerificationKeys([]*x509.Certificate{test.IDP.Certificate, test.SP.Certificate})
+			certificates := certificateVerificationKeys([]*x509.Certificate{test.Config().Certificate, test.SP.Certificate})
 
 			verified, err := verifyEnvelopedSignature(doc.Root(), certificates, anySignaturePolicy)
 			require.NoError(t, err)
@@ -55,7 +56,7 @@ func TestXMLSec1VerifiesResponseWithLineBreaks(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(lineBreakMessages["Response on HTTP-POST"](t, test)), 0o600))
 
 	certPath := filepath.Join(t.TempDir(), "cert.pem")
-	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: test.IDP.Certificate.Raw}), 0o600))
+	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: test.Config().Certificate.Raw}), 0o600))
 
 	out, err := exec.Command(xmlsec1, "--verify", "--lax-key-search", "--id-attr:ID", "urn:oasis:names:tc:SAML:2.0:protocol:Response",
 		"--id-attr:ID", "urn:oasis:names:tc:SAML:2.0:assertion:Assertion", "--pubkey-cert-pem", certPath, path).CombinedOutput()
@@ -146,7 +147,7 @@ func TestVerifiedMetadataKeepsLineBreaks(t *testing.T) {
 	test := lineBreakIDP(t)
 	signed := lineBreakMessages["metadata"](t, test)
 
-	verified, err := (&MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.IDP.Certificate}}).Verify([]byte(signed))
+	verified, err := (&MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.Config().Certificate}}).Verify([]byte(signed))
 	require.NoError(t, err)
 
 	var metadata EntityDescriptor
@@ -161,7 +162,7 @@ func lineBreakIDP(t *testing.T) *IdentityProviderTest {
 	test := NewIdentityProviderTest(t, applyKey)
 	holdCertificatesToValidity(test)
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
 
 	return test
@@ -177,7 +178,7 @@ func lineBreakAuthnRequest(t *testing.T, test *IdentityProviderTest, encrypted b
 		descriptor.KeyDescriptors = nil
 	}
 
-	test.IDP.EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}
+	test.Config().EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}
 
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,
@@ -190,7 +191,7 @@ func lineBreakAuthnRequest(t *testing.T, test *IdentityProviderTest, encrypted b
 	req.Request.ID = "id-request"
 	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 
 	req.Assertion.AttributeStatements = []AttributeStatement{{Attributes: []Attribute{{
 		Name:         "address",

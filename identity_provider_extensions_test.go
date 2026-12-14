@@ -19,7 +19,7 @@ func TestIdentityProviderReadsRequestExtensions(t *testing.T) {
 
 	var got *ProtocolExtensions
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			got = req.Request.Extensions
 
@@ -93,7 +93,7 @@ func TestIssuanceResponseExtensionsOnErrorResponse(t *testing.T) {
 	test := issuanceTestIDP(t)
 	issuanceFor(test, ServiceProviderIssuance{ResponseExtensions: extensionsTestValue()})
 
-	test.IDP.AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
+	test.Config().AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
 
 	body := signedPostBody(t, &test.SP, nil)
 	w := serveSSO(test, replayPostRequest(body, nil))
@@ -117,7 +117,7 @@ func TestIssuanceRefusesInvalidResponseExtensions(t *testing.T) {
 			issuanceFor(test, ServiceProviderIssuance{ResponseExtensions: extensions})
 
 			logs := &bytes.Buffer{}
-			test.IDP.Observer = logObserver(logs)
+			test.Config().Observer = logObserver(logs)
 
 			w := serveSSO(test, replayPostRequest(signedPostBody(t, &test.SP, nil), nil))
 			assert.Equal(t, w.Code, http.StatusInternalServerError)
@@ -129,12 +129,12 @@ func TestIssuanceRefusesInvalidResponseExtensions(t *testing.T) {
 
 func TestIssuanceReleasesAttributeExtensions(t *testing.T) {
 	test := issuanceTestIDP(t)
-	test.IDP.AttributeReleasePolicy = releaseEveryAttribute
+	test.Config().AttributeReleasePolicy = releaseEveryAttribute
 	issuanceMetadata(test, issuanceUnencrypted)
 
 	lastModified := time.Date(2008, 10, 31, 12, 46, 2, 0, time.UTC)
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			return &Session{ID: "f00f00", UserName: "alice", NameID: "alice", CustomAttributes: []Attribute{attributeExtValue()}}
 		},

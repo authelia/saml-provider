@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
@@ -93,7 +94,8 @@ func TestServeSSOForceAuthnAndIsPassiveUsesPassiveSession(t *testing.T) {
 func TestServeIDPInitiatedUsesGetSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	base := &constraintSessionProvider{session: &Session{ID: "s", NameID: "alice"}}
-	test.IDP.SessionProvider = fullProvider{passiveProvider{base}, forceProvider{base}}
+	useSessionProvider(&test.IDP, fullProvider{passiveProvider{base}, forceProvider{base}})
+
 	w := httptest.NewRecorder()
 	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), test.SP.MetadataURL.String(), "")
 	assert.Equal(t, w.Code, http.StatusOK)
@@ -105,21 +107,21 @@ type constraintSessionProvider struct {
 	calls   []string
 }
 
-func (p *constraintSessionProvider) GetSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+func (p *constraintSessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 	p.calls = append(p.calls, "GetSession")
 	return p.session
 }
 
 type passiveProvider struct{ *constraintSessionProvider }
 
-func (p passiveProvider) GetPassiveSession(*http.Request, *IdpAuthnRequest) *Session {
+func (p passiveProvider) GetPassiveSession(context.Context, *http.Request, *IdpAuthnRequest) *Session {
 	p.calls = append(p.calls, "GetPassiveSession")
 	return p.session
 }
 
 type forceProvider struct{ *constraintSessionProvider }
 
-func (p forceProvider) GetForcedSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+func (p forceProvider) GetForcedSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 	p.calls = append(p.calls, "GetForcedSession")
 	return p.session
 }
@@ -129,14 +131,14 @@ type fullProvider struct {
 	forceProvider
 }
 
-func (p fullProvider) GetSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
-	return p.passiveProvider.GetSession(w, r, req)
+func (p fullProvider) GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+	return p.passiveProvider.GetSession(ctx, w, r, req)
 }
 
 func serveConstrainedSSO(t *testing.T, test *IdentityProviderTest, provider SessionProvider, force, passive *bool) *httptest.ResponseRecorder {
 	t.Helper()
 
-	test.IDP.SessionProvider = provider
+	useSessionProvider(&test.IDP, provider)
 
 	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)

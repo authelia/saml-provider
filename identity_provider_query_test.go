@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/xml"
@@ -162,7 +163,7 @@ func TestServeQueryRejects(t *testing.T) {
 				assertQueryStatus(t, response, tc.top, tc.second)
 				assert.Equal(t, response.Response.Destination, "")
 				require.NotNil(t, response.Response.Issuer)
-				assert.Equal(t, response.Response.Issuer.Value, f.test.IDP.MetadataURL.String())
+				assert.Equal(t, response.Response.Issuer.Value, f.test.Config().MetadataURL.String())
 
 				if tc.noInResponseTo {
 					assert.Equal(t, response.Response.InResponseTo, "")
@@ -242,7 +243,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 
 		t.Run(service.name+"/cannot sign the response", func(t *testing.T) {
 			f := newQueryFixture(t)
-			f.test.IDP.Key, f.test.IDP.Signer = nil, nil
+			f.test.Config().Key, f.test.Config().Signer = nil, nil
 
 			r := queryPost(t, service.url, service.message(f))
 
@@ -271,7 +272,7 @@ func TestServeQueryLogsNoUnverifiedContent(t *testing.T) {
 			}
 
 			observer := &RecordingObserver{}
-			f.test.IDP.Observer = observer
+			f.test.Config().Observer = observer
 
 			response := f.answer(t, f.serve(service, queryPost(t, service.url, message)))
 			assertQueryStatus(t, response, StatusRequester, StatusRequestDenied)
@@ -319,7 +320,7 @@ func TestServeAttributeQuery(t *testing.T) {
 	assert.Equal(t, response.Response.Destination, "")
 	assert.Equal(t, response.Response.Version, "2.0")
 	require.NotNil(t, response.Response.Issuer)
-	assert.Equal(t, response.Response.Issuer.Value, f.test.IDP.MetadataURL.String())
+	assert.Equal(t, response.Response.Issuer.Value, f.test.Config().MetadataURL.String())
 	assert.Equal(t, response.Response.Issuer.Format, "urn:oasis:names:tc:SAML:2.0:nameid-format:entity")
 
 	require.Len(t, response.Assertions, 1)
@@ -488,7 +489,7 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 			candidates []Attribute
 		)
 
-		f.test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(req AttributeReleaseRequest, session *Session, c []Attribute) ([]Attribute, error) {
+		f.test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(req AttributeReleaseRequest, session *Session, c []Attribute) ([]Attribute, error) {
 			got, candidates = req, c
 
 			assert.True(t, session == f.provider.subject)
@@ -517,7 +518,7 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 
 	t.Run("cannot release what the query does not name", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
+		f.test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
 			return []Attribute{
 				{Name: mailAttributeName, NameFormat: uriAttrNameFormat, Values: []AttributeValue{{Type: "xs:string", Value: "alice@example.com"}}},
 				{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []AttributeValue{{Type: "xs:string", Value: "Users"}, {Type: "xs:string", Value: "Administrators"}}},
@@ -536,7 +537,7 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 
 	t.Run("refuses", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
+		f.test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error) {
 			return nil, errors.New("policy store unavailable")
 		})
 
@@ -568,7 +569,7 @@ func TestServeAttributeQueryPrincipal(t *testing.T) {
 
 	t.Run("no QuerySessionProvider", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.SessionProvider = &f.provider.mockSessionProvider
+		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
 
 		assertQueryStatus(t, f.queryAttributes(t, f.attributeQuery()), StatusResponder, StatusRequestUnsupported)
 	})
@@ -611,15 +612,15 @@ func TestServeQuerySubject(t *testing.T) {
 func TestServeQueryAffiliationLookupFails(t *testing.T) {
 	f := newQueryFixture(t)
 
-	lookup := f.test.IDP.ServiceProviderProvider
+	lookup := f.test.Store().ServiceProviderProvider
 
-	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID == queryTestAffiliationID {
 				return nil, errors.New("storage unavailable")
 			}
 
-			return lookup.GetServiceProvider(r, serviceProviderID)
+			return lookup.GetServiceProvider(ctx, serviceProviderID)
 		},
 	}
 
@@ -688,7 +689,7 @@ func TestServeQueryEncryption(t *testing.T) {
 				f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 				f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
 
-				f.test.IDP.EncryptionKeyEnforcer = nil
+				f.test.Config().EncryptionKeyEnforcer = nil
 
 				response := f.query(t, service, service.message(f))
 				assertQueryStatus(t, response, StatusResponder, "")
@@ -702,7 +703,7 @@ func TestServeQueryEncryption(t *testing.T) {
 
 		var entityID string
 
-		f.test.IDP.EncryptionKeyEnforcer = encryptionKeyEnforcerFunc(func(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
+		f.test.Config().EncryptionKeyEnforcer = encryptionKeyEnforcerFunc(func(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
 			entityID = req.ServiceProviderMetadata.EntityID
 
 			assert.NotNil(t, req.HTTPRequest)
@@ -792,7 +793,7 @@ func TestServeAuthnQueryFilters(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
-			f.test.IDP.AuthnContextEnforcer = tc.enforcer
+			f.test.Config().AuthnContextEnforcer = tc.enforcer
 
 			query := f.authnQuery()
 			query.SessionIndex = tc.sessionIndex
@@ -861,7 +862,7 @@ func TestServeAuthnQueryPrincipal(t *testing.T) {
 
 	t.Run("no QuerySessionProvider", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.SessionProvider = &f.provider.mockSessionProvider
+		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
 
 		assertQueryStatus(t, f.queryAuthn(t, f.authnQuery()), StatusResponder, StatusRequestUnsupported)
 	})
@@ -936,7 +937,7 @@ func TestServeAssertionIDRequestSelects(t *testing.T) {
 		{
 			name:  "no AssertionStore",
 			refs:  []string{queryTestStoredAssertionID},
-			setup: func(f *queryFixture) { f.test.IDP.AssertionStore = nil },
+			setup: func(f *queryFixture) { f.test.Store().AssertionStore = nil },
 			top:   StatusResponder, second: StatusRequestUnsupported,
 		},
 	}
@@ -968,7 +969,7 @@ func TestServeAssertionIDRequestSelects(t *testing.T) {
 func TestServeAssertionIDRequestKeepsEncryption(t *testing.T) {
 	noEncryption := func(f *queryFixture) {
 		encryption := NoAssertionEncryption
-		f.test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+		f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 			f.test.SP.MetadataURL.String(): {AssertionEncryption: &encryption},
 		}}
 	}
@@ -1069,7 +1070,7 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 		return &Session{ID: "session-one", Index: "index-one", NameID: "alice", UserName: "alice"}
 	}
 
-	request, err := f.test.SP.MakeAuthenticationRequest(f.test.IDP.SSOURL.String(), HTTPPostBinding, HTTPPostBinding)
+	request, err := f.test.SP.MakeAuthenticationRequest(f.test.Config().SSOURL.String(), HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -1078,7 +1079,7 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 	require.NoError(t, err)
 
 	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, f.test.IDP.SSOURL.String(), strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, f.test.Config().SSOURL.String(), strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	w := httptest.NewRecorder()
@@ -1111,9 +1112,9 @@ func TestQueryMetadata(t *testing.T) {
 
 	t.Run("nothing without the URLs", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.AttributeServiceURL, f.test.IDP.AuthnQueryServiceURL, f.test.IDP.AssertionIDRequestServiceURL = url.URL{}, url.URL{}, url.URL{}
+		f.test.Config().AttributeServiceURL, f.test.Config().AuthnQueryServiceURL, f.test.Config().AssertionIDRequestServiceURL = url.URL{}, url.URL{}, url.URL{}
 
-		metadata := f.test.IDP.Metadata()
+		metadata := f.test.IDP.Metadata(context.Background())
 		assert.Len(t, metadata.AttributeAuthorityDescriptors, 0)
 		assert.Len(t, metadata.AuthnAuthorityDescriptors, 0)
 		assert.Len(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, 0)
@@ -1121,10 +1122,10 @@ func TestQueryMetadata(t *testing.T) {
 
 	t.Run("nothing without the interfaces", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.SessionProvider = &f.provider.mockSessionProvider
-		f.test.IDP.AssertionStore = nil
+		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
+		f.test.Store().AssertionStore = nil
 
-		metadata := f.test.IDP.Metadata()
+		metadata := f.test.IDP.Metadata(context.Background())
 		assert.Len(t, metadata.AttributeAuthorityDescriptors, 0)
 		assert.Len(t, metadata.AuthnAuthorityDescriptors, 0)
 		assert.Len(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, 0)
@@ -1132,9 +1133,9 @@ func TestQueryMetadata(t *testing.T) {
 
 	t.Run("everything", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.NameIDProvider = DefaultNameIDProvider{Formats: []string{string(PersistentNameIDFormat), string(TransientNameIDFormat)}}
+		f.test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(PersistentNameIDFormat), string(TransientNameIDFormat)}}
 
-		metadata := f.test.IDP.Metadata()
+		metadata := f.test.IDP.Metadata(context.Background())
 		formats := []NameIDFormat{PersistentNameIDFormat, TransientNameIDFormat}
 
 		assert.Equal(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, soap(assertionIDRequestTestURL))
@@ -1161,9 +1162,9 @@ func TestQueryMetadata(t *testing.T) {
 
 	t.Run("queries without an AssertionStore", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.AssertionStore = nil
+		f.test.Store().AssertionStore = nil
 
-		metadata := f.test.IDP.Metadata()
+		metadata := f.test.IDP.Metadata(context.Background())
 		require.Len(t, metadata.AttributeAuthorityDescriptors, 1)
 		require.Len(t, metadata.AuthnAuthorityDescriptors, 1)
 		assert.Len(t, metadata.AttributeAuthorityDescriptors[0].AssertionIDRequestServices, 0)
@@ -1173,9 +1174,9 @@ func TestQueryMetadata(t *testing.T) {
 
 	t.Run("an AssertionStore without queries", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.SessionProvider = &f.provider.mockSessionProvider
+		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
 
-		metadata := f.test.IDP.Metadata()
+		metadata := f.test.IDP.Metadata(context.Background())
 		assert.Len(t, metadata.AttributeAuthorityDescriptors, 0)
 		assert.Len(t, metadata.AuthnAuthorityDescriptors, 0)
 		assert.Equal(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, soap(assertionIDRequestTestURL))
@@ -1183,9 +1184,9 @@ func TestQueryMetadata(t *testing.T) {
 
 	t.Run("one query service", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.AuthnQueryServiceURL = url.URL{}
+		f.test.Config().AuthnQueryServiceURL = url.URL{}
 
-		metadata := f.test.IDP.Metadata()
+		metadata := f.test.IDP.Metadata(context.Background())
 		assert.Len(t, metadata.AttributeAuthorityDescriptors, 1)
 		assert.Len(t, metadata.AuthnAuthorityDescriptors, 0)
 	})
@@ -1194,7 +1195,7 @@ func TestQueryMetadata(t *testing.T) {
 		f := newQueryFixture(t)
 
 		w := httptest.NewRecorder()
-		f.test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, f.test.IDP.MetadataURL.String(), nil))
+		f.test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, f.test.Config().MetadataURL.String(), nil))
 
 		require.NoError(t, xmlrv.Validate(w.Body.Bytes()))
 
@@ -1213,7 +1214,7 @@ func TestHandlerServesQueries(t *testing.T) {
 	f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
 
-	handler := f.test.IDP.Handler()
+	handler := f.test.IDP.Handler(context.Background())
 
 	for _, service := range queryServices {
 		t.Run(service.name, func(t *testing.T) {
@@ -1244,9 +1245,9 @@ func TestHandlerServesQueries(t *testing.T) {
 
 	t.Run("not served without the URLs", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.test.IDP.AttributeServiceURL, f.test.IDP.AuthnQueryServiceURL, f.test.IDP.AssertionIDRequestServiceURL = url.URL{}, url.URL{}, url.URL{}
+		f.test.Config().AttributeServiceURL, f.test.Config().AuthnQueryServiceURL, f.test.Config().AssertionIDRequestServiceURL = url.URL{}, url.URL{}, url.URL{}
 
-		handler := f.test.IDP.Handler()
+		handler := f.test.IDP.Handler(context.Background())
 
 		for _, service := range queryServices {
 			w := httptest.NewRecorder()
@@ -1262,7 +1263,7 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 			f := newQueryFixture(t)
 
 			store := newRecordingReplayStore()
-			f.test.IDP.ReplayStore = store
+			f.test.Store().ReplayStore = store
 
 			issued := testNow().Add(-10 * time.Second)
 			message := service.message(f)
@@ -1296,7 +1297,7 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 func TestEncryptedAssertionKeepsX500Encoding(t *testing.T) {
 	f := newQueryFixture(t)
 	f.provider.subject = fullAttributeSession()
-	f.test.IDP.AttributeReleasePolicy = releaseEveryAttribute
+	f.test.Config().AttributeReleasePolicy = releaseEveryAttribute
 
 	response := f.queryAttributes(t, f.attributeQuery())
 	assertQueryStatus(t, response, StatusSuccess, "")
@@ -1320,13 +1321,13 @@ type querySessionProvider struct {
 	serviceProviders []string
 }
 
-func (p *querySessionProvider) GetQuerySubject(r *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
+func (p *querySessionProvider) GetQuerySubject(_ context.Context, r *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
 	p.record(r, req, nameID)
 
 	return p.subject, p.subjectErr
 }
 
-func (p *querySessionProvider) GetAuthnSessions(r *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
+func (p *querySessionProvider) GetAuthnSessions(_ context.Context, r *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
 	p.record(r, req, nameID)
 
 	return p.sessions, p.sessionsErr
@@ -1349,9 +1350,9 @@ type testAssertionStore struct {
 	getErr     error
 }
 
-func (s *testAssertionStore) SaveAssertion(r *http.Request, assertion *StoredAssertion) error {
-	if r == nil {
-		panic("the store must get the HTTP request")
+func (s *testAssertionStore) SaveAssertion(ctx context.Context, assertion *StoredAssertion) error {
+	if ctx == nil {
+		panic("the store must get a context")
 	}
 
 	if s.saveErr != nil {
@@ -1369,14 +1370,18 @@ func (s *testAssertionStore) SaveAssertion(r *http.Request, assertion *StoredAss
 	return nil
 }
 
-func (s *testAssertionStore) GetAssertion(_ *http.Request, id string) (*StoredAssertion, error) {
+func (s *testAssertionStore) GetAssertion(_ context.Context, id string) (*StoredAssertion, error) {
 	s.gets = append(s.gets, id)
 
 	if s.getErr != nil {
 		return nil, s.getErr
 	}
 
-	return s.assertions[id], nil
+	if stored, ok := s.assertions[id]; ok {
+		return stored, nil
+	}
+
+	return nil, os.ErrNotExist
 }
 
 type queryFixture struct {
@@ -1421,14 +1426,14 @@ func newQueryFixture(t *testing.T) *queryFixture {
 	}
 
 	idp := &f.test.IDP
-	idp.AttributeServiceURL = mustParseURL(attributeServiceTestURL)
-	idp.AuthnQueryServiceURL = mustParseURL(authnQueryServiceTestURL)
-	idp.AssertionIDRequestServiceURL = mustParseURL(assertionIDRequestTestURL)
-	idp.SessionProvider = f.provider
-	idp.AssertionStore = f.store
-	idp.Observer = logObserver(f.log)
-	idp.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	idpConfig(idp).AttributeServiceURL = mustParseURL(attributeServiceTestURL)
+	idpConfig(idp).AuthnQueryServiceURL = mustParseURL(authnQueryServiceTestURL)
+	idpConfig(idp).AssertionIDRequestServiceURL = mustParseURL(assertionIDRequestTestURL)
+	useSessionProvider(idp, f.provider)
+	idpStore(idp).AssertionStore = f.store
+	idpConfig(idp).Observer = logObserver(f.log)
+	idpStore(idp).ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if f.providerErr != nil {
 				return nil, f.providerErr
 			}
@@ -1462,7 +1467,7 @@ func (f *queryFixture) requestAttributes(attributes ...RequestedAttribute) {
 func (f *queryFixture) subject() *Subject {
 	return &Subject{NameID: &NameID{
 		Format:          string(PersistentNameIDFormat),
-		NameQualifier:   f.test.IDP.MetadataURL.String(),
+		NameQualifier:   f.test.Config().MetadataURL.String(),
 		SPNameQualifier: f.test.SP.MetadataURL.String(),
 		Value:           queryTestPersistentNameID,
 	}}
@@ -1680,7 +1685,7 @@ func (f *queryFixture) assertQueryAssertion(t *testing.T, assertion *Assertion, 
 	t.Helper()
 
 	assert.Equal(t, assertion.Version, "2.0")
-	assert.Equal(t, assertion.Issuer.Value, f.test.IDP.MetadataURL.String())
+	assert.Equal(t, assertion.Issuer.Value, f.test.Config().MetadataURL.String())
 	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
 	assert.Equal(t, *assertion.Subject.NameID, *subject.NameID)
 	assert.Len(t, assertion.Subject.SubjectConfirmations, 0)
@@ -1714,11 +1719,11 @@ func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string
 		ID:           id,
 		IssueInstant: testNow(),
 		Version:      "2.0",
-		Issuer:       Issuer{Value: f.test.IDP.MetadataURL.String()},
+		Issuer:       Issuer{Value: f.test.Config().MetadataURL.String()},
 		Subject:      &Subject{NameID: &NameID{Value: "alice"}},
 	}
 
-	signingContext, err := f.test.IDP.signingContext()
+	signingContext, err := f.test.IDP.signingContext(context.Background())
 	require.NoError(t, err)
 
 	assertionEl, err := assertion.Element()

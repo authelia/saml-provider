@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -68,7 +69,7 @@ func TestResolveNameIDEntityHasNoQualifiers(t *testing.T) {
 
 	t.Run("provider sets qualifiers", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = nameIDProviderFunc{
+		test.Config().NameIDProvider = nameIDProviderFunc{
 			formats: []string{entity},
 			f: func(*http.Request, NameIDRequest, *Session) (*NameID, error) {
 				return &NameID{
@@ -130,7 +131,7 @@ func TestResolveNameIDSessionWithoutNameID(t *testing.T) {
 
 	t.Run("provider returns an empty value", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.NameIDProvider = nameIDProviderFunc{
+		test.Config().NameIDProvider = nameIDProviderFunc{
 			formats: []string{transient},
 			f: func(*http.Request, NameIDRequest, *Session) (*NameID, error) {
 				return &NameID{}, nil
@@ -146,16 +147,16 @@ func TestDefaultNameIDProviderRefusesOtherFormat(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil)
 	req := NameIDRequest{Format: string(PersistentNameIDFormat), SPNameQualifier: "https://sp.example.com/saml2/metadata"}
 
-	nameID, err := DefaultNameIDProvider{}.NameID(r, req, &Session{ID: "s", NameID: "alice@example.com", NameIDFormat: string(EmailAddressNameIDFormat)})
+	nameID, err := DefaultNameIDProvider{}.NameID(context.Background(), r, req, &Session{ID: "s", NameID: "alice@example.com", NameIDFormat: string(EmailAddressNameIDFormat)})
 	assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "%v", err)
 	assert.Nil(t, nameID)
 }
 
 func TestDefaultNameIDProviderFormats(t *testing.T) {
-	assert.Equal(t, DefaultNameIDProvider{}.NameIDFormats(), []string{string(TransientNameIDFormat)})
+	assert.Equal(t, DefaultNameIDProvider{}.NameIDFormats(context.Background()), []string{string(TransientNameIDFormat)})
 
 	formats := []string{string(EmailAddressNameIDFormat), string(TransientNameIDFormat)}
-	assert.Equal(t, DefaultNameIDProvider{Formats: formats}.NameIDFormats(), formats)
+	assert.Equal(t, DefaultNameIDProvider{Formats: formats}.NameIDFormats(context.Background()), formats)
 }
 
 func TestResolveNameID(t *testing.T) {
@@ -205,7 +206,7 @@ func TestResolveNameID(t *testing.T) {
 		"encrypted uses the formats of the SP metadata": {
 			setup: func(test *IdentityProviderTest) {
 				withSPNameIDFormats(test, EmailAddressNameIDFormat)
-				test.IDP.NameIDProvider = DefaultNameIDProvider{Formats: []string{email, transient}}
+				test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{email, transient}}
 			},
 			session:  emailSession,
 			policy:   &NameIDPolicy{Format: &encrypted},
@@ -214,7 +215,7 @@ func TestResolveNameID(t *testing.T) {
 		"open format, SP metadata lists email": {
 			setup: func(test *IdentityProviderTest) {
 				withSPNameIDFormats(test, EmailAddressNameIDFormat)
-				test.IDP.NameIDProvider = DefaultNameIDProvider{Formats: []string{email, transient}}
+				test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{email, transient}}
 			},
 			session:  emailSession,
 			expected: expected{format: email, value: "alice@example.com", spNameQualifier: requester},
@@ -232,9 +233,9 @@ func TestResolveNameID(t *testing.T) {
 		},
 		"not a member": {
 			setup: func(test *IdentityProviderTest) {
-				inner := test.IDP.ServiceProviderProvider
-				test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-					GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+				inner := test.Store().ServiceProviderProvider
+				test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+					GetServiceProviderFunc: func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 						if serviceProviderID == other {
 							return &EntityDescriptor{
 								EntityID:              other,
@@ -242,7 +243,7 @@ func TestResolveNameID(t *testing.T) {
 							}, nil
 						}
 
-						return inner.GetServiceProvider(r, serviceProviderID)
+						return inner.GetServiceProvider(ctx, serviceProviderID)
 					},
 				}
 			},
@@ -333,7 +334,7 @@ func TestResolveNameIDCompletesProviderNameID(t *testing.T) {
 	withAffiliation(test, nil)
 
 	provided := &NameID{Value: "opaque"}
-	test.IDP.NameIDProvider = nameIDProviderFunc{
+	test.Config().NameIDProvider = nameIDProviderFunc{
 		formats: []string{string(TransientNameIDFormat)},
 		f: func(*http.Request, NameIDRequest, *Session) (*NameID, error) {
 			return provided, nil
@@ -373,7 +374,7 @@ func TestResolveNameIDPrefersServiceProviderFormats(t *testing.T) {
 			withSPNameIDFormats(test, tc.spFormats...)
 
 			formats := []string{email, persistent, transient}
-			test.IDP.NameIDProvider = nameIDProviderFunc{
+			test.Config().NameIDProvider = nameIDProviderFunc{
 				formats: formats,
 				f: func(_ *http.Request, req NameIDRequest, _ *Session) (*NameID, error) {
 					if !slices.Contains(formats, req.Format) {
@@ -396,7 +397,7 @@ func TestResolveNameIDPrefersServiceProviderFormats(t *testing.T) {
 func TestResolveNameIDFallsBackWhenSPFormatUnavailable(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	withSPNameIDFormats(test, PersistentNameIDFormat)
-	test.IDP.NameIDProvider = DefaultNameIDProvider{Formats: []string{string(PersistentNameIDFormat), string(TransientNameIDFormat)}}
+	test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(PersistentNameIDFormat), string(TransientNameIDFormat)}}
 
 	captured := captureNameID(test)
 
@@ -422,7 +423,7 @@ func TestResolveNameIDPassesAllowCreate(t *testing.T) {
 
 			var seen *bool
 
-			test.IDP.NameIDProvider = nameIDProviderFunc{
+			test.Config().NameIDProvider = nameIDProviderFunc{
 				formats: []string{string(TransientNameIDFormat)},
 				f: func(_ *http.Request, req NameIDRequest, _ *Session) (*NameID, error) {
 					allowCreate := req.AllowCreate
@@ -442,9 +443,9 @@ func TestResolveNameIDPassesAllowCreate(t *testing.T) {
 
 func TestMetadataAdvertisesProviderFormats(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.NameIDProvider = DefaultNameIDProvider{Formats: []string{string(EmailAddressNameIDFormat), string(TransientNameIDFormat)}}
+	test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(EmailAddressNameIDFormat), string(TransientNameIDFormat)}}
 
-	assert.Equal(t, test.IDP.Metadata().IDPSSODescriptors[0].NameIDFormats,
+	assert.Equal(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDFormats,
 		[]NameIDFormat{EmailAddressNameIDFormat, TransientNameIDFormat})
 }
 
@@ -533,7 +534,7 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			withAffiliation(test, nil)
-			test.IDP.SessionProvider = &fixedParticipantProvider{participants: tc.participants}
+			useSessionProvider(&test.IDP, &fixedParticipantProvider{participants: tc.participants})
 
 			req := nameIDTestRequest(test, tc.policy)
 			session := &Session{ID: "s", NameID: "alice"}
@@ -559,7 +560,7 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 	t.Run("participants error", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		boom := errors.New("boom")
-		test.IDP.SessionProvider = &fixedParticipantProvider{err: boom}
+		useSessionProvider(&test.IDP, &fixedParticipantProvider{err: boom})
 
 		_, err := nameIDTestRequest(test, nil).resolveNameID(&Session{ID: "s", NameID: "alice"})
 		assert.True(t, errors.Is(err, boom), "%v", err)
@@ -573,7 +574,7 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 			return &Session{ID: "s", NameID: "alice"}
 		}
 
-		test.IDP.SessionProvider = provider
+		useSessionProvider(&test.IDP, provider)
 
 		response := postSSOWithPolicy(t, test, nil)
 		assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
@@ -599,21 +600,21 @@ func withAffiliation(test *IdentityProviderTest, modify func(*EntityDescriptor))
 }
 
 func withAffiliationResult(test *IdentityProviderTest, get func() (*EntityDescriptor, error)) {
-	inner := test.IDP.ServiceProviderProvider
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	inner := test.Store().ServiceProviderProvider
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID == testAffiliationID {
 				return get()
 			}
 
-			return inner.GetServiceProvider(r, serviceProviderID)
+			return inner.GetServiceProvider(ctx, serviceProviderID)
 		},
 	}
 }
 
 func withSPNameIDFormats(test *IdentityProviderTest, formats ...NameIDFormat) {
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			if serviceProviderID != test.SP.MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
@@ -629,8 +630,8 @@ func withSPNameIDFormats(test *IdentityProviderTest, formats ...NameIDFormat) {
 func captureNameID(test *IdentityProviderTest) **NameID {
 	var nameID *NameID
 
-	test.IDP.AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
-		err := DefaultAssertionMaker{}.MakeAssertion(req, session)
+	test.Config().AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
+		err := DefaultAssertionMaker{}.MakeAssertion(requestContext(req.HTTPRequest), req, session)
 		if err == nil {
 			nameID = req.Assertion.Subject.NameID
 		}
@@ -646,11 +647,11 @@ type nameIDProviderFunc struct {
 	f       func(*http.Request, NameIDRequest, *Session) (*NameID, error)
 }
 
-func (p nameIDProviderFunc) NameIDFormats() []string {
+func (p nameIDProviderFunc) NameIDFormats(_ context.Context) []string {
 	return p.formats
 }
 
-func (p nameIDProviderFunc) NameID(r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
+func (p nameIDProviderFunc) NameID(_ context.Context, r *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
 	return p.f(r, req, session)
 }
 

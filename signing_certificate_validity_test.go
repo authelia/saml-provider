@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -33,7 +34,7 @@ func TestIdentityProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 				assert.Error(t, send(t, test, &test.SP))
 
-				test.IDP.IgnoreSigningCertificateValidityPeriod = true
+				test.Config().IgnoreSigningCertificateValidityPeriod = true
 
 				assert.NoError(t, send(t, test, &test.SP))
 
@@ -63,7 +64,7 @@ func TestIdentityProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 
 			assert.Error(t, send(t, test, &test.SP))
 
-			test.IDP.IgnoreSigningCertificateValidityPeriod = true
+			test.Config().IgnoreSigningCertificateValidityPeriod = true
 
 			assert.NoError(t, send(t, test, &test.SP))
 		})
@@ -134,7 +135,7 @@ func TestServiceProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	test.SP.IgnoreSigningCertificateValidityPeriod = false
 	now := testNow()
-	key := test.IDP.Key.(crypto.Signer)
+	key := test.Config().Key.(crypto.Signer)
 	valid := certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour))
 	expired := certificateOfKey(t, key, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	other := certificateOfKey(t, newRSAKey(t), now.Add(-time.Hour), now.Add(time.Hour))
@@ -194,9 +195,9 @@ func TestServiceProviderVerifiesSignatureWithoutKeyInfoWithAnyKey(t *testing.T) 
 
 func TestMetadataVerifierHoldsItsCertificatesToTheirValidityPeriod(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
-	key := test.IDP.Key.(crypto.Signer)
+	key := test.Config().Key.(crypto.Signer)
 	now := testNow()
-	signed, err := test.IDP.SignedMetadata()
+	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	verifier.Certificates = []*x509.Certificate{certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour))}
@@ -268,8 +269,8 @@ func useServiceProviderCertificate(test *IdentityProviderTest, cert *x509.Certif
 	metadata := test.SP.Metadata()
 	metadata.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(cert)
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return metadata, nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 }
 

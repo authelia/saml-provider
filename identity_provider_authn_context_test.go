@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -93,7 +94,7 @@ func TestDefaultAssertionMakerUsesSessionAuthnContext(t *testing.T) {
 
 			session := tc.session
 			session.ID, session.NameID = "f00d", "alice"
-			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &session))
+			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &session))
 			require.Len(t, req.Assertion.AuthnStatements, 1)
 			assert.Equal(t, tc.asserted, req.Assertion.AuthnStatements[0].AuthnContext)
 		})
@@ -124,7 +125,7 @@ func TestServeSSOAcceptsSessionAuthnContext(t *testing.T) {
 func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
 	t.Run("accepts what the default would not", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.AuthnContextEnforcer = authnContextEnforcerFunc(func(*RequestedAuthnContext, *Session) error { return nil })
+		test.Config().AuthnContextEnforcer = authnContextEnforcerFunc(func(*RequestedAuthnContext, *Session) error { return nil })
 		response := serveSSOWithAuthnContext(t, test, &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}})
 		assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	})
@@ -137,7 +138,7 @@ func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
 			nameID  string
 		)
 
-		test.IDP.AuthnContextEnforcer = authnContextEnforcerFunc(func(requested *RequestedAuthnContext, session *Session) error {
+		test.Config().AuthnContextEnforcer = authnContextEnforcerFunc(func(requested *RequestedAuthnContext, session *Session) error {
 			classes = requested.AuthnContextClassRefs
 			nameID = session.NameID
 
@@ -152,7 +153,7 @@ func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
 
 	t.Run("not called without a requested context", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.AuthnContextEnforcer = authnContextEnforcerFunc(func(*RequestedAuthnContext, *Session) error {
+		test.Config().AuthnContextEnforcer = authnContextEnforcerFunc(func(*RequestedAuthnContext, *Session) error {
 			t.Error("the enforcer must not run")
 			return nil
 		})
@@ -163,7 +164,7 @@ func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
 
 func TestServeIDPInitiatedSkipsAuthnContextEnforcer(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AuthnContextEnforcer = authnContextEnforcerFunc(func(*RequestedAuthnContext, *Session) error {
+	test.Config().AuthnContextEnforcer = authnContextEnforcerFunc(func(*RequestedAuthnContext, *Session) error {
 		t.Error("the enforcer must not run")
 		return nil
 	})
@@ -220,26 +221,26 @@ func TestDefaultAuthnContextEnforcerComparisons(t *testing.T) {
 		})
 	}
 
-	idp := &IdentityProvider{Clock: testClock{}, AuthnContextEnforcer: ranked}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, AuthnContextEnforcer: ranked}}
 
 	t.Run("statement without a class", func(t *testing.T) {
 		assertion := &Assertion{AuthnStatements: []AuthnStatement{{}}}
-		assert.True(t, idp.satisfiesAuthnContext(request("", weakClass), assertion, &Session{}) != nil)
+		assert.True(t, idp.satisfiesAuthnContext(context.Background(), request("", weakClass), assertion, &Session{}) != nil)
 	})
 
 	t.Run("no assertion", func(t *testing.T) {
-		assert.True(t, idp.satisfiesAuthnContext(request("", weakClass), nil, &Session{}) != nil)
+		assert.True(t, idp.satisfiesAuthnContext(context.Background(), request("", weakClass), nil, &Session{}) != nil)
 	})
 
 	t.Run("the class of the session", func(t *testing.T) {
-		assert.NoError(t, ranked.SatisfiesAuthnContext(request("", strongClass), &Session{AuthnContextClassRef: strongClass}))
-		assert.True(t, ranked.SatisfiesAuthnContext(request("", strongClass), &Session{AuthnContextClassRef: weakClass}) != nil)
-		assert.NoError(t, ranked.SatisfiesAuthnContext(request(AuthnContextComparisonMinimum, weakClass), &Session{AuthnContextClassRef: strongClass}))
+		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), request("", strongClass), &Session{AuthnContextClassRef: strongClass}))
+		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), request("", strongClass), &Session{AuthnContextClassRef: weakClass}) != nil)
+		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), request(AuthnContextComparisonMinimum, weakClass), &Session{AuthnContextClassRef: strongClass}))
 	})
 
 	t.Run("a session without a class is PasswordProtectedTransport", func(t *testing.T) {
-		assert.NoError(t, ranked.SatisfiesAuthnContext(request("", transportClass), &Session{}))
-		assert.True(t, ranked.SatisfiesAuthnContext(request("", strongClass), &Session{}) != nil)
+		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), request("", transportClass), &Session{}))
+		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), request("", strongClass), &Session{}) != nil)
 	})
 }
 
@@ -296,7 +297,7 @@ func TestDefaultAuthnContextEnforcerDeclRefs(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := enforcer.SatisfiesAuthnContext(tc.requested, &tc.session)
+			err := enforcer.SatisfiesAuthnContext(context.Background(), tc.requested, &tc.session)
 			if tc.ok {
 				assert.NoError(t, err)
 			} else {
@@ -307,7 +308,7 @@ func TestDefaultAuthnContextEnforcerDeclRefs(t *testing.T) {
 }
 
 func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
-	idp := &IdentityProvider{Clock: testClock{}}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
 	withStatement := func(context AuthnContext) *Assertion {
 		return &Assertion{AuthnStatements: []AuthnStatement{{AuthnContext: context}}}
@@ -316,22 +317,22 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 	declOnly := withStatement(AuthnContext{AuthnContextDeclRef: &AuthnContextDeclRef{Value: testDeclRef}})
 
 	t.Run("declaration asserted", func(t *testing.T) {
-		assert.NoError(t, idp.satisfiesAuthnContext(&RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, &Session{}))
+		assert.NoError(t, idp.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, &Session{}))
 	})
 
 	t.Run("class of the session but not of the statement", func(t *testing.T) {
 		requested := &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}
-		assert.Error(t, idp.satisfiesAuthnContext(requested, declOnly, &Session{AuthnContextClassRef: strongClass}))
+		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), requested, declOnly, &Session{AuthnContextClassRef: strongClass}))
 	})
 
 	t.Run("declaration of the session but not of the statement", func(t *testing.T) {
 		assertion := withStatement(AuthnContext{AuthnContextClassRef: &AuthnContextClassRef{Value: weakClass}})
 		requested := &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}
-		assert.Error(t, idp.satisfiesAuthnContext(requested, assertion, &Session{AuthnContextDeclRef: testDeclRef}))
+		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), requested, assertion, &Session{AuthnContextDeclRef: testDeclRef}))
 	})
 
 	t.Run("statement with neither", func(t *testing.T) {
-		err := idp.satisfiesAuthnContext(&RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, withStatement(AuthnContext{}), &Session{})
+		err := idp.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, withStatement(AuthnContext{}), &Session{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "neither")
 	})
@@ -345,7 +346,7 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 			"blank class": {AuthnContextClassRef: &AuthnContextClassRef{Value: "  "}},
 		} {
 			t.Run(name, func(t *testing.T) {
-				err := idp.satisfiesAuthnContext(requested, withStatement(authn), &Session{})
+				err := idp.satisfiesAuthnContext(context.Background(), requested, withStatement(authn), &Session{})
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "neither")
 			})
@@ -355,11 +356,11 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 	t.Run("the enforcer sees the statement", func(t *testing.T) {
 		var seen Session
 
-		recorder := &IdentityProvider{Clock: testClock{}, AuthnContextEnforcer: authnContextEnforcerFunc(func(_ *RequestedAuthnContext, session *Session) error {
+		recorder := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, AuthnContextEnforcer: authnContextEnforcerFunc(func(_ *RequestedAuthnContext, session *Session) error {
 			seen = *session
 
 			return nil
-		})}
+		})}}
 
 		session := &Session{
 			NameID:                    "alice",
@@ -375,14 +376,14 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 			AuthnContextDeclRef:       &AuthnContextDeclRef{Value: testDeclRef},
 			AuthenticatingAuthorities: []string{upstreamAuthority},
 		})
-		require.NoError(t, recorder.satisfiesAuthnContext(&RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, assertion, session))
+		require.NoError(t, recorder.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, assertion, session))
 		assert.Equal(t, seen.NameID, "alice")
 		assert.Equal(t, seen.AuthnContextClassRef, strongClass)
 		assert.Equal(t, seen.AuthnContextDeclRef, testDeclRef)
 		assert.Equal(t, seen.AuthenticatingAuthorities, []string{upstreamAuthority})
 		assert.Equal(t, original, *session, "the session is not changed")
 
-		require.NoError(t, recorder.satisfiesAuthnContext(&RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, session))
+		require.NoError(t, recorder.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, session))
 		assert.Equal(t, seen.AuthnContextClassRef, "")
 		assert.Equal(t, seen.AuthnContextDeclRef, testDeclRef)
 		assert.Nil(t, seen.AuthenticatingAuthorities)
@@ -391,8 +392,8 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 
 func TestServeSSOEnforcesTheAssertedAuthnContext(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
-		if err := (DefaultAssertionMaker{}).MakeAssertion(req, session); err != nil {
+	test.Config().AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
+		if err := (DefaultAssertionMaker{}).MakeAssertion(requestContext(req.HTTPRequest), req, session); err != nil {
 			return err
 		}
 
@@ -457,7 +458,7 @@ func TestRequestedAuthnContextElement(t *testing.T) {
 
 type authnContextEnforcerFunc func(*RequestedAuthnContext, *Session) error
 
-func (f authnContextEnforcerFunc) SatisfiesAuthnContext(requested *RequestedAuthnContext, session *Session) error {
+func (f authnContextEnforcerFunc) SatisfiesAuthnContext(_ context.Context, requested *RequestedAuthnContext, session *Session) error {
 	return f(requested, session)
 }
 
@@ -469,7 +470,7 @@ func serveSSOWithAuthnContext(t *testing.T, test *IdentityProviderTest, requeste
 func serveSSOWithSession(t *testing.T, test *IdentityProviderTest, session *Session, requested *RequestedAuthnContext) Response {
 	t.Helper()
 
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			return session
 		},
@@ -514,7 +515,7 @@ func enforceAssertedClasses(enforcer DefaultAuthnContextEnforcer, requested *Req
 		})
 	}
 
-	idp := &IdentityProvider{Clock: testClock{}, AuthnContextEnforcer: enforcer}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, AuthnContextEnforcer: enforcer}}
 
-	return idp.satisfiesAuthnContext(requested, assertion, &Session{})
+	return idp.satisfiesAuthnContext(context.Background(), requested, assertion, &Session{})
 }

@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -39,7 +40,7 @@ func TestStartLogoutVisitsEveryParticipant(t *testing.T) {
 			assert.False(t, f.provider.writtenBeforeTerminate)
 			assert.Equal(t, f.provider.terminated, []*Session{f.session})
 
-			err := f.provider.AddSessionParticipant(nil, f.session, SessionParticipant{ServiceProviderEntityID: "https://sp-c.example.com"})
+			err := f.provider.AddSessionParticipant(context.Background(), f.session, SessionParticipant{ServiceProviderEntityID: "https://sp-c.example.com"})
 			assert.True(t, errors.Is(err, ErrSessionParticipantsClosed))
 
 			w = serveSLO(f.test, respondAsSP(t, f.a, sentLogoutRequest(t, w)))
@@ -63,7 +64,7 @@ func TestStartLogoutVisitsEveryParticipant(t *testing.T) {
 
 func TestStartLogoutWithoutResultHandlerRedirects(t *testing.T) {
 	f := newPropagationFixture(t)
-	f.test.IDP.SessionProvider = withoutResultHandler{f.provider, f.provider, f.provider, f.provider}
+	useSessionProvider(&f.test.IDP, withoutResultHandler{f.provider, f.provider, f.provider, f.provider})
 
 	w := f.startLogout(t)
 	w = serveSLO(f.test, respondAsSP(t, f.a, sentLogoutRequest(t, w)))
@@ -78,7 +79,7 @@ func TestStartLogoutWithoutResultHandlerRedirects(t *testing.T) {
 func TestStartLogoutNoParticipants(t *testing.T) {
 	f := newPropagationFixture(t)
 	f.provider.participants = map[string][]SessionParticipant{}
-	f.test.IDP.SessionProvider = withoutResultHandler{f.provider, f.provider, f.provider, f.provider}
+	useSessionProvider(&f.test.IDP, withoutResultHandler{f.provider, f.provider, f.provider, f.provider})
 
 	w := f.startLogout(t)
 	assert.Equal(t, w.Code, http.StatusFound)
@@ -90,7 +91,7 @@ func TestStartLogoutNoParticipants(t *testing.T) {
 
 func TestStartLogoutRequiresInterfaces(t *testing.T) {
 	f := newPropagationFixture(t)
-	f.test.IDP.SessionProvider = withoutLogoutState{f.provider, f.provider, f.provider}
+	useSessionProvider(&f.test.IDP, withoutLogoutState{f.provider, f.provider, f.provider})
 
 	w := httptest.NewRecorder()
 	err := f.test.IDP.StartLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), f.session, propagationReturnURL)
@@ -103,7 +104,7 @@ func TestStartLogoutRequiresInterfaces(t *testing.T) {
 
 func TestStartLogoutRequiresReturnURLWithoutResultHandler(t *testing.T) {
 	f := newPropagationFixture(t)
-	f.test.IDP.SessionProvider = withoutResultHandler{f.provider, f.provider, f.provider, f.provider}
+	useSessionProvider(&f.test.IDP, withoutResultHandler{f.provider, f.provider, f.provider, f.provider})
 
 	w := httptest.NewRecorder()
 	err := f.test.IDP.StartLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), f.session, "")
@@ -391,7 +392,7 @@ func TestServeSLOResponseConcurrentCopiesConflict(t *testing.T) {
 	fromA := respondAsSP(t, f.a, sentLogoutRequest(t, w))
 	stateID := fromA.URL.Query().Get("RelayState")
 
-	stale, err := f.provider.memoryLogoutStateProvider.LoadLogoutState(nil, stateID)
+	stale, err := f.provider.memoryLogoutStateProvider.LoadLogoutState(context.Background(), stateID)
 	require.NoError(t, err)
 
 	w = serveSLO(f.test, fromA)
@@ -405,7 +406,7 @@ func TestServeSLOResponseConcurrentCopiesConflict(t *testing.T) {
 	assert.Equal(t, f.provider.states[stateID].PendingRequestID, advanced.PendingRequestID)
 
 	fromB := respondAsSP(t, f.b, toB)
-	stale, err = f.provider.memoryLogoutStateProvider.LoadLogoutState(nil, stateID)
+	stale, err = f.provider.memoryLogoutStateProvider.LoadLogoutState(context.Background(), stateID)
 	require.NoError(t, err)
 
 	w = serveSLO(f.test, fromB)
@@ -470,7 +471,7 @@ func TestServeSLOResponderWhenPropagationCannotBeginAndTerminationFails(t *testi
 
 func TestServeSLOMatchesTransientNameIDThroughParticipant(t *testing.T) {
 	f := newPropagationFixture(t)
-	f.test.IDP.SessionProvider = matchingLogoutSessionProvider{f.provider}
+	useSessionProvider(&f.test.IDP, matchingLogoutSessionProvider{f.provider})
 	f.provider.participants = map[string][]SessionParticipant{}
 
 	issued := f.sso(t, f.a, nil)
@@ -483,7 +484,7 @@ func TestServeSLOMatchesTransientNameIDThroughParticipant(t *testing.T) {
 func TestServeSLOMatchesAffiliationNameIDThroughParticipant(t *testing.T) {
 	f := newPropagationFixture(t)
 	withAffiliation(f.test, nil)
-	f.test.IDP.SessionProvider = matchingLogoutSessionProvider{f.provider}
+	useSessionProvider(&f.test.IDP, matchingLogoutSessionProvider{f.provider})
 	f.provider.participants = map[string][]SessionParticipant{}
 
 	affiliation := testAffiliationID
@@ -541,11 +542,11 @@ type propagationSessionProvider struct {
 	result *LogoutResult
 }
 
-func (p *propagationSessionProvider) GetLogoutSessions(_ *http.Request, _ *IdpLogoutRequest) ([]*Session, error) {
+func (p *propagationSessionProvider) GetLogoutSessions(_ context.Context, _ *http.Request, _ *IdpLogoutRequest) ([]*Session, error) {
 	return p.sessions, nil
 }
 
-func (p *propagationSessionProvider) TerminateSession(w http.ResponseWriter, _ *http.Request, session *Session) error {
+func (p *propagationSessionProvider) TerminateSession(_ context.Context, w http.ResponseWriter, _ *http.Request, session *Session) error {
 	p.calls = append(p.calls, "terminate "+session.ID)
 	p.terminated = append(p.terminated, session)
 
@@ -556,7 +557,7 @@ func (p *propagationSessionProvider) TerminateSession(w http.ResponseWriter, _ *
 	return p.terminateErr
 }
 
-func (p *propagationSessionProvider) AddSessionParticipant(_ *http.Request, session *Session, participant SessionParticipant) error {
+func (p *propagationSessionProvider) AddSessionParticipant(_ context.Context, session *Session, participant SessionParticipant) error {
 	if p.closed[session.ID] {
 		return ErrSessionParticipantsClosed
 	}
@@ -566,7 +567,7 @@ func (p *propagationSessionProvider) AddSessionParticipant(_ *http.Request, sess
 	return nil
 }
 
-func (p *propagationSessionProvider) CloseSessionParticipants(_ *http.Request, session *Session) ([]SessionParticipant, error) {
+func (p *propagationSessionProvider) CloseSessionParticipants(_ context.Context, session *Session) ([]SessionParticipant, error) {
 	p.calls = append(p.calls, "participants "+session.ID)
 
 	if p.participantsErr != nil {
@@ -582,11 +583,11 @@ func (p *propagationSessionProvider) CloseSessionParticipants(_ *http.Request, s
 	return p.participants[session.ID], nil
 }
 
-func (p *propagationSessionProvider) SessionParticipants(_ *http.Request, session *Session) ([]SessionParticipant, error) {
+func (p *propagationSessionProvider) SessionParticipants(_ context.Context, session *Session) ([]SessionParticipant, error) {
 	return p.participants[session.ID], nil
 }
 
-func (p *propagationSessionProvider) SaveLogoutState(r *http.Request, state *LogoutState) error {
+func (p *propagationSessionProvider) SaveLogoutState(ctx context.Context, state *LogoutState) error {
 	p.calls = append(p.calls, "save")
 	p.saves++
 
@@ -594,20 +595,20 @@ func (p *propagationSessionProvider) SaveLogoutState(r *http.Request, state *Log
 		return p.saveErrLater
 	}
 
-	return p.memoryLogoutStateProvider.SaveLogoutState(r, state)
+	return p.memoryLogoutStateProvider.SaveLogoutState(ctx, state)
 }
 
-func (p *propagationSessionProvider) LoadLogoutState(r *http.Request, id string) (*LogoutState, error) {
+func (p *propagationSessionProvider) LoadLogoutState(ctx context.Context, id string) (*LogoutState, error) {
 	if stale := p.stale; stale != nil {
 		p.stale = nil
 
 		return stale, nil
 	}
 
-	return p.memoryLogoutStateProvider.LoadLogoutState(r, id)
+	return p.memoryLogoutStateProvider.LoadLogoutState(ctx, id)
 }
 
-func (p *propagationSessionProvider) FinishLogout(w http.ResponseWriter, _ *http.Request, result *LogoutResult) {
+func (p *propagationSessionProvider) FinishLogout(_ context.Context, w http.ResponseWriter, _ *http.Request, result *LogoutResult) {
 	p.result = result
 	p.finished++
 
@@ -648,8 +649,8 @@ func newPropagationFixture(t *testing.T) *propagationFixture {
 
 	f := &propagationFixture{test: test, a: &test.SP, b: &b, session: &Session{ID: "session-one", NameID: "alice", Index: "index-one"}}
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range []*ServiceProvider{f.a, f.b} {
 				if serviceProviderID == sp.MetadataURL.String() {
 					return sp.Metadata(), nil
@@ -661,15 +662,15 @@ func newPropagationFixture(t *testing.T) *propagationFixture {
 	}
 
 	f.provider = &propagationSessionProvider{sessions: []*Session{f.session}, participants: map[string][]SessionParticipant{}}
-	test.IDP.SessionProvider = f.provider
+	useSessionProvider(&test.IDP, f.provider)
 
 	for i, sp := range []*ServiceProvider{f.a, f.b} {
-		require.NoError(t, f.provider.AddSessionParticipant(nil, f.session, SessionParticipant{
+		require.NoError(t, f.provider.AddSessionParticipant(context.Background(), f.session, SessionParticipant{
 			ServiceProviderEntityID: sp.MetadataURL.String(),
 			NameID: NameID{
 				Format:          string(PersistentNameIDFormat),
 				Value:           "alice",
-				NameQualifier:   test.IDP.Metadata().EntityID,
+				NameQualifier:   test.IDP.Metadata(context.Background()).EntityID,
 				SPNameQualifier: sp.MetadataURL.String(),
 			},
 			SessionIndex: f.session.Index,
@@ -856,7 +857,7 @@ type matchingLogoutSessionProvider struct {
 	*propagationSessionProvider
 }
 
-func (p matchingLogoutSessionProvider) GetLogoutSessions(r *http.Request, req *IdpLogoutRequest) ([]*Session, error) {
+func (p matchingLogoutSessionProvider) GetLogoutSessions(_ context.Context, r *http.Request, req *IdpLogoutRequest) ([]*Session, error) {
 	var matched []*Session
 
 	for _, session := range p.sessions {

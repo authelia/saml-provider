@@ -79,7 +79,7 @@ func TestStoredExpiredServiceIsNotTrusted(t *testing.T) {
 		Certificate: test.Certificate,
 		Key:         test.Key,
 		Store:       &test.Store,
-		URL:         test.Server.IDP.MetadataURL,
+		URL:         test.Server.Config.MetadataURL,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, idpInitiated(server, cookie).Code, http.StatusNotFound)

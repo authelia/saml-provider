@@ -90,7 +90,7 @@ func TestSPAnswersLogoutOverSOAP(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			f.b.SloURL = mustParseURL(server.URL + "/saml2/slo")
-			f.test.IDP.HTTPClient = server.Client()
+			f.test.Config().HTTPClient = server.Client()
 
 			assert.Equal(t, tc.outcome, f.sendToB(t).Participants[0].Outcome)
 			require.Len(t, ended, 1)
@@ -487,8 +487,8 @@ func logoutReceiver(t *testing.T) (*IdentityProviderTest, *ServiceProvider) {
 	return test, &ServiceProvider{
 		Clock:           testClock{},
 		EntityID:        test.SP.IDPMetadata.EntityID,
-		Key:             test.IDP.Key.(crypto.Signer),
-		Certificate:     test.IDP.Certificate,
+		Key:             test.Config().Key.(crypto.Signer),
+		Certificate:     test.Config().Certificate,
 		IDPMetadata:     test.SP.IDPMetadata,
 		SignatureMethod: dsig.RSASHA256SignatureMethod,
 	}

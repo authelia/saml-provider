@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -25,7 +26,7 @@ var ErrPartialLogout = errors.New("other session participants were not logged ou
 // provider is not a participant of the session.
 var ErrNotSessionParticipant = errors.New("the service provider is not a participant of the session")
 
-// LogoutSessionProvider is an optional interface of a SessionProvider, which is required to serve a
+// LogoutSessionProvider is set in IdentityProviderStore.LogoutSessionProvider, and is required to serve a
 // LogoutRequest. Without it those requests receive a Responder status.
 type LogoutSessionProvider interface {
 	// GetLogoutSessions returns every session that req names, using req.MatchesSession(r, session). Without session
@@ -37,14 +38,14 @@ type LogoutSessionProvider interface {
 	// verified to come from the service provider in req.ServiceProviderMetadata.
 	//
 	// An error sends a Responder status, and is not sent to the service provider.
-	GetLogoutSessions(r *http.Request, req *IdpLogoutRequest) ([]*Session, error)
+	GetLogoutSessions(ctx context.Context, r *http.Request, req *IdpLogoutRequest) ([]*Session, error)
 
 	// TerminateSession ends the session at the identity provider. It may set headers on w, such as to
 	// remove a cookie, but must not write the status or body, which are the LogoutResponse. On the SOAP
 	// binding r may be a request from the service provider's server, with no browser cookies, and headers
 	// set on w are discarded, so the session must be ended where it is stored. An error other than
 	// ErrPartialLogout sends a Responder status, and is not sent to the service provider.
-	TerminateSession(w http.ResponseWriter, r *http.Request, session *Session) error
+	TerminateSession(ctx context.Context, w http.ResponseWriter, r *http.Request, session *Session) error
 }
 
 // IdpLogoutRequest is used by IdentityProvider to handle a single logout request from a service
@@ -95,20 +96,20 @@ type IdpLogoutRequest struct {
 // established before it was registered. An omitted or unspecified
 // Format, or an omitted qualifier, doesn't match. This is compared with what DefaultAssertionMaker
 // asserts, so an identity provider with a custom AssertionMaker that asserts another identifier needs
-// IdentityProvider.LogoutNameIDValueOnly, which compares only the value, or its own check. If the request
+// IdentityProviderConfig.LogoutNameIDValueOnly, which compares only the value, or its own check. If the request
 // lists session indexes, the index of the session must be one of them. A NameID that the request
 // held as an EncryptedID is compared in the same way, and a request which is Unidentified matches no session.
 //
 // Session.NameID is only compared when Session.NameIDFormat is set, because a session without a format
 // has no NameID of its own that the identity provider asserts. The NameID asserted to a service provider
 // can also differ from that of the session, such as a transient identifier or one that carries an
-// affiliation. So if the SessionProvider is a SessionParticipantProvider, the request also matches when it
+// affiliation. So if there is a SessionParticipantProvider, the request also matches when it
 // carries the NameID that was asserted to the requesting service provider for the session, as recorded in
 // its SessionParticipant: exactly, or only its value with LogoutNameIDValueOnly. An error loading the
 // participants is returned.
 //
 // The session authority processes a LogoutRequest from a participant of the session (SAMLProf §4.4.4.1, SAMLCore
-// §3.7.3.2). If the SessionProvider is a SessionParticipantProvider, a request from a service provider that has no
+// §3.7.3.2). If there is a SessionParticipantProvider, a request from a service provider that has no
 // SessionParticipant in the session matches neither way, whatever its NameID and session indexes, so it doesn't
 // end the session or the logout of the other participants. The error is then ErrNotSessionParticipant, for which
 // GetLogoutSessions leaves out the session, so that the request is answered as one for a principal with no session
@@ -146,7 +147,8 @@ func (req *IdpLogoutRequest) MatchesSession(r *http.Request, session *Session) e
 // service provider for it. When the participants of the session are tracked, the requesting service provider must
 // be one of them for either to match.
 func (req *IdpLogoutRequest) matchesSessionNameID(r *http.Request, session *Session, nameID *NameID) error {
-	provider, tracked := req.IDP.SessionProvider.(SessionParticipantProvider)
+	provider := req.IDP.Store.GetSessionParticipantProvider(requestContext(r))
+	tracked := provider != nil
 
 	var participants []SessionParticipant
 
@@ -157,7 +159,7 @@ func (req *IdpLogoutRequest) matchesSessionNameID(r *http.Request, session *Sess
 
 		var err error
 
-		if participants, err = provider.SessionParticipants(r, session); err != nil {
+		if participants, err = provider.SessionParticipants(requestContext(r), session); err != nil {
 			return fmt.Errorf("cannot load the participants of the session: %w", err)
 		}
 
@@ -202,7 +204,7 @@ func (req *IdpLogoutRequest) matchesParticipantNameID(r *http.Request, participa
 			continue
 		}
 
-		if req.IDP.LogoutNameIDValueOnly {
+		if req.IDP.Config.GetLogoutNameIDValueOnly(requestContext(r)) {
 			return true, nil
 		}
 
@@ -246,7 +248,7 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 		return errors.New("the NameID value is not that of the session")
 	}
 
-	if !req.IDP.LogoutNameIDValueOnly {
+	if !req.IDP.Config.GetLogoutNameIDValueOnly(requestContext(r)) {
 		if req.ServiceProviderMetadata == nil {
 			return errors.New("the request has no service provider metadata")
 		}
@@ -259,7 +261,7 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 		}
 
 		// A NameID of the entity format is asserted without qualifiers (SAMLCore §8.3.6).
-		nameQualifier, spNameQualifier := req.IDP.entityID(), req.ServiceProviderMetadata.EntityID
+		nameQualifier, spNameQualifier := req.IDP.entityID(requestContext(r)), req.ServiceProviderMetadata.EntityID
 		if !nameIDFormatHasQualifiers(nameID.Format) {
 			nameQualifier, spNameQualifier = "", ""
 		}
@@ -290,9 +292,9 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 // ServeSLO handles a SAML LogoutRequest from a service provider, on the HTTP-Redirect or HTTP-POST
 // binding, and responds with a signed LogoutResponse. The request must be signed, as SAMLProfiles
 // §4.4.4.1 requires it to be authenticated. The session at the identity provider is ended by the
-// SessionProvider, which must implement LogoutSessionProvider.
+// LogoutSessionProvider, which is required.
 //
-// If the SessionProvider also implements SessionParticipantProvider and LogoutStateProvider, the
+// If there are also a SessionParticipantProvider and a LogoutStateProvider, the
 // other session participants are sent a LogoutRequest in turn through the browser before the
 // requester is answered (SAMLProfiles §4.4.3.2), and ServeSLO also handles their LogoutResponse. A
 // LogoutResponse for a logout that can't be found or has expired gets a StatusBadRequest response.
@@ -340,9 +342,9 @@ func (idp *IdentityProvider) ServeSLO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provider, ok := idp.SessionProvider.(LogoutSessionProvider)
-	if !ok {
-		req.fail(w, ErrServerError.WithDebug("cannot terminate session: the session provider does not implement LogoutSessionProvider"))
+	provider := idp.Store.GetLogoutSessionProvider(requestContext(r))
+	if provider == nil {
+		req.fail(w, ErrServerError.WithDebug("cannot terminate session: the identity provider has no LogoutSessionProvider"))
 
 		return
 	}
@@ -354,8 +356,8 @@ func (idp *IdentityProvider) ServeSLO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, _, _, err := idp.logoutProviders(); err != nil || len(sessions) == 0 {
-		// Without the interfaces of a propagated logout, or without a session to propagate, the sessions
+	if _, _, _, err := idp.logoutProviders(requestContext(r)); err != nil || len(sessions) == 0 {
+		// Without the providers of a propagated logout, or without a session to propagate, the sessions
 		// are ended and the requester is answered at once.
 		req.answer(w, idp.terminateSessions(w, r, provider, sessions, req.state()), nil)
 
@@ -487,7 +489,7 @@ func logoutStatusEvent(state requestState, status Status, reason error) Event {
 // be decrypted names none: the provider is asked all the same, with the random NameID of the request, so that such
 // a request takes as long as one which names nobody, and its answer is ignored.
 func (req *IdpLogoutRequest) logoutSessions(r *http.Request, provider LogoutSessionProvider) ([]*Session, error) {
-	sessions, err := provider.GetLogoutSessions(r, req)
+	sessions, err := provider.GetLogoutSessions(requestContext(r), r, req)
 	if req.Unidentified {
 		return nil, nil
 	}
@@ -530,7 +532,7 @@ func (req *IdpLogoutRequest) identifyPrincipal() error {
 
 	req.NameIDEncrypted = true
 
-	decrypter, err := req.IDP.elementDecrypter()
+	decrypter, err := req.IDP.elementDecrypter(requestContext(req.HTTPRequest))
 	if err == nil {
 		req.Request.NameID, err = decrypter.decryptNameID(encryptedIDEl)
 	}
@@ -610,10 +612,10 @@ func (idp *IdentityProvider) serveLogoutResponse(w http.ResponseWriter, r *http.
 		idp.writeHTTPError(w, r, err)
 	}
 
-	provider, ok := idp.SessionProvider.(LogoutStateProvider)
-	if !ok {
+	provider := idp.Store.GetLogoutStateProvider(requestContext(r))
+	if provider == nil {
 		refuse(ErrNotImplemented.WithHTTPStatus(http.StatusBadRequest).
-			WithDebug("cannot handle logout response: the session provider does not implement LogoutStateProvider"))
+			WithDebug("cannot handle logout response: the identity provider has no LogoutStateProvider"))
 
 		return
 	}
@@ -625,7 +627,7 @@ func (idp *IdentityProvider) serveLogoutResponse(w http.ResponseWriter, r *http.
 		return
 	}
 
-	state, err := provider.LoadLogoutState(r, resp.RelayState)
+	state, err := provider.LoadLogoutState(requestContext(r), resp.RelayState)
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -678,7 +680,7 @@ func (idp *IdentityProvider) terminateSessions(w http.ResponseWriter, r *http.Re
 	var failed, partial bool
 
 	for _, session := range sessions {
-		err := provider.TerminateSession(w, r, session)
+		err := provider.TerminateSession(requestContext(r), w, r, session)
 
 		switch {
 		case err == nil:
@@ -717,7 +719,7 @@ func newIdpLogoutRequest(idp *IdentityProvider, r *http.Request) (*IdpLogoutRequ
 	req := &IdpLogoutRequest{
 		IDP:         idp,
 		HTTPRequest: r,
-		Now:         idp.now(),
+		Now:         idp.now(requestContext(r)),
 	}
 
 	var err error
@@ -875,26 +877,26 @@ func (req *IdpLogoutRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxIssueDelay()); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
 	// SAML2Int SDP-G01 requires clock skew to be allowed for when a NotOnOrAfter is enforced.
-	if req.Request.NotOnOrAfter != nil && req.IDP.clockSkew().pastValidity(*req.Request.NotOnOrAfter, req.Now) {
+	if req.Request.NotOnOrAfter != nil && req.IDP.clockSkew(requestContext(req.HTTPRequest)).pastValidity(*req.Request.NotOnOrAfter, req.Now) {
 		return ErrRequestNotCurrent.WithDebugf("request expired at %s", *req.Request.NotOnOrAfter)
 	}
 
 	// The request must be signed, so SAMLBind §3.4.5.2 and §3.5.5.2 require the destination, and
 	// verifySignature requires that it is present. SAMLBind §3.2 has no such requirement on SOAP, but a
 	// Destination that is present must be this endpoint.
-	destination := req.IDP.LogoutURL.String()
+	destination := urlString(req.IDP.Config.GetLogoutURL(requestContext(req.HTTPRequest)))
 
 	if req.binding == SOAPBinding {
 		if req.Request.Destination == "" {
 			return nil
 		}
 
-		destination = req.IDP.SOAPLogoutURL.String()
+		destination = urlString(req.IDP.Config.GetSOAPLogoutURL(requestContext(req.HTTPRequest)))
 	}
 
 	if req.Request.Destination != destination {
@@ -938,7 +940,7 @@ func (req *IdpLogoutRequest) verifySignature() error {
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := req.IDP.signaturePolicy()
+	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest))
 	if err != nil {
 		return ErrServerError.WithDebugError(err)
 	}
@@ -999,7 +1001,7 @@ func (req *IdpLogoutRequest) useVerifiedRequest(verified *etree.Element) error {
 // and otherwise HTTP-Redirect, then HTTP-POST and then HTTP-POST-SimpleSign, which are the only bindings supported.
 //
 // An endpoint whose response location is insecure, as described by
-// IdentityProvider.AllowInsecureServiceProviderEndpoints, is skipped. If no other endpoint remains it
+// IdentityProviderConfig.AllowInsecureServiceProviderEndpoints, is skipped. If no other endpoint remains it
 // returns an error which wraps ErrInsecureEndpoint, so the request is refused before the session is
 // ended or a response is made.
 func (req *IdpLogoutRequest) getSLOEndpoint() error {
@@ -1012,7 +1014,7 @@ func (req *IdpLogoutRequest) getSLOEndpoint() error {
 					continue
 				}
 
-				if err := req.IDP.CheckServiceProviderEndpoint(endpointResponseLocation(endpoint)); err != nil {
+				if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), endpointResponseLocation(endpoint)); err != nil {
 					insecure = err
 					continue
 				}
@@ -1055,7 +1057,7 @@ func (req *IdpLogoutRequest) MakeResponse(status Status) *LogoutResponse {
 		IssueInstant: req.Now,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  req.IDP.entityID(),
+			Value:  req.IDP.entityID(requestContext(req.HTTPRequest)),
 		},
 		Status: status,
 	}
@@ -1124,7 +1126,7 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 			return err
 		}
 
-		return req.IDP.writeResponseForm(w, signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
+		return req.IDP.writeResponseForm(requestContext(req.HTTPRequest), w, signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
 	default:
 		return fmt.Errorf("unsupported binding %s", req.SLOEndpoint.Binding)
 	}

@@ -2,6 +2,7 @@ package samlidp
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -152,19 +153,19 @@ func TestServiceEntityIDOwnership(t *testing.T) {
 			}
 
 			for entityID, id := range tc.registered {
-				metadata, err := test.Server.GetServiceProvider(nil, entityID)
+				metadata, err := test.Server.GetServiceProvider(context.Background(), entityID)
 				if id == "" {
 					assert.True(t, errors.Is(err, os.ErrNotExist), "%s: got %v", entityID, err)
 					continue
 				}
 
 				require.NoError(t, err)
-				assert.Equal(t, "https://"+id+".example.net/acs", metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location)
+				assert.Equal(t, "https://"+id+".example.net/acs", metadata.GetMetadata().SPSSODescriptors[0].AssertionConsumerServices[0].Location)
 			}
 
-			metadata, err := test.Server.GetServiceProvider(nil, "https://sp.example.com/saml2/metadata")
+			metadata, err := test.Server.GetServiceProvider(context.Background(), "https://sp.example.com/saml2/metadata")
 			require.NoError(t, err)
-			assert.Equal(t, "https://sp.example.com/saml2/acs", metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location)
+			assert.Equal(t, "https://sp.example.com/saml2/acs", metadata.GetMetadata().SPSSODescriptors[0].AssertionConsumerServices[0].Location)
 		})
 	}
 }
@@ -175,7 +176,7 @@ func TestNewRejectsDuplicateServiceEntityID(t *testing.T) {
 	for _, id := range []string{"a", "b"} {
 		metadata, err := saml.ParseServiceProviderMetadata([]byte(testServiceMetadata("https://one.example.com/metadata", id)))
 		require.NoError(t, err)
-		require.NoError(t, store.Put("/services/"+id, &Service{Metadata: *metadata}))
+		require.NoError(t, store.Put(context.Background(), "/services/"+id, &Service{Metadata: *metadata}))
 	}
 
 	_, err := New(Options{
@@ -192,7 +193,7 @@ func TestNewReportsDuplicateServicesInSortedOrder(t *testing.T) {
 	for _, id := range []string{"a", "b"} {
 		metadata, err := saml.ParseServiceProviderMetadata([]byte(testServiceMetadata("https://one.example.com/metadata", id)))
 		require.NoError(t, err)
-		require.NoError(t, store.Put("/services/"+id, &Service{Metadata: *metadata}))
+		require.NoError(t, store.Put(context.Background(), "/services/"+id, &Service{Metadata: *metadata}))
 	}
 
 	_, err := New(Options{
@@ -224,12 +225,12 @@ func TestPutServiceFailsWhenThePreviousRecordCannotBeRead(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, put(newEntityID))
 
 	stored := Service{}
-	require.NoError(t, test.Store.Get("/services/a", &stored))
+	require.NoError(t, test.Store.Get(context.Background(), "/services/a", &stored))
 	assert.Equal(t, oldEntityID, stored.Metadata.EntityID, "the record must not be overwritten")
 
-	_, err := test.Server.GetServiceProvider(nil, oldEntityID)
+	_, err := test.Server.GetServiceProvider(context.Background(), oldEntityID)
 	assert.NoError(t, err, "the old entity ID stays registered with the unchanged record")
-	_, err = test.Server.GetServiceProvider(nil, newEntityID)
+	_, err = test.Server.GetServiceProvider(context.Background(), newEntityID)
 	assert.Equal(t, os.ErrNotExist, err, "the new entity ID must not be registered")
 }
 
@@ -270,8 +271,8 @@ type reversedListStore struct {
 	*MemoryStore
 }
 
-func (s reversedListStore) List(prefix string) ([]string, error) {
-	keys, err := s.MemoryStore.List(prefix)
+func (s reversedListStore) List(ctx context.Context, prefix string) ([]string, error) {
+	keys, err := s.MemoryStore.List(ctx, prefix)
 	sort.Sort(sort.Reverse(sort.StringSlice(keys)))
 
 	return keys, err
@@ -282,10 +283,10 @@ type failingGetStore struct {
 	key string
 }
 
-func (s failingGetStore) Get(key string, value interface{}) error {
+func (s failingGetStore) Get(_ context.Context, key string, value interface{}) error {
 	if key == s.key {
 		return errors.New("store unavailable")
 	}
 
-	return s.Store.Get(key, value)
+	return s.Store.Get(context.Background(), key, value)
 }

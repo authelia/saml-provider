@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rsa"
@@ -28,7 +29,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/beevik/etree"
 
@@ -115,7 +115,7 @@ type SessionProvider interface {
 	//
 	// If (and only if) the request is not associated with a session then GetSession
 	// must complete the HTTP request and return nil.
-	GetSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
 }
 
 // PassiveSessionProvider is an optional interface of a SessionProvider, which is required to serve
@@ -126,7 +126,7 @@ type PassiveSessionProvider interface {
 	// that isn't possible. It has no http.ResponseWriter because it must not write a response. If
 	// req.Request.ForceAuthn is also set, it must return nil unless it can authenticate the user
 	// directly with no interaction.
-	GetPassiveSession(r *http.Request, req *IdpAuthnRequest) *Session
+	GetPassiveSession(ctx context.Context, r *http.Request, req *IdpAuthnRequest) *Session
 }
 
 // ForceAuthnSessionProvider is an optional interface of a SessionProvider, which is required to serve
@@ -137,7 +137,7 @@ type ForceAuthnSessionProvider interface {
 	// must not rely on an existing session. Otherwise it follows the rules of GetSession: if it has
 	// no session yet, it must complete the HTTP request and return nil. That includes when a login
 	// form re-presents the request, which arrives here again.
-	GetForcedSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
 }
 
 // ECPSessionProvider is an optional interface of a SessionProvider, which is required to serve the Enhanced Client
@@ -159,7 +159,7 @@ type ECPSessionProvider interface {
 	// credentials in r are the only evidence of who the principal is. The assertion is returned to the client in
 	// the response to r, so credentials must only be accepted over a channel that protects them, such as TLS.
 	// The body of r has been read.
-	GetECPSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	GetECPSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
 }
 
 // ServiceProviderProvider is an interface used by IdentityProvider to look up
@@ -176,7 +176,38 @@ type ServiceProviderProvider interface {
 	// IdentityProvider drops expired metadata and descriptors itself (see CurrentMetadata), so a provider
 	// may return the stored metadata as is. ParseServiceProviderMetadata and
 	// IdentityProvider.CheckServiceProviderMetadata are there for registering metadata.
-	GetServiceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error)
+	GetServiceProvider(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error)
+}
+
+// RegisteredServiceProvider is a service provider that a ServiceProviderProvider has. An *EntityDescriptor is one, for an
+// application that keeps nothing but the metadata.
+type RegisteredServiceProvider interface {
+	// GetEntityID returns the entity ID of the service provider.
+	GetEntityID() string
+
+	// GetMetadata returns the metadata of the service provider, whose EntityID is that of GetEntityID, or nil if it has
+	// none that can be used, when it is taken for unknown. The metadata is not changed.
+	GetMetadata() *EntityDescriptor
+}
+
+// IssuanceServiceProvider is a RegisteredServiceProvider that has settings of its own for how messages are signed and
+// encrypted for it and how long its assertions are valid, which the DefaultIssuancePolicy uses.
+type IssuanceServiceProvider interface {
+	RegisteredServiceProvider
+
+	// GetIssuance returns the settings. A field that is zero leaves the setting of the identity provider as it is. An
+	// entry for the service provider in DefaultIssuancePolicy.ServiceProviders is used in its place.
+	GetIssuance() ServiceProviderIssuance
+}
+
+// NameIDFormatsServiceProvider is a RegisteredServiceProvider that has NameID formats of its own.
+type NameIDFormatsServiceProvider interface {
+	RegisteredServiceProvider
+
+	// GetNameIDFormats returns the formats of the NameID for a request that leaves the format open, in order of
+	// preference, in place of those that the metadata lists. None leaves those of the metadata. A format that the
+	// NameIDProvider doesn't support is skipped.
+	GetNameIDFormats() []string
 }
 
 // AssertionMaker is an interface used by IdentityProvider to construct the
@@ -185,7 +216,7 @@ type ServiceProviderProvider interface {
 type AssertionMaker interface {
 	// MakeAssertion constructs an assertion from session and the request and
 	// assigns it to req.Assertion.
-	MakeAssertion(req *IdpAuthnRequest, session *Session) error
+	MakeAssertion(ctx context.Context, req *IdpAuthnRequest, session *Session) error
 }
 
 // NameIDPolicyEnforcer is an interface used by IdentityProvider to decide whether an assertion
@@ -198,7 +229,7 @@ type NameIDPolicyEnforcer interface {
 	//
 	// This is where to check AllowCreate, which the default implementation can't: only the identity
 	// provider knows whether an identifier has already been established for this principal.
-	EnforceNameIDPolicy(req *IdpAuthnRequest, session *Session) error
+	EnforceNameIDPolicy(ctx context.Context, req *IdpAuthnRequest, session *Session) error
 }
 
 // AuthnContextEnforcer is an interface used by IdentityProvider to decide whether the authentication of
@@ -217,7 +248,7 @@ type AuthnContextEnforcer interface {
 	// asserts. The service provider receives a NoAuthnContext status, not the error.
 	// ServeAuthnQuery calls it for each session of the principal, and leaves out those that return an
 	// error.
-	SatisfiesAuthnContext(requested *RequestedAuthnContext, session *Session) error
+	SatisfiesAuthnContext(ctx context.Context, requested *RequestedAuthnContext, session *Session) error
 }
 
 // SubjectEnforcer is an interface used by IdentityProvider to decide whether an assertion is about
@@ -235,7 +266,7 @@ type SubjectEnforcer interface {
 	//
 	// This is where to accept an identifier in another format which refers to the same principal,
 	// which the default implementation can't recognise.
-	EnforceSubject(req *IdpAuthnRequest, session *Session) error
+	EnforceSubject(ctx context.Context, req *IdpAuthnRequest, session *Session) error
 }
 
 // ServiceProviderEncryptionKey is a key of a service provider that the identity provider is about to encrypt to,
@@ -274,7 +305,7 @@ type EncryptionKeyEnforcer interface {
 	// provider it is mapped for. There is then no AuthnRequest, and req only has its IDP,
 	// ServiceProviderMetadata, SPSSODescriptor and Now, and as HTTPRequest a request of the identity
 	// provider's own making to its logout URL. A refusal skips that service provider, or refuses the mapping.
-	EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error
+	EnforceEncryptionKey(ctx context.Context, req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error
 }
 
 // ElementEncryptionPolicy is an interface used by IdentityProvider to decide which parts of an assertion are
@@ -291,11 +322,11 @@ type ElementEncryptionPolicy interface {
 	// EncryptNameID reports whether the NameID of req.Assertion is sent as an EncryptedID although the request
 	// didn't ask for the encrypted format, which SAMLCore §3.4.1.1 allows the policies of an identity provider
 	// to require. It isn't asked when the request did.
-	EncryptNameID(req *IdpAuthnRequest) bool
+	EncryptNameID(ctx context.Context, req *IdpAuthnRequest) bool
 
 	// EncryptAttribute reports whether attribute, which is one of req.Assertion, is sent as an
 	// EncryptedAttribute (SAMLCore §2.7.3.2).
-	EncryptAttribute(req *IdpAuthnRequest, attribute Attribute) bool
+	EncryptAttribute(ctx context.Context, req *IdpAuthnRequest, attribute Attribute) bool
 }
 
 // DefaultElementEncryptionPolicy is the default ElementEncryptionPolicy. With no options set it encrypts no part
@@ -310,12 +341,12 @@ type DefaultElementEncryptionPolicy struct {
 }
 
 // EncryptNameID implements ElementEncryptionPolicy.
-func (p DefaultElementEncryptionPolicy) EncryptNameID(req *IdpAuthnRequest) bool {
+func (p DefaultElementEncryptionPolicy) EncryptNameID(_ context.Context, req *IdpAuthnRequest) bool {
 	return req.ServiceProviderMetadata != nil && slices.Contains(p.NameIDServiceProviders, req.ServiceProviderMetadata.EntityID)
 }
 
 // EncryptAttribute implements ElementEncryptionPolicy.
-func (p DefaultElementEncryptionPolicy) EncryptAttribute(req *IdpAuthnRequest, _ Attribute) bool {
+func (p DefaultElementEncryptionPolicy) EncryptAttribute(_ context.Context, req *IdpAuthnRequest, _ Attribute) bool {
 	return req.ServiceProviderMetadata != nil && slices.Contains(p.AttributeServiceProviders, req.ServiceProviderMetadata.EntityID)
 }
 
@@ -363,7 +394,7 @@ type AttributeReleasePolicy interface {
 	// §2.7.3 requires every AttributeStatement to hold at least one attribute, and an AttributeQuery is
 	// answered with no assertion. If an error is returned no assertion is made, and the request
 	// receives a Responder status.
-	ReleaseAttributes(req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error)
+	ReleaseAttributes(ctx context.Context, req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error)
 }
 
 // DefaultAuthnContextEnforcer applies the comparison rules of SAMLCore §3.3.2.2.1 to the kind of
@@ -381,7 +412,7 @@ type DefaultAuthnContextEnforcer struct {
 // SatisfiesAuthnContext implements AuthnContextEnforcer.
 // With minimum and maximum the reference of the session must be at least as strong as, or no stronger
 // than, one of the requested references, and with better it must be stronger than one of them.
-func (e DefaultAuthnContextEnforcer) SatisfiesAuthnContext(requested *RequestedAuthnContext, session *Session) error {
+func (e DefaultAuthnContextEnforcer) SatisfiesAuthnContext(_ context.Context, requested *RequestedAuthnContext, session *Session) error {
 	var satisfies func(asserted, class string) bool
 
 	switch requested.Comparison {
@@ -471,12 +502,12 @@ func sessionAuthnContext(session *Session) AuthnContext {
 // satisfiesAuthnContext returns an error unless every AuthnStatement of assertion satisfies requested,
 // by asking the AuthnContextEnforcer about a copy of session with the class, declaration reference and
 // authorities that the statement asserts.
-func (idp *IdentityProvider) satisfiesAuthnContext(requested *RequestedAuthnContext, assertion *Assertion, session *Session) error {
+func (idp *IdentityProvider) satisfiesAuthnContext(ctx context.Context, requested *RequestedAuthnContext, assertion *Assertion, session *Session) error {
 	if assertion == nil || len(assertion.AuthnStatements) == 0 {
 		return fmt.Errorf("assertion has no AuthnStatement")
 	}
 
-	enforcer := idp.authnContextEnforcer()
+	enforcer := idp.authnContextEnforcer(ctx)
 
 	for _, statement := range assertion.AuthnStatements {
 		authn := statement.AuthnContext
@@ -498,7 +529,7 @@ func (idp *IdentityProvider) satisfiesAuthnContext(requested *RequestedAuthnCont
 			return fmt.Errorf("an AuthnStatement has neither an AuthnContextClassRef nor an AuthnContextDeclRef")
 		}
 
-		if err := enforcer.SatisfiesAuthnContext(requested, &asserted); err != nil {
+		if err := enforcer.SatisfiesAuthnContext(ctx, requested, &asserted); err != nil {
 			return err
 		}
 	}
@@ -508,9 +539,9 @@ func (idp *IdentityProvider) satisfiesAuthnContext(requested *RequestedAuthnCont
 
 // authnContextEnforcer returns the AuthnContextEnforcer of idp, or DefaultAuthnContextEnforcer if there
 // is none.
-func (idp *IdentityProvider) authnContextEnforcer() AuthnContextEnforcer {
-	if idp.AuthnContextEnforcer != nil {
-		return idp.AuthnContextEnforcer
+func (idp *IdentityProvider) authnContextEnforcer(ctx context.Context) AuthnContextEnforcer {
+	if idp.Config.GetAuthnContextEnforcer(ctx) != nil {
+		return idp.Config.GetAuthnContextEnforcer(ctx)
 	}
 
 	return DefaultAuthnContextEnforcer{}
@@ -539,573 +570,38 @@ func (e DefaultAuthnContextEnforcer) ranked(a, b string) bool {
 // An identity provider receives SAML assertion requests and responds
 // with SAML Assertions.
 //
-// You must provide a keypair that is used to
-// sign assertions.
-//
-// You must provide an implementation of ServiceProviderProvider which
-// returns
-//
-// You must provide an implementation of the SessionProvider which
-// handles the actual authentication (i.e. prompting for a username
-// and password).
-//
 // Nothing is logged by the identity provider. Every request that it has finished with, and everything that
 // goes wrong on the way, is reported to the Observer as an Event.
 type IdentityProvider struct {
-	Key    crypto.PrivateKey
-	Signer crypto.Signer
+	// Store has the registered service providers, and what the identity provider records. It is asked like Config, and is
+	// required. IdentityProviderStore is the implementation with a field for each store.
+	Store IdentityProviderStorage
 
-	// Observer is told of each operation that completes and of each warning, as Observer describes. If it is
-	// nil the events are logged with [slog.Default], so that a failure is never silent.
-	Observer Observer
+	// Config is asked for each setting whenever it is needed, with the context of the request that is served, so one
+	// that depends on the context can configure each request differently. It is required. IdentityProviderConfig is the
+	// implementation with a field for each setting.
+	Config IdentityProviderConfigurator
+}
 
-	// ExposeDebug adds the debug message of a StatusError to the SAML response that reports it, as a Debug
-	// element in the namespace StatusDetailDebugNamespace within the StatusDetail. It is off by default and is
-	// for finding a fault with a service provider that is being set up, not for production: the debug message
-	// holds text of the request, and the response is signed by the identity provider and carried by the
-	// browser of the user, so whoever can send a request can have text of their choosing signed. The debug
-	// message is never added for a requester that is not established, and is always given to the Observer.
-	ExposeDebug bool
-
-	// HTTPErrorHandler, if it is not nil, answers a request that failed and can't be answered with a SAML
-	// response, because it failed before the endpoint for one was chosen from the metadata of the service
-	// provider. It must write the response, for which err.HTTPStatus is the status, and is where an application
-	// renders its own error page. The debug message of err is untrusted text and must not be shown as it is.
-	// The default writes the HTTP status and its text, and nothing of the error. It is not used on the SOAP
-	// binding, where such a request gets a SOAP fault.
-	HTTPErrorHandler func(w http.ResponseWriter, r *http.Request, err *StatusError)
-
-	Certificate   *x509.Certificate
-	Intermediates []*x509.Certificate
-
-	// RolloverCertificates are further signing certificates which the metadata publishes after Certificate, each in
-	// its own KeyDescriptor, but which are never used to sign. They allow a signing key to be changed without
-	// downtime: publish the next certificate here until every service provider has refreshed the metadata, then
-	// make it Certificate and keep the previous one here until responses signed with it can no longer be in flight.
-	// The Metadata Interoperability Profile §2.5 describes this:
-	//
-	//	Signing or transport authentication keys intended for future use MAY be included as a means
-	//	of preparing for migration from an older to a newer key (i.e., key rollover). Once an
-	//	allowable period of time has elapsed (with this period dependent on deployment-specific
-	//	policies), the older key can be removed, completing the change. Expired keys (those not in
-	//	use anymore by an entity, for reasons other than compromise) SHOULD be removed once the
-	//	rollover process to a new key (or keys) has been completed.
-	//
-	// A compromised key MUST be removed at once instead. The certificates may have any key type that can sign, so
-	// an RSA key can be replaced with an ECDSA key. They are only published for signing, never for encryption. A
-	// certificate that is nil, equal to Certificate or repeated is left out. Intermediates are not published for
-	// them, as they are only sent with a signature and the profile permits a single certificate in each
-	// KeyDescriptor.
-	RolloverCertificates []*x509.Certificate
-
-	// EncryptionCertificate and EncryptionKey are the key pair that service providers encrypt to, which the
-	// metadata publishes in the KeyDescriptor for encryption, with the algorithms that the identity provider
-	// accepts. What is encrypted to an identity provider is the EncryptedID of a LogoutRequest, ManageNameIDRequest
-	// or NameIDMappingRequest and the NewEncryptedID of a ManageNameIDRequest. The signing keys are published for
-	// signing only, whatever these are.
-	//
-	// The key is an RSA key of at least 2048 bits, whose key is transported to it with RSA-OAEP, or an elliptic
-	// curve key on P-256, P-384 or P-521, with which a key is agreed by ECDH-ES (XML Encryption 1.1 §5.6.4).
-	//
-	// An RSA key may be an *rsa.PrivateKey or any other crypto.Decrypter, such as a key in a hardware security
-	// module, which is given *rsa.OAEPOptions with the digest and the hash of the MGF1 mask generation function
-	// that the sender chose, and no label. The two hashes differ for RSA-OAEP-MGF1P with a digest other than
-	// SHA-1. If the key can't decrypt with every combination, set KeyTransportMethods and
-	// KeyTransportDigestMethods to those it can, so that the metadata lists no other.
-	//
-	// An elliptic curve key may be an *ecdsa.PrivateKey, an *ecdh.PrivateKey, or any other xmlenc.KeyAgreer, such
-	// as a key in a hardware security module, which is given the ephemeral public key of the sender. The metadata
-	// lists ECDH-ES and the KeyWrapMethods for it, and the identity provider accepts ConcatKDF with SHA-256,
-	// SHA-384 or SHA-512, and no other key derivation.
-	//
-	// If they are nil, Certificate and Key are used, when Key is an RSA private key and the certificate either
-	// has no key usage extension or allows key encipherment. An elliptic curve signing key is never used to
-	// decrypt, so that a key is not used both to sign and to agree keys. Without a key, such as with only an ECDSA
-	// signing key or a Signer, the metadata lists no encryption key, and a service provider must identify the
-	// principal in plaintext. See CheckEncryptionKeys for what is required of them, and DecryptionKeys for how to
-	// change them.
-	EncryptionCertificate *x509.Certificate
-	EncryptionKey         crypto.PrivateKey
-
-	// DecryptionKeys are further key pairs which the identity provider decrypts with, and which the metadata never
-	// publishes. They allow the encryption key to be changed without downtime, also when several instances serve
-	// one entity:
-	//
-	//  1. Add the next key pair here, on every instance. Nothing is encrypted to it yet.
-	//  2. Make it EncryptionCertificate and EncryptionKey, and move the previous pair here. What a service provider
-	//     encrypts to either key is decrypted, whichever metadata it holds.
-	//  3. Remove the previous pair once no service provider can still hold the metadata that published it, which
-	//     is ValidDuration after the switch for those that refresh it, and no message encrypted to it can still
-	//     arrive. A compromised key MUST be removed at once instead.
-	//
-	// The next certificate is not published ahead of the switch, as RolloverCertificates are for signing, because
-	// a service provider may encrypt to any encryption key that it finds in the metadata (Metadata
-	// Interoperability Profile §2.6.1), so a key must be decrypted with before it is published, not after.
-	//
-	// When the signing key is also the encryption key, because EncryptionCertificate is nil, and it is replaced,
-	// the previous certificate and its RSA key belong here in the same way, for as long as in step 3.
-	//
-	// Only the keys of the type that an EncryptedKey is for are tried: elliptic curve keys for one with an
-	// AgreementMethod, and RSA keys otherwise. Of those, the key is chosen by its KeyInfo, or the RecipientKeyInfo of
-	// its AgreementMethod, when that identifies the certificate of one or more of these keys or of the encryption
-	// key: by the certificate, its subject key identifier, its digest, its
-	// subject, or its RSA key, or by a KeyName that is its subject or the common name of its subject. Otherwise
-	// each key is tried. Every key that is chosen is used, also after one has decrypted, so that the time taken
-	// doesn't depend on which key a message was encrypted to or on whether it was encrypted to any of them. There
-	// can be four of them at most. One whose certificate is EncryptionCertificate or repeats is left out.
-	DecryptionKeys []DecryptionKey
-
-	// MaxClockSkew is how far the clock of another party may be behind or ahead of the clock of this identity
-	// provider. It is allowed for, in either direction, wherever a time that another party stated is checked: an
-	// IssueInstant, a NotOnOrAfter, the validUntil of metadata, and the validity of an encryption certificate
-	// (SAML2Int SDP-G01). Zero means three minutes, and a negative value means none, so that every time is
-	// checked exactly.
-	//
-	// SAML2Int SDP-G01 requires a deployment to allow between three and five minutes. The value is not held to that
-	// range, as a deployment whose parties share a clock may want less, and one whose peers keep time badly may need
-	// more. Outside the range the deployment is outside the profile.
-	//
-	// A MetadataVerifier and a ServiceProviderMetadataResolver that the identity provider is given metadata by have a
-	// MaxClockSkew of their own.
-	MaxClockSkew time.Duration
-
-	// MaxIssueDelay is the longest time between the IssueInstant of a message and the time at which it is
-	// received, so that an old one is not accepted. MaxClockSkew is allowed on top of it, at both ends: a message is
-	// accepted from MaxClockSkew before its IssueInstant until MaxIssueDelay and MaxClockSkew after it. Defaults to
-	// DefaultMaxIssueDelay, and must not be negative, as every message would be refused.
-	//
-	// An AuthnRequest has a limit of its own, MaxAuthnRequestAge, and an assertion AssertionLifetime, which both default
-	// to it.
-	MaxIssueDelay time.Duration
-
-	// Clock gives the time of what the identity provider issues, and the time at which what it receives must
-	// be valid, including the certificates that signatures are verified with. If it is nil, it is that of the system.
-	// A ReplayStore or an ArtifactStore with a clock of its own must agree with it, as a MemoryReplayStore does when its Clock
-	// is this one: see ReplayStore.
-	//
-	// A MetadataVerifier and a ServiceProviderMetadataResolver that the identity provider is given metadata by have a
-	// Clock of their own.
-	Clock Clock
-
-	// MaxAuthnRequestAge is the oldest AuthnRequest that will be accepted, which must allow for a
-	// SessionProvider that re-presents the request after a login form. Defaults to MaxIssueDelay. MaxClockSkew
-	// is allowed on top of it, as for every other message: a request is accepted from MaxClockSkew before its
-	// IssueInstant until MaxAuthnRequestAge and MaxClockSkew after it (SAML2Int SDP-G01). The ID of a request
-	// that was answered stays in the ReplayStore until then, and MaxClockSkew longer.
-	//
-	// It is independent of AssertionLifetime: MaxAuthnRequestAge bounds the time from the issue of the request to
-	// the response, and AssertionLifetime the time from the response to its delivery at the service provider. An
-	// assertion always takes its validity from the clock of the identity provider when it is made, so an old
-	// request does not shorten it.
-	MaxAuthnRequestAge time.Duration
-
-	// AssertionLifetime is how long after it is made that an assertion states it is valid, in both the
-	// NotOnOrAfter of its Conditions and the NotOnOrAfter of its bearer SubjectConfirmationData. Defaults to
-	// MaxIssueDelay, and must not be negative. NotBefore is MaxClockSkew before the assertion is made, to allow for
-	// a service provider whose clock is behind. The window from NotBefore to NotOnOrAfter must be at least a
-	// millisecond, the precision these times are written to, or no assertion is issued, as NotBefore could otherwise
-	// be written equal to NotOnOrAfter; that can only happen when MaxClockSkew is negative.
-	//
-	// SAMLProf §4.1.4.2 requires the bearer SubjectConfirmationData to contain "a NotOnOrAfter attribute that limits
-	// the window during which the assertion can be delivered", and SAMLSecurity §6.4.1 recommends that the
-	// NotBefore and NotOnOrAfter of SSO assertions "SHOULD have the shortest possible validity period consistent
-	// with successful communication of the assertion from Identity Provider to Service Provider site", which "is
-	// typically on the order of a few minutes". Both are set from this one value because a Web SSO assertion is
-	// only used when it is delivered, and SAMLProf §4.1.4.3 requires the service provider to check both. A service
-	// provider may also refuse an assertion whose IssueInstant is older than its own limit, as this package's
-	// ServiceProvider does with MaxIssueDelay, so a longer lifetime may not be honoured.
-	//
-	// It is only used by DefaultAssertionMaker, for the assertions of single sign-on. An assertion that answers an
-	// AttributeQuery or AuthnQuery is not delivered by the browser, and is valid for MaxIssueDelay.
-	AssertionLifetime time.Duration
-
-	MetadataURL             url.URL
-	SSOURL                  url.URL
-	LoginURL                url.URL
-	LogoutURL               url.URL
-	ServiceProviderProvider ServiceProviderProvider
-	SessionProvider         SessionProvider
-	AssertionMaker          AssertionMaker
-	SignatureMethod         string
-	ValidDuration           *time.Duration
-
-	// ResponseFormTemplate renders the form of a message that is posted to a service provider in SAMLResponse, with an
-	// IdpAuthnRequestForm. It must post SAMLResponse and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and
-	// Signature, as IdpAuthnRequestForm describes. Defaults to a form which does.
-	ResponseFormTemplate *template.Template
-
-	// ResponseFormWriter, if it is not nil, writes the page that posts the Response to an AuthnRequest, or one of
-	// ServeIDPInitiated, in place of ResponseFormTemplate. It is for an application that renders the form in a page of its
-	// own, or sets headers such as a Content-Security-Policy. The form must post what ResponseFormTemplate must, and
-	// nothing in the Response may change. It is also called for a Response that reports an error, which has no assertion.
-	//
-	// WriteResponse calls it from PublishResponse, so it isn't called with an assertion once a logout of the session has
-	// begun, and with the headers already set that stop the page from being cached (SAMLBind §3.5.5.1). It isn't called on the
-	// HTTP-Artifact binding, for the SOAP envelope of the Enhanced Client or Proxy profile, or for a logout message.
-	//
-	// An error must wrap ErrResponseNotBuilt if nothing was written, and the request is then answered with an error
-	// instead. After any other error nothing more is written.
-	ResponseFormWriter func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error
-
-	// LogoutRequestFormTemplate renders the HTTP-POST form of a LogoutRequest, with an IdpLogoutRequestForm.
-	// It must post SAMLRequest and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and Signature. Defaults to
-	// a form which does.
-	LogoutRequestFormTemplate *template.Template
-
-	// SOAPLogoutURL is the single logout service on the SOAP binding, which ServeSOAPLogout handles. When it is set
-	// and the SessionProvider implements LogoutSessionProvider, the metadata lists it. It may share its path
-	// with LogoutURL, as Handler tells the two apart by the Content-Type, and with the other services on the
-	// SOAP binding, which Handler tells apart by the message in the envelope.
-	SOAPLogoutURL url.URL
-
-	// ECPURL is the single sign-on service on the SOAP binding, which ServeECP handles for the Enhanced Client or
-	// Proxy profile. When it is set and the SessionProvider implements ECPSessionProvider, the metadata lists it.
-	// It may share its path with SSOURL, as Handler tells the two apart by the Content-Type, and with the other
-	// services on the SOAP binding, which Handler tells apart by the message in the envelope.
-	ECPURL url.URL
-
-	// ManageNameIDURL is the name identifier management service on the HTTP-Redirect and HTTP-POST bindings,
-	// which ServeManageNameID handles. When it is set and the NameIDProvider implements
-	// NameIDManagementProvider, the metadata lists it.
-	ManageNameIDURL url.URL
-
-	// SOAPManageNameIDURL is the name identifier management service on the SOAP binding, which
-	// ServeSOAPManageNameID handles. When it is set and the NameIDProvider implements
-	// NameIDManagementProvider, the metadata lists it. It may share its path with ManageNameIDURL, as Handler
-	// tells the two apart by the Content-Type, and with the other services on the SOAP binding, which Handler
-	// tells apart by the message in the envelope.
-	SOAPManageNameIDURL url.URL
-
-	// NameIDMappingURL is the name identifier mapping service, on the SOAP binding, which ServeNameIDMapping
-	// handles. When it is set, the NameIDProvider implements NameIDMappingProvider and there is a
-	// NameIDMappingPolicy, the metadata lists it. It may share its path with the other services on the SOAP
-	// binding, which Handler tells apart by the message in the envelope.
-	NameIDMappingURL url.URL
-
-	// NameIDMappingPolicy decides which requester may obtain the identifiers that a principal has at which
-	// service provider, with a NameIDMappingRequest. Without one every such request is refused.
-	NameIDMappingPolicy NameIDMappingPolicy
-
-	// HTTPClient sends back-channel messages, such as a LogoutRequest over SOAP. Defaults to a client with a
-	// 10 second timeout. A client that is set is copied, and the copy never follows a redirect, whatever its
-	// CheckRedirect, and has the 10 second timeout if its Timeout is 0; its Transport is kept.
-	HTTPClient *http.Client
-
-	// EntityID is the entity identifier of the identity provider, which is the entityID of its metadata, the Issuer
-	// of every assertion, response, logout request and logout response, and the NameQualifier of every NameID that
-	// it asserts. SAML2Int SDP-G04 requires it to be an absolute URI of no more than 256 characters, and a message
-	// is refused if it is not. Defaults to MetadataURL, which remains the URL at which the metadata is served
-	// whatever the entity ID is.
-	EntityID string
-
-	// MetadataInfo is what the metadata says about the identity provider for a federation and for users: its
-	// UIInfo, organization, contacts, errorURL, scopes and entity attributes. Nothing of it is published by
-	// default. See MetadataInfo for what SAML2Int requires. If it is not valid, SignedMetadata returns an error
-	// and ServeMetadata responds with StatusInternalServerError; MetadataInfo.Validate checks it when the
-	// application starts.
-	MetadataInfo MetadataInfo
-
-	// MetadataHook, if it is set, is called by Metadata with the metadata once it is complete, and may change
-	// anything in it, for what has no setting: the RegistrationInfo of a federation, an extension in
-	// Extensions.Other, or an endpoint that the application serves itself. SignedMetadata signs the result. The
-	// hook is not checked, so it can publish metadata that the identity provider doesn't honour, and it must not
-	// remove the keys or endpoints that are in use. It is called for every call of Metadata, and must be safe to
-	// call from more than one goroutine.
-	MetadataHook func(metadata *EntityDescriptor)
-
-	// WantAuthnRequestsSigned requires every AuthnRequest to be signed, and is declared in the
-	// metadata. A request is also required to be signed if the metadata of its service provider
-	// sets AuthnRequestsSigned, and any signature that is present is always verified.
-	WantAuthnRequestsSigned bool
-
-	// NameIDPolicyEnforcer decides whether an assertion satisfies the NameIDPolicy of its request.
-	// Defaults to DefaultNameIDPolicyEnforcer.
-	NameIDPolicyEnforcer NameIDPolicyEnforcer
-
-	// NameIDProvider issues the NameID of each assertion that DefaultAssertionMaker makes, and its
-	// formats are advertised in the metadata. Defaults to DefaultNameIDProvider, which issues no
-	// persistent identifiers: PersistentNameIDProvider and ManagedPersistentNameIDProvider do. One that
-	// is a PairwiseIDProvider also supplies the pairwise-id attribute.
-	NameIDProvider NameIDProvider
-
-	// AttributeServiceURL is the attribute service on the SOAP binding, which ServeAttributeQuery handles.
-	// When it is set and the SessionProvider implements QuerySessionProvider, the metadata has an
-	// AttributeAuthorityDescriptor that lists it. Like AuthnQueryServiceURL and AssertionIDRequestServiceURL,
-	// it may share its path with the other services on the SOAP binding, which Handler tells apart by the
-	// message in the envelope.
-	AttributeServiceURL url.URL
-
-	// AuthnQueryServiceURL is the authentication query service on the SOAP binding, which ServeAuthnQuery
-	// handles. When it is set and the SessionProvider implements QuerySessionProvider, the metadata has
-	// an AuthnAuthorityDescriptor that lists it.
-	AuthnQueryServiceURL url.URL
-
-	// AssertionIDRequestServiceURL is the assertion ID request service on the SOAP binding, which
-	// ServeAssertionIDRequest handles. When it and AssertionStore are set, the metadata lists it.
-	AssertionIDRequestServiceURL url.URL
-
-	// AssertionStore keeps every assertion that is issued, so that ServeAssertionIDRequest can return
-	// it to the service provider it was issued to. Nothing is kept by default, and every
-	// AssertionIDRequest is then refused.
-	AssertionStore AssertionStore
-
-	// AssertionURIURL is the endpoint of the SAML URI binding (SAMLBind §3.7), which ServeAssertionURI
-	// handles: a GET with a single ID parameter returns the assertion with that ID from the AssertionStore. It
-	// must have no query string of its own (SAMLBind §3.7.5.1), and may share a path with
-	// AssertionIDRequestServiceURL. When it, AssertionStore and URIRequesterAuthenticator are set, the
-	// metadata lists it and Handler serves it.
-	AssertionURIURL url.URL
-
-	// URIRequesterAuthenticator names the service provider that sent a request to AssertionURIURL, as the URI
-	// binding carries no signed message. Without it the URI binding is not served.
-	URIRequesterAuthenticator URIRequesterAuthenticator
-
-	// AuthnContextEnforcer decides whether the authentication of a session satisfies a
-	// RequestedAuthnContext. Defaults to a DefaultAuthnContextEnforcer with no Strength, which only
-	// accepts a class or declaration reference that the request lists, and never satisfies the better
-	// comparison.
-	AuthnContextEnforcer AuthnContextEnforcer
-
-	// SubjectEnforcer decides whether an assertion matches the Subject of its request. Defaults to
-	// DefaultSubjectEnforcer.
-	SubjectEnforcer SubjectEnforcer
-
-	// IncludeSessionNotOnOrAfter makes DefaultAssertionMaker state Session.ExpireTime as the SessionNotOnOrAfter of
-	// the AuthnStatement, unless it is zero. SAMLCore §2.7.2 defines it as "a time instant at which the session
-	// between the principal identified by the subject and the SAML authority issuing this statement MUST be
-	// considered ended", and SAMLProf §4.1.4.3 requires that a service provider's security context "SHOULD be
-	// discarded once this time is reached", so a service provider that honours it ends its own session when this
-	// one ends. It is off by default because that is not what every deployment wants. When it is on, a session
-	// that has already expired is refused rather than asserted, because the service provider would discard it at
-	// once.
-	IncludeSessionNotOnOrAfter bool
-
-	// IssuancePolicy decides, for each service provider, which of the Response and the Assertion are signed, with
-	// which signature and digest algorithms every message for it is signed, how long its assertions are valid,
-	// whether they state SessionNotOnOrAfter, and which further audiences they name. Defaults to a
-	// DefaultIssuancePolicy with no options set, which signs both with SignatureMethod and issues every assertion
-	// with AssertionLifetime and IncludeSessionNotOnOrAfter. Whatever it decides, an assertion is signed for a
-	// service provider whose metadata sets WantAssertionsSigned.
-	//
-	// For a service provider whose metadata lists the signature or digest algorithms it supports, as
-	// alg:SigningMethod or alg:DigestMethod, the first of each that the identity provider can sign with is used in
-	// place of SignatureMethod, unless the policy names another. See IssuanceRequest.Defaults.
-	//
-	// It also decides the content encryption and key transport algorithms that everything encrypted for a service
-	// provider is encrypted with, in place of those negotiated from the EncryptionMethods of its key and within
-	// ContentEncryptionMethods, KeyTransportMethods and KeyTransportDigestMethods, and whether an assertion is
-	// encrypted as a whole: it can be refused to a service provider that has no encryption key, or sent unencrypted
-	// to one that has. See Issuance.ContentEncryptionMethod and Issuance.AssertionEncryption.
-	IssuancePolicy IssuancePolicy
-
-	// EncryptionKeyEnforcer decides whether the encryption key of a service provider may be used, whether its
-	// metadata gives the key as a certificate or as a ds:KeyValue (MetaIOP §2.6.1). Defaults to a
-	// DefaultEncryptionKeyEnforcer with no options set, which refuses an RSA key shorter than 2048 bits, and a
-	// certificate that is expired or not yet valid or has a KeyUsage extension without keyEncipherment.
-	EncryptionKeyEnforcer EncryptionKeyEnforcer
-
-	// AttributeReleasePolicy decides which attributes DefaultAssertionMaker and ServeAttributeQuery
-	// state to each service provider. Defaults to DefaultAttributeReleasePolicy{}, which only releases
-	// the attributes that the AttributeConsumingService of the request lists, and none if there is no
-	// such service. It is not used by any other AssertionMaker.
-	AttributeReleasePolicy AttributeReleasePolicy
-
-	// ElementEncryptionPolicy decides which service providers are sent an EncryptedID that they didn't request,
-	// and which attributes are sent as an EncryptedAttribute. Defaults to a DefaultElementEncryptionPolicy with
-	// no options set, which encrypts neither. A request for the encrypted NameID format is always honoured.
-	ElementEncryptionPolicy ElementEncryptionPolicy
-
-	// AllowInsecureServiceProviderEndpoints allows responses to be sent to an endpoint of a service
-	// provider whose URL is plain http, on a host which is not loopback. That is an
-	// AssertionConsumerService, or the SingleLogoutService that a LogoutResponse is sent to. By
-	// default such an endpoint is never selected, and a request which asks for one is refused.
-	//
-	// Enabling this is a risk. The assertions in a response are bearer tokens, so anyone who can
-	// read one in transit can use it to log in as the user until it expires. SAMLSec §6.4.1 requires
-	// confidentiality whenever a response passes between a site and the browser, SAMLProf §4.1.3.5
-	// recommends TLS for the delivery of a Response to the service provider, and §4.4.3.4 does so
-	// for a LogoutResponse. It is only meant for testing, or for a network where something other
-	// than TLS provides that confidentiality.
-	//
-	// Loopback hosts, which are localhost, names ending in .localhost, 127.0.0.0/8 and ::1, are
-	// always allowed over http, as the traffic never leaves the machine of the user and browsers
-	// treat them as secure contexts. URLs which are not absolute http or https URLs with a host are
-	// always refused. To decide for each service provider, leave this unset and have the
-	// ServiceProviderProvider rewrite or remove the endpoints of the metadata it returns.
-	AllowInsecureServiceProviderEndpoints bool
-
-	// AllowLongRelayState allows ServeIDPInitiated to send a RelayState that is longer than MaxRelayStateLength, which
-	// SAMLBind §3.5.3 and §3.6.3.1 forbid. The RelayState of a request is returned whatever its length, as §3.1.1 requires.
-	AllowLongRelayState bool
-
-	// ContentEncryptionMethods lists the identifiers of the block ciphers the identity provider may encrypt an
-	// assertion, a NameID or an attribute with, and those it accepts an EncryptedID to be encrypted with. When the service provider lists content encryption algorithms for its key, the first of them
-	// in its order of preference that is also listed here is used, and when it lists none the first one listed
-	// here is used (Metadata Profile for Algorithm Support §2.5). The supported ciphers are AES-128-GCM,
-	// AES-192-GCM, AES-256-GCM, AES-128-CBC, AES-192-CBC and AES-256-CBC, and empty means all of them in that
-	// order, so that a service provider which lists none receives AES-128-GCM, one of the two block ciphers
-	// that SAML2Int SDP-ALG01 requires to be used. A service provider that can only decrypt CBC must list it in
-	// the EncryptionMethods of its key, or be given it by the ContentEncryptionMethod of the IssuancePolicy, which
-	// is used whatever the service provider lists but must be listed here. The metadata
-	// lists them for the encryption key of the identity provider with GCM first, as CBC doesn't protect the
-	// integrity of what it encrypts (errata E93). KeyTransportMethods and KeyTransportDigestMethods restrict
-	// what is accepted in the same way.
-	ContentEncryptionMethods []string
-
-	// KeyTransportMethods lists the identifiers of the key transport algorithms the identity provider may encrypt
-	// the key of an assertion with, and is chosen from like ContentEncryptionMethods. The supported algorithms
-	// are RSA-OAEP-MGF1P (XML Encryption §5.4.2) and the RSA-OAEP of XML Encryption 1.1 (§5.5.2), and empty
-	// means both in that order, so that a service provider which lists none receives RSA-OAEP-MGF1P, the key
-	// transport algorithm that SAML2Int SDP-ALG01 requires.
-	KeyTransportMethods []string
-
-	// KeyTransportDigestMethods lists the identifiers of the digests the identity provider may use for RSA-OAEP,
-	// and for the MGF1 mask generation function of XML Encryption 1.1 RSA-OAEP. The first one is used when the
-	// service provider lists no key transport algorithm. A key transport algorithm it lists without a digest or
-	// mask generation function means the default of that algorithm, SHA-1 or MGF1 with SHA-1, and can't be used
-	// unless SHA-1 is allowed. The supported digests are SHA-1, SHA-256, SHA-384 and SHA-512, and empty means all of them in
-	// that order, so that a service provider which lists no key transport algorithm receives SHA-1, the key
-	// transport digest that SAML2Int SDP-ALG01 requires. The legacy identifiers of SHA-256 and SHA-512 are
-	// accepted, and the standard ones are written. SHA-384 has two standard identifiers, and either one allows both:
-	// "http://www.w3.org/2001/04/xmldsig-more#sha384" (RFC 9231 §2.1.3), which is written, and
-	// "http://www.w3.org/2001/04/xmlenc#sha384" (XML Encryption 1.1 §5.8.3), which is written to a service provider
-	// that lists it.
-	KeyTransportDigestMethods []string
-
-	// KeyWrapMethods lists the identifiers of the symmetric key wrap algorithms (XML Encryption §5.6) that the
-	// identity provider may wrap the key of an assertion with when it agrees that key with the elliptic curve key
-	// of a service provider by ECDH-ES (XML Encryption 1.1 §5.6.4), and is chosen from like
-	// ContentEncryptionMethods. The supported algorithms are AES Key Wrap with a 256-bit, a 192-bit or a 128-bit
-	// key, and empty means all of them in that order. The agreed key is derived with ConcatKDF and SHA-256, which
-	// XML Encryption 1.1 §5.4.1 requires every implementation to support. It has no effect on an RSA key.
-	KeyWrapMethods []string
-
-	// SignatureMethods lists the identifiers of the signature algorithms that the identity provider accepts on what
-	// it receives: the SigAlg of a message signed on the HTTP-Redirect binding, and the SignatureMethod of the XML
-	// signature of an AuthnRequest, a LogoutRequest, a LogoutResponse, a ManageNameIDRequest or its response, and
-	// every message on the SOAP binding. A message signed with an algorithm that isn't listed is refused as one
-	// whose signature is invalid. The supported algorithms are RSA and ECDSA, each with SHA-1, SHA-256, SHA-384 or
-	// SHA-512, and empty means all of them but those with SHA-1, which is no longer collision resistant (RFC 6194)
-	// and which the SAML V2.0 Metadata Profile for Algorithm Support and SAML2Int no longer allow. To accept SHA-1
-	// from a service provider that can't sign with anything else, list every algorithm to accept, with
-	// "http://www.w3.org/2000/09/xmldsig#rsa-sha1" or "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1" among
-	// them, and list the SHA-1 digest in DigestMethods. An identifier that isn't supported is an error, which
-	// refuses every signed message. It has no effect on SignatureMethod, which is what the identity provider signs
-	// with, or on a MetadataVerifier, which has lists of its own.
-	//
-	// The metadata lists them, or the default, as alg:SigningMethod in the Extensions of the EntityDescriptor, in
-	// this order, which a service provider reads as the order of preference (Metadata Profile for Algorithm
-	// Support §2.4). So list SHA-1 last if it must be accepted.
-	SignatureMethods []string
-
-	// DigestMethods lists the identifiers of the digest algorithms that the identity provider accepts in the XML
-	// signature of what it receives, and is used like SignatureMethods. Every Reference of a signature must name
-	// one of them. The supported digests are SHA-1, SHA-256, SHA-384 and SHA-512, and empty means all of them but
-	// SHA-1, which is "http://www.w3.org/2000/09/xmldsig#sha1". It doesn't apply to a signature on the
-	// HTTP-Redirect binding, which has no digest of its own, or to KeyTransportDigestMethods, which is for
-	// encryption. The metadata lists them as alg:DigestMethod, as it does the SignatureMethods.
-	DigestMethods []string
-
-	// RequireExclusiveCanonicalization, when it is set, refuses an XML signature on what the identity provider
-	// receives (an AuthnRequest, LogoutRequest, LogoutResponse, ArtifactResolve, AttributeQuery, AuthnQuery,
-	// NameID management or mapping request, and any other message it verifies the enveloped signature of) unless
-	// it uses exclusive canonicalization, with or without comments: as the CanonicalizationMethod of its SignedInfo,
-	// and as the canonicalization transform of its Reference, which it must then have (SAMLCore §5.4.3 and
-	// §5.4.4, which have exclusive canonicalization only as a SHOULD). It also refuses content in the Transforms
-	// that the SAML profile has no use for. Unset, the inclusive canonicalizations of XML C14N 1.0 and 1.1 are also
-	// accepted. What SAMLCore §5.4 requires, a single Reference to the ID of the signed element and no transforms
-	// but the enveloped signature transform and canonicalization, is required whether it is set or not. It doesn't
-	// apply to a signature on the HTTP-Redirect binding, which isn't an XML signature, or to a MetadataVerifier,
-	// which has a field of its own.
-	RequireExclusiveCanonicalization bool
-
-	// IgnoreSigningCertificateValidityPeriod, when it is set, verifies a signature of a service provider with the
-	// key of a certificate in its metadata even if that certificate is expired or not yet valid. It applies to
-	// every signature the identity provider verifies: an XML signature, and one of the HTTP-Redirect and
-	// HTTP-POST-SimpleSign bindings.
-	//
-	// Unset, such a certificate verifies nothing. That is a local policy, which SAMLMeta §2.4.1.1 (errata E69)
-	// leaves to the discretion of the relying party. The Metadata Interoperability Profile has a consumer of
-	// metadata not do so: a certificate is only a container for a key and may be expired (MetaIOP §2.5.1), and the
-	// consumer MUST NOT make use of anything else in it (MetaIOP §2.6.1). A key is then withdrawn by removing it
-	// from the metadata, so when this is set the metadata should be refreshed, or have a validUntil.
-	//
-	// The signature must still be made with a key of the metadata. The certificates that are encrypted to have
-	// their own setting, DefaultEncryptionKeyEnforcer.IgnoreValidityPeriod.
-	IgnoreSigningCertificateValidityPeriod bool
-
-	// LogoutNameIDValueOnly makes IdpLogoutRequest.MatchesSession compare only the NameID value and the session
-	// indexes of a LogoutRequest, as earlier versions did, for service providers that don't echo the Format and
-	// qualifiers of the NameID they were given. The value is compared with Session.NameID when
-	// Session.NameIDFormat is set, and with the NameID recorded in a SessionParticipant of the requesting service
-	// provider. It is off by default, which compares the whole identifier (SAMLCore §3.7.3.2).
-	LogoutNameIDValueOnly bool
-
-	// LogoutStateLifetime is how long the state of a logout that is spread over several requests remains valid. It
-	// defaults to 5 minutes.
-	LogoutStateLifetime time.Duration
-
-	// ReplayStore records the ID of every request the identity provider acts on until the request expires, so
-	// that a request which is presented again is refused. Defaults to a MemoryReplayStore of
-	// DefaultMemoryReplayStoreCapacity, which is private to this process: identity providers that run as
-	// several instances must set a store that they share.
-	ReplayStore ReplayStore
-
-	// defaultReplayStore is the *MemoryReplayStore that replayStore makes when ReplayStore is not set. It is
-	// only read and written with sync/atomic, and is not an atomic.Pointer so that an IdentityProvider may
-	// still be copied: a copy shares the store if it was already made, and otherwise makes its own.
-	defaultReplayStore unsafe.Pointer
-
-	// ArtifactResolutionURL is the artifact resolution service on the SOAP binding, which
-	// ServeArtifactResolution handles. It may share its path with the other services on the SOAP binding, which
-	// Handler tells apart by the message in the envelope. Setting it enables the HTTP-Artifact
-	// binding for responses: the metadata lists the service, an AssertionConsumerService with the
-	// HTTP-Artifact binding may be selected, and a request may name that binding as its ProtocolBinding. The
-	// response then waits in the ArtifactStore while the browser takes an artifact to the service provider,
-	// which resolves it here. It must be served over TLS, as SAMLProf §4.1.4.4 requires the exchange to be
-	// confidential.
-	ArtifactResolutionURL url.URL
-
-	// ArtifactStore keeps the responses that are delivered with the HTTP-Artifact binding until their
-	// artifact is resolved. Defaults to a MemoryArtifactStore of DefaultMemoryArtifactStoreCapacity, which
-	// is private to this process: identity providers that run as several instances must set a store that
-	// they share, and a ReplayStore that they share, which is what makes an artifact single use.
-	ArtifactStore ArtifactStore
-
-	// ArtifactLifetime is how long an artifact can be resolved for after it is issued. Defaults to
-	// DefaultArtifactLifetime.
-	ArtifactLifetime time.Duration
-
-	// ArtifactRedirectEncoding delivers an artifact in the query of a redirect to the assertion consumer
-	// service (SAMLBind §3.6.3.2), instead of in a form that the browser posts to it (§3.6.3.3), which is the
-	// default. An endpoint with the HTTP-Artifact binding must accept both. The form is the default because
-	// it keeps the artifact out of the URL, and so out of the history of the browser, the logs of servers and
-	// proxies, and the Referer header: an artifact is a bearer reference to the response until it is resolved.
-	ArtifactRedirectEncoding bool
-
-	// ArtifactFormTemplate renders the form, with an IdpAuthnRequestArtifact. Defaults to a form which
-	// posts SAMLart and RelayState.
-	ArtifactFormTemplate *template.Template
-
-	// defaultArtifactStore is the *MemoryArtifactStore that artifactStore makes when ArtifactStore is not
-	// set, kept like defaultReplayStore.
-	defaultArtifactStore unsafe.Pointer
+// NewIdentityProvider returns an IdentityProvider with the store and the config.
+func NewIdentityProvider(store IdentityProviderStorage, config IdentityProviderConfigurator) *IdentityProvider {
+	return &IdentityProvider{Store: store, Config: config}
 }
 
 // ErrInsecureEndpoint is returned when the endpoint that a response would be sent to is not secure.
-// See IdentityProvider.AllowInsecureServiceProviderEndpoints.
+// See IdentityProviderConfig.AllowInsecureServiceProviderEndpoints.
 var ErrInsecureEndpoint = errors.New("the endpoint is not https")
 
 // CheckServiceProviderEndpoint returns an error that wraps ErrInsecureEndpoint if the identity
 // provider would refuse to send a response to location, which must be an absolute https URL or an
 // http URL on a loopback host, unless AllowInsecureServiceProviderEndpoints allows any http URL.
 // A ServiceProviderProvider can use it to refuse unusable metadata when it is registered.
-func (idp *IdentityProvider) CheckServiceProviderEndpoint(location string) error {
+func (idp *IdentityProvider) CheckServiceProviderEndpoint(ctx context.Context, location string) error {
 	if isSecureEndpointLocation(location) {
 		return nil
 	}
 
-	if idp.AllowInsecureServiceProviderEndpoints && endpointScheme(location) == "http" {
+	if idp.Config.GetAllowInsecureServiceProviderEndpoints(ctx) && endpointScheme(location) == "http" {
 		return nil
 	}
 
@@ -1120,12 +616,12 @@ func (idp *IdentityProvider) CheckServiceProviderEndpoint(location string) error
 // whereas a back-channel message is sent by the identity provider itself, and a loopback URL would
 // reach services on its own host. A ServiceProviderProvider can use it to refuse unusable metadata
 // when it is registered.
-func (idp *IdentityProvider) CheckServiceProviderBackChannelEndpoint(location string) error {
-	if err := idp.CheckServiceProviderEndpoint(location); err != nil {
+func (idp *IdentityProvider) CheckServiceProviderBackChannelEndpoint(ctx context.Context, location string) error {
+	if err := idp.CheckServiceProviderEndpoint(ctx, location); err != nil {
 		return err
 	}
 
-	if idp.AllowInsecureServiceProviderEndpoints || endpointScheme(location) == "https" {
+	if idp.Config.GetAllowInsecureServiceProviderEndpoints(ctx) || endpointScheme(location) == "https" {
 		return nil
 	}
 
@@ -1135,12 +631,12 @@ func (idp *IdentityProvider) CheckServiceProviderBackChannelEndpoint(location st
 // checkServiceProviderBindingEndpoint checks location with CheckServiceProviderBackChannelEndpoint if
 // binding is a back-channel binding, which the identity provider sends itself, and otherwise with
 // CheckServiceProviderEndpoint.
-func (idp *IdentityProvider) checkServiceProviderBindingEndpoint(binding, location string) error {
+func (idp *IdentityProvider) checkServiceProviderBindingEndpoint(ctx context.Context, binding, location string) error {
 	if binding == SOAPBinding {
-		return idp.CheckServiceProviderBackChannelEndpoint(location)
+		return idp.CheckServiceProviderBackChannelEndpoint(ctx, location)
 	}
 
-	return idp.CheckServiceProviderEndpoint(location)
+	return idp.CheckServiceProviderEndpoint(ctx, location)
 }
 
 // endpointScheme returns the lower case scheme of location if it is an absolute URL with a host, or
@@ -1183,40 +679,40 @@ func isLoopbackHost(host string) bool {
 }
 
 // clockSkew returns the clock skew that MaxClockSkew allows.
-func (idp *IdentityProvider) clockSkew() clockSkew {
-	return newClockSkew(idp.MaxClockSkew)
+func (idp *IdentityProvider) clockSkew(ctx context.Context) clockSkew {
+	return newClockSkew(idp.Config.GetMaxClockSkew(ctx))
 }
 
 // now returns the time of the Clock.
-func (idp *IdentityProvider) now() time.Time {
-	return clockTime(idp.Clock)
+func (idp *IdentityProvider) now(ctx context.Context) time.Time {
+	return clockTime(idp.Config.GetClock(ctx))
 }
 
 // maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
-func (idp *IdentityProvider) maxIssueDelay() time.Duration {
-	if idp.MaxIssueDelay == 0 {
+func (idp *IdentityProvider) maxIssueDelay(ctx context.Context) time.Duration {
+	if idp.Config.GetMaxIssueDelay(ctx) == 0 {
 		return DefaultMaxIssueDelay
 	}
 
-	return idp.MaxIssueDelay
+	return idp.Config.GetMaxIssueDelay(ctx)
 }
 
 // maxAuthnRequestAge returns MaxAuthnRequestAge, or MaxIssueDelay if it is not set.
-func (idp *IdentityProvider) maxAuthnRequestAge() time.Duration {
-	if idp.MaxAuthnRequestAge == 0 {
-		return idp.maxIssueDelay()
+func (idp *IdentityProvider) maxAuthnRequestAge(ctx context.Context) time.Duration {
+	if idp.Config.GetMaxAuthnRequestAge(ctx) == 0 {
+		return idp.maxIssueDelay(ctx)
 	}
 
-	return idp.MaxAuthnRequestAge
+	return idp.Config.GetMaxAuthnRequestAge(ctx)
 }
 
 // Metadata returns the metadata structure for this identity provider.
-func (idp *IdentityProvider) Metadata() *EntityDescriptor {
-	certStr := base64.StdEncoding.EncodeToString(idp.Certificate.Raw)
+func (idp *IdentityProvider) Metadata(ctx context.Context) *EntityDescriptor {
+	certStr := base64.StdEncoding.EncodeToString(idp.Config.GetCertificate(ctx).Raw)
 
 	var validDuration time.Duration
-	if idp.ValidDuration != nil {
-		validDuration = *idp.ValidDuration
+	if idp.Config.GetValidDuration(ctx) != nil {
+		validDuration = *idp.Config.GetValidDuration(ctx)
 	} else {
 		validDuration = DefaultValidDuration
 	}
@@ -1225,8 +721,8 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 
 	// The Metadata Interoperability Profile §2.5.1 requires each key to be placed in its own KeyDescriptor, with a
 	// single certificate.
-	published := []*x509.Certificate{idp.Certificate}
-	for _, cert := range idp.RolloverCertificates {
+	published := []*x509.Certificate{idp.Config.GetCertificate(ctx)}
+	for _, cert := range idp.Config.GetRolloverCertificates(ctx) {
 		if cert == nil || slices.ContainsFunc(published, cert.Equal) {
 			continue
 		}
@@ -1239,11 +735,11 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 	// §4.4.5), which it can only decrypt with a private key it holds: EncryptionKey, or else an RSA Key. A key
 	// that is only a Signer, or an elliptic curve signing key, is not advertised for encryption. The authorities that
 	// answer queries accept an EncryptedID too, so they publish the same keys (SAMLMeta §2.4.1).
-	if keyDescriptor, ok := idp.encryptionKeyDescriptor(); ok {
+	if keyDescriptor, ok := idp.encryptionKeyDescriptor(ctx); ok {
 		keyDescriptors = append(keyDescriptors, keyDescriptor)
 	}
 
-	formats := idp.nameIDProvider().NameIDFormats()
+	formats := idp.nameIDProvider(ctx).NameIDFormats(ctx)
 
 	nameIDFormats := make([]NameIDFormat, 0, len(formats))
 	for _, format := range formats {
@@ -1251,8 +747,8 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 	}
 
 	ed := &EntityDescriptor{
-		EntityID:      idp.entityID(),
-		ValidUntil:    idp.now().Add(validDuration),
+		EntityID:      idp.entityID(ctx),
+		ValidUntil:    idp.now(ctx).Add(validDuration),
 		CacheDuration: validDuration,
 		IDPSSODescriptors: []IDPSSODescriptor{
 			{
@@ -1266,15 +762,15 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 				SingleSignOnServices: []Endpoint{
 					{
 						Binding:  HTTPRedirectBinding,
-						Location: idp.SSOURL.String(),
+						Location: urlString(idp.Config.GetSSOURL(ctx)),
 					},
 					{
 						Binding:  HTTPPostBinding,
-						Location: idp.SSOURL.String(),
+						Location: urlString(idp.Config.GetSSOURL(ctx)),
 					},
 					{
 						Binding:  HTTPPostSimpleSignBinding,
-						Location: idp.SSOURL.String(),
+						Location: urlString(idp.Config.GetSSOURL(ctx)),
 					},
 				},
 			},
@@ -1282,60 +778,60 @@ func (idp *IdentityProvider) Metadata() *EntityDescriptor {
 	}
 
 	// ECP v2.0 §2.3.10: the endpoint that a client relays requests to has the SOAP binding.
-	if _, ok := idp.SessionProvider.(ECPSessionProvider); ok && idp.ECPURL.String() != "" {
+	if _, ok := idp.Config.GetSessionProvider(ctx).(ECPSessionProvider); ok && urlString(idp.Config.GetECPURL(ctx)) != "" {
 		ed.IDPSSODescriptors[0].SingleSignOnServices = append(ed.IDPSSODescriptors[0].SingleSignOnServices, Endpoint{
 			Binding:  SOAPBinding,
-			Location: idp.ECPURL.String(),
+			Location: urlString(idp.Config.GetECPURL(ctx)),
 		})
 	}
 
-	if idp.WantAuthnRequestsSigned {
+	if idp.Config.GetWantAuthnRequestsSigned(ctx) {
 		wantAuthnRequestsSigned := true
 		ed.IDPSSODescriptors[0].WantAuthnRequestsSigned = &wantAuthnRequestsSigned
 	}
 
-	if idp.LogoutURL.String() != "" {
+	if urlString(idp.Config.GetLogoutURL(ctx)) != "" {
 		ed.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{
 			{
 				Binding:  HTTPRedirectBinding,
-				Location: idp.LogoutURL.String(),
+				Location: urlString(idp.Config.GetLogoutURL(ctx)),
 			},
 			{
 				Binding:  HTTPPostBinding,
-				Location: idp.LogoutURL.String(),
+				Location: urlString(idp.Config.GetLogoutURL(ctx)),
 			},
 			{
 				Binding:  HTTPPostSimpleSignBinding,
-				Location: idp.LogoutURL.String(),
+				Location: urlString(idp.Config.GetLogoutURL(ctx)),
 			},
 		}
 	}
 
-	if _, ok := idp.SessionProvider.(LogoutSessionProvider); ok && idp.SOAPLogoutURL.String() != "" {
+	if idp.Store.GetLogoutSessionProvider(ctx) != nil && urlString(idp.Config.GetSOAPLogoutURL(ctx)) != "" {
 		ed.IDPSSODescriptors[0].SingleLogoutServices = append(ed.IDPSSODescriptors[0].SingleLogoutServices, Endpoint{
 			Binding:  SOAPBinding,
-			Location: idp.SOAPLogoutURL.String(),
+			Location: urlString(idp.Config.GetSOAPLogoutURL(ctx)),
 		})
 	}
 
 	// SAMLBind §3.6.7 as changed by errata E2: an entity that sends messages with the HTTP-Artifact binding
 	// lists the indexed endpoints at which its artifacts are resolved. The index is the EndpointIndex of the
 	// artifacts (SAMLProf §5.5).
-	if idp.artifactEnabled() {
+	if idp.artifactEnabled(ctx) {
 		ed.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{
 			{
 				Binding:  SOAPBinding,
-				Location: idp.ArtifactResolutionURL.String(),
+				Location: urlString(idp.Config.GetArtifactResolutionURL(ctx)),
 				Index:    artifactResolutionServiceIndex,
 			},
 		}
 	}
 
-	idp.addQueryMetadata(ed, slices.Clone(keyDescriptors), nameIDFormats)
+	idp.addQueryMetadata(ctx, ed, slices.Clone(keyDescriptors), nameIDFormats)
 
-	idp.nameIDServiceMetadata(&ed.IDPSSODescriptors[0])
+	idp.nameIDServiceMetadata(ctx, &ed.IDPSSODescriptors[0])
 
-	idp.describeMetadata(ed)
+	idp.describeMetadata(ctx, ed)
 
 	return ed
 }
@@ -1358,25 +854,25 @@ func signingKeyDescriptor(cert string) KeyDescriptor {
 // whose URL is set and which the NameIDProvider can serve (SAMLMeta §2.4.2, §2.4.3). The mapping service is
 // only listed with a NameIDMappingPolicy, as without one it refuses every request, and has no
 // ResponseLocation, which SAMLMeta §2.4.3 requires to be omitted.
-func (idp *IdentityProvider) nameIDServiceMetadata(descriptor *IDPSSODescriptor) {
-	provider := idp.nameIDProvider()
+func (idp *IdentityProvider) nameIDServiceMetadata(ctx context.Context, descriptor *IDPSSODescriptor) {
+	provider := idp.nameIDProvider(ctx)
 
 	if _, ok := provider.(NameIDManagementProvider); ok {
-		if location := idp.ManageNameIDURL.String(); location != "" {
+		if location := urlString(idp.Config.GetManageNameIDURL(ctx)); location != "" {
 			descriptor.ManageNameIDServices = append(descriptor.ManageNameIDServices,
 				Endpoint{Binding: HTTPRedirectBinding, Location: location},
 				Endpoint{Binding: HTTPPostBinding, Location: location},
 				Endpoint{Binding: HTTPPostSimpleSignBinding, Location: location})
 		}
 
-		if location := idp.SOAPManageNameIDURL.String(); location != "" {
+		if location := urlString(idp.Config.GetSOAPManageNameIDURL(ctx)); location != "" {
 			descriptor.ManageNameIDServices = append(descriptor.ManageNameIDServices,
 				Endpoint{Binding: SOAPBinding, Location: location})
 		}
 	}
 
-	if _, ok := provider.(NameIDMappingProvider); ok && idp.NameIDMappingPolicy != nil {
-		if location := idp.NameIDMappingURL.String(); location != "" {
+	if _, ok := provider.(NameIDMappingProvider); ok && idp.Config.GetNameIDMappingPolicy(ctx) != nil {
+		if location := urlString(idp.Config.GetNameIDMappingURL(ctx)); location != "" {
 			descriptor.NameIDMappingServices = append(descriptor.NameIDMappingServices,
 				Endpoint{Binding: SOAPBinding, Location: location})
 		}
@@ -1385,12 +881,12 @@ func (idp *IdentityProvider) nameIDServiceMetadata(descriptor *IDPSSODescriptor)
 
 // entityID returns the entity identifier of the identity provider, which is EntityID, or MetadataURL if that is
 // empty.
-func (idp *IdentityProvider) entityID() string {
-	if idp.EntityID != "" {
-		return idp.EntityID
+func (idp *IdentityProvider) entityID(ctx context.Context) string {
+	if idp.Config.GetEntityID(ctx) != "" {
+		return idp.Config.GetEntityID(ctx)
 	}
 
-	return idp.MetadataURL.String()
+	return urlString(idp.Config.GetMetadataURL(ctx))
 }
 
 // maxEntityIDLength is the longest entity identifier that SAML2Int SDP-G04 allows a deployment to be named by, in
@@ -1399,8 +895,8 @@ const maxEntityIDLength = 256
 
 // checkEntityID returns an error unless the entity identifier is an absolute URI, as SAMLCore §1.3.2 requires, of
 // no more than 256 characters, as SAML2Int SDP-G04 requires.
-func (idp *IdentityProvider) checkEntityID() error {
-	entityID := idp.entityID()
+func (idp *IdentityProvider) checkEntityID(ctx context.Context) error {
+	entityID := idp.entityID(ctx)
 	if utf8.RuneCountInString(entityID) > maxEntityIDLength {
 		return fmt.Errorf("the entity ID is longer than %d characters", maxEntityIDLength)
 	}
@@ -1440,19 +936,19 @@ func (idp *IdentityProvider) ServeMetadata(w http.ResponseWriter, r *http.Reques
 		idp.writeHTTPError(w, r, err)
 	}
 
-	if err := idp.checkEntityID(); err != nil {
+	if err := idp.checkEntityID(requestContext(r)); err != nil {
 		fail(ErrServerError.WithDebugError(err))
 
 		return
 	}
 
-	if err := idp.CheckEncryptionKeys(); err != nil {
+	if err := idp.CheckEncryptionKeys(requestContext(r)); err != nil {
 		fail(ErrServerError.WithDebugError(err))
 
 		return
 	}
 
-	buf, err := idp.SignedMetadata()
+	buf, err := idp.SignedMetadata(requestContext(r))
 	if err != nil {
 		fail(ErrServerError.WithDebugf("cannot sign the metadata: %s", err).WithWrap(err))
 
@@ -1644,12 +1140,12 @@ func (req *IdpAuthnRequest) respond(w http.ResponseWriter, session *Session, kin
 func (req *IdpAuthnRequest) makeAssertion(session *Session) error {
 	idp := req.IDP
 
-	assertionMaker := idp.AssertionMaker
+	assertionMaker := idp.Config.GetAssertionMaker(requestContext(req.HTTPRequest))
 	if assertionMaker == nil {
 		assertionMaker = DefaultAssertionMaker{}
 	}
 
-	if err := assertionMaker.MakeAssertion(req, session); err != nil {
+	if err := assertionMaker.MakeAssertion(requestContext(req.HTTPRequest), req, session); err != nil {
 		return ToStatusError(err)
 	}
 
@@ -1660,29 +1156,29 @@ func (req *IdpAuthnRequest) makeAssertion(session *Session) error {
 	}
 
 	if req.Request.Subject != nil {
-		subjectEnforcer := idp.SubjectEnforcer
+		subjectEnforcer := idp.Config.GetSubjectEnforcer(requestContext(req.HTTPRequest))
 		if subjectEnforcer == nil {
 			subjectEnforcer = DefaultSubjectEnforcer{}
 		}
 
-		if err := subjectEnforcer.EnforceSubject(req, session); err != nil {
+		if err := subjectEnforcer.EnforceSubject(requestContext(req.HTTPRequest), req, session); err != nil {
 			return statusErrorOr(err, ErrAuthnFailed)
 		}
 	}
 
 	if req.Request.NameIDPolicy != nil {
-		nameIDPolicyEnforcer := idp.NameIDPolicyEnforcer
+		nameIDPolicyEnforcer := idp.Config.GetNameIDPolicyEnforcer(requestContext(req.HTTPRequest))
 		if nameIDPolicyEnforcer == nil {
 			nameIDPolicyEnforcer = DefaultNameIDPolicyEnforcer{}
 		}
 
-		if err := nameIDPolicyEnforcer.EnforceNameIDPolicy(req, session); err != nil {
+		if err := nameIDPolicyEnforcer.EnforceNameIDPolicy(requestContext(req.HTTPRequest), req, session); err != nil {
 			return statusErrorOr(err, ErrInvalidNameIDPolicy)
 		}
 	}
 
 	if req.Request.RequestedAuthnContext != nil {
-		if err := idp.satisfiesAuthnContext(req.Request.RequestedAuthnContext, req.Assertion, session); err != nil {
+		if err := idp.satisfiesAuthnContext(requestContext(req.HTTPRequest), req.Request.RequestedAuthnContext, req.Assertion, session); err != nil {
 			return statusErrorOr(err, ErrNoAuthnContext)
 		}
 	}
@@ -1698,8 +1194,8 @@ func (req *IdpAuthnRequest) getSession(w http.ResponseWriter, r *http.Request, k
 
 	if req.Request.IsPassive != nil && *req.Request.IsPassive {
 		var session *Session
-		if provider, ok := idp.SessionProvider.(PassiveSessionProvider); ok {
-			session = provider.GetPassiveSession(r, req)
+		if provider, ok := idp.Config.GetSessionProvider(requestContext(r)).(PassiveSessionProvider); ok {
+			session = provider.GetPassiveSession(requestContext(r), r, req)
 		}
 
 		if session == nil {
@@ -1710,17 +1206,17 @@ func (req *IdpAuthnRequest) getSession(w http.ResponseWriter, r *http.Request, k
 	}
 
 	if req.Request.ForceAuthn != nil && *req.Request.ForceAuthn {
-		provider, ok := idp.SessionProvider.(ForceAuthnSessionProvider)
+		provider, ok := idp.Config.GetSessionProvider(requestContext(r)).(ForceAuthnSessionProvider)
 		if !ok {
 			req.fail(w, kind, ErrAuthnFailed.WithDebug("the request has ForceAuthn and the session provider does not implement ForceAuthnSessionProvider"))
 
 			return nil
 		}
 
-		return req.observeRefusal(kind, provider.GetForcedSession(w, r, req))
+		return req.observeRefusal(kind, provider.GetForcedSession(requestContext(r), w, r, req))
 	}
 
-	return req.observeRefusal(kind, idp.SessionProvider.GetSession(w, r, req))
+	return req.observeRefusal(kind, idp.Config.GetSessionProvider(requestContext(r)).GetSession(requestContext(r), w, r, req))
 }
 
 // observeRefusal returns session, which the SessionProvider returned. If it is nil and the SessionProvider
@@ -1792,7 +1288,7 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 		IDP:                   idp,
 		HTTPRequest:           r,
 		RelayState:            relayState,
-		Now:                   idp.now(),
+		Now:                   idp.now(requestContext(r)),
 		serviceProviderChosen: true,
 	}
 
@@ -1810,7 +1306,7 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 
 	var err error
 
-	if !idp.AllowLongRelayState {
+	if !idp.Config.GetAllowLongRelayState(requestContext(r)) {
 		if err = checkRelayStateLength(relayState); err != nil {
 			fail(ErrMalformedRequest.WithDebugError(err).WithWrap(err))
 
@@ -1841,7 +1337,7 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 
 	// The session is looked up only for a service provider that can be answered, so that no one is asked to
 	// log in for a login that would then fail.
-	session := req.observeRefusal(EventIDPInitiatedSSO, idp.SessionProvider.GetSession(w, r, req))
+	session := req.observeRefusal(EventIDPInitiatedSSO, idp.Config.GetSessionProvider(requestContext(r)).GetSession(requestContext(r), w, r, req))
 	if session == nil {
 		// If GetSession returns nil, it must have written an HTTP response, per the interface
 		// (this is probably because it drew a login form or something).
@@ -1850,12 +1346,12 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 
 	req.Session = session
 
-	assertionMaker := idp.AssertionMaker
+	assertionMaker := idp.Config.GetAssertionMaker(requestContext(r))
 	if assertionMaker == nil {
 		assertionMaker = DefaultAssertionMaker{}
 	}
 
-	if err := assertionMaker.MakeAssertion(req, session); err != nil {
+	if err := assertionMaker.MakeAssertion(requestContext(r), req, session); err != nil {
 		fail(ToStatusError(err).
 			WithHTTPStatus(http.StatusInternalServerError))
 
@@ -2000,7 +1496,7 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 	req := &IdpAuthnRequest{
 		IDP:         idp,
 		HTTPRequest: r,
-		Now:         idp.now(),
+		Now:         idp.now(requestContext(r)),
 	}
 
 	switch r.Method {
@@ -2206,7 +1702,7 @@ func (req *IdpAuthnRequest) identifySubject() error {
 		return ErrRequestDenied.WithDebug("the Subject of the request can't be read")
 	}
 
-	decrypter, err := req.IDP.elementDecrypter()
+	decrypter, err := req.IDP.elementDecrypter(requestContext(req.HTTPRequest))
 
 	var nameID *NameID
 	if err == nil {
@@ -2260,7 +1756,7 @@ func (req *IdpAuthnRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew().checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxAuthnRequestAge()); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -2279,9 +1775,9 @@ func (req *IdpAuthnRequest) checkRequestStage() error {
 	// That section is of the browser bindings. A request of the Enhanced Client or Proxy profile is issued, and
 	// signed, before the client chooses the identity provider to send it to (ECP v2.0 §2.3.2 and §2.3.3), so it
 	// usually has no destination, and it is only checked when it was provided.
-	destination, required := req.IDP.SSOURL.String(), req.IDP.WantAuthnRequestsSigned
+	destination, required := urlString(req.IDP.Config.GetSSOURL(requestContext(req.HTTPRequest))), req.IDP.Config.GetWantAuthnRequestsSigned(requestContext(req.HTTPRequest))
 	if req.binding == SOAPBinding {
-		destination, required = req.IDP.ECPURL.String(), false
+		destination, required = urlString(req.IDP.Config.GetECPURL(requestContext(req.HTTPRequest))), false
 	}
 
 	if required || req.Request.Destination != "" {
@@ -2320,7 +1816,7 @@ func (req *IdpAuthnRequest) responseBindings() []string {
 	switch {
 	case req.binding == SOAPBinding:
 		return []string{PAOSBinding}
-	case req.IDP.artifactEnabled():
+	case req.IDP.artifactEnabled(requestContext(req.HTTPRequest)):
 		return []string{HTTPPostBinding, HTTPPostSimpleSignBinding, HTTPArtifactBinding}
 	default:
 		return []string{HTTPPostBinding, HTTPPostSimpleSignBinding}
@@ -2385,7 +1881,7 @@ func isValidAuthnRequestID(id string) bool {
 // instead, here and below (see responseBindings).
 //
 // An endpoint that the request names, by index or URL, is refused if it is insecure, as described by
-// IdentityProvider.AllowInsecureServiceProviderEndpoints, rather than replaced by another endpoint.
+// IdentityProviderConfig.AllowInsecureServiceProviderEndpoints, rather than replaced by another endpoint.
 // The response, whether an assertion or an error status, would be sent to that endpoint, so the
 // request can only fail with an HTTP error.
 //
@@ -2443,7 +1939,7 @@ func (req *IdpAuthnRequest) useRequestedACSEndpoint(index, location string) erro
 		for _, spssoDescriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
 			for _, endpoint := range spssoDescriptor.AssertionConsumerServices {
 				if slices.Contains(bindings, endpoint.Binding) && match(endpoint) {
-					if err := req.IDP.CheckServiceProviderEndpoint(endpoint.Location); err != nil {
+					if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), endpoint.Location); err != nil {
 						return err
 					}
 
@@ -2462,7 +1958,7 @@ func (req *IdpAuthnRequest) useRequestedACSEndpoint(index, location string) erro
 // SAMLMetadata §2.2.3: the first with isDefault set to true, otherwise the first without isDefault set to
 // false, otherwise the first.
 //
-// Insecure endpoints, as described by IdentityProvider.AllowInsecureServiceProviderEndpoints, are
+// Insecure endpoints, as described by IdentityProviderConfig.AllowInsecureServiceProviderEndpoints, are
 // left out of that sequence, as endpoints of a binding that this identity provider doesn't support
 // are. So a service provider which lists an http endpoint as the default, alongside an https one,
 // receives the response at the https endpoint. If every such endpoint is insecure it returns an
@@ -2491,7 +1987,7 @@ func (req *IdpAuthnRequest) useDefaultACSEndpoint() error {
 				continue
 			}
 
-			if err := req.IDP.CheckServiceProviderEndpoint(endpoint.Location); err != nil {
+			if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), endpoint.Location); err != nil {
 				insecure = err
 				continue
 			}
@@ -2520,7 +2016,7 @@ type DefaultSubjectEnforcer struct {
 // must have the value of the asserted NameID. Its format, unless left unspecified, and any qualifier
 // or SPProvidedID it has must also be the same. If the request has SubjectConfirmation elements, the
 // assertion must have a bearer confirmation which meets the conditions of one of them.
-func (DefaultSubjectEnforcer) EnforceSubject(req *IdpAuthnRequest, _ *Session) error {
+func (DefaultSubjectEnforcer) EnforceSubject(_ context.Context, req *IdpAuthnRequest, _ *Session) error {
 	requested := req.Request.Subject.NameID
 	if requested == nil || requested.Value == "" {
 		return fmt.Errorf("the request Subject has no NameID")
@@ -2639,7 +2135,7 @@ type DefaultNameIDPolicyEnforcer struct {
 // MakeAssertionEl sends as an EncryptedID, so it only requires that the service provider has a key to
 // encrypt it to (SAMLCore §3.4.1.1, errata E6). If the policy has an SPNameQualifier, the NameID must
 // also have that value.
-func (DefaultNameIDPolicyEnforcer) EnforceNameIDPolicy(req *IdpAuthnRequest, _ *Session) error {
+func (DefaultNameIDPolicyEnforcer) EnforceNameIDPolicy(_ context.Context, req *IdpAuthnRequest, _ *Session) error {
 	policy := req.Request.NameIDPolicy
 	if req.Assertion == nil || req.Assertion.Subject == nil || req.Assertion.Subject.NameID == nil {
 		return fmt.Errorf("assertion has no NameID")
@@ -2680,7 +2176,7 @@ type DefaultAssertionMaker struct {
 
 // MakeAssertion implements AssertionMaker. It produces a SAML assertion from the
 // given request and assigns it to req.Assertion.
-func (DefaultAssertionMaker) MakeAssertion(req *IdpAuthnRequest, session *Session) error {
+func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnRequest, session *Session) error {
 	issuance, err := req.Issuance(session)
 	if err != nil {
 		return err
@@ -2710,7 +2206,7 @@ func (DefaultAssertionMaker) MakeAssertion(req *IdpAuthnRequest, session *Sessio
 		return fmt.Errorf("cannot collect attributes: %w", err)
 	}
 
-	attributes, err = req.IDP.attributeReleasePolicy().ReleaseAttributes(AttributeReleaseRequest{
+	attributes, err = req.IDP.attributeReleasePolicy(ctx).ReleaseAttributes(ctx, AttributeReleaseRequest{
 		HTTPRequest:             req.HTTPRequest,
 		ServiceProviderMetadata: req.ServiceProviderMetadata,
 		Ceiling:                 service,
@@ -2727,7 +2223,7 @@ func (DefaultAssertionMaker) MakeAssertion(req *IdpAuthnRequest, session *Sessio
 
 	// allow for some clock skew in the validity period. This uses our own clock, because the
 	// request and therefore its IssueInstant are not authenticated.
-	notBefore := req.Now.Add(-time.Duration(req.IDP.clockSkew()))
+	notBefore := req.Now.Add(-time.Duration(req.IDP.clockSkew(ctx)))
 	notOnOrAfter := req.Now.Add(issuance.AssertionLifetime)
 
 	// The ID is taken first so that a transient NameID doesn't change it.
@@ -2742,11 +2238,11 @@ func (DefaultAssertionMaker) MakeAssertion(req *IdpAuthnRequest, session *Sessio
 
 	req.Assertion = &Assertion{
 		ID:           assertionID,
-		IssueInstant: req.IDP.now(),
+		IssueInstant: req.IDP.now(ctx),
 		Version:      "2.0",
 		Issuer: Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  req.IDP.entityID(),
+			Value:  req.IDP.entityID(ctx),
 		},
 		Subject: &Subject{
 			NameID: nameID,
@@ -2795,9 +2291,9 @@ func (DefaultAssertionMaker) MakeAssertion(req *IdpAuthnRequest, session *Sessio
 
 // attributeReleasePolicy returns the AttributeReleasePolicy of idp, or DefaultAttributeReleasePolicy if
 // there is none.
-func (idp *IdentityProvider) attributeReleasePolicy() AttributeReleasePolicy {
-	if idp != nil && idp.AttributeReleasePolicy != nil {
-		return idp.AttributeReleasePolicy
+func (idp *IdentityProvider) attributeReleasePolicy(ctx context.Context) AttributeReleasePolicy {
+	if idp != nil && idp.Config.GetAttributeReleasePolicy(ctx) != nil {
+		return idp.Config.GetAttributeReleasePolicy(ctx)
 	}
 
 	return DefaultAttributeReleasePolicy{}
@@ -3180,7 +2676,7 @@ func (req *IdpAuthnRequest) signAssertion(issuance Issuance, sent *Assertion) (*
 	req.Assertion.Signature, sent.Signature = nil, nil
 
 	if issuance.Sign != SignResponse {
-		signingContext, err := req.IDP.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod)
+		signingContext, err := req.IDP.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod)
 		if err != nil {
 			return nil, err
 		}
@@ -3292,8 +2788,8 @@ func (req *IdpAuthnRequest) requestsEncryptedID() bool {
 // elementEncryptionPolicy returns the ElementEncryptionPolicy of the identity provider, or
 // DefaultElementEncryptionPolicy if there is none.
 func (req *IdpAuthnRequest) elementEncryptionPolicy() ElementEncryptionPolicy {
-	if req.IDP != nil && req.IDP.ElementEncryptionPolicy != nil {
-		return req.IDP.ElementEncryptionPolicy
+	if req.IDP != nil && req.IDP.Config.GetElementEncryptionPolicy(requestContext(req.HTTPRequest)) != nil {
+		return req.IDP.Config.GetElementEncryptionPolicy(requestContext(req.HTTPRequest))
 	}
 
 	return DefaultElementEncryptionPolicy{}
@@ -3329,7 +2825,7 @@ func (req *IdpAuthnRequest) sentAssertion(resolveEncrypter func() (*elementEncry
 	if subject := sent.Subject; subject != nil && subject.NameID != nil && subject.EncryptedID == nil {
 		requested := req.requestsEncryptedID()
 
-		if requested || policy.EncryptNameID(req) {
+		if requested || policy.EncryptNameID(requestContext(req.HTTPRequest), req) {
 			missing := errors.New("the NameID must be encrypted, and the service provider has no encryption key")
 			if requested {
 				missing = fmt.Errorf("%w: the request requires an EncryptedID, and the service provider has no encryption key", ErrInvalidNameIDPolicy)
@@ -3359,7 +2855,7 @@ func (req *IdpAuthnRequest) sentAssertion(resolveEncrypter func() (*elementEncry
 		for i := range statement.Attributes {
 			attribute := &statement.Attributes[i]
 
-			if !policy.EncryptAttribute(req, attribute.clone()) {
+			if !policy.EncryptAttribute(requestContext(req.HTTPRequest), req, attribute.clone()) {
 				out.Attributes = append(out.Attributes, *attribute)
 
 				continue
@@ -3415,7 +2911,7 @@ type IdpAuthnRequestForm struct {
 // to produce it.
 //
 // It returns an error which wraps ErrInsecureEndpoint, before any response is made, if ACSEndpoint is
-// insecure, as described by IdentityProvider.AllowInsecureServiceProviderEndpoints. That only
+// insecure, as described by IdentityProviderConfig.AllowInsecureServiceProviderEndpoints. That only
 // happens if ACSEndpoint was set other than by Validate or ServeIDPInitiated, which never select one.
 // It returns an error, also before any response is made, if ACSEndpoint is not set, such as because Validate was
 // not called or failed, or if it doesn't have the HTTP-POST or HTTP-POST-SimpleSign binding, so nothing is signed or encrypted for a
@@ -3436,7 +2932,7 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 		return form, fmt.Errorf("%s: unsupported binding %s", entityID, req.ACSEndpoint.Binding)
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(req.ACSEndpoint.Location); err != nil {
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
 		req.ResponseEl, req.responseParticipant = nil, nil
 		return form, err
 	}
@@ -3457,7 +2953,7 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 			return form, err
 		}
 
-		if signingContext, err = req.IDP.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod); err != nil {
+		if signingContext, err = req.IDP.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod); err != nil {
 			return form, err
 		}
 	}
@@ -3531,9 +3027,9 @@ func (req *IdpAuthnRequest) WriteResponse(w http.ResponseWriter) error {
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}
 
-	write := req.IDP.ResponseFormWriter
+	write := req.IDP.Config.GetResponseFormWriter(requestContext(req.HTTPRequest))
 	if write == nil {
-		if write, err = req.IDP.templateFormWriter(form); err != nil {
+		if write, err = req.IDP.templateFormWriter(requestContext(req.HTTPRequest), form); err != nil {
 			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 	}
@@ -3558,8 +3054,8 @@ func (req *IdpAuthnRequest) WriteResponse(w http.ResponseWriter) error {
 
 // templateFormWriter returns a ResponseFormWriter that writes form as ResponseFormTemplate renders it, which is done
 // first, so that a template that fails is an error before the response is published.
-func (idp *IdentityProvider) templateFormWriter(form IdpAuthnRequestForm) (func(http.ResponseWriter, *IdpAuthnRequest, IdpAuthnRequestForm) error, error) {
-	tmpl := idp.ResponseFormTemplate
+func (idp *IdentityProvider) templateFormWriter(ctx context.Context, form IdpAuthnRequestForm) (func(http.ResponseWriter, *IdpAuthnRequest, IdpAuthnRequestForm) error, error) {
+	tmpl := idp.Config.GetResponseFormTemplate(ctx)
 	if tmpl == nil {
 		tmpl = defaultResponseFormTemplate
 	}
@@ -3693,11 +3189,11 @@ func (req *IdpAuthnRequest) spEncryptionKey() (*ServiceProviderEncryptionKey, er
 	}
 
 	var enforcer EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{}
-	if req.IDP != nil && req.IDP.EncryptionKeyEnforcer != nil {
-		enforcer = req.IDP.EncryptionKeyEnforcer
+	if req.IDP != nil && req.IDP.Config.GetEncryptionKeyEnforcer(requestContext(req.HTTPRequest)) != nil {
+		enforcer = req.IDP.Config.GetEncryptionKeyEnforcer(requestContext(req.HTTPRequest))
 	}
 
-	if err := enforcer.EnforceEncryptionKey(req, key); err != nil {
+	if err := enforcer.EnforceEncryptionKey(requestContext(req.HTTPRequest), req, key); err != nil {
 		entityID := ""
 		if req.ServiceProviderMetadata != nil {
 			entityID = req.ServiceProviderMetadata.EntityID
@@ -3766,11 +3262,11 @@ type DefaultEncryptionKeyEnforcer struct {
 }
 
 // EnforceEncryptionKey implements EncryptionKeyEnforcer.
-func (e DefaultEncryptionKeyEnforcer) EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
+func (e DefaultEncryptionKeyEnforcer) EnforceEncryptionKey(ctx context.Context, req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
 	cert := key.Certificate
 
 	if cert != nil && !e.IgnoreValidityPeriod {
-		skew := time.Duration(req.IDP.clockSkew())
+		skew := time.Duration(req.IDP.clockSkew(ctx))
 
 		if cert.NotBefore.After(req.Now.Add(skew)) {
 			return fmt.Errorf("the certificate is not yet valid: it is valid from %s", cert.NotBefore.UTC().Format(time.RFC3339))
@@ -3943,7 +3439,7 @@ func (req *IdpAuthnRequest) MakeErrorResponse(failure error) error {
 		return errors.New("cannot make an error response without an error")
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(req.ACSEndpoint.Location); err != nil {
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
 		return err
 	}
 
@@ -3990,7 +3486,7 @@ func (req *IdpAuthnRequest) newResponse(status Status) *Response {
 		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  req.IDP.entityID(),
+			Value:  req.IDP.entityID(requestContext(req.HTTPRequest)),
 		},
 		Status: status,
 	}
@@ -4022,14 +3518,14 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 
 	// The entity ID is the Issuer, and an invalid one is refused where the response is signed.
 	if assertionEl != nil && issuance.Sign == SignAssertion && response.Extensions == nil {
-		if err = req.IDP.checkEntityID(); err != nil {
+		if err = req.IDP.checkEntityID(requestContext(req.HTTPRequest)); err != nil {
 			return nil, err
 		}
 
 		return responseEl, nil
 	}
 
-	signingContext, err := req.IDP.signingContextWith(issuance.SignatureMethod, issuance.DigestMethod)
+	signingContext, err := req.IDP.signingContextWith(requestContext(req.HTTPRequest), issuance.SignatureMethod, issuance.DigestMethod)
 	if err != nil {
 		return nil, err
 	}
@@ -4056,36 +3552,36 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 // the default for the key if that is empty. It signs what is for no service provider in particular, which is the
 // metadata, and what is for one that isn't known. Every other message is signed with signingContextFor, or with
 // the Issuance of its request.
-func (idp *IdentityProvider) signingContext() (*dsig.SigningContext, error) {
-	return idp.signingContextWith(idp.defaultSignatureMethod(), "")
+func (idp *IdentityProvider) signingContext(ctx context.Context) (*dsig.SigningContext, error) {
+	return idp.signingContextWith(ctx, idp.defaultSignatureMethod(ctx), "")
 }
 
 // signingContextWith returns a context which signs with the key of the identity provider, the signature method,
 // and the digest method, which is that of the signature method if it is empty. Every message that the identity
 // provider signs has its entity ID as the Issuer, so this is also where an invalid entity ID is refused.
-func (idp *IdentityProvider) signingContextWith(signatureMethod, digestMethod string) (*dsig.SigningContext, error) {
-	if err := idp.checkEntityID(); err != nil {
+func (idp *IdentityProvider) signingContextWith(ctx context.Context, signatureMethod, digestMethod string) (*dsig.SigningContext, error) {
+	if err := idp.checkEntityID(ctx); err != nil {
 		return nil, err
 	}
 
-	if idp.Certificate == nil {
-		return nil, errors.New("cannot sign: IdentityProvider.Certificate is not set")
+	if idp.Config.GetCertificate(ctx) == nil {
+		return nil, errors.New("cannot sign: IdentityProviderConfig.Certificate is not set")
 	}
 
 	// Create a cert chain based off of the IDP cert and its intermediates.
-	certificates := make([][]byte, 0, 1+len(idp.Intermediates))
+	certificates := make([][]byte, 0, 1+len(idp.Config.GetIntermediates(ctx)))
 
-	certificates = append(certificates, idp.Certificate.Raw)
-	for i, cert := range idp.Intermediates {
+	certificates = append(certificates, idp.Config.GetCertificate(ctx).Raw)
+	for i, cert := range idp.Config.GetIntermediates(ctx) {
 		if cert == nil {
-			return nil, fmt.Errorf("cannot sign: IdentityProvider.Intermediates[%d] is nil", i)
+			return nil, fmt.Errorf("cannot sign: IdentityProviderConfig.Intermediates[%d] is nil", i)
 		}
 
 		certificates = append(certificates, cert.Raw)
 	}
 
 	// If signer is set, use it instead of the private key.
-	signer, err := idp.signer()
+	signer, err := idp.signer(ctx)
 	if err != nil {
 		return nil, err
 	}

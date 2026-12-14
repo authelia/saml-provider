@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"reflect"
 	"slices"
@@ -349,14 +350,14 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
 
-			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 
 			assertionEl := mustElement(req.Assertion.Element())
 			subjectEl := assertionEl.SelectElement("saml:Subject")
 			require.NotNil(t, subjectEl)
 			tc.mutate(t, subjectEl)
 
-			signingContext, err := req.IDP.signingContext()
+			signingContext, err := req.IDP.signingContext(context.Background())
 			require.NoError(t, err)
 
 			signed, err := signingContext.SignEnveloped(assertionEl)

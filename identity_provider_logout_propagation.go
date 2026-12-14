@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,7 +36,7 @@ var (
 // logoutRequestEndpoint returns the SingleLogoutService to send a LogoutRequest to: the first of the bindings, in
 // order of preference, whose Location passes CheckServiceProviderEndpoint, or CheckServiceProviderBackChannelEndpoint
 // on the SOAP binding.
-func (idp *IdentityProvider) logoutRequestEndpoint(metadata *EntityDescriptor, bindings ...string) (*Endpoint, error) {
+func (idp *IdentityProvider) logoutRequestEndpoint(ctx context.Context, metadata *EntityDescriptor, bindings ...string) (*Endpoint, error) {
 	var lastErr error
 
 	for _, binding := range bindings {
@@ -47,7 +48,7 @@ func (idp *IdentityProvider) logoutRequestEndpoint(metadata *EntityDescriptor, b
 					continue
 				}
 
-				if err := idp.checkServiceProviderBindingEndpoint(binding, endpoints[j].Location); err != nil {
+				if err := idp.checkServiceProviderBindingEndpoint(ctx, binding, endpoints[j].Location); err != nil {
 					lastErr = err
 
 					continue
@@ -88,12 +89,12 @@ func (idp *IdentityProvider) makeLogoutRequest(r *http.Request, state *LogoutSta
 	request := &LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: idp.now(),
+		IssueInstant: idp.now(requestContext(r)),
 		NotOnOrAfter: &state.ExpireTime,
 		Destination:  endpoint.Location,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  idp.entityID(),
+			Value:  idp.entityID(requestContext(r)),
 		},
 		NameID: &nameID,
 	}
@@ -106,7 +107,7 @@ func (idp *IdentityProvider) makeLogoutRequest(r *http.Request, state *LogoutSta
 		return request, nil
 	}
 
-	encrypter, err := idp.serviceProviderElementEncrypter(metadata)
+	encrypter, err := idp.serviceProviderElementEncrypter(requestContext(r), metadata)
 	if err != nil {
 		return nil, fmt.Errorf("cannot encrypt the NameID of the logout request: %w", err)
 	}
@@ -152,7 +153,7 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 
-		endpoint, err := idp.logoutRequestEndpoint(metadata, frontChannelLogoutBindings...)
+		endpoint, err := idp.logoutRequestEndpoint(requestContext(r), metadata, frontChannelLogoutBindings...)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
 
@@ -212,7 +213,7 @@ func (idp *IdentityProvider) laterSOAPLogoutExchanges(r *http.Request, state *Lo
 			continue
 		}
 
-		endpoint, err := idp.logoutRequestEndpoint(metadata, frontChannelLogoutBindings...)
+		endpoint, err := idp.logoutRequestEndpoint(requestContext(r), metadata, frontChannelLogoutBindings...)
 		if err != nil || endpoint.Binding != SOAPBinding {
 			continue
 		}
@@ -227,7 +228,7 @@ func (idp *IdentityProvider) laterSOAPLogoutExchanges(r *http.Request, state *Lo
 func saveLogoutState(r *http.Request, provider LogoutStateProvider, state *LogoutState) error {
 	state.Revision++
 
-	if err := provider.SaveLogoutState(r, state); err != nil {
+	if err := provider.SaveLogoutState(requestContext(r), state); err != nil {
 		state.Revision--
 
 		return err
@@ -346,7 +347,7 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 			return nil, err
 		}
 
-		tmpl := idp.LogoutRequestFormTemplate
+		tmpl := idp.Config.GetLogoutRequestFormTemplate(requestContext(r))
 		if tmpl == nil {
 			tmpl = defaultLogoutRequestFormTemplate
 		}
@@ -394,19 +395,19 @@ func signLogoutRequestEnveloped(signingContext *dsig.SigningContext, request *Lo
 var ErrLogoutNotPropagated = errors.New("the session was ended but the logout was not propagated to the service providers")
 
 // StartLogout logs the user of session out of the identity provider and of every service provider it signed into,
-// and finishes with LogoutResultHandler or a redirect to returnURL, which is not validated. The SessionProvider must
-// implement LogoutSessionProvider, SessionParticipantProvider and LogoutStateProvider.
+// and finishes with LogoutResultHandler or a redirect to returnURL, which is not validated. The identity
+// provider must have a LogoutSessionProvider, a SessionParticipantProvider and a LogoutStateProvider.
 //
 // This is the front-channel IdP-initiated logout of SAMLProfiles §4.4: each service provider is sent a LogoutRequest
-// in turn through the browser, and answers at IdentityProvider.LogoutURL, which ServeSLO handles. A service provider
+// in turn through the browser, and answers at IdentityProviderConfig.LogoutURL, which ServeSLO handles. A service provider
 // whose only single logout service is on the SOAP binding is instead logged out over SOAP during the same request,
 // without the browser. The caller must protect whatever triggers StartLogout against cross-site request forgery,
 // such as by accepting only a same-origin POST, as it ends the session and sends the browser away.
 //
 // It returns nil once it has written to w, including when a later step fails. Otherwise it writes no status or body,
 // and returns an error:
-//   - When session is nil, the SessionProvider lacks one of the interfaces, or returnURL is empty and the
-//     SessionProvider doesn't implement LogoutResultHandler, it ends nothing.
+//   - When session is nil, one of the providers is not set, or returnURL is empty and there is no LogoutResultHandler, it
+//     ends nothing.
 //   - When the participants of the session can't be read or the state can't be saved, it still ends the session with
 //     TerminateSession, which may set headers, as ServeSLO does, and returns an error wrapping ErrLogoutNotPropagated.
 //   - When the session also can't be ended, the error doesn't wrap ErrLogoutNotPropagated, and the session at the
@@ -416,45 +417,38 @@ func (idp *IdentityProvider) StartLogout(w http.ResponseWriter, r *http.Request,
 		return errors.New("cannot start a logout without a session")
 	}
 
-	sessionProvider, _, _, err := idp.logoutProviders()
+	sessionProvider, _, _, err := idp.logoutProviders(requestContext(r))
 	if err != nil {
 		return err
 	}
 
-	if _, ok := idp.SessionProvider.(LogoutResultHandler); !ok && returnURL == "" {
-		return errors.New("cannot start a logout without a return URL when the session provider does not implement LogoutResultHandler")
+	if idp.Config.GetLogoutResultHandler(requestContext(r)) == nil && returnURL == "" {
+		return errors.New("cannot start a logout without a return URL when the identity provider has no LogoutResultHandler")
 	}
 
 	if err = idp.beginLogout(w, r, []*Session{session}, "", returnURL, nil); err == nil {
 		return nil
 	}
 
-	if termErr := sessionProvider.TerminateSession(w, r, session); termErr != nil && !errors.Is(termErr, ErrPartialLogout) {
+	if termErr := sessionProvider.TerminateSession(requestContext(r), w, r, session); termErr != nil && !errors.Is(termErr, ErrPartialLogout) {
 		return fmt.Errorf("cannot end the session after the logout could not begin: %w", errors.Join(err, termErr))
 	}
 
 	return fmt.Errorf("%w: %w", ErrLogoutNotPropagated, err)
 }
 
-// logoutProviders returns the SessionProvider as each interface that a propagated logout needs, or an error naming
-// the first it lacks.
-func (idp *IdentityProvider) logoutProviders() (LogoutSessionProvider, SessionParticipantProvider, LogoutStateProvider, error) {
-	sessions, ok := idp.SessionProvider.(LogoutSessionProvider)
-	if !ok {
-		return nil, nil, nil, errors.New("the session provider does not implement LogoutSessionProvider")
+// logoutProviders returns each provider that a propagated logout needs, or an error naming the first that is not set.
+func (idp *IdentityProvider) logoutProviders(ctx context.Context) (LogoutSessionProvider, SessionParticipantProvider, LogoutStateProvider, error) {
+	switch {
+	case idp.Store.GetLogoutSessionProvider(ctx) == nil:
+		return nil, nil, nil, errors.New("the identity provider has no LogoutSessionProvider")
+	case idp.Store.GetSessionParticipantProvider(ctx) == nil:
+		return nil, nil, nil, errors.New("the identity provider has no SessionParticipantProvider")
+	case idp.Store.GetLogoutStateProvider(ctx) == nil:
+		return nil, nil, nil, errors.New("the identity provider has no LogoutStateProvider")
 	}
 
-	participants, ok := idp.SessionProvider.(SessionParticipantProvider)
-	if !ok {
-		return nil, nil, nil, errors.New("the session provider does not implement SessionParticipantProvider")
-	}
-
-	states, ok := idp.SessionProvider.(LogoutStateProvider)
-	if !ok {
-		return nil, nil, nil, errors.New("the session provider does not implement LogoutStateProvider")
-	}
-
-	return sessions, participants, states, nil
+	return idp.Store.GetLogoutSessionProvider(ctx), idp.Store.GetSessionParticipantProvider(ctx), idp.Store.GetLogoutStateProvider(ctx), nil
 }
 
 // beginLogout closes and reads the participants of the sessions, so that no service provider is sent an assertion for
@@ -468,7 +462,7 @@ func (idp *IdentityProvider) logoutProviders() (LogoutSessionProvider, SessionPa
 // reach a participant finishes the logout with that participant failed, and only a failure in finishLogout is
 // written to w as an HTTP error.
 func (idp *IdentityProvider) beginLogout(w http.ResponseWriter, r *http.Request, sessions []*Session, excludeEntityID, returnURL string, origin *LogoutOrigin) error {
-	sessionProvider, participantProvider, stateProvider, err := idp.logoutProviders()
+	sessionProvider, participantProvider, stateProvider, err := idp.logoutProviders(requestContext(r))
 	if err != nil {
 		return err
 	}
@@ -478,7 +472,7 @@ func (idp *IdentityProvider) beginLogout(w http.ResponseWriter, r *http.Request,
 		return err
 	}
 
-	state := newLogoutState(idp, participants, excludeEntityID)
+	state := newLogoutState(requestContext(r), idp, participants, excludeEntityID)
 	state.ReturnURL, state.Origin = returnURL, origin
 
 	if err = saveLogoutState(r, stateProvider, state); err != nil {
@@ -501,7 +495,7 @@ func closeSessionParticipants(r *http.Request, provider SessionParticipantProvid
 	var participants []SessionParticipant
 
 	for _, session := range sessions {
-		found, err := provider.CloseSessionParticipants(r, session)
+		found, err := provider.CloseSessionParticipants(requestContext(r), session)
 		if err != nil {
 			return nil, fmt.Errorf("cannot find the service providers of the session: %w", err)
 		}
@@ -520,7 +514,7 @@ func (idp *IdentityProvider) terminateLogoutSessions(w http.ResponseWriter, r *h
 	state.SessionTerminated = true
 
 	for _, session := range sessions {
-		err := provider.TerminateSession(w, r, session)
+		err := provider.TerminateSession(requestContext(r), w, r, session)
 
 		switch {
 		case err == nil:
@@ -555,7 +549,7 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 		idp.observe(r, state.requestState().warning(EventStore,
 			ErrServerError.WithDebugf("failed to save logout state before finishing, leaving it to expire: %s", err).WithWrap(err)))
 	default:
-		if err = provider.DeleteLogoutState(r, state.ID); err != nil {
+		if err = provider.DeleteLogoutState(requestContext(r), state.ID); err != nil {
 			idp.observe(r, state.requestState().warning(EventStore,
 				ErrServerError.WithDebugf("failed to delete logout state: %s", err).WithWrap(err)))
 		}
@@ -577,7 +571,7 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 			Request:                 LogoutRequest{ID: origin.RequestID},
 			ServiceProviderMetadata: metadata,
 			SLOEndpoint:             &origin.SLOEndpoint,
-			Now:                     idp.now(),
+			Now:                     idp.now(requestContext(r)),
 		}
 
 		status := state.status()
@@ -593,8 +587,8 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 
 	idp.observe(r, logoutStatusEvent(state.requestState(), state.status(), nil))
 
-	if handler, ok := idp.SessionProvider.(LogoutResultHandler); ok {
-		handler.FinishLogout(w, r, state.result())
+	if idp.Config.GetLogoutResultHandler(requestContext(r)) != nil {
+		idp.Config.GetLogoutResultHandler(requestContext(r)).FinishLogout(requestContext(r), w, r, state.result())
 
 		return nil
 	}

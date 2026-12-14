@@ -1,7 +1,7 @@
 package saml
 
 import (
-	"net/http"
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,8 +12,8 @@ import (
 
 func TestIDPRefusesMetadataOfAnotherEntity(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(*http.Request, string) (*EntityDescriptor, error) { return test.SP.Metadata(), nil },
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return test.SP.Metadata(), nil },
 	}
 
 	require.NoError(t, validatePost(t, test, signedPostBody(t, &test.SP, nil)))

@@ -3,6 +3,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -113,7 +114,7 @@ func TestIDPAssertionConditionsUseIDPClock(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(offset), hardeningIssuer))
 			require.NoError(t, err)
-			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
+			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 
 			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)),
 				"NotBefore=%s", req.Assertion.Conditions.NotBefore)
@@ -262,14 +263,14 @@ func TestIDPMaxAuthnRequestAge(t *testing.T) {
 	_, err := hardeningValidate(test, old)
 	assert.ErrorContains(t, err, "expired", "the default age limit is DefaultMaxIssueDelay")
 
-	test.IDP.MaxAuthnRequestAge = 5 * time.Minute
+	test.Config().MaxAuthnRequestAge = 5 * time.Minute
 	req, err := hardeningValidate(test, old)
 	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)),
 		"an old request must not shorten the assertion lifetime")
 
-	test.IDP.MaxAuthnRequestAge = 3 * time.Minute
+	test.Config().MaxAuthnRequestAge = 3 * time.Minute
 	_, err = hardeningValidate(test, old)
 	assert.ErrorContains(t, err, "expired")
 }
@@ -291,7 +292,7 @@ func hardeningValidate(test *IdentityProviderTest, buf []byte) (*IdpAuthnRequest
 func hardeningIDPWithSessionCheck(t *testing.T) *IdentityProviderTest {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.SessionProvider = &mockSessionProvider{
+	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 			t.Error("request must be rejected before the session is looked up")
 			return nil

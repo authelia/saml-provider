@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"strings"
@@ -111,7 +112,7 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	artifact.AddChild(inner.Root())
 
 	req := &IdpAuthnRequest{IDP: &test.IDP}
-	signingContext, err := req.IDP.signingContext()
+	signingContext, err := req.IDP.signingContext(context.Background())
 	require.NoError(t, err)
 	signed, err := signingContext.SignEnveloped(artifact)
 	require.NoError(t, err)
@@ -235,10 +236,10 @@ func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTes
 	test := NewIdentityProviderTest(t, applyKey)
 	testNow = time.Now
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.MetadataURL = test.IDP.MetadataURL
+	test.SP.MetadataURL = test.Config().MetadataURL
 
 	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
 	require.NoError(t, err)

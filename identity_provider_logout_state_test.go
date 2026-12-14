@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
 	"testing"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestNewLogoutStateGroupsParticipants(t *testing.T) {
-	state := newLogoutState(&IdentityProvider{Clock: testClock{}}, logoutTestParticipants(time.Unix(1000, 0)), "")
+	state := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, logoutTestParticipants(time.Unix(1000, 0)), "")
 
 	require.Equal(t, len(state.Participants), 3)
 	require.Equal(t, state.Participants[0].ServiceProviderEntityID, "A")
@@ -30,7 +31,7 @@ func TestNewLogoutStateGroupsParticipants(t *testing.T) {
 func TestNewLogoutStateGroupKeyIgnoresSPProvidedIDAndEmptyIndexes(t *testing.T) {
 	base := time.Unix(1000, 0)
 
-	state := newLogoutState(&IdentityProvider{Clock: testClock{}}, []SessionParticipant{
+	state := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, []SessionParticipant{
 		{ServiceProviderEntityID: "A", NameID: NameID{Value: "x", SPProvidedID: "p"}, SessionIndex: "", IssueInstant: base},
 		{ServiceProviderEntityID: "A", NameID: NameID{Value: "x", SPProvidedID: "q"}, SessionIndex: "1", IssueInstant: base.Add(time.Second)},
 		{ServiceProviderEntityID: "B", NameID: NameID{Value: "y"}, SessionIndex: "2", IssueInstant: base.Add(2 * time.Second)},
@@ -44,7 +45,7 @@ func TestNewLogoutStateGroupKeyIgnoresSPProvidedIDAndEmptyIndexes(t *testing.T) 
 	assert.Len(t, state.Participants[1].SessionIndexes, 0)
 	require.Equal(t, state.Participants[2].SessionIndexes, []string{"3"})
 
-	idp := &IdentityProvider{Clock: testClock{}, MetadataURL: mustParseURL("https://idp.example.com/metadata")}
+	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, MetadataURL: mustParseURL("https://idp.example.com/metadata")}}
 	endpoint := &Endpoint{Location: "https://sp.example.com/slo"}
 
 	indexes := func(i int) []SessionIndex {
@@ -62,7 +63,7 @@ func TestNewLogoutStateGroupKeyIgnoresSPProvidedIDAndEmptyIndexes(t *testing.T) 
 func TestNewLogoutStateOrdersByEarliestIssueInstant(t *testing.T) {
 	base := time.Unix(1000, 0)
 
-	state := newLogoutState(&IdentityProvider{Clock: testClock{}}, []SessionParticipant{
+	state := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, []SessionParticipant{
 		{ServiceProviderEntityID: "B", NameID: NameID{Value: "y"}, SessionIndex: "1", IssueInstant: base.Add(2 * time.Second)},
 		{ServiceProviderEntityID: "A", NameID: NameID{Value: "x"}, SessionIndex: "1", IssueInstant: base},
 	}, "")
@@ -72,7 +73,7 @@ func TestNewLogoutStateOrdersByEarliestIssueInstant(t *testing.T) {
 }
 
 func TestNewLogoutStateExcludesOrigin(t *testing.T) {
-	state := newLogoutState(&IdentityProvider{Clock: testClock{}}, logoutTestParticipants(time.Unix(1000, 0)), "A")
+	state := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, logoutTestParticipants(time.Unix(1000, 0)), "A")
 
 	require.Equal(t, len(state.Participants), 1)
 	require.Equal(t, state.Participants[0].ServiceProviderEntityID, "B")
@@ -84,8 +85,8 @@ func TestNewLogoutStateID(t *testing.T) {
 
 	defer func() { testNow = time.Now }()
 
-	a := newLogoutState(&IdentityProvider{Clock: testClock{}}, nil, "")
-	b := newLogoutState(&IdentityProvider{Clock: testClock{}}, nil, "")
+	a := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, nil, "")
+	b := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, nil, "")
 
 	require.Equal(t, len(a.ID), 43)
 	require.True(t, regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(a.ID))
@@ -93,7 +94,7 @@ func TestNewLogoutStateID(t *testing.T) {
 	require.True(t, a.ExpireTime.Equal(now.Add(5*time.Minute)))
 	require.Equal(t, a.Current, -1)
 
-	custom := newLogoutState(&IdentityProvider{Clock: testClock{}, LogoutStateLifetime: time.Hour}, nil, "")
+	custom := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, LogoutStateLifetime: time.Hour}}, nil, "")
 	require.True(t, custom.ExpireTime.Equal(now.Add(time.Hour)))
 }
 
@@ -136,7 +137,7 @@ func TestLogoutStateResult(t *testing.T) {
 }
 
 func TestLogoutStateJSONRoundTrip(t *testing.T) {
-	state := newLogoutState(&IdentityProvider{Clock: testClock{}}, logoutTestParticipants(time.Unix(1000, 0)), "")
+	state := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, logoutTestParticipants(time.Unix(1000, 0)), "")
 	state.ReturnURL = "https://idp.example.com/done"
 	state.Origin = &LogoutOrigin{ServiceProviderEntityID: "A", RequestID: "id-1", RelayState: "rs"}
 	state.Participants[0].Outcome = LogoutOutcomeFailed

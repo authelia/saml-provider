@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/x509"
@@ -143,9 +144,9 @@ func NewServerTest(t *testing.T) *ServerTest {
 	}
 
 	test.Server.AdminAuthorizer = func(*http.Request) bool { return true }
-	test.Server.IDP.EncryptionKeyEnforcer = saml.DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}
+	test.Server.Config.EncryptionKeyEnforcer = saml.DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}
 
-	test.SP.IDPMetadata = test.Server.IDP.Metadata()
+	test.SP.IDPMetadata = test.Server.IDP.Metadata(context.Background())
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
 
 	return &test

@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rsa"
@@ -24,32 +25,32 @@ func TestIDPSigningRefusesNilKeys(t *testing.T) {
 		err   string
 	}{
 		{"typed-nil rsa key", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Key = (*rsa.PrivateKey)(nil)
+			test.Config().Key = (*rsa.PrivateKey)(nil)
 		}, "no signing key"},
 		{"typed-nil ecdsa key", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Key = (*ecdsa.PrivateKey)(nil)
+			test.Config().Key = (*ecdsa.PrivateKey)(nil)
 		}, "no signing key"},
 		{"typed-nil signer and no key", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Key, test.IDP.Signer = nil, (*rsa.PrivateKey)(nil)
+			test.Config().Key, test.Config().Signer = nil, (*rsa.PrivateKey)(nil)
 		}, "no signing key"},
 		{"typed-nil custom key", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Key = (*wrappedSigner)(nil)
+			test.Config().Key = (*wrappedSigner)(nil)
 		}, "no signing key"},
 		{"typed-nil custom signer and no key", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Key, test.IDP.Signer = nil, (*wrappedSigner)(nil)
+			test.Config().Key, test.Config().Signer = nil, (*wrappedSigner)(nil)
 		}, "no signing key"},
 		{"nil func signer and no key", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Key, test.IDP.Signer = nil, funcSigner(nil)
+			test.Config().Key, test.Config().Signer = nil, funcSigner(nil)
 		}, "no signing key"},
 		{"no key and no signer", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Key, test.IDP.Signer = nil, nil
+			test.Config().Key, test.Config().Signer = nil, nil
 		}, "no signing key"},
 		{"nil certificate", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Certificate = nil
-		}, "IdentityProvider.Certificate is not set"},
+			test.Config().Certificate = nil
+		}, "IdentityProviderConfig.Certificate is not set"},
 		{"nil intermediate", func(_ *testing.T, test *IdentityProviderTest) {
-			test.IDP.Intermediates = []*x509.Certificate{nil}
-		}, "IdentityProvider.Intermediates[0] is nil"},
+			test.Config().Intermediates = []*x509.Certificate{nil}
+		}, "IdentityProviderConfig.Intermediates[0] is nil"},
 	}
 
 	for _, tc := range testCases {
@@ -58,18 +59,18 @@ func TestIDPSigningRefusesNilKeys(t *testing.T) {
 			tc.apply(t, test)
 
 			require.NotPanics(t, func() {
-				_, err := test.IDP.signingContext()
+				_, err := test.IDP.signingContext(context.Background())
 				assert.ErrorContains(t, err, tc.err)
 			})
 
 			require.NotPanics(t, func() {
-				_, err := test.IDP.SignedMetadata()
+				_, err := test.IDP.SignedMetadata(context.Background())
 				assert.ErrorContains(t, err, tc.err)
 			})
 
 			require.NotPanics(t, func() {
-				_ = test.IDP.defaultSignatureMethod()
-				_, _ = test.IDP.negotiatedSigningKey()
+				_ = test.IDP.defaultSignatureMethod(context.Background())
+				_, _ = test.IDP.negotiatedSigningKey(context.Background())
 			})
 		})
 	}
@@ -85,9 +86,9 @@ func TestIDPMakeResponseRefusesTypedNilKey(t *testing.T) {
 	}
 	req.HTTPRequest = httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil)
 	require.NoError(t, req.Validate())
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(&req, &Session{ID: "f00df00df00d", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), &req, &Session{ID: "f00df00df00d", NameID: "alice"}))
 
-	test.IDP.Key = (*rsa.PrivateKey)(nil)
+	test.Config().Key = (*rsa.PrivateKey)(nil)
 
 	require.NotPanics(t, func() {
 		assert.ErrorContains(t, req.MakeResponse(), "no signing key")
@@ -101,10 +102,10 @@ func TestIDPTypedNilSignerFallsBackToKey(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.Signer = signer
+			test.Config().Signer = signer
 
 			require.NotPanics(t, func() {
-				_, err := test.IDP.signingContext()
+				_, err := test.IDP.signingContext(context.Background())
 				assert.NoError(t, err)
 			})
 		})
@@ -114,10 +115,10 @@ func TestIDPTypedNilSignerFallsBackToKey(t *testing.T) {
 func TestIDPCustomSignerSigns(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
-	key, ok := test.IDP.Key.(crypto.Signer)
+	key, ok := test.Config().Key.(crypto.Signer)
 	require.True(t, ok)
 
-	test.IDP.Key = nil
+	test.Config().Key = nil
 
 	for name, signer := range map[string]crypto.Signer{
 		"pointer": &wrappedSigner{key},
@@ -125,9 +126,9 @@ func TestIDPCustomSignerSigns(t *testing.T) {
 		"func":    funcSigner(func() crypto.Signer { return key }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			test.IDP.Signer = signer
+			test.Config().Signer = signer
 
-			_, err := test.IDP.SignedMetadata()
+			_, err := test.IDP.SignedMetadata(context.Background())
 			assert.NoError(t, err)
 		})
 	}

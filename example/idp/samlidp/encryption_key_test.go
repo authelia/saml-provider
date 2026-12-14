@@ -1,6 +1,7 @@
 package samlidp
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -34,11 +35,11 @@ func TestServerPublishesEncryptionKey(t *testing.T) {
 
 	server, err := New(options)
 	require.NoError(t, err)
-	assert.Equal(t, server.IDP.DecryptionKeys, []saml.DecryptionKey{previous})
+	assert.Equal(t, server.Config.DecryptionKeys, []saml.DecryptionKey{previous})
 
 	var encryption []string
 
-	for _, descriptor := range server.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors {
+	for _, descriptor := range server.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors {
 		if descriptor.Use == "encryption" {
 			encryption = append(encryption, descriptor.KeyInfo.X509Data.X509Certificates[0].Data)
 		}
@@ -48,7 +49,7 @@ func TestServerPublishesEncryptionKey(t *testing.T) {
 
 	options.EncryptionKey = previous.Key
 	_, err = New(options)
-	assert.EqualError(t, err, "IdentityProvider.EncryptionKey: the private key is not that of the certificate")
+	assert.EqualError(t, err, "IdentityProviderConfig.EncryptionKey: the private key is not that of the certificate")
 }
 
 func newEncryptionKeyPair(t *testing.T) saml.DecryptionKey {

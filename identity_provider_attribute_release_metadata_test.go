@@ -72,10 +72,10 @@ func TestDefaultAttributeReleasePolicySubjectIDRequirement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			setup := func(policy DefaultAttributeReleasePolicy) (*IdpAuthnRequest, *Session) {
 				test := NewIdentityProviderTest(t, applyKey)
-				test.IDP.AttributeReleasePolicy = policy
+				test.Config().AttributeReleasePolicy = policy
 
 				if tc.pairwiseID {
-					test.IDP.NameIDProvider = pairwiseTestProvider()
+					test.Config().NameIDProvider = pairwiseTestProvider()
 				}
 
 				session := attributeReleaseSession()
@@ -139,7 +139,7 @@ func TestDefaultAttributeReleasePolicyLogsUnmetSubjectIDRequirement(t *testing.T
 
 	var logged bytes.Buffer
 
-	test.IDP.Observer = logObserver(&logged)
+	test.Config().Observer = logObserver(&logged)
 
 	req := signal(attributeReleaseRequest(t, test, ""), entityAttribute(SubjectIDRequirementAttributeName, "pairwise-id"))
 	assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 0)
@@ -240,8 +240,8 @@ func TestDefaultAttributeReleasePolicyEntityCategoryBundles(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.NameIDProvider = pairwiseTestProvider()
-			test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: tc.enabled}
+			test.Config().NameIDProvider = pairwiseTestProvider()
+			test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: tc.enabled}
 
 			var services []AttributeConsumingService
 			if tc.requested != nil {
@@ -277,7 +277,7 @@ func TestBuiltInBundlesNameAttributesByURI(t *testing.T) {
 
 func TestDefaultAttributeReleasePolicyEntityCategoryBundleOmitsWhatTheSessionLacks(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: everyBuiltInBundle()}
+	test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: everyBuiltInBundle()}
 
 	req := signal(attributeReleaseRequest(t, test, ""), entityAttribute(EntityCategoryAttributeName, EntityCategoryPersonalized))
 	session := &Session{ID: "s", UserName: "alice", UserEmail: "alice@example.com", UserCommonName: "Alice Smith"}
@@ -287,7 +287,7 @@ func TestDefaultAttributeReleasePolicyEntityCategoryBundleOmitsWhatTheSessionLac
 
 func TestDefaultAttributeReleasePolicyEntityCategoryBundleValues(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: map[string][]Attribute{
+	test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: map[string][]Attribute{
 		EntityCategoryAnonymous: {{
 			Name: EduPersonAssuranceAttributeName, NameFormat: uriAttrNameFormat,
 			Values: []AttributeValue{{Type: "xs:string", Value: "https://refeds.org/assurance"}},
@@ -306,7 +306,7 @@ func TestDefaultAttributeReleasePolicyEntityCategoryTrust(t *testing.T) {
 
 		var asked *EntityDescriptor
 
-		test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{
+		test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{
 			EntityCategoryAttributes: everyBuiltInBundle(),
 			EntityCategoryTrust: func(serviceProvider *EntityDescriptor) bool {
 				asked = serviceProvider
@@ -339,8 +339,8 @@ func TestDefaultAttributeReleasePolicySubjectIDRequirementDecidesOverBundles(t *
 	} {
 		t.Run(requirement, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.NameIDProvider = pairwiseTestProvider()
-			test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: map[string][]Attribute{
+			test.Config().NameIDProvider = pairwiseTestProvider()
+			test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: map[string][]Attribute{
 				EntityCategoryPersonalized: {{Name: SubjectIDAttributeName, NameFormat: uriAttrNameFormat}},
 				EntityCategoryPseudonymous: {{Name: PairwiseIDAttributeName, NameFormat: uriAttrNameFormat}},
 			}}
@@ -422,7 +422,7 @@ func TestDefaultAttributeReleasePolicyIsRequired(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			setup := func(policy AttributeReleasePolicy) *IdpAuthnRequest {
 				test := NewIdentityProviderTest(t, applyKey)
-				test.IDP.AttributeReleasePolicy = policy
+				test.Config().AttributeReleasePolicy = policy
 
 				req := attributeReleaseRequest(t, test, "", service(0, nil, tc.requested...))
 				if tc.requirement != "" {
@@ -462,7 +462,7 @@ func TestDefaultAttributeReleasePolicyIsRequiredOfTheSelectedService(t *testing.
 	wanted.IsRequired = &required
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EnforceIsRequired: true}
+	test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EnforceIsRequired: true}
 
 	req := attributeReleaseRequest(t, test, "1", service(0, nil, wanted), service(1, nil, requested(mailAttributeName, uriAttrNameFormat)))
 	assert.Equal(t, attributeNames(releasedAttributes(t, req, attributeReleaseSession())), []string{mailAttributeName})
@@ -470,7 +470,7 @@ func TestDefaultAttributeReleasePolicyIsRequiredOfTheSelectedService(t *testing.
 
 func TestServeSSOAnswersUnavailableRequiredAttributeWithResponder(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AttributeReleasePolicy = DefaultAttributeReleasePolicy{EnforceIsRequired: true, EnforceSubjectIDRequirement: true}
+	test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EnforceIsRequired: true, EnforceSubjectIDRequirement: true}
 
 	for name, change := range map[string]func(metadata *EntityDescriptor){
 		"isRequired": func(metadata *EntityDescriptor) {
@@ -510,10 +510,10 @@ func TestDefaultAttributeReleasePolicyFederationFixture(t *testing.T) {
 		require.NoError(t, err)
 
 		test := NewIdentityProviderTest(t, applyKey)
-		test.IDP.AttributeReleasePolicy = policy
+		test.Config().AttributeReleasePolicy = policy
 
 		if pairwise {
-			test.IDP.NameIDProvider = pairwiseTestProvider()
+			test.Config().NameIDProvider = pairwiseTestProvider()
 		}
 
 		req := attributeReleaseRequest(t, test, "")
@@ -581,8 +581,8 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 
 	fixture := func(policy AttributeReleasePolicy, entityAttributes []Attribute, wanted ...RequestedAttribute) *queryFixture {
 		f := newQueryFixture(t)
-		f.test.IDP.AttributeReleasePolicy = policy
-		f.test.IDP.NameIDProvider = pairwiseIDProviderFunc{value: "pseudonym@example.com"}
+		f.test.Config().AttributeReleasePolicy = policy
+		f.test.Config().NameIDProvider = pairwiseIDProviderFunc{value: "pseudonym@example.com"}
 		f.metadata = func(metadata *EntityDescriptor) {
 			metadata.Extensions = &Extensions{EntityAttributes: &EntityAttributes{Attributes: entityAttributes}}
 
@@ -658,7 +658,7 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 
 	t.Run("enforced subject identifier requirement", func(t *testing.T) {
 		f := fixture(DefaultAttributeReleasePolicy{EnforceSubjectIDRequirement: true}, anyIdentifier)
-		f.test.IDP.NameIDProvider = nil
+		f.test.Config().NameIDProvider = nil
 		f.provider.subject.SubjectID = ""
 
 		assertQueryStatus(t, f.queryAttributes(t, f.attributeQuery()), StatusResponder, "")
@@ -763,7 +763,7 @@ func sorted(names ...string) []string {
 func releaseError(t *testing.T, req *IdpAuthnRequest, session *Session) error {
 	t.Helper()
 
-	err := DefaultAssertionMaker{}.MakeAssertion(req, session)
+	err := DefaultAssertionMaker{}.MakeAssertion(requestContext(req.HTTPRequest), req, session)
 	require.NotNil(t, err)
 
 	return err
@@ -774,7 +774,7 @@ func assertRequiredAttributeUnavailable(t *testing.T, err error) {
 
 	assert.True(t, errors.Is(err, ErrRequiredAttributeUnavailable), "%v", err)
 
-	status := (&IdentityProvider{Clock: testClock{}}).ErrorStatus(err)
+	status := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).ErrorStatus(nil, err)
 	assert.Equal(t, status.StatusCode.Value, StatusResponder)
 	assert.Nil(t, status.StatusCode.StatusCode)
 }

@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -35,9 +36,9 @@ func TestIssuanceDefaults(t *testing.T) {
 		AssertionLifetime: DefaultMaxIssueDelay,
 	})
 
-	test.IDP.SignatureMethod = dsig.RSASHA512SignatureMethod
-	test.IDP.AssertionLifetime = time.Minute
-	test.IDP.IncludeSessionNotOnOrAfter = true
+	test.Config().SignatureMethod = dsig.RSASHA512SignatureMethod
+	test.Config().AssertionLifetime = time.Minute
+	test.Config().IncludeSessionNotOnOrAfter = true
 
 	issuance, err = req.Issuance(nil)
 	require.NoError(t, err)
@@ -83,7 +84,7 @@ func TestIssuanceSigningShapes(t *testing.T) {
 				assert.Equal(t, wasEncrypted, encrypted)
 
 				assertion := issuanceAccept(t, &test.SP, responseXML, []string{id})
-				assert.Equal(t, assertion.Issuer.Value, test.IDP.Metadata().EntityID)
+				assert.Equal(t, assertion.Issuer.Value, test.IDP.Metadata(context.Background()).EntityID)
 			})
 		}
 	}
@@ -139,7 +140,7 @@ func TestIssuanceErrorResponseIsAlwaysSigned(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceFor(test, ServiceProviderIssuance{Sign: sign, SignatureMethod: dsig.RSASHA1SignatureMethod})
 
-		test.IDP.AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
+		test.Config().AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
 
 		body := signedPostBody(t, &test.SP, nil)
 		w := serveSSO(test, replayPostRequest(body, nil))
@@ -193,7 +194,7 @@ func TestIssuanceSignatureMethod(t *testing.T) {
 
 func TestIssuanceSignatureMethodIsForOneServiceProvider(t *testing.T) {
 	test := issuanceTestIDP(t)
-	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://legacy.example.com/metadata": {Sign: SignAssertion, SignatureMethod: dsig.RSASHA1SignatureMethod},
 	}}
 
@@ -221,7 +222,7 @@ func TestIssuanceRefusesWhatCannotBeDone(t *testing.T) {
 			issuanceFor(test, issuance)
 
 			logs := &bytes.Buffer{}
-			test.IDP.Observer = logObserver(logs)
+			test.Config().Observer = logObserver(logs)
 
 			w := serveSSO(test, replayPostRequest(signedPostBody(t, &test.SP, nil), nil))
 			assert.Equal(t, w.Code, http.StatusInternalServerError)
@@ -236,7 +237,7 @@ func TestIssuancePolicyReceivesTheRequest(t *testing.T) {
 
 	var requests []IssuanceRequest
 
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
+	test.Config().IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
 		requests = append(requests, req)
 
 		issuance := req.Defaults
@@ -273,7 +274,7 @@ func TestIssuancePolicyReceivesTheRequest(t *testing.T) {
 
 func TestIssuancePolicyErrorFailsTheLogin(t *testing.T) {
 	test := issuanceTestIDP(t)
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(IssuanceRequest) (Issuance, error) {
+	test.Config().IssuancePolicy = issuancePolicyFunc(func(IssuanceRequest) (Issuance, error) {
 		return Issuance{}, errors.New("boom")
 	})
 
@@ -285,7 +286,7 @@ func TestIssuancePolicyErrorFailsTheLogin(t *testing.T) {
 
 func TestIssuanceAssertionLifetime(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.AssertionLifetime = 30 * time.Second
+	test.Config().AssertionLifetime = 30 * time.Second
 	issuanceFor(test, ServiceProviderIssuance{AssertionLifetime: 10 * time.Minute})
 
 	req := issuanceAssertion(t, test, &Session{ID: "f00d", NameID: "alice"})
@@ -295,7 +296,7 @@ func TestIssuanceAssertionLifetime(t *testing.T) {
 	assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(10*time.Minute)))
 	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
 
-	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://other.example.com/metadata": {AssertionLifetime: 10 * time.Minute},
 	}}
 
@@ -320,7 +321,7 @@ func TestIssuanceSessionNotOnOrAfter(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.IDP.IncludeSessionNotOnOrAfter = tc.idp
+			test.Config().IncludeSessionNotOnOrAfter = tc.idp
 			issuanceFor(test, ServiceProviderIssuance{IncludeSessionNotOnOrAfter: tc.override})
 
 			req := issuanceAssertion(t, test, &Session{ID: "f00d", NameID: "alice", ExpireTime: expire})
@@ -443,7 +444,7 @@ func TestIssuanceECPEndToEnd(t *testing.T) {
 			test, _, sp := newECPEndToEnd(t)
 			issuanceMetadata(test, issuanceWantAssertionsSigned(nil))
 
-			test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+			test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 				sp.MetadataURL.String(): {Sign: tc.sign, SignatureMethod: dsig.RSASHA384SignatureMethod},
 			}}
 
@@ -518,7 +519,7 @@ func TestIssuanceQueryResponse(t *testing.T) {
 func TestIssuanceLogoutRequestSignatureMethod(t *testing.T) {
 	f := newPropagationFixture(t)
 
-	f.test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+	f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		f.a.MetadataURL.String(): {SignatureMethod: dsig.RSASHA1SignatureMethod},
 		f.b.MetadataURL.String(): {SignatureMethod: dsig.RSASHA512SignatureMethod},
 	}}
@@ -553,7 +554,7 @@ func TestIssuanceSigningContextForServiceProvider(t *testing.T) {
 
 	var requests []IssuanceRequest
 
-	test.IDP.IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
+	test.Config().IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
 		requests = append(requests, req)
 
 		return req.Defaults, nil
@@ -570,7 +571,9 @@ func TestIssuanceSigningContextForServiceProvider(t *testing.T) {
 
 type issuancePolicyFunc func(req IssuanceRequest) (Issuance, error)
 
-func (f issuancePolicyFunc) Issuance(req IssuanceRequest) (Issuance, error) { return f(req) }
+func (f issuancePolicyFunc) Issuance(_ context.Context, req IssuanceRequest) (Issuance, error) {
+	return f(req)
+}
 
 func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
 	t.Helper()
@@ -590,20 +593,22 @@ func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
 }
 
 func issuanceFor(test *IdentityProviderTest, issuance ServiceProviderIssuance) {
-	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		test.SP.MetadataURL.String(): issuance,
 	}}
 }
 
 func issuanceMetadata(test *IdentityProviderTest, mutate ...func(*SPSSODescriptor)) {
-	inner := test.IDP.ServiceProviderProvider
+	inner := test.Store().ServiceProviderProvider
 
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			metadata, err := inner.GetServiceProvider(r, serviceProviderID)
+	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
+			registered, err := inner.GetServiceProvider(ctx, serviceProviderID)
 			if err != nil {
 				return nil, err
 			}
+
+			metadata := registered.GetMetadata()
 
 			for _, f := range mutate {
 				f(&metadata.SPSSODescriptors[0])
@@ -696,7 +701,7 @@ func issuanceAssertion(t *testing.T, test *IdentityProviderTest, session *Sessio
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session))
 
 	return req
 }

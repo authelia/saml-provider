@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -13,14 +14,14 @@ import (
 
 // URIRequesterAuthenticator is an interface used by IdentityProvider to learn which service provider sent a
 // request on the SAML URI binding (SAMLBind §3.7), which carries no signed message that would name it. It is the
-// IdentityProvider.URIRequesterAuthenticator field. The identity provider authenticates nobody itself: an
+// IdentityProviderConfig.URIRequesterAuthenticator field. The identity provider authenticates nobody itself: an
 // implementation does so by HTTP basic authentication, by the client certificate of mutual TLS, or by a header
 // that a trusted proxy sets, which are the security models of SAMLConform §3.5.
 type URIRequesterAuthenticator interface {
 	// AuthenticateURIRequester returns the entity ID of the service provider that sent r, or an empty string if
 	// r is not authenticated, which is answered 403 Forbidden. An error is answered 500 Internal Server Error
 	// and reported to the Observer.
-	AuthenticateURIRequester(r *http.Request) (serviceProviderEntityID string, err error)
+	AuthenticateURIRequester(ctx context.Context, r *http.Request) (serviceProviderEntityID string, err error)
 }
 
 // assertionURIContentType is the MIME type of an assertion on the SAML URI binding (SAMLBind §3.7.4).
@@ -29,8 +30,8 @@ const assertionURIContentType = "application/samlassertion+xml"
 // assertionURIEnabled reports whether the identity provider serves the SAML URI binding: it has an
 // AssertionURIURL, an AssertionStore to find the assertions in, and a URIRequesterAuthenticator to learn whom
 // to give them to.
-func (idp *IdentityProvider) assertionURIEnabled() bool {
-	return idp.AssertionURIURL.String() != "" && idp.AssertionStore != nil && idp.URIRequesterAuthenticator != nil
+func (idp *IdentityProvider) assertionURIEnabled(ctx context.Context) bool {
+	return urlString(idp.Config.GetAssertionURIURL(ctx)) != "" && idp.Store.GetAssertionStore(ctx) != nil && idp.Config.GetURIRequesterAuthenticator(ctx) != nil
 }
 
 // ServeAssertionURI handles a request on the SAML URI binding at AssertionURIURL (SAMLBind §3.7), which is a GET
@@ -57,7 +58,7 @@ func (idp *IdentityProvider) ServeAssertionURI(w http.ResponseWriter, r *http.Re
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Pragma", "no-cache")
 
-	if idp.AssertionStore == nil || idp.URIRequesterAuthenticator == nil {
+	if idp.Store.GetAssertionStore(requestContext(r)) == nil || idp.Config.GetURIRequesterAuthenticator(requestContext(r)) == nil {
 		w.WriteHeader(http.StatusNotFound)
 
 		return
@@ -113,7 +114,7 @@ func (idp *IdentityProvider) assertionURI(r *http.Request, state *requestState) 
 		return nil, http.StatusBadRequest, err
 	}
 
-	entityID, err := idp.URIRequesterAuthenticator.AuthenticateURIRequester(r)
+	entityID, err := idp.Config.GetURIRequesterAuthenticator(requestContext(r)).AuthenticateURIRequester(requestContext(r), r)
 
 	switch {
 	case err != nil:
@@ -137,7 +138,7 @@ func (idp *IdentityProvider) assertionURI(r *http.Request, state *requestState) 
 
 	state.serviceProvider, state.verified = metadata.EntityID, true
 
-	stored, err := idp.AssertionStore.GetAssertion(r, id)
+	stored, err := storedAssertion(r, idp.Store.GetAssertionStore(requestContext(r)), id)
 	if err != nil {
 		return nil, http.StatusInternalServerError, ErrServerError.WithDebugf("cannot get an assertion: %s", err).WithWrap(err)
 	}
@@ -154,7 +155,7 @@ func (idp *IdentityProvider) assertionURI(r *http.Request, state *requestState) 
 		return nil, http.StatusForbidden, ErrRequestDenied.WithDebug("the assertion was sent encrypted, which the URI binding can't carry")
 	}
 
-	query := &IdpQueryRequest{IDP: idp, HTTPRequest: r, ServiceProviderMetadata: metadata, Now: idp.now()}
+	query := &IdpQueryRequest{IDP: idp, HTTPRequest: r, ServiceProviderMetadata: metadata, Now: idp.now(requestContext(r))}
 	shell := query.authnRequest()
 	shell.serviceProviderChosen = true
 

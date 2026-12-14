@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -86,19 +87,20 @@ type LogoutState struct {
 // the revision that state follows, as another request has advanced, finished or abandoned the logout.
 var ErrLogoutStateConflict = errors.New("the logout state was changed by another request")
 
-// LogoutStateProvider stores the LogoutState of logouts in progress. It is an optional interface of a SessionProvider.
+// LogoutStateProvider stores the LogoutState of logouts in progress. It is set in
+// IdentityProviderStore.LogoutStateProvider.
 type LogoutStateProvider interface {
 	// SaveLogoutState stores state under state.ID if, and only if, the stored state has Revision state.Revision-1, or
 	// no state is stored and state.Revision is 1. Otherwise it stores nothing and returns an error that wraps
 	// ErrLogoutStateConflict. The comparison and the store must be atomic with respect to other calls with the same
 	// ID, such as with a conditional write, as concurrent requests of one logout rely on it to make each step once.
-	SaveLogoutState(r *http.Request, state *LogoutState) error
+	SaveLogoutState(ctx context.Context, state *LogoutState) error
 
 	// LoadLogoutState returns os.ErrNotExist if there is no state with the ID.
-	LoadLogoutState(r *http.Request, id string) (*LogoutState, error)
+	LoadLogoutState(ctx context.Context, id string) (*LogoutState, error)
 
 	// DeleteLogoutState removes the state with the ID.
-	DeleteLogoutState(r *http.Request, id string) error
+	DeleteLogoutState(ctx context.Context, id string) error
 }
 
 // LogoutResult is the outcome of a logout which StartLogout began. Partial is the aggregate an application should
@@ -137,15 +139,15 @@ func (r *LogoutResult) Partial() bool {
 	return false
 }
 
-// LogoutResultHandler is an optional interface of a SessionProvider. It completes the HTTP request at the end of a
+// LogoutResultHandler is set in IdentityProviderConfig.LogoutResultHandler. It completes the HTTP request at the end of a
 // logout which StartLogout began. Without it the browser is redirected to the return URL.
 type LogoutResultHandler interface {
-	FinishLogout(w http.ResponseWriter, r *http.Request, result *LogoutResult)
+	FinishLogout(ctx context.Context, w http.ResponseWriter, r *http.Request, result *LogoutResult)
 }
 
-func (idp *IdentityProvider) logoutStateLifetime() time.Duration {
-	if idp.LogoutStateLifetime > 0 {
-		return idp.LogoutStateLifetime
+func (idp *IdentityProvider) logoutStateLifetime(ctx context.Context) time.Duration {
+	if idp.Config.GetLogoutStateLifetime(ctx) > 0 {
+		return idp.Config.GetLogoutStateLifetime(ctx)
 	}
 
 	return 5 * time.Minute
@@ -161,7 +163,7 @@ type logoutGroupKey struct {
 
 // newLogoutState groups the participants into one LogoutParticipant for each service provider and NameID, ordered by
 // the earliest IssueInstant of each group, leaving out the service provider with the excludeEntityID.
-func newLogoutState(idp *IdentityProvider, participants []SessionParticipant, excludeEntityID string) *LogoutState {
+func newLogoutState(ctx context.Context, idp *IdentityProvider, participants []SessionParticipant, excludeEntityID string) *LogoutState {
 	sorted := make([]SessionParticipant, 0, len(participants))
 
 	for _, participant := range participants {
@@ -178,7 +180,7 @@ func newLogoutState(idp *IdentityProvider, participants []SessionParticipant, ex
 
 	state := &LogoutState{
 		ID:         base64.RawURLEncoding.EncodeToString(randomBytes(32)),
-		ExpireTime: idp.now().Add(idp.logoutStateLifetime()),
+		ExpireTime: idp.now(ctx).Add(idp.logoutStateLifetime(ctx)),
 		Current:    -1,
 	}
 

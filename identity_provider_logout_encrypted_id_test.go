@@ -3,11 +3,10 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto"
 	"encoding/base64"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -39,7 +38,7 @@ func TestServeLogoutRequestWithEncryptedID(t *testing.T) {
 			require.NotNil(t, request.Request.NameID)
 			assert.Equal(t, NameID{
 				Format:          string(TransientNameIDFormat),
-				NameQualifier:   test.IDP.Metadata().EntityID,
+				NameQualifier:   test.IDP.Metadata(context.Background()).EntityID,
 				SPNameQualifier: test.SP.MetadataURL.String(),
 				Value:           "alice",
 			}, *request.Request.NameID)
@@ -94,11 +93,13 @@ func TestServeLogoutRequestWithUndecryptableEncryptedID(t *testing.T) {
 			},
 		},
 		"algorithm the identity provider does not allow": {
-			configure: func(test *IdentityProviderTest) { test.IDP.ContentEncryptionMethods = []string{aes128GCM} },
+			configure: func(test *IdentityProviderTest) { test.Config().ContentEncryptionMethods = []string{aes128GCM} },
 			mutate:    cbc,
 		},
 		"identity provider with only a signer": {
-			configure: func(test *IdentityProviderTest) { test.IDP.Signer, test.IDP.Key = test.Key.(crypto.Signer), nil },
+			configure: func(test *IdentityProviderTest) {
+				test.Config().Signer, test.Config().Key = test.Key.(crypto.Signer), nil
+			},
 		},
 		"not a name id": {
 			mutate: func(t *testing.T, test *IdentityProviderTest) func(*LogoutRequest) {
@@ -167,14 +168,14 @@ func TestUnidentifiedLogoutRequestMatchesNoSession(t *testing.T) {
 	require.NotNil(t, req.Request.NameID)
 	assert.True(t, req.Request.NameID.Value != "alice")
 
-	test.IDP.ReplayStore = newTestReplayStore(0)
+	test.Store().ReplayStore = newTestReplayStore(0)
 
 	other, err := NewIdpLogoutRequest(&test.IDP, r)
 	require.NoError(t, err)
 	require.NoError(t, other.Validate())
 	assert.True(t, other.Request.NameID.Value != req.Request.NameID.Value)
 
-	test.IDP.LogoutNameIDValueOnly = true
+	test.Config().LogoutNameIDValueOnly = true
 	err = req.MatchesSession(r, &Session{ID: "s", NameID: req.Request.NameID.Value, NameIDFormat: string(TransientNameIDFormat)})
 	assert.ErrorContains(t, err, "the EncryptedID of the request could not be decrypted")
 }
@@ -243,21 +244,21 @@ func TestLogoutRequestToParticipantWithoutEncryptionKeyIsSkipped(t *testing.T) {
 			metadata.SPSSODescriptors[0].KeyDescriptors[i].Use = "signing"
 		}
 
-		inner := f.test.IDP.ServiceProviderProvider
-		f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-			GetServiceProviderFunc: func(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+		inner := f.test.Store().ServiceProviderProvider
+		f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+			GetServiceProviderFunc: func(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 				if serviceProviderID == metadata.EntityID {
 					return metadata, nil
 				}
 
-				return inner.GetServiceProvider(r, serviceProviderID)
+				return inner.GetServiceProvider(ctx, serviceProviderID)
 			},
 		}
 
 		location := sentLogoutRequest(t, f.startLogout(t))
 		assert.Equal(t, f.b.SloURL.Host, location.Host)
 
-		state, err := f.provider.LoadLogoutState(httptest.NewRequest(http.MethodGet, "/", nil), location.Query().Get("RelayState"))
+		state, err := f.provider.LoadLogoutState(context.Background(), location.Query().Get("RelayState"))
 		require.NoError(t, err)
 		assert.Equal(t, LogoutOutcomeSkipped, state.Participants[0].Outcome)
 		assert.Contains(t, state.Participants[0].Reason, "cannot encrypt the NameID of the logout request")
@@ -280,7 +281,7 @@ func TestNewLogoutStateKeepsNameIDEncrypted(t *testing.T) {
 	nameID := NameID{Format: string(PersistentNameIDFormat), Value: "alice"}
 	now := time.Unix(1000, 0)
 
-	state := newLogoutState(&IdentityProvider{Clock: testClock{}}, []SessionParticipant{
+	state := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, []SessionParticipant{
 		{ServiceProviderEntityID: "https://a.example.com", NameID: nameID, SessionIndex: "1", IssueInstant: now},
 		{ServiceProviderEntityID: "https://a.example.com", NameID: nameID, SessionIndex: "2", IssueInstant: now.Add(time.Second), NameIDEncrypted: true},
 		{ServiceProviderEntityID: "https://b.example.com", NameID: nameID, SessionIndex: "1", IssueInstant: now.Add(2 * time.Second)},
@@ -365,7 +366,7 @@ func checkEncryptedLogoutRequest(t *testing.T, test *IdentityProviderTest, sp *S
 	assert.Equal(t, NameID{
 		Format:          string(PersistentNameIDFormat),
 		Value:           "alice",
-		NameQualifier:   test.IDP.Metadata().EntityID,
+		NameQualifier:   test.IDP.Metadata(context.Background()).EntityID,
 		SPNameQualifier: sp.MetadataURL.String(),
 	}, *nameID)
 }

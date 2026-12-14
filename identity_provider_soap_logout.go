@@ -22,11 +22,11 @@ const defaultHTTPClientTimeout = 10 * time.Second
 
 // httpClient returns a client which follows no redirects: a copy of HTTPClient, with the 10 second timeout if its
 // Timeout is 0, or a client with the 10 second timeout.
-func (idp *IdentityProvider) httpClient() *http.Client {
+func (idp *IdentityProvider) httpClient(ctx context.Context) *http.Client {
 	client := &http.Client{}
 
-	if idp.HTTPClient != nil {
-		*client = *idp.HTTPClient
+	if idp.Config.GetHTTPClient(ctx) != nil {
+		*client = *idp.Config.GetHTTPClient(ctx)
 	}
 
 	if client.Timeout == 0 {
@@ -90,7 +90,7 @@ func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *Logo
 			defer close(exchange.done)
 
 			exchange.message, exchange.overTLS, exchange.err = idp.postSOAPMessage(r, exchange.endpoint.Location, exchange.el, "logout")
-			exchange.received = idp.now()
+			exchange.received = idp.now(requestContext(r))
 		}()
 	}
 
@@ -194,7 +194,7 @@ func (idp *IdentityProvider) postSOAPMessage(r *http.Request, location string, e
 	// SOAP 1.1 §6.1.1 makes the value a quoted string.
 	req.Header.Set("SOAPAction", `"`+soapActionSAML+`"`)
 
-	res, err := idp.httpClient().Do(req)
+	res, err := idp.httpClient(requestContext(r)).Do(req)
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot send the %s request: %w", kind, err)
 	}
@@ -247,10 +247,10 @@ func soapResponseMessage(body []byte, kind string) ([]byte, error) {
 // ServeSOAPLogout handles a SAML LogoutRequest from a service provider on the SOAP binding, at SOAPLogoutURL, and
 // answers on the same connection with a signed LogoutResponse in a SOAP envelope. The request must carry an
 // enveloped signature by its issuer, as SAMLProfiles §4.4.4.1 requires it to be authenticated. The session at the
-// identity provider is ended by the SessionProvider, which must implement LogoutSessionProvider; headers that
+// identity provider is ended by the LogoutSessionProvider, which is required; headers that
 // TerminateSession sets are discarded, as there is no browser to receive them.
 //
-// If the SessionProvider also implements SessionParticipantProvider, the session is ended and then every other
+// If there is also a SessionParticipantProvider, the session is ended and then every other
 // participant of it is sent a LogoutRequest over SOAP in turn, before the requester is answered (SAMLProfiles
 // §4.4.3.2). There is no browser to send to a participant on another binding, so it is skipped. The answer is
 // Responder if the session was not ended, and otherwise Success, with a PartialLogout second-level status if any
@@ -295,14 +295,14 @@ func (idp *IdentityProvider) ServeSOAPLogout(w http.ResponseWriter, r *http.Requ
 }
 
 // soapLogoutStatus ends the sessions that the verified req names, and returns the status of its LogoutResponse,
-// with the reason for one that is not a plain success if it is known. If the SessionProvider implements
+// with the reason for one that is not a plain success if it is known. If there is a
 // SessionParticipantProvider, the other participants of the sessions are first logged out over SOAP; the state of
 // that logout is never saved.
 func (idp *IdentityProvider) soapLogoutStatus(r *http.Request, req *IdpLogoutRequest) (Status, error) {
-	provider, ok := idp.SessionProvider.(LogoutSessionProvider)
-	if !ok {
+	provider := idp.Store.GetLogoutSessionProvider(requestContext(r))
+	if provider == nil {
 		return Status{StatusCode: StatusCode{Value: StatusResponder}},
-			ErrServerError.WithDebug("cannot terminate session: the session provider does not implement LogoutSessionProvider")
+			ErrServerError.WithDebug("cannot terminate session: the identity provider has no LogoutSessionProvider")
 	}
 
 	sessions, err := req.logoutSessions(r, provider)
@@ -313,18 +313,17 @@ func (idp *IdentityProvider) soapLogoutStatus(r *http.Request, req *IdpLogoutReq
 
 	w := &discardResponseWriter{header: http.Header{}}
 
-	participantProvider, ok := idp.SessionProvider.(SessionParticipantProvider)
-	if !ok || len(sessions) == 0 {
+	if idp.Store.GetSessionParticipantProvider(requestContext(r)) == nil || len(sessions) == 0 {
 		return idp.terminateSessions(w, r, provider, sessions, req.state()), nil
 	}
 
-	participants, err := closeSessionParticipants(r, participantProvider, sessions)
+	participants, err := closeSessionParticipants(r, idp.Store.GetSessionParticipantProvider(requestContext(r)), sessions)
 	if err != nil {
 		// The sessions are still ended, but the other participants were not told, so a Success is partial.
 		return withPartialLogout(idp.terminateSessions(w, r, provider, sessions, req.state())), fmt.Errorf("cannot begin logout: %w", err)
 	}
 
-	state := newLogoutState(idp, participants, req.ServiceProviderMetadata.EntityID)
+	state := newLogoutState(requestContext(r), idp, participants, req.ServiceProviderMetadata.EntityID)
 
 	idp.terminateLogoutSessions(w, r, provider, sessions, state, req.state())
 	idp.backChannelLogout(r, state)
@@ -354,7 +353,7 @@ func (idp *IdentityProvider) backChannelLogout(r *http.Request, state *LogoutSta
 			continue
 		}
 
-		endpoint, err := idp.logoutRequestEndpoint(metadata, backChannelLogoutBindings...)
+		endpoint, err := idp.logoutRequestEndpoint(requestContext(r), metadata, backChannelLogoutBindings...)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
 
@@ -373,7 +372,7 @@ func newSOAPLogoutRequest(idp *IdentityProvider, r *http.Request, soap *soapRequ
 		IDP:           idp,
 		HTTPRequest:   r,
 		RequestBuffer: soap.Body,
-		Now:           idp.now(),
+		Now:           idp.now(requestContext(r)),
 		binding:       SOAPBinding,
 	}
 }

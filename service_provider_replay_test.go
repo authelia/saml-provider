@@ -350,7 +350,7 @@ func newSPReplayFixture(t *testing.T) *spReplayFixture {
 
 	advance := replayTestClock(t)
 
-	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
 
@@ -378,7 +378,7 @@ func (f *spReplayFixture) request(t *testing.T, requestID string, mutate func(*A
 	req.Request.ID = requestID
 	req.Request.Issuer = &Issuer{Value: f.sp.MetadataURL.String()}
 
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "session", NameID: "alice"}))
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 
 	if mutate != nil {
 		mutate(req.Assertion)

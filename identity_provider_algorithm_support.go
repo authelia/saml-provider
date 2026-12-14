@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/rsa"
 	"fmt"
@@ -20,8 +21,8 @@ import (
 // (Metadata Profile for Algorithm Support §2.5). No key size is stated, as the key of a service provider is not
 // held to one. Nothing is listed that would be refused (SAML2Int SDP-MD04), so nothing at all is when the lists
 // can't be used, as every signed message is then refused.
-func (idp *IdentityProvider) describeAlgorithmSupport(ed *EntityDescriptor) {
-	policy, err := idp.signaturePolicy()
+func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *EntityDescriptor) {
+	policy, err := idp.signaturePolicy(ctx)
 	if err != nil {
 		return
 	}
@@ -65,8 +66,8 @@ var (
 // signs with, and the size of the key in bits as an alg:SigningMethod bounds it: the modulus of an RSA key and
 // the size of the curve of an ECDSA key. There are none for a key that can't sign, which is refused when it is
 // signed with.
-func (idp *IdentityProvider) negotiatedSigningKey() (methods []string, bits int) {
-	signer, err := idp.signer()
+func (idp *IdentityProvider) negotiatedSigningKey(ctx context.Context) (methods []string, bits int) {
+	signer, err := idp.signer(ctx)
 	if err != nil || signer == nil {
 		return nil, 0
 	}
@@ -132,7 +133,7 @@ func (idp *IdentityProvider) negotiateAlgorithms(req IssuanceRequest, defaults I
 	own := defaults.SignatureMethod
 
 	if listed := metadata.SigningMethods(role); len(listed) != 0 {
-		methods, bits := idp.negotiatedSigningKey()
+		methods, bits := idp.negotiatedSigningKey(requestContext(req.HTTPRequest))
 
 		i := slices.IndexFunc(listed, func(method SigningMethod) bool {
 			return (slices.Contains(methods, method.Algorithm) || method.Algorithm == own) && (bits == 0 || method.allows(bits))
