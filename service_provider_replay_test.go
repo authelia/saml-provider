@@ -346,10 +346,11 @@ func newSPReplayFixture(t *testing.T) *spReplayFixture {
 	t.Helper()
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.IDPMetadata = test.IDP.Metadata()
 	test.SP.AllowIDPInitiated = true
 
 	advance := replayTestClock(t)
+
+	test.SP.IDPMetadata = test.IDP.Metadata()
 
 	previousClock := Clock
 

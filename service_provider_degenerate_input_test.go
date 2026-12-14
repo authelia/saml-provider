@@ -15,8 +15,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// A document with no element is not well-formed XML (XML 1.0 §2.1), so it is no LogoutResponse, which has to have an
-// Issuer and be authenticated (SAMLProf §4.4.4.2).
 func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
 	for name, document := range map[string]string{
 		"empty":                  "",
@@ -64,8 +62,6 @@ func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
 	}
 }
 
-// The Issuer of a message is compared with the entity ID in the metadata before its signature is acted on, so anyone
-// can send a message that gets there.
 func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	sp := f.sp

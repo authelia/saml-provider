@@ -13,10 +13,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// manyElements is more elements than the namespace context of a SignedInfo may traverse. SAMLCore §2.7.3.1 lets an
-// Attribute have any number of AttributeValue elements, so a signed message may have this many.
-const manyElements = 5000
-
 func TestParseResponseAcceptsAnyNumberOfAttributeValues(t *testing.T) {
 	test, body := signedResponseWithAttributes(t, manyGroups())
 
@@ -99,7 +95,6 @@ func TestIDPAcceptsSignedAuthnRequestWithManyElements(t *testing.T) {
 	extension := extensions.CreateElement("x")
 	extension.CreateAttr("xmlns", "urn:example:extension")
 
-	// The message must stay within maxAuthnRequestSize.
 	for range 1500 {
 		extension.CreateElement("x")
 	}

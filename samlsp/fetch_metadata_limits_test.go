@@ -3,6 +3,7 @@ package samlsp
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,13 +15,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
 func TestParseMetadataRefusesOverXMLLimits(t *testing.T) {
 	test := NewMiddlewareTest(t)
 
-	_, err := ParseMetadata(test.IDPMetadata)
+	_, err := ParseMetadata(test.IDPMetadata, MetadataOptions{})
 	require.NoError(t, err)
 
 	start := bytes.Index(test.IDPMetadata, []byte("EntityDescriptor"))
@@ -45,7 +47,7 @@ func TestParseMetadataRefusesOverXMLLimits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			data := string(test.IDPMetadata[:root]) + tc.attrs + ">" + tc.nested + string(test.IDPMetadata[root+1:])
 
-			_, err := ParseMetadata([]byte(data))
+			_, err := ParseMetadata([]byte(data), MetadataOptions{})
 			assert.ErrorIs(t, err, tc.err)
 		})
 	}
@@ -67,7 +69,7 @@ func TestFetchMetadataLimitsSize(t *testing.T) {
 		{"far over the limit", 1 << 20, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write(bytes.Repeat([]byte(" "), tc.size))
 			}))
 			defer server.Close()
@@ -75,13 +77,13 @@ func TestFetchMetadataLimitsSize(t *testing.T) {
 			u, err := url.Parse(server.URL)
 			require.NoError(t, err)
 
-			_, err = FetchMetadata(context.Background(), server.Client(), *u)
+			_, err = FetchMetadata(context.Background(), server.Client(), *u, MetadataOptions{})
 			require.NotNil(t, err)
 
 			if tc.tooMuch {
-				assert.ErrorContains(t, err, "too large")
+				assert.ErrorContains(t, err, "metadata is larger")
 			} else {
-				assert.False(t, strings.Contains(err.Error(), "too large"), err.Error())
+				assert.False(t, strings.Contains(err.Error(), "metadata is larger"), err.Error())
 			}
 		})
 	}
@@ -101,8 +103,10 @@ func TestFetchMetadataWithoutClientHasTimeout(t *testing.T) {
 	u, err := url.Parse(server.URL)
 	require.NoError(t, err)
 
+	options := MetadataOptions{Verifier: &saml.MetadataVerifier{Certificates: []*x509.Certificate{{}}}}
+
 	start := time.Now()
-	_, err = FetchMetadata(context.Background(), nil, *u)
-	require.NotNil(t, err)
+	_, err = FetchMetadata(context.Background(), nil, *u, options)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.True(t, time.Since(start) < 5*time.Second)
 }

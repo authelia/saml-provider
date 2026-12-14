@@ -11,7 +11,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-// A request with nowhere to go would be sent to the URL it is served at, which starts the flow again without end.
 func TestMiddlewareDoesNotStartAuthFlowWithoutAnEndpoint(t *testing.T) {
 	for name, metadata := range map[string]*saml.EntityDescriptor{
 		"no metadata": nil,

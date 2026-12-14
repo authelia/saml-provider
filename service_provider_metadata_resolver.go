@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -178,6 +179,12 @@ type metadataSource struct {
 	name string
 	skew clockSkew
 
+	// parseDocument is used in place of parse if it isn't nil.
+	parseDocument func(data []byte, now time.Time) (*metadataSnapshot, error)
+
+	// keepExpired keeps a snapshot that has expired, for a caller that decides about that itself.
+	keepExpired bool
+
 	// snapshot is what is served, or nil.
 	snapshot atomic.Pointer[metadataSnapshot]
 
@@ -333,7 +340,7 @@ func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Durat
 		return nil, fmt.Errorf("metadata source %d must have either a URL or a File", index)
 	}
 
-	s := &metadataSource{MetadataSource: source, name: source.URL + source.File, skew: newClockSkew(maxClockSkew)}
+	s := &metadataSource{MetadataSource: source, name: metadataSourceName(index, source), skew: newClockSkew(maxClockSkew)}
 
 	if source.MaxValidity < 0 {
 		return nil, fmt.Errorf("metadata source %s has a negative MaxValidity", s.name)
@@ -347,11 +354,8 @@ func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Durat
 		return nil, fmt.Errorf("metadata source %s has a Verifier with no certificates", s.name)
 	}
 
-	// The Verifier belongs to the caller, so it is copied and not changed.
-	if source.Verifier != nil && source.Verifier.MaxClockSkew == 0 {
-		verifier := *source.Verifier
-		verifier.MaxClockSkew = maxClockSkew
-		s.Verifier = &verifier
+	if source.Verifier != nil {
+		s.Verifier = source.Verifier.withClockSkew(maxClockSkew)
 	}
 
 	if source.URL != "" {
@@ -361,6 +365,21 @@ func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Durat
 	}
 
 	return s, nil
+}
+
+// metadataSourceName returns what the source at index is called in an error and in its status: its file, or its URL
+// without the password. A URL that isn't an absolute one is called by its index if a password in it can't be told apart.
+func metadataSourceName(index int, source MetadataSource) string {
+	if source.URL == "" {
+		return source.File
+	}
+
+	location, err := url.Parse(source.URL)
+	if err != nil || location.Opaque != "" {
+		return strconv.Itoa(index)
+	}
+
+	return location.Redacted()
 }
 
 // checkMetadataSourceURL returns an error unless the URL of the source is an http or https URL, and the source
@@ -550,10 +569,13 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 		s.err = fmt.Errorf("metadata source %s: %w", s.name, err)
 		s.nextRefresh = now.Add(r.retryInterval(s.failures))
 
-		// What was loaded before is served until it expires. Once it has, it is dropped, and so is what would
-		// make the next request conditional on it.
+		// What was loaded before is served until it expires. Once it has, it is dropped, unless it is to be kept,
+		// and so is what would make the next request conditional on it.
 		if current := s.snapshot.Load(); current != nil && r.skew.expiredAt(current.validUntil, now) {
-			s.snapshot.Store(nil)
+			if !s.keepExpired {
+				s.snapshot.Store(nil)
+			}
+
 			s.validators = metadataValidators{}
 		}
 
@@ -609,7 +631,12 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 		return current, previous, nil
 	}
 
-	snapshot, err := s.parse(data, now)
+	parse := s.parse
+	if s.parseDocument != nil {
+		parse = s.parseDocument
+	}
+
+	snapshot, err := parse(data, now)
 
 	return snapshot, validators, err
 }
@@ -751,8 +778,8 @@ func (s *metadataSource) parse(data []byte, now time.Time) (*metadataSnapshot, e
 }
 
 // checkValidUntil returns an error if the validUntil of the root element is missing, unless the source allows
-// that, or has passed, or is further than MaxValidity after now (SAML2Int SDP-MD03), allowing for MaxClockSkew in
-// both directions (SAML2Int SDP-G01).
+// that, or has passed, or is further than MaxValidity after now if that is set (SAML2Int SDP-MD03), allowing
+// for MaxClockSkew in both directions (SAML2Int SDP-G01).
 func (s *metadataSource) checkValidUntil(validUntil, now time.Time) error {
 	switch {
 	case validUntil.IsZero():
@@ -763,7 +790,7 @@ func (s *metadataSource) checkValidUntil(validUntil, now time.Time) error {
 		return errors.New("metadata has no validUntil")
 	case s.skew.expiredAt(validUntil, now):
 		return errors.New("metadata has expired")
-	case s.skew.validBeyond(validUntil, now, s.MaxValidity):
+	case s.MaxValidity > 0 && s.skew.validBeyond(validUntil, now, s.MaxValidity):
 		return fmt.Errorf("metadata is valid for longer than %s", s.MaxValidity)
 	}
 

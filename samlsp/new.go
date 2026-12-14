@@ -37,6 +37,15 @@ type Options struct {
 	RelayStateFunc        func(w http.ResponseWriter, r *http.Request) string
 	LogoutBindings        []string
 
+	// IDPMetadataProvider sets saml.ServiceProvider.IDPMetadataProvider, which gives the metadata of the identity
+	// provider in place of IDPMetadata. A saml.IdentityProviderMetadataResolver is one, which keeps it fresh: metadata
+	// is refused once its validUntil has passed.
+	IDPMetadataProvider saml.IdentityProviderMetadataProvider
+
+	// AllowExpiredIDPMetadata sets saml.ServiceProvider.AllowExpiredIDPMetadata, which uses the metadata of the identity
+	// provider also after its validUntil, and so keeps trusting keys that may have been withdrawn.
+	AllowExpiredIDPMetadata bool
+
 	// EncryptNameID sets saml.ServiceProvider.EncryptNameID, which requests that the identity provider sends the
 	// name identifier as an EncryptedID, and sends it as one in a LogoutRequest.
 	EncryptNameID bool
@@ -160,27 +169,29 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 	}
 
 	return saml.ServiceProvider{
-		EntityID:              opts.EntityID,
-		Key:                   opts.Key,
-		Certificate:           opts.Certificate,
-		HTTPClient:            opts.HTTPClient,
-		Intermediates:         opts.Intermediates,
-		MetadataURL:           *metadataURL,
-		AcsURL:                *acsURL,
-		SloURL:                *sloURL,
-		IDPMetadata:           opts.IDPMetadata,
-		ForceAuthn:            forceAuthn,
-		RequestedAuthnContext: opts.RequestedAuthnContext,
-		SignatureMethod:       signatureMethod,
-		AllowIDPInitiated:     opts.AllowIDPInitiated,
-		DefaultRedirectURI:    opts.DefaultRedirectURI,
-		LogoutBindings:        opts.LogoutBindings,
-		EncryptNameID:         opts.EncryptNameID,
-		EncryptionCertificate: opts.EncryptionCertificate,
-		EncryptionKey:         opts.EncryptionKey,
-		DecryptionKeys:        opts.DecryptionKeys,
-		MaxClockSkew:          opts.MaxClockSkew,
-		ReplayStore:           opts.ReplayStore,
+		EntityID:                opts.EntityID,
+		Key:                     opts.Key,
+		Certificate:             opts.Certificate,
+		HTTPClient:              opts.HTTPClient,
+		Intermediates:           opts.Intermediates,
+		MetadataURL:             *metadataURL,
+		AcsURL:                  *acsURL,
+		SloURL:                  *sloURL,
+		IDPMetadata:             opts.IDPMetadata,
+		IDPMetadataProvider:     opts.IDPMetadataProvider,
+		AllowExpiredIDPMetadata: opts.AllowExpiredIDPMetadata,
+		ForceAuthn:              forceAuthn,
+		RequestedAuthnContext:   opts.RequestedAuthnContext,
+		SignatureMethod:         signatureMethod,
+		AllowIDPInitiated:       opts.AllowIDPInitiated,
+		DefaultRedirectURI:      opts.DefaultRedirectURI,
+		LogoutBindings:          opts.LogoutBindings,
+		EncryptNameID:           opts.EncryptNameID,
+		EncryptionCertificate:   opts.EncryptionCertificate,
+		EncryptionKey:           opts.EncryptionKey,
+		DecryptionKeys:          opts.DecryptionKeys,
+		MaxClockSkew:            opts.MaxClockSkew,
+		ReplayStore:             opts.ReplayStore,
 	}
 }
 
