@@ -170,6 +170,12 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	// A request with no destination would be sent to the URL it is served at, which is also a loop.
+	if bindingLocation == "" {
+		http.Error(w, "the identity provider has no single sign-on service for the binding", http.StatusInternalServerError)
+		return
+	}
+
 	authReq, err := m.ServiceProvider.MakeAuthenticationRequest(bindingLocation, binding, m.ResponseBinding)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
