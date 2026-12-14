@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/dsig/etreeutils"
 )
 
 // samlProtocolNS is the namespace of the SAML protocol messages.
@@ -232,8 +234,7 @@ func soapResponseMessage(body []byte, kind string) ([]byte, error) {
 		return nil, errors.New("the service provider answered with a SOAP fault")
 	}
 
-	doc := etree.NewDocument()
-	doc.SetRoot(message)
+	doc := etreeutils.NewDocumentWithRoot(message)
 
 	buf, err := doc.WriteToBytes()
 	if err != nil {

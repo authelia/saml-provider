@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -1295,4 +1296,88 @@ var signedAuthnRequestTransports = map[string]func(*testing.T, *IdentityProvider
 var outsideValidityPeriod = map[string]func(*x509.Certificate) time.Time{
 	"expired":       func(cert *x509.Certificate) time.Time { return cert.NotAfter.Add(time.Hour) },
 	"not yet valid": func(cert *x509.Certificate) time.Time { return cert.NotBefore.Add(-time.Hour) },
+}
+
+const lineBreakText = "line1\r\nline2\rline3\n\tline4"
+
+var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) string{
+	"Response on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+		form, err := lineBreakAuthnRequest(t, test, false).PostBinding()
+		require.NoError(t, err)
+
+		message, err := base64.StdEncoding.DecodeString(form.SAMLResponse)
+		require.NoError(t, err)
+
+		return string(message)
+	},
+	"Response in the artifact store": func(t *testing.T, test *IdentityProviderTest) string {
+		store := NewMemoryArtifactStore(0)
+		test.IDP.ArtifactStore = store
+
+		_, key, err := test.IDP.issueArtifact(context.Background(), "https://sp.example.com", lineBreakAuthnRequest(t, test, false).ResponseEl)
+		require.NoError(t, err)
+
+		entry, err := store.GetArtifact(context.Background(), key)
+		require.NoError(t, err)
+
+		return string(entry.Message)
+	},
+	"Response over SOAP": func(t *testing.T, test *IdentityProviderTest) string {
+		w := httptest.NewRecorder()
+		require.NoError(t, writeSOAPResponse(w, nil, lineBreakAuthnRequest(t, test, false).ResponseEl))
+
+		envelope := etree.NewDocument()
+		require.NoError(t, envelope.ReadFromString(normalizedByXMLParser(w.Body.String())))
+
+		doc := etree.NewDocument()
+		doc.WriteSettings = etree.WriteSettings{CanonicalText: true, CanonicalAttrVal: true}
+		doc.SetRoot(detachSOAPBodyChild(envelope.Root().FindElement("./Body").ChildElements()[0]))
+
+		return mustString(t, doc)
+	},
+	"metadata": func(t *testing.T, test *IdentityProviderTest) string {
+		test.IDP.MetadataInfo = MetadataInfo{Organization: &Organization{
+			OrganizationNames:        []LocalizedName{{Lang: "en", Value: lineBreakText}},
+			OrganizationDisplayNames: []LocalizedName{{Lang: "en", Value: "example"}},
+			OrganizationURLs:         []LocalizedURI{{Lang: "en", Value: "https://example.com"}},
+		}}
+
+		signed, err := test.IDP.SignedMetadata()
+		require.NoError(t, err)
+
+		return string(signed)
+	},
+	"AuthnRequest on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+		unsigned := test.SP
+		unsigned.SignatureMethod = ""
+
+		request, err := unsigned.MakeAuthenticationRequest("https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
+		require.NoError(t, err)
+
+		request.ProviderName = lineBreakText
+		require.NoError(t, test.SP.SignAuthnRequest(request))
+
+		return formMessage(t, request.Post("relay"), "SAMLRequest")
+	},
+	"LogoutRequest on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+		return formMessage(t, lineBreakLogoutRequest(t, test).Post("relay"), "SAMLRequest")
+	},
+	"LogoutRequest bytes": func(t *testing.T, test *IdentityProviderTest) string {
+		message, err := lineBreakLogoutRequest(t, test).Bytes()
+		require.NoError(t, err)
+
+		return string(message)
+	},
+	"LogoutResponse on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+		unsigned := test.SP
+		unsigned.SignatureMethod = ""
+
+		response, err := unsigned.MakeLogoutResponse("https://idp.example.com/slo", "id-request")
+		require.NoError(t, err)
+
+		response.Status.StatusMessage = &StatusMessage{Value: lineBreakText}
+		require.NoError(t, test.SP.SignLogoutResponse(response))
+
+		return formMessage(t, response.Post("relay"), "SAMLResponse")
+	},
 }

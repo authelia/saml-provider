@@ -14,6 +14,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -62,8 +63,7 @@ type elementEncrypter struct {
 // it, as §2.2.4 requires. The plaintext must declare the namespaces it uses, because it stands alone once
 // decrypted.
 func (e *elementEncrypter) encrypt(tag string, plaintext *etree.Element) (*etree.Element, error) {
-	doc := etree.NewDocument()
-	doc.SetRoot(plaintext)
+	doc := etreeutils.NewDocumentWithRoot(plaintext)
 
 	buf, err := doc.WriteToBytes()
 	if err != nil {

@@ -464,8 +464,7 @@ func redirectURLWithContext(destination, parameter string, message *etree.Elemen
 
 	base64Writer := base64.NewEncoder(base64.StdEncoding, &encoded)
 	compressedWriter, _ := flate.NewWriter(base64Writer, 9)
-	doc := etree.NewDocument()
-	doc.SetRoot(message)
+	doc := etreeutils.NewDocumentWithRoot(message)
 
 	if _, err := doc.WriteTo(compressedWriter); err != nil {
 		return nil, err
@@ -884,8 +883,7 @@ func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]b
 
 // Post returns an HTML form suitable for using the HTTP-POST binding with the request.
 func (r *AuthnRequest) Post(relayState string) []byte {
-	doc := etree.NewDocument()
-	doc.SetRoot(r.Element())
+	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
 	reqBuf, err := doc.WriteToBytes()
 	if err != nil {
@@ -2188,8 +2186,7 @@ func (sp *ServiceProvider) MakePostLogoutRequest(nameID, relayState string) ([]b
 
 // Post returns an HTML form suitable for using the HTTP-POST binding with the request.
 func (r *LogoutRequest) Post(relayState string) []byte {
-	doc := etree.NewDocument()
-	doc.SetRoot(r.Element())
+	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
 	reqBuf, err := doc.WriteToBytes()
 	if err != nil {
@@ -2308,8 +2305,7 @@ func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState st
 
 // Post returns an HTML form suitable for using the HTTP-POST binding with the LogoutResponse.
 func (r *LogoutResponse) Post(relayState string) []byte {
-	doc := etree.NewDocument()
-	doc.SetRoot(r.Element())
+	doc := etreeutils.NewDocumentWithRoot(r.Element())
 
 	reqBuf, err := doc.WriteToBytes()
 	if err != nil {
@@ -2741,8 +2737,7 @@ func elementToBytes(el *etree.Element) ([]byte, error) {
 		return nil, err
 	}
 
-	doc := etree.NewDocument()
-	doc.SetRoot(el.Copy())
+	doc := etreeutils.NewDocumentWithRoot(el.Copy())
 
 	// Only what's in scope at el is copied, for the prefixes that el and its descendants use. A
 	// declaration elsewhere in the document, or below el, must not change the namespace of anything
@@ -2789,7 +2784,7 @@ func unmarshalElement(el *etree.Element, v interface{}) error {
 	}
 
 	// This has to follow elementToBytes, which adds declarations to the root of the subtree.
-	doc := etree.NewDocument()
+	doc := etreeutils.NewDocument()
 	if err := doc.ReadFromBytes(buf); err != nil {
 		return err
 	}

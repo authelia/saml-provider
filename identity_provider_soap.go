@@ -11,6 +11,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -191,8 +192,7 @@ func readSOAPRequestError(r *http.Request, understood []xml.Name) (*soapRequest,
 		}
 	}
 
-	out := etree.NewDocument()
-	out.SetRoot(message)
+	out := etreeutils.NewDocumentWithRoot(message)
 
 	body, err := out.WriteToBytes()
 	if err != nil {
@@ -274,7 +274,7 @@ func (idp *IdentityProvider) receiveSOAPRequest(w http.ResponseWriter, r *http.R
 }
 
 func newSOAPEnvelope() (*etree.Document, *etree.Element) {
-	doc := etree.NewDocument()
+	doc := etreeutils.NewDocument()
 
 	envelope := doc.CreateElement("soapenv:Envelope")
 	envelope.CreateAttr("xmlns:soapenv", soapEnvelopeNS)

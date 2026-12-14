@@ -15,7 +15,7 @@ func NSUnmarshalElement(ctx NSContext, el *etree.Element, v any) error {
 		return err
 	}
 
-	doc := etree.NewDocument()
+	doc := NewDocument()
 	doc.AddChild(detatched)
 	data, err := doc.WriteToBytes()
 	if err != nil {

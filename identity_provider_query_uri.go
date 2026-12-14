@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/dsig/etreeutils"
 )
 
 // URIRequesterAuthenticator is an interface used by IdentityProvider to learn which service provider sent a
@@ -68,8 +70,7 @@ func (idp *IdentityProvider) ServeAssertionURI(w http.ResponseWriter, r *http.Re
 	var body []byte
 
 	if err == nil {
-		doc := etree.NewDocument()
-		doc.SetRoot(assertion.Copy())
+		doc := etreeutils.NewDocumentWithRoot(assertion.Copy())
 
 		if body, err = doc.WriteToBytes(); err != nil {
 			code, err = http.StatusInternalServerError, ErrServerError.WithDebugf("failed to serialize the assertion: %s", err).WithWrap(err)
@@ -92,6 +93,7 @@ func (idp *IdentityProvider) ServeAssertionURI(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusOK)
 
 	// The status has been sent, so a failure to send the assertion can only be reported.
+	//nolint:gosec // G705: the body is serialized XML, whose values are escaped, and the media type is not one of a page.
 	if _, err = w.Write(body); err != nil {
 		err = ErrServerError.WithDebugf("failed to send the assertion: %s", err).WithWrap(err)
 	}
