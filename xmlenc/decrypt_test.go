@@ -7,9 +7,46 @@ import (
 
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
 )
+
+func TestDecryptIgnoresWhiteSpaceInCipherValue(t *testing.T) {
+	key, cert := newDigestTestKey(t)
+
+	for name, tc := range map[string]struct {
+		rewrite func(string) string
+		refused bool
+	}{
+		"as encrypted":                  {rewrite: func(value string) string { return value }},
+		"wrapped":                       {rewrite: func(value string) string { return value[:20] + "\n" + value[20:] }},
+		"indented":                      {rewrite: func(value string) string { return "\n\t    " + value[:21] + "\r\n\t    " + value[21:] + "\n\t" }},
+		"white space that isn't of XML": {rewrite: func(value string) string { return value[:20] + "\u00a0" + value[20:] }, refused: true},
+		"another character":             {rewrite: func(value string) string { return value[:20] + "-" + value[20:] }, refused: true},
+	} {
+		for _, path := range []string{"./CipherData/CipherValue", "./KeyInfo/EncryptedKey/CipherData/CipherValue"} {
+			t.Run(name+path, func(t *testing.T) {
+				encrypter := OAEP()
+				encrypter.BlockCipher = AES128GCM
+				el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
+				require.NoError(t, err)
+
+				value := el.FindElement(path)
+				value.SetText(tc.rewrite(value.Text()))
+
+				plaintext, err := Decrypt(key, el)
+				if tc.refused {
+					assert.Error(t, err)
+					return
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, "plaintext", string(plaintext))
+			})
+		}
+	}
+}
 
 func TestCanDecrypt(t *testing.T) {
 	t.Run("CBC", func(t *testing.T) {
