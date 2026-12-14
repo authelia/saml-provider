@@ -108,7 +108,7 @@ func TestSPMetadataAdvertisesEncryptionOnlyForRSACertificate(t *testing.T) {
 
 	s.Key, s.Certificate = test.Key, test.Certificate
 	descriptors = s.Metadata().SPSSODescriptors[0].KeyDescriptors
-	assert.Equal(t, []string{"encryption"}, keyDescriptorUses(descriptors))
+	assert.Equal(t, []string{"encryption", "signing"}, keyDescriptorUses(descriptors))
 }
 
 func TestIDPSendsPlaintextAssertionToSPWithECDSACertificate(t *testing.T) {

@@ -895,7 +895,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		},
 		"changed after it was signed": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
-				request, err := f.test.SP.MakeArtifactResolveRequest(unknown.String())
+				request, err := f.test.SP.MakeArtifactResolveRequest("", unknown.String())
 				require.NoError(t, err)
 
 				el := request.Element()
@@ -1269,8 +1269,8 @@ func artifactResolvePost(t *testing.T, sp *ServiceProvider, artifact string, mut
 	t.Helper()
 
 	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	request, err := unsigned.MakeArtifactResolveRequest(artifact)
+	unsigned.SignatureMethod, unsigned.Key = "", nil
+	request, err := unsigned.MakeArtifactResolveRequest("", artifact)
 	require.NoError(t, err)
 
 	if mutate != nil {
@@ -1536,6 +1536,13 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 	require.NoError(t, replayed.ParseForm())
 
 	_, err = test.SP.ParseResponse(replayed, []string{request.ID})
-	assert.NotNil(t, err)
+	require.ErrorIs(t, err, ErrReplayed)
+	assert.NotContains(t, logs.String(), "already resolved")
+
+	test.SP.ReplayStore = newTestReplayStore(0)
+
+	_, err = test.SP.ParseResponse(replayed, []string{request.ID})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrReplayed)
 	assert.Contains(t, logs.String(), "unknown, expired or already resolved")
 }

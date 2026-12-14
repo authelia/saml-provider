@@ -132,6 +132,20 @@ type ServiceProvider struct {
 	// are not followed.
 	HTTPClient *http.Client
 
+	// IDPArtifactSourceID is the SourceID of the artifacts of the identity provider, by which an artifact says who
+	// issued it (SAMLBind §3.6.4.2). An artifact with any other is refused without contacting the identity provider.
+	// If it is nil, it is ArtifactSourceID of the entity ID in the metadata of the identity provider, as SAMLBind §3.6.4
+	// recommends. Set it only for an identity provider that chose another.
+	IDPArtifactSourceID *[20]byte
+
+	// AllowInsecureArtifactResolution allows an artifact to be resolved at an ArtifactResolutionService whose URL is
+	// plain http, on a host which is not loopback. By default such an artifact is refused.
+	//
+	// Enabling this is a risk. SAMLBind §3.6.5.2 leaves the protection of the exchange to the environment, and the
+	// response holds an assertion, which anyone who can read it in transit sees unless it is encrypted. It is only meant
+	// for testing, or for a network where something other than TLS provides that confidentiality.
+	AllowInsecureArtifactResolution bool
+
 	// MetadataURL is the full URL to the metadata endpoint on this host,
 	// i.e. https://example.com/saml/metadata
 	MetadataURL url.URL
@@ -333,11 +347,19 @@ type ServiceProvider struct {
 	// is solicited (SAMLProf §4.1.4.5). Defaults to a MemoryReplayStore of DefaultMemoryReplayStoreCapacity, which is
 	// private to this ServiceProvider: service providers that run as several instances, or that are made anew for each
 	// request, must set a store that they share, or an assertion can be used once at each of them.
+	//
+	// It also records every artifact of the HTTP-Artifact binding before it is resolved, for MaxIssueDelay and twice
+	// MaxClockSkew, so that each is resolved once whether or not that succeeds (SAMLBind §3.6.5.2). Anyone can make up an
+	// artifact, so without a ReplayStore they have a MemoryReplayStore of their own, which doesn't take the place of
+	// assertions. A store that is set should have room for both.
 	ReplayStore ReplayStore
 
 	// defaultReplayStore is the *MemoryReplayStore that replayStore makes when ReplayStore is not set, kept like the
 	// IdentityProvider field of the same name.
 	defaultReplayStore unsafe.Pointer
+
+	// defaultArtifactReplayStore is the *MemoryReplayStore that artifactReplayStore makes when ReplayStore is not set.
+	defaultArtifactReplayStore unsafe.Pointer
 }
 
 // clockSkew returns the clock skew that MaxClockSkew allows.
@@ -386,7 +408,8 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 		keyDescriptors = append(keyDescriptors, descriptor)
 	}
 
-	if sp.Certificate != nil && len(sp.SignatureMethod) > 0 {
+	// The key is published even if SignatureMethod is empty, as an ArtifactResolve is signed with it all the same.
+	if sp.Certificate != nil && (sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key)) {
 		keyDescriptors = append(keyDescriptors, KeyDescriptor{
 			Use: "signing",
 			KeyInfo: KeyInfo{
@@ -560,7 +583,8 @@ func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
 
 // GetArtifactBindingLocation returns URL for the IDP's Artifact binding of the
 // specified type, or "" if there
-// is none or CurrentIDPMetadata returns an error.
+// is none or CurrentIDPMetadata returns an error. If there are several, it is the first, but an artifact is resolved at
+// the one that its EndpointIndex names.
 func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
@@ -733,8 +757,13 @@ func fingerprintFormat(fp []byte) (string, error) {
 	return buf.String(), nil
 }
 
-// MakeArtifactResolveRequest produces a new ArtifactResolve object to send to the idp's Artifact resolver.
-func (sp *ServiceProvider) MakeArtifactResolveRequest(artifactID string) (*ArtifactResolve, error) {
+// MakeArtifactResolveRequest produces a new ArtifactResolve object to send to idpURL, the Location of the
+// ArtifactResolutionService of the identity provider that the EndpointIndex of the artifact names.
+//
+// It is signed if the service provider has a Key, with SignatureMethod or the default for the key, as the identity
+// provider must authenticate the sender before it returns a message that is meant for it (SAMLBind §3.6.5.2). Without a
+// Key, HTTPClient must authenticate the service provider, such as with a TLS client certificate.
+func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string) (*ArtifactResolve, error) {
 	req := ArtifactResolve{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		IssueInstant: sp.now(),
@@ -743,10 +772,11 @@ func (sp *ServiceProvider) MakeArtifactResolveRequest(artifactID string) (*Artif
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
 			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
 		},
-		Artifact: artifactID,
+		Destination: idpURL,
+		Artifact:    artifactID,
 	}
 
-	if len(sp.SignatureMethod) > 0 {
+	if sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key) {
 		if err := sp.SignArtifactResolve(&req); err != nil {
 			return nil, err
 		}
@@ -802,9 +832,9 @@ func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
 	return sp.signingContextWith(sp.SignatureMethod)
 }
 
-// metadataSigningContext returns a context which signs the metadata with SignatureMethod, or the default for the key if
-// that is empty, as a service provider that doesn't sign its requests still signs its metadata.
-func (sp *ServiceProvider) metadataSigningContext() (*dsig.SigningContext, error) {
+// defaultSigningContext returns a context which signs with SignatureMethod, or the default for the key if that is empty, as
+// a service provider that doesn't sign its authentication requests still signs its metadata and an ArtifactResolve.
+func (sp *ServiceProvider) defaultSigningContext() (*dsig.SigningContext, error) {
 	if sp.SignatureMethod != "" || isNilPrivateKey(sp.Key) {
 		return sp.signingContextWith(sp.SignatureMethod)
 	}
@@ -875,9 +905,10 @@ func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.Sig
 	return signingContext, nil
 }
 
-// SignArtifactResolve adds the `Signature` element to the `ArtifactResolve`.
+// SignArtifactResolve adds the `Signature` element to the `ArtifactResolve`. It signs with SignatureMethod, or the default
+// for the type of Key if that is empty.
 func (sp *ServiceProvider) SignArtifactResolve(req *ArtifactResolve) error {
-	signingContext, err := GetSigningContext(sp)
+	signingContext, err := sp.defaultSigningContext()
 	if err != nil {
 		return err
 	}
@@ -1012,7 +1043,8 @@ type AssertionAttribute struct {
 // which a service provider can tell a request that was refused from one that failed. The StatusMessage and the
 // StatusDetail of the identity provider are in its debug message, as they are text of another party.
 //
-// PrivateErr matches ErrReplayed if the assertion was accepted before, and ErrServerError if the ReplayStore of the
+// PrivateErr matches ErrReplayed if the assertion was accepted before or the artifact was received before, and
+// ErrServerError if the ReplayStore of the
 // service provider failed, so that it isn't known whether it was.
 type InvalidResponseError struct {
 	PrivateErr error
@@ -1052,13 +1084,27 @@ var (
 func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*Assertion, error) {
 	retErr := &InvalidResponseError{Now: sp.now()}
 
+	// The copy of the service provider that is made next has the store for assertions as its ReplayStore.
+	store := sp.artifactReplayStore()
+
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
 	}
 
-	artifactResolveRequest, err := sp.MakeArtifactResolveRequest(artifactID)
+	artifact, err := sp.receiveArtifact(artifactID)
+	if err != nil {
+		retErr.PrivateErr = fmt.Errorf("invalid artifact: %w", err)
+		return nil, retErr
+	}
+
+	if err = sp.consumeArtifact(ctx, store, artifact.Artifact); err != nil {
+		retErr.PrivateErr = err
+		return nil, retErr
+	}
+
+	artifactResolveRequest, err := sp.MakeArtifactResolveRequest(artifact.location, artifactID)
 	if err != nil {
 		retErr.PrivateErr = fmt.Errorf("cannot generate artifact resolution request: %s", err)
 		return nil, retErr
@@ -1070,14 +1116,18 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 		return nil, retErr
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", sp.GetArtifactBindingLocation(SOAPBinding),
-		bytes.NewReader(requestBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, artifact.location, bytes.NewReader(requestBody))
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
 	}
 
-	req.Header.Set("Content-Type", "text/xml")
+	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
+	// SOAP 1.1 §6.1.1 requires the header and makes its value a quoted string, which SAMLBind §3.2.3 gives.
+	req.Header.Set("SOAPAction", `"`+soapActionSAML+`"`)
+	// SAMLBind §3.2.3.2.
+	req.Header.Set("Cache-Control", "no-cache, no-store")
+	req.Header.Set("Pragma", "no-cache")
 
 	httpClient := *http.DefaultClient
 	if httpClient.Timeout == 0 {
@@ -1186,19 +1236,7 @@ func (sp *ServiceProvider) parseXMLArtifactResponse(ctx context.Context, soapRes
 		return nil, retErr
 	}
 
-	if doc.Root().NamespaceURI() != "http://schemas.xmlsoap.org/soap/envelope/" ||
-		doc.Root().Tag != "Envelope" {
-		retErr.PrivateErr = fmt.Errorf("expected a SOAP Envelope")
-		return nil, retErr
-	}
-
-	soapBodyEl, err := findOneChild(doc.Root(), "http://schemas.xmlsoap.org/soap/envelope/", "Body")
-	if err != nil {
-		retErr.PrivateErr = err
-		return nil, retErr
-	}
-
-	artifactResponseEl, err := findOneChild(soapBodyEl, "urn:oasis:names:tc:SAML:2.0:protocol", "ArtifactResponse")
+	artifactResponseEl, err := soapArtifactResponse(doc.Root())
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr

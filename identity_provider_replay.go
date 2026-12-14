@@ -51,8 +51,8 @@ type ReplayStore interface {
 	Consume(ctx context.Context, key string, expires time.Time) error
 }
 
-// The kinds of value which a provider records in its ReplayStore, each the prefix of a key. An assertion is the only
-// one that the service provider records.
+// The kinds of value which a provider records in its ReplayStore, each the prefix of a key. The service provider
+// only records an assertion and an artifact, whose kind is replayKindArtifact.
 const (
 	replayKindAssertion = "assertion"
 
