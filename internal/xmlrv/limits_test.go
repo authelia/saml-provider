@@ -26,7 +26,7 @@ func TestValidateDepthLimit(t *testing.T) {
 
 func TestValidateDepthCountsOpenElements(t *testing.T) {
 	assert.NoError(t, Validate([]byte("<r>"+strings.Repeat("<a><b/></a>", 10*MaxDepth)+"</r>")))
-	assert.NoError(t, Validate([]byte(strings.Repeat(string(nest(MaxDepth)), 10))))
+	assert.NoError(t, Validate([]byte("<r>"+strings.Repeat(string(nest(MaxDepth-1)), 10)+"</r>")))
 }
 
 func TestValidateDepthUnmatchedEndTags(t *testing.T) {

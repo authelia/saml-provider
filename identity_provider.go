@@ -170,6 +170,9 @@ type ServiceProviderProvider interface {
 	// metadata URL. If an appropriate service provider cannot be found then
 	// the returned error must be os.ErrNotExist.
 	//
+	// The EntityID of the metadata must be exactly serviceProviderID. IdentityProvider takes the service provider
+	// for unknown otherwise.
+	//
 	// IdentityProvider drops expired metadata and descriptors itself (see CurrentMetadata), so a provider
 	// may return the stored metadata as is. ParseServiceProviderMetadata and
 	// IdentityProvider.CheckServiceProviderMetadata are there for registering metadata.

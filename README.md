@@ -930,6 +930,9 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   - Metadata whose `validUntil` has passed is refused. `MetadataVerifier.MaxValidity` also refuses metadata with no
     `validUntil`, or one further in the future, so that old metadata with a withdrawn key can't be replayed
     (Metadata Interoperability Profile §2.7).
+  - The metadata that a `ServiceProviderProvider` returns must have the exact entity ID that was asked for (SAMLCore
+    §1.3.1). The IdP takes the SP for unknown otherwise, and reports an `EventMetadataMismatch` to the `Observer`.
+  - XML with a `DOCTYPE` or a second root element is refused, in metadata and in messages (SAML2Int SDP-G03).
   - The signatures of metadata are not kept when it is parsed, as they would not verify once it is marshalled again.
   - **Extensions:** `Extensions` on an `EntityDescriptor`, an `EntitiesDescriptor`, every role descriptor, an
     `Organization` and a `ContactPerson` has typed fields for `mdui:UIInfo` and `mdui:DiscoHints` (Metadata Extensions

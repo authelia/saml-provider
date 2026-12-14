@@ -13,17 +13,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/xmlrv"
 )
 
 func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
-	for name, document := range map[string]string{
-		"empty":                  "",
-		"white space":            " \n",
-		"text":                   "LogoutResponse",
-		"comment":                "<!-- nothing -->",
-		"XML declaration":        `<?xml version="1.0"?>`,
-		"processing instruction": "<?nothing?>",
-		"document type":          "<!DOCTYPE LogoutResponse>",
+	for name, tc := range map[string]struct{ document, refusal string }{
+		"empty":                  {"", "no root"},
+		"white space":            {" \n", "no root"},
+		"text":                   {"LogoutResponse", "no root"},
+		"comment":                {"<!-- nothing -->", "no root"},
+		"XML declaration":        {`<?xml version="1.0"?>`, "no root"},
+		"processing instruction": {"<?nothing?>", "no root"},
+		"document type":          {"<!DOCTYPE LogoutResponse>", xmlrv.ErrDirective.Error()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
@@ -32,7 +33,7 @@ func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
 
 			w, err := flate.NewWriter(&compressed, flate.BestCompression)
 			require.NoError(t, err)
-			_, err = w.Write([]byte(document))
+			_, err = w.Write([]byte(tc.document))
 			require.NoError(t, err)
 			require.NoError(t, w.Close())
 
@@ -40,7 +41,7 @@ func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
 
 			for binding, validate := range map[string]func() error{
 				"post": func() error {
-					return f.sp.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(document)), []string{"id-request"})
+					return f.sp.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(tc.document)), []string{"id-request"})
 				},
 				"redirect": func() error {
 					return f.validate("SAMLResponse=" + url.QueryEscape(message))
@@ -54,7 +55,7 @@ func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
 						var invalid *InvalidResponseError
 
 						require.ErrorAs(t, validate(), &invalid)
-						assert.ErrorContains(t, invalid.PrivateErr, "no root")
+						assert.ErrorContains(t, invalid.PrivateErr, tc.refusal)
 					})
 				})
 			}

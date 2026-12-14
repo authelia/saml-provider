@@ -39,11 +39,20 @@ func (idp *IdentityProvider) CurrentMetadata(metadata *EntityDescriptor, now tim
 }
 
 // serviceProvider returns the current metadata of the service provider from the ServiceProviderProvider,
-// or [os.ErrNotExist] if it has expired, whatever the provider does about expiry.
+// or [os.ErrNotExist] if it has expired, whatever the provider does about expiry, or if it is that of another
+// entity. A provider may find that by a lookup which ignores case, for example, but entity IDs are compared exactly
+// (SAMLCore §1.3.1), and the assertion would be for an entity that didn't ask for it.
 func (idp *IdentityProvider) serviceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
 	metadata, err := idp.ServiceProviderProvider.GetServiceProvider(r, serviceProviderID)
 	if err != nil {
 		return nil, err
+	}
+
+	if metadata != nil && metadata.EntityID != serviceProviderID {
+		idp.observe(r, requestState{serviceProvider: serviceProviderID}.warning(EventMetadataMismatch,
+			ErrUnknownServiceProvider.WithDebugf("the metadata returned for service provider %q is of %q", serviceProviderID, metadata.EntityID)))
+
+		return nil, os.ErrNotExist
 	}
 
 	current := idp.CurrentMetadata(metadata, idp.now())

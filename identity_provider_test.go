@@ -722,7 +722,7 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 
 	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if serviceProviderID == "https://gitlab.example.com/users/saml/metadata" {
+			if serviceProviderID == "https://gitlab.example.com/users/auth/saml/metadata" {
 				return &metadata, nil
 			}
 
@@ -849,7 +849,7 @@ func TestIDPNoDestination(t *testing.T) {
 
 	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if serviceProviderID == "https://gitlab.example.com/users/saml/metadata" {
+			if serviceProviderID == "https://gitlab.example.com/users/auth/saml/metadata" {
 				return &metadata, nil
 			}
 
