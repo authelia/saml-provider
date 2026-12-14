@@ -78,6 +78,11 @@ func TestIssuanceEncryptionMethods(t *testing.T) {
 			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
 		},
 		{
+			name:     "the xml encryption identifier of sha-384",
+			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestXMLEnc384, KeyTransportMGF: mgf1SHA384},
+			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestXMLEnc384, mgf: mgf1SHA384},
+		},
+		{
 			name:     "a digest and its mask generation function",
 			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestSHA256, KeyTransportMGF: mgf1SHA256},
 			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA256},

@@ -221,12 +221,15 @@ const (
 	ecdhES          = "http://www.w3.org/2009/xmlenc11#ECDH-ES"
 	digestSHA1      = "http://www.w3.org/2000/09/xmldsig#sha1"
 	digestSHA256    = "http://www.w3.org/2001/04/xmlenc#sha256"
+	digestSHA384    = "http://www.w3.org/2001/04/xmldsig-more#sha384"
+	digestXMLEnc384 = "http://www.w3.org/2001/04/xmlenc#sha384"
 	digestSHA512    = "http://www.w3.org/2001/04/xmlenc#sha512"
 	digestLegacy256 = "http://www.w3.org/2000/09/xmldsig#sha256"
 	digestRIPEMD160 = "http://www.w3.org/2001/04/xmlenc#ripemd160"
 	mgf1SHA1        = "http://www.w3.org/2009/xmlenc11#mgf1sha1"
 	mgf1SHA224      = "http://www.w3.org/2009/xmlenc11#mgf1sha224"
 	mgf1SHA256      = "http://www.w3.org/2009/xmlenc11#mgf1sha256"
+	mgf1SHA384      = "http://www.w3.org/2009/xmlenc11#mgf1sha384"
 	mgf1SHA512      = "http://www.w3.org/2009/xmlenc11#mgf1sha512"
 )
 
@@ -491,6 +494,7 @@ var interopEncryptionMethods = map[string][]EncryptionMethod{
 	"aes-256-gcm with oaep mgf1p sha-256": {method(aes256GCM), oaepMethod(rsaOAEP, digestSHA256, "")},
 	"aes-128-cbc with oaep mgf1p":         {method(aes128CBC), method(rsaOAEP)},
 	"aes-256-cbc with oaep 1.1 sha-256":   {method(aes256CBC), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)},
+	"aes-256-gcm with oaep 1.1 sha-384":   {method(aes256GCM), oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)},
 	"aes-192-gcm with oaep 1.1 sha-512":   {method(aes192GCM), oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA512)},
 }
 

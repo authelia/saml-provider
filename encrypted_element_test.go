@@ -28,6 +28,8 @@ func TestElementEncrypterNameIDRoundTrip(t *testing.T) {
 		{"aes-192-cbc", []EncryptionMethod{method(aes192CBC)}, aes192CBC, rsaOAEP},
 		{"aes-256-cbc", []EncryptionMethod{method(aes256CBC)}, aes256CBC, rsaOAEP},
 		{"oaep 1.1 sha-256", []EncryptionMethod{method(aes128GCM), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)}, aes128GCM, rsaOAEP11},
+		{"oaep 1.1 sha-384", []EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)}, aes128GCM, rsaOAEP11},
+		{"oaep mgf1p xml encryption sha-384", []EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")}, aes128GCM, rsaOAEP},
 		{"oaep mgf1p sha-512", []EncryptionMethod{oaepMethod(rsaOAEP, digestSHA512, "")}, aes128GCM, rsaOAEP},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

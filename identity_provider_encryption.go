@@ -82,16 +82,31 @@ type keyTransportDigest struct {
 	method xmlenc.DigestMethod
 	hash   crypto.Hash
 	mgf    string
+
+	// alternate is the digest with the other identifier that a specification gives it, or nil if it has only one. It
+	// is written to a peer that names it, as that may be the only one it knows, and otherwise method is.
+	alternate xmlenc.DigestMethod
+}
+
+// named returns the digest with the identifier algorithm if that is its alternate, and otherwise with its usual one.
+func (d keyTransportDigest) named(algorithm string) xmlenc.DigestMethod {
+	if d.alternate != nil && d.alternate.Algorithm() == algorithm {
+		return d.alternate
+	}
+
+	return d.method
 }
 
 // keyTransportDigests are the digests this identity provider can use for RSA-OAEP, in the default order of
 // IdentityProvider.KeyTransportDigestMethods. SHA-1 is first because it is the default of XML Encryption §5.4.2,
 // and so the digest a service provider which names none is certain to support, and the key transport digest of
-// SAML2Int SDP-ALG01.
+// SAML2Int SDP-ALG01. SHA-384 has the identifier of RFC 9231 §2.1.3 and XML Signature 1.1, which implementations
+// write, and that of XML Encryption 1.1 §5.8.3.
 var keyTransportDigests = []keyTransportDigest{
-	{xmlenc.SHA1, crypto.SHA1, "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
-	{xmlenc.SHA256, crypto.SHA256, "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
-	{xmlenc.SHA512, crypto.SHA512, "http://www.w3.org/2009/xmlenc11#mgf1sha512"},
+	{method: xmlenc.SHA1, hash: crypto.SHA1, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
+	{method: xmlenc.SHA256, hash: crypto.SHA256, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
+	{method: xmlenc.SHA384, hash: crypto.SHA384, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha384", alternate: xmlenc.XMLEncSHA384},
+	{method: xmlenc.SHA512, hash: crypto.SHA512, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha512"},
 }
 
 // legacyDigestIdentifiers are the identifiers which some implementations write for a digest in place of its
@@ -235,14 +250,15 @@ func isEncryptableKey(public crypto.PublicKey) bool {
 	return false
 }
 
-// lookupKeyTransportDigest returns the digest of digests with the identifier algorithm, which may be legacy.
+// lookupKeyTransportDigest returns the digest of digests with the identifier algorithm, which may be legacy
+// or its alternate.
 func lookupKeyTransportDigest(digests []keyTransportDigest, algorithm string) (keyTransportDigest, bool) {
 	if standard, ok := legacyDigestIdentifiers[algorithm]; ok {
 		algorithm = standard
 	}
 
 	for _, digest := range digests {
-		if digest.method.Algorithm() == algorithm {
+		if digest.named(algorithm).Algorithm() == algorithm {
 			return digest, true
 		}
 	}
@@ -643,7 +659,7 @@ func (policy *encryptionPolicy) keyTransportFor(method EncryptionMethod) (xmlenc
 		return xmlenc.RSA{}, false
 	}
 
-	encrypter.DigestMethod = digest.method
+	encrypter.DigestMethod = digest.named(digestAlgorithm)
 
 	return encrypter, true
 }

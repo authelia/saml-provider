@@ -234,9 +234,11 @@ type ServiceProvider struct {
 
 	// KeyTransportDigestMethods lists the identifiers of the digests that the service provider accepts for
 	// RSA-OAEP, and also limits the hash of the MGF1 mask generation function of the RSA-OAEP of XML Encryption
-	// 1.1 to those digests. The supported digests are SHA-1, SHA-256 and SHA-512, and empty means all of them.
-	// SHA-1 is safe in OAEP, and is the default of XML Encryption §5.4.2, which an identity provider that names no
-	// digest uses. When it is not listed, the metadata states the first digest that is.
+	// 1.1 to those digests. The supported digests are SHA-1, SHA-256, SHA-384 and SHA-512, and empty means
+	// all of them. SHA-1 is safe in OAEP, and is the default of XML Encryption §5.4.2, which an identity provider that
+	// names no digest uses. When it is not listed, the metadata states the first digest that is. SHA-384 has two
+	// standard identifiers, and either one allows both: "http://www.w3.org/2001/04/xmldsig-more#sha384" (RFC 9231
+	// §2.1.3), which the metadata states, and "http://www.w3.org/2001/04/xmlenc#sha384" (XML Encryption 1.1 §5.8.3).
 	KeyTransportDigestMethods []string
 
 	// MetadataValidDuration is a duration used to calculate validUntil

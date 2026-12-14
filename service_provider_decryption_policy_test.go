@@ -152,6 +152,38 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 	})
 }
 
+func TestSPDecryptsKeyTransportedWithSHA384(t *testing.T) {
+	for name, transport := range map[string]EncryptionMethod{
+		"rsa-oaep-mgf1p": oaepMethod(rsaOAEP, digestSHA384, ""),
+		"rsa-oaep-mgf1p with the xml encryption identifier": oaepMethod(rsaOAEP, digestXMLEnc384, ""),
+		"rsa-oaep": oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384),
+		"rsa-oaep with the xml encryption identifier": oaepMethod(rsaOAEP11, digestXMLEnc384, mgf1SHA384),
+		"rsa-oaep with a sha-256 digest":              oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA384),
+	} {
+		t.Run(name, func(t *testing.T) {
+			test, req := encryptedPartsRequest(t)
+
+			metadata := test.SP.Metadata()
+			encryptionKeyDescriptor(metadata).EncryptionMethods = []EncryptionMethod{method(aes128GCM), transport}
+			req.ServiceProviderMetadata, req.SPSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
+			req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
+
+			body := respond(t, req)
+			assert.Contains(t, body, `Algorithm="`+transport.DigestMethod.Algorithm+`"`)
+
+			assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			require.NoError(t, privateError(err))
+			assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+
+			test.SP.KeyTransportDigestMethods = []string{digestSHA256}
+
+			_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			require.Error(t, err)
+			assert.ErrorContains(t, privateError(err), "is not allowed")
+		})
+	}
+}
+
 func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
@@ -182,6 +214,18 @@ func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 		require.NotNil(t, transport.MGF)
 		assert.Equal(t, "http://www.w3.org/2009/xmlenc11#mgf1sha256", transport.MGF.Algorithm)
 	})
+
+	for _, identifier := range []string{digestSHA384, digestXMLEnc384} {
+		t.Run("sha-384 listed as "+identifier, func(t *testing.T) {
+			test := NewIdentityProviderTest(t, applyKey)
+			test.SP.KeyTransportMethods = []string{rsaOAEP2009}
+			test.SP.KeyTransportDigestMethods = []string{identifier}
+
+			descriptor := encryptionKeyDescriptor(test.SP.Metadata())
+			require.NotNil(t, descriptor)
+			assert.Contains(t, descriptor.EncryptionMethods, oaepMethod(rsaOAEP2009, digestSHA384, mgf1SHA384))
+		})
+	}
 
 	t.Run("gcm only is negotiated by the identity provider of this library", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)

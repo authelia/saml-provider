@@ -45,6 +45,22 @@ var (
 		id:        crypto.SHA256,
 	}
 
+	// SHA384 implements the SHA-384 digest method with the identifier of RFC 9231 §2.1.3 and XML Signature 1.1 §5.1,
+	// which is the one that implementations write.
+	SHA384 = digestMethod{
+		algorithm: "http://www.w3.org/2001/04/xmldsig-more#sha384",
+		hash:      sha512.New384,
+		id:        crypto.SHA384,
+	}
+
+	// XMLEncSHA384 implements the SHA-384 digest method with the identifier of XML Encryption 1.1 §5.8.3, which
+	// not every implementation knows. Both are accepted when decrypting, and this one is for a recipient that names it.
+	XMLEncSHA384 = digestMethod{
+		algorithm: "http://www.w3.org/2001/04/xmlenc#sha384",
+		hash:      sha512.New384,
+		id:        crypto.SHA384,
+	}
+
 	// SHA512 implements the SHA-512 digest method.
 	SHA512 = digestMethod{
 		algorithm: "http://www.w3.org/2001/04/xmlenc#sha512",
@@ -82,6 +98,8 @@ var (
 func init() {
 	RegisterDigestMethod(SHA1)
 	RegisterDigestMethod(SHA256)
+	RegisterDigestMethod(SHA384)
+	RegisterDigestMethod(XMLEncSHA384)
 	RegisterDigestMethod(SHA512)
 	RegisterDigestMethod(RIPEMD160)
 	RegisterDigestMethod(LegacySHA256)

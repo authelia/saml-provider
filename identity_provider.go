@@ -947,10 +947,13 @@ type IdentityProvider struct {
 	// and for the MGF1 mask generation function of XML Encryption 1.1 RSA-OAEP. The first one is used when the
 	// service provider lists no key transport algorithm. A key transport algorithm it lists without a digest or
 	// mask generation function means the default of that algorithm, SHA-1 or MGF1 with SHA-1, and can't be used
-	// unless SHA-1 is allowed. The supported digests are SHA-1, SHA-256 and SHA-512, and empty means all of them in
+	// unless SHA-1 is allowed. The supported digests are SHA-1, SHA-256, SHA-384 and SHA-512, and empty means all of them in
 	// that order, so that a service provider which lists no key transport algorithm receives SHA-1, the key
 	// transport digest that SAML2Int SDP-ALG01 requires. The legacy identifiers of SHA-256 and SHA-512 are
-	// accepted, and the standard ones are written.
+	// accepted, and the standard ones are written. SHA-384 has two standard identifiers, and either one allows both:
+	// "http://www.w3.org/2001/04/xmldsig-more#sha384" (RFC 9231 §2.1.3), which is written, and
+	// "http://www.w3.org/2001/04/xmlenc#sha384" (XML Encryption 1.1 §5.8.3), which is written to a service provider
+	// that lists it.
 	KeyTransportDigestMethods []string
 
 	// KeyWrapMethods lists the identifiers of the symmetric key wrap algorithms (XML Encryption §5.6) that the

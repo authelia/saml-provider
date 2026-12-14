@@ -121,7 +121,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 
 [^spdecrypt]: The SP decrypts an `EncryptedAssertion`, `EncryptedID` or `EncryptedAttribute` only with the
     algorithms of `ServiceProvider.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,
-    which default to AES-128/192/256-GCM and -CBC, RSA-OAEP-MGF1P and RSA-OAEP, and SHA-1, SHA-256 and SHA-512, and
+    which default to AES-128/192/256-GCM and -CBC, RSA-OAEP-MGF1P and RSA-OAEP, and SHA-1, SHA-256, SHA-384 and SHA-512, and
     its metadata lists exactly those, GCM first. CBC is only decrypted when a signature that verified covers the
     ciphertext, whether it is listed or not (errata E93): the signature of the `Response`, or of the
     `ArtifactResponse` that holds it, for an `EncryptedAssertion`, and for an `EncryptedID` or `EncryptedAttribute`
@@ -814,8 +814,9 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   key, as the Metadata Profile for Algorithm Support §2.5 requires. For content encryption and for key transport
   separately, the first algorithm the SP lists that the IdP allows is used, and if the SP lists algorithms of that
   type but none the IdP allows, the assertion is not sent. Content encryption may use AES-128/192/256-CBC and
-  AES-128/192/256-GCM, and key transport RSA-OAEP-MGF1P or XML Encryption 1.1 RSA-OAEP, with the SHA-1, SHA-256 or
-  SHA-512 digest and MGF1 hash the SP names in `ds:DigestMethod` and `xenc11:MGF`. An SP that lists nothing of a type
+  AES-128/192/256-GCM, and key transport RSA-OAEP-MGF1P or XML Encryption 1.1 RSA-OAEP, with the SHA-1, SHA-256,
+  SHA-384 or SHA-512 digest and MGF1 hash the SP names in `ds:DigestMethod` and `xenc11:MGF`. SHA-384 is written with
+  the identifier the SP names, `xmldsig-more#sha384` (RFC 9231 §2.1.3) or `xmlenc#sha384` (XML Encryption 1.1 §5.8.3). An SP that lists nothing of a type
   receives the first the IdP allows, which is AES-128-GCM and RSA-OAEP-MGF1P with SHA-1 by default, as SAML2Int
   SDP-ALG01 requires. An SP that can only decrypt CBC must list it in the `EncryptionMethod` elements of its key, or
   the `IssuancePolicy` must name it for that SP (see **Issuance for each service provider**). Set
@@ -1354,12 +1355,12 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   **HTTP Artifact**.
 - **ECDSA signatures:** only the `r||s` form XML Signature requires is accepted, so an IdP which signs in DER fails
   verification unless `SignatureVerifier` is set.
-- **Decrypt `EncryptedAssertion`:** supported algorithms are AES-128/192/256-CBC, AES-128/192/256-GCM and 3DES for
-  content, and RSA-OAEP-MGF1P and XML Encryption 1.1 RSA-OAEP for key transport, with any MGF1 hash from SHA-1 to
-  SHA-512. An OAEP label (`OAEPparams`) is not supported. The SP's metadata advertises AES-128-GCM, AES-128/192/256-CBC
-  and RSA-OAEP-MGF1P.
-  RSA PKCS#1 v1.5 key transport is disabled by default and can be enabled with
-  `xmlenc.RegisterDecrypter(xmlenc.PKCS1v15())`.
+- **Decrypt `EncryptedAssertion`:** supported algorithms are AES-128/192/256-GCM and AES-128/192/256-CBC for content, and
+  RSA-OAEP-MGF1P and XML Encryption 1.1 RSA-OAEP for key transport, with SHA-1, SHA-256, SHA-384 or SHA-512 as the
+  digest and the MGF1 hash. SHA-384 is accepted with the identifier of RFC 9231 §2.1.3, `xmldsig-more#sha384`, and that
+  of XML Encryption 1.1 §5.8.3, `xmlenc#sha384`. An OAEP label (`OAEPparams`) is not supported. The SP's metadata
+  advertises the block ciphers, GCM first, and both key transport algorithms.
+  3DES and RSA PKCS#1 v1.5 key transport are refused, whether or not `xmlenc.PKCS1v15` is registered.
 - **Encryption key and its rollover:** `ServiceProvider.EncryptionCertificate` and `EncryptionKey` (`samlsp.Options` has
   both) are the key pair that the IdP encrypts to, which the metadata publishes with `use="encryption"`. `Key` then
   only signs, so it can be an ECDSA key or one in an HSM that can't decrypt. The key is an RSA key of at least 2048 bits
