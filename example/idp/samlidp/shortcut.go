@@ -18,7 +18,7 @@ type Shortcut struct {
 	// https://someapp.example.com/saml/metadata.
 	ServiceProviderID string `json:"service_provider"`
 
-	// If specified then the relay state is the fixed string provided
+	// If specified then the relay state is the fixed string provided.
 	RelayState *string `json:"relay_state,omitempty"`
 
 	// If true then the URL suffix is used as the relayState. So for example, a user
@@ -49,11 +49,13 @@ func (s *Server) HandleListShortcuts(w http.ResponseWriter, _ *http.Request) {
 // object in JSON format.
 func (s *Server) HandleGetShortcut(w http.ResponseWriter, r *http.Request) {
 	shortcut := Shortcut{}
+
 	err := s.Store.Get(fmt.Sprintf("/shortcuts/%s", r.PathValue("id")), &shortcut)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+
 	if err := json.NewEncoder(w).Encode(shortcut); err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -68,6 +70,7 @@ func (s *Server) HandlePutShortcut(w http.ResponseWriter, r *http.Request) {
 		writeBodyError(w, err)
 		return
 	}
+
 	shortcut.Name = r.PathValue("id")
 
 	err := s.Store.Put(fmt.Sprintf("/shortcuts/%s", r.PathValue("id")), &shortcut)
@@ -75,6 +78,7 @@ func (s *Server) HandlePutShortcut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -85,6 +89,7 @@ func (s *Server) HandleDeleteShortcut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -107,14 +112,17 @@ func (s *Server) HandleIDPInitiated(w http.ResponseWriter, r *http.Request) {
 	}
 
 	shortcutName := r.PathValue("shortcut")
+
 	shortcut := Shortcut{}
 	if err := s.Store.Get(fmt.Sprintf("/shortcuts/%s", shortcutName), &shortcut); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 
 	relayState := ""
+
 	switch {
 	case shortcut.RelayState != nil:
 		relayState = *shortcut.RelayState

@@ -21,6 +21,7 @@ import (
 func TestServerPublishesRolloverCertificates(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
+
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "idp"},
@@ -44,6 +45,7 @@ func TestServerPublishesRolloverCertificates(t *testing.T) {
 	require.NoError(t, err)
 
 	var signing []string
+
 	for _, descriptor := range server.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors {
 		if descriptor.Use == "signing" {
 			signing = append(signing, descriptor.KeyInfo.X509Data.X509Certificates[0].Data)

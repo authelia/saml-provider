@@ -171,6 +171,7 @@ func TestServiceEntityIDOwnership(t *testing.T) {
 
 func TestNewRejectsDuplicateServiceEntityID(t *testing.T) {
 	store := &MemoryStore{}
+
 	for _, id := range []string{"a", "b"} {
 		metadata, err := saml.ParseServiceProviderMetadata([]byte(testServiceMetadata("https://one.example.com/metadata", id)))
 		require.NoError(t, err)
@@ -187,6 +188,7 @@ func TestNewRejectsDuplicateServiceEntityID(t *testing.T) {
 
 func TestNewReportsDuplicateServicesInSortedOrder(t *testing.T) {
 	store := &MemoryStore{}
+
 	for _, id := range []string{"a", "b"} {
 		metadata, err := saml.ParseServiceProviderMetadata([]byte(testServiceMetadata("https://one.example.com/metadata", id)))
 		require.NoError(t, err)
@@ -212,6 +214,7 @@ func TestPutServiceFailsWhenThePreviousRecordCannotBeRead(t *testing.T) {
 		w := httptest.NewRecorder()
 		r, _ := http.NewRequest("PUT", "https://idp.example.com/services/a", strings.NewReader(testServiceMetadata(entityID, "a")))
 		test.Server.ServeHTTP(w, r)
+
 		return w.Code
 	}
 	assert.Equal(t, http.StatusNoContent, put(oldEntityID))
@@ -270,6 +273,7 @@ type reversedListStore struct {
 func (s reversedListStore) List(prefix string) ([]string, error) {
 	keys, err := s.MemoryStore.List(prefix)
 	sort.Sort(sort.Reverse(sort.StringSlice(keys)))
+
 	return keys, err
 }
 
@@ -282,5 +286,6 @@ func (s failingGetStore) Get(key string, value interface{}) error {
 	if key == s.key {
 		return errors.New("store unavailable")
 	}
+
 	return s.Store.Get(key, value)
 }

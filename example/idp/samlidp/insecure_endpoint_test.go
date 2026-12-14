@@ -60,6 +60,7 @@ func TestPutServiceChecksACSOfCurrentDescriptors(t *testing.T) {
 	assert.Equal(t, putService(test, "b", metadata("https://b.example.com/metadata",
 		descriptor(expired, "http://b.example.com/acs"),
 		descriptor("", "https://b.example.com/acs"))), http.StatusNoContent)
+
 	stored := Service{}
 	require.NoError(t, test.Store.Get("/services/b", &stored))
 	assert.Len(t, stored.Metadata.SPSSODescriptors, 2)
@@ -71,6 +72,7 @@ func insecureServiceMetadata(entityID string, locations ...string) string {
 		acs.WriteString(`<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="` +
 			location + `" index="` + string(rune('1'+i)) + `"/>`)
 	}
+
 	return `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="` + entityID + `">` +
 		`<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` + acs.String() +
 		`</SPSSODescriptor></EntityDescriptor>`
@@ -80,5 +82,6 @@ func putService(test *ServerTest, id, metadata string) int {
 	w := httptest.NewRecorder()
 	r, _ := http.NewRequest("PUT", "https://idp.example.com/services/"+id, strings.NewReader(metadata))
 	test.Server.ServeHTTP(w, r)
+
 	return w.Code
 }

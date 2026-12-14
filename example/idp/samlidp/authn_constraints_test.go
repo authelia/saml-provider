@@ -61,6 +61,7 @@ func TestForceAuthnRequiresPasswordOnResubmission(t *testing.T) {
 	r := httptest.NewRequest("POST", hardeningFormAction(t, form), strings.NewReader(values.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.AddCookie(cookie)
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, r)
 	assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
@@ -89,17 +90,22 @@ func TestForceAuthnAndIsPassiveReturnsNoPassiveDespiteSession(t *testing.T) {
 
 func constrainedRequestURL(t *testing.T, test *ServerTest, force, passive bool) string {
 	t.Helper()
+
 	binding := test.SP.GetSSOBindingLocation(saml.HTTPRedirectBinding)
 	request, err := test.SP.MakeAuthenticationRequest(binding, saml.HTTPRedirectBinding, saml.HTTPPostBinding)
 	require.NoError(t, err)
+
 	if force {
 		request.ForceAuthn = &force
 	}
+
 	if passive {
 		request.IsPassive = &passive
 	}
+
 	u, err := request.Redirect("frob", &test.SP)
 	require.NoError(t, err)
+
 	return u.String()
 }
 
@@ -107,12 +113,15 @@ func loggedInCookie(t *testing.T, test *ServerTest) *http.Cookie {
 	t.Helper()
 	w := hardeningSubmitLogin(t, test, hardeningStartSSO(t, test), "hunter2")
 	hardeningAssertSAMLResponse(t, w, "frob")
+
 	for _, cookie := range w.Result().Cookies() {
 		if cookie.Name == "session" {
 			return cookie
 		}
 	}
+
 	t.Fatal("no session cookie")
+
 	return nil
 }
 
@@ -121,8 +130,10 @@ func serveWithCookie(test *ServerTest, target string, cookie *http.Cookie) *http
 	if cookie != nil {
 		r.AddCookie(cookie)
 	}
+
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, r)
+
 	return w
 }
 
@@ -131,5 +142,6 @@ func samlResponseXML(t *testing.T, w *httptest.ResponseRecorder) string {
 	assert.Equal(t, http.StatusOK, w.Code)
 	buf, err := base64.StdEncoding.DecodeString(hardeningHidden(t, w.Body.String(), "SAMLResponse"))
 	require.NoError(t, err)
+
 	return string(buf)
 }

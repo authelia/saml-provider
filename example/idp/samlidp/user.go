@@ -18,7 +18,7 @@ import (
 // populate user once the user has authenticated.
 type User struct {
 	Name              string   `json:"name"`
-	PlaintextPassword *string  `json:"password,omitempty"` // not stored
+	PlaintextPassword *string  `json:"password,omitempty"` // not stored.
 	HashedPassword    []byte   `json:"hashed_password,omitempty"`
 	Groups            []string `json:"groups,omitempty"`
 	Email             string   `json:"email,omitempty"`
@@ -39,6 +39,7 @@ func (s *Server) HandleListUsers(w http.ResponseWriter, _ *http.Request) {
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 
@@ -48,6 +49,7 @@ func (s *Server) HandleListUsers(w http.ResponseWriter, _ *http.Request) {
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 }
@@ -56,17 +58,22 @@ func (s *Server) HandleListUsers(w http.ResponseWriter, _ *http.Request) {
 // format. The HashedPassword and Revision fields are excluded.
 func (s *Server) HandleGetUser(w http.ResponseWriter, r *http.Request) {
 	user := User{}
+
 	err := s.Store.Get(fmt.Sprintf("/users/%s", r.PathValue("id")), &user)
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
+
 	user.HashedPassword = nil
 	user.Revision = ""
-	if err := json.NewEncoder(w).Encode(user); err != nil {
+
+	if err := json.NewEncoder(w).Encode(user); err != nil { //nolint:gosec // G117: the plaintext password is never stored.
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
 }
@@ -80,49 +87,60 @@ func (s *Server) HandlePutUser(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSONBody(r.Body, &user); err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		writeBodyError(w, err)
+
 		return
 	}
+
 	user.Name = r.PathValue("id")
 
 	// The email is the NameID of the user, so it must not be another user's.
 	s.usersMu.Lock()
 	defer s.usersMu.Unlock()
+
 	if user.Email != "" {
 		owner, err := s.emailOwner(user.Email, user.Name)
 		if err != nil {
 			s.logger.Printf("ERROR: %s", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 			return
 		}
+
 		if owner != "" {
 			s.logger.Printf("ERROR: the email of user %q is already the email of user %q", user.Name, owner)
 			http.Error(w, http.StatusText(http.StatusConflict), http.StatusConflict)
+
 			return
 		}
 	}
 
 	if user.PlaintextPassword != nil {
 		var err error
+
 		user.HashedPassword, err = bcrypt.GenerateFromPassword([]byte(*user.PlaintextPassword), bcrypt.DefaultCost)
 		if err != nil {
 			s.logger.Printf("ERROR: %s", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 			return
 		}
 	} else {
 		existingUser := User{}
+
 		err := s.Store.Get(fmt.Sprintf("/users/%s", r.PathValue("id")), &existingUser)
 		switch err {
 		case nil:
 			user.HashedPassword = existingUser.HashedPassword
 		case ErrNotFound:
-			// nop
+			// nop.
 		default:
 			s.logger.Printf("ERROR: %s", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 			return
 		}
 	}
+
 	user.PlaintextPassword = nil
 	user.Revision = rand.Text()
 
@@ -130,13 +148,17 @@ func (s *Server) HandlePutUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
+
 	if err := s.endUserSessions(user.Name); err != nil {
 		s.logger.Printf("ERROR: cannot end the sessions of the user: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -146,13 +168,17 @@ func (s *Server) HandleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logger.Printf("ERROR: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
+
 	if err := s.endUserSessions(r.PathValue("id")); err != nil {
 		s.logger.Printf("ERROR: cannot end the sessions of the user: %s", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -164,21 +190,26 @@ func (s *Server) endUserSessions(name string) error {
 	if err != nil {
 		return err
 	}
+
 	for _, id := range ids {
 		session := saml.Session{}
 		if err := s.Store.Get(fmt.Sprintf("/sessions/%s", id), &session); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
+
 			return err
 		}
+
 		if session.UserName != name {
 			continue
 		}
+
 		if err := s.Store.Delete(fmt.Sprintf("/sessions/%s", id)); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -189,21 +220,26 @@ func (s *Server) emailOwner(email, except string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	for _, name := range names {
 		if name == except {
 			continue
 		}
+
 		other := User{}
 		if err := s.Store.Get(fmt.Sprintf("/users/%s", name), &other); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
+
 			return "", err
 		}
+
 		if strings.EqualFold(other.Email, email) {
 			return name, nil
 		}
 	}
+
 	return "", nil
 }
 
@@ -214,23 +250,30 @@ func (s *Server) checkUserEmails() error {
 	if err != nil {
 		return err
 	}
+
 	slices.Sort(names)
+
 	type userEmail struct{ name, email string }
+
 	emails := make([]userEmail, 0, len(names))
 	for _, name := range names {
 		user := User{}
 		if err := s.Store.Get(fmt.Sprintf("/users/%s", name), &user); err != nil {
 			return err
 		}
+
 		if user.Email == "" {
 			continue
 		}
+
 		for _, other := range emails {
 			if strings.EqualFold(other.email, user.Email) {
 				return fmt.Errorf("users %q and %q have the same email, which is their NameID: change one of them in the store", other.name, name)
 			}
 		}
+
 		emails = append(emails, userEmail{name: name, email: user.Email})
 	}
+
 	return nil
 }

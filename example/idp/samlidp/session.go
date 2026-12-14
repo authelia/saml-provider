@@ -45,11 +45,13 @@ func (s *Server) GetSession(w http.ResponseWriter, r *http.Request, req *saml.Id
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return nil
 	}
+
 	if session != nil {
 		return session
 	}
 
 	s.sendLoginForm(w, req, "")
+
 	return nil
 }
 
@@ -65,6 +67,7 @@ func (s *Server) GetPassiveSession(r *http.Request, req *saml.IdpAuthnRequest) *
 		s.logger.Printf("ERROR: cannot read session: %s", err)
 		return nil
 	}
+
 	return session
 }
 
@@ -76,6 +79,7 @@ func (s *Server) GetForcedSession(w http.ResponseWriter, r *http.Request, req *s
 	}
 
 	s.sendLoginForm(w, req, "")
+
 	return nil
 }
 
@@ -93,6 +97,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 	if err := s.checkLoginOrigin(r); err != nil {
 		s.logger.Printf("ERROR: refused credentials from another origin: %s", err)
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+
 		return nil
 	}
 
@@ -101,12 +106,14 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 	if err := s.Store.Get(fmt.Sprintf("/users/%s", r.PostForm.Get("user")), &user); err != nil {
 		s.logger.Printf("ERROR: User %q doesn't exist", r.PostForm.Get("user"))
 		s.sendLoginForm(w, req, "Invalid username or password")
+
 		return nil
 	}
 
 	if err := bcrypt.CompareHashAndPassword(user.HashedPassword, []byte(r.PostForm.Get("password"))); err != nil {
 		s.logger.Printf("ERROR: Invalid password for user %q", r.PostForm.Get("user"))
 		s.sendLoginForm(w, req, "Invalid username or password")
+
 		return nil
 	}
 
@@ -117,7 +124,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 		ExpireTime: s.now().Add(sessionMaxAge),
 		Index:      hex.EncodeToString(randomBytes(32)),
 		UserName:   user.Name,
-		// nolint:gocritic // Groups should be a slice here.
+		//nolint:gocritic // Groups should be a slice here.
 		Groups:                user.Groups[:],
 		UserEmail:             user.Email,
 		UserCommonName:        user.CommonName,
@@ -125,6 +132,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 		UserGivenName:         user.GivenName,
 		UserScopedAffiliation: user.ScopedAffiliation,
 	}
+
 	stored := storedSession{Session: *session, UserRevision: user.Revision}
 	if err := s.Store.Put(fmt.Sprintf("/sessions/%s", session.ID), &stored); err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -134,6 +142,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 	http.SetCookie(w, s.sessionCookie(r, session.ID, int(sessionMaxAge.Seconds())))
 
 	s.logger.Printf("User %q authenticated successfully", r.PostForm.Get("user"))
+
 	return session
 }
 
@@ -154,10 +163,12 @@ func (s *Server) checkLoginOrigin(r *http.Request) error {
 	if origin == "" {
 		return nil
 	}
+
 	want := s.IDP.SSOURL.Scheme + "://" + s.IDP.SSOURL.Host
 	if !strings.EqualFold(origin, want) {
 		return fmt.Errorf("origin %q is not %q", origin, want)
 	}
+
 	return nil
 }
 
@@ -174,6 +185,7 @@ func (s *Server) existingSession(r *http.Request) (*saml.Session, error) {
 		if err == ErrNotFound {
 			return nil, nil
 		}
+
 		return nil, err
 	}
 
@@ -189,8 +201,10 @@ func (s *Server) existingSession(r *http.Request) (*saml.Session, error) {
 		if errors.Is(err, ErrNotFound) {
 			return nil, nil
 		}
+
 		return nil, err
 	}
+
 	if user.Revision != stored.UserRevision {
 		return nil, nil
 	}
@@ -203,6 +217,7 @@ func (s *Server) existingSession(r *http.Request) (*saml.Session, error) {
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
+
 	return &stored.Session, nil
 }
 
@@ -236,6 +251,7 @@ func (s *Server) sendLoginForm(w http.ResponseWriter, req *saml.IdpAuthnRequest,
 	if tmpl == nil {
 		tmpl = defaultLoginFormTemplate
 	}
+
 	values := req.ResumeFormValues()
 	data := struct {
 		Toast         string
@@ -266,21 +282,25 @@ func loginFormURL(req *saml.IdpAuthnRequest) string {
 	if len(req.RequestBuffer) != 0 {
 		return req.IDP.SSOURL.String()
 	}
+
 	if req.HTTPRequest != nil {
 		if shortcut := req.HTTPRequest.PathValue("shortcut"); shortcut != "" {
 			// These are decoded values chosen by whoever wrote the link, so they are escaped rather
 			// than cleaned to keep the form, and the password, on the shortcut's own path.
 			u := req.IDP.LoginURL
 			u.RawPath = u.EscapedPath()
+
 			for _, segment := range []string{shortcut, req.HTTPRequest.PathValue("suffix")} {
 				if segment != "" {
 					u.Path += "/" + segment
 					u.RawPath += "/" + url.PathEscape(segment)
 				}
 			}
+
 			return u.String()
 		}
 	}
+
 	return req.IDP.LoginURL.String()
 }
 
@@ -293,10 +313,12 @@ func (s *Server) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
+
 	session := s.GetSession(w, r, &saml.IdpAuthnRequest{IDP: &s.IDP})
 	if session == nil {
 		return
 	}
+
 	if err := json.NewEncoder(w).Encode(session); err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -325,11 +347,13 @@ func (s *Server) HandleListSessions(w http.ResponseWriter, _ *http.Request) {
 // object in JSON format.
 func (s *Server) HandleGetSession(w http.ResponseWriter, r *http.Request) {
 	session := saml.Session{}
+
 	err := s.Store.Get(fmt.Sprintf("/sessions/%s", r.PathValue("id")), &session)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+
 	if err := json.NewEncoder(w).Encode(session); err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -344,6 +368,7 @@ func (s *Server) HandleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 

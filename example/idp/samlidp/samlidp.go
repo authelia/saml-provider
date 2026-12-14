@@ -17,7 +17,7 @@ import (
 	"authelia.com/provider/saml"
 )
 
-// Options represent the parameters to New() for creating a new IDP server
+// Options represent the parameters to New() for creating a new IDP server.
 type Options struct {
 	URL         url.URL
 	Key         crypto.PrivateKey
@@ -124,17 +124,17 @@ type Options struct {
 // EntitiesDescriptor around it, so a service must be registered again with fresh metadata before then.
 type Server struct {
 	http.Handler
-	idpConfigMu       sync.RWMutex // protects calls into the IDP
-	usersMu           sync.Mutex   // serializes changes to users, so that emails stay unique
+	idpConfigMu       sync.RWMutex // protects calls into the IDP.
+	usersMu           sync.Mutex   // serializes changes to users, so that emails stay unique.
 	participantsMu    sync.Mutex   // serializes changes to the participants of a session, and its end.
 	logoutStatesMu    sync.Mutex   // serializes the conditional saves of logout states.
 	logger            *log.Logger
 	serviceProviders  map[string]*saml.EntityDescriptor
 	serviceIDs        map[string]string
-	IDP               saml.IdentityProvider // the underlying IDP
-	Store             Store                 // the data store
+	IDP               saml.IdentityProvider // the underlying IDP.
+	Store             Store                 // the data store.
 	LoginFormTemplate *template.Template
-	AdminAuthorizer   func(r *http.Request) bool // approves requests to the RESTful interfaces
+	AdminAuthorizer   func(r *http.Request) bool // approves requests to the RESTful interfaces.
 
 	// ServiceProviderMetadataVerifier verifies the signature of the metadata of a service before it is registered,
 	// when it is set.
@@ -152,7 +152,7 @@ const maxAdminBodySize = 1 << 20
 // original AuthnRequest, which must still be acceptable when the credentials arrive.
 const maxLoginDuration = 5 * time.Minute
 
-// New returns a new Server
+// New returns a new Server.
 func New(opts Options) (*Server, error) {
 	opts.URL.Path = strings.TrimSuffix(opts.URL.Path, "/")
 
@@ -164,6 +164,7 @@ func New(opts Options) (*Server, error) {
 	loginURL.Path += "/login"
 	logoutURL := opts.URL
 	logoutURL.Path += "/logout"
+
 	logr := opts.Logger
 	if logr == nil {
 		logr = log.Default()
@@ -226,10 +227,13 @@ func New(opts Options) (*Server, error) {
 	if err := s.initializeServices(); err != nil {
 		return nil, err
 	}
+
 	if err := s.checkUserEmails(); err != nil {
 		return nil, err
 	}
+
 	s.InitializeHTTP()
+
 	return s, nil
 }
 
@@ -243,6 +247,7 @@ func (s *Server) InitializeHTTP() {
 	mux.HandleFunc("GET /metadata", func(w http.ResponseWriter, r *http.Request) {
 		s.idpConfigMu.RLock()
 		defer s.idpConfigMu.RUnlock()
+
 		s.IDP.ServeMetadata(w, r)
 	})
 	mux.HandleFunc("/sso", func(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +268,7 @@ func (s *Server) InitializeHTTP() {
 				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 				return
 			}
+
 			r.Body = http.MaxBytesReader(w, r.Body, maxAdminBodySize)
 			handler(w, r)
 		})

@@ -55,6 +55,7 @@ func TestSessionFromEarlierUserRevisionIsNotUsed(t *testing.T) {
 	hardeningAddUser(t, test)
 	require.Equal(t, adminRequest(test, http.MethodPut, "/users/alice", `{"password":"hunter2","email":"alice@example.com"}`), http.StatusNoContent)
 	cookie := loggedInCookie(t, test)
+
 	var stale map[string]any
 	require.NoError(t, test.Store.Get("/sessions/"+cookie.Value, &stale))
 
@@ -66,6 +67,7 @@ func TestSessionFromEarlierUserRevisionIsNotUsed(t *testing.T) {
 func TestUserRevisionIsNotTakenFromTheRequest(t *testing.T) {
 	test := NewServerTest(t)
 	require.Equal(t, adminRequest(test, http.MethodPut, "/users/carol", `{"revision":"chosen"}`), http.StatusNoContent)
+
 	user := User{}
 	require.NoError(t, test.Store.Get("/users/carol", &user))
 	assert.True(t, user.Revision != "" && user.Revision != "chosen", user.Revision)
@@ -81,12 +83,14 @@ func addBobSession(t *testing.T, test *ServerTest) *http.Cookie {
 		CreateTime: testNow(),
 		ExpireTime: testNow().Add(time.Hour),
 	}))
+
 	return &http.Cookie{Name: "session", Value: "bob-session", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
 func adminRequest(test *ServerTest, method, path, body string) int {
 	w := httptest.NewRecorder()
 	test.Server.ServeHTTP(w, httptest.NewRequest(method, "https://idp.example.com"+path, strings.NewReader(body)))
+
 	return w.Code
 }
 

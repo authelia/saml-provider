@@ -54,6 +54,7 @@ func (tr *testRandomReader) Read(p []byte) (n int, err error) {
 		p[i] = tr.Next
 		tr.Next += 2
 	}
+
 	return len(p), nil
 }
 
@@ -62,6 +63,7 @@ func mustParseURL(s string) url.URL {
 	if err != nil {
 		panic(err)
 	}
+
 	return *rv
 }
 
@@ -70,10 +72,12 @@ func mustParsePrivateKey(pemStr []byte) crypto.PrivateKey {
 	if b == nil {
 		panic("cannot parse PEM")
 	}
+
 	k, err := x509.ParsePKCS1PrivateKey(b.Bytes)
 	if err != nil {
 		panic(err)
 	}
+
 	return k
 }
 
@@ -82,10 +86,12 @@ func mustParseCertificate(pemStr []byte) *x509.Certificate {
 	if b == nil {
 		panic("cannot parse PEM")
 	}
+
 	cert, err := x509.ParseCertificate(b.Bytes)
 	if err != nil {
 		panic(err)
 	}
+
 	return cert
 }
 
@@ -124,6 +130,7 @@ func NewServerTest(t *testing.T) *ServerTest {
 	test.Store = MemoryStore{}
 
 	var err error
+
 	test.Server, err = New(Options{
 		Clock:       testClock{},
 		Certificate: test.Certificate,
@@ -140,5 +147,6 @@ func NewServerTest(t *testing.T) *ServerTest {
 
 	test.SP.IDPMetadata = test.Server.IDP.Metadata()
 	test.Server.serviceProviders["https://sp.example.com/saml2/metadata"] = test.SP.Metadata()
+
 	return &test
 }

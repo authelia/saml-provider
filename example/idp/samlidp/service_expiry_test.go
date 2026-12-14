@@ -117,8 +117,10 @@ func expiryMetadata(entity, role, group string) string {
 		if value == "" {
 			return ""
 		}
+
 		return ` validUntil="` + value + `"`
 	}
+
 	metadata := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="` + expiryEntityID + `"` + attr(entity) + `>` +
 		`<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"` + attr(role) + `>` +
 		`<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://expiry.example.com/acs" index="1"/>` +
@@ -126,6 +128,7 @@ func expiryMetadata(entity, role, group string) string {
 	if group != "" {
 		metadata = `<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"` + attr(group) + `>` + metadata + `</EntitiesDescriptor>`
 	}
+
 	return metadata
 }
 
@@ -133,13 +136,16 @@ func putExpiryService(test *ServerTest, metadata string) int {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPut, "https://idp.example.com/services/expiry", strings.NewReader(metadata))
 	test.Server.ServeHTTP(w, r)
+
 	return w.Code
 }
 
 func idpInitiated(server *Server, cookie *http.Cookie) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/login/expiry", nil)
 	r.AddCookie(cookie)
+
 	w := httptest.NewRecorder()
 	server.IDP.ServeIDPInitiated(w, r, expiryEntityID, "")
+
 	return w
 }
