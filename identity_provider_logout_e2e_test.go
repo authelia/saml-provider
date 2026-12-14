@@ -28,332 +28,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-const propagationReturnURL = "https://idp.example.com/logged-out"
-
-// propagationSessionProvider is an in-memory SessionProvider which implements every interface of a propagated
-// logout. It records the order of the calls made to it, the sessions it terminates and the final LogoutResult.
-type propagationSessionProvider struct {
-	mockSessionProvider
-	memoryLogoutStateProvider
-
-	sessions        []*Session
-	participants    map[string][]SessionParticipant
-	closed          map[string]bool
-	participantsErr error
-	terminateErr    error
-
-	// saveErrAfter, if not zero, makes every save after that many fail with saveErrLater.
-	saveErrAfter int
-	saveErrLater error
-	saves        int
-
-	calls      []string
-	terminated []*Session
-
-	// stale, if set, is returned by the next LoadLogoutState in place of the stored state, as if the request had
-	// loaded it before a concurrent request saved a newer revision.
-	stale *LogoutState
-
-	// finished counts the calls of FinishLogout.
-	finished int
-
-	// writtenBeforeTerminate is set if the response had been written to when TerminateSession was called.
-	writtenBeforeTerminate bool
-
-	result *LogoutResult
-}
-
-func (p *propagationSessionProvider) GetLogoutSessions(_ *http.Request, _ *IdpLogoutRequest) ([]*Session, error) {
-	return p.sessions, nil
-}
-
-func (p *propagationSessionProvider) TerminateSession(w http.ResponseWriter, _ *http.Request, session *Session) error {
-	p.calls = append(p.calls, "terminate "+session.ID)
-	p.terminated = append(p.terminated, session)
-
-	if recorder, ok := w.(*httptest.ResponseRecorder); ok && (recorder.Header().Get("Location") != "" || recorder.Body.Len() != 0) {
-		p.writtenBeforeTerminate = true
-	}
-
-	return p.terminateErr
-}
-
-func (p *propagationSessionProvider) AddSessionParticipant(_ *http.Request, session *Session, participant SessionParticipant) error {
-	if p.closed[session.ID] {
-		return ErrSessionParticipantsClosed
-	}
-
-	p.participants[session.ID] = append(p.participants[session.ID], participant)
-
-	return nil
-}
-
-func (p *propagationSessionProvider) CloseSessionParticipants(_ *http.Request, session *Session) ([]SessionParticipant, error) {
-	p.calls = append(p.calls, "participants "+session.ID)
-
-	if p.participantsErr != nil {
-		return nil, p.participantsErr
-	}
-
-	if p.closed == nil {
-		p.closed = map[string]bool{}
-	}
-
-	p.closed[session.ID] = true
-
-	return p.participants[session.ID], nil
-}
-
-func (p *propagationSessionProvider) SessionParticipants(_ *http.Request, session *Session) ([]SessionParticipant, error) {
-	return p.participants[session.ID], nil
-}
-
-func (p *propagationSessionProvider) SaveLogoutState(r *http.Request, state *LogoutState) error {
-	p.calls = append(p.calls, "save")
-	p.saves++
-
-	if p.saveErrAfter != 0 && p.saves > p.saveErrAfter {
-		return p.saveErrLater
-	}
-
-	return p.memoryLogoutStateProvider.SaveLogoutState(r, state)
-}
-
-func (p *propagationSessionProvider) LoadLogoutState(r *http.Request, id string) (*LogoutState, error) {
-	if stale := p.stale; stale != nil {
-		p.stale = nil
-
-		return stale, nil
-	}
-
-	return p.memoryLogoutStateProvider.LoadLogoutState(r, id)
-}
-
-func (p *propagationSessionProvider) FinishLogout(w http.ResponseWriter, _ *http.Request, result *LogoutResult) {
-	p.result = result
-	p.finished++
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// withoutResultHandler hides the LogoutResultHandler of a propagationSessionProvider.
-type withoutResultHandler struct {
-	SessionProvider
-	LogoutSessionProvider
-	SessionParticipantProvider
-	LogoutStateProvider
-}
-
-// withoutLogoutState hides the LogoutStateProvider of a propagationSessionProvider.
-type withoutLogoutState struct {
-	SessionProvider
-	LogoutSessionProvider
-	SessionParticipantProvider
-}
-
-// propagationFixture is an identity provider with two service providers, A and B, which both took part in one
-// session.
-type propagationFixture struct {
-	test     *IdentityProviderTest
-	a, b     *ServiceProvider
-	provider *propagationSessionProvider
-	session  *Session
-}
-
-func newPropagationFixture(t *testing.T) *propagationFixture {
-	t.Helper()
-
-	test, _ := logoutTestIDP(t)
-	test.SP.LogoutBindings = []string{HTTPRedirectBinding}
-
-	b := test.SP
-	b.MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
-	b.AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
-	b.SloURL = mustParseURL("https://sp-b.example.com/saml2/slo")
-	b.Key, b.Certificate = propagationServiceProviderKey(t)
-
-	f := &propagationFixture{test: test, a: &test.SP, b: &b, session: &Session{ID: "session-one", NameID: "alice", Index: "index-one"}}
-
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			for _, sp := range []*ServiceProvider{f.a, f.b} {
-				if serviceProviderID == sp.MetadataURL.String() {
-					return sp.Metadata(), nil
-				}
-			}
-
-			return nil, os.ErrNotExist
-		},
-	}
-
-	f.provider = &propagationSessionProvider{sessions: []*Session{f.session}, participants: map[string][]SessionParticipant{}}
-	test.IDP.SessionProvider = f.provider
-
-	for i, sp := range []*ServiceProvider{f.a, f.b} {
-		require.NoError(t, f.provider.AddSessionParticipant(nil, f.session, SessionParticipant{
-			ServiceProviderEntityID: sp.MetadataURL.String(),
-			NameID: NameID{
-				Format:          string(PersistentNameIDFormat),
-				Value:           "alice",
-				NameQualifier:   test.IDP.Metadata().EntityID,
-				SPNameQualifier: sp.MetadataURL.String(),
-			},
-			SessionIndex: f.session.Index,
-			IssueInstant: TimeNow().Add(time.Duration(i) * time.Second),
-		}))
-	}
-
-	return f
-}
-
-// propagationServiceProviderKey returns a signing key and certificate for a second service provider, as the
-// fixtures share one key.
-func propagationServiceProviderKey(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp-b"},
-		NotBefore:    time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
-		NotAfter:     time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	certificate, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return key, certificate
-}
-
-func (f *propagationFixture) startLogout(t *testing.T) *httptest.ResponseRecorder {
-	t.Helper()
-
-	w := httptest.NewRecorder()
-	require.NoError(t, f.test.IDP.StartLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), f.session, propagationReturnURL))
-
-	return w
-}
-
-// sentLogoutRequest returns where the identity provider sent a LogoutRequest, with its SAMLRequest and RelayState
-// in the query. A request on the HTTP-POST binding is in the query as it was in the form, without SigAlg.
-func sentLogoutRequest(t *testing.T, w *httptest.ResponseRecorder) *url.URL {
-	t.Helper()
-
-	if w.Code == http.StatusFound {
-		location, err := url.Parse(w.Header().Get("Location"))
-		require.NoError(t, err)
-
-		return location
-	}
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-	body := w.Body.String()
-	attribute := func(marker string) string {
-		start := strings.Index(body, marker)
-		require.True(t, start >= 0, "no %s in %q", marker, body)
-		value, _, _ := strings.Cut(body[start+len(marker):], `"`)
-
-		return html.UnescapeString(value)
-	}
-
-	location, err := url.Parse(attribute(`action="`))
-	require.NoError(t, err)
-
-	location.RawQuery = url.Values{
-		"SAMLRequest": {attribute(`name="SAMLRequest" value="`)},
-		"RelayState":  {attribute(`name="RelayState" value="`)},
-	}.Encode()
-
-	return location
-}
-
-// respondAsSP is the service provider at location: it verifies the identity provider's LogoutRequest, checks that
-// it names alice's session, and returns its signed HTTP-Redirect LogoutResponse.
-func respondAsSP(t *testing.T, sp *ServiceProvider, location *url.URL) *http.Request {
-	t.Helper()
-
-	return respondAsSPWithStatus(t, sp, location, StatusSuccess)
-}
-
-func respondAsSPWithStatus(t *testing.T, sp *ServiceProvider, location *url.URL, status string) *http.Request {
-	t.Helper()
-
-	return respondAsSPWithStatusCode(t, sp, location, StatusCode{Value: status})
-}
-
-// respondAsSPWithStatusCode is respondAsSP answering with the status code, which may have a second-level code.
-func respondAsSPWithStatusCode(t *testing.T, sp *ServiceProvider, location *url.URL, code StatusCode) *http.Request {
-	t.Helper()
-
-	return respondAsSPForNameID(t, sp, location, code, "alice")
-}
-
-// respondAsSPForNameID is respondAsSPWithStatusCode for a LogoutRequest that names the NameID value.
-func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, code StatusCode, value string) *http.Request {
-	t.Helper()
-
-	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, sp.SloURL.String())
-
-	certificates, err := sp.getIDPSigningCerts()
-	require.NoError(t, err)
-
-	encoded, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))
-	require.NoError(t, err)
-
-	var request LogoutRequest
-
-	if location.Query().Has("SigAlg") {
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys(certificates), anySignaturePolicy))
-
-		buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(encoded)))
-		require.NoError(t, err)
-		require.NoError(t, xml.Unmarshal(buf, &request))
-	} else {
-		doc := etree.NewDocument()
-		require.NoError(t, doc.ReadFromBytes(encoded))
-		verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
-		require.NoError(t, err)
-		require.NoError(t, unmarshalElement(verified, &request))
-	}
-
-	require.NotNil(t, request.NameID)
-	assert.Equal(t, request.NameID.Value, value)
-	assert.Equal(t, request.NameID.SPNameQualifier, sp.MetadataURL.String())
-	assert.Equal(t, request.SessionIndexes, []SessionIndex{{Value: "index-one"}})
-	assert.Equal(t, request.Destination, sp.SloURL.String())
-
-	relayState := location.Query().Get("RelayState")
-
-	var u *url.URL
-
-	if code.Value == StatusSuccess && code.StatusCode == nil {
-		u, err = sp.MakeRedirectLogoutResponse(request.ID, relayState)
-		require.NoError(t, err)
-	} else {
-		response, err := sp.MakeLogoutResponse(sp.GetSLOBindingLocation(HTTPRedirectBinding), request.ID)
-		require.NoError(t, err)
-
-		response.Status.StatusCode = code
-		u, err = response.Redirect(relayState, sp)
-		require.NoError(t, err)
-	}
-
-	return httptest.NewRequest(http.MethodGet, u.String(), nil)
-}
-
-// participantOutcomes returns the outcome of each participant, by entity ID.
-func participantOutcomes(participants []LogoutParticipant) map[string]LogoutOutcome {
-	outcomes := map[string]LogoutOutcome{}
-	for _, participant := range participants {
-		outcomes[participant.ServiceProviderEntityID] = participant.Outcome
-	}
-
-	return outcomes
-}
-
 func TestStartLogoutVisitsEveryParticipant(t *testing.T) {
 	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding} {
 		t.Run(binding, func(t *testing.T) {
@@ -365,8 +39,6 @@ func TestStartLogoutVisitsEveryParticipant(t *testing.T) {
 			assert.False(t, f.provider.writtenBeforeTerminate)
 			assert.Equal(t, f.provider.terminated, []*Session{f.session})
 
-			// The participants were closed when the logout began, so a service provider can't be added that the
-			// logout won't reach.
 			err := f.provider.AddSessionParticipant(nil, f.session, SessionParticipant{ServiceProviderEntityID: "https://sp-c.example.com"})
 			assert.True(t, errors.Is(err, ErrSessionParticipantsClosed))
 
@@ -528,15 +200,6 @@ func TestStartLogoutSaveFailureDuringSequenceFinishes(t *testing.T) {
 	assert.Len(t, f.provider.result.Participants, 2)
 }
 
-// serveSLOFromA sends A's signed LogoutRequest, and returns the answer and the ID of the request.
-func (f *propagationFixture) serveSLOFromA(t *testing.T) (*httptest.ResponseRecorder, string) {
-	t.Helper()
-
-	r, id := redirectLogoutRequest(t, f.a, nil)
-
-	return serveSLO(f.test, r), id
-}
-
 func TestServeSLOPropagates(t *testing.T) {
 	f := newPropagationFixture(t)
 
@@ -621,7 +284,6 @@ func TestServeSLOPartialWhenSaveFailsDuringSequence(t *testing.T) {
 	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}))
 	assert.Equal(t, f.provider.terminated, []*Session{f.session})
 
-	// The state couldn't be claimed, so it is left to expire rather than deleted, as it may be a newer revision.
 	assert.Len(t, f.provider.deleted, 0)
 }
 
@@ -707,7 +369,6 @@ func TestServeSLOResponseReplayedLeavesOutstandingParticipant(t *testing.T) {
 	stateID := toB.Query().Get("RelayState")
 	before := *f.provider.states[stateID]
 
-	// A's response is resubmitted while the request to B is outstanding.
 	w = serveSLO(f.test, httptest.NewRequest(http.MethodGet, stale.URL.String(), nil))
 	assert.Equal(t, w.Code, http.StatusBadRequest)
 	assert.Nil(t, f.provider.result)
@@ -717,7 +378,6 @@ func TestServeSLOResponseReplayedLeavesOutstandingParticipant(t *testing.T) {
 	assert.Equal(t, after.PendingRequestID, before.PendingRequestID)
 	assert.Equal(t, after.Participants[1].Outcome, LogoutOutcomePending)
 
-	// B's own response is still accepted.
 	w = serveSLO(f.test, respondAsSP(t, f.b, toB))
 	assert.Equal(t, w.Code, http.StatusNoContent)
 	require.NotNil(t, f.provider.result)
@@ -731,7 +391,6 @@ func TestServeSLOResponseConcurrentCopiesConflict(t *testing.T) {
 	fromA := respondAsSP(t, f.a, sentLogoutRequest(t, w))
 	stateID := fromA.URL.Query().Get("RelayState")
 
-	// Two copies of A's response load the same revision; the first advances the logout to B.
 	stale, err := f.provider.memoryLogoutStateProvider.LoadLogoutState(nil, stateID)
 	require.NoError(t, err)
 
@@ -739,15 +398,12 @@ func TestServeSLOResponseConcurrentCopiesConflict(t *testing.T) {
 	toB := sentLogoutRequest(t, w)
 	advanced := *f.provider.states[stateID]
 
-	// The second can't overwrite that progress with a request to B of its own.
 	f.provider.stale = stale
 	w = serveSLO(f.test, httptest.NewRequest(http.MethodGet, fromA.URL.String(), nil))
 	assert.Equal(t, w.Code, http.StatusConflict)
 	assert.Equal(t, f.provider.states[stateID].Revision, advanced.Revision)
 	assert.Equal(t, f.provider.states[stateID].PendingRequestID, advanced.PendingRequestID)
 
-	// Two copies of B's response: the first finishes the logout, and the second can't finish it again or recreate the
-	// deleted state.
 	fromB := respondAsSP(t, f.b, toB)
 	stale, err = f.provider.memoryLogoutStateProvider.LoadLogoutState(nil, stateID)
 	require.NoError(t, err)
@@ -762,32 +418,6 @@ func TestServeSLOResponseConcurrentCopiesConflict(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusConflict)
 	assert.Equal(t, f.provider.finished, 1)
 	assert.Len(t, f.provider.states, 0)
-}
-
-// postedInstead returns the LogoutResponse of the HTTP-Redirect request r on the HTTP-POST binding instead, with an
-// enveloped signature by sp.
-func postedInstead(t *testing.T, sp *ServiceProvider, r *http.Request) *http.Request {
-	t.Helper()
-
-	compressed, err := base64.StdEncoding.DecodeString(r.URL.Query().Get("SAMLResponse"))
-	require.NoError(t, err)
-	buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(compressed)))
-	require.NoError(t, err)
-
-	var response LogoutResponse
-	require.NoError(t, xml.Unmarshal(buf, &response))
-	require.NoError(t, sp.SignLogoutResponse(&response))
-
-	doc := etree.NewDocument()
-	doc.SetRoot(response.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLResponse": {base64.StdEncoding.EncodeToString(body)}, "RelayState": {r.URL.Query().Get("RelayState")}}
-	posted := httptest.NewRequest(http.MethodPost, logoutTestSLOURL, strings.NewReader(form.Encode()))
-	posted.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	return posted
 }
 
 func TestServeSLOResponsePost(t *testing.T) {
@@ -838,10 +468,389 @@ func TestServeSLOResponderWhenPropagationCannotBeginAndTerminationFails(t *testi
 	assert.Equal(t, f.provider.terminated, []*Session{f.session})
 }
 
-// matchingLogoutSessionProvider returns only the sessions that the request matches through MatchesSession, as a
-// real LogoutSessionProvider does. A session that doesn't match is left out, also for a service provider that is
-// not a participant of it, and any other error that wraps another, which is a failure to load what the match needs,
-// such as the participants, is returned.
+func TestServeSLOMatchesTransientNameIDThroughParticipant(t *testing.T) {
+	f := newPropagationFixture(t)
+	f.test.IDP.SessionProvider = matchingLogoutSessionProvider{f.provider}
+	f.provider.participants = map[string][]SessionParticipant{}
+
+	issued := f.sso(t, f.a, nil)
+	require.True(t, issued.Value != f.session.NameID, "the fallback is only exercised when the NameID is not that of the session")
+	require.Len(t, f.provider.participants[f.session.ID], 1)
+
+	f.sloWithNameID(t, f.a, issued)
+}
+
+func TestServeSLOMatchesAffiliationNameIDThroughParticipant(t *testing.T) {
+	f := newPropagationFixture(t)
+	withAffiliation(f.test, nil)
+	f.test.IDP.SessionProvider = matchingLogoutSessionProvider{f.provider}
+	f.provider.participants = map[string][]SessionParticipant{}
+
+	affiliation := testAffiliationID
+	issued := f.sso(t, f.a, &NameIDPolicy{SPNameQualifier: &affiliation})
+	require.Equal(t, issued.SPNameQualifier, testAffiliationID)
+
+	f.sloWithNameID(t, f.a, issued)
+}
+
+func TestStartLogoutSendsOneRequestForRepeatedTransientSSO(t *testing.T) {
+	f := newPropagationFixture(t)
+	f.provider.participants = map[string][]SessionParticipant{}
+
+	first := f.sso(t, f.a, nil)
+	second := f.sso(t, f.a, nil)
+	assert.Equal(t, first.Format, string(TransientNameIDFormat))
+	assert.True(t, first.Value != f.session.NameID)
+	assert.Equal(t, first, second)
+	require.Len(t, f.provider.participants[f.session.ID], 2)
+
+	w := f.startLogout(t)
+	w = serveSLO(f.test, respondAsSPForNameID(t, f.a, sentLogoutRequest(t, w), StatusCode{Value: StatusSuccess}, first.Value))
+	assert.Equal(t, w.Code, http.StatusNoContent, "body: %s", w.Body.String())
+
+	require.NotNil(t, f.provider.result)
+	assert.Len(t, f.provider.result.Participants, 1)
+	assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
+		f.a.MetadataURL.String(): LogoutOutcomeSuccess,
+	})
+}
+
+type propagationSessionProvider struct {
+	mockSessionProvider
+	memoryLogoutStateProvider
+
+	sessions        []*Session
+	participants    map[string][]SessionParticipant
+	closed          map[string]bool
+	participantsErr error
+	terminateErr    error
+
+	saveErrAfter int
+	saveErrLater error
+	saves        int
+
+	calls      []string
+	terminated []*Session
+
+	stale *LogoutState
+
+	finished int
+
+	writtenBeforeTerminate bool
+
+	result *LogoutResult
+}
+
+func (p *propagationSessionProvider) GetLogoutSessions(_ *http.Request, _ *IdpLogoutRequest) ([]*Session, error) {
+	return p.sessions, nil
+}
+
+func (p *propagationSessionProvider) TerminateSession(w http.ResponseWriter, _ *http.Request, session *Session) error {
+	p.calls = append(p.calls, "terminate "+session.ID)
+	p.terminated = append(p.terminated, session)
+
+	if recorder, ok := w.(*httptest.ResponseRecorder); ok && (recorder.Header().Get("Location") != "" || recorder.Body.Len() != 0) {
+		p.writtenBeforeTerminate = true
+	}
+
+	return p.terminateErr
+}
+
+func (p *propagationSessionProvider) AddSessionParticipant(_ *http.Request, session *Session, participant SessionParticipant) error {
+	if p.closed[session.ID] {
+		return ErrSessionParticipantsClosed
+	}
+
+	p.participants[session.ID] = append(p.participants[session.ID], participant)
+
+	return nil
+}
+
+func (p *propagationSessionProvider) CloseSessionParticipants(_ *http.Request, session *Session) ([]SessionParticipant, error) {
+	p.calls = append(p.calls, "participants "+session.ID)
+
+	if p.participantsErr != nil {
+		return nil, p.participantsErr
+	}
+
+	if p.closed == nil {
+		p.closed = map[string]bool{}
+	}
+
+	p.closed[session.ID] = true
+
+	return p.participants[session.ID], nil
+}
+
+func (p *propagationSessionProvider) SessionParticipants(_ *http.Request, session *Session) ([]SessionParticipant, error) {
+	return p.participants[session.ID], nil
+}
+
+func (p *propagationSessionProvider) SaveLogoutState(r *http.Request, state *LogoutState) error {
+	p.calls = append(p.calls, "save")
+	p.saves++
+
+	if p.saveErrAfter != 0 && p.saves > p.saveErrAfter {
+		return p.saveErrLater
+	}
+
+	return p.memoryLogoutStateProvider.SaveLogoutState(r, state)
+}
+
+func (p *propagationSessionProvider) LoadLogoutState(r *http.Request, id string) (*LogoutState, error) {
+	if stale := p.stale; stale != nil {
+		p.stale = nil
+
+		return stale, nil
+	}
+
+	return p.memoryLogoutStateProvider.LoadLogoutState(r, id)
+}
+
+func (p *propagationSessionProvider) FinishLogout(w http.ResponseWriter, _ *http.Request, result *LogoutResult) {
+	p.result = result
+	p.finished++
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type withoutResultHandler struct {
+	SessionProvider
+	LogoutSessionProvider
+	SessionParticipantProvider
+	LogoutStateProvider
+}
+
+type withoutLogoutState struct {
+	SessionProvider
+	LogoutSessionProvider
+	SessionParticipantProvider
+}
+
+type propagationFixture struct {
+	test     *IdentityProviderTest
+	a, b     *ServiceProvider
+	provider *propagationSessionProvider
+	session  *Session
+}
+
+func newPropagationFixture(t *testing.T) *propagationFixture {
+	t.Helper()
+
+	test, _ := logoutTestIDP(t)
+	test.SP.LogoutBindings = []string{HTTPRedirectBinding}
+
+	b := test.SP
+	b.MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
+	b.AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
+	b.SloURL = mustParseURL("https://sp-b.example.com/saml2/slo")
+	b.Key, b.Certificate = propagationServiceProviderKey(t)
+
+	f := &propagationFixture{test: test, a: &test.SP, b: &b, session: &Session{ID: "session-one", NameID: "alice", Index: "index-one"}}
+
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			for _, sp := range []*ServiceProvider{f.a, f.b} {
+				if serviceProviderID == sp.MetadataURL.String() {
+					return sp.Metadata(), nil
+				}
+			}
+
+			return nil, os.ErrNotExist
+		},
+	}
+
+	f.provider = &propagationSessionProvider{sessions: []*Session{f.session}, participants: map[string][]SessionParticipant{}}
+	test.IDP.SessionProvider = f.provider
+
+	for i, sp := range []*ServiceProvider{f.a, f.b} {
+		require.NoError(t, f.provider.AddSessionParticipant(nil, f.session, SessionParticipant{
+			ServiceProviderEntityID: sp.MetadataURL.String(),
+			NameID: NameID{
+				Format:          string(PersistentNameIDFormat),
+				Value:           "alice",
+				NameQualifier:   test.IDP.Metadata().EntityID,
+				SPNameQualifier: sp.MetadataURL.String(),
+			},
+			SessionIndex: f.session.Index,
+			IssueInstant: TimeNow().Add(time.Duration(i) * time.Second),
+		}))
+	}
+
+	return f
+}
+
+func propagationServiceProviderKey(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "sp-b"},
+		NotBefore:    time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
+		NotAfter:     time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	require.NoError(t, err)
+	certificate, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return key, certificate
+}
+
+func (f *propagationFixture) startLogout(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+
+	w := httptest.NewRecorder()
+	require.NoError(t, f.test.IDP.StartLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), f.session, propagationReturnURL))
+
+	return w
+}
+
+func sentLogoutRequest(t *testing.T, w *httptest.ResponseRecorder) *url.URL {
+	t.Helper()
+
+	if w.Code == http.StatusFound {
+		location, err := url.Parse(w.Header().Get("Location"))
+		require.NoError(t, err)
+
+		return location
+	}
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+	body := w.Body.String()
+	attribute := func(marker string) string {
+		start := strings.Index(body, marker)
+		require.True(t, start >= 0, "no %s in %q", marker, body)
+		value, _, _ := strings.Cut(body[start+len(marker):], `"`)
+
+		return html.UnescapeString(value)
+	}
+
+	location, err := url.Parse(attribute(`action="`))
+	require.NoError(t, err)
+
+	location.RawQuery = url.Values{
+		"SAMLRequest": {attribute(`name="SAMLRequest" value="`)},
+		"RelayState":  {attribute(`name="RelayState" value="`)},
+	}.Encode()
+
+	return location
+}
+
+func respondAsSP(t *testing.T, sp *ServiceProvider, location *url.URL) *http.Request {
+	t.Helper()
+
+	return respondAsSPWithStatus(t, sp, location, StatusSuccess)
+}
+
+func respondAsSPWithStatus(t *testing.T, sp *ServiceProvider, location *url.URL, status string) *http.Request {
+	t.Helper()
+
+	return respondAsSPWithStatusCode(t, sp, location, StatusCode{Value: status})
+}
+
+func respondAsSPWithStatusCode(t *testing.T, sp *ServiceProvider, location *url.URL, code StatusCode) *http.Request {
+	t.Helper()
+
+	return respondAsSPForNameID(t, sp, location, code, "alice")
+}
+
+func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, code StatusCode, value string) *http.Request {
+	t.Helper()
+
+	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, sp.SloURL.String())
+
+	certificates, err := sp.getIDPSigningCerts()
+	require.NoError(t, err)
+
+	encoded, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))
+	require.NoError(t, err)
+
+	var request LogoutRequest
+
+	if location.Query().Has("SigAlg") {
+		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys(certificates), anySignaturePolicy))
+
+		buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(encoded)))
+		require.NoError(t, err)
+		require.NoError(t, xml.Unmarshal(buf, &request))
+	} else {
+		doc := etree.NewDocument()
+		require.NoError(t, doc.ReadFromBytes(encoded))
+		verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
+		require.NoError(t, err)
+		require.NoError(t, unmarshalElement(verified, &request))
+	}
+
+	require.NotNil(t, request.NameID)
+	assert.Equal(t, request.NameID.Value, value)
+	assert.Equal(t, request.NameID.SPNameQualifier, sp.MetadataURL.String())
+	assert.Equal(t, request.SessionIndexes, []SessionIndex{{Value: "index-one"}})
+	assert.Equal(t, request.Destination, sp.SloURL.String())
+
+	relayState := location.Query().Get("RelayState")
+
+	var u *url.URL
+
+	if code.Value == StatusSuccess && code.StatusCode == nil {
+		u, err = sp.MakeRedirectLogoutResponse(request.ID, relayState)
+		require.NoError(t, err)
+	} else {
+		response, err := sp.MakeLogoutResponse(sp.GetSLOBindingLocation(HTTPRedirectBinding), request.ID)
+		require.NoError(t, err)
+
+		response.Status.StatusCode = code
+		u, err = response.Redirect(relayState, sp)
+		require.NoError(t, err)
+	}
+
+	return httptest.NewRequest(http.MethodGet, u.String(), nil)
+}
+
+func participantOutcomes(participants []LogoutParticipant) map[string]LogoutOutcome {
+	outcomes := map[string]LogoutOutcome{}
+	for _, participant := range participants {
+		outcomes[participant.ServiceProviderEntityID] = participant.Outcome
+	}
+
+	return outcomes
+}
+
+func (f *propagationFixture) serveSLOFromA(t *testing.T) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+
+	r, id := redirectLogoutRequest(t, f.a, nil)
+
+	return serveSLO(f.test, r), id
+}
+
+func postedInstead(t *testing.T, sp *ServiceProvider, r *http.Request) *http.Request {
+	t.Helper()
+
+	compressed, err := base64.StdEncoding.DecodeString(r.URL.Query().Get("SAMLResponse"))
+	require.NoError(t, err)
+	buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(compressed)))
+	require.NoError(t, err)
+
+	var response LogoutResponse
+	require.NoError(t, xml.Unmarshal(buf, &response))
+	require.NoError(t, sp.SignLogoutResponse(&response))
+
+	doc := etree.NewDocument()
+	doc.SetRoot(response.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLResponse": {base64.StdEncoding.EncodeToString(body)}, "RelayState": {r.URL.Query().Get("RelayState")}}
+	posted := httptest.NewRequest(http.MethodPost, logoutTestSLOURL, strings.NewReader(form.Encode()))
+	posted.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	return posted
+}
+
 type matchingLogoutSessionProvider struct {
 	*propagationSessionProvider
 }
@@ -864,8 +873,6 @@ func (p matchingLogoutSessionProvider) GetLogoutSessions(r *http.Request, req *I
 	return matched, nil
 }
 
-// sso sends sp's AuthnRequest to the identity provider, for the session of the fixture, and returns the NameID of
-// the assertion. The request has policy if it is not nil, and otherwise the default of the service provider.
 func (f *propagationFixture) sso(t *testing.T, sp *ServiceProvider, policy *NameIDPolicy) NameID {
 	t.Helper()
 
@@ -896,7 +903,6 @@ func (f *propagationFixture) sso(t *testing.T, sp *ServiceProvider, policy *Name
 	f.test.IDP.ServeSSO(w, r)
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
-	// The assertion is encrypted to the service provider.
 	posted, response := postedResponse(t, w.Body.String())
 	require.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 
@@ -910,8 +916,6 @@ func (f *propagationFixture) sso(t *testing.T, sp *ServiceProvider, policy *Name
 	return *assertion.Subject.NameID
 }
 
-// sloWithNameID sends sp's signed LogoutRequest for nameID to the identity provider, and checks that it is
-// answered with Success.
 func (f *propagationFixture) sloWithNameID(t *testing.T, sp *ServiceProvider, nameID NameID) {
 	t.Helper()
 
@@ -926,56 +930,4 @@ func (f *propagationFixture) sloWithNameID(t *testing.T, sp *ServiceProvider, na
 	assert.Equal(t, logoutResponse.Status.StatusCode.Value, StatusSuccess)
 	assert.NoError(t, sp.ValidateLogoutResponseRedirect(location, []string{id}))
 	assert.Equal(t, f.provider.terminated, []*Session{f.session})
-}
-
-func TestServeSLOMatchesTransientNameIDThroughParticipant(t *testing.T) {
-	f := newPropagationFixture(t)
-	f.test.IDP.SessionProvider = matchingLogoutSessionProvider{f.provider}
-	f.provider.participants = map[string][]SessionParticipant{}
-
-	// The session leaves the format open, so ServeSSO issues a random transient NameID.
-	issued := f.sso(t, f.a, nil)
-	require.True(t, issued.Value != f.session.NameID, "the fallback is only exercised when the NameID is not that of the session")
-	require.Len(t, f.provider.participants[f.session.ID], 1)
-
-	f.sloWithNameID(t, f.a, issued)
-}
-
-// A NameID qualified by an affiliation that the request named is found through the participant, and ends the
-// session (SAMLCore §3.4.1.1, §3.7.3.2).
-func TestServeSLOMatchesAffiliationNameIDThroughParticipant(t *testing.T) {
-	f := newPropagationFixture(t)
-	withAffiliation(f.test, nil)
-	f.test.IDP.SessionProvider = matchingLogoutSessionProvider{f.provider}
-	f.provider.participants = map[string][]SessionParticipant{}
-
-	affiliation := testAffiliationID
-	issued := f.sso(t, f.a, &NameIDPolicy{SPNameQualifier: &affiliation})
-	require.Equal(t, issued.SPNameQualifier, testAffiliationID)
-
-	f.sloWithNameID(t, f.a, issued)
-}
-
-// A service provider that receives several assertions in a session receives one transient NameID, so a logout
-// sends it one LogoutRequest rather than one for each assertion.
-func TestStartLogoutSendsOneRequestForRepeatedTransientSSO(t *testing.T) {
-	f := newPropagationFixture(t)
-	f.provider.participants = map[string][]SessionParticipant{}
-
-	first := f.sso(t, f.a, nil)
-	second := f.sso(t, f.a, nil)
-	assert.Equal(t, first.Format, string(TransientNameIDFormat))
-	assert.True(t, first.Value != f.session.NameID)
-	assert.Equal(t, first, second)
-	require.Len(t, f.provider.participants[f.session.ID], 2)
-
-	w := f.startLogout(t)
-	w = serveSLO(f.test, respondAsSPForNameID(t, f.a, sentLogoutRequest(t, w), StatusCode{Value: StatusSuccess}, first.Value))
-	assert.Equal(t, w.Code, http.StatusNoContent, "body: %s", w.Body.String())
-
-	require.NotNil(t, f.provider.result)
-	assert.Len(t, f.provider.result.Participants, 1)
-	assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
-		f.a.MetadataURL.String(): LogoutOutcomeSuccess,
-	})
 }

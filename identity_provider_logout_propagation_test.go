@@ -22,66 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// memoryLogoutStateProvider is an in-memory LogoutStateProvider.
-type memoryLogoutStateProvider struct {
-	states  map[string]*LogoutState
-	saveErr error
-	deleted []string
-}
-
-func (p *memoryLogoutStateProvider) SaveLogoutState(_ *http.Request, state *LogoutState) error {
-	if p.saveErr != nil {
-		return p.saveErr
-	}
-
-	if p.states == nil {
-		p.states = map[string]*LogoutState{}
-	}
-
-	if stored, ok := p.states[state.ID]; (ok && stored.Revision+1 != state.Revision) || (!ok && state.Revision != 1) {
-		return ErrLogoutStateConflict
-	}
-
-	saved := *state
-	saved.Participants = append([]LogoutParticipant(nil), state.Participants...)
-	p.states[state.ID] = &saved
-
-	return nil
-}
-
-func (p *memoryLogoutStateProvider) LoadLogoutState(_ *http.Request, id string) (*LogoutState, error) {
-	state, ok := p.states[id]
-	if !ok {
-		return nil, os.ErrNotExist
-	}
-
-	loaded := *state
-	loaded.Participants = append([]LogoutParticipant(nil), state.Participants...)
-
-	return &loaded, nil
-}
-
-func (p *memoryLogoutStateProvider) DeleteLogoutState(_ *http.Request, id string) error {
-	p.deleted = append(p.deleted, id)
-	delete(p.states, id)
-
-	return nil
-}
-
-func propagationState(entityIDs ...string) *LogoutState {
-	state := &LogoutState{ID: "state-id", ExpireTime: TimeNow().Add(time.Minute), Current: -1}
-
-	for _, id := range entityIDs {
-		state.Participants = append(state.Participants, LogoutParticipant{
-			ServiceProviderEntityID: id,
-			NameID:                  NameID{Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", Value: "alice"},
-			SessionIndexes:          []string{"index-one", "index-two"},
-		})
-	}
-
-	return state
-}
-
 func TestContinueLogoutRedirect(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	provider := &memoryLogoutStateProvider{}
@@ -225,7 +165,6 @@ func TestContinueLogoutSaveFailureFinishes(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusFound)
 	assert.Equal(t, w.Header().Get("Location"), "https://idp.example.com/done")
 
-	// The state couldn't be claimed, so it is left to expire rather than deleted, as it may be a newer revision.
 	assert.Len(t, provider.deleted, 0)
 
 	for _, participant := range state.Participants {
@@ -258,7 +197,6 @@ func TestContinueLogoutSigningFailureFinishes(t *testing.T) {
 func TestFinishLogoutSaveFailureKeepsNewerState(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 
-	// Another request has advanced the logout to a newer revision than the one this request loaded.
 	newer := propagationState(test.SP.MetadataURL.String())
 	newer.Revision, newer.Current, newer.PendingRequestID = 5, 0, "id-newer"
 	provider := &memoryLogoutStateProvider{states: map[string]*LogoutState{newer.ID: newer}}
@@ -268,7 +206,6 @@ func TestFinishLogoutSaveFailureKeepsNewerState(t *testing.T) {
 	stale.Participants[0].Outcome = LogoutOutcomeSuccess
 	stale.ReturnURL = "https://idp.example.com/done"
 
-	// The save fails for a reason other than a conflict, so this request can't tell that the state is newer.
 	provider.saveErr = errors.New("boom")
 
 	w := httptest.NewRecorder()
@@ -277,4 +214,63 @@ func TestFinishLogoutSaveFailureKeepsNewerState(t *testing.T) {
 	assert.Len(t, provider.deleted, 0)
 	require.NotNil(t, provider.states[newer.ID])
 	assert.Equal(t, provider.states[newer.ID].PendingRequestID, "id-newer")
+}
+
+type memoryLogoutStateProvider struct {
+	states  map[string]*LogoutState
+	saveErr error
+	deleted []string
+}
+
+func (p *memoryLogoutStateProvider) SaveLogoutState(_ *http.Request, state *LogoutState) error {
+	if p.saveErr != nil {
+		return p.saveErr
+	}
+
+	if p.states == nil {
+		p.states = map[string]*LogoutState{}
+	}
+
+	if stored, ok := p.states[state.ID]; (ok && stored.Revision+1 != state.Revision) || (!ok && state.Revision != 1) {
+		return ErrLogoutStateConflict
+	}
+
+	saved := *state
+	saved.Participants = append([]LogoutParticipant(nil), state.Participants...)
+	p.states[state.ID] = &saved
+
+	return nil
+}
+
+func (p *memoryLogoutStateProvider) LoadLogoutState(_ *http.Request, id string) (*LogoutState, error) {
+	state, ok := p.states[id]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+
+	loaded := *state
+	loaded.Participants = append([]LogoutParticipant(nil), state.Participants...)
+
+	return &loaded, nil
+}
+
+func (p *memoryLogoutStateProvider) DeleteLogoutState(_ *http.Request, id string) error {
+	p.deleted = append(p.deleted, id)
+	delete(p.states, id)
+
+	return nil
+}
+
+func propagationState(entityIDs ...string) *LogoutState {
+	state := &LogoutState{ID: "state-id", ExpireTime: TimeNow().Add(time.Minute), Current: -1}
+
+	for _, id := range entityIDs {
+		state.Participants = append(state.Participants, LogoutParticipant{
+			ServiceProviderEntityID: id,
+			NameID:                  NameID{Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent", Value: "alice"},
+			SessionIndexes:          []string{"index-one", "index-two"},
+		})
+	}
+
+	return state
 }

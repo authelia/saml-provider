@@ -15,54 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// serveSSOModified posts a request made by the test service provider after modify has changed it,
-// and returns the recorder.
-func serveSSOModified(t *testing.T, test *IdentityProviderTest, modify func(*AuthnRequest)) (*httptest.ResponseRecorder, string) {
-	t.Helper()
-
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	modify(request)
-
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	w := httptest.NewRecorder()
-	test.IDP.ServeSSO(w, r)
-
-	return w, request.ID
-}
-
-// assertRequestStatus checks that the response is a SAML error response with the given statuses.
-func assertRequestStatus(t *testing.T, w *httptest.ResponseRecorder, id, top, second string) {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	_, response := postedResponse(t, w.Body.String())
-
-	assert.Equal(t, response.InResponseTo, id)
-	assert.Equal(t, response.Status.StatusCode.Value, top)
-
-	if second == "" {
-		assert.Nil(t, response.Status.StatusCode.StatusCode)
-	} else {
-		require.NotNil(t, response.Status.StatusCode.StatusCode)
-		assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
-	}
-
-	assert.True(t, statusSaysNothingOfTheRequest(response.Status))
-	assert.Nil(t, response.Assertion)
-	assert.Nil(t, response.EncryptedAssertion)
-}
-
 func TestServeSSOVersionMismatch(t *testing.T) {
 	for _, tc := range []struct {
 		version string
@@ -110,7 +62,6 @@ func TestServeSSOUnsupportedProtocolBinding(t *testing.T) {
 			w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.ProtocolBinding = binding })
 			assertRequestStatus(t, w, id, StatusResponder, StatusUnsupportedBinding)
 
-			// The status goes to the HTTP-POST endpoint of the metadata.
 			_, response := postedResponse(t, w.Body.String())
 			assert.Equal(t, response.Destination, test.SP.AcsURL.String())
 		})
@@ -165,20 +116,6 @@ func TestServeSSOSignedRequestFailsRequestStage(t *testing.T) {
 
 			assertRequestStatus(t, w, id, tc.top, tc.second)
 		})
-	}
-}
-
-type encryptionKeyEnforcerFunc func(*IdpAuthnRequest, ServiceProviderEncryptionKey) error
-
-func (f encryptionKeyEnforcerFunc) EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
-	return f(req, key)
-}
-
-func useSession(test *IdentityProviderTest) {
-	test.IDP.SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-			return &Session{ID: "f00f00", UserName: "alice", NameID: "alice"}
-		},
 	}
 }
 
@@ -243,7 +180,6 @@ func TestErrorStatusCodes(t *testing.T) {
 	}
 }
 
-// Respondable tells a custom handler which errors of Validate may be answered with a SAML status.
 func TestRespondableAfterValidate(t *testing.T) {
 	validate := func(t *testing.T, modify func(*AuthnRequest)) (*IdpAuthnRequest, error) {
 		t.Helper()
@@ -273,4 +209,63 @@ func TestRespondableAfterValidate(t *testing.T) {
 	assert.True(t, req.Respondable())
 	assert.Equal(t, req.IDP.ErrorStatus(err).StatusCode.Value, StatusVersionMismatch)
 	require.NoError(t, req.MakeErrorResponse(err))
+}
+
+func serveSSOModified(t *testing.T, test *IdentityProviderTest, modify func(*AuthnRequest)) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+
+	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	modify(request)
+
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	w := httptest.NewRecorder()
+	test.IDP.ServeSSO(w, r)
+
+	return w, request.ID
+}
+
+func assertRequestStatus(t *testing.T, w *httptest.ResponseRecorder, id, top, second string) {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	_, response := postedResponse(t, w.Body.String())
+
+	assert.Equal(t, response.InResponseTo, id)
+	assert.Equal(t, response.Status.StatusCode.Value, top)
+
+	if second == "" {
+		assert.Nil(t, response.Status.StatusCode.StatusCode)
+	} else {
+		require.NotNil(t, response.Status.StatusCode.StatusCode)
+		assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
+	}
+
+	assert.True(t, statusSaysNothingOfTheRequest(response.Status))
+	assert.Nil(t, response.Assertion)
+	assert.Nil(t, response.EncryptedAssertion)
+}
+
+type encryptionKeyEnforcerFunc func(*IdpAuthnRequest, ServiceProviderEncryptionKey) error
+
+func (f encryptionKeyEnforcerFunc) EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
+	return f(req, key)
+}
+
+func useSession(test *IdentityProviderTest) {
+	test.IDP.SessionProvider = &mockSessionProvider{
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+			return &Session{ID: "f00f00", UserName: "alice", NameID: "alice"}
+		},
+	}
 }

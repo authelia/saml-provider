@@ -11,69 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	extensionsTestNamespace = "urn:example:extension"
-	x500Namespace           = "urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
-)
-
-// extensionsTestValue returns protocol extensions with an element that has an attribute in a namespace, an
-// attribute in none, text and a child.
-func extensionsTestValue() *ProtocolExtensions {
-	return &ProtocolExtensions{Elements: []ExtensionElement{
-		{
-			XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Hint"},
-			Attrs: []xml.Attr{
-				{Name: xml.Name{Local: "kind"}, Value: "a"},
-				{Name: xml.Name{Space: x500Namespace, Local: "Encoding"}, Value: "LDAP"},
-			},
-			Children: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Value"}, Content: "42"}},
-		},
-		{XMLName: xml.Name{Space: "urn:example:other", Local: "Flag"}},
-	}}
-}
-
-// extensionsRoundTrip marshals msg with Element, checks that the Extensions follow the Issuer, unmarshals it again
-// and returns its Extensions.
-func extensionsRoundTrip[T any, PT interface{ *T }](t *testing.T, msg PT, extensions func(PT) *ProtocolExtensions,
-) *ProtocolExtensions {
-	t.Helper()
-
-	var el *etree.Element
-
-	switch m := any(msg).(type) {
-	case interface{ Element() *etree.Element }:
-		el = m.Element()
-	case interface {
-		Element() (*etree.Element, error)
-	}:
-		var err error
-
-		el, err = m.Element()
-		require.NoError(t, err)
-	default:
-		t.Fatalf("%T has no Element method", msg)
-	}
-
-	tags := make([]string, 0, len(el.ChildElements()))
-	for _, child := range el.ChildElements() {
-		tags = append(tags, child.Tag)
-	}
-
-	require.True(t, len(tags) >= 2, "children: %v", tags)
-	assert.Equal(t, tags[:2], []string{"Issuer", "Extensions"})
-
-	doc := etree.NewDocument()
-	doc.SetRoot(el)
-
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	parsed := PT(new(T))
-	require.NoError(t, xml.Unmarshal(buf, parsed), string(buf))
-
-	return extensions(parsed)
-}
-
 func TestProtocolExtensionsRoundTripOnEveryMessage(t *testing.T) {
 	issuer := func() *Issuer { return &Issuer{Value: "https://sp.example.com"} }
 	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
@@ -177,7 +114,6 @@ func TestProtocolExtensionsParsedFromRequest(t *testing.T) {
 	var req AuthnRequest
 	require.NoError(t, xml.Unmarshal([]byte(raw), &req))
 
-	// The text of a protocol extension is kept as it is, where that of a metadata extension is trimmed.
 	want := extensionsTestValue()
 	want.Elements[0].Children[0].Content = " 42 "
 	assert.Equal(t, req.Extensions, want)
@@ -266,26 +202,6 @@ func TestProtocolExtensionsCloneSharesNothing(t *testing.T) {
 	assert.Equal(t, original, extensionsTestValue())
 }
 
-const attributeExtRaw = `<saml:Attribute xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
-	xmlns:ext="urn:oasis:names:tc:SAML:attribute:ext" xmlns:x500="urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
-	NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri" Name="urn:oid:2.5.4.42" FriendlyName="givenName"
-	ext:OriginalIssuer="https://idp.example.com/saml" ext:LastModified="2008-10-31T12:46:02Z" x500:Encoding="LDAP">
-	<saml:AttributeValue>Scott</saml:AttributeValue>
-</saml:Attribute>`
-
-// attributeExtValue is the Attribute of attributeExtRaw.
-func attributeExtValue() Attribute {
-	return Attribute{
-		FriendlyName:   "givenName",
-		Name:           "urn:oid:2.5.4.42",
-		NameFormat:     "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
-		OriginalIssuer: "https://idp.example.com/saml",
-		LastModified:   time.Date(2008, 10, 31, 12, 46, 2, 0, time.UTC),
-		Attrs:          []xml.Attr{{Name: xml.Name{Space: x500Namespace, Local: "Encoding"}, Value: "LDAP"}},
-		Values:         []AttributeValue{{Value: "Scott"}},
-	}
-}
-
 func TestAttributeExtensionsParsed(t *testing.T) {
 	var attribute Attribute
 	require.NoError(t, xml.Unmarshal([]byte(attributeExtRaw), &attribute))
@@ -310,7 +226,6 @@ func TestAttributeExtensionsElement(t *testing.T) {
 	doc := etree.NewDocument()
 	doc.SetRoot(attribute.Element())
 
-	// An undeclared prefix is not the assertion namespace, so the root declares the one that Element writes.
 	doc.Root().CreateAttr("xmlns:saml", samlAssertionNamespace)
 
 	buf, err := doc.WriteToBytes()
@@ -386,4 +301,70 @@ func TestEntityAttributesMarshalAttributeExtensions(t *testing.T) {
 	require.NoError(t, xml.Unmarshal(buf, &parsed), string(buf))
 	require.True(t, parsed.Extensions.EntityAttributes != nil, string(buf))
 	assert.Equal(t, parsed.Extensions.EntityAttributes.Attributes[0], attributeExtValue())
+}
+
+func extensionsTestValue() *ProtocolExtensions {
+	return &ProtocolExtensions{Elements: []ExtensionElement{
+		{
+			XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Hint"},
+			Attrs: []xml.Attr{
+				{Name: xml.Name{Local: "kind"}, Value: "a"},
+				{Name: xml.Name{Space: x500Namespace, Local: "Encoding"}, Value: "LDAP"},
+			},
+			Children: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Value"}, Content: "42"}},
+		},
+		{XMLName: xml.Name{Space: "urn:example:other", Local: "Flag"}},
+	}}
+}
+
+func extensionsRoundTrip[T any, PT interface{ *T }](t *testing.T, msg PT, extensions func(PT) *ProtocolExtensions,
+) *ProtocolExtensions {
+	t.Helper()
+
+	var el *etree.Element
+
+	switch m := any(msg).(type) {
+	case interface{ Element() *etree.Element }:
+		el = m.Element()
+	case interface {
+		Element() (*etree.Element, error)
+	}:
+		var err error
+
+		el, err = m.Element()
+		require.NoError(t, err)
+	default:
+		t.Fatalf("%T has no Element method", msg)
+	}
+
+	tags := make([]string, 0, len(el.ChildElements()))
+	for _, child := range el.ChildElements() {
+		tags = append(tags, child.Tag)
+	}
+
+	require.True(t, len(tags) >= 2, "children: %v", tags)
+	assert.Equal(t, tags[:2], []string{"Issuer", "Extensions"})
+
+	doc := etree.NewDocument()
+	doc.SetRoot(el)
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	parsed := PT(new(T))
+	require.NoError(t, xml.Unmarshal(buf, parsed), string(buf))
+
+	return extensions(parsed)
+}
+
+func attributeExtValue() Attribute {
+	return Attribute{
+		FriendlyName:   "givenName",
+		Name:           "urn:oid:2.5.4.42",
+		NameFormat:     "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+		OriginalIssuer: "https://idp.example.com/saml",
+		LastModified:   time.Date(2008, 10, 31, 12, 46, 2, 0, time.UTC),
+		Attrs:          []xml.Attr{{Name: xml.Name{Space: x500Namespace, Local: "Encoding"}, Value: "LDAP"}},
+		Values:         []AttributeValue{{Value: "Scott"}},
+	}
 }

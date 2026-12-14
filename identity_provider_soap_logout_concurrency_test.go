@@ -12,59 +12,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// rendezvous returns a function that blocks until n callers are in it, or until the deadline, and reports whether
-// the n callers met.
-func rendezvous(n int) func() bool {
-	var (
-		mu      sync.Mutex
-		arrived int
-		met     = make(chan struct{})
-	)
-
-	return func() bool {
-		mu.Lock()
-
-		if arrived++; arrived == n {
-			close(met)
-		}
-
-		mu.Unlock()
-
-		select {
-		case <-met:
-			return true
-		case <-time.After(5 * time.Second):
-			return false
-		}
-	}
-}
-
-// repeatParticipant returns n pending participants which are all of the service provider of p, with a session index
-// each.
-func repeatParticipant(p LogoutParticipant, n int) []LogoutParticipant {
-	participants := make([]LogoutParticipant, n)
-
-	for i := range participants {
-		participants[i] = p
-		participants[i].Outcome, participants[i].Reason = LogoutOutcomePending, ""
-		participants[i].SessionIndexes = []string{string(rune('a' + i))}
-	}
-
-	return participants
-}
-
 func TestBackChannelLogoutIsConcurrent(t *testing.T) {
 	const n = 12
 
 	meet := rendezvous(n)
 
 	f, _, recorder := newSOAPLogoutFixture(t, func(_ http.ResponseWriter, request *LogoutRequest, response *LogoutResponse) bool {
-		// Each service provider only answers once all of them have been sent their request.
 		if !meet() {
 			response.Status.StatusCode.Value = StatusResponder
 		}
 
-		// One of them fails, which must be recorded against it and no other.
 		if request.SessionIndexes[0].Value == "c" {
 			response.Status.StatusCode.Value = StatusRequester
 		}
@@ -95,7 +52,6 @@ func TestBackChannelLogoutIsConcurrent(t *testing.T) {
 	assert.Equal(t, "", state.PendingRequestID)
 }
 
-// The age of an answer is what it was when it arrived, and not once those of the participants before it have.
 func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
 	var offset atomic.Int64
 
@@ -131,23 +87,6 @@ func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
 	}
 }
 
-// firstAnswer closes arrived when the first answer has come.
-type firstAnswer struct {
-	http.RoundTripper
-	once    sync.Once
-	arrived chan struct{}
-}
-
-func (a *firstAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
-	res, err := a.RoundTripper.RoundTrip(r)
-
-	a.once.Do(func() { close(a.arrived) })
-
-	return res, err
-}
-
-// SAMLCore §3.7.3.2: the session authority should attempt to contact each participant even if an attempt fails. The
-// timeout of the HTTPClient bounds the logout as a whole, and not each participant in turn.
 func TestBackChannelLogoutTimeoutBoundsTheLogout(t *testing.T) {
 	const timeout = 500 * time.Millisecond
 
@@ -183,8 +122,6 @@ func TestBackChannelLogoutTimeoutBoundsTheLogout(t *testing.T) {
 	assert.Equal(t, StatusPartialLogout, state.status().StatusCode.StatusCode.Value)
 }
 
-// The participants that are only reached over SOAP are logged out together while the browser waits, and one that the
-// browser is sent to is left for it.
 func TestContinueLogoutSendsSOAPRequestsTogether(t *testing.T) {
 	const n = 4
 
@@ -222,4 +159,55 @@ func TestContinueLogoutSendsSOAPRequestsTogether(t *testing.T) {
 
 		assert.Equal(t, LogoutOutcomeSuccess, participant.Outcome, "participant %d: %s", i, participant.Reason)
 	}
+}
+
+func rendezvous(n int) func() bool {
+	var (
+		mu      sync.Mutex
+		arrived int
+		met     = make(chan struct{})
+	)
+
+	return func() bool {
+		mu.Lock()
+
+		if arrived++; arrived == n {
+			close(met)
+		}
+
+		mu.Unlock()
+
+		select {
+		case <-met:
+			return true
+		case <-time.After(5 * time.Second):
+			return false
+		}
+	}
+}
+
+func repeatParticipant(p LogoutParticipant, n int) []LogoutParticipant {
+	participants := make([]LogoutParticipant, n)
+
+	for i := range participants {
+		participants[i] = p
+		participants[i].Outcome, participants[i].Reason = LogoutOutcomePending, ""
+		participants[i].SessionIndexes = []string{string(rune('a' + i))}
+	}
+
+	return participants
+}
+
+type firstAnswer struct {
+	http.RoundTripper
+	once    sync.Once
+	arrived chan struct{}
+}
+
+func (a *firstAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := a.RoundTripper.RoundTrip(r)
+
+	a.once.Do(func() { close(a.arrived) })
+
+	return res, err
 }

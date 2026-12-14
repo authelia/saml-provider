@@ -15,63 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const logoutResponseTestRequestID = "id-pending"
-
-// logoutResponseState returns the state of a logout with one outstanding request to the test service provider.
-func logoutResponseState(test *IdentityProviderTest) *LogoutState {
-	state := propagationState(test.SP.MetadataURL.String())
-	state.Current = 0
-	state.PendingRequestID = logoutResponseTestRequestID
-
-	return state
-}
-
-// signedLogoutResponse returns a response from sp on the binding. It is signed by signer, which is sp unless
-// the test needs another key, after mutate has changed it; a nil signer leaves it unsigned.
-func signedLogoutResponse(t *testing.T, binding string, sp, signer *ServiceProvider, mutate func(*LogoutResponse)) *http.Request {
-	t.Helper()
-
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	response, err := unsigned.MakeLogoutResponse(logoutTestSLOURL, logoutResponseTestRequestID)
-	require.NoError(t, err)
-
-	if mutate != nil {
-		mutate(response)
-	}
-
-	if binding == HTTPRedirectBinding {
-		u, err := response.Redirect("state-id", signer)
-		require.NoError(t, err)
-
-		return httptest.NewRequest(http.MethodGet, u.String(), nil)
-	}
-
-	if signer != nil {
-		require.NoError(t, signer.SignLogoutResponse(response))
-	}
-
-	doc := etree.NewDocument()
-	doc.SetRoot(response.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLResponse": {base64.StdEncoding.EncodeToString(body)}, "RelayState": {"state-id"}}
-	r := httptest.NewRequest(http.MethodPost, logoutTestSLOURL, strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	return r
-}
-
-func validateLogoutResponse(test *IdentityProviderTest, r *http.Request, state *LogoutState) (*IdpLogoutResponse, error) {
-	resp, err := NewIdpLogoutResponse(&test.IDP, r)
-	if err != nil {
-		return nil, err
-	}
-
-	return resp, resp.Validate(state)
-}
-
 func TestLogoutResponseValid(t *testing.T) {
 	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding} {
 		t.Run(binding, func(t *testing.T) {
@@ -218,4 +161,56 @@ func TestLogoutResponseOutcome(t *testing.T) {
 			assert.Equal(t, state.Participants[0].Reason, tc.expected)
 		})
 	}
+}
+
+func logoutResponseState(test *IdentityProviderTest) *LogoutState {
+	state := propagationState(test.SP.MetadataURL.String())
+	state.Current = 0
+	state.PendingRequestID = logoutResponseTestRequestID
+
+	return state
+}
+
+func signedLogoutResponse(t *testing.T, binding string, sp, signer *ServiceProvider, mutate func(*LogoutResponse)) *http.Request {
+	t.Helper()
+
+	unsigned := *sp
+	unsigned.SignatureMethod = ""
+	response, err := unsigned.MakeLogoutResponse(logoutTestSLOURL, logoutResponseTestRequestID)
+	require.NoError(t, err)
+
+	if mutate != nil {
+		mutate(response)
+	}
+
+	if binding == HTTPRedirectBinding {
+		u, err := response.Redirect("state-id", signer)
+		require.NoError(t, err)
+
+		return httptest.NewRequest(http.MethodGet, u.String(), nil)
+	}
+
+	if signer != nil {
+		require.NoError(t, signer.SignLogoutResponse(response))
+	}
+
+	doc := etree.NewDocument()
+	doc.SetRoot(response.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLResponse": {base64.StdEncoding.EncodeToString(body)}, "RelayState": {"state-id"}}
+	r := httptest.NewRequest(http.MethodPost, logoutTestSLOURL, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	return r
+}
+
+func validateLogoutResponse(test *IdentityProviderTest, r *http.Request, state *LogoutState) (*IdpLogoutResponse, error) {
+	resp, err := NewIdpLogoutResponse(&test.IDP, r)
+	if err != nil {
+		return nil, err
+	}
+
+	return resp, resp.Validate(state)
 }

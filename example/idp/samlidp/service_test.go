@@ -184,24 +184,6 @@ func TestNewRejectsDuplicateServiceEntityID(t *testing.T) {
 	assert.EqualError(t, err, `services "a" and "b" both register entity ID "https://one.example.com/metadata": remove one of them from the store`)
 }
 
-func testServiceMetadata(entityID, id string) string {
-	return `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="` + entityID + `">` +
-		`<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
-		`<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://` + id + `.example.net/acs" index="1"/>` +
-		`</SPSSODescriptor></EntityDescriptor>`
-}
-
-// reversedListStore lists keys in the opposite of sorted order.
-type reversedListStore struct {
-	*MemoryStore
-}
-
-func (s reversedListStore) List(prefix string) ([]string, error) {
-	keys, err := s.MemoryStore.List(prefix)
-	sort.Sort(sort.Reverse(sort.StringSlice(keys)))
-	return keys, err
-}
-
 func TestNewReportsDuplicateServicesInSortedOrder(t *testing.T) {
 	store := &MemoryStore{}
 	for _, id := range []string{"a", "b"} {
@@ -215,19 +197,6 @@ func TestNewReportsDuplicateServicesInSortedOrder(t *testing.T) {
 		Store: reversedListStore{store},
 	})
 	assert.EqualError(t, err, `services "a" and "b" both register entity ID "https://one.example.com/metadata": remove one of them from the store`)
-}
-
-// failingGetStore fails reads of one key with an error other than ErrNotFound.
-type failingGetStore struct {
-	Store
-	key string
-}
-
-func (s failingGetStore) Get(key string, value interface{}) error {
-	if key == s.key {
-		return errors.New("store unavailable")
-	}
-	return s.Store.Get(key, value)
 }
 
 func TestPutServiceFailsWhenThePreviousRecordCannotBeRead(t *testing.T) {
@@ -283,4 +252,33 @@ func TestPutServiceRejectsUnrecognizedKeyUse(t *testing.T) {
 			assert.Equal(t, code, w.Code)
 		})
 	}
+}
+
+func testServiceMetadata(entityID, id string) string {
+	return `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="` + entityID + `">` +
+		`<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
+		`<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://` + id + `.example.net/acs" index="1"/>` +
+		`</SPSSODescriptor></EntityDescriptor>`
+}
+
+type reversedListStore struct {
+	*MemoryStore
+}
+
+func (s reversedListStore) List(prefix string) ([]string, error) {
+	keys, err := s.MemoryStore.List(prefix)
+	sort.Sort(sort.Reverse(sort.StringSlice(keys)))
+	return keys, err
+}
+
+type failingGetStore struct {
+	Store
+	key string
+}
+
+func (s failingGetStore) Get(key string, value interface{}) error {
+	if key == s.key {
+		return errors.New("store unavailable")
+	}
+	return s.Store.Get(key, value)
 }

@@ -23,7 +23,6 @@ func TestAttributeXMLRoundTrip(t *testing.T) {
 
 	doc := etree.NewDocument()
 	doc.SetRoot(expected.Element())
-	// An undeclared prefix is not the assertion namespace, so the root declares the one that Element writes.
 	doc.Root().CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	x, err := doc.WriteToBytes()
 	assert.NoError(t, err)
@@ -142,7 +141,6 @@ func TestArtifactResolveElement(t *testing.T) {
 		ID:           "index",
 		Version:      "version",
 		IssueInstant: issueInstant,
-		// Signature    *etree.Element.
 	}
 
 	doc := etree.NewDocument()
@@ -170,7 +168,6 @@ func TestArtifactResolveSoapRequest(t *testing.T) {
 		ID:           "index",
 		Version:      "version",
 		IssueInstant: issueInstant,
-		// Signature    *etree.Element.
 	}
 
 	doc := etree.NewDocument()
@@ -211,7 +208,6 @@ func TestArtifactResponseElement(t *testing.T) {
 			Status:       status,
 			IssueInstant: issueInstant,
 		},
-		// Signature *etree.Element.
 	}
 
 	doc := etree.NewDocument()

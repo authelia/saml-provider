@@ -92,7 +92,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | Proxying an `AuthnRequest` to another IdP         | ❌  | N/A |
 | Error status responses                            | ✅  | ✅  |
 | Multiple assertions in a single `Response`        | N/A | ⚠️  |
-| Replay detection                                  | ✅  | ⚠️  |
+| Replay detection                                  | ✅  | ✅  |
 | Protocol `Extensions`[^protoext]                  | ✅  | ⚠️  |
 | Attribute Extensions (`ext:OriginalIssuer`, `ext:LastModified`)[^attrext] | ✅  | ✅  |
 | X.500/LDAP Attribute Profile (`x500:Encoding`)[^x500] | ✅  | ⚠️  |
@@ -797,7 +797,8 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   `NameIDMappingRequest`, is recorded in `IdentityProvider.ReplayStore` until the request expires, and a
   request presented again is answered with `Requester` and `RequestDenied`. A request that a login form re-presents
   is not a replay. The default store is a bounded `MemoryReplayStore` that is private to the process, so an IdP which
-  runs as several instances must set a `ReplayStore` they share. If the store fails or is full the request is refused.
+  runs as several instances must set a `ReplayStore` they share, and the same `MaxClockSkew` on each. If the store
+  fails or is full the request is refused.
 - **Encrypt `Assertion`:** the algorithms are negotiated from the `EncryptionMethod` elements of the SP's encryption
   key, as the Metadata Profile for Algorithm Support §2.5 requires. For content encryption and for key transport
   separately, the first algorithm the SP lists that the IdP allows is used, and if the SP lists algorithms of that
@@ -1268,8 +1269,14 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   never makes an assertion invalid (SAMLCore §2.5.1.6), and an application that issues assertions of its own on the
   basis of one must honour it itself.
 - **Multiple assertions in a single `Response`:** only the first valid assertion is returned.
-- **Replay detection:** SP-initiated responses must match a tracked request ID, but assertion IDs are not remembered,
-  so an unsolicited response accepted with `AllowIDPInitiated` can be replayed until it expires.
+- **Replay detection:** the ID of every assertion that is accepted is recorded in `ServiceProvider.ReplayStore` until
+  the assertion expires, and the same assertion presented again is refused with an error that matches `ErrReplayed`
+  (SAMLProf §4.1.4.5), on any binding and whether or not the response is solicited. A user who reloads the page that
+  posted the response must therefore log in again. The default store is a bounded `MemoryReplayStore` that is private
+  to the `ServiceProvider`, so an SP which runs as several instances, or which makes a `ServiceProvider` for each
+  request, must set a `ReplayStore` they share, with `samlsp.Options.ReplayStore` for the middleware, and the same
+  `MaxClockSkew` on each. If the store fails or is full the assertion is refused. An artifact is not recorded, only the
+  assertion it resolves to.
 - **ECDSA signatures:** only the `r||s` form XML Signature requires is accepted, so an IdP which signs in DER fails
   verification unless `SignatureVerifier` is set.
 - **Decrypt `EncryptedAssertion`:** supported algorithms are AES-128/192/256-CBC, AES-128/192/256-GCM and 3DES for

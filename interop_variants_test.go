@@ -12,8 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The service provider variants carry what generate.py's transforms put in pysaml2's metadata, and nothing of what
-// they take out of it.
 func TestInteropSPVariants(t *testing.T) {
 	encryption := func(t *testing.T, name string) KeyDescriptor {
 		t.Helper()

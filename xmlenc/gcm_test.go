@@ -15,15 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func gcmCipherValue(t *testing.T, el *etree.Element) string {
-	t.Helper()
-
-	value := el.FindElement("./CipherData/CipherValue")
-	require.NotNil(t, value)
-
-	return value.Text()
-}
-
 func TestGCMRoundTrip(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, AES128GCM.KeySize())
 	plaintext := []byte("<saml:Assertion>secret</saml:Assertion>")
@@ -112,4 +103,13 @@ func TestGCMDecryptRejectsShortCiphertext(t *testing.T) {
 			t.Errorf("expected an error for a ciphertext of %d bytes", size)
 		}
 	}
+}
+
+func gcmCipherValue(t *testing.T, el *etree.Element) string {
+	t.Helper()
+
+	value := el.FindElement("./CipherData/CipherValue")
+	require.NotNil(t, value)
+
+	return value.Text()
 }

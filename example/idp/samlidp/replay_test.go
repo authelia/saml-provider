@@ -14,8 +14,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-// The login form posts the AuthnRequest back, once for each attempt, which is not a replay. Once the request is
-// answered, presenting it again is one, whether with the credentials or with the session cookie.
 func TestLoginFormRepresentsRequestAndReplayIsRefused(t *testing.T) {
 	test := NewServerTest(t)
 	hardeningAddUser(t, test)

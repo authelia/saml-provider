@@ -19,115 +19,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-const (
-	uriAttrNameFormat         = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
-	basicAttrNameFormat       = "urn:oasis:names:tc:SAML:2.0:attrname-format:basic"
-	unspecifiedAttrNameFormat = "urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified"
-
-	mailAttributeName        = "urn:oid:0.9.2342.19200300.100.1.3"
-	uidAttributeName         = "urn:oid:0.9.2342.19200300.100.1.1"
-	affiliationAttributeName = "urn:oid:1.3.6.1.4.1.5923.1.1.1.1"
-)
-
-type attributeReleasePolicyFunc func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error)
-
-func (f attributeReleasePolicyFunc) ReleaseAttributes(req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error) {
-	return f(req, session, candidates)
-}
-
-// releaseEveryAttribute releases every candidate, for tests of how attributes are stated rather than
-// which are released.
-var releaseEveryAttribute = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
-	return candidates, nil
-})
-
-// attributeReleaseSession returns a session with a value for every attribute that
-// DefaultAssertionMaker can release.
-func attributeReleaseSession() *Session {
-	return &Session{
-		ID:                     "f00df00df00d",
-		NameID:                 "alice",
-		NameIDFormat:           string(EmailAddressNameIDFormat),
-		UserName:               "alice",
-		UserEmail:              "alice@example.com",
-		UserCommonName:         "Alice Smith",
-		UserSurname:            "Smith",
-		UserGivenName:          "Alice",
-		UserScopedAffiliation:  "member@example.com",
-		EduPersonPrincipalName: "alice@example.com",
-		SubjectID:              "alice@example.com",
-		Groups:                 []string{"Users", "Administrators"},
-		CustomAttributes: []Attribute{{
-			Name:   "employeeNumber",
-			Values: []AttributeValue{{Type: "xs:string", Value: "42"}},
-		}, NewX500Attribute("2.5.4.20", "telephoneNumber", "+1 555 0100")},
-	}
-}
-
-// attributeReleaseRequest returns a request from the test service provider, whose metadata lists
-// services. index is the AttributeConsumingServiceIndex of the request.
-func attributeReleaseRequest(t *testing.T, test *IdentityProviderTest, index string, services ...AttributeConsumingService) *IdpAuthnRequest {
-	t.Helper()
-
-	metadata := test.SP.Metadata()
-	metadata.SPSSODescriptors[0].AttributeConsumingServices = services
-	req := &IdpAuthnRequest{
-		IDP:                     &test.IDP,
-		Now:                     TimeNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
-		ACSEndpoint:             &metadata.SPSSODescriptors[0].AssertionConsumerServices[0],
-		Request:                 AuthnRequest{ID: "id-1", AttributeConsumingServiceIndex: index},
-	}
-	req.HTTPRequest, _ = http.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil)
-
-	return req
-}
-
-func requested(name, nameFormat string, values ...string) RequestedAttribute {
-	attribute := RequestedAttribute{Attribute: Attribute{Name: name, NameFormat: nameFormat}}
-	for _, value := range values {
-		attribute.Values = append(attribute.Values, AttributeValue{Type: "xs:string", Value: value})
-	}
-
-	return attribute
-}
-
-func service(index int, isDefault *bool, attributes ...RequestedAttribute) AttributeConsumingService {
-	return AttributeConsumingService{
-		Index:               index,
-		IsDefault:           isDefault,
-		ServiceNames:        []LocalizedName{{Lang: "en", Value: "service"}},
-		RequestedAttributes: attributes,
-	}
-}
-
-// releasedAttributes makes an assertion for req and returns the attributes it releases.
-func releasedAttributes(t *testing.T, req *IdpAuthnRequest, session *Session) []Attribute {
-	t.Helper()
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
-
-	switch len(req.Assertion.AttributeStatements) {
-	case 0:
-		return nil
-	case 1:
-		require.True(t, len(req.Assertion.AttributeStatements[0].Attributes) != 0, "empty AttributeStatement")
-		return req.Assertion.AttributeStatements[0].Attributes
-	default:
-		t.Fatalf("expected at most one AttributeStatement, got %d", len(req.Assertion.AttributeStatements))
-		return nil
-	}
-}
-
-func attributeNames(attributes []Attribute) []string {
-	names := make([]string, 0, len(attributes))
-	for _, attribute := range attributes {
-		names = append(names, attribute.Name)
-	}
-
-	return names
-}
-
 func TestDefaultAttributeReleasePolicyReleasesNothingUnrequested(t *testing.T) {
 	for name, services := range map[string][]AttributeConsumingService{
 		"no service":                    nil,
@@ -148,7 +39,7 @@ func TestDefaultAttributeReleasePolicyReleasesOnlyRequested(t *testing.T) {
 	req := attributeReleaseRequest(t, test, "", service(0, nil,
 		requested(affiliationAttributeName, uriAttrNameFormat),
 		requested(mailAttributeName, uriAttrNameFormat),
-		requested("urn:oid:2.16.840.1.113730.3.1.241", uriAttrNameFormat), // displayName, which the session lacks.
+		requested("urn:oid:2.16.840.1.113730.3.1.241", uriAttrNameFormat),
 	))
 
 	attributes := releasedAttributes(t, req, attributeReleaseSession())
@@ -168,8 +59,6 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedCustomAttributes(t *testi
 	assert.Equal(t, attributeNames(releasedAttributes(t, req, attributeReleaseSession())), []string{"employeeNumber"})
 }
 
-// TestDefaultAttributeReleasePolicyMatchesNameFormat checks that an omitted NameFormat is unspecified,
-// as SAMLCore §2.7.3.1 and errata E89 say, and that unspecified is compatible with any format.
 func TestDefaultAttributeReleasePolicyMatchesNameFormat(t *testing.T) {
 	for name, tc := range map[string]struct {
 		requested RequestedAttribute
@@ -196,8 +85,6 @@ func TestDefaultAttributeReleasePolicyMatchesNameFormat(t *testing.T) {
 	}
 }
 
-// TestDefaultAttributeReleasePolicyIgnoresFriendlyName checks that FriendlyName doesn't identify an
-// attribute, as SAMLCore §2.7.3.1 forbids.
 func TestDefaultAttributeReleasePolicyIgnoresFriendlyName(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	byFriendlyName := requested("urn:example:mail", uriAttrNameFormat)
@@ -206,8 +93,6 @@ func TestDefaultAttributeReleasePolicyIgnoresFriendlyName(t *testing.T) {
 	assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 0)
 }
 
-// TestDefaultAttributeReleasePolicyReleasesRequestedValues checks that only the values listed by a
-// RequestedAttribute are released, as SAMLMeta §2.4.4.2 says only they are relevant to the service.
 func TestDefaultAttributeReleasePolicyReleasesRequestedValues(t *testing.T) {
 	t.Run("matching value", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
@@ -224,8 +109,6 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedValues(t *testing.T) {
 	})
 }
 
-// TestDefaultAttributeReleasePolicyReleasesRequestedNameIDValues checks that a NameID value is
-// compared by its content and qualifiers, as its AttributeValue has no text of its own.
 func TestDefaultAttributeReleasePolicyReleasesRequestedNameIDValues(t *testing.T) {
 	candidate := NameID{Format: string(PersistentNameIDFormat), NameQualifier: "https://idp.example.com", Value: "alice"}
 	for name, tc := range map[string]struct {
@@ -263,8 +146,6 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedNameIDValues(t *testing.T
 	}
 }
 
-// TestDefaultAssertionMakerCopiesCustomAttributes checks that an AttributeReleasePolicy which changes
-// its candidates can't change the custom attributes of the session.
 func TestDefaultAssertionMakerCopiesCustomAttributes(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
@@ -291,8 +172,6 @@ func TestDefaultAssertionMakerCopiesCustomAttributes(t *testing.T) {
 	assert.Equal(t, session.CustomAttributes[2].Values[0].NameID.Value, "alice")
 }
 
-// TestDefaultAssertionMakerCopiesCustomAttributeAttrs checks that an AttributeReleasePolicy which edits
-// the Attrs of its candidates in place can't change those of the custom attributes of the session.
 func TestDefaultAssertionMakerCopiesCustomAttributeAttrs(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
@@ -312,8 +191,6 @@ func TestDefaultAssertionMakerCopiesCustomAttributeAttrs(t *testing.T) {
 	assert.Equal(t, session.CustomAttributes[len(session.CustomAttributes)-1].Attrs, []xml.Attr{x500EncodingAttr()})
 }
 
-// TestDefaultAssertionMakerReleasesEmailUnderRequestedName checks the attributes that a service
-// provider may request under its own name, such as "email".
 func TestDefaultAssertionMakerReleasesEmailUnderRequestedName(t *testing.T) {
 	for name, tc := range map[string]struct {
 		requested RequestedAttribute
@@ -368,8 +245,6 @@ func TestDefaultAssertionMakerReleasesRequestedNameOnce(t *testing.T) {
 	assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 1)
 }
 
-// TestAttributeConsumingServiceDefault checks the default rules of SAMLMeta §2.4.4, as changed by
-// errata E87.
 func TestAttributeConsumingServiceDefault(t *testing.T) {
 	yes, no := true, false
 	for name, tc := range map[string]struct {
@@ -401,9 +276,6 @@ func TestAttributeConsumingServiceDefault(t *testing.T) {
 	})
 }
 
-// TestAttributeConsumingServiceIndex checks that the service named by the AttributeConsumingServiceIndex
-// of the request is used, as SAMLCore §3.4.1 describes, and that an index which doesn't name one of
-// the services selects none, rather than the default.
 func TestAttributeConsumingServiceIndex(t *testing.T) {
 	yes := true
 	services := []AttributeConsumingService{
@@ -487,8 +359,6 @@ func TestDefaultAssertionMakerUsesConfiguredAttributeReleasePolicy(t *testing.T)
 	})
 }
 
-// TestServeSSOReleasesAttributesOfRequestedService checks that the AttributeConsumingServiceIndex of a
-// posted request selects the attributes which are released.
 func TestServeSSOReleasesAttributesOfRequestedService(t *testing.T) {
 	yes := true
 	test := NewIdentityProviderTest(t, applyKey)
@@ -556,52 +426,6 @@ func TestDefaultAssertionMakerReleasesX500CustomAttribute(t *testing.T) {
 	attributes := releasedAttributes(t, req, attributeReleaseSession())
 	require.Len(t, attributes, 1)
 	assert.Equal(t, attributes[0], NewX500Attribute("2.5.4.20", "telephoneNumber", "+1 555 0100"))
-}
-
-// fullAttributeSession is attributeReleaseSession with a value for every field that DefaultAssertionMaker states.
-func fullAttributeSession() *Session {
-	session := attributeReleaseSession()
-	session.UserDisplayName = "Alice Smith"
-
-	return session
-}
-
-// assertX500Encoded asserts that every attribute named urn:oid: states x500:Encoding="LDAP", and that there are at
-// least that many of them.
-func assertX500Encoded(t *testing.T, attributes []Attribute, least int) {
-	t.Helper()
-
-	n := 0
-
-	for _, attribute := range attributes {
-		if strings.HasPrefix(attribute.Name, "urn:oid:") {
-			n++
-
-			assert.Equal(t, attribute.Attrs, []xml.Attr{x500EncodingAttr()}, "attribute %s", attribute.FriendlyName)
-		}
-	}
-
-	assert.GreaterOrEqual(t, n, least)
-}
-
-// assertAttributeElementsBindX500 asserts that each saml:Attribute under el that has an x500:Encoding declares the
-// x500 prefix itself, and that the attributes named urn:oid: have one.
-func assertAttributeElementsBindX500(t *testing.T, el *etree.Element) {
-	t.Helper()
-
-	attributes := el.FindElements("//Attribute")
-	require.NotEmpty(t, attributes)
-
-	for _, attribute := range attributes {
-		if !strings.HasPrefix(attribute.SelectAttrValue("Name", ""), "urn:oid:") {
-			continue
-		}
-
-		encoding := attribute.SelectAttr("x500:Encoding")
-		require.True(t, encoding != nil, "no x500:Encoding on %s", attribute.SelectAttrValue("Name", ""))
-		assert.Equal(t, encoding.Value, X500EncodingLDAP)
-		assert.Equal(t, attribute.SelectAttrValue("xmlns:x500", ""), X500AttributeNamespace)
-	}
 }
 
 func TestSessionAttributesStateX500Encoding(t *testing.T) {
@@ -708,4 +532,133 @@ func TestServeSSOSignedAssertionKeepsX500Encoding(t *testing.T) {
 	require.NoError(t, unmarshalElement(verified, assertion))
 	require.Len(t, assertion.AttributeStatements, 1)
 	assertX500Encoded(t, assertion.AttributeStatements[0].Attributes, 10)
+}
+
+type attributeReleasePolicyFunc func(AttributeReleaseRequest, *Session, []Attribute) ([]Attribute, error)
+
+func (f attributeReleasePolicyFunc) ReleaseAttributes(req AttributeReleaseRequest, session *Session, candidates []Attribute) ([]Attribute, error) {
+	return f(req, session, candidates)
+}
+
+func attributeReleaseSession() *Session {
+	return &Session{
+		ID:                     "f00df00df00d",
+		NameID:                 "alice",
+		NameIDFormat:           string(EmailAddressNameIDFormat),
+		UserName:               "alice",
+		UserEmail:              "alice@example.com",
+		UserCommonName:         "Alice Smith",
+		UserSurname:            "Smith",
+		UserGivenName:          "Alice",
+		UserScopedAffiliation:  "member@example.com",
+		EduPersonPrincipalName: "alice@example.com",
+		SubjectID:              "alice@example.com",
+		Groups:                 []string{"Users", "Administrators"},
+		CustomAttributes: []Attribute{{
+			Name:   "employeeNumber",
+			Values: []AttributeValue{{Type: "xs:string", Value: "42"}},
+		}, NewX500Attribute("2.5.4.20", "telephoneNumber", "+1 555 0100")},
+	}
+}
+
+func attributeReleaseRequest(t *testing.T, test *IdentityProviderTest, index string, services ...AttributeConsumingService) *IdpAuthnRequest {
+	t.Helper()
+
+	metadata := test.SP.Metadata()
+	metadata.SPSSODescriptors[0].AttributeConsumingServices = services
+	req := &IdpAuthnRequest{
+		IDP:                     &test.IDP,
+		Now:                     TimeNow(),
+		ServiceProviderMetadata: metadata,
+		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
+		ACSEndpoint:             &metadata.SPSSODescriptors[0].AssertionConsumerServices[0],
+		Request:                 AuthnRequest{ID: "id-1", AttributeConsumingServiceIndex: index},
+	}
+	req.HTTPRequest, _ = http.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil)
+
+	return req
+}
+
+func requested(name, nameFormat string, values ...string) RequestedAttribute {
+	attribute := RequestedAttribute{Attribute: Attribute{Name: name, NameFormat: nameFormat}}
+	for _, value := range values {
+		attribute.Values = append(attribute.Values, AttributeValue{Type: "xs:string", Value: value})
+	}
+
+	return attribute
+}
+
+func service(index int, isDefault *bool, attributes ...RequestedAttribute) AttributeConsumingService {
+	return AttributeConsumingService{
+		Index:               index,
+		IsDefault:           isDefault,
+		ServiceNames:        []LocalizedName{{Lang: "en", Value: "service"}},
+		RequestedAttributes: attributes,
+	}
+}
+
+func releasedAttributes(t *testing.T, req *IdpAuthnRequest, session *Session) []Attribute {
+	t.Helper()
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, session))
+
+	switch len(req.Assertion.AttributeStatements) {
+	case 0:
+		return nil
+	case 1:
+		require.True(t, len(req.Assertion.AttributeStatements[0].Attributes) != 0, "empty AttributeStatement")
+		return req.Assertion.AttributeStatements[0].Attributes
+	default:
+		t.Fatalf("expected at most one AttributeStatement, got %d", len(req.Assertion.AttributeStatements))
+		return nil
+	}
+}
+
+func attributeNames(attributes []Attribute) []string {
+	names := make([]string, 0, len(attributes))
+	for _, attribute := range attributes {
+		names = append(names, attribute.Name)
+	}
+
+	return names
+}
+
+func fullAttributeSession() *Session {
+	session := attributeReleaseSession()
+	session.UserDisplayName = "Alice Smith"
+
+	return session
+}
+
+func assertX500Encoded(t *testing.T, attributes []Attribute, least int) {
+	t.Helper()
+
+	n := 0
+
+	for _, attribute := range attributes {
+		if strings.HasPrefix(attribute.Name, "urn:oid:") {
+			n++
+
+			assert.Equal(t, attribute.Attrs, []xml.Attr{x500EncodingAttr()}, "attribute %s", attribute.FriendlyName)
+		}
+	}
+
+	assert.GreaterOrEqual(t, n, least)
+}
+
+func assertAttributeElementsBindX500(t *testing.T, el *etree.Element) {
+	t.Helper()
+
+	attributes := el.FindElements("//Attribute")
+	require.NotEmpty(t, attributes)
+
+	for _, attribute := range attributes {
+		if !strings.HasPrefix(attribute.SelectAttrValue("Name", ""), "urn:oid:") {
+			continue
+		}
+
+		encoding := attribute.SelectAttr("x500:Encoding")
+		require.True(t, encoding != nil, "no x500:Encoding on %s", attribute.SelectAttrValue("Name", ""))
+		assert.Equal(t, encoding.Value, X500EncodingLDAP)
+		assert.Equal(t, attribute.SelectAttrValue("xmlns:x500", ""), X500AttributeNamespace)
+	}
 }

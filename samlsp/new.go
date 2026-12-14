@@ -54,6 +54,11 @@ type Options struct {
 	// MaxClockSkew sets saml.ServiceProvider.MaxClockSkew, how far the clock of the identity provider may be behind or
 	// ahead. Zero means three minutes, and a negative value means none.
 	MaxClockSkew time.Duration
+
+	// ReplayStore sets saml.ServiceProvider.ReplayStore, which records the assertions that were accepted, so that each
+	// is accepted once. Defaults to a saml.MemoryReplayStore, which is private to the service provider that is made: one
+	// that runs as several instances must set a store that they share.
+	ReplayStore saml.ReplayStore
 }
 
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
@@ -175,6 +180,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		EncryptionKey:         opts.EncryptionKey,
 		DecryptionKeys:        opts.DecryptionKeys,
 		MaxClockSkew:          opts.MaxClockSkew,
+		ReplayStore:           opts.ReplayStore,
 	}
 }
 

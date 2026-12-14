@@ -19,76 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// hsmKeyAgreer is an elliptic curve key that is not an *ecdh.PrivateKey or an *ecdsa.PrivateKey, as one in a
-// hardware security module is not, whose Public returns an *ecdsa.PublicKey, and which counts its operations.
-type hsmKeyAgreer struct {
-	key   *ecdsa.PrivateKey
-	calls int
-}
-
-func (h *hsmKeyAgreer) Public() crypto.PublicKey { return &h.key.PublicKey }
-
-func (h *hsmKeyAgreer) ECDH(remote *ecdh.PublicKey) ([]byte, error) {
-	h.calls++
-
-	private, err := h.key.ECDH()
-	if err != nil {
-		return nil, err
-	}
-
-	return private.ECDH(remote)
-}
-
-// ecEncryptionPair returns an elliptic curve key on curve and a certificate for it with keyUsage.
-func ecEncryptionPair(t *testing.T, curve elliptic.Curve, keyUsage x509.KeyUsage) (*ecdsa.PrivateKey, *x509.Certificate) {
-	t.Helper()
-
-	key, err := ecdsa.GenerateKey(curve, rand.Reader)
-	require.NoError(t, err)
-
-	now := TimeNow()
-
-	return key, makeSPCert(t, spCertTemplate{key: key, notBefore: now.Add(-time.Hour), notAfter: now.Add(time.Hour), keyUsage: keyUsage})
-}
-
-// ecdhIDP returns an identity provider whose encryption key is key, with cert, and whose service provider holds
-// its metadata.
-func ecdhIDP(t *testing.T, key crypto.PrivateKey, cert *x509.Certificate) *IdentityProviderTest {
-	t.Helper()
-
-	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = cert, key
-	require.NoError(t, test.IDP.CheckEncryptionKeys())
-
-	test.SP.IDPMetadata = test.IDP.Metadata()
-
-	return test
-}
-
-// encrypterToIDPKey returns an encrypter of the service provider to cert, which the identity provider of test may
-// hold, with the algorithms that are negotiated for it when its metadata lists nothing.
-func encrypterToIDPKey(t *testing.T, test *IdentityProviderTest, cert *x509.Certificate) *elementEncrypter {
-	t.Helper()
-
-	policy, err := test.IDP.encryptionPolicy()
-	require.NoError(t, err)
-
-	encrypter, err := policy.encrypterFor(nil, Issuance{}, cert.PublicKey)
-	require.NoError(t, err)
-
-	return &elementEncrypter{certificate: cert, publicKey: cert.PublicKey, encrypter: encrypter, recipient: test.IDP.entityID()}
-}
-
-// decryptAtIDP decrypts the EncryptedID with the keys of the identity provider of test.
-func decryptAtIDP(t *testing.T, test *IdentityProviderTest, encryptedID *etree.Element) (*NameID, error) {
-	t.Helper()
-
-	decrypter, err := test.IDP.elementDecrypter()
-	require.NoError(t, err)
-
-	return decrypter.decryptNameID(reparse(t, encryptedID))
-}
-
 func TestIDPCheckECEncryptionKeys(t *testing.T) {
 	p256, p256Cert := ecEncryptionPair(t, elliptic.P256(), x509.KeyUsageKeyAgreement)
 	p521, p521Cert := ecEncryptionPair(t, elliptic.P521(), 0)
@@ -132,7 +62,6 @@ func TestIDPCheckECEncryptionKeys(t *testing.T) {
 	}
 }
 
-// The metadata publishes an elliptic curve encryption key with ECDH-ES and the key wraps, and no key transport.
 func TestIDPMetadataPublishesECEncryptionKey(t *testing.T) {
 	key, cert := ecEncryptionPair(t, elliptic.P256(), x509.KeyUsageKeyAgreement)
 
@@ -154,7 +83,6 @@ func TestIDPMetadataPublishesECEncryptionKey(t *testing.T) {
 	assert.Equal(t, descriptors[0].EncryptionMethods[len(descriptors[0].EncryptionMethods)-1].Algorithm, kwAES128)
 }
 
-// An elliptic curve signing key is never used to decrypt, so it is not published for encryption.
 func TestIDPDoesNotDecryptWithECSigningKey(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 
@@ -168,8 +96,6 @@ func TestIDPDoesNotDecryptWithECSigningKey(t *testing.T) {
 	assert.Len(t, keys, 0)
 }
 
-// The service provider of this package encrypts an EncryptedID to the elliptic curve key in the metadata of the
-// identity provider, which decrypts it, whatever form its key is in.
 func TestSPEncryptsToECKeyOfIDP(t *testing.T) {
 	key, cert := ecEncryptionPair(t, elliptic.P256(), x509.KeyUsageKeyAgreement)
 
@@ -197,8 +123,6 @@ func TestSPEncryptsToECKeyOfIDP(t *testing.T) {
 	}
 }
 
-// Keys of either type may be the encryption key and DecryptionKeys at once, so that a key can be replaced by one of
-// the other type, and what was encrypted to each is decrypted with it alone.
 func TestIDPDecryptsWithRSAAndECKeysTogether(t *testing.T) {
 	ecKey, ecCert := ecEncryptionPair(t, elliptic.P384(), 0)
 	rsaPair := encryptionTestPair(t, 0, "rsa")
@@ -231,7 +155,6 @@ func TestIDPDecryptsWithRSAAndECKeysTogether(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, nameID.Value, testEncryptedNameID.Value)
 
-				// Only the key of the type that the EncryptedKey is for is asked.
 				if cert == ecCert {
 					assert.Equal(t, ecAgreer.calls, 1)
 					assert.Equal(t, rsaDecrypter.calls, 0)
@@ -244,7 +167,6 @@ func TestIDPDecryptsWithRSAAndECKeysTogether(t *testing.T) {
 	}
 }
 
-// Of several elliptic curve keys, the one that the RecipientKeyInfo names is the one asked.
 func TestIDPChoosesECKeyByRecipientKeyInfo(t *testing.T) {
 	first, firstCert := ecEncryptionPair(t, elliptic.P256(), 0)
 	second, secondCert := ecEncryptionPair(t, elliptic.P256(), 0)
@@ -264,7 +186,6 @@ func TestIDPChoosesECKeyByRecipientKeyInfo(t *testing.T) {
 	assert.Equal(t, firstAgreer.calls, 0)
 	assert.Equal(t, secondAgreer.calls, 1)
 
-	// Without the hint, each key is asked, and the one that holds it decrypts.
 	encryptedID.FindElement(".//AgreementMethod").RemoveChild(encryptedID.FindElement(".//RecipientKeyInfo"))
 
 	firstAgreer.calls, secondAgreer.calls = 0, 0
@@ -275,8 +196,6 @@ func TestIDPChoosesECKeyByRecipientKeyInfo(t *testing.T) {
 	assert.Equal(t, secondAgreer.calls, 1)
 }
 
-// What is encrypted to an elliptic curve key is only decrypted with the algorithms that the identity provider
-// allows.
 func TestIDPRefusesECDHItDoesNotAllow(t *testing.T) {
 	key, cert := ecEncryptionPair(t, elliptic.P256(), 0)
 
@@ -322,8 +241,6 @@ func TestIDPRefusesECDHItDoesNotAllow(t *testing.T) {
 	}
 }
 
-// What is encrypted to an RSA key isn't decrypted by an identity provider which only has an elliptic curve key, and
-// the other way round, without asking either key.
 func TestIDPRefusesEncryptedKeyOfAnotherType(t *testing.T) {
 	ecKey, ecCert := ecEncryptionPair(t, elliptic.P256(), 0)
 	ecAgreer := &hsmKeyAgreer{key: ecKey}
@@ -340,22 +257,6 @@ func TestIDPRefusesEncryptedKeyOfAnotherType(t *testing.T) {
 	assert.Equal(t, ecAgreer.calls, 0)
 }
 
-// xmlsec1ECDHEncryptedIDTemplate is what xmlsec1 fills in to encrypt a NameID to the identity provider with ECDH-ES,
-// for the key it has loaded as recipient, from an ephemeral key it has loaded as originator.
-const xmlsec1ECDHEncryptedIDTemplate = `<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-	xmlns:xenc11="http://www.w3.org/2009/xmlenc11#" Type="http://www.w3.org/2001/04/xmlenc#Element">
-<xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/>
-<ds:KeyInfo><xenc:EncryptedKey><xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#kw-aes256"/>
-<ds:KeyInfo><xenc:AgreementMethod Algorithm="http://www.w3.org/2009/xmlenc11#ECDH-ES">
-<xenc11:KeyDerivationMethod Algorithm="http://www.w3.org/2009/xmlenc11#ConcatKDF">
-<xenc11:ConcatKDFParams AlgorithmID="00" PartyUInfo="00" PartyVInfo="00">
-<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/></xenc11:ConcatKDFParams></xenc11:KeyDerivationMethod>
-<xenc:OriginatorKeyInfo><ds:KeyName>originator</ds:KeyName><ds:KeyValue/></xenc:OriginatorKeyInfo>
-<xenc:RecipientKeyInfo><ds:KeyName>recipient</ds:KeyName></xenc:RecipientKeyInfo>
-</xenc:AgreementMethod></ds:KeyInfo><xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedKey></ds:KeyInfo>
-<xenc:CipherData><xenc:CipherValue/></xenc:CipherData></xenc:EncryptedData>`
-
-// What xmlsec1 encrypts to the elliptic curve key of the identity provider, the identity provider decrypts.
 func TestIDPDecryptsECDHOfXMLSec1(t *testing.T) {
 	xmlsec1, err := exec.LookPath("xmlsec1")
 	if err != nil {
@@ -411,4 +312,66 @@ func TestIDPDecryptsECDHOfXMLSec1(t *testing.T) {
 	decrypted, err := decryptAtIDP(t, test, encryptedID)
 	require.NoError(t, err)
 	assert.Equal(t, decrypted.Value, testEncryptedNameID.Value)
+}
+
+type hsmKeyAgreer struct {
+	key   *ecdsa.PrivateKey
+	calls int
+}
+
+func (h *hsmKeyAgreer) Public() crypto.PublicKey { return &h.key.PublicKey }
+
+func (h *hsmKeyAgreer) ECDH(remote *ecdh.PublicKey) ([]byte, error) {
+	h.calls++
+
+	private, err := h.key.ECDH()
+	if err != nil {
+		return nil, err
+	}
+
+	return private.ECDH(remote)
+}
+
+func ecEncryptionPair(t *testing.T, curve elliptic.Curve, keyUsage x509.KeyUsage) (*ecdsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(curve, rand.Reader)
+	require.NoError(t, err)
+
+	now := TimeNow()
+
+	return key, makeSPCert(t, spCertTemplate{key: key, notBefore: now.Add(-time.Hour), notAfter: now.Add(time.Hour), keyUsage: keyUsage})
+}
+
+func ecdhIDP(t *testing.T, key crypto.PrivateKey, cert *x509.Certificate) *IdentityProviderTest {
+	t.Helper()
+
+	test := NewIdentityProviderTest(t, applyKey)
+	test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = cert, key
+	require.NoError(t, test.IDP.CheckEncryptionKeys())
+
+	test.SP.IDPMetadata = test.IDP.Metadata()
+
+	return test
+}
+
+func encrypterToIDPKey(t *testing.T, test *IdentityProviderTest, cert *x509.Certificate) *elementEncrypter {
+	t.Helper()
+
+	policy, err := test.IDP.encryptionPolicy()
+	require.NoError(t, err)
+
+	encrypter, err := policy.encrypterFor(nil, Issuance{}, cert.PublicKey)
+	require.NoError(t, err)
+
+	return &elementEncrypter{certificate: cert, publicKey: cert.PublicKey, encrypter: encrypter, recipient: test.IDP.entityID()}
+}
+
+func decryptAtIDP(t *testing.T, test *IdentityProviderTest, encryptedID *etree.Element) (*NameID, error) {
+	t.Helper()
+
+	decrypter, err := test.IDP.elementDecrypter()
+	require.NoError(t, err)
+
+	return decrypter.decryptNameID(reparse(t, encryptedID))
 }

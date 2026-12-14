@@ -18,26 +18,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-func newEncryptionKeyPair(t *testing.T) saml.DecryptionKey {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "idp"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return saml.DecryptionKey{Certificate: cert, Key: key}
-}
-
 func TestServerPublishesEncryptionKey(t *testing.T) {
 	current, previous := newEncryptionKeyPair(t), newEncryptionKeyPair(t)
 
@@ -66,8 +46,27 @@ func TestServerPublishesEncryptionKey(t *testing.T) {
 
 	assert.Equal(t, []string{base64.StdEncoding.EncodeToString(current.Certificate.Raw)}, encryption)
 
-	// Keys that are not valid are refused when the server is made.
 	options.EncryptionKey = previous.Key
 	_, err = New(options)
 	assert.EqualError(t, err, "IdentityProvider.EncryptionKey: the private key is not that of the certificate")
+}
+
+func newEncryptionKeyPair(t *testing.T) saml.DecryptionKey {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "idp"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return saml.DecryptionKey{Certificate: cert, Key: key}
 }

@@ -17,45 +17,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// hostileMarker is text that a test sends in a request, which must never come back in a response unless the debug
-// message is exposed, and then only in the Debug element.
-const hostileMarker = "HOSTILE-MARKER"
-
-// lastEvent returns the one event that the identity provider of test reported.
-func lastEvent(t *testing.T, test *IdentityProviderTest) Event {
-	t.Helper()
-
-	events := test.Events.Events()
-	require.Len(t, events, 1, "%v", events)
-
-	return events[0]
-}
-
-// debugDetail returns the text of the Debug element in the StatusDetail of status, or "" if it has none.
-func debugDetail(status Status) string {
-	for _, child := range statusDetailChildren(status) {
-		if child.Tag == "Debug" && child.NamespaceURI() == StatusDetailDebugNamespace {
-			return child.Text()
-		}
-	}
-
-	return ""
-}
-
-func postAuthnRequest(t *testing.T, request *AuthnRequest) *http.Request {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return replayPostRequest(body, nil)
-}
-
-// A request that fails before the endpoint for the response is chosen from metadata is answered with HTTP, and
-// one that fails after it with a signed SAML response, whatever the error is.
 func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -64,8 +25,6 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 		respondable bool
 		httpStatus  int
 
-		// silent is whether the error says nothing of the request, as there is nothing to say or as what there
-		// is to say is deliberately left out.
 		silent bool
 	}{
 		{
@@ -136,7 +95,6 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 
 				w := serveSSO(test, postAuthnRequest(t, request))
 
-				// The reason is always given to the Observer, as one event for the request.
 				event := lastEvent(t, test)
 				assert.Equal(t, event.Kind, EventSSO)
 				assert.Equal(t, event.Outcome, OutcomeFailure)
@@ -147,7 +105,6 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 				assert.False(t, strings.ContainsAny(event.String(), "\n\r"))
 
 				if !tc.respondable {
-					// Nothing of the request, and no SAML response, in the answer: there is nowhere to send one.
 					assert.Equal(t, w.Code, tc.httpStatus)
 					assert.Equal(t, w.Body.String(), http.StatusText(tc.httpStatus)+"\n")
 
@@ -175,11 +132,9 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 					return
 				}
 
-				// The debug message is in the Debug element, and nowhere else.
 				assert.Contains(t, debugDetail(response.Status), hostileMarker)
 				assert.Equal(t, strings.Count(written, hostileMarker), strings.Count(debugDetail(response.Status), hostileMarker))
 
-				// It is part of what the identity provider signs.
 				assert.NotNil(t, doc.Root().FindElement("./Signature"))
 				assertSignedByIDP(t, test, doc.Root())
 			})
@@ -187,21 +142,6 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 	}
 }
 
-// assertSignedByIDP checks the enveloped signature of the identity provider of test on el.
-func assertSignedByIDP(t *testing.T, test *IdentityProviderTest, el *etree.Element) {
-	t.Helper()
-
-	previousClock := Clock
-
-	defer func() { Clock = previousClock }()
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
-	test.SP.IDPMetadata = test.IDP.Metadata()
-	assert.NoError(t, test.SP.validateSignature(el))
-}
-
-// The HTTPErrorHandler renders the answer to a request that can't be answered with a SAML response.
 func TestHTTPErrorHandler(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -222,14 +162,12 @@ func TestHTTPErrorHandler(t *testing.T) {
 	assert.True(t, errors.Is(handled, ErrUnknownServiceProvider))
 	assert.Contains(t, handled.Debug(), "https://unknown.example.com")
 
-	// It is not asked about a request that is answered with a SAML response.
 	handled = nil
 
 	w, id := serveSSOModified(t, test, func(request *AuthnRequest) { request.Version = "1.1" })
 	assertRequestStatus(t, w, id, StatusVersionMismatch, StatusRequestVersionTooLow)
 	assert.Nil(t, handled)
 
-	// A request that could not be parsed at all, and the single logout service, use it too.
 	w = serveSSO(test, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso?SAMLRequest=%21", nil))
 	assert.Equal(t, w.Body.String(), "our own page\n")
 	assert.True(t, errors.Is(handled, ErrMalformedRequest))
@@ -241,8 +179,6 @@ func TestHTTPErrorHandler(t *testing.T) {
 	assert.True(t, errors.Is(handled, ErrMalformedRequest))
 }
 
-// An application reports its own failures with the errors of the package, or with its own, and what it adds to
-// the status reaches the service provider in the signed response.
 func TestSessionProviderWritesStatusError(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -281,7 +217,6 @@ func TestSessionProviderWritesStatusError(t *testing.T) {
 
 	assertSignedByIDP(t, test, doc.Root())
 
-	// What the service provider makes of it: the codes are fields, and the rest is untrusted text.
 	received := StatusErrorFromStatus(response.Status)
 	assert.True(t, errors.Is(received, ErrReceivedStatus))
 	assert.Equal(t, received.SecondLevelField, "https://idp.example.com/status/account-locked")
@@ -290,7 +225,6 @@ func TestSessionProviderWritesStatusError(t *testing.T) {
 	assert.Len(t, received.StatusDetailField, 0)
 }
 
-// Each operation that completes is reported once, with who it was for.
 func TestServeSSOReportsOneEvent(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
@@ -307,7 +241,6 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		assert.Equal(t, event.RequestID, id)
 		assert.False(t, event.Time.IsZero())
 
-		// The request was not signed, so nobody is known to have sent it.
 		assert.False(t, event.Verified)
 	})
 
@@ -335,7 +268,6 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 
 		serveSSOModified(t, test, func(*AuthnRequest) {})
 
-		// The request is not finished with, so there is nothing to report.
 		assert.Len(t, test.Events.Events(), 0)
 	})
 
@@ -401,7 +333,6 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 	t.Run("not respondable", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 
-		// The request is not signed, so nothing says that the service provider sent it.
 		unsigned := test.SP
 		unsigned.SignatureMethod = ""
 
@@ -442,7 +373,6 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 		})
 	}
 
-	// A partial logout is a result, and is reported with a warning, not as a failure.
 	t.Run("partial logout", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		provider.err = ErrPartialLogout
@@ -476,8 +406,6 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 	})
 }
 
-// On the SOAP binding every SAML message is answered with a status (SAMLBind §3.2.3.3). Until the requester is
-// verified the answer has the status codes and nothing else, whatever is set.
 func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 	t.Run("logout", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
@@ -522,7 +450,6 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 		assert.Contains(t, debugDetail(response.Status), hostileMarker)
 		assert.True(t, lastEvent(t, test).Verified)
 
-		// Without ExposeDebug the same request is answered with the constant text alone.
 		test.IDP.ExposeDebug = false
 
 		r, _ = soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
@@ -546,7 +473,6 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 			message := service.message(f)
 			message.CreateAttr("Destination", "https://"+hostileMarker+".example.com/query")
 
-			// Not signed: the status codes of the error, and nothing of the request.
 			w := f.serve(service, queryPost(t, service.url, message))
 			response := f.answer(t, w)
 
@@ -561,7 +487,6 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 
 			f.test.Events.Reset()
 
-			// Signed: the requester is established, and is told what failed.
 			message = service.message(f)
 			message.CreateAttr("Destination", "https://"+hostileMarker+".example.com/query")
 
@@ -585,8 +510,6 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 	}
 }
 
-// An artifact that is not resolved is answered with success (SAMLBind §3.6.6), which is a result and not an
-// error, and is reported with a warning that says why.
 func TestServeArtifactResolutionReportsEvents(t *testing.T) {
 	test, _ := artifactTestIDP(t)
 	test.IDP.Observer = test.Events
@@ -605,7 +528,6 @@ func TestServeArtifactResolutionReportsEvents(t *testing.T) {
 
 	test.Events.Reset()
 
-	// The same artifact again: success with no message, and nothing in the response that says why.
 	r, id = artifactResolvePost(t, &test.SP, artifact, nil)
 	response, message := artifactResponse(t, serveArtifactResolution(test, r))
 	assert.Equal(t, response.InResponseTo, id)
@@ -620,7 +542,6 @@ func TestServeArtifactResolutionReportsEvents(t *testing.T) {
 
 	test.Events.Reset()
 
-	// A message of another protocol is an error, of a requester that is not established.
 	other, _ := soapLogoutRequestElement(t, &test.SP, nil)
 	other.CreateAttr("ID", "id-other")
 
@@ -640,7 +561,6 @@ func TestServeArtifactResolutionReportsEvents(t *testing.T) {
 
 	test.Events.Reset()
 
-	// An error of SOAP itself is a fault, before there is a SAML message to answer (SAMLBind §3.2.3.3).
 	w := serveArtifactResolution(test, artifactSOAPPost([]byte("<not-an-envelope/>")))
 	assert.Equal(t, w.Code, http.StatusInternalServerError)
 	assert.Equal(t, soapFaultCode(t, w), "soapenv:Client")
@@ -673,7 +593,6 @@ func TestServeSOAPManageNameIDReportsEvents(t *testing.T) {
 
 	test.Events.Reset()
 
-	// Not signed: Requester with RequestDenied and nothing else, and the reason for the Observer.
 	w = serve(manageNameIDOptions{}, nil)
 
 	message := nameIDTestSOAPMessage(t, w, "ManageNameIDResponse")
@@ -687,8 +606,6 @@ func TestServeSOAPManageNameIDReportsEvents(t *testing.T) {
 	assert.False(t, event.Verified)
 }
 
-// The form of the request is the only thing that a malformed request to the front channel services has, so it
-// is answered with HTTP by each of them.
 func TestFrontChannelServicesAnswerMalformedRequestsWithHTTP(t *testing.T) {
 	test, _ := manageNameIDTestIDP(t)
 	test.IDP.Observer = test.Events
@@ -723,4 +640,48 @@ func TestFrontChannelServicesAnswerMalformedRequestsWithHTTP(t *testing.T) {
 			assert.Equal(t, event.RequestID, "")
 		})
 	}
+}
+
+func lastEvent(t *testing.T, test *IdentityProviderTest) Event {
+	t.Helper()
+
+	events := test.Events.Events()
+	require.Len(t, events, 1, "%v", events)
+
+	return events[0]
+}
+
+func debugDetail(status Status) string {
+	for _, child := range statusDetailChildren(status) {
+		if child.Tag == "Debug" && child.NamespaceURI() == StatusDetailDebugNamespace {
+			return child.Text()
+		}
+	}
+
+	return ""
+}
+
+func postAuthnRequest(t *testing.T, request *AuthnRequest) *http.Request {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return replayPostRequest(body, nil)
+}
+
+func assertSignedByIDP(t *testing.T, test *IdentityProviderTest, el *etree.Element) {
+	t.Helper()
+
+	previousClock := Clock
+
+	defer func() { Clock = previousClock }()
+
+	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+
+	test.SP.IDPMetadata = test.IDP.Metadata()
+	assert.NoError(t, test.SP.validateSignature(el))
 }

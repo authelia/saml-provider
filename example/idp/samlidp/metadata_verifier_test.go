@@ -22,51 +22,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-// signedServiceMetadata returns sp_metadata.xml with an ID and an enveloped signature by a new key, and the
-// certificate of that key.
-func signedServiceMetadata(t *testing.T) ([]byte, *x509.Certificate) {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "federation.example.com"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromBytes(golden.Get(t, "sp_metadata.xml")))
-	doc.Root().CreateAttr("ID", "sp-metadata")
-
-	signingContext, err := dsig.NewSigningContext(key, [][]byte{cert.Raw})
-	require.NoError(t, err)
-
-	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
-
-	signed, err := signingContext.SignEnveloped(doc.Root())
-	require.NoError(t, err)
-
-	last := len(signed.Child) - 1
-	signature := signed.Child[last]
-	signed.RemoveChildAt(last)
-	signed.InsertChildAt(0, signature)
-	doc.SetRoot(signed)
-
-	data, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return data, cert
-}
-
 func TestPutServiceVerifiesMetadata(t *testing.T) {
 	signed, cert := signedServiceMetadata(t)
 
@@ -109,4 +64,47 @@ func TestPutServiceVerifiesMetadata(t *testing.T) {
 
 		assert.Equal(t, http.StatusNoContent, put(test, golden.Get(t, "sp_metadata.xml")))
 	})
+}
+
+func signedServiceMetadata(t *testing.T) ([]byte, *x509.Certificate) {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "federation.example.com"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	require.NoError(t, err)
+
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromBytes(golden.Get(t, "sp_metadata.xml")))
+	doc.Root().CreateAttr("ID", "sp-metadata")
+
+	signingContext, err := dsig.NewSigningContext(key, [][]byte{cert.Raw})
+	require.NoError(t, err)
+
+	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
+
+	signed, err := signingContext.SignEnveloped(doc.Root())
+	require.NoError(t, err)
+
+	last := len(signed.Child) - 1
+	signature := signed.Child[last]
+	signed.RemoveChildAt(last)
+	signed.InsertChildAt(0, signature)
+	doc.SetRoot(signed)
+
+	data, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return data, cert
 }

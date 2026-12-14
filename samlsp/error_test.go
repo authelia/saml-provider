@@ -14,27 +14,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-func captureDefaultOnError(t *testing.T, err error) string {
-	t.Helper()
-
-	var output bytes.Buffer
-
-	previousWriter, previousFlags := log.Writer(), log.Flags()
-
-	log.SetOutput(&output)
-	log.SetFlags(0)
-	t.Cleanup(func() {
-		log.SetOutput(previousWriter)
-		log.SetFlags(previousFlags)
-	})
-
-	recorder := httptest.NewRecorder()
-	DefaultOnError(recorder, httptest.NewRequest("POST", "/saml/acs", nil), err)
-	assert.Equal(t, 403, recorder.Code)
-
-	return output.String()
-}
-
 func TestDefaultOnErrorDoesNotAllowForgedLogLines(t *testing.T) {
 	const forged = "x\nERROR: forged log line\r\n"
 
@@ -83,4 +62,25 @@ func TestDefaultOnErrorLimitsLoggedStatus(t *testing.T) {
 	assert.True(t, strings.Contains(output, "request_denied"), output)
 	assert.True(t, strings.Contains(output, "denied"), output)
 	assert.Len(t, err.Debug(), 10*1024*1024, "the error is unchanged")
+}
+
+func captureDefaultOnError(t *testing.T, err error) string {
+	t.Helper()
+
+	var output bytes.Buffer
+
+	previousWriter, previousFlags := log.Writer(), log.Flags()
+
+	log.SetOutput(&output)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(previousWriter)
+		log.SetFlags(previousFlags)
+	})
+
+	recorder := httptest.NewRecorder()
+	DefaultOnError(recorder, httptest.NewRequest("POST", "/saml/acs", nil), err)
+	assert.Equal(t, 403, recorder.Code)
+
+	return output.String()
 }

@@ -22,288 +22,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-const (
-	ecpTestURL     = "https://idp.example.com/saml/ecp"
-	ecpTestPAOSURL = "https://sp.example.com/saml2/paos"
-)
-
-// ecpSessionProvider is a SessionProvider which authenticates the Enhanced Client or Proxy with HTTP Basic
-// credentials, and records what the identity provider asks of it.
-type ecpSessionProvider struct {
-	session      *Session
-	requests     []*IdpAuthnRequest
-	participants []SessionParticipant
-	getSession   func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
-}
-
-func (p *ecpSessionProvider) GetSession(w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
-	http.Error(w, "the browser login page", http.StatusTeapot)
-
-	return nil
-}
-
-func (p *ecpSessionProvider) GetECPSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
-	p.requests = append(p.requests, req)
-
-	if p.getSession != nil {
-		return p.getSession(w, r, req)
-	}
-
-	if username, password, ok := r.BasicAuth(); !ok || username != "alice" || password != "secret" {
-		w.Header().Set("WWW-Authenticate", `Basic realm="idp"`)
-		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
-
-		return nil
-	}
-
-	return p.session
-}
-
-func (p *ecpSessionProvider) AddSessionParticipant(_ *http.Request, _ *Session, participant SessionParticipant) error {
-	p.participants = append(p.participants, participant)
-
-	return nil
-}
-
-func (p *ecpSessionProvider) CloseSessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
-	return p.participants, nil
-}
-
-func (p *ecpSessionProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
-	return p.participants, nil
-}
-
-// ecpTestMetadata is the metadata of sp with no encryption key, and with an AssertionConsumerService on the PAOS
-// binding after those it has.
-func ecpTestMetadata(sp *ServiceProvider) *EntityDescriptor {
-	metadata := sp.Metadata()
-	descriptor := &metadata.SPSSODescriptors[0]
-
-	descriptor.KeyDescriptors = filterKeyDescriptors(descriptor.KeyDescriptors, "signing")
-	descriptor.AssertionConsumerServices = append(descriptor.AssertionConsumerServices, IndexedEndpoint{
-		Binding:  PAOSBinding,
-		Location: ecpTestPAOSURL,
-		Index:    3,
-	})
-
-	return metadata
-}
-
-func filterKeyDescriptors(keyDescriptors []KeyDescriptor, use string) []KeyDescriptor {
-	var kept []KeyDescriptor
-
-	for _, keyDescriptor := range keyDescriptors {
-		if keyDescriptor.Use == use {
-			kept = append(kept, keyDescriptor)
-		}
-	}
-
-	return kept
-}
-
-// ecpTestIDP is an identity provider which serves the ECP profile to a service provider whose metadata is
-// ecpTestMetadata, after mutate has changed it. The service provider signs its requests only if a test sets its
-// SignatureMethod.
-func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProviderTest, *ecpSessionProvider) {
-	t.Helper()
-
-	test := signatureTestIDP(t)
-	test.SP.SignatureMethod = ""
-	test.IDP.ECPURL = mustParseURL(ecpTestURL)
-	test.IDP.Observer = logObserver(io.Discard)
-
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if serviceProviderID != test.SP.MetadataURL.String() {
-				return nil, os.ErrNotExist
-			}
-
-			metadata := ecpTestMetadata(&test.SP)
-
-			if mutate != nil {
-				mutate(metadata)
-			}
-
-			return metadata, nil
-		},
-	}
-
-	provider := &ecpSessionProvider{session: &Session{
-		ID:         "session-one",
-		CreateTime: TimeNow(),
-		Index:      "index-one",
-		NameID:     "alice",
-		UserName:   "alice",
-	}}
-	test.IDP.SessionProvider = provider
-
-	return test, provider
-}
-
-// ecpAuthnRequest returns the AuthnRequest that the service provider gives the client, after mutate has changed it,
-// and signed if the service provider has a SignatureMethod. As the service provider doesn't know the identity
-// provider that the client will choose, it has no Destination.
-func ecpAuthnRequest(t *testing.T, sp *ServiceProvider, mutate func(*AuthnRequest)) *AuthnRequest {
-	t.Helper()
-
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	request, err := unsigned.MakeAuthenticationRequest("", SOAPBinding, PAOSBinding)
-	require.NoError(t, err)
-
-	request.AssertionConsumerServiceURL = ecpTestPAOSURL
-
-	if mutate != nil {
-		mutate(request)
-	}
-
-	if sp.SignatureMethod != "" {
-		require.NoError(t, sp.SignAuthnRequest(request))
-	}
-
-	return request
-}
-
-// ecpEnvelope returns a SOAP envelope carrying the header blocks and message.
-func ecpEnvelope(t *testing.T, message *etree.Element, headers ...*etree.Element) []byte {
-	t.Helper()
-
-	doc, envelope := newSOAPEnvelope()
-
-	if len(headers) != 0 {
-		header := envelope.CreateElement("soapenv:Header")
-
-		for _, h := range headers {
-			header.AddChild(h)
-		}
-	}
-
-	envelope.CreateElement("soapenv:Body").AddChild(message)
-
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return buf
-}
-
-// ecpPost returns the POST of a SOAP envelope to the ECP URL by a client which authenticates as alice.
-func ecpPost(body []byte) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, ecpTestURL, bytes.NewReader(body))
-	r.Header.Set("Content-Type", "text/xml")
-	r.SetBasicAuth("alice", "secret")
-
-	return r
-}
-
-// serveECP sends the request of the service provider to ServeECP, and returns the recorder and the request ID.
-func serveECP(t *testing.T, test *IdentityProviderTest, mutate func(*AuthnRequest), headers ...*etree.Element) (*httptest.ResponseRecorder, string) {
-	t.Helper()
-
-	request := ecpAuthnRequest(t, &test.SP, mutate)
-
-	w := httptest.NewRecorder()
-	test.IDP.ServeECP(w, ecpPost(ecpEnvelope(t, request.Element(), headers...)))
-
-	return w, request.ID
-}
-
-// ecpResponse is what the identity provider answered a client with.
-type ecpResponse struct {
-	Headers  []*etree.Element
-	Response *Response
-	// Element is the Response as the identity provider signed it.
-	Element *etree.Element
-}
-
-// header returns the header block in the ECP namespace with the tag, or nil.
-func (e *ecpResponse) header(tag string) *etree.Element {
-	for _, header := range e.Headers {
-		if header.Tag == tag && header.NamespaceURI() == ecpNS {
-			return header
-		}
-	}
-
-	return nil
-}
-
-// parseECPResponse returns the header blocks and Response of a 200 SOAP response, verifying that the identity
-// provider signed the Response.
-func parseECPResponse(t *testing.T, w *httptest.ResponseRecorder) *ecpResponse {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	// The envelope must also satisfy the parser that a client of the binding would use.
-	_, headers, message, err := parseSOAPEnvelope(w.Body.Bytes())
-	require.NoError(t, err)
-
-	soapTestParseResponse(t, w)
-
-	require.Equal(t, message.Tag, "Response")
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
-
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
-	require.NoError(t, err)
-
-	response := &Response{}
-	require.NoError(t, unmarshalElement(verified, response))
-
-	return &ecpResponse{Headers: headers, Response: response, Element: message}
-}
-
-// assertECPResponseHeader checks the ecp:Response header block, which every Response must come with (ECP v2.0
-// §2.3.6, SAMLProf §4.2.4.4).
-func assertECPResponseHeader(t *testing.T, response *ecpResponse, acs string) {
-	t.Helper()
-
-	header := response.header("Response")
-	require.True(t, header != nil, "the envelope has no ecp:Response header block")
-
-	assert.Equal(t, soapHeaderAttr(header, "mustUnderstand"), "1")
-	assert.Equal(t, soapHeaderAttr(header, "actor"), soapActorNext)
-	assert.Equal(t, header.SelectAttrValue("AssertionConsumerServiceURL", ""), acs)
-	assert.Len(t, header.ChildElements(), 0)
-	assert.Equal(t, header.Text(), "")
-}
-
-// assertECPStatus checks that the answer is an error Response to the request, with the statuses, in an envelope
-// with the ecp:Response header block for the PAOS endpoint of the service provider.
-func assertECPStatus(t *testing.T, w *httptest.ResponseRecorder, id, top, second string) *ecpResponse {
-	t.Helper()
-
-	response := parseECPResponse(t, w)
-	assertECPResponseHeader(t, response, ecpTestPAOSURL)
-
-	assert.Equal(t, response.Response.InResponseTo, id)
-	assert.Equal(t, response.Response.Destination, ecpTestPAOSURL)
-	assert.Equal(t, response.Response.Status.StatusCode.Value, top)
-
-	if second == "" {
-		assert.Nil(t, response.Response.Status.StatusCode.StatusCode)
-	} else {
-		require.NotNil(t, response.Response.Status.StatusCode.StatusCode)
-		assert.Equal(t, response.Response.Status.StatusCode.StatusCode.Value, second)
-	}
-
-	// SAMLProf §4.1.4.2: an error carries no assertion.
-	assert.True(t, statusSaysNothingOfTheRequest(response.Response.Status))
-	assert.Nil(t, response.Response.Assertion)
-	assert.Nil(t, response.Response.EncryptedAssertion)
-
-	return response
-}
-
-func ecpChannelBindingsHeader() *etree.Element {
-	header := etree.NewElement("cb:ChannelBindings")
-	header.CreateAttr("xmlns:cb", channelBindingNS)
-	header.CreateAttr("Type", "tls-server-end-point")
-	header.CreateAttr("soapenv:mustUnderstand", "1")
-	header.CreateAttr("soapenv:actor", soapActorNext)
-	header.SetText("AAAA")
-
-	return header
-}
-
 func TestServeECPSuccess(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 
@@ -319,7 +37,6 @@ func TestServeECPSuccess(t *testing.T) {
 	assert.Equal(t, response.Response.Destination, ecpTestPAOSURL)
 	assert.Equal(t, response.Response.Issuer.Value, test.IDP.MetadataURL.String())
 
-	// SAMLProf §4.1.4.2, which ECP v2.0 §2.3.6 applies to a bearer assertion.
 	assertion := response.Response.Assertion
 	require.NotNil(t, assertion)
 	assert.NotNil(t, assertion.Signature)
@@ -340,7 +57,6 @@ func TestServeECPSuccess(t *testing.T) {
 	require.Len(t, assertion.AuthnStatements, 1)
 	assert.Equal(t, assertion.AuthnStatements[0].SessionIndex, "index-one")
 
-	// The service provider is a participant of the session, so that a logout reaches it.
 	require.Len(t, provider.participants, 1)
 	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, test.SP.MetadataURL.String())
 	assert.Equal(t, provider.participants[0].SessionIndex, "index-one")
@@ -355,7 +71,6 @@ func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
 	test.IDP.WantAuthnRequestsSigned = true
 
-	// The request has no Destination, which the service provider can't know (ECP v2.0 §2.3.3).
 	w, id := serveECP(t, test, func(r *AuthnRequest) {
 		require.Equal(t, r.Destination, "")
 	})
@@ -365,7 +80,6 @@ func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
 	assert.Equal(t, response.Response.Status.StatusCode.Value, StatusSuccess)
 	assert.Equal(t, response.Response.InResponseTo, id)
 
-	// ECP v2.0 §2.3.6.1.
 	header := response.header("RequestAuthenticated")
 	require.True(t, header != nil, "the envelope has no ecp:RequestAuthenticated header block")
 	assert.Equal(t, soapHeaderAttr(header, "actor"), soapActorNext)
@@ -480,8 +194,6 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	// SAMLProf §4.2.3.4: the client must remove the header blocks of the service provider, which are addressed to
-	// the client and not to the identity provider.
 	t.Run("RelayState header block that the client did not remove", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
@@ -498,9 +210,6 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 	})
 }
 
-// A request that fails before the endpoint of the service provider is established from its metadata can't be
-// answered with a Response, which names that endpoint in its ecp:Response header block, so it gets a fault (ECP
-// v2.0 §2.3.6). The principal is never authenticated.
 func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -601,7 +310,6 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 	}
 }
 
-// A tampered request with a signature is refused, even when no signature is required.
 func TestServeECPInvalidSignatureIsFault(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
@@ -616,8 +324,6 @@ func TestServeECPInvalidSignatureIsFault(t *testing.T) {
 	assert.Len(t, provider.requests, 0)
 }
 
-// Once the endpoint of the service provider is established, a failure is a Response with an error status in the
-// same envelope as a success (ECP v2.0 §2.3.6, SAMLProf §4.1.4.1).
 func TestServeECPRequestStatuses(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -681,10 +387,6 @@ func TestServeECPRequestStatuses(t *testing.T) {
 	}
 }
 
-func boolPointer(v bool) *bool {
-	return &v
-}
-
 func TestServeECPDestinationIsECPURL(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 
@@ -693,8 +395,6 @@ func TestServeECPDestinationIsECPURL(t *testing.T) {
 	assert.Equal(t, parseECPResponse(t, w).Response.Status.StatusCode.Value, StatusSuccess)
 }
 
-// Channel bindings aren't verified, and ECP v2.0 §2.3.6.2 requires an error Response rather than an assertion
-// which doesn't state them.
 func TestServeECPChannelBindingsAreRefused(t *testing.T) {
 	t.Run("header block of the client", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
@@ -729,7 +429,6 @@ func TestServeECPChannelBindingsAreRefused(t *testing.T) {
 		binding.CreateAttr("xmlns:cb", channelBindingNS)
 		binding.SetText("AAAA")
 
-		// Extensions follow the Issuer (SAMLCore §3.2.1).
 		el.InsertChildAt(1, extensions)
 
 		w := httptest.NewRecorder()
@@ -758,8 +457,6 @@ func TestServeECPWithoutECPSessionProvider(t *testing.T) {
 	assert.Equal(t, browser, 0, "a browser session must not be used")
 }
 
-// ECP v2.0 §2.3.4 lets the identity provider answer with other HTTP responses, such as a challenge, before it
-// completes the exchange.
 func TestServeECPUnauthenticatedIsChallenged(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -785,8 +482,6 @@ func TestServeECPUnauthenticatedIsChallenged(t *testing.T) {
 	}
 }
 
-// ECP v2.0 §2.3.5: ForceAuthn obliges the identity provider to establish the identity freshly, which is for the
-// ECPSessionProvider to do.
 func TestServeECPForceAuthnReachesProvider(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 
@@ -798,7 +493,6 @@ func TestServeECPForceAuthnReachesProvider(t *testing.T) {
 	assert.True(t, *provider.requests[0].Request.ForceAuthn)
 }
 
-// An ECPSessionProvider can refuse the principal with a SAML status of its own.
 func TestServeECPProviderWritesErrorResponse(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 	provider.getSession = func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
@@ -868,13 +562,6 @@ func TestServeECPPolicyStatuses(t *testing.T) {
 	}
 }
 
-type failingAssertionMaker struct{}
-
-func (failingAssertionMaker) MakeAssertion(*IdpAuthnRequest, *Session) error {
-	return errors.New("the directory is unavailable")
-}
-
-// A Response that can't be signed can't be sent, so the client gets a fault.
 func TestServeECPSigningFailureIsServerFault(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 	test.IDP.Key, test.IDP.Signer = nil, nil
@@ -884,7 +571,6 @@ func TestServeECPSigningFailureIsServerFault(t *testing.T) {
 	assert.Equal(t, soapFaultCode(t, w), "soapenv:Server")
 }
 
-// A logout of the session that has begun stops the assertion, and the client is told with an error status.
 func TestServeECPParticipantRefused(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 	test.IDP.SessionProvider = &closedParticipantsECPProvider{ecpSessionProvider{session: &Session{ID: "session-one", NameID: "alice"}}}
@@ -894,19 +580,12 @@ func TestServeECPParticipantRefused(t *testing.T) {
 	assertECPStatus(t, w, id, StatusResponder, "")
 }
 
-type closedParticipantsECPProvider struct{ ecpSessionProvider }
-
-func (*closedParticipantsECPProvider) AddSessionParticipant(*http.Request, *Session, SessionParticipant) error {
-	return ErrSessionParticipantsClosed
-}
-
 func TestECPMetadata(t *testing.T) {
 	soapEndpoint := Endpoint{Binding: SOAPBinding, Location: ecpTestURL}
 
 	t.Run("advertised with the URL and an ECPSessionProvider", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 
-		// SAMLMeta §2.4.3 and ECP v2.0 §2.3.10.
 		assert.Equal(t, test.IDP.Metadata().IDPSSODescriptors[0].SingleSignOnServices, []Endpoint{
 			{Binding: HTTPRedirectBinding, Location: "https://idp.example.com/saml/sso"},
 			{Binding: HTTPPostBinding, Location: "https://idp.example.com/saml/sso"},
@@ -952,8 +631,6 @@ func TestHandlerServesECP(t *testing.T) {
 
 		assert.Equal(t, parseECPResponse(t, w).Response.Status.StatusCode.Value, StatusSuccess)
 
-		// A browser request at the same path still reaches the SSO service, which refuses this one as it has no
-		// request.
 		w = httptest.NewRecorder()
 		test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.IDP.SSOURL.String(), nil))
 
@@ -961,7 +638,6 @@ func TestHandlerServesECP(t *testing.T) {
 	})
 }
 
-// A request on a browser binding is unaffected: it is answered with the HTTP-POST form, at an HTTP-POST endpoint.
 func TestServeSSOIgnoresPAOSEndpoints(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 
@@ -972,7 +648,6 @@ func TestServeSSOIgnoresPAOSEndpoints(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusBadRequest)
 }
 
-// SAMLSec §6.1.2: as for ServeSSO, a request is used up once it is answered for an authenticated principal.
 func TestServeECPRefusesReplay(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 
@@ -989,7 +664,6 @@ func TestServeECPRefusesReplay(t *testing.T) {
 		return w
 	}
 
-	// A request that the client must send again with credentials is not recorded, so that one is not a replay.
 	r := ecpPost(body)
 	r.Header.Del("Authorization")
 
@@ -1002,11 +676,9 @@ func TestServeECPRefusesReplay(t *testing.T) {
 	assert.True(t, strings.HasPrefix(store.keys[0], replayKindAuthnRequest+":"))
 	assert.Len(t, provider.participants, 1)
 
-	// The same request again is refused, in the envelope of the profile, and states nothing.
 	assertECPStatus(t, serve(ecpPost(body)), request.ID, StatusRequester, StatusRequestDenied)
 	assert.Len(t, provider.participants, 1)
 
-	// If the store fails, nothing is known about the request, and it is refused.
 	store.err = errors.New("store down")
 
 	w, id := serveECP(t, test, func(r *AuthnRequest) { r.ID = "id-another-request" })
@@ -1028,7 +700,6 @@ func TestServeECPSavesAssertion(t *testing.T) {
 	assert.Equal(t, store.assertions[store.saved[0]].ServiceProvider, test.SP.MetadataURL.String())
 	assert.False(t, store.assertions[store.saved[0]].Encrypted, "it was sent in plaintext")
 
-	// An error states nothing, so nothing is saved.
 	w, id := serveECP(t, test, func(r *AuthnRequest) {
 		r.ID = "id-another-request"
 		r.IsPassive = boolPointer(true)
@@ -1037,8 +708,6 @@ func TestServeECPSavesAssertion(t *testing.T) {
 	assert.Len(t, store.saved, 1)
 }
 
-// The HTTP-Artifact binding is a browser binding: when it is enabled, a request of the profile is still answered
-// in the envelope, for a PAOS endpoint, and a browser request is still answered by artifact.
 func TestServeECPWithArtifactBinding(t *testing.T) {
 	const artifactACS = "https://sp.example.com/saml2/artifact"
 
@@ -1066,7 +735,6 @@ func TestServeECPWithArtifactBinding(t *testing.T) {
 	assert.Equal(t, response.Response.Destination, ecpTestPAOSURL)
 	assert.Equal(t, artifacts.Len(), 0)
 
-	// The client can't deliver an artifact, so the binding is not one that the profile can be answered with.
 	for name, mutate := range map[string]func(*AuthnRequest){
 		"protocol binding": func(r *AuthnRequest) {
 			r.AssertionConsumerServiceURL, r.ProtocolBinding = "", HTTPArtifactBinding
@@ -1087,7 +755,6 @@ func TestServeECPWithArtifactBinding(t *testing.T) {
 		})
 	}
 
-	// The browser gets the artifact, at the default endpoint, and not the envelope.
 	useSession(test)
 
 	w, _ = serveSSOModified(t, test, func(r *AuthnRequest) {
@@ -1096,4 +763,273 @@ func TestServeECPWithArtifactBinding(t *testing.T) {
 	})
 	assert.True(t, postedArtifact(t, w).Get("SAMLart") != "")
 	assert.Equal(t, artifacts.Len(), 1)
+}
+
+type ecpSessionProvider struct {
+	session      *Session
+	requests     []*IdpAuthnRequest
+	participants []SessionParticipant
+	getSession   func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+}
+
+func (p *ecpSessionProvider) GetSession(w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
+	http.Error(w, "the browser login page", http.StatusTeapot)
+
+	return nil
+}
+
+func (p *ecpSessionProvider) GetECPSession(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+	p.requests = append(p.requests, req)
+
+	if p.getSession != nil {
+		return p.getSession(w, r, req)
+	}
+
+	if username, password, ok := r.BasicAuth(); !ok || username != "alice" || password != "secret" {
+		w.Header().Set("WWW-Authenticate", `Basic realm="idp"`)
+		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+
+		return nil
+	}
+
+	return p.session
+}
+
+func (p *ecpSessionProvider) AddSessionParticipant(_ *http.Request, _ *Session, participant SessionParticipant) error {
+	p.participants = append(p.participants, participant)
+
+	return nil
+}
+
+func (p *ecpSessionProvider) CloseSessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+	return p.participants, nil
+}
+
+func (p *ecpSessionProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+	return p.participants, nil
+}
+
+func ecpTestMetadata(sp *ServiceProvider) *EntityDescriptor {
+	metadata := sp.Metadata()
+	descriptor := &metadata.SPSSODescriptors[0]
+
+	descriptor.KeyDescriptors = filterKeyDescriptors(descriptor.KeyDescriptors, "signing")
+	descriptor.AssertionConsumerServices = append(descriptor.AssertionConsumerServices, IndexedEndpoint{
+		Binding:  PAOSBinding,
+		Location: ecpTestPAOSURL,
+		Index:    3,
+	})
+
+	return metadata
+}
+
+func filterKeyDescriptors(keyDescriptors []KeyDescriptor, use string) []KeyDescriptor {
+	var kept []KeyDescriptor
+
+	for _, keyDescriptor := range keyDescriptors {
+		if keyDescriptor.Use == use {
+			kept = append(kept, keyDescriptor)
+		}
+	}
+
+	return kept
+}
+
+func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProviderTest, *ecpSessionProvider) {
+	t.Helper()
+
+	test := signatureTestIDP(t)
+	test.SP.SignatureMethod = ""
+	test.IDP.ECPURL = mustParseURL(ecpTestURL)
+	test.IDP.Observer = logObserver(io.Discard)
+
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			if serviceProviderID != test.SP.MetadataURL.String() {
+				return nil, os.ErrNotExist
+			}
+
+			metadata := ecpTestMetadata(&test.SP)
+
+			if mutate != nil {
+				mutate(metadata)
+			}
+
+			return metadata, nil
+		},
+	}
+
+	provider := &ecpSessionProvider{session: &Session{
+		ID:         "session-one",
+		CreateTime: TimeNow(),
+		Index:      "index-one",
+		NameID:     "alice",
+		UserName:   "alice",
+	}}
+	test.IDP.SessionProvider = provider
+
+	return test, provider
+}
+
+func ecpAuthnRequest(t *testing.T, sp *ServiceProvider, mutate func(*AuthnRequest)) *AuthnRequest {
+	t.Helper()
+
+	unsigned := *sp
+	unsigned.SignatureMethod = ""
+	request, err := unsigned.MakeAuthenticationRequest("", SOAPBinding, PAOSBinding)
+	require.NoError(t, err)
+
+	request.AssertionConsumerServiceURL = ecpTestPAOSURL
+
+	if mutate != nil {
+		mutate(request)
+	}
+
+	if sp.SignatureMethod != "" {
+		require.NoError(t, sp.SignAuthnRequest(request))
+	}
+
+	return request
+}
+
+func ecpEnvelope(t *testing.T, message *etree.Element, headers ...*etree.Element) []byte {
+	t.Helper()
+
+	doc, envelope := newSOAPEnvelope()
+
+	if len(headers) != 0 {
+		header := envelope.CreateElement("soapenv:Header")
+
+		for _, h := range headers {
+			header.AddChild(h)
+		}
+	}
+
+	envelope.CreateElement("soapenv:Body").AddChild(message)
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return buf
+}
+
+func ecpPost(body []byte) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, ecpTestURL, bytes.NewReader(body))
+	r.Header.Set("Content-Type", "text/xml")
+	r.SetBasicAuth("alice", "secret")
+
+	return r
+}
+
+func serveECP(t *testing.T, test *IdentityProviderTest, mutate func(*AuthnRequest), headers ...*etree.Element) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+
+	request := ecpAuthnRequest(t, &test.SP, mutate)
+
+	w := httptest.NewRecorder()
+	test.IDP.ServeECP(w, ecpPost(ecpEnvelope(t, request.Element(), headers...)))
+
+	return w, request.ID
+}
+
+type ecpResponse struct {
+	Headers  []*etree.Element
+	Response *Response
+	Element  *etree.Element
+}
+
+func (e *ecpResponse) header(tag string) *etree.Element {
+	for _, header := range e.Headers {
+		if header.Tag == tag && header.NamespaceURI() == ecpNS {
+			return header
+		}
+	}
+
+	return nil
+}
+
+func parseECPResponse(t *testing.T, w *httptest.ResponseRecorder) *ecpResponse {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	_, headers, message, err := parseSOAPEnvelope(w.Body.Bytes())
+	require.NoError(t, err)
+
+	soapTestParseResponse(t, w)
+
+	require.Equal(t, message.Tag, "Response")
+	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+
+	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	require.NoError(t, err)
+
+	response := &Response{}
+	require.NoError(t, unmarshalElement(verified, response))
+
+	return &ecpResponse{Headers: headers, Response: response, Element: message}
+}
+
+func assertECPResponseHeader(t *testing.T, response *ecpResponse, acs string) {
+	t.Helper()
+
+	header := response.header("Response")
+	require.True(t, header != nil, "the envelope has no ecp:Response header block")
+
+	assert.Equal(t, soapHeaderAttr(header, "mustUnderstand"), "1")
+	assert.Equal(t, soapHeaderAttr(header, "actor"), soapActorNext)
+	assert.Equal(t, header.SelectAttrValue("AssertionConsumerServiceURL", ""), acs)
+	assert.Len(t, header.ChildElements(), 0)
+	assert.Equal(t, header.Text(), "")
+}
+
+func assertECPStatus(t *testing.T, w *httptest.ResponseRecorder, id, top, second string) *ecpResponse {
+	t.Helper()
+
+	response := parseECPResponse(t, w)
+	assertECPResponseHeader(t, response, ecpTestPAOSURL)
+
+	assert.Equal(t, response.Response.InResponseTo, id)
+	assert.Equal(t, response.Response.Destination, ecpTestPAOSURL)
+	assert.Equal(t, response.Response.Status.StatusCode.Value, top)
+
+	if second == "" {
+		assert.Nil(t, response.Response.Status.StatusCode.StatusCode)
+	} else {
+		require.NotNil(t, response.Response.Status.StatusCode.StatusCode)
+		assert.Equal(t, response.Response.Status.StatusCode.StatusCode.Value, second)
+	}
+
+	assert.True(t, statusSaysNothingOfTheRequest(response.Response.Status))
+	assert.Nil(t, response.Response.Assertion)
+	assert.Nil(t, response.Response.EncryptedAssertion)
+
+	return response
+}
+
+func ecpChannelBindingsHeader() *etree.Element {
+	header := etree.NewElement("cb:ChannelBindings")
+	header.CreateAttr("xmlns:cb", channelBindingNS)
+	header.CreateAttr("Type", "tls-server-end-point")
+	header.CreateAttr("soapenv:mustUnderstand", "1")
+	header.CreateAttr("soapenv:actor", soapActorNext)
+	header.SetText("AAAA")
+
+	return header
+}
+
+func boolPointer(v bool) *bool {
+	return &v
+}
+
+type failingAssertionMaker struct{}
+
+func (failingAssertionMaker) MakeAssertion(*IdpAuthnRequest, *Session) error {
+	return errors.New("the directory is unavailable")
+}
+
+type closedParticipantsECPProvider struct{ ecpSessionProvider }
+
+func (*closedParticipantsECPProvider) AddSessionParticipant(*http.Request, *Session, SessionParticipant) error {
+	return ErrSessionParticipantsClosed
 }

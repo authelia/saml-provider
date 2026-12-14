@@ -11,31 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func scopingInt(v int) *int { return &v }
-
-func scopingXML(t *testing.T, el *etree.Element) string {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	doc.SetRoot(el)
-
-	x, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	return x
-}
-
-const scopingProtocolNS = ` xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"`
-
-// scopingParse unmarshals a Scoping element which declares the samlp prefix.
-func scopingParse(x string) (Scoping, error) {
-	var scoping Scoping
-
-	err := xml.Unmarshal([]byte(x), &scoping)
-
-	return scoping, err
-}
-
 func TestScopingElement(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -81,7 +56,6 @@ func TestScopingElement(t *testing.T) {
 			el := tc.scoping.Element()
 			assert.Equal(t, scopingXML(t, el), tc.expected)
 
-			// What is written is read back as the same value.
 			el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
 
 			actual, err := scopingParse(scopingXML(t, el))
@@ -189,7 +163,6 @@ func TestAuthnRequestScopingXMLRoundTrip(t *testing.T) {
 
 	x := scopingXML(t, expected.Element())
 
-	// Scoping is the last child, after RequestedAuthnContext (SAMLCore §3.4.1).
 	assert.Contains(t, x, `</samlp:RequestedAuthnContext><samlp:Scoping ProxyCount="0">`)
 	assert.Contains(t, x, `</samlp:Scoping></samlp:AuthnRequest>`)
 
@@ -207,8 +180,6 @@ func TestAuthnRequestScopingXMLRoundTrip(t *testing.T) {
 	assert.Nil(t, actual.Scoping)
 }
 
-// TestProxyRestrictionXMLRoundTrip shows what was wrong with ProxyRestriction: its fields had no tags, so the
-// element that Element writes, which is the one of the schema, was parsed as an empty restriction.
 func TestProxyRestrictionXMLRoundTrip(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -258,7 +229,6 @@ func TestConditionsProxyRestrictionXMLRoundTrip(t *testing.T) {
 	require.NoError(t, xml.Unmarshal([]byte(scopingXML(t, el)), &actual))
 	assert.Equal(t, actual, expected)
 
-	// encoding/xml writes the attribute and the elements of the schema too.
 	marshalled, err := xml.Marshal(expected.ProxyRestriction)
 	require.NoError(t, err)
 	assert.Equal(t, string(marshalled), `<ProxyRestriction Count="1"><Audience xmlns="urn:oasis:names:tc:SAML:2.0:assertion">https://sp.example.com/</Audience></ProxyRestriction>`)
@@ -271,4 +241,26 @@ func TestProxyRestrictionUnmarshalRejectsMalformedCount(t *testing.T) {
 		err := xml.Unmarshal([]byte(`<saml:ProxyRestriction xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" Count="`+count+`"/>`), &restriction)
 		assert.ErrorContains(t, err, "Count", "Count=%q", count)
 	}
+}
+
+func scopingInt(v int) *int { return &v }
+
+func scopingXML(t *testing.T, el *etree.Element) string {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	doc.SetRoot(el)
+
+	x, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	return x
+}
+
+func scopingParse(x string) (Scoping, error) {
+	var scoping Scoping
+
+	err := xml.Unmarshal([]byte(x), &scoping)
+
+	return scoping, err
 }

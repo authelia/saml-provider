@@ -9,19 +9,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-func interopSignatureMethod(t *testing.T, test *IdentityProviderTest) (signature, digest string) {
-	t.Helper()
-
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
-	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
-	require.NoError(t, req.MakeResponse())
-	signature = req.ResponseEl.FindElement(".//SignatureMethod").SelectAttrValue("Algorithm", "")
-	digest = req.ResponseEl.FindElement(".//DigestMethod").SelectAttrValue("Algorithm", "")
-
-	return signature, digest
-}
-
 func TestIDPDefaultSignatureMethod(t *testing.T) {
 	const sha256Digest = "http://www.w3.org/2001/04/xmlenc#sha256"
 
@@ -42,4 +29,17 @@ func TestIDPDefaultSignatureMethod(t *testing.T) {
 		signature, _ := interopSignatureMethod(t, test)
 		assert.Equal(t, dsig.RSASHA512SignatureMethod, signature)
 	})
+}
+
+func interopSignatureMethod(t *testing.T, test *IdentityProviderTest) (signature, digest string) {
+	t.Helper()
+
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	require.NoError(t, err)
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: "alice"}))
+	require.NoError(t, req.MakeResponse())
+	signature = req.ResponseEl.FindElement(".//SignatureMethod").SelectAttrValue("Algorithm", "")
+	digest = req.ResponseEl.FindElement(".//DigestMethod").SelectAttrValue("Algorithm", "")
+
+	return signature, digest
 }

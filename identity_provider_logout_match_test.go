@@ -19,7 +19,6 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 	sp := test.SP.Metadata()
 	idpEntityID := test.IDP.Metadata().EntityID
 
-	// full returns the complete identifier DefaultAssertionMaker asserts for alice, with format.
 	full := func(format string) *NameID {
 		return &NameID{Format: format, NameQualifier: idpEntityID, SPNameQualifier: sp.EntityID, Value: "alice@example.com"}
 	}
@@ -37,22 +36,19 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 		return out
 	}
 
-	// noFormat is a session that sets no NameIDFormat, which is otherwise transient.
 	const noFormat = "none"
 
 	testCases := []struct {
-		name          string
-		nameID        *NameID
-		indexes       []SessionIndex
-		sessionFormat string
-		match         bool
-		// valueOnlyMatch is whether it matches with LogoutNameIDValueOnly.
+		name           string
+		nameID         *NameID
+		indexes        []SessionIndex
+		sessionFormat  string
+		match          bool
 		valueOnlyMatch bool
 	}{
 		{name: "complete identifier", nameID: full(transient), match: true, valueOnlyMatch: true},
 		{name: "complete persistent identifier with persistent session", nameID: full(persistent), sessionFormat: persistent, match: true, valueOnlyMatch: true},
 		{name: "persistent format with empty session format", nameID: full(persistent), sessionFormat: noFormat},
-		// A session without a format never had its NameID asserted, so only a participant can match.
 		{name: "transient format with empty session format", nameID: full(transient), sessionFormat: noFormat},
 		{name: "value only with empty session format", nameID: &NameID{Value: "alice@example.com"}, sessionFormat: noFormat},
 		{name: "transient format with persistent session", nameID: full(transient), sessionFormat: persistent, valueOnlyMatch: true},
@@ -69,7 +65,6 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 		{name: "session index listed", nameID: full(transient), indexes: indexes("i0", "i1"), match: true, valueOnlyMatch: true},
 		{name: "only other session indexes", nameID: full(transient), indexes: indexes("i0", "i2")},
 		{name: "nil name id"},
-		// An entity NameID is asserted without qualifiers (SAMLCore §8.3.6), so the request must omit them too.
 		{name: "entity identifier without qualifiers", nameID: &NameID{Format: string(EntityNameIDFormat), Value: "alice@example.com"}, sessionFormat: string(EntityNameIDFormat), match: true, valueOnlyMatch: true},
 		{name: "entity identifier with qualifiers", nameID: full(string(EntityNameIDFormat)), sessionFormat: string(EntityNameIDFormat), valueOnlyMatch: true},
 	}
@@ -120,11 +115,9 @@ func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 	req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: test.SP.Metadata(), Request: LogoutRequest{NameID: &NameID{Value: "alice@example.com"}}}
 	require.True(t, req.MatchesSession(nil, nil) != nil)
 
-	// An SPNameQualifier can't be checked without the metadata of the service provider.
 	req = &IdpLogoutRequest{IDP: &idp, Request: LogoutRequest{NameID: &NameID{SPNameQualifier: "https://sp.example.com", Value: "alice@example.com"}}}
 	require.True(t, req.MatchesSession(nil, session) != nil)
 
-	// The complete identifier can't be compared without it either, so only the value-only match succeeds.
 	req.Request.NameID.SPNameQualifier = ""
 	require.True(t, req.MatchesSession(nil, session) != nil)
 
@@ -132,33 +125,7 @@ func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 
 	require.NoError(t, req.MatchesSession(nil, session))
 
-	// The NameID of a session without a format was never asserted, even when only the value is compared.
 	require.True(t, req.MatchesSession(nil, &Session{NameID: "alice@example.com"}) != nil)
-}
-
-// fixedParticipantProvider is a SessionProvider whose session participants are fixed.
-type fixedParticipantProvider struct {
-	mockSessionProvider
-
-	participants []SessionParticipant
-	err          error
-}
-
-func (p *fixedParticipantProvider) AddSessionParticipant(*http.Request, *Session, SessionParticipant) error {
-	return nil
-}
-
-func (p *fixedParticipantProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
-	return p.participants, p.err
-}
-
-func (p *fixedParticipantProvider) CloseSessionParticipants(r *http.Request, session *Session) ([]SessionParticipant, error) {
-	return p.SessionParticipants(r, session)
-}
-
-// spProvidedID makes the recorded participant's NameID carry the SPProvidedID id.
-func spProvidedID(id string) func(*fixedParticipantProvider) {
-	return func(p *fixedParticipantProvider) { p.participants[0].NameID.SPProvidedID = id }
 }
 
 func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
@@ -190,7 +157,6 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 		{name: "sp name qualifier differs", nameID: with(func(n *NameID) { n.SPNameQualifier = "https://other-sp.example.com" })},
 		{name: "participant of another sp", nameID: with(func(*NameID) {}), participant: "https://other-sp.example.com"},
 		{name: "sp provided id", nameID: with(func(n *NameID) { n.SPProvidedID = "x" })},
-		// A NameIDProvider may assert an SPProvidedID, which the request must then carry (SAMLCore §8.3.7).
 		{name: "recorded sp provided id", nameID: with(func(n *NameID) { n.SPProvidedID = "x" }), participants: spProvidedID("x"), match: true},
 		{name: "recorded sp provided id omitted", nameID: with(func(*NameID) {}), participants: spProvidedID("x")},
 		{name: "recorded sp provided id differs", nameID: with(func(n *NameID) { n.SPProvidedID = "y" }), participants: spProvidedID("x")},
@@ -253,4 +219,27 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 		req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: &nameID}}
 		require.NoError(t, req.MatchesSession(nil, &Session{NameID: "alice@example.com"}))
 	})
+}
+
+type fixedParticipantProvider struct {
+	mockSessionProvider
+
+	participants []SessionParticipant
+	err          error
+}
+
+func (p *fixedParticipantProvider) AddSessionParticipant(*http.Request, *Session, SessionParticipant) error {
+	return nil
+}
+
+func (p *fixedParticipantProvider) SessionParticipants(*http.Request, *Session) ([]SessionParticipant, error) {
+	return p.participants, p.err
+}
+
+func (p *fixedParticipantProvider) CloseSessionParticipants(r *http.Request, session *Session) ([]SessionParticipant, error) {
+	return p.SessionParticipants(r, session)
+}
+
+func spProvidedID(id string) func(*fixedParticipantProvider) {
+	return func(p *fixedParticipantProvider) { p.participants[0].NameID.SPProvidedID = id }
 }

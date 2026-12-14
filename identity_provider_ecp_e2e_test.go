@@ -16,19 +16,63 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// ecpTestClient is a minimal Enhanced Client: it relays the AuthnRequest of a service provider to the identity
-// provider, authenticates with HTTP Basic credentials when challenged, and checks the answer as SAMLProf §4.2.3.7
-// requires before it would deliver the Response.
+func TestECPEndToEnd(t *testing.T) {
+	test, provider, sp := newECPEndToEnd(t)
+
+	idpURL := sp.GetSSOBindingLocation(SOAPBinding)
+	require.Equal(t, idpURL, test.IDP.ECPURL.String())
+
+	request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
+	require.NoError(t, err)
+	require.NotNil(t, request.Signature)
+
+	client := &ecpTestClient{t: t, username: "alice", password: "secret"}
+	responseXML := client.exchange(ecpTestPAOSRequest(t, request, ecpTestPAOSURL), idpURL)
+
+	assert.Equal(t, client.statuses, []int{http.StatusUnauthorized, http.StatusOK})
+
+	assertion, err := sp.ParseXMLResponse(responseXML, []string{request.ID}, sp.AcsURL)
+	if invalid := (&InvalidResponseError{}); errors.As(err, &invalid) {
+		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
+	}
+
+	require.NoError(t, err)
+
+	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, sp.MetadataURL.String())
+	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, ecpTestPAOSURL)
+	assert.Equal(t, assertion.AuthnStatements[0].SessionIndex, "index-one")
+
+	assert.Len(t, provider.requests, 2, "once for the challenge and once with credentials")
+	require.Len(t, provider.participants, 1)
+	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, sp.MetadataURL.String())
+	assert.Equal(t, provider.participants[0].NameID, *assertion.Subject.NameID)
+}
+
+func TestECPEndToEndWrongCredentials(t *testing.T) {
+	_, provider, sp := newECPEndToEnd(t)
+
+	request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
+	require.NoError(t, err)
+
+	_, _, message, err := parseSOAPEnvelope(ecpTestPAOSRequest(t, request, ecpTestPAOSURL))
+	require.NoError(t, err)
+
+	client := &ecpTestClient{t: t, username: "alice", password: "wrong"}
+
+	res := client.post(sp.GetSSOBindingLocation(SOAPBinding), ecpEnvelope(t, message), true)
+	defer res.Body.Close()
+
+	assert.Equal(t, res.StatusCode, http.StatusUnauthorized)
+	assert.Len(t, provider.participants, 0)
+}
+
 type ecpTestClient struct {
 	t                  *testing.T
 	username, password string
 
-	// statuses are the HTTP status codes of the identity provider's answers.
 	statuses []int
 }
 
-// ecpTestPAOSRequest returns the envelope that the service provider answers the client with (SAMLProf §4.2.3.2): the
-// request, and header blocks which are for the client.
 func ecpTestPAOSRequest(t *testing.T, request *AuthnRequest, responseConsumerURL string) []byte {
 	t.Helper()
 
@@ -53,8 +97,6 @@ func ecpTestPAOSRequest(t *testing.T, request *AuthnRequest, responseConsumerURL
 	return ecpEnvelope(t, request.Element(), paos, ecp, relayState)
 }
 
-// exchange relays the request in the envelope of the service provider to the identity provider at idpURL, and
-// returns the Response to deliver to the responseConsumerURL of the envelope.
 func (c *ecpTestClient) exchange(paosRequest []byte, idpURL string) []byte {
 	c.t.Helper()
 
@@ -69,7 +111,6 @@ func (c *ecpTestClient) exchange(paosRequest []byte, idpURL string) []byte {
 		}
 	}
 
-	// SAMLProf §4.2.3.4: the header blocks of the service provider are removed.
 	envelope := ecpEnvelope(c.t, message)
 
 	res := c.post(idpURL, envelope, false)
@@ -90,7 +131,6 @@ func (c *ecpTestClient) exchange(paosRequest []byte, idpURL string) []byte {
 	_, headers, response, err := parseSOAPEnvelope(body)
 	require.NoError(c.t, err)
 
-	// SAMLProf §4.2.4.4: the Response is only delivered to the endpoint that the service provider named.
 	var ecpResponseHeader *etree.Element
 
 	for _, header := range headers {
@@ -134,8 +174,6 @@ func (c *ecpTestClient) post(idpURL string, envelope []byte, authenticate bool) 
 	return res
 }
 
-// newECPEndToEnd returns an identity provider served over HTTP by its Handler, and a service provider whose
-// assertion consumer service is a PAOS endpoint, which signs its requests and has assertions encrypted.
 func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *ServiceProvider) {
 	t.Helper()
 
@@ -182,57 +220,4 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 	sp.IDPMetadata = test.IDP.Metadata()
 
 	return test, provider, &sp
-}
-
-func TestECPEndToEnd(t *testing.T) {
-	test, provider, sp := newECPEndToEnd(t)
-
-	// The client finds the identity provider's endpoint in its metadata (ECP v2.0 §2.3.10).
-	idpURL := sp.GetSSOBindingLocation(SOAPBinding)
-	require.Equal(t, idpURL, test.IDP.ECPURL.String())
-
-	// The service provider issues the request without knowing which identity provider the client will choose.
-	request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
-	require.NoError(t, err)
-	require.NotNil(t, request.Signature)
-
-	client := &ecpTestClient{t: t, username: "alice", password: "secret"}
-	responseXML := client.exchange(ecpTestPAOSRequest(t, request, ecpTestPAOSURL), idpURL)
-
-	assert.Equal(t, client.statuses, []int{http.StatusUnauthorized, http.StatusOK})
-
-	// The service provider consumes the Response as it would one from the HTTP-POST binding (SAMLProf §4.2.3.8).
-	assertion, err := sp.ParseXMLResponse(responseXML, []string{request.ID}, sp.AcsURL)
-	if invalid := (&InvalidResponseError{}); errors.As(err, &invalid) {
-		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
-	}
-
-	require.NoError(t, err)
-
-	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, sp.MetadataURL.String())
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, ecpTestPAOSURL)
-	assert.Equal(t, assertion.AuthnStatements[0].SessionIndex, "index-one")
-
-	assert.Len(t, provider.requests, 2, "once for the challenge and once with credentials")
-	require.Len(t, provider.participants, 1)
-	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, sp.MetadataURL.String())
-	assert.Equal(t, provider.participants[0].NameID, *assertion.Subject.NameID)
-}
-
-func TestECPEndToEndWrongCredentials(t *testing.T) {
-	_, provider, sp := newECPEndToEnd(t)
-
-	request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
-	require.NoError(t, err)
-
-	_, _, message, err := parseSOAPEnvelope(ecpTestPAOSRequest(t, request, ecpTestPAOSURL))
-	require.NoError(t, err)
-
-	client := &ecpTestClient{t: t, username: "alice", password: "wrong"}
-
-	res := client.post(sp.GetSSOBindingLocation(SOAPBinding), ecpEnvelope(t, message), true)
-	defer res.Body.Close()
-
-	assert.Equal(t, res.StatusCode, http.StatusUnauthorized)
-	assert.Len(t, provider.participants, 0)
 }

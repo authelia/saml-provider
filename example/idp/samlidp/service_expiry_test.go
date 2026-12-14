@@ -13,46 +13,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-const expiryEntityID = "https://expiry.example.com/metadata"
-
-// expiryMetadata returns service provider metadata with the given validUntil attributes on the
-// EntityDescriptor and the SPSSODescriptor, each left out if empty, inside an EntitiesDescriptor
-// with the given validUntil if group isn't empty.
-func expiryMetadata(entity, role, group string) string {
-	attr := func(value string) string {
-		if value == "" {
-			return ""
-		}
-		return ` validUntil="` + value + `"`
-	}
-	metadata := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="` + expiryEntityID + `"` + attr(entity) + `>` +
-		`<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"` + attr(role) + `>` +
-		`<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://expiry.example.com/acs" index="1"/>` +
-		`</SPSSODescriptor></EntityDescriptor>`
-	if group != "" {
-		metadata = `<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"` + attr(group) + `>` + metadata + `</EntitiesDescriptor>`
-	}
-	return metadata
-}
-
-func putExpiryService(test *ServerTest, metadata string) int {
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPut, "https://idp.example.com/services/expiry", strings.NewReader(metadata))
-	test.Server.ServeHTTP(w, r)
-	return w.Code
-}
-
-// A validUntil has passed once it is the default MaxClockSkew ago (SAML2Int SDP-G01), which is three minutes, so these
-// are around three minutes before the time of the tests.
-const (
-	beforeNow = "2015-12-01T01:54:08Z"
-	atNow     = "2015-12-01T01:54:09Z"
-	afterNow  = "2015-12-01T01:54:10Z"
-	zeroTime  = "0001-01-01T00:00:00Z"
-)
-
-// Metadata stops being valid at its validUntil, SAMLMeta §2.3.1 and §2.3.2, which covers the
-// elements it contains.
 func TestPutServiceRejectsExpiredMetadata(t *testing.T) {
 	for name, tc := range map[string]struct {
 		entity, role, group string
@@ -87,8 +47,6 @@ func TestPutServiceRejectsExpiredMetadata(t *testing.T) {
 	}
 }
 
-// Metadata which was valid when it was registered stops being trusted once it expires, including the
-// expiry of an EntitiesDescriptor around it.
 func TestServiceStopsBeingTrustedWhenMetadataExpires(t *testing.T) {
 	for name, metadata := range map[string]string{
 		"entity": expiryMetadata(afterNow, "", ""),
@@ -110,7 +68,6 @@ func TestServiceStopsBeingTrustedWhenMetadataExpires(t *testing.T) {
 	}
 }
 
-// Expired metadata in the store is refused when the server starts, just as if it were registered.
 func TestStoredExpiredServiceIsNotTrusted(t *testing.T) {
 	test := NewServerTest(t)
 	hardeningAddUser(t, test)
@@ -129,8 +86,6 @@ func TestStoredExpiredServiceIsNotTrusted(t *testing.T) {
 	assert.Equal(t, idpInitiated(server, cookie).Code, http.StatusNotFound)
 }
 
-// The validUntil of a descriptor covers only that descriptor, so an expired one is left out while
-// another stays in use.
 func TestExpiredDescriptorIsLeftOut(t *testing.T) {
 	test := NewServerTest(t)
 	hardeningAddUser(t, test)
@@ -145,13 +100,11 @@ func TestExpiredDescriptorIsLeftOut(t *testing.T) {
 		`</EntityDescriptor>`
 	require.Equal(t, putExpiryService(test, metadata), http.StatusNoContent)
 
-	// The response goes to the descriptor that is current.
 	w := idpInitiated(test.Server, cookie)
 	assert.Equal(t, w.Code, http.StatusOK, w.Body.String())
 	assert.Contains(t, w.Body.String(), "https://expiry.example.com/current")
 	assert.False(t, strings.Contains(w.Body.String(), "https://expiry.example.com/expired"))
 
-	// The stored metadata keeps both, as it was registered.
 	assert.Len(t, test.Server.serviceProviders[expiryEntityID].SPSSODescriptors, 2)
 
 	now := saml.TimeNow().Add(time.Second)
@@ -160,8 +113,30 @@ func TestExpiredDescriptorIsLeftOut(t *testing.T) {
 	assert.Equal(t, idpInitiated(test.Server, cookie).Code, http.StatusNotFound)
 }
 
-// idpInitiated starts an IdP-initiated login for the service provider through the identity provider
-// of the server, with the session of cookie.
+func expiryMetadata(entity, role, group string) string {
+	attr := func(value string) string {
+		if value == "" {
+			return ""
+		}
+		return ` validUntil="` + value + `"`
+	}
+	metadata := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="` + expiryEntityID + `"` + attr(entity) + `>` +
+		`<SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"` + attr(role) + `>` +
+		`<AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://expiry.example.com/acs" index="1"/>` +
+		`</SPSSODescriptor></EntityDescriptor>`
+	if group != "" {
+		metadata = `<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"` + attr(group) + `>` + metadata + `</EntitiesDescriptor>`
+	}
+	return metadata
+}
+
+func putExpiryService(test *ServerTest, metadata string) int {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPut, "https://idp.example.com/services/expiry", strings.NewReader(metadata))
+	test.Server.ServeHTTP(w, r)
+	return w.Code
+}
+
 func idpInitiated(server *Server, cookie *http.Cookie) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/login/expiry", nil)
 	r.AddCookie(cookie)

@@ -10,11 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// An EncryptedKey carries a key, which is transported with RSA-OAEP or wrapped with a key wrap algorithm under an
-// agreed key. One that names a block cipher would have the recipient follow the EncryptedKey in its KeyInfo, which
-// may be a captured one that legitimately holds a content key, and then decrypt ciphertext of the sender's choosing
-// under that content key: a CBC padding oracle, also when the data the captured key belongs to is in GCM mode. It is
-// refused before any private key operation.
 func TestDecryptRefusesBlockCipherForEncryptedKey(t *testing.T) {
 	key, cert := newDigestTestKey(t)
 
@@ -68,8 +63,6 @@ func TestDecryptRefusesBlockCipherForEncryptedKey(t *testing.T) {
 	}
 }
 
-// The algorithms that carry a key are still followed for an EncryptedKey: key transport, and a key wrap under a key
-// that is agreed with ECDH-ES.
 func TestDecryptAcceptsKeyAlgorithmsForEncryptedKey(t *testing.T) {
 	t.Run("rsa-oaep", func(t *testing.T) {
 		key, cert := newDigestTestKey(t)
@@ -82,7 +75,6 @@ func TestDecryptAcceptsKeyAlgorithmsForEncryptedKey(t *testing.T) {
 		assert.Equal(t, "<x/>", string(plaintext))
 	})
 
-	// RSA implements Decrypter with value receivers, so a pointer to one can be registered too.
 	t.Run("rsa-oaep registered as a pointer", func(t *testing.T) {
 		key, cert := newDigestTestKey(t)
 

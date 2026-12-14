@@ -16,73 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	weakClass      = AuthnContextClassPassword
-	transportClass = AuthnContextClassPasswordProtectedTransport
-	strongClass    = "https://refeds.org/profile/mfa"
-	unrankedClass  = "urn:example:unranked"
-
-	testDeclRef       = "urn:example:declaration"
-	otherDeclRef      = "urn:example:declaration:other"
-	upstreamAuthority = "https://upstream.example.com/idp"
-)
-
-type authnContextEnforcerFunc func(*RequestedAuthnContext, *Session) error
-
-func (f authnContextEnforcerFunc) SatisfiesAuthnContext(requested *RequestedAuthnContext, session *Session) error {
-	return f(requested, session)
-}
-
-// serveSSOWithAuthnContext posts a request with the given requested context, and returns the
-// response sent to the service provider.
-func serveSSOWithAuthnContext(t *testing.T, test *IdentityProviderTest, requested *RequestedAuthnContext) Response {
-	t.Helper()
-	return serveSSOWithSession(t, test, &Session{ID: "s", NameID: "alice"}, requested)
-}
-
-// serveSSOWithSession is serveSSOWithAuthnContext for the given session.
-func serveSSOWithSession(t *testing.T, test *IdentityProviderTest, session *Session, requested *RequestedAuthnContext) Response {
-	t.Helper()
-
-	test.IDP.SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-			return session
-		},
-	}
-
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	request.RequestedAuthnContext = requested
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	w := httptest.NewRecorder()
-	test.IDP.ServeSSO(w, r)
-	assert.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	_, response := postedResponse(t, w.Body.String())
-
-	return response
-}
-
-func assertNoAuthnContext(t *testing.T, response Response) {
-	t.Helper()
-	assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
-	require.NotNil(t, response.Status.StatusCode.StatusCode)
-	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusNoAuthnContext)
-	assert.Nil(t, response.Assertion)
-	assert.Nil(t, response.EncryptedAssertion)
-}
-
-// The default assertion is PasswordProtectedTransport, and with no ranking configured only that
-// class can satisfy a request.
 func TestServeSSOAcceptsSatisfiableAuthnContext(t *testing.T) {
 	for name, requested := range map[string]*RequestedAuthnContext{
 		"none":               nil,
@@ -117,9 +50,6 @@ func TestServeSSORejectsUnsatisfiableAuthnContext(t *testing.T) {
 	}
 }
 
-// The assertion carries the class, declaration reference and authorities of the session, and
-// PasswordProtectedTransport when the session sets neither a class nor a declaration reference, so a
-// session provider can assert a stronger authentication truthfully.
 func TestDefaultAssertionMakerUsesSessionAuthnContext(t *testing.T) {
 	for name, tc := range map[string]struct {
 		session  Session
@@ -231,7 +161,6 @@ func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
 	})
 }
 
-// An IdP-initiated response isn't answering a request, so there is no context to enforce.
 func TestServeIDPInitiatedSkipsAuthnContextEnforcer(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AuthnContextEnforcer = authnContextEnforcerFunc(func(*RequestedAuthnContext, *Session) error {
@@ -241,21 +170,6 @@ func TestServeIDPInitiatedSkipsAuthnContextEnforcer(t *testing.T) {
 	w := httptest.NewRecorder()
 	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), test.SP.MetadataURL.String(), "")
 	assert.Equal(t, w.Code, http.StatusOK)
-}
-
-// enforceAssertedClasses runs the default enforcer against an assertion with one authentication
-// statement per class, as ServeSSO does.
-func enforceAssertedClasses(enforcer DefaultAuthnContextEnforcer, requested *RequestedAuthnContext, asserted ...string) error {
-	assertion := &Assertion{}
-	for _, class := range asserted {
-		assertion.AuthnStatements = append(assertion.AuthnStatements, AuthnStatement{
-			AuthnContext: AuthnContext{AuthnContextClassRef: &AuthnContextClassRef{Value: class}},
-		})
-	}
-
-	idp := &IdentityProvider{AuthnContextEnforcer: enforcer}
-
-	return idp.satisfiesAuthnContext(requested, assertion, &Session{})
 }
 
 func TestDefaultAuthnContextEnforcerComparisons(t *testing.T) {
@@ -329,9 +243,6 @@ func TestDefaultAuthnContextEnforcerComparisons(t *testing.T) {
 	})
 }
 
-// SAMLCore §3.3.2.2.1 allows a set of class references or a set of declaration references, with the
-// same comparison rules, so a requested declaration reference is matched against the declaration
-// reference of the session, and never against its class.
 func TestDefaultAuthnContextEnforcerDeclRefs(t *testing.T) {
 	const equalDeclRef = "urn:example:declaration:equal"
 
@@ -395,8 +306,6 @@ func TestDefaultAuthnContextEnforcerDeclRefs(t *testing.T) {
 	}
 }
 
-// The enforcer judges what each statement asserts, not what the session holds, so a custom
-// AssertionMaker is held to its statements.
 func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 	idp := &IdentityProvider{}
 
@@ -480,7 +389,6 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 	})
 }
 
-// A custom AssertionMaker is held to the class it asserts, not the class of the session.
 func TestServeSSOEnforcesTheAssertedAuthnContext(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.AssertionMaker = assertionMakerFunc(func(req *IdpAuthnRequest, session *Session) error {
@@ -503,7 +411,6 @@ func TestServeSSOEnforcesTheAssertedAuthnContext(t *testing.T) {
 	assert.Equal(t, session.AuthnContextClassRef, strongClass, "the session is not changed")
 }
 
-// BUG-39: only the last class ref survived parsing.
 func TestRequestedAuthnContextKeepsEveryReference(t *testing.T) {
 	const input = `<samlp:RequestedAuthnContext xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" Comparison="minimum">` +
 		`<saml:AuthnContextClassRef>a</saml:AuthnContextClassRef><saml:AuthnContextClassRef>b</saml:AuthnContextClassRef>` +
@@ -524,7 +431,6 @@ func TestRequestedAuthnContextKeepsEveryReference(t *testing.T) {
 	assert.Len(t, actual.AuthnContextClassRefs, 0)
 }
 
-// SP-02: an unset Comparison was written as Comparison="".
 func TestRequestedAuthnContextElement(t *testing.T) {
 	for name, tc := range map[string]struct {
 		requested RequestedAuthnContext
@@ -547,4 +453,68 @@ func TestRequestedAuthnContextElement(t *testing.T) {
 			assert.Equal(t, tc.expected, string(x))
 		})
 	}
+}
+
+type authnContextEnforcerFunc func(*RequestedAuthnContext, *Session) error
+
+func (f authnContextEnforcerFunc) SatisfiesAuthnContext(requested *RequestedAuthnContext, session *Session) error {
+	return f(requested, session)
+}
+
+func serveSSOWithAuthnContext(t *testing.T, test *IdentityProviderTest, requested *RequestedAuthnContext) Response {
+	t.Helper()
+	return serveSSOWithSession(t, test, &Session{ID: "s", NameID: "alice"}, requested)
+}
+
+func serveSSOWithSession(t *testing.T, test *IdentityProviderTest, session *Session, requested *RequestedAuthnContext) Response {
+	t.Helper()
+
+	test.IDP.SessionProvider = &mockSessionProvider{
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+			return session
+		},
+	}
+
+	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	request.RequestedAuthnContext = requested
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	w := httptest.NewRecorder()
+	test.IDP.ServeSSO(w, r)
+	assert.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	_, response := postedResponse(t, w.Body.String())
+
+	return response
+}
+
+func assertNoAuthnContext(t *testing.T, response Response) {
+	t.Helper()
+	assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
+	require.NotNil(t, response.Status.StatusCode.StatusCode)
+	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusNoAuthnContext)
+	assert.Nil(t, response.Assertion)
+	assert.Nil(t, response.EncryptedAssertion)
+}
+
+func enforceAssertedClasses(enforcer DefaultAuthnContextEnforcer, requested *RequestedAuthnContext, asserted ...string) error {
+	assertion := &Assertion{}
+	for _, class := range asserted {
+		assertion.AuthnStatements = append(assertion.AuthnStatements, AuthnStatement{
+			AuthnContext: AuthnContext{AuthnContextClassRef: &AuthnContextClassRef{Value: class}},
+		})
+	}
+
+	idp := &IdentityProvider{AuthnContextEnforcer: enforcer}
+
+	return idp.satisfiesAuthnContext(requested, assertion, &Session{})
 }

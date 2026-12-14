@@ -12,8 +12,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-// An EncryptedAssertion is decrypted before its signature can be checked, so anyone who has started a
-// login can present these by encrypting to the public certificate of the service provider.
 func TestSPRejectsForgedCBCCiphertextWithoutPanic(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

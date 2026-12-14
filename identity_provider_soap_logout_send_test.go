@@ -17,172 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// soapLogoutSPReceived is one request that a service provider started by soapLogoutSP received.
-type soapLogoutSPReceived struct {
-	Path        string
-	SOAPAction  string
-	ContentType string
-
-	// Request is the verified LogoutRequest, or nil if the request could not be read or verified.
-	Request *LogoutRequest
-
-	// Element is the element of Request which the signature covers.
-	Element *etree.Element
-}
-
-// soapLogoutSPRecorder records the requests that a service provider started by soapLogoutSP received.
-type soapLogoutSPRecorder struct {
-	mu       sync.Mutex
-	received []soapLogoutSPReceived
-}
-
-func (r *soapLogoutSPRecorder) add(received soapLogoutSPReceived) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.received = append(r.received, received)
-}
-
-// Received returns the requests received so far, in order.
-func (r *soapLogoutSPRecorder) Received() []soapLogoutSPReceived {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	return append([]soapLogoutSPReceived(nil), r.received...)
-}
-
-// soapLogoutSPHandler decides how a service provider started by soapLogoutSP answers a verified LogoutRequest. It
-// may change the unsigned Success response, which is then signed if the service provider has a SignatureMethod and
-// sent in a SOAP envelope, and returns true; or it writes its own answer to w and returns false.
-type soapLogoutSPHandler func(w http.ResponseWriter, request *LogoutRequest, response *LogoutResponse) bool
-
-// soapLogoutSP makes sp a service provider whose only SingleLogoutService is on the SOAP binding, at an httptest
-// TLS server which is closed when the test ends; the client of the server trusts its certificate. On any request it reads the SOAP envelope, verifies the identity
-// provider's signature of the LogoutRequest with the IDPMetadata of sp, and answers with a LogoutResponse to it as
-// handler decides; a nil handler answers Success. A request that can't be read or verified fails the test and is
-// answered with a SOAP fault. Every request is recorded, with its path and headers.
-func soapLogoutSP(t *testing.T, sp *ServiceProvider, handler soapLogoutSPHandler) (*httptest.Server, *soapLogoutSPRecorder) {
-	t.Helper()
-
-	recorder := &soapLogoutSPRecorder{}
-
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		received := soapLogoutSPReceived{
-			Path:        r.URL.Path,
-			SOAPAction:  r.Header.Get("SOAPAction"),
-			ContentType: r.Header.Get("Content-Type"),
-		}
-
-		request, element, err := soapLogoutSPReadRequest(sp, r)
-		received.Request, received.Element = request, element
-		recorder.add(received)
-
-		if err != nil {
-			t.Errorf("the service provider could not read the logout request: %v", err)
-			writeSOAPFault(w, &soapFault{Code: "Client", String: soapFaultStringEnvelope})
-
-			return
-		}
-
-		response, err := sp.MakeLogoutResponse("", request.ID)
-		if err != nil {
-			t.Errorf("the service provider could not make the logout response: %v", err)
-			writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
-
-			return
-		}
-
-		response.Signature = nil
-
-		if handler != nil && !handler(w, request, response) {
-			return
-		}
-
-		if sp.SignatureMethod != "" {
-			if err = sp.SignLogoutResponse(response); err != nil {
-				t.Errorf("the service provider could not sign the logout response: %v", err)
-				writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
-
-				return
-			}
-		}
-
-		if err = writeSOAPResponse(w, nil, response.Element()); err != nil {
-			t.Errorf("the service provider could not write the logout response: %v", err)
-		}
-	}))
-
-	t.Cleanup(server.Close)
-
-	sp.SloURL = mustParseURL(server.URL + "/saml2/slo")
-	sp.LogoutBindings = []string{SOAPBinding}
-
-	return server, recorder
-}
-
-// soapLogoutSPReadRequest reads the LogoutRequest of r as sp, verifying that the identity provider signed it.
-func soapLogoutSPReadRequest(sp *ServiceProvider, r *http.Request) (*LogoutRequest, *etree.Element, error) {
-	if r.Method != http.MethodPost {
-		return nil, nil, errors.New("the method is not POST")
-	}
-
-	message, fault := readSOAPRequest(r)
-	if fault != nil {
-		return nil, nil, errors.New(fault.String)
-	}
-
-	certificates, err := sp.getIDPSigningCerts()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	verified, err := verifyEnvelopedSignature(message.Message, certificateVerificationKeys(certificates), anySignaturePolicy)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	request := &LogoutRequest{}
-
-	if err = unmarshalElement(verified, request); err != nil {
-		return nil, nil, err
-	}
-
-	return request, verified, nil
-}
-
-// newSOAPLogoutFixture is newPropagationFixture with B a SOAP service provider answering as handler decides, an
-// HTTPClient which trusts the certificate of its server, and a logger which discards what the identity provider logs.
-func newSOAPLogoutFixture(t *testing.T, handler soapLogoutSPHandler) (*propagationFixture, *httptest.Server, *soapLogoutSPRecorder) {
-	t.Helper()
-
-	f := newPropagationFixture(t)
-	f.test.IDP.Observer = logObserver(io.Discard)
-
-	server, recorder := soapLogoutSP(t, f.b, handler)
-	f.test.IDP.HTTPClient = server.Client()
-
-	return f, server, recorder
-}
-
-// sendToB logs B, the only participant of a new logout state, out over SOAP, and returns the state.
-func (f *propagationFixture) sendToB(t *testing.T) *LogoutState {
-	t.Helper()
-
-	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
-	require.Len(t, state.Participants, 1)
-
-	endpoint, err := f.test.IDP.logoutRequestEndpoint(f.b.Metadata(), backChannelLogoutBindings...)
-	require.NoError(t, err)
-
-	f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
-		[]*soapLogoutExchange{{participant: 0, metadata: f.b.Metadata(), endpoint: endpoint}})
-
-	assert.Equal(t, state.Current, -1)
-	assert.Equal(t, state.PendingRequestID, "")
-
-	return state
-}
-
 func TestSendSOAPLogoutRequestSuccess(t *testing.T) {
 	f, _, recorder := newSOAPLogoutFixture(t, nil)
 
@@ -419,7 +253,6 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, server, recorder := newSOAPLogoutFixture(t, tc.handler)
 
-			// The endpoint is chosen before setup, so that a change to B affects only how it answers.
 			endpoint, err := f.test.IDP.logoutRequestEndpoint(f.b.Metadata(), backChannelLogoutBindings...)
 			require.NoError(t, err)
 
@@ -589,19 +422,6 @@ func TestContinueLogoutPrefersFrontChannel(t *testing.T) {
 	assert.Len(t, recorder.Received(), 0)
 }
 
-// serveLoopbackHTTP serves the handler of the SOAP service provider server at a plain http loopback URL as well, and
-// makes it the SingleLogoutService of sp.
-func serveLoopbackHTTP(t *testing.T, sp *ServiceProvider, server *httptest.Server) {
-	t.Helper()
-
-	plain := httptest.NewServer(server.Config.Handler)
-	t.Cleanup(plain.Close)
-
-	require.True(t, strings.HasPrefix(plain.URL, "http://127.0.0.1:"))
-
-	sp.SloURL = mustParseURL(plain.URL + "/saml2/slo")
-}
-
 func TestSOAPLogoutLoopbackHTTPEndpoint(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -648,4 +468,164 @@ func TestSOAPLogoutLoopbackHTTPEndpoint(t *testing.T) {
 			})
 		})
 	}
+}
+
+type soapLogoutSPReceived struct {
+	Path        string
+	SOAPAction  string
+	ContentType string
+
+	Request *LogoutRequest
+
+	Element *etree.Element
+}
+
+type soapLogoutSPRecorder struct {
+	mu       sync.Mutex
+	received []soapLogoutSPReceived
+}
+
+func (r *soapLogoutSPRecorder) add(received soapLogoutSPReceived) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.received = append(r.received, received)
+}
+
+func (r *soapLogoutSPRecorder) Received() []soapLogoutSPReceived {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]soapLogoutSPReceived(nil), r.received...)
+}
+
+type soapLogoutSPHandler func(w http.ResponseWriter, request *LogoutRequest, response *LogoutResponse) bool
+
+func soapLogoutSP(t *testing.T, sp *ServiceProvider, handler soapLogoutSPHandler) (*httptest.Server, *soapLogoutSPRecorder) {
+	t.Helper()
+
+	recorder := &soapLogoutSPRecorder{}
+
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received := soapLogoutSPReceived{
+			Path:        r.URL.Path,
+			SOAPAction:  r.Header.Get("SOAPAction"),
+			ContentType: r.Header.Get("Content-Type"),
+		}
+
+		request, element, err := soapLogoutSPReadRequest(sp, r)
+		received.Request, received.Element = request, element
+		recorder.add(received)
+
+		if err != nil {
+			t.Errorf("the service provider could not read the logout request: %v", err)
+			writeSOAPFault(w, &soapFault{Code: "Client", String: soapFaultStringEnvelope})
+
+			return
+		}
+
+		response, err := sp.MakeLogoutResponse("", request.ID)
+		if err != nil {
+			t.Errorf("the service provider could not make the logout response: %v", err)
+			writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
+
+			return
+		}
+
+		response.Signature = nil
+
+		if handler != nil && !handler(w, request, response) {
+			return
+		}
+
+		if sp.SignatureMethod != "" {
+			if err = sp.SignLogoutResponse(response); err != nil {
+				t.Errorf("the service provider could not sign the logout response: %v", err)
+				writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
+
+				return
+			}
+		}
+
+		if err = writeSOAPResponse(w, nil, response.Element()); err != nil {
+			t.Errorf("the service provider could not write the logout response: %v", err)
+		}
+	}))
+
+	t.Cleanup(server.Close)
+
+	sp.SloURL = mustParseURL(server.URL + "/saml2/slo")
+	sp.LogoutBindings = []string{SOAPBinding}
+
+	return server, recorder
+}
+
+func soapLogoutSPReadRequest(sp *ServiceProvider, r *http.Request) (*LogoutRequest, *etree.Element, error) {
+	if r.Method != http.MethodPost {
+		return nil, nil, errors.New("the method is not POST")
+	}
+
+	message, fault := readSOAPRequest(r)
+	if fault != nil {
+		return nil, nil, errors.New(fault.String)
+	}
+
+	certificates, err := sp.getIDPSigningCerts()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	verified, err := verifyEnvelopedSignature(message.Message, certificateVerificationKeys(certificates), anySignaturePolicy)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	request := &LogoutRequest{}
+
+	if err = unmarshalElement(verified, request); err != nil {
+		return nil, nil, err
+	}
+
+	return request, verified, nil
+}
+
+func newSOAPLogoutFixture(t *testing.T, handler soapLogoutSPHandler) (*propagationFixture, *httptest.Server, *soapLogoutSPRecorder) {
+	t.Helper()
+
+	f := newPropagationFixture(t)
+	f.test.IDP.Observer = logObserver(io.Discard)
+
+	server, recorder := soapLogoutSP(t, f.b, handler)
+	f.test.IDP.HTTPClient = server.Client()
+
+	return f, server, recorder
+}
+
+func (f *propagationFixture) sendToB(t *testing.T) *LogoutState {
+	t.Helper()
+
+	state := newLogoutState(&f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	require.Len(t, state.Participants, 1)
+
+	endpoint, err := f.test.IDP.logoutRequestEndpoint(f.b.Metadata(), backChannelLogoutBindings...)
+	require.NoError(t, err)
+
+	f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
+		[]*soapLogoutExchange{{participant: 0, metadata: f.b.Metadata(), endpoint: endpoint}})
+
+	assert.Equal(t, state.Current, -1)
+	assert.Equal(t, state.PendingRequestID, "")
+
+	return state
+}
+
+func serveLoopbackHTTP(t *testing.T, sp *ServiceProvider, server *httptest.Server) {
+	t.Helper()
+
+	plain := httptest.NewServer(server.Config.Handler)
+	t.Cleanup(plain.Close)
+
+	require.True(t, strings.HasPrefix(plain.URL, "http://127.0.0.1:"))
+
+	sp.SloURL = mustParseURL(plain.URL + "/saml2/slo")
 }

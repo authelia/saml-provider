@@ -12,18 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// namespaceTestDeclarations declares the SAML prefixes and x, a namespace that is not SAML's, which an element of the
-// same local name as a SAML one is put in.
-const namespaceTestDeclarations = `xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ` +
-	`xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:x="urn:evil"`
-
-// namespaceTestAssertion returns an assertion that declares the prefixes of namespaceTestDeclarations, with content
-// after its Issuer.
-func namespaceTestAssertion(content string) string {
-	return `<saml:Assertion ` + namespaceTestDeclarations + ` ID="id-assertion" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
-		`<saml:Issuer>https://idp.example.com/</saml:Issuer>` + content + `</saml:Assertion>`
-}
-
 func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -307,9 +295,6 @@ func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 	}
 }
 
-// TestSchemaChildElementsNameTheirNamespace checks that every field of the SAML messages and assertions which is
-// unmarshalled from a child element names the namespace of that element, in its tag or in the XMLName of its type,
-// so that an element of the same local name in another namespace isn't read as it.
 func TestSchemaChildElementsNameTheirNamespace(t *testing.T) {
 	roots := []any{
 		Assertion{}, Response{}, AuthnRequest{}, LogoutRequest{}, LogoutResponse{}, ArtifactResolve{}, ArtifactResponse{},
@@ -320,7 +305,6 @@ func TestSchemaChildElementsNameTheirNamespace(t *testing.T) {
 	w := &childElementWalker{
 		namespaces: []string{samlAssertionNamespace, "urn:oasis:names:tc:SAML:2.0:protocol", xmldsigNamespace},
 
-		// StatusDetail reads its children by hand, as any elements at all.
 		seen: map[reflect.Type]bool{reflect.TypeFor[StatusDetail](): true},
 	}
 
@@ -331,100 +315,6 @@ func TestSchemaChildElementsNameTheirNamespace(t *testing.T) {
 	assert.Empty(t, w.unqualified, "these fields bind an element of any namespace")
 }
 
-// childElementWalker visits the struct types of this package that a type holds, and lists the fields of each that
-// bind a child element without naming one of namespaces.
-type childElementWalker struct {
-	namespaces  []string
-	seen        map[reflect.Type]bool
-	unqualified []string
-}
-
-func (w *childElementWalker) walk(rt reflect.Type) {
-	rt = elemType(rt)
-
-	if rt.Kind() != reflect.Struct || rt.PkgPath() != reflect.TypeFor[Assertion]().PkgPath() || w.seen[rt] {
-		return
-	}
-
-	w.seen[rt] = true
-
-	for i := range rt.NumField() {
-		field := rt.Field(i)
-		tag := field.Tag.Get("xml")
-
-		if field.Anonymous && tag == "" {
-			w.walk(field.Type)
-
-			continue
-		}
-
-		if !isChildElementField(field) {
-			continue
-		}
-
-		name, _, _ := strings.Cut(tag, ",")
-
-		space, _, qualified := strings.Cut(name, " ")
-		if !qualified && name == "" {
-			space, qualified = xmlNameSpace(field.Type)
-		}
-
-		if !qualified || !slices.Contains(w.namespaces, space) {
-			w.unqualified = append(w.unqualified, rt.Name()+"."+field.Name)
-		}
-
-		w.walk(field.Type)
-	}
-}
-
-// isChildElementField reports whether encoding/xml binds field to a child element of a given name.
-func isChildElementField(field reflect.StructField) bool {
-	tag := field.Tag.Get("xml")
-	if !field.IsExported() || field.Name == "XMLName" || tag == "-" {
-		return false
-	}
-
-	_, flags, _ := strings.Cut(tag, ",")
-	for _, flag := range []string{"attr", "chardata", "cdata", "any", "innerxml", "comment"} {
-		if strings.Contains(flags, flag) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// elemType returns the type that t points to or is a slice of, through any number of either.
-func elemType(t reflect.Type) reflect.Type {
-	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
-		t = t.Elem()
-	}
-
-	return t
-}
-
-// xmlNameSpace returns the namespace in the tag of the XMLName field of the struct that t is or points to or is a
-// slice of, and whether there is one.
-func xmlNameSpace(t reflect.Type) (string, bool) {
-	t = elemType(t)
-
-	if t.Kind() != reflect.Struct {
-		return "", false
-	}
-
-	field, ok := t.FieldByName("XMLName")
-	if !ok {
-		return "", false
-	}
-
-	name, _, _ := strings.Cut(field.Tag.Get("xml"), ",")
-	space, _, qualified := strings.Cut(name, " ")
-
-	return space, qualified
-}
-
-// TestParseResponseIgnoresNameIDOfOtherNamespace checks that a NameID in another namespace, in the Subject of an
-// assertion that the identity provider signed, isn't taken as the subject of the assertion.
 func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -472,8 +362,6 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 			signed, err := signingContext.SignEnveloped(assertionEl)
 			require.NoError(t, err)
 
-			// The signature goes after the Issuer (SAMLCore §2.3.3), and the enveloped signature transform leaves it
-			// out of the digest wherever it is.
 			signatureEl := signed.ChildElements()[len(signed.ChildElements())-1]
 			signed.RemoveChild(signatureEl)
 			signed.InsertChildAt(signed.SelectElement("saml:Issuer").Index()+1, signatureEl)
@@ -502,7 +390,97 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 	}
 }
 
-// foreignNameID returns a NameID element in a namespace that is not SAML's.
+func namespaceTestAssertion(content string) string {
+	return `<saml:Assertion ` + namespaceTestDeclarations + ` ID="id-assertion" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
+		`<saml:Issuer>https://idp.example.com/</saml:Issuer>` + content + `</saml:Assertion>`
+}
+
+type childElementWalker struct {
+	namespaces  []string
+	seen        map[reflect.Type]bool
+	unqualified []string
+}
+
+func (w *childElementWalker) walk(rt reflect.Type) {
+	rt = elemType(rt)
+
+	if rt.Kind() != reflect.Struct || rt.PkgPath() != reflect.TypeFor[Assertion]().PkgPath() || w.seen[rt] {
+		return
+	}
+
+	w.seen[rt] = true
+
+	for i := range rt.NumField() {
+		field := rt.Field(i)
+		tag := field.Tag.Get("xml")
+
+		if field.Anonymous && tag == "" {
+			w.walk(field.Type)
+
+			continue
+		}
+
+		if !isChildElementField(field) {
+			continue
+		}
+
+		name, _, _ := strings.Cut(tag, ",")
+
+		space, _, qualified := strings.Cut(name, " ")
+		if !qualified && name == "" {
+			space, qualified = xmlNameSpace(field.Type)
+		}
+
+		if !qualified || !slices.Contains(w.namespaces, space) {
+			w.unqualified = append(w.unqualified, rt.Name()+"."+field.Name)
+		}
+
+		w.walk(field.Type)
+	}
+}
+
+func isChildElementField(field reflect.StructField) bool {
+	tag := field.Tag.Get("xml")
+	if !field.IsExported() || field.Name == "XMLName" || tag == "-" {
+		return false
+	}
+
+	_, flags, _ := strings.Cut(tag, ",")
+	for _, flag := range []string{"attr", "chardata", "cdata", "any", "innerxml", "comment"} {
+		if strings.Contains(flags, flag) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func elemType(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
+		t = t.Elem()
+	}
+
+	return t
+}
+
+func xmlNameSpace(t reflect.Type) (string, bool) {
+	t = elemType(t)
+
+	if t.Kind() != reflect.Struct {
+		return "", false
+	}
+
+	field, ok := t.FieldByName("XMLName")
+	if !ok {
+		return "", false
+	}
+
+	name, _, _ := strings.Cut(field.Tag.Get("xml"), ",")
+	space, _, qualified := strings.Cut(name, " ")
+
+	return space, qualified
+}
+
 func foreignNameID() *etree.Element {
 	el := etree.NewElement("x:NameID")
 	el.CreateAttr("xmlns:x", "urn:evil")

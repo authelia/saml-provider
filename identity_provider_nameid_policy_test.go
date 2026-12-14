@@ -14,61 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const unspecifiedNameIDFormat20 = "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified"
-
-type nameIDPolicyEnforcerFunc func(*IdpAuthnRequest, *Session) error
-
-func (f nameIDPolicyEnforcerFunc) EnforceNameIDPolicy(req *IdpAuthnRequest, session *Session) error {
-	return f(req, session)
-}
-
-// serveSSOWithPolicy posts a request with the given policy, and returns the response sent to the
-// service provider.
-func serveSSOWithPolicy(t *testing.T, test *IdentityProviderTest, session *Session, policy *NameIDPolicy) Response {
-	t.Helper()
-
-	test.IDP.SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
-	}
-
-	return postSSOWithPolicy(t, test, policy)
-}
-
-// postSSOWithPolicy is serveSSOWithPolicy with the SessionProvider of test.
-func postSSOWithPolicy(t *testing.T, test *IdentityProviderTest, policy *NameIDPolicy) Response {
-	t.Helper()
-
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	request.NameIDPolicy = policy
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	w := httptest.NewRecorder()
-	test.IDP.ServeSSO(w, r)
-	assert.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	_, response := postedResponse(t, w.Body.String())
-
-	return response
-}
-
-func assertInvalidNameIDPolicy(t *testing.T, response Response) {
-	t.Helper()
-	assert.Equal(t, response.Status.StatusCode.Value, StatusRequester)
-	require.NotNil(t, response.Status.StatusCode.StatusCode)
-	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusInvalidNameIDPolicy)
-	assert.Nil(t, response.Assertion)
-	assert.Nil(t, response.EncryptedAssertion)
-}
-
 func TestServeSSOAcceptsSatisfiableNameIDPolicy(t *testing.T) {
 	transient := string(TransientNameIDFormat)
 	email := string(EmailAddressNameIDFormat)
@@ -120,7 +65,6 @@ func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 
 	t.Run("accepts what the default would not", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
-		// The provider issues another format than the one requested, which the default would refuse.
 		test.IDP.NameIDProvider = nameIDProviderFunc{f: func(_ *http.Request, req NameIDRequest, _ *Session) (*NameID, error) {
 			return &NameID{Format: string(PersistentNameIDFormat), SPNameQualifier: req.SPNameQualifier, Value: "alice"}, nil
 		}}
@@ -143,7 +87,6 @@ func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 	})
 }
 
-// The reason may describe the principal, and the service provider isn't entitled to it.
 func TestServeSSODoesNotSendNameIDPolicyErrorText(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
@@ -153,7 +96,6 @@ func TestServeSSODoesNotSendNameIDPolicyErrorText(t *testing.T) {
 	assert.True(t, statusSaysNothingOfTheRequest(response.Status))
 }
 
-// An IdP-initiated response isn't answering a request, so there is no policy to enforce.
 func TestServeIDPInitiatedSkipsNameIDPolicyEnforcer(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
@@ -165,7 +107,6 @@ func TestServeIDPInitiatedSkipsNameIDPolicyEnforcer(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusOK)
 }
 
-// The encrypted format is a request, not the format of an identifier, so a session can't supply it.
 func TestServeSSONeverAssertsEncryptedFormatFromSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	captured := captureNameID(test)
@@ -174,4 +115,54 @@ func TestServeSSONeverAssertsEncryptedFormatFromSession(t *testing.T) {
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	require.NotNil(t, *captured)
 	assert.Equal(t, (*captured).Format, string(TransientNameIDFormat))
+}
+
+type nameIDPolicyEnforcerFunc func(*IdpAuthnRequest, *Session) error
+
+func (f nameIDPolicyEnforcerFunc) EnforceNameIDPolicy(req *IdpAuthnRequest, session *Session) error {
+	return f(req, session)
+}
+
+func serveSSOWithPolicy(t *testing.T, test *IdentityProviderTest, session *Session, policy *NameIDPolicy) Response {
+	t.Helper()
+
+	test.IDP.SessionProvider = &mockSessionProvider{
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
+	}
+
+	return postSSOWithPolicy(t, test, policy)
+}
+
+func postSSOWithPolicy(t *testing.T, test *IdentityProviderTest, policy *NameIDPolicy) Response {
+	t.Helper()
+
+	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	request.NameIDPolicy = policy
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	w := httptest.NewRecorder()
+	test.IDP.ServeSSO(w, r)
+	assert.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	_, response := postedResponse(t, w.Body.String())
+
+	return response
+}
+
+func assertInvalidNameIDPolicy(t *testing.T, response Response) {
+	t.Helper()
+	assert.Equal(t, response.Status.StatusCode.Value, StatusRequester)
+	require.NotNil(t, response.Status.StatusCode.StatusCode)
+	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusInvalidNameIDPolicy)
+	assert.Nil(t, response.Assertion)
+	assert.Nil(t, response.EncryptedAssertion)
 }

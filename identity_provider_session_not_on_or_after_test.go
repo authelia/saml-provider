@@ -10,17 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// sessionNotOnOrAfterAssertion validates a current request and makes an assertion for the session.
-func sessionNotOnOrAfterAssertion(t *testing.T, include bool, session *Session) (*IdpAuthnRequest, error) {
-	t.Helper()
-	test := NewIdentityProviderTest(t, applyKey)
-	test.IDP.IncludeSessionNotOnOrAfter = include
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
-	require.NoError(t, err)
-
-	return req, DefaultAssertionMaker{}.MakeAssertion(req, session)
-}
-
 func TestIDPSessionNotOnOrAfterOmittedByDefault(t *testing.T) {
 	req, err := sessionNotOnOrAfterAssertion(t, false, &Session{ID: "f00d", NameID: "alice", ExpireTime: TimeNow().Add(time.Hour)})
 	require.NoError(t, err)
@@ -28,7 +17,6 @@ func TestIDPSessionNotOnOrAfterOmittedByDefault(t *testing.T) {
 }
 
 func TestIDPSessionNotOnOrAfterExpiredSessionWhenNotIncluded(t *testing.T) {
-	// Without IncludeSessionNotOnOrAfter the expiry of the session is not consulted.
 	_, err := sessionNotOnOrAfterAssertion(t, false, &Session{ID: "f00d", NameID: "alice", ExpireTime: TimeNow().Add(-time.Hour)})
 	assert.NoError(t, err)
 }
@@ -71,7 +59,6 @@ func TestIDPSessionNotOnOrAfterIsUTC(t *testing.T) {
 	statement := req.Assertion.AuthnStatements[0]
 	assert.Equal(t, statement.SessionNotOnOrAfter.Location(), time.UTC)
 
-	// SAMLCore §2.7.2 requires the value to be encoded in UTC, whichever way it is serialized.
 	const want = "2015-12-01T02:57:09Z"
 	assert.Equal(t, statement.Element().SelectAttrValue("SessionNotOnOrAfter", ""), want)
 	buf, err := xml.Marshal(&statement)
@@ -97,4 +84,14 @@ func TestIDPSessionNotOnOrAfterParsedBySP(t *testing.T) {
 	got := parsed.AuthnStatements[0].SessionNotOnOrAfter
 	require.NotNil(t, got)
 	assert.True(t, got.Equal(expire), "SessionNotOnOrAfter=%s", got)
+}
+
+func sessionNotOnOrAfterAssertion(t *testing.T, include bool, session *Session) (*IdpAuthnRequest, error) {
+	t.Helper()
+	test := NewIdentityProviderTest(t, applyKey)
+	test.IDP.IncludeSessionNotOnOrAfter = include
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	require.NoError(t, err)
+
+	return req, DefaultAssertionMaker{}.MakeAssertion(req, session)
 }

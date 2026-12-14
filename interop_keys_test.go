@@ -16,32 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// interopKey returns the committed key pair of the interop fixtures by its name, such as sp-rsa or idp-ec.
-func interopKey(tb testing.TB, name string) (crypto.Signer, *x509.Certificate) {
-	tb.Helper()
-
-	read := func(ext string) *pem.Block {
-		data, err := os.ReadFile(filepath.Join("testdata", "interop", "keys", name+ext))
-		require.NoError(tb, err)
-
-		block, _ := pem.Decode(data)
-		require.NotNil(tb, block, "%s%s is not PEM", name, ext)
-
-		return block
-	}
-
-	key, err := x509.ParsePKCS8PrivateKey(read(".key").Bytes)
-	require.NoError(tb, err)
-
-	cert, err := x509.ParseCertificate(read(".crt").Bytes)
-	require.NoError(tb, err)
-
-	signer, ok := key.(crypto.Signer)
-	require.True(tb, ok, "%s is not a signer", name)
-
-	return signer, cert
-}
-
 func TestInteropKeys(t *testing.T) {
 	notBefore := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	notAfter := time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -66,4 +40,29 @@ func TestInteropKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+func interopKey(tb testing.TB, name string) (crypto.Signer, *x509.Certificate) {
+	tb.Helper()
+
+	read := func(ext string) *pem.Block {
+		data, err := os.ReadFile(filepath.Join("testdata", "interop", "keys", name+ext))
+		require.NoError(tb, err)
+
+		block, _ := pem.Decode(data)
+		require.NotNil(tb, block, "%s%s is not PEM", name, ext)
+
+		return block
+	}
+
+	key, err := x509.ParsePKCS8PrivateKey(read(".key").Bytes)
+	require.NoError(tb, err)
+
+	cert, err := x509.ParseCertificate(read(".crt").Bytes)
+	require.NoError(tb, err)
+
+	signer, ok := key.(crypto.Signer)
+	require.True(tb, ok, "%s is not a signer", name)
+
+	return signer, cert
 }

@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// SAMLProfiles §4.1.4.1 requires the Format of the Issuer of an AuthnRequest to be omitted or be that of an entity.
 func TestAuthnRequestIssuerFormat(t *testing.T) {
 	for name, tc := range map[string]struct {
 		format string
@@ -48,7 +47,6 @@ func TestAuthnRequestIssuerFormat(t *testing.T) {
 	}
 }
 
-// SAMLProfiles §6.4.1 only requires a query to have an Issuer, and says nothing of its Format.
 func TestQueryIssuerFormatIsNotRestricted(t *testing.T) {
 	f := newQueryFixture(t)
 	query := f.attributeQuery()

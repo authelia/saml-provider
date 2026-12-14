@@ -10,20 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func x500EncodingAttr() xml.Attr {
-	return xml.Attr{Name: xml.Name{Space: X500AttributeNamespace, Local: "Encoding"}, Value: "LDAP"}
-}
-
-func givenNameAttribute() Attribute {
-	return Attribute{
-		FriendlyName: "givenName",
-		Name:         "urn:oid:2.5.4.42",
-		NameFormat:   AttributeNameFormatURI,
-		Attrs:        []xml.Attr{x500EncodingAttr()},
-		Values:       []AttributeValue{{Type: "xs:string", Value: "Steven"}},
-	}
-}
-
 func TestNewX500Attribute(t *testing.T) {
 	assert.Equal(t, NewX500Attribute("2.5.4.42", "givenName", "Steven"), givenNameAttribute())
 	assert.Equal(t, NewX500Attribute("urn:oid:2.5.4.42", "givenName", "Steven"), givenNameAttribute())
@@ -83,4 +69,18 @@ func TestAttributeNameFormatConstants(t *testing.T) {
 	assert.Equal(t, AttributeNameFormatUnspecified, "urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified")
 	assert.Equal(t, AttributeNameFormatURI, "urn:oasis:names:tc:SAML:2.0:attrname-format:uri")
 	assert.Equal(t, AttributeNameFormatBasic, "urn:oasis:names:tc:SAML:2.0:attrname-format:basic")
+}
+
+func x500EncodingAttr() xml.Attr {
+	return xml.Attr{Name: xml.Name{Space: X500AttributeNamespace, Local: "Encoding"}, Value: "LDAP"}
+}
+
+func givenNameAttribute() Attribute {
+	return Attribute{
+		FriendlyName: "givenName",
+		Name:         "urn:oid:2.5.4.42",
+		NameFormat:   AttributeNameFormatURI,
+		Attrs:        []xml.Attr{x500EncodingAttr()},
+		Values:       []AttributeValue{{Type: "xs:string", Value: "Steven"}},
+	}
 }

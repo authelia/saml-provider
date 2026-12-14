@@ -19,27 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// recordingTransport records the outbound request and fails it, so nothing leaves the test.
-type recordingTransport struct {
-	url  string
-	body string
-}
-
-func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	r.url = req.URL.String()
-
-	body, err := io.ReadAll(req.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	r.body = string(body)
-
-	return nil, errors.New("request recorded")
-}
-
-// The artifact comes from the client, but the request it causes must only ever go to the location in
-// the metadata of the identity provider, with the artifact as text in the body.
 func TestArtifactResolutionOnlyContactsLocationInMetadata(t *testing.T) {
 	const location = "https://idp.example.com/saml/artifact"
 
@@ -85,8 +64,6 @@ func TestArtifactResolutionOnlyContactsLocationInMetadata(t *testing.T) {
 	}
 }
 
-// A redirect would send the signed request somewhere other than the location in the metadata, so it
-// is an error rather than being followed.
 func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 	for _, status := range []int{
 		http.StatusMovedPermanently,
@@ -156,29 +133,6 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 	})
 }
 
-// artifactRequestTo returns a service provider which resolves artifacts at location, and a request
-// containing an artifact.
-func artifactRequestTo(t *testing.T, location string) (*ServiceProvider, *http.Request) {
-	t.Helper()
-	test := NewServiceProviderTest(t)
-	sp := &ServiceProvider{
-		Key:         test.Key,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
-		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
-	sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: location}}
-
-	req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {"artifact"}}.Encode()))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	require.NoError(t, req.ParseForm())
-
-	return sp, req
-}
-
 func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
 	previous := maxArtifactResponseSize
 	maxArtifactResponseSize = 1024
@@ -246,4 +200,43 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 		require.NotNil(t, err)
 		assert.True(t, time.Since(start) >= 400*time.Millisecond, "took %s", time.Since(start))
 	})
+}
+
+type recordingTransport struct {
+	url  string
+	body string
+}
+
+func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.url = req.URL.String()
+
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	r.body = string(body)
+
+	return nil, errors.New("request recorded")
+}
+
+func artifactRequestTo(t *testing.T, location string) (*ServiceProvider, *http.Request) {
+	t.Helper()
+	test := NewServiceProviderTest(t)
+	sp := &ServiceProvider{
+		Key:         test.Key,
+		Certificate: test.Certificate,
+		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
+		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
+		IDPMetadata: &EntityDescriptor{},
+	}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
+	sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: location}}
+
+	req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {"artifact"}}.Encode()))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	require.NoError(t, req.ParseForm())
+
+	return sp, req
 }

@@ -29,36 +29,6 @@ import (
 	"authelia.com/provider/saml/testsaml"
 )
 
-func logoutRedirectSP(t *testing.T) (ServiceProvider, *ServiceProviderTest) {
-	t.Helper()
-	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
-		Key:         test.Key,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
-		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, s.IDPMetadata))
-
-	return s, test
-}
-
-// assertRedirectParameterOrder checks the query has exactly the given parameters in order.
-func assertRedirectParameterOrder(t *testing.T, rawQuery string, keys ...string) {
-	t.Helper()
-
-	pairs := strings.Split(rawQuery, "&")
-
-	got := make([]string, 0, len(pairs))
-	for _, pair := range pairs {
-		key, _, _ := strings.Cut(pair, "=")
-		got = append(got, key)
-	}
-
-	assert.Equal(t, keys, got)
-}
-
 func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 	messages := map[string]struct {
 		parameter string
@@ -165,103 +135,6 @@ func TestLogoutRedirectRemovesEmbeddedSignatureWithoutChangingTheMessage(t *test
 	decoded, err = testsaml.ParseRedirectResponse(u)
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(string(decoded), "Signature>"))
-}
-
-// logoutResponseFixture is a service provider and an unsigned logout response from its identity provider.
-type logoutResponseFixture struct {
-	sp      ServiceProvider
-	key     crypto.Signer
-	cert    *x509.Certificate
-	message string
-}
-
-func newLogoutResponseFixture(t *testing.T) *logoutResponseFixture {
-	t.Helper()
-	test := NewIdentityProviderTest(t, applyKey)
-	TimeNow = time.Now
-	previous := Clock
-
-	t.Cleanup(func() { Clock = previous })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
-	sp := test.SP
-	sp.IDPMetadata = test.IDP.Metadata()
-	sp.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	f := &logoutResponseFixture{sp: sp, key: test.IDP.Key.(crypto.Signer), cert: test.Certificate}
-	f.setMessage(t, sp.SloURL.String())
-
-	return f
-}
-
-func (f *logoutResponseFixture) setMessage(t *testing.T, destination string) {
-	t.Helper()
-	f.setMessageInResponseTo(t, destination, ` InResponseTo="id-request"`)
-}
-
-func (f *logoutResponseFixture) setMessageInResponseTo(t *testing.T, destination, inResponseTo string) {
-	t.Helper()
-	f.setMessageBody(t, destination, inResponseTo, "<saml:Issuer>"+f.sp.IDPMetadata.EntityID+"</saml:Issuer>")
-}
-
-func (f *logoutResponseFixture) setMessageWithoutIssuer(t *testing.T) {
-	t.Helper()
-	f.setMessageBody(t, f.sp.SloURL.String(), ` InResponseTo="id-request"`, "")
-}
-
-func (f *logoutResponseFixture) setMessageBody(t *testing.T, destination, inResponseTo, issuer string) {
-	t.Helper()
-
-	body := fmt.Sprintf(`<samlp:LogoutResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-response"%s Version="2.0" IssueInstant="%s" Destination="%s">%s<samlp:Status><samlp:StatusCode Value="%s"/></samlp:Status></samlp:LogoutResponse>`,
-		inResponseTo, time.Now().UTC().Format(time.RFC3339), destination, issuer, StatusSuccess)
-
-	var compressed bytes.Buffer
-
-	w, err := flate.NewWriter(&compressed, flate.BestCompression)
-	require.NoError(t, err)
-	_, err = w.Write([]byte(body))
-	require.NoError(t, err)
-	require.NoError(t, w.Close())
-
-	f.message = base64.StdEncoding.EncodeToString(compressed.Bytes())
-}
-
-// signQuery signs the query with the standard library, independently of the code being tested.
-func signQuery(t *testing.T, key crypto.Signer, method, message, relayState string) string {
-	t.Helper()
-
-	query := "SAMLResponse=" + url.QueryEscape(message)
-	if relayState != "" {
-		query += "&RelayState=" + url.QueryEscape(relayState)
-	}
-
-	query += "&SigAlg=" + url.QueryEscape(method)
-	digest := sha256.Sum256([]byte(query))
-	signature, err := key.Sign(rand.Reader, digest[:], crypto.SHA256)
-	require.NoError(t, err)
-
-	if public, ok := key.Public().(*ecdsa.PublicKey); ok {
-		var parsed struct{ R, S *big.Int }
-
-		_, err = asn1.Unmarshal(signature, &parsed)
-		require.NoError(t, err)
-
-		size := (public.Params().N.BitLen() + 7) / 8
-		signature = make([]byte, 2*size)
-		parsed.R.FillBytes(signature[:size])
-		parsed.S.FillBytes(signature[size:])
-	}
-
-	return query + "&Signature=" + url.QueryEscape(base64.StdEncoding.EncodeToString(signature))
-}
-
-func (f *logoutResponseFixture) signed(t *testing.T, relayState string) string {
-	t.Helper()
-	return signQuery(t, f.key, dsig.RSASHA256SignatureMethod, f.message, relayState)
-}
-
-func (f *logoutResponseFixture) validate(rawQuery string) error {
-	return f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: rawQuery}, []string{"id-request"})
 }
 
 func TestSPValidatesRedirectLogoutResponseSignedInTheQuery(t *testing.T) {
@@ -450,17 +323,6 @@ func TestSPStillAcceptsEmbeddedSignatureOnRedirectLogoutResponse(t *testing.T) {
 	assert.NoError(t, f.validate("SAMLResponse="+url.QueryEscape(base64.StdEncoding.EncodeToString(compressed.Bytes()))))
 }
 
-func dsigFingerprintForTest(cert *x509.Certificate) string {
-	sum := sha256.Sum256(cert.Raw)
-
-	pairs := make([]string, len(sum))
-	for i, b := range sum {
-		pairs[i] = fmt.Sprintf("%02X", b)
-	}
-
-	return strings.Join(pairs, ":")
-}
-
 func TestLogoutResponseRedirectRoundTrip(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	sender := ServiceProvider{
@@ -479,4 +341,139 @@ func TestLogoutResponseRedirectRoundTrip(t *testing.T) {
 
 	u.RawQuery = strings.Replace(u.RawQuery, "RelayState=relay", "RelayState=other", 1)
 	require.True(t, f.sp.ValidateLogoutResponseRedirect(u, []string{"id-request"}) != nil)
+}
+
+func logoutRedirectSP(t *testing.T) (ServiceProvider, *ServiceProviderTest) {
+	t.Helper()
+	test := NewServiceProviderTest(t)
+	s := ServiceProvider{
+		Key:         test.Key,
+		Certificate: test.Certificate,
+		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
+		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
+		IDPMetadata: &EntityDescriptor{},
+	}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, s.IDPMetadata))
+
+	return s, test
+}
+
+func assertRedirectParameterOrder(t *testing.T, rawQuery string, keys ...string) {
+	t.Helper()
+
+	pairs := strings.Split(rawQuery, "&")
+
+	got := make([]string, 0, len(pairs))
+	for _, pair := range pairs {
+		key, _, _ := strings.Cut(pair, "=")
+		got = append(got, key)
+	}
+
+	assert.Equal(t, keys, got)
+}
+
+type logoutResponseFixture struct {
+	sp      ServiceProvider
+	key     crypto.Signer
+	cert    *x509.Certificate
+	message string
+}
+
+func newLogoutResponseFixture(t *testing.T) *logoutResponseFixture {
+	t.Helper()
+	test := NewIdentityProviderTest(t, applyKey)
+	TimeNow = time.Now
+	previous := Clock
+
+	t.Cleanup(func() { Clock = previous })
+
+	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+
+	sp := test.SP
+	sp.IDPMetadata = test.IDP.Metadata()
+	sp.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	f := &logoutResponseFixture{sp: sp, key: test.IDP.Key.(crypto.Signer), cert: test.Certificate}
+	f.setMessage(t, sp.SloURL.String())
+
+	return f
+}
+
+func (f *logoutResponseFixture) setMessage(t *testing.T, destination string) {
+	t.Helper()
+	f.setMessageInResponseTo(t, destination, ` InResponseTo="id-request"`)
+}
+
+func (f *logoutResponseFixture) setMessageInResponseTo(t *testing.T, destination, inResponseTo string) {
+	t.Helper()
+	f.setMessageBody(t, destination, inResponseTo, "<saml:Issuer>"+f.sp.IDPMetadata.EntityID+"</saml:Issuer>")
+}
+
+func (f *logoutResponseFixture) setMessageWithoutIssuer(t *testing.T) {
+	t.Helper()
+	f.setMessageBody(t, f.sp.SloURL.String(), ` InResponseTo="id-request"`, "")
+}
+
+func (f *logoutResponseFixture) setMessageBody(t *testing.T, destination, inResponseTo, issuer string) {
+	t.Helper()
+
+	body := fmt.Sprintf(`<samlp:LogoutResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-response"%s Version="2.0" IssueInstant="%s" Destination="%s">%s<samlp:Status><samlp:StatusCode Value="%s"/></samlp:Status></samlp:LogoutResponse>`,
+		inResponseTo, time.Now().UTC().Format(time.RFC3339), destination, issuer, StatusSuccess)
+
+	var compressed bytes.Buffer
+
+	w, err := flate.NewWriter(&compressed, flate.BestCompression)
+	require.NoError(t, err)
+	_, err = w.Write([]byte(body))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	f.message = base64.StdEncoding.EncodeToString(compressed.Bytes())
+}
+
+func signQuery(t *testing.T, key crypto.Signer, method, message, relayState string) string {
+	t.Helper()
+
+	query := "SAMLResponse=" + url.QueryEscape(message)
+	if relayState != "" {
+		query += "&RelayState=" + url.QueryEscape(relayState)
+	}
+
+	query += "&SigAlg=" + url.QueryEscape(method)
+	digest := sha256.Sum256([]byte(query))
+	signature, err := key.Sign(rand.Reader, digest[:], crypto.SHA256)
+	require.NoError(t, err)
+
+	if public, ok := key.Public().(*ecdsa.PublicKey); ok {
+		var parsed struct{ R, S *big.Int }
+
+		_, err = asn1.Unmarshal(signature, &parsed)
+		require.NoError(t, err)
+
+		size := (public.Params().N.BitLen() + 7) / 8
+		signature = make([]byte, 2*size)
+		parsed.R.FillBytes(signature[:size])
+		parsed.S.FillBytes(signature[size:])
+	}
+
+	return query + "&Signature=" + url.QueryEscape(base64.StdEncoding.EncodeToString(signature))
+}
+
+func (f *logoutResponseFixture) signed(t *testing.T, relayState string) string {
+	t.Helper()
+	return signQuery(t, f.key, dsig.RSASHA256SignatureMethod, f.message, relayState)
+}
+
+func (f *logoutResponseFixture) validate(rawQuery string) error {
+	return f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: rawQuery}, []string{"id-request"})
+}
+
+func dsigFingerprintForTest(cert *x509.Certificate) string {
+	sum := sha256.Sum256(cert.Raw)
+
+	pairs := make([]string, len(sum))
+	for i, b := range sum {
+		pairs[i] = fmt.Sprintf("%02X", b)
+	}
+
+	return strings.Join(pairs, ":")
 }

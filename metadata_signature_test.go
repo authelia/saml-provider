@@ -20,68 +20,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-// metadataSigningTest returns an identity provider which signs with negotiationKey, whose certificate is valid
-// now, and a verifier which trusts it.
-func metadataSigningTest(t *testing.T) (*IdentityProviderTest, *MetadataVerifier) {
-	t.Helper()
-
-	test := NewIdentityProviderTest(t)
-	key, cert := negotiationKey()
-	test.IDP.Key = key
-	test.IDP.Certificate = cert
-
-	return test, &MetadataVerifier{Certificates: []*x509.Certificate{cert}}
-}
-
-// signMetadataXML signs the root element of data with negotiationKey, places the signature as its first child, and
-// returns the document.
-func signMetadataXML(t *testing.T, data string) string {
-	t.Helper()
-
-	return signMetadataXMLWith(t, data, dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(""))
-}
-
-// signMetadataXMLWith is signMetadataXML with the canonicalization of the signature given.
-func signMetadataXMLWith(t *testing.T, data string, canonicalizer dsig.Canonicalizer) string {
-	t.Helper()
-
-	key, cert := negotiationKey()
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromString(data))
-
-	signingContext, err := dsig.NewSigningContext(key, [][]byte{cert.Raw})
-	require.NoError(t, err)
-
-	signingContext.Canonicalizer = canonicalizer
-
-	signed, err := signingContext.SignEnveloped(doc.Root())
-	require.NoError(t, err)
-
-	last := len(signed.Child) - 1
-	signature := signed.Child[last]
-	signed.RemoveChildAt(last)
-	signed.InsertChildAt(0, signature)
-	doc.SetRoot(signed)
-
-	out, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	return out
-}
-
-const testAggregate = `<md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" ID="agg" validUntil="2015-12-10T00:00:00Z">` +
-	`<md:EntityDescriptor entityID="https://idp.example.org/"><md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
-	`<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.org/sso"/></md:IDPSSODescriptor></md:EntityDescriptor>` +
-	`<md:EntityDescriptor entityID="https://sp1.example.org/" validUntil="2016-01-01T00:00:00Z"><md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
-	`<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp1.example.org/acs" index="0"/></md:SPSSODescriptor></md:EntityDescriptor>` +
-	`<md:EntitiesDescriptor validUntil="2015-12-05T00:00:00Z">` +
-	`<md:EntityDescriptor entityID="https://sp2.example.org/" validUntil="2015-12-04T00:00:00Z"><md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
-	`<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp2.example.org/acs" index="0"/></md:SPSSODescriptor></md:EntityDescriptor>` +
-	`<md:EntityDescriptor entityID="https://sp3.example.org/"><md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
-	`<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp3.example.org/acs" index="0"/></md:SPSSODescriptor></md:EntityDescriptor>` +
-	`</md:EntitiesDescriptor></md:EntitiesDescriptor>`
-
 func TestSignedMetadataIsVerified(t *testing.T) {
 	test, verifier := metadataSigningTest(t)
 
@@ -91,7 +29,6 @@ func TestSignedMetadataIsVerified(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(signed))
 
-	// SAMLMeta §3.1.2: the signature refers to the ID of the EntityDescriptor, and is its first child (the schema).
 	id := doc.Root().SelectAttrValue("ID", "")
 	assert.True(t, strings.HasPrefix(id, "id-"))
 	assert.Equal(t, dsig.SignatureTag, doc.Root().ChildElements()[0].Tag)
@@ -247,7 +184,6 @@ func TestMetadataVerifierAcceptsValidUntilWithinMaxValidity(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// Only the content that the signature covers is returned, so a comment outside the root is dropped.
 func TestMetadataVerifierReturnsTheSignedContent(t *testing.T) {
 	_, verifier := metadataSigningTest(t)
 
@@ -274,7 +210,6 @@ func TestParseServiceProvidersMetadataOfAVerifiedAggregate(t *testing.T) {
 		validUntil[entity.EntityID] = entity.ValidUntil
 	}
 
-	// The identity provider is skipped, and an entity expires with the earliest group around it (SAMLMeta §2.3.1).
 	assert.Equal(t, []string{"https://sp1.example.org/", "https://sp2.example.org/", "https://sp3.example.org/"}, ids)
 	assert.Equal(t, time.Date(2015, 12, 10, 0, 0, 0, 0, time.UTC), validUntil["https://sp1.example.org/"].UTC())
 	assert.Equal(t, time.Date(2015, 12, 4, 0, 0, 0, 0, time.UTC), validUntil["https://sp2.example.org/"].UTC())
@@ -296,20 +231,6 @@ func TestParseServiceProvidersMetadataRefuses(t *testing.T) {
 	assert.ErrorContains(t, err, "expected element type")
 }
 
-// xmlsec1Metadata writes data to a file, and returns the path of xmlsec1, of the file, and of negotiationKey and its
-// certificate in PEM.
-func xmlsec1Metadata(t *testing.T, data []byte) (xmlsec1, path, keyPath, certPath string) {
-	t.Helper()
-
-	xmlsec1, keyPath, certPath = xmlsec1Keys(t)
-
-	path = filepath.Join(t.TempDir(), "metadata.xml")
-	require.NoError(t, os.WriteFile(path, data, 0o600))
-
-	return xmlsec1, path, keyPath, certPath
-}
-
-// What the identity provider signs, xmlsec1 verifies.
 func TestXMLSec1VerifiesSignedMetadata(t *testing.T) {
 	test, _ := metadataSigningTest(t)
 
@@ -323,7 +244,6 @@ func TestXMLSec1VerifiesSignedMetadata(t *testing.T) {
 	require.NoError(t, err, "xmlsec1: %s", out)
 }
 
-// What xmlsec1 signs, the verifier accepts.
 func TestMetadataVerifierAcceptsXMLSec1Signature(t *testing.T) {
 	template := strings.Replace(testAggregate, `validUntil="2015-12-10T00:00:00Z">`, `validUntil="2015-12-10T00:00:00Z">`+
 		`<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo>`+
@@ -353,9 +273,6 @@ func TestMetadataVerifierAcceptsXMLSec1Signature(t *testing.T) {
 	assert.ErrorContains(t, err, "cannot verify the signature of the metadata")
 }
 
-// SAML2Int SDP-G01 requires clock skew to be allowed for in either direction when a validUntil is enforced: the
-// clock of the publisher may be behind, so that its metadata seems to have expired, or ahead, so that it seems to
-// be valid for longer than it was made to be.
 func TestMetadataVerifierAllowsClockSkew(t *testing.T) {
 	_, verifier := metadataSigningTest(t)
 
@@ -391,8 +308,6 @@ func TestMetadataVerifierAllowsClockSkew(t *testing.T) {
 	}
 }
 
-// Metadata signed with XML C14N 1.1 is accepted, as SAMLCore §5.4.3 and §5.4.4 have exclusive canonicalization
-// only as a SHOULD, unless the verifier sets RequireExclusiveCanonicalization.
 func TestMetadataVerifierRequireExclusiveCanonicalization(t *testing.T) {
 	_, verifier := metadataSigningTest(t)
 
@@ -409,4 +324,60 @@ func TestMetadataVerifierRequireExclusiveCanonicalization(t *testing.T) {
 
 	_, err = verifier.Verify(inclusive)
 	assert.ErrorContains(t, err, "is not exclusive canonicalization")
+}
+
+func metadataSigningTest(t *testing.T) (*IdentityProviderTest, *MetadataVerifier) {
+	t.Helper()
+
+	test := NewIdentityProviderTest(t)
+	key, cert := negotiationKey()
+	test.IDP.Key = key
+	test.IDP.Certificate = cert
+
+	return test, &MetadataVerifier{Certificates: []*x509.Certificate{cert}}
+}
+
+func signMetadataXML(t *testing.T, data string) string {
+	t.Helper()
+
+	return signMetadataXMLWith(t, data, dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(""))
+}
+
+func signMetadataXMLWith(t *testing.T, data string, canonicalizer dsig.Canonicalizer) string {
+	t.Helper()
+
+	key, cert := negotiationKey()
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(data))
+
+	signingContext, err := dsig.NewSigningContext(key, [][]byte{cert.Raw})
+	require.NoError(t, err)
+
+	signingContext.Canonicalizer = canonicalizer
+
+	signed, err := signingContext.SignEnveloped(doc.Root())
+	require.NoError(t, err)
+
+	last := len(signed.Child) - 1
+	signature := signed.Child[last]
+	signed.RemoveChildAt(last)
+	signed.InsertChildAt(0, signature)
+	doc.SetRoot(signed)
+
+	out, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	return out
+}
+
+func xmlsec1Metadata(t *testing.T, data []byte) (xmlsec1, path, keyPath, certPath string) {
+	t.Helper()
+
+	xmlsec1, keyPath, certPath = xmlsec1Keys(t)
+
+	path = filepath.Join(t.TempDir(), "metadata.xml")
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+
+	return xmlsec1, path, keyPath, certPath
 }

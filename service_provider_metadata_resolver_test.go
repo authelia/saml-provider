@@ -21,191 +21,6 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 )
 
-var _ ServiceProviderProvider = (*ServiceProviderMetadataResolver)(nil)
-
-// resolverTest has a fake clock, which TimeNow follows for as long as the test runs, and a verifier which trusts
-// negotiationKey, the key that signMetadataXML signs with.
-type resolverTest struct {
-	t        *testing.T
-	clock    *fakeClock
-	verifier *MetadataVerifier
-}
-
-func newResolverTest(t *testing.T) *resolverTest {
-	t.Helper()
-
-	clock := newFakeClockAt(time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC))
-
-	previous := TimeNow
-	TimeNow = clock.Now
-
-	t.Cleanup(func() { TimeNow = previous })
-
-	_, cert := negotiationKey()
-
-	return &resolverTest{t: t, clock: clock, verifier: &MetadataVerifier{Certificates: []*x509.Certificate{cert}}}
-}
-
-// resolver returns a resolver with the fake clock and no jitter, which is closed when the test ends.
-func (rt *resolverTest) resolver(opts ServiceProviderMetadataResolverOptions) *ServiceProviderMetadataResolver {
-	rt.t.Helper()
-
-	opts.Clock = rt.clock
-	if opts.RefreshJitter == 0 {
-		opts.RefreshJitter = -1
-	}
-
-	resolver, err := NewServiceProviderMetadataResolver(opts)
-	require.NoError(rt.t, err)
-
-	rt.t.Cleanup(func() { assert.NoError(rt.t, resolver.Close()) })
-
-	return resolver
-}
-
-// waitTimers waits until n goroutines wait for the fake clock, which is when every source of a started resolver
-// has finished its refresh and waits for the next.
-func (rt *resolverTest) waitTimers(n int) {
-	rt.t.Helper()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	require.NoError(rt.t, rt.clock.BlockUntilContext(ctx, n))
-}
-
-// in returns the attribute for a validUntil that is d after the time of the fake clock.
-func (rt *resolverTest) in(d time.Duration) string {
-	return fmt.Sprintf(` validUntil="%s"`, rt.clock.Now().Add(d).UTC().Format("2006-01-02T15:04:05Z"))
-}
-
-const resolverTestNamespace = ` xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"`
-
-func testSPDescriptor(entityID string) string {
-	return `<md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
-		`<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="` + entityID + `/acs" index="0"/></md:SPSSODescriptor>`
-}
-
-// testSPEntity returns an EntityDescriptor of a service provider, for use within a group.
-func testSPEntity(entityID string) string {
-	return `<md:EntityDescriptor entityID="` + entityID + `">` + testSPDescriptor(entityID) + `</md:EntityDescriptor>`
-}
-
-// testSPRoot returns an EntityDescriptor of a service provider that is the root of a document.
-func testSPRoot(entityID, attrs string) string {
-	return `<md:EntityDescriptor` + resolverTestNamespace + ` ID="e" entityID="` + entityID + `"` + attrs + `>` + testSPDescriptor(entityID) + `</md:EntityDescriptor>`
-}
-
-const testIDPEntity = `<md:EntityDescriptor entityID="https://idp.example.org"><md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
-	`<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.org/sso"/></md:IDPSSODescriptor></md:EntityDescriptor>`
-
-// testGroup returns an EntitiesDescriptor that is the root of a document, with the service providers named.
-func testGroup(attrs string, entityIDs ...string) string {
-	var b strings.Builder
-
-	b.WriteString(`<md:EntitiesDescriptor` + resolverTestNamespace + ` ID="agg"` + attrs + `>`)
-
-	for _, entityID := range entityIDs {
-		b.WriteString(testSPEntity(entityID))
-	}
-
-	b.WriteString(`</md:EntitiesDescriptor>`)
-
-	return b.String()
-}
-
-const (
-	sp1 = "https://sp1.example.org"
-	sp2 = "https://sp2.example.org"
-	sp3 = "https://sp3.example.org"
-)
-
-// metadataServer serves a document that a test can change, and counts the requests.
-type metadataServer struct {
-	*httptest.Server
-
-	mu           sync.Mutex
-	body         string
-	status       int
-	etag         string
-	lastModified string
-	hits         int
-	notModified  int
-	headers      []http.Header
-}
-
-func newMetadataServer(t *testing.T, body string) *metadataServer {
-	t.Helper()
-
-	s := &metadataServer{body: body}
-	s.Server = httptest.NewServer(s)
-
-	t.Cleanup(s.Close)
-
-	return s
-}
-
-func (s *metadataServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.hits++
-	s.headers = append(s.headers, r.Header.Clone())
-
-	if s.status != 0 {
-		w.WriteHeader(s.status)
-		return
-	}
-
-	if s.etag != "" {
-		w.Header().Set("ETag", s.etag)
-	}
-
-	if s.lastModified != "" {
-		w.Header().Set("Last-Modified", s.lastModified)
-	}
-
-	if (s.etag != "" && r.Header.Get("If-None-Match") == s.etag) || (s.lastModified != "" && r.Header.Get("If-Modified-Since") == s.lastModified) {
-		s.notModified++
-
-		w.WriteHeader(http.StatusNotModified)
-
-		return
-	}
-
-	_, _ = w.Write([]byte(s.body))
-}
-
-func (s *metadataServer) set(f func(s *metadataServer)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	f(s)
-}
-
-func (s *metadataServer) count() (hits, notModified int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.hits, s.notModified
-}
-
-func isNotExist(t *testing.T, resolver *ServiceProviderMetadataResolver, entityID string) {
-	t.Helper()
-
-	_, err := resolver.GetServiceProvider(nil, entityID)
-	assert.True(t, errors.Is(err, os.ErrNotExist), "%s: %v", entityID, err)
-}
-
-func isServed(t *testing.T, resolver *ServiceProviderMetadataResolver, entityID string) {
-	t.Helper()
-
-	metadata, err := resolver.GetServiceProvider(nil, entityID)
-	if assert.NoError(t, err, entityID) {
-		assert.Equal(t, entityID, metadata.EntityID)
-	}
-}
-
 func TestMetadataResolverLoadsASignedAggregate(t *testing.T) {
 	rt := newResolverTest(t)
 
@@ -216,7 +31,6 @@ func TestMetadataResolverLoadsASignedAggregate(t *testing.T) {
 		Sources: []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
 	})
 
-	// Nothing is served before the first load.
 	isNotExist(t, resolver, sp1)
 
 	require.NoError(t, resolver.Refresh(context.Background()))
@@ -227,7 +41,6 @@ func TestMetadataResolverLoadsASignedAggregate(t *testing.T) {
 	isNotExist(t, resolver, "https://idp.example.org")
 	isNotExist(t, resolver, "https://unknown.example.org")
 
-	// An entity in a group expires with the group.
 	metadata, err := resolver.GetServiceProvider(nil, sp2)
 	require.NoError(t, err)
 	assert.True(t, metadata.ValidUntil.Equal(rt.clock.Now().Add(7*24*time.Hour)))
@@ -262,14 +75,12 @@ func TestMetadataResolverLoadsAFile(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(path, []byte(testGroup(rt.in(24*time.Hour), sp1)), 0o600))
 
-	// A file needs no signature.
 	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: path}}})
 
 	require.NoError(t, resolver.Refresh(context.Background()))
 	isServed(t, resolver, sp1)
 	isNotExist(t, resolver, sp2)
 
-	// A file that didn't change is not read again, as a 304 is not.
 	loaded := resolver.sources[0].snapshot.Load()
 
 	require.NoError(t, resolver.Refresh(context.Background()))
@@ -280,7 +91,6 @@ func TestMetadataResolverLoadsAFile(t *testing.T) {
 	require.NoError(t, resolver.Refresh(context.Background()))
 	isServed(t, resolver, sp2)
 
-	// A file that is removed is a failed refresh.
 	require.NoError(t, os.Remove(path))
 	assert.ErrorContains(t, resolver.Refresh(context.Background()), path)
 	isServed(t, resolver, sp2)
@@ -372,7 +182,6 @@ func TestMetadataResolverJitterOnlyShortensTheInterval(t *testing.T) {
 		RefreshJitter: 0.5,
 	})
 
-	// The most that the jitter can take off, then the least.
 	require.NoError(t, resolver.Refresh(context.Background()))
 
 	interval := resolver.Status()[0].NextRefresh.Sub(rt.clock.Now())
@@ -392,7 +201,6 @@ func TestMetadataResolverRefreshesInTheBackground(t *testing.T) {
 		Sources: []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
 	})
 
-	// A source that was never loaded is loaded as soon as the resolver starts.
 	require.NoError(t, resolver.Start(context.Background()))
 	rt.waitTimers(1)
 	isServed(t, resolver, sp1)
@@ -404,7 +212,6 @@ func TestMetadataResolverRefreshesInTheBackground(t *testing.T) {
 		s.body = signMetadataXML(t, testGroup(rt.in(7*24*time.Hour)+` cacheDuration="PT1H"`, sp1, sp2))
 	})
 
-	// Nothing happens before the cacheDuration has passed.
 	rt.clock.Advance(59 * time.Minute)
 
 	hits, _ = server.count()
@@ -437,11 +244,9 @@ func TestMetadataResolverStartKeepsTheScheduleOfRefresh(t *testing.T) {
 	require.NoError(t, resolver.Start(context.Background()))
 	rt.waitTimers(1)
 
-	// The source was loaded by Refresh, so Start doesn't load it again.
 	hits, _ := server.count()
 	assert.Equal(t, 1, hits)
 
-	// A call to Refresh moves the time that the source is due.
 	rt.clock.Advance(30 * time.Minute)
 	require.NoError(t, resolver.Refresh(context.Background()))
 
@@ -491,7 +296,6 @@ func TestMetadataResolverConditionalGet(t *testing.T) {
 			assert.Equal(t, 1, notModified)
 			assert.Equal(t, tc.value, server.headers[1].Get(tc.header))
 
-			// The copy is kept as it is, counts as a success, and is scheduled from the time of the 304.
 			assert.True(t, loaded == resolver.sources[0].snapshot.Load())
 			isServed(t, resolver, sp1)
 
@@ -500,7 +304,6 @@ func TestMetadataResolverConditionalGet(t *testing.T) {
 			assert.True(t, status.LastSuccess.Equal(rt.clock.Now()))
 			assert.Equal(t, time.Hour, status.NextRefresh.Sub(rt.clock.Now()))
 
-			// A changed document replaces it.
 			server.set(func(s *metadataServer) {
 				s.etag, s.lastModified = "", ""
 				s.body = signMetadataXML(t, testGroup(rt.in(24*time.Hour), sp2))
@@ -513,7 +316,6 @@ func TestMetadataResolverConditionalGet(t *testing.T) {
 	}
 }
 
-// A publisher that answers 304 for ever doesn't keep a copy alive after its validUntil.
 func TestMetadataResolverNotModifiedDoesNotExtendValidity(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(time.Hour), sp1)))
@@ -529,7 +331,6 @@ func TestMetadataResolverNotModifiedDoesNotExtendValidity(t *testing.T) {
 	assert.ErrorContains(t, resolver.Refresh(context.Background()), "expired")
 	isNotExist(t, resolver, sp1)
 
-	// The next request is not conditional.
 	_ = resolver.Refresh(context.Background())
 
 	assert.Equal(t, "", server.headers[2].Get("If-None-Match"))
@@ -563,7 +364,6 @@ func TestMetadataResolverKeepsTheLastGoodCopyUntilItExpires(t *testing.T) {
 
 			server.set(func(s *metadataServer) { fail(rt, s) })
 
-			// Each failure in a row doubles the wait, up to the maximum.
 			for _, wait := range []time.Duration{5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute, 80 * time.Minute, 160 * time.Minute, 4 * time.Hour, 4 * time.Hour} {
 				err := resolver.Refresh(context.Background())
 				assert.ErrorContains(t, err, server.URL)
@@ -581,15 +381,12 @@ func TestMetadataResolverKeepsTheLastGoodCopyUntilItExpires(t *testing.T) {
 				rt.clock.Advance(time.Hour)
 			}
 
-			// 8 hours have passed. It is served until MaxClockSkew after the validUntil (SAML2Int SDP-G01): one
-			// second before that it is, and at that instant it is not.
 			rt.clock.Advance(16*time.Hour + defaultMaxClockSkew - time.Second)
 			isServed(t, resolver, sp1)
 
 			rt.clock.Advance(time.Second)
 			isNotExist(t, resolver, sp1)
 
-			// The next failed refresh drops it.
 			assert.NotNil(t, resolver.Refresh(context.Background()))
 			assert.Equal(t, 0, resolver.Status()[0].Entities)
 			assert.Nil(t, resolver.sources[0].snapshot.Load())
@@ -627,8 +424,6 @@ func TestMetadataResolverSignature(t *testing.T) {
 	evil := testSPEntity("https://evil.example.org")
 	other := &MetadataVerifier{Certificates: []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}}
 
-	// The signature of the entity, moved to a new root that has the ID it refers to, next to the entity it was
-	// made for.
 	signature := signed[strings.Index(signed, "<ds:Signature") : strings.Index(signed, "</ds:Signature>")+len("</ds:Signature>")]
 	require.True(t, strings.Contains(signature, `URI="#e"`))
 
@@ -697,7 +492,6 @@ func TestMetadataResolverSignature(t *testing.T) {
 	}
 }
 
-// What is outside the element that the signature covers is not used.
 func TestMetadataResolverUsesOnlyTheSignedElement(t *testing.T) {
 	rt := newResolverTest(t)
 
@@ -733,7 +527,6 @@ func TestMetadataResolverUnsignedURL(t *testing.T) {
 	require.NoError(t, resolver.Refresh(context.Background()))
 	isServed(t, resolver, sp1)
 
-	// The certificate of the server is what authenticates the metadata, so one that isn't trusted is a failure.
 	resolver = rt.resolver(ServiceProviderMetadataResolverOptions{
 		Sources: []MetadataSource{{URL: server.URL, AllowUnsigned: true}},
 	})
@@ -769,7 +562,6 @@ func TestMetadataResolverValidity(t *testing.T) {
 			attrs: func(rt *resolverTest) string { return rt.in(-time.Hour) },
 			err:   "metadata has expired",
 		},
-		// SAML2Int SDP-G01: the clock of the publisher may be MaxClockSkew behind or ahead.
 		"validUntil the clock skew ago": {
 			attrs: func(rt *resolverTest) string { return rt.in(-defaultMaxClockSkew) },
 			err:   "metadata has expired",
@@ -821,7 +613,6 @@ func TestMetadataResolverValidity(t *testing.T) {
 
 	for name, tc := range testCases {
 		for _, root := range []string{"EntitiesDescriptor", "EntityDescriptor"} {
-			// The rule is the same for a signed URL and for a file.
 			t.Run(name+"/"+root+"/url", func(t *testing.T) {
 				rt := newResolverTest(t)
 
@@ -830,7 +621,6 @@ func TestMetadataResolverValidity(t *testing.T) {
 					body = testSPRoot(sp1, tc.attrs(rt))
 				}
 
-				// The verifier refuses expired metadata itself, with its own message.
 				tc := tc
 				if tc.err == "metadata has expired" {
 					tc.err = "signed metadata has expired"
@@ -865,23 +655,6 @@ func TestMetadataResolverValidity(t *testing.T) {
 	}
 }
 
-func checkValidity(t *testing.T, resolver *ServiceProviderMetadataResolver, expected string) {
-	t.Helper()
-
-	err := resolver.Refresh(context.Background())
-
-	if expected == "" {
-		assert.NoError(t, err)
-		isServed(t, resolver, sp1)
-
-		return
-	}
-
-	assert.ErrorContains(t, err, expected)
-	isNotExist(t, resolver, sp1)
-}
-
-// Metadata with no validUntil never expires, and is replaced by the next refresh that succeeds.
 func TestMetadataResolverWithoutValidUntilIsServedUntilReplaced(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testSPRoot(sp1, "")))
@@ -930,10 +703,8 @@ func TestMetadataResolverSourcesInOrder(t *testing.T) {
 		return metadata.SPSSODescriptors[0].AssertionConsumerServices[0].Location
 	}
 
-	// An entity that two sources have comes from the first.
 	assert.Equal(t, sp2+"/acs", acs())
 
-	// One source that fails doesn't stop the others, and the error names it.
 	first.set(func(s *metadataServer) { s.status = http.StatusInternalServerError })
 	second.set(func(s *metadataServer) { s.body = signMetadataXML(t, testGroup(rt.in(2*time.Hour), sp2)) })
 
@@ -942,7 +713,6 @@ func TestMetadataResolverSourcesInOrder(t *testing.T) {
 	assert.False(t, strings.Contains(err.Error(), second.URL))
 	isNotExist(t, resolver, sp3)
 
-	// When the first has expired, the second is what is left.
 	rt.clock.Advance(time.Hour + defaultMaxClockSkew)
 	isNotExist(t, resolver, sp1)
 	assert.Equal(t, sp2+"/acs", acs())
@@ -1003,7 +773,6 @@ func TestMetadataResolverFetchTimeout(t *testing.T) {
 
 	assert.ErrorContains(t, resolver.Refresh(context.Background()), "deadline exceeded")
 
-	// The context of the caller bounds it as well.
 	resolver = rt.resolver(ServiceProviderMetadataResolverOptions{
 		Sources: []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
 	})
@@ -1099,7 +868,6 @@ func TestMetadataResolverLifecycle(t *testing.T) {
 
 	before := goroutines()
 
-	// Close stops every goroutine, whether the resolver waits or not.
 	resolver := rt.resolver(options)
 
 	require.NoError(t, resolver.Start(context.Background()))
@@ -1114,11 +882,9 @@ func TestMetadataResolverLifecycle(t *testing.T) {
 
 	assert.ErrorContains(t, resolver.Start(context.Background()), "closed")
 
-	// What was loaded is still served, and Refresh still works.
 	isServed(t, resolver, sp1)
 	assert.NoError(t, resolver.Refresh(context.Background()))
 
-	// So does the end of the context it was started with.
 	resolver = rt.resolver(options)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1129,23 +895,9 @@ func TestMetadataResolverLifecycle(t *testing.T) {
 	assertGoroutines(t, goroutines, before)
 	require.NoError(t, resolver.Close())
 
-	// A resolver that was never started can be closed.
 	require.NoError(t, rt.resolver(options).Close())
 }
 
-func assertGoroutines(t *testing.T, goroutines func() int, expected int) {
-	t.Helper()
-
-	deadline := time.Now().Add(5 * time.Second)
-
-	for goroutines() > expected && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-
-	assert.True(t, goroutines() <= expected, "%d goroutines, expected %d", goroutines(), expected)
-}
-
-// Close doesn't wait for a publisher that doesn't answer.
 func TestMetadataResolverCloseAbortsAFetch(t *testing.T) {
 	rt := newResolverTest(t)
 
@@ -1250,7 +1002,6 @@ func TestNewServiceProviderMetadataResolverRefuses(t *testing.T) {
 	}
 }
 
-// The identity provider uses the resolver as its ServiceProviderProvider.
 func TestMetadataResolverAsTheProviderOfAnIdentityProvider(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 	rt := newResolverTest(t)
@@ -1277,7 +1028,6 @@ func TestMetadataResolverAsTheProviderOfAnIdentityProvider(t *testing.T) {
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 }
 
-// Without a Clock, the time is that of TimeNow, as for the rest of the package.
 func TestMetadataResolverDefaultClockFollowsTimeNow(t *testing.T) {
 	rt := newResolverTest(t)
 	path := filepath.Join(t.TempDir(), "metadata.xml")
@@ -1293,4 +1043,194 @@ func TestMetadataResolverDefaultClockFollowsTimeNow(t *testing.T) {
 
 	rt.clock.Advance(time.Hour + defaultMaxClockSkew)
 	isNotExist(t, resolver, sp1)
+}
+
+type resolverTest struct {
+	t        *testing.T
+	clock    *fakeClock
+	verifier *MetadataVerifier
+}
+
+func newResolverTest(t *testing.T) *resolverTest {
+	t.Helper()
+
+	clock := newFakeClockAt(time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC))
+
+	previous := TimeNow
+	TimeNow = clock.Now
+
+	t.Cleanup(func() { TimeNow = previous })
+
+	_, cert := negotiationKey()
+
+	return &resolverTest{t: t, clock: clock, verifier: &MetadataVerifier{Certificates: []*x509.Certificate{cert}}}
+}
+
+func (rt *resolverTest) resolver(opts ServiceProviderMetadataResolverOptions) *ServiceProviderMetadataResolver {
+	rt.t.Helper()
+
+	opts.Clock = rt.clock
+	if opts.RefreshJitter == 0 {
+		opts.RefreshJitter = -1
+	}
+
+	resolver, err := NewServiceProviderMetadataResolver(opts)
+	require.NoError(rt.t, err)
+
+	rt.t.Cleanup(func() { assert.NoError(rt.t, resolver.Close()) })
+
+	return resolver
+}
+
+func (rt *resolverTest) waitTimers(n int) {
+	rt.t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	require.NoError(rt.t, rt.clock.BlockUntilContext(ctx, n))
+}
+
+func (rt *resolverTest) in(d time.Duration) string {
+	return fmt.Sprintf(` validUntil="%s"`, rt.clock.Now().Add(d).UTC().Format("2006-01-02T15:04:05Z"))
+}
+
+func testSPDescriptor(entityID string) string {
+	return `<md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">` +
+		`<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="` + entityID + `/acs" index="0"/></md:SPSSODescriptor>`
+}
+
+func testSPEntity(entityID string) string {
+	return `<md:EntityDescriptor entityID="` + entityID + `">` + testSPDescriptor(entityID) + `</md:EntityDescriptor>`
+}
+
+func testSPRoot(entityID, attrs string) string {
+	return `<md:EntityDescriptor` + resolverTestNamespace + ` ID="e" entityID="` + entityID + `"` + attrs + `>` + testSPDescriptor(entityID) + `</md:EntityDescriptor>`
+}
+
+func testGroup(attrs string, entityIDs ...string) string {
+	var b strings.Builder
+
+	b.WriteString(`<md:EntitiesDescriptor` + resolverTestNamespace + ` ID="agg"` + attrs + `>`)
+
+	for _, entityID := range entityIDs {
+		b.WriteString(testSPEntity(entityID))
+	}
+
+	b.WriteString(`</md:EntitiesDescriptor>`)
+
+	return b.String()
+}
+
+type metadataServer struct {
+	*httptest.Server
+
+	mu           sync.Mutex
+	body         string
+	status       int
+	etag         string
+	lastModified string
+	hits         int
+	notModified  int
+	headers      []http.Header
+}
+
+func newMetadataServer(t *testing.T, body string) *metadataServer {
+	t.Helper()
+
+	s := &metadataServer{body: body}
+	s.Server = httptest.NewServer(s)
+
+	t.Cleanup(s.Close)
+
+	return s
+}
+
+func (s *metadataServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hits++
+	s.headers = append(s.headers, r.Header.Clone())
+
+	if s.status != 0 {
+		w.WriteHeader(s.status)
+		return
+	}
+
+	if s.etag != "" {
+		w.Header().Set("ETag", s.etag)
+	}
+
+	if s.lastModified != "" {
+		w.Header().Set("Last-Modified", s.lastModified)
+	}
+
+	if (s.etag != "" && r.Header.Get("If-None-Match") == s.etag) || (s.lastModified != "" && r.Header.Get("If-Modified-Since") == s.lastModified) {
+		s.notModified++
+
+		w.WriteHeader(http.StatusNotModified)
+
+		return
+	}
+
+	_, _ = w.Write([]byte(s.body))
+}
+
+func (s *metadataServer) set(f func(s *metadataServer)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	f(s)
+}
+
+func (s *metadataServer) count() (hits, notModified int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.hits, s.notModified
+}
+
+func isNotExist(t *testing.T, resolver *ServiceProviderMetadataResolver, entityID string) {
+	t.Helper()
+
+	_, err := resolver.GetServiceProvider(nil, entityID)
+	assert.True(t, errors.Is(err, os.ErrNotExist), "%s: %v", entityID, err)
+}
+
+func isServed(t *testing.T, resolver *ServiceProviderMetadataResolver, entityID string) {
+	t.Helper()
+
+	metadata, err := resolver.GetServiceProvider(nil, entityID)
+	if assert.NoError(t, err, entityID) {
+		assert.Equal(t, entityID, metadata.EntityID)
+	}
+}
+
+func checkValidity(t *testing.T, resolver *ServiceProviderMetadataResolver, expected string) {
+	t.Helper()
+
+	err := resolver.Refresh(context.Background())
+
+	if expected == "" {
+		assert.NoError(t, err)
+		isServed(t, resolver, sp1)
+
+		return
+	}
+
+	assert.ErrorContains(t, err, expected)
+	isNotExist(t, resolver, sp1)
+}
+
+func assertGoroutines(t *testing.T, goroutines func() int, expected int) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for goroutines() > expected && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+
+	assert.True(t, goroutines() <= expected, "%d goroutines, expected %d", goroutines(), expected)
 }

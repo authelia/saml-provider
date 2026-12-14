@@ -15,76 +15,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-var (
-	spCertTestKeysOnce sync.Once
-	spCertTestRSA2048  *rsa.PrivateKey
-	spCertTestRSA1024  *rsa.PrivateKey
-)
-
-// spCertTestKeys returns RSA keys of 2048 and 1024 bits, which are generated once because it is slow.
-func spCertTestKeys(t *testing.T) (rsa2048, rsa1024 *rsa.PrivateKey) {
-	t.Helper()
-	spCertTestKeysOnce.Do(func() {
-		var err error
-		if spCertTestRSA2048, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
-			panic(err)
-		}
-
-		if spCertTestRSA1024, err = rsa.GenerateKey(rand.Reader, 1024); err != nil { //nolint:gosec // a weak key is what is tested
-			panic(err)
-		}
-	})
-
-	return spCertTestRSA2048, spCertTestRSA1024
-}
-
-type spCertTemplate struct {
-	key       crypto.Signer
-	notBefore time.Time
-	notAfter  time.Time
-	keyUsage  x509.KeyUsage
-}
-
-// makeSPCert returns a self-signed certificate made from the template.
-func makeSPCert(t *testing.T, tmpl spCertTemplate) *x509.Certificate {
-	t.Helper()
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp.example.com"},
-		NotBefore:    tmpl.notBefore,
-		NotAfter:     tmpl.notAfter,
-		KeyUsage:     tmpl.keyUsage,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, tmpl.key.Public(), tmpl.key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return cert
-}
-
-// spCertRequest returns a request whose service provider offers cert for encryption.
-func spCertRequest(idp *IdentityProvider, cert *x509.Certificate, keys ...KeyDescriptor) *IdpAuthnRequest {
-	certData := base64.StdEncoding.EncodeToString(cert.Raw)
-	keys = append([]KeyDescriptor{{Use: "encryption", KeyInfo: KeyInfo{X509Data: X509Data{X509Certificates: []X509Certificate{{Data: certData}}}}}}, keys...)
-	descriptor := SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: keys}}}
-
-	return &IdpAuthnRequest{
-		IDP:                     idp,
-		Now:                     TimeNow(),
-		SPSSODescriptor:         &descriptor,
-		ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
-	}
-}
 
 func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
@@ -162,8 +98,6 @@ func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 }
 
 func TestIDPEncryptionCertificateRejectionDoesNotFallBack(t *testing.T) {
-	// The first encryption key is the one used, so a rejected key must not make the identity
-	// provider try another one, or the service provider's metadata could pick a weaker key.
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.EncryptionKeyEnforcer = nil
 	now := TimeNow()
@@ -180,8 +114,6 @@ func TestIDPEncryptionCertificateRejectionDoesNotFallBack(t *testing.T) {
 	}
 }
 
-// An elliptic curve key is encrypted to by ECDH-ES, unless it is on a curve that ECDH-ES isn't supported on, or
-// its certificate doesn't allow key agreement.
 func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 	now := TimeNow()
 
@@ -223,7 +155,6 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 		})
 	}
 
-	// MinimumECKeySize may only make it stricter.
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{MinimumECKeySize: 384}
 
@@ -232,27 +163,11 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 	assert.ErrorContains(t, err, "256-bit curve, smaller than the minimum of 384 bits")
 }
 
-// entityEnforcer allows weak certificates for one service provider only.
-type entityEnforcer struct {
-	legacy string
-	seen   []string
-}
-
-func (e *entityEnforcer) EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
-	e.seen = append(e.seen, req.ServiceProviderMetadata.EntityID)
-	if req.ServiceProviderMetadata.EntityID == e.legacy {
-		return DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}.EnforceEncryptionKey(req, key)
-	}
-
-	return DefaultEncryptionKeyEnforcer{}.EnforceEncryptionKey(req, key)
-}
-
 func TestIDPEncryptionKeyEnforcerPerServiceProvider(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	enforcer := &entityEnforcer{legacy: "https://legacy.example.com/saml2/metadata"}
 	test.IDP.EncryptionKeyEnforcer = enforcer
 
-	// The fixture certificate of the service provider is RSA-1024 and expired at the mocked time.
 	legacy := spCertRequest(&test.IDP, test.SPCertificate)
 	legacy.ServiceProviderMetadata.EntityID = enforcer.legacy
 	_, err := legacy.spEncryptionKey()
@@ -299,10 +214,77 @@ func TestIDPServeSSORefusesRejectedEncryptionCertificate(t *testing.T) {
 	assert.Contains(t, logs.String(), "encryption key")
 	assert.Contains(t, logs.String(), "expired")
 
-	// The same service provider gets an encrypted assertion once the operator allows it.
 	test.IDP.EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}
 	w = httptest.NewRecorder()
 	test.IDP.ServeSSO(w, r)
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "SAMLResponse")
+}
+
+func spCertTestKeys(t *testing.T) (rsa2048, rsa1024 *rsa.PrivateKey) {
+	t.Helper()
+	spCertTestKeysOnce.Do(func() {
+		var err error
+		if spCertTestRSA2048, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+			panic(err)
+		}
+
+		if spCertTestRSA1024, err = rsa.GenerateKey(rand.Reader, 1024); err != nil { //nolint:gosec // a weak key is what is tested
+			panic(err)
+		}
+	})
+
+	return spCertTestRSA2048, spCertTestRSA1024
+}
+
+type spCertTemplate struct {
+	key       crypto.Signer
+	notBefore time.Time
+	notAfter  time.Time
+	keyUsage  x509.KeyUsage
+}
+
+func makeSPCert(t *testing.T, tmpl spCertTemplate) *x509.Certificate {
+	t.Helper()
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "sp.example.com"},
+		NotBefore:    tmpl.notBefore,
+		NotAfter:     tmpl.notAfter,
+		KeyUsage:     tmpl.keyUsage,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, tmpl.key.Public(), tmpl.key)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return cert
+}
+
+func spCertRequest(idp *IdentityProvider, cert *x509.Certificate, keys ...KeyDescriptor) *IdpAuthnRequest {
+	certData := base64.StdEncoding.EncodeToString(cert.Raw)
+	keys = append([]KeyDescriptor{{Use: "encryption", KeyInfo: KeyInfo{X509Data: X509Data{X509Certificates: []X509Certificate{{Data: certData}}}}}}, keys...)
+	descriptor := SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: keys}}}
+
+	return &IdpAuthnRequest{
+		IDP:                     idp,
+		Now:                     TimeNow(),
+		SPSSODescriptor:         &descriptor,
+		ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
+	}
+}
+
+type entityEnforcer struct {
+	legacy string
+	seen   []string
+}
+
+func (e *entityEnforcer) EnforceEncryptionKey(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
+	e.seen = append(e.seen, req.ServiceProviderMetadata.EntityID)
+	if req.ServiceProviderMetadata.EntityID == e.legacy {
+		return DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}.EnforceEncryptionKey(req, key)
+	}
+
+	return DefaultEncryptionKeyEnforcer{}.EnforceEncryptionKey(req, key)
 }

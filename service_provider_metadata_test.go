@@ -18,7 +18,6 @@ func TestCurrentMetadataNil(t *testing.T) {
 
 func TestCurrentMetadata(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-	// SAML2Int SDP-G01: a validUntil has passed once it is MaxClockSkew ago, and not a second sooner.
 	before, after := now.Add(-defaultMaxClockSkew), now.Add(-defaultMaxClockSkew+time.Second)
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
@@ -50,7 +49,6 @@ func TestCurrentMetadata(t *testing.T) {
 			original := len(metadata.SPSSODescriptors)
 
 			current := (&IdentityProvider{}).CurrentMetadata(metadata, now)
-			// The input is not modified.
 			assert.Len(t, metadata.SPSSODescriptors, original)
 
 			if tc.locations == nil {
@@ -70,7 +68,6 @@ func TestCurrentMetadata(t *testing.T) {
 	}
 }
 
-// Expired metadata is refused at every entry point as for an unknown service provider.
 func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 	expire := func(test *IdentityProviderTest) {
 		metadata := test.SP.Metadata()
@@ -180,7 +177,6 @@ func TestParseServiceProviderMetadataGroupValidUntil(t *testing.T) {
 
 func TestCheckServiceProviderMetadata(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-	// SAML2Int SDP-G01: a validUntil has passed once it is MaxClockSkew ago, and not a second sooner.
 	before, after := now.Add(-defaultMaxClockSkew), now.Add(-defaultMaxClockSkew+time.Second)
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {

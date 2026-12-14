@@ -13,31 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	soapTestProtocolNS = "urn:oasis:names:tc:SAML:2.0:protocol"
-	soapTestAssertNS   = "urn:oasis:names:tc:SAML:2.0:assertion"
-	soapTestMessage    = `<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-1" Version="2.0"/>`
-	soapTestOtherNS    = "https://other.example.com/"
-)
-
-func soapTestEnvelope(header, body string) string {
-	var sb strings.Builder
-
-	sb.WriteString(`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `">`)
-
-	if header != "" {
-		sb.WriteString(`<soapenv:Header>` + header + `</soapenv:Header>`)
-	}
-
-	sb.WriteString(`<soapenv:Body>` + body + `</soapenv:Body></soapenv:Envelope>`)
-
-	return sb.String()
-}
-
-func soapTestHeader(attrs string) string {
-	return `<ex:Block xmlns:ex="` + soapTestOtherNS + `" ` + attrs + `/>`
-}
-
 func TestReadSOAPRequest(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -207,32 +182,6 @@ func TestReceiveSOAPRequestFault(t *testing.T) {
 	require.True(t, strings.Contains(w.Body.String(), "soapenv:Client"))
 }
 
-func soapTestParseResponse(t *testing.T, w *httptest.ResponseRecorder) *etree.Element {
-	t.Helper()
-
-	res := w.Result()
-
-	defer res.Body.Close()
-
-	mt, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	require.NoError(t, err)
-	require.Equal(t, mt, "text/xml")
-	require.Equal(t, res.Header.Get("Cache-Control"), "no-cache, no-store")
-	require.Equal(t, res.Header.Get("Pragma"), "no-cache")
-
-	buf, err := io.ReadAll(res.Body)
-	require.NoError(t, err)
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromBytes(buf))
-
-	root := doc.Root()
-	require.Equal(t, root.Tag, "Envelope")
-	require.Equal(t, root.NamespaceURI(), soapEnvelopeNS)
-
-	return root
-}
-
 func TestWriteSOAPResponse(t *testing.T) {
 	msg := etree.NewDocument()
 	require.NoError(t, msg.ReadFromString(soapTestMessage))
@@ -283,4 +232,48 @@ func TestWriteSOAPFault(t *testing.T) {
 	require.Equal(t, children[0].NamespaceURI(), soapEnvelopeNS)
 	require.Equal(t, children[0].SelectElement("faultcode").Text(), "soapenv:Client")
 	require.Equal(t, children[0].SelectElement("faultstring").Text(), "the request is not a SOAP 1.1 envelope")
+}
+
+func soapTestEnvelope(header, body string) string {
+	var sb strings.Builder
+
+	sb.WriteString(`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `">`)
+
+	if header != "" {
+		sb.WriteString(`<soapenv:Header>` + header + `</soapenv:Header>`)
+	}
+
+	sb.WriteString(`<soapenv:Body>` + body + `</soapenv:Body></soapenv:Envelope>`)
+
+	return sb.String()
+}
+
+func soapTestHeader(attrs string) string {
+	return `<ex:Block xmlns:ex="` + soapTestOtherNS + `" ` + attrs + `/>`
+}
+
+func soapTestParseResponse(t *testing.T, w *httptest.ResponseRecorder) *etree.Element {
+	t.Helper()
+
+	res := w.Result()
+
+	defer res.Body.Close()
+
+	mt, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	require.NoError(t, err)
+	require.Equal(t, mt, "text/xml")
+	require.Equal(t, res.Header.Get("Cache-Control"), "no-cache, no-store")
+	require.Equal(t, res.Header.Get("Pragma"), "no-cache")
+
+	buf, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromBytes(buf))
+
+	root := doc.Root()
+	require.Equal(t, root.Tag, "Envelope")
+	require.Equal(t, root.NamespaceURI(), soapEnvelopeNS)
+
+	return root
 }

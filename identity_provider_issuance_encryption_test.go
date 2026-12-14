@@ -14,60 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// issuanceEncryptionSP is the entity ID of the service provider of hardeningIssuer.
-const issuanceEncryptionSP = "https://sp.example.com/saml2/metadata"
-
-// issuanceEncryptionOf returns what the EncryptedData of encryptedEl, which is an EncryptedAssertion, EncryptedID,
-// NewEncryptedID or EncryptedAttribute, states that it was encrypted with.
-func issuanceEncryptionOf(t *testing.T, encryptedEl *etree.Element) negotiated {
-	t.Helper()
-
-	require.True(t, encryptedEl != nil, "there is no encrypted element")
-
-	contentMethod := encryptedEl.FindElement("./EncryptedData/EncryptionMethod")
-	keyMethod := encryptedEl.FindElement("./EncryptedData/KeyInfo/EncryptedKey/EncryptionMethod")
-	require.True(t, contentMethod != nil && keyMethod != nil)
-
-	got := negotiated{
-		content:      contentMethod.SelectAttrValue("Algorithm", ""),
-		keyTransport: keyMethod.SelectAttrValue("Algorithm", ""),
-	}
-
-	if el := keyMethod.FindElement("./DigestMethod"); el != nil {
-		got.digest = el.SelectAttrValue("Algorithm", "")
-	}
-
-	if el := keyMethod.FindElement("./MGF"); el != nil {
-		got.mgf = el.SelectAttrValue("Algorithm", "")
-	}
-
-	return got
-}
-
-// issuanceEncryptionFor returns what configures an identity provider to issue to the service provider of
-// hardeningIssuer as issuance says.
-func issuanceEncryptionFor(issuance ServiceProviderIssuance) func(*IdentityProvider) {
-	return func(idp *IdentityProvider) {
-		idp.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-			issuanceEncryptionSP: issuance,
-		}}
-	}
-}
-
-var (
-	// issuanceLegacyEncryption is the encryption of a service provider that decrypts nothing newer.
-	issuanceLegacyEncryption = ServiceProviderIssuance{
-		ContentEncryptionMethod:  aes256CBC,
-		KeyTransportMethod:       rsaOAEP11,
-		KeyTransportDigestMethod: digestSHA256,
-	}
-
-	// issuanceLegacyEncrypted is what issuanceLegacyEncryption encrypts with. The mask generation function that
-	// isn't named is the default of the algorithm, as it is for an EncryptionMethod in metadata.
-	issuanceLegacyEncrypted = negotiated{content: aes256CBC, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA1}
-)
-
-// A policy that names no encryption algorithm leaves the negotiation from metadata as it was.
 func TestIssuanceEncryptionIsNegotiatedByDefault(t *testing.T) {
 	configure := issuanceEncryptionFor(ServiceProviderIssuance{Sign: SignAssertion})
 
@@ -161,8 +107,6 @@ func TestIssuanceEncryptionMethods(t *testing.T) {
 	}
 }
 
-// A policy of the application leaves the fields of Defaults empty to have the algorithms negotiated, and sets
-// them to choose.
 func TestIssuanceEncryptionMethodsOfCustomPolicy(t *testing.T) {
 	var defaults []Issuance
 
@@ -192,8 +136,6 @@ func TestIssuanceEncryptionMethodsOfCustomPolicy(t *testing.T) {
 	}
 }
 
-// What the policy chose and the identity provider can't or may not use is refused when the policy is asked,
-// whether or not anything is encrypted, and nothing is sent with another algorithm.
 func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 	gcmOnly := func(idp *IdentityProvider) { idp.ContentEncryptionMethods = []string{aes128GCM, aes256GCM} }
 
@@ -290,7 +232,6 @@ func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 				assert.Contains(t, logs.String(), "IssuancePolicy")
 				assert.Contains(t, logs.String(), tc.reason)
 
-				// Nor is any other message signed for that service provider.
 				_, err := test.IDP.signingContextFor(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), test.SP.Metadata())
 				assert.ErrorContains(t, err, tc.reason)
 			})
@@ -298,8 +239,6 @@ func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 	}
 }
 
-// The assertion of single sign-on is encrypted with what the policy chose, although the metadata of the service
-// provider of this package lists other algorithms first, and the service provider decrypts it.
 func TestIssuanceEncryptionSSOEndToEnd(t *testing.T) {
 	test := issuanceTestIDP(t)
 	issuanceFor(test, issuanceLegacyEncryption)
@@ -311,7 +250,6 @@ func TestIssuanceEncryptionSSOEndToEnd(t *testing.T) {
 	assertion := issuanceAccept(t, &test.SP, responseXML, []string{id})
 	assert.NotNil(t, assertion.Subject)
 
-	// Another service provider is not affected.
 	test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://other.example.com/metadata": issuanceLegacyEncryption,
 	}}
@@ -320,7 +258,6 @@ func TestIssuanceEncryptionSSOEndToEnd(t *testing.T) {
 	assert.Equal(t, issuanceEncryptionOf(t, responseEl.FindElement("./EncryptedAssertion")).content, aes128GCM)
 }
 
-// The EncryptedID and each EncryptedAttribute of an assertion are encrypted as the assertion is.
 func TestIssuanceEncryptionOfParts(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
 	issuanceFor(test, issuanceLegacyEncryption)
@@ -385,20 +322,6 @@ func TestIssuanceEncryptionArtifact(t *testing.T) {
 	})
 }
 
-// issuanceQueryMessage sends message, signed, to the service and returns the Response as it was sent, and parsed
-// with its assertions decrypted and their signatures verified.
-func issuanceQueryMessage(t *testing.T, f *queryFixture, service queryService, message *etree.Element) (*etree.Element, *queryResponse) {
-	t.Helper()
-
-	w := f.serve(service, queryPost(t, service.url, signQueryElement(t, &f.test.SP, message)))
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	_, _, responseEl, err := parseSOAPEnvelope(w.Body.Bytes())
-	require.NoError(t, err)
-
-	return responseEl, f.answer(t, w)
-}
-
 func TestIssuanceEncryptionQueryResponses(t *testing.T) {
 	t.Run("AttributeQuery", func(t *testing.T) {
 		f := newQueryFixture(t)
@@ -433,7 +356,6 @@ func TestIssuanceEncryptionQueryResponses(t *testing.T) {
 	})
 }
 
-// The EncryptedID and NewEncryptedID of a ManageNameIDRequest that the identity provider sends.
 func TestIssuanceEncryptionManageNameIDRequest(t *testing.T) {
 	test, sp, _ := sendManageNameIDFixture(t)
 	issuanceFor(test, issuanceLegacyEncryption)
@@ -444,12 +366,10 @@ func TestIssuanceEncryptionManageNameIDRequest(t *testing.T) {
 	assert.Equal(t, issuanceEncryptionOf(t, sp.elements[0].FindElement("./EncryptedID")), issuanceLegacyEncrypted)
 	assert.Equal(t, issuanceEncryptionOf(t, sp.elements[0].FindElement("./NewEncryptedID")), issuanceLegacyEncrypted)
 
-	// The service provider decrypted both.
 	assert.Equal(t, *sp.nameIDs[0], *testNameID(test, &test.SP))
 	assert.Equal(t, sp.newIDs[0], "p-alice-2")
 }
 
-// The EncryptedID of a LogoutRequest that the identity provider sends to a session participant.
 func TestIssuanceEncryptionLogoutRequest(t *testing.T) {
 	f := newPropagationFixture(t)
 	f.test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
@@ -469,8 +389,6 @@ func TestIssuanceEncryptionLogoutRequest(t *testing.T) {
 	assert.Equal(t, nameID.Value, "alice")
 }
 
-// The EncryptedID of a NameIDMappingResponse is encrypted as the policy says for the service provider that the
-// identifier is for, which is not the requester.
 func TestIssuanceEncryptionNameIDMapping(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 	f.test.IDP.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
@@ -491,8 +409,6 @@ func TestIssuanceEncryptionNameIDMapping(t *testing.T) {
 func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 	yes, no := RequireAssertionEncryption, EncryptAssertionWhenPossible
 
-	// No assertion is sent, and the service provider is told that the identity provider failed, in a Response
-	// that is signed as every one that reports an error is.
 	refused := func(t *testing.T, test *IdentityProviderTest) {
 		t.Helper()
 
@@ -635,37 +551,6 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 	})
 }
 
-// refusingEncryptionCertificate has the identity provider refuse the encryption certificate of every service
-// provider, and returns how often it was asked about one.
-func refusingEncryptionCertificate(idp *IdentityProvider) *int {
-	asked := new(int)
-
-	idp.EncryptionKeyEnforcer = encryptionKeyEnforcerFunc(func(*IdpAuthnRequest, ServiceProviderEncryptionKey) error {
-		*asked++
-
-		return errors.New("the certificate is refused")
-	})
-
-	return asked
-}
-
-// plainAssertionElement returns the assertion of a response, which must not be encrypted as a whole.
-func plainAssertionElement(t *testing.T, body string) *etree.Element {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromString(body))
-
-	assert.True(t, doc.Root().FindElement("./EncryptedAssertion") == nil, "the assertion is encrypted")
-
-	assertionEl := doc.Root().FindElement("./Assertion")
-	require.True(t, assertionEl != nil, "the response has no assertion: %s", body)
-
-	return assertionEl
-}
-
-// NoAssertionEncryption sends a service provider that has an encryption key its assertion signed and not
-// encrypted.
 func TestIssuanceNoAssertionEncryption(t *testing.T) {
 	none, whenPossible, required := NoAssertionEncryption, EncryptAssertionWhenPossible, RequireAssertionEncryption
 
@@ -827,8 +712,6 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 	})
 }
 
-// An EncryptedID and an EncryptedAttribute are sent in an assertion that is not encrypted as a whole, and the
-// signature of the assertion covers them (SAMLCore §6.2).
 func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 	none := NoAssertionEncryption
 
@@ -851,7 +734,6 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, *nameID, *req.Assertion.Subject.NameID)
 
-		// The signature covers the EncryptedID: it verifies, and no longer does once the ciphertext is changed.
 		assert.NotNil(t, assertionEl.FindElement("./Signature"))
 		assert.NoError(t, test.SP.validateSignature(reparse(t, assertionEl)))
 
@@ -938,8 +820,6 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 	})
 }
 
-// An encryption certificate that can't be used only stops an assertion that is not encrypted as a whole if a part
-// of it is encrypted.
 func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 	none := NoAssertionEncryption
 
@@ -1013,7 +893,6 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		assert.Equal(t, *asked, 1)
 	})
 
-	// What is not the opt-out is as it was: the assertion is never sent in plaintext because the key was refused.
 	for name, encryption := range map[string]AssertionEncryption{
 		"a refused certificate stops an assertion that is encrypted when possible": EncryptAssertionWhenPossible,
 		"a refused certificate stops an assertion that must be encrypted":          RequireAssertionEncryption,
@@ -1032,7 +911,6 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 	}
 }
 
-// The answers of the assertion query and request protocol are not encrypted either.
 func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 	none := NoAssertionEncryption
 
@@ -1121,7 +999,6 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 	})
 }
 
-// A value that is none of the constants is refused when the policy is asked, and nothing is sent.
 func TestIssuanceRefusesUnknownAssertionEncryption(t *testing.T) {
 	for _, encryption := range []AssertionEncryption{NoAssertionEncryption + 1, -1} {
 		for _, encrypted := range []bool{true, false} {
@@ -1146,4 +1023,75 @@ func TestIssuanceRefusesUnknownAssertionEncryption(t *testing.T) {
 			})
 		}
 	}
+}
+
+func issuanceEncryptionOf(t *testing.T, encryptedEl *etree.Element) negotiated {
+	t.Helper()
+
+	require.True(t, encryptedEl != nil, "there is no encrypted element")
+
+	contentMethod := encryptedEl.FindElement("./EncryptedData/EncryptionMethod")
+	keyMethod := encryptedEl.FindElement("./EncryptedData/KeyInfo/EncryptedKey/EncryptionMethod")
+	require.True(t, contentMethod != nil && keyMethod != nil)
+
+	got := negotiated{
+		content:      contentMethod.SelectAttrValue("Algorithm", ""),
+		keyTransport: keyMethod.SelectAttrValue("Algorithm", ""),
+	}
+
+	if el := keyMethod.FindElement("./DigestMethod"); el != nil {
+		got.digest = el.SelectAttrValue("Algorithm", "")
+	}
+
+	if el := keyMethod.FindElement("./MGF"); el != nil {
+		got.mgf = el.SelectAttrValue("Algorithm", "")
+	}
+
+	return got
+}
+
+func issuanceEncryptionFor(issuance ServiceProviderIssuance) func(*IdentityProvider) {
+	return func(idp *IdentityProvider) {
+		idp.IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
+			issuanceEncryptionSP: issuance,
+		}}
+	}
+}
+
+func issuanceQueryMessage(t *testing.T, f *queryFixture, service queryService, message *etree.Element) (*etree.Element, *queryResponse) {
+	t.Helper()
+
+	w := f.serve(service, queryPost(t, service.url, signQueryElement(t, &f.test.SP, message)))
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	_, _, responseEl, err := parseSOAPEnvelope(w.Body.Bytes())
+	require.NoError(t, err)
+
+	return responseEl, f.answer(t, w)
+}
+
+func refusingEncryptionCertificate(idp *IdentityProvider) *int {
+	asked := new(int)
+
+	idp.EncryptionKeyEnforcer = encryptionKeyEnforcerFunc(func(*IdpAuthnRequest, ServiceProviderEncryptionKey) error {
+		*asked++
+
+		return errors.New("the certificate is refused")
+	})
+
+	return asked
+}
+
+func plainAssertionElement(t *testing.T, body string) *etree.Element {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(body))
+
+	assert.True(t, doc.Root().FindElement("./EncryptedAssertion") == nil, "the assertion is encrypted")
+
+	assertionEl := doc.Root().FindElement("./Assertion")
+	require.True(t, assertionEl != nil, "the response has no assertion: %s", body)
+
+	return assertionEl
 }

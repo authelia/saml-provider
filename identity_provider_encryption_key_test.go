@@ -17,7 +17,6 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -25,102 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// encryptionTestKeys are RSA-2048 keys which the tests of the encryption keys share, as they are slow to make.
-var encryptionTestKeys = sync.OnceValue(func() []*rsa.PrivateKey {
-	keys := make([]*rsa.PrivateKey, 3)
-
-	for i := range keys {
-		key, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
-			panic(err)
-		}
-
-		keys[i] = key
-	}
-
-	return keys
-})
-
-// encryptionTestCertificate returns a self-signed certificate for the public key, as edit changes it.
-func encryptionTestCertificate(t *testing.T, key crypto.Signer, commonName string, edit func(*x509.Certificate)) *x509.Certificate {
-	t.Helper()
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: commonName},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
-	if edit != nil {
-		edit(template)
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return cert
-}
-
-// encryptionTestPair returns the i-th shared key as a key pair of the identity provider.
-func encryptionTestPair(t *testing.T, i int, commonName string) DecryptionKey {
-	t.Helper()
-
-	key := encryptionTestKeys()[i]
-
-	return DecryptionKey{Certificate: encryptionTestCertificate(t, key, commonName, nil), Key: key}
-}
-
-// countingDecrypter is a key which is not an *rsa.PrivateKey, as one in a hardware security module is not, and
-// which counts the private key operations that it is asked for.
-type countingDecrypter struct {
-	key   *rsa.PrivateKey
-	calls int
-}
-
-func (d *countingDecrypter) Public() crypto.PublicKey { return d.key.Public() }
-
-func (d *countingDecrypter) Decrypt(rand io.Reader, msg []byte, opts crypto.DecrypterOpts) ([]byte, error) {
-	d.calls++
-
-	return d.key.Decrypt(rand, msg, opts)
-}
-
-// encrypterToCertificate returns the encrypter of the service provider to the identity provider, to cert in place
-// of the key of its metadata.
-func encrypterToCertificate(t *testing.T, test *IdentityProviderTest, cert *x509.Certificate) *elementEncrypter {
-	t.Helper()
-
-	encrypter := *idpEncrypter(t, test)
-	encrypter.certificate = cert
-
-	return &encrypter
-}
-
-// encryptionKeyDescriptors returns the certificates of the encryption KeyDescriptors.
-func encryptionKeyDescriptors(descriptors []KeyDescriptor) []KeyDescriptor {
-	var rv []KeyDescriptor
-
-	for _, descriptor := range descriptors {
-		if descriptor.Use == "encryption" {
-			rv = append(rv, descriptor)
-		}
-	}
-
-	return rv
-}
-
-// metadataString returns the metadata of the identity provider as it is served.
-func metadataString(t *testing.T, idp *IdentityProvider) string {
-	t.Helper()
-
-	buf, err := xml.Marshal(idp.Metadata())
-	require.NoError(t, err)
-
-	return string(buf)
-}
 
 func TestIDPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
 	current := encryptionTestPair(t, 0, "idp encryption")
@@ -133,7 +36,6 @@ func TestIDPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
 	descriptors := test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors
 	require.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
 
-	// The signing key is only for signing, and the encryption key is the only key to encrypt to.
 	assert.Equal(t, encodeCertificate(test.Certificate), descriptors[0].KeyInfo.X509Data.X509Certificates[0].Data)
 	assert.Len(t, descriptors[0].EncryptionMethods, 0)
 	require.Len(t, descriptors[1].KeyInfo.X509Data.X509Certificates, 1)
@@ -142,7 +44,6 @@ func TestIDPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
 	assert.True(t, len(descriptors[1].EncryptionMethods) != 0)
 }
 
-// Without an encryption key of its own, the identity provider is encrypted to with its RSA signing key, as before.
 func TestIDPMetadataEncryptionKeyFallsBackToSigningKey(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
@@ -153,8 +54,6 @@ func TestIDPMetadataEncryptionKeyFallsBackToSigningKey(t *testing.T) {
 	assert.Equal(t, encodeCertificate(test.Certificate), descriptors[1].KeyInfo.X509Data.X509Certificates[0].Data)
 }
 
-// A signing certificate which states what its key is for, and not that it is for encrypting keys, is not
-// advertised for encryption.
 func TestIDPMetadataFallbackRespectsKeyUsage(t *testing.T) {
 	key := encryptionTestKeys()[0]
 
@@ -175,8 +74,6 @@ func TestIDPMetadataFallbackRespectsKeyUsage(t *testing.T) {
 	}
 }
 
-// An identity provider which can't decrypt with its signing key, because it is an ECDSA key or only a Signer,
-// can still be encrypted to with an encryption key of its own.
 func TestIDPMetadataEncryptionKeyWithSigningKeyThatCannotDecrypt(t *testing.T) {
 	current := encryptionTestPair(t, 0, "idp encryption")
 
@@ -204,7 +101,6 @@ func TestIDPMetadataEncryptionKeyWithSigningKeyThatCannotDecrypt(t *testing.T) {
 	}
 }
 
-// The keys that are only decrypted with are not in the metadata at all, whichever key is published.
 func TestIDPMetadataDoesNotPublishDecryptionKeys(t *testing.T) {
 	current := encryptionTestPair(t, 0, "idp encryption")
 	previous := encryptionTestPair(t, 1, "idp encryption")
@@ -230,7 +126,6 @@ func TestIDPMetadataDoesNotPublishDecryptionKeys(t *testing.T) {
 			assert.Equal(t, encodeCertificate(expected), encryption[0].KeyInfo.X509Data.X509Certificates[0].Data)
 			assert.False(t, strings.Contains(metadataString(t, idp), encodeCertificate(previous.Certificate)))
 
-			// Nothing is encrypted to the authorities that answer queries.
 			assert.Len(t, encryptionKeyDescriptors(metadata.AttributeAuthorityDescriptors[0].KeyDescriptors), 0)
 			assert.Len(t, encryptionKeyDescriptors(metadata.AuthnAuthorityDescriptors[0].KeyDescriptors), 0)
 		})
@@ -369,7 +264,6 @@ func TestIDPCheckEncryptionKeys(t *testing.T) {
 
 			assert.EqualError(t, err, tc.err)
 
-			// Keys that are not valid are neither published nor decrypted with, and no other key takes their place.
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
 			assert.Equal(t, []string{"signing"}, keyDescriptorUses(test.IDP.Metadata().IDPSSODescriptors[0].KeyDescriptors))
 
@@ -377,53 +271,6 @@ func TestIDPCheckEncryptionKeys(t *testing.T) {
 			assert.EqualError(t, err, tc.err)
 		})
 	}
-}
-
-// encryptionKeyConfigurations are the ways an identity provider can hold the key that a message was encrypted to.
-// Each configures the identity provider and returns the certificate of that key.
-var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityProviderTest) *x509.Certificate{
-	"current key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, current.Key
-		test.IDP.DecryptionKeys = []DecryptionKey{previous}
-
-		return current.Certificate
-	},
-	"decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, current.Key
-		test.IDP.DecryptionKeys = []DecryptionKey{encryptionTestPair(t, 2, "idp"), previous}
-
-		return previous.Certificate
-	},
-	"decryption key beside the signing key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		previous := encryptionTestPair(t, 1, "idp")
-		test.IDP.DecryptionKeys = []DecryptionKey{previous}
-
-		return previous.Certificate
-	},
-	"signing key beside a decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		test.IDP.DecryptionKeys = []DecryptionKey{encryptionTestPair(t, 1, "idp")}
-
-		return test.Certificate
-	},
-	"retired signing key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		current := encryptionTestPair(t, 0, "idp")
-		key := encryptionTestKeys()[2]
-		retired := encryptionTestCertificate(t, key, "idp signing", nil)
-
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, current.Key
-		test.IDP.DecryptionKeys = []DecryptionKey{{Certificate: retired, Key: key}}
-
-		return retired
-	},
-	"opaque decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
-		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
-		test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = current.Certificate, &countingDecrypter{key: encryptionTestKeys()[0]}
-		test.IDP.DecryptionKeys = []DecryptionKey{{Certificate: previous.Certificate, Key: &countingDecrypter{key: encryptionTestKeys()[1]}}}
-
-		return previous.Certificate
-	},
 }
 
 func TestServeLogoutRequestWithEncryptedIDToEachKey(t *testing.T) {
@@ -508,8 +355,6 @@ func TestNameIDMappingWithEncryptedIDToEachKey(t *testing.T) {
 	}
 }
 
-// ManagedPersistentNameIDProvider is given the identifier that a key which is no longer published decrypted, as
-// any other NameIDProvider is, for both of the requests that it serves.
 func TestManagedPersistentNameIDProviderWithDecryptionKey(t *testing.T) {
 	allow := true
 
@@ -562,8 +407,6 @@ func TestManagedPersistentNameIDProviderWithDecryptionKey(t *testing.T) {
 	}
 }
 
-// A message encrypted to a key that the identity provider doesn't hold is answered as a NameID which names no
-// session is, however many keys were tried (errata E93).
 func TestServeLogoutRequestUndecryptableWithSeveralKeys(t *testing.T) {
 	for name, hint := range map[string]bool{"with the certificate": true, "without a hint": false} {
 		for binding, send := range encryptedLogoutBindings {
@@ -601,69 +444,6 @@ func TestServeLogoutRequestUndecryptableWithSeveralKeys(t *testing.T) {
 	}
 }
 
-// countedKeys returns an elementDecrypter with a key for each common name, in order, and the keys, which count
-// what they are asked to decrypt.
-func countedKeys(t *testing.T, commonNames ...string) (elementDecrypter, []*countingDecrypter, []*x509.Certificate) {
-	t.Helper()
-
-	decrypter := elementDecrypter{recipient: encryptedElementRecipient}
-	counters := make([]*countingDecrypter, 0, len(commonNames))
-	certs := make([]*x509.Certificate, 0, len(commonNames))
-
-	for i, commonName := range commonNames {
-		key := encryptionTestKeys()[i]
-		counter := &countingDecrypter{key: key}
-		cert := encryptionTestCertificate(t, key, commonName, func(c *x509.Certificate) {
-			c.SerialNumber = big.NewInt(int64(i) + 1)
-			c.SubjectKeyId = []byte("key " + commonName + strconv.Itoa(i))
-		})
-
-		decrypter.keys = append(decrypter.keys, decryptionKey{certificate: cert, key: counter})
-		counters = append(counters, counter)
-		certs = append(certs, cert)
-	}
-
-	return decrypter, counters, certs
-}
-
-// encryptWithKeyInfo encrypts testEncryptedNameID to cert, with keyInfo in place of the children of the KeyInfo
-// of the EncryptedKey, or with no KeyInfo if it is nil.
-func encryptWithKeyInfo(t *testing.T, cert *x509.Certificate, keyInfo func(parent *etree.Element)) *etree.Element {
-	t.Helper()
-
-	encrypter := testElementEncrypter(t, method(aes128GCM))
-	encrypter.certificate = cert
-
-	el, err := encrypter.encryptNameID(&testEncryptedNameID)
-	require.NoError(t, err)
-
-	keyInfoEl := el.FindElement("./EncryptedData/KeyInfo/EncryptedKey/KeyInfo")
-	require.NotNil(t, keyInfoEl)
-
-	if keyInfo == nil {
-		keyInfoEl.Parent().RemoveChild(keyInfoEl)
-	} else {
-		for _, child := range keyInfoEl.ChildElements() {
-			keyInfoEl.RemoveChild(child)
-		}
-
-		keyInfo(keyInfoEl)
-	}
-
-	return reparse(t, el)
-}
-
-func calls(counters []*countingDecrypter) []int {
-	rv := make([]int, len(counters))
-	for i, counter := range counters {
-		rv[i] = counter.calls
-	}
-
-	return rv
-}
-
-// The KeyInfo of the EncryptedKey selects the keys that are tried, when it identifies a certificate of the
-// identity provider. Otherwise every key is tried.
 func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 	x509Data := func(tag, text string) func(*etree.Element) {
 		return func(parent *etree.Element) {
@@ -741,7 +521,6 @@ func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 			},
 			expected: []int{0, 1, 0},
 		},
-		// Certificates of one subject, as is usual across a rollover, are all identified by its name.
 		"key name that two certificates share": {
 			commonNames: []string{"idp", "idp", "other"},
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
@@ -780,9 +559,6 @@ func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 	}
 }
 
-// The private key operations that a message costs don't depend on which key decrypts it, or on whether one does:
-// every key that the KeyInfo doesn't rule out is used once, so that the time taken tells a requester nothing about
-// the keys of the identity provider or about the ciphertext (errata E93).
 func TestElementDecrypterTriesEveryCandidateKey(t *testing.T) {
 	stranger := encryptionTestCertificate(t, encryptionTestKeys()[2], "stranger", nil)
 
@@ -814,7 +590,6 @@ func TestElementDecrypterTriesEveryCandidateKey(t *testing.T) {
 		})
 	}
 
-	// A certificate that is none of the identity provider's is refused before any private key is used.
 	t.Run("certificate of no key", func(t *testing.T) {
 		decrypter, counters, _ := countedKeys(t, "first", "second")
 
@@ -827,8 +602,6 @@ func TestElementDecrypterTriesEveryCandidateKey(t *testing.T) {
 	})
 }
 
-// The whole sequence by which the encryption key is changed, with a service provider that refreshes the metadata
-// late: at every step, what it encrypts to the key it knows is decrypted.
 func TestIDPEncryptionKeyRollover(t *testing.T) {
 	old, next := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
 
@@ -847,8 +620,6 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 		return encryption[0].KeyInfo.X509Data.X509Certificates[0].Data
 	}
 
-	// logout sends a LogoutRequest encrypted to the key of the metadata that the service provider holds, and
-	// returns whether the identity provider could tell who it names.
 	logout := func() bool {
 		t.Helper()
 
@@ -865,8 +636,6 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 	assert.Equal(t, encodeCertificate(old.Certificate), published())
 	assert.True(t, logout())
 
-	// 1. The next key is loaded. It is not published, and what is encrypted to it is already decrypted, as another
-	// instance of the identity provider may publish it first.
 	test.IDP.DecryptionKeys = []DecryptionKey{next}
 	stale := test.SP.IDPMetadata
 
@@ -874,7 +643,6 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 	assert.False(t, strings.Contains(metadataString(t, &test.IDP), encodeCertificate(next.Certificate)))
 	assert.True(t, logout())
 
-	// 2. The switch. The service provider still holds the old metadata, and is still understood.
 	test.IDP.EncryptionCertificate, test.IDP.EncryptionKey = next.Certificate, next.Key
 	test.IDP.DecryptionKeys = []DecryptionKey{old}
 
@@ -882,13 +650,10 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 	assert.False(t, strings.Contains(metadataString(t, &test.IDP), encodeCertificate(old.Certificate)))
 	assert.True(t, logout())
 
-	// It refreshes the metadata, and encrypts to the next key.
 	test.SP.IDPMetadata = test.IDP.Metadata()
 
 	assert.True(t, logout())
 
-	// 3. The old key is retired. A service provider with the current metadata is not affected, and one which
-	// still encrypts to the old key no longer names anybody.
 	test.IDP.DecryptionKeys = nil
 
 	assert.Equal(t, encodeCertificate(next.Certificate), published())
@@ -897,4 +662,133 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 	test.SP.IDPMetadata = stale
 
 	assert.False(t, logout())
+}
+
+func encryptionTestCertificate(t *testing.T, key crypto.Signer, commonName string, edit func(*x509.Certificate)) *x509.Certificate {
+	t.Helper()
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: commonName},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	if edit != nil {
+		edit(template)
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return cert
+}
+
+func encryptionTestPair(t *testing.T, i int, commonName string) DecryptionKey {
+	t.Helper()
+
+	key := encryptionTestKeys()[i]
+
+	return DecryptionKey{Certificate: encryptionTestCertificate(t, key, commonName, nil), Key: key}
+}
+
+type countingDecrypter struct {
+	key   *rsa.PrivateKey
+	calls int
+}
+
+func (d *countingDecrypter) Public() crypto.PublicKey { return d.key.Public() }
+
+func (d *countingDecrypter) Decrypt(rand io.Reader, msg []byte, opts crypto.DecrypterOpts) ([]byte, error) {
+	d.calls++
+
+	return d.key.Decrypt(rand, msg, opts)
+}
+
+func encrypterToCertificate(t *testing.T, test *IdentityProviderTest, cert *x509.Certificate) *elementEncrypter {
+	t.Helper()
+
+	encrypter := *idpEncrypter(t, test)
+	encrypter.certificate = cert
+
+	return &encrypter
+}
+
+func encryptionKeyDescriptors(descriptors []KeyDescriptor) []KeyDescriptor {
+	var rv []KeyDescriptor
+
+	for _, descriptor := range descriptors {
+		if descriptor.Use == "encryption" {
+			rv = append(rv, descriptor)
+		}
+	}
+
+	return rv
+}
+
+func metadataString(t *testing.T, idp *IdentityProvider) string {
+	t.Helper()
+
+	buf, err := xml.Marshal(idp.Metadata())
+	require.NoError(t, err)
+
+	return string(buf)
+}
+
+func countedKeys(t *testing.T, commonNames ...string) (elementDecrypter, []*countingDecrypter, []*x509.Certificate) {
+	t.Helper()
+
+	decrypter := elementDecrypter{recipient: encryptedElementRecipient}
+	counters := make([]*countingDecrypter, 0, len(commonNames))
+	certs := make([]*x509.Certificate, 0, len(commonNames))
+
+	for i, commonName := range commonNames {
+		key := encryptionTestKeys()[i]
+		counter := &countingDecrypter{key: key}
+		cert := encryptionTestCertificate(t, key, commonName, func(c *x509.Certificate) {
+			c.SerialNumber = big.NewInt(int64(i) + 1)
+			c.SubjectKeyId = []byte("key " + commonName + strconv.Itoa(i))
+		})
+
+		decrypter.keys = append(decrypter.keys, decryptionKey{certificate: cert, key: counter})
+		counters = append(counters, counter)
+		certs = append(certs, cert)
+	}
+
+	return decrypter, counters, certs
+}
+
+func encryptWithKeyInfo(t *testing.T, cert *x509.Certificate, keyInfo func(parent *etree.Element)) *etree.Element {
+	t.Helper()
+
+	encrypter := testElementEncrypter(t, method(aes128GCM))
+	encrypter.certificate = cert
+
+	el, err := encrypter.encryptNameID(&testEncryptedNameID)
+	require.NoError(t, err)
+
+	keyInfoEl := el.FindElement("./EncryptedData/KeyInfo/EncryptedKey/KeyInfo")
+	require.NotNil(t, keyInfoEl)
+
+	if keyInfo == nil {
+		keyInfoEl.Parent().RemoveChild(keyInfoEl)
+	} else {
+		for _, child := range keyInfoEl.ChildElements() {
+			keyInfoEl.RemoveChild(child)
+		}
+
+		keyInfo(keyInfoEl)
+	}
+
+	return reparse(t, el)
+}
+
+func calls(counters []*countingDecrypter) []int {
+	rv := make([]int, len(counters))
+	for i, counter := range counters {
+		rv[i] = counter.calls
+	}
+
+	return rv
 }

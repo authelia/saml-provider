@@ -16,120 +16,12 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-// elementEncryptionPolicyFunc is an ElementEncryptionPolicy made of two functions, either of which may be nil.
-type elementEncryptionPolicyFunc struct {
-	nameID    func(*IdpAuthnRequest) bool
-	attribute func(*IdpAuthnRequest, Attribute) bool
-}
-
-func (p elementEncryptionPolicyFunc) EncryptNameID(req *IdpAuthnRequest) bool {
-	return p.nameID != nil && p.nameID(req)
-}
-
-func (p elementEncryptionPolicyFunc) EncryptAttribute(req *IdpAuthnRequest, attribute Attribute) bool {
-	return p.attribute != nil && p.attribute(req, attribute)
-}
-
-var encryptedPartsSession = &Session{
-	ID:           "session",
-	Index:        "index-one",
-	NameID:       "alice@example.com",
-	NameIDFormat: string(EmailAddressNameIDFormat),
-	UserName:     "alice",
-	UserEmail:    "alice@example.com",
-	Groups:       []string{"admins", "users"},
-}
-
-// encryptedPartsRequest returns an identity provider which releases every attribute, and a validated request to it
-// with the ID id-request from the test service provider, whose metadata has its encryption key.
-func encryptedPartsRequest(t *testing.T) (*IdentityProviderTest, *IdpAuthnRequest) {
-	t.Helper()
-
-	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.IDPMetadata = test.IDP.Metadata()
-	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
-		return candidates, nil
-	})
-
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
-
-	metadata := test.SP.Metadata()
-	descriptor := &metadata.SPSSODescriptors[0]
-	req := &IdpAuthnRequest{
-		IDP:                     &test.IDP,
-		HTTPRequest:             httptest.NewRequest("GET", "/", nil),
-		Now:                     TimeNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         descriptor,
-		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
-	}
-	req.Request.ID = "id-request"
-	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
-
-	return test, req
-}
-
-func requestEncryptedID(req *IdpAuthnRequest) {
-	format := string(EncryptedNameIDFormat)
-	req.Request.NameIDPolicy = &NameIDPolicy{Format: &format}
-}
-
-// respond makes the assertion and the response of req, and returns the response as it is sent.
-func respond(t *testing.T, req *IdpAuthnRequest) string {
-	t.Helper()
-
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
-	require.NoError(t, req.MakeResponse())
-
-	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
-
-	body, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	return body
-}
-
-// sentAssertionElement returns the assertion of a response as the service provider finds it once the
-// EncryptedAssertion is decrypted, with its parts still encrypted.
-func sentAssertionElement(t *testing.T, test *IdentityProviderTest, body string) *etree.Element {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromString(body))
-
-	encryptedAssertion := doc.Root().FindElement("./EncryptedAssertion")
-	require.True(t, encryptedAssertion != nil, "the assertion is not encrypted: %s", body)
-
-	el, err := test.SP.decryptElement(encryptedAssertion)
-	require.NoError(t, err)
-
-	return el
-}
-
-func friendlyNames(statements []AttributeStatement) []string {
-	var names []string
-
-	for _, statement := range statements {
-		for _, attribute := range statement.Attributes {
-			names = append(names, attribute.FriendlyName)
-		}
-	}
-
-	return names
-}
-
 func TestIDPIssuesEncryptedIDWhenRequested(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
 	requestEncryptedID(req)
 
 	body := respond(t, req)
 
-	// What the identity provider keeps is in plaintext, for the enforcers and the participant record.
 	require.NotNil(t, req.Assertion.Subject.NameID)
 	assert.Nil(t, req.Assertion.Subject.EncryptedID)
 
@@ -137,25 +29,20 @@ func TestIDPIssuesEncryptedIDWhenRequested(t *testing.T) {
 	assert.Nil(t, sent.FindElement("./Subject/NameID"))
 	assert.False(t, strings.Contains(elementToString(sent.FindElement("./Subject")), req.Assertion.Subject.NameID.Value))
 
-	// SAMLCore §2.2.4 and §6.1.
 	encryptedID := sent.FindElement("./Subject/EncryptedID")
 	require.NotNil(t, encryptedID)
 	assert.Equal(t, encryptedID.Index(), 0)
 	assert.Equal(t, xmlencElementType, encryptedID.FindElement("./EncryptedData").SelectAttrValue("Type", ""))
 	assert.Equal(t, test.SP.MetadataURL.String(), encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
 
-	// The service provider of this library lists AES-128-GCM first, which is therefore what is negotiated.
 	assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
-	// SAMLCore §6.2: the NameID is encrypted first, so the signature of the assertion covers the EncryptedID.
 	assert.NoError(t, test.SP.validateSignature(sent))
 
 	assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 	require.NoError(t, err)
 	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
 
-	// Errata E6: the identifier that was encrypted has a format of its own, not the encrypted one, which here
-	// is that of the session.
 	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
 	assert.Equal(t, assertion.Subject.NameID.Format, string(EmailAddressNameIDFormat))
 	assert.Equal(t, assertion.Subject.NameID.Value, "alice@example.com")
@@ -210,7 +97,6 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 		assert.Len(t, sent.FindElements("./AttributeStatement/EncryptedAttribute"), 4)
 		assert.NotNil(t, sent.FindElement("./Subject/NameID"))
 
-		// The NameID is the email address here, so only the other values show that the attributes are hidden.
 		assert.False(t, strings.Contains(elementToString(sent), "admins"))
 		assert.NoError(t, test.SP.validateSignature(sent))
 
@@ -255,7 +141,6 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 		groups := assertion.AttributeStatements[0].Attributes[3]
 		assert.Equal(t, []AttributeValue{{Type: "xs:string", Value: "admins"}, {Type: "xs:string", Value: "users"}}, groups.Values)
 
-		// The assertion the identity provider keeps is not changed.
 		assert.Equal(t, []string{"uid", "mail", "eduPersonPrincipalName", "eduPersonAffiliation"}, friendlyNames(req.Assertion.AttributeStatements))
 		assert.Len(t, req.Assertion.AttributeStatements[0].EncryptedAttributes, 0)
 	})
@@ -277,7 +162,6 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 	})
 }
 
-// A part that must be encrypted is never sent in plaintext.
 func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 	withoutKey := func(req *IdpAuthnRequest) {
 		req.SPSSODescriptor.KeyDescriptors = nil
@@ -288,7 +172,6 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		requestEncryptedID(req)
 		withoutKey(req)
 
-		// A custom AssertionMaker doesn't go through resolveNameID.
 		req.Assertion = &Assertion{Subject: &Subject{NameID: &NameID{Value: "alice"}}}
 
 		err := req.MakeAssertionEl()
@@ -368,48 +251,9 @@ func TestSessionParticipantRecordsEncryptedNameID(t *testing.T) {
 			require.Len(t, participants, 1)
 			assert.Equal(t, requested, participants[0].NameIDEncrypted)
 
-			// The record has the identifier itself, which a logout is matched against.
 			assert.Equal(t, *req.Assertion.Subject.NameID, participants[0].NameID)
 		})
 	}
-}
-
-// plaintextAssertionResponse returns the response of req with its assertion signed and not encrypted, as an
-// identity provider sends it which encrypts the parts alone.
-func plaintextAssertionResponse(t *testing.T, req *IdpAuthnRequest, mutate func(sent *Assertion)) string {
-	t.Helper()
-
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
-
-	sent, err := req.sentAssertion(req.elementEncrypter)
-	require.NoError(t, err)
-
-	if mutate != nil {
-		mutate(sent)
-	}
-
-	signingContext, err := req.IDP.signingContext()
-	require.NoError(t, err)
-
-	sentEl, err := sent.Element()
-	require.NoError(t, err)
-
-	signed, err := signingContext.SignEnveloped(sentEl)
-	require.NoError(t, err)
-
-	sent.Signature = signed.ChildElements()[len(signed.ChildElements())-1]
-	req.AssertionEl, err = sent.Element()
-	require.NoError(t, err)
-
-	require.NoError(t, req.MakeResponse())
-
-	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
-
-	body, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	return body
 }
 
 func TestSPDecryptsPartsOfPlaintextAssertion(t *testing.T) {
@@ -419,7 +263,6 @@ func TestSPDecryptsPartsOfPlaintextAssertion(t *testing.T) {
 	test.IDP.ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
 
 	body := plaintextAssertionResponse(t, req, func(sent *Assertion) {
-		// SAMLCore §2.4.1.1: a SubjectConfirmation may identify the confirming entity with an EncryptedID too.
 		sent.Subject.SubjectConfirmations[0].EncryptedID = sent.Subject.EncryptedID
 	})
 	assert.True(t, strings.Contains(body, "<saml:Assertion"))
@@ -456,7 +299,6 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 		assert.Nil(t, assertion)
 		require.NotNil(t, err)
 
-		// The reason is for the service provider's own log, never for the user agent.
 		invalid := &InvalidResponseError{}
 		require.True(t, errors.As(err, &invalid))
 		assert.ErrorContains(t, invalid.PrivateErr, "failed to decrypt EncryptedID")
@@ -471,7 +313,6 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 		require.NotNil(t, err)
 	})
 
-	// The signature covers the ciphertext, so a change to it is found before anything is decrypted.
 	t.Run("tampered ciphertext", func(t *testing.T) {
 		test, body := response(t)
 
@@ -484,7 +325,6 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 		text := value.Text()
 		value.SetText(text[:10] + "AAAA" + text[14:])
 
-		// The response signature is removed, so that the signature of the assertion is what is verified.
 		doc.Root().RemoveChild(doc.Root().FindElement("./Signature"))
 
 		altered, err := doc.WriteToString()
@@ -538,8 +378,6 @@ func TestSPRejectsSubjectWithTwoIdentifiers(t *testing.T) {
 	})
 }
 
-// The answer to a query is made like the assertion of single sign-on, so the policy applies to it, and the
-// AssertionStore is given what was signed, which has the parts encrypted.
 func TestQueryAnswerEncryptsPartsByPolicy(t *testing.T) {
 	f := newQueryFixture(t)
 	f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
@@ -582,7 +420,6 @@ func TestEncryptedAttributeKeepsX500Encoding(t *testing.T) {
 	encrypted := sent.FindElements("./AttributeStatement/EncryptedAttribute")
 	require.Len(t, encrypted, 4)
 
-	// One EncryptedAttribute on its own: its plaintext binds every prefix it uses.
 	plaintext, err := xmlenc.Decrypt(test.SPKey, encrypted[0].FindElement("./EncryptedData"))
 	require.NoError(t, err)
 
@@ -605,4 +442,131 @@ func TestEncryptedAttributeKeepsX500Encoding(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, assertion.AttributeStatements, 1)
 	assertX500Encoded(t, assertion.AttributeStatements[0].Attributes, 4)
+}
+
+type elementEncryptionPolicyFunc struct {
+	nameID    func(*IdpAuthnRequest) bool
+	attribute func(*IdpAuthnRequest, Attribute) bool
+}
+
+func (p elementEncryptionPolicyFunc) EncryptNameID(req *IdpAuthnRequest) bool {
+	return p.nameID != nil && p.nameID(req)
+}
+
+func (p elementEncryptionPolicyFunc) EncryptAttribute(req *IdpAuthnRequest, attribute Attribute) bool {
+	return p.attribute != nil && p.attribute(req, attribute)
+}
+
+func encryptedPartsRequest(t *testing.T) (*IdentityProviderTest, *IdpAuthnRequest) {
+	t.Helper()
+
+	test := NewIdentityProviderTest(t, applyKey)
+	test.SP.IDPMetadata = test.IDP.Metadata()
+	test.IDP.AttributeReleasePolicy = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
+		return candidates, nil
+	})
+
+	previousClock := Clock
+
+	t.Cleanup(func() { Clock = previousClock })
+
+	Clock = dsig.NewFakeClockAt(test.Certificate.NotBefore)
+
+	metadata := test.SP.Metadata()
+	descriptor := &metadata.SPSSODescriptors[0]
+	req := &IdpAuthnRequest{
+		IDP:                     &test.IDP,
+		HTTPRequest:             httptest.NewRequest("GET", "/", nil),
+		Now:                     TimeNow(),
+		ServiceProviderMetadata: metadata,
+		SPSSODescriptor:         descriptor,
+		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
+	}
+	req.Request.ID = "id-request"
+	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
+
+	return test, req
+}
+
+func requestEncryptedID(req *IdpAuthnRequest) {
+	format := string(EncryptedNameIDFormat)
+	req.Request.NameIDPolicy = &NameIDPolicy{Format: &format}
+}
+
+func respond(t *testing.T, req *IdpAuthnRequest) string {
+	t.Helper()
+
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+	require.NoError(t, req.MakeResponse())
+
+	doc := etree.NewDocument()
+	doc.SetRoot(req.ResponseEl)
+
+	body, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	return body
+}
+
+func sentAssertionElement(t *testing.T, test *IdentityProviderTest, body string) *etree.Element {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromString(body))
+
+	encryptedAssertion := doc.Root().FindElement("./EncryptedAssertion")
+	require.True(t, encryptedAssertion != nil, "the assertion is not encrypted: %s", body)
+
+	el, err := test.SP.decryptElement(encryptedAssertion)
+	require.NoError(t, err)
+
+	return el
+}
+
+func friendlyNames(statements []AttributeStatement) []string {
+	var names []string
+
+	for _, statement := range statements {
+		for _, attribute := range statement.Attributes {
+			names = append(names, attribute.FriendlyName)
+		}
+	}
+
+	return names
+}
+
+func plaintextAssertionResponse(t *testing.T, req *IdpAuthnRequest, mutate func(sent *Assertion)) string {
+	t.Helper()
+
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, encryptedPartsSession))
+
+	sent, err := req.sentAssertion(req.elementEncrypter)
+	require.NoError(t, err)
+
+	if mutate != nil {
+		mutate(sent)
+	}
+
+	signingContext, err := req.IDP.signingContext()
+	require.NoError(t, err)
+
+	sentEl, err := sent.Element()
+	require.NoError(t, err)
+
+	signed, err := signingContext.SignEnveloped(sentEl)
+	require.NoError(t, err)
+
+	sent.Signature = signed.ChildElements()[len(signed.ChildElements())-1]
+	req.AssertionEl, err = sent.Element()
+	require.NoError(t, err)
+
+	require.NoError(t, req.MakeResponse())
+
+	doc := etree.NewDocument()
+	doc.SetRoot(req.ResponseEl)
+
+	body, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	return body
 }

@@ -10,18 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func queryElementBytes(t *testing.T, el *etree.Element) []byte {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	doc.SetRoot(el)
-
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return buf
-}
-
 func TestAttributeQueryRoundTrip(t *testing.T) {
 	query := &AttributeQuery{
 		ID:           "id-1",
@@ -68,7 +56,6 @@ func TestAttributeQueryRoundTrip(t *testing.T) {
 	assert.Equal(t, *parsed.Subject.NameID, *query.Subject.NameID)
 	assert.Equal(t, parsed.Attributes, query.Attributes)
 
-	// The types marshal with encoding/xml too, and parse back.
 	marshalled, err := xml.Marshal(query)
 	require.NoError(t, err)
 
@@ -80,7 +67,6 @@ func TestAttributeQueryRoundTrip(t *testing.T) {
 }
 
 func TestAttributeQueryWithoutAttributes(t *testing.T) {
-	// The example of SAMLProfiles §8.2.6, shortened, with the prefixes of another implementation.
 	const input = `<p:AttributeQuery xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion"` +
 		` ID="aaf23196-1773-2113-474a-fe114412ab72" Version="2.0" IssueInstant="2006-07-17T20:31:40Z">` +
 		`<a:Issuer>https://sp.example.com</a:Issuer>` +
@@ -95,7 +81,6 @@ func TestAttributeQueryWithoutAttributes(t *testing.T) {
 	require.True(t, parsed.Subject != nil && parsed.Subject.NameID != nil)
 	assert.Equal(t, parsed.Subject.NameID.Value, "CN=trscavo@uiuc.edu,OU=User,O=NCSA-TEST,C=US")
 
-	// An element of another namespace is not an AttributeQuery.
 	assert.True(t, xml.Unmarshal([]byte(`<AttributeQuery xmlns="urn:example:other" ID="x"/>`), &AttributeQuery{}) != nil)
 }
 
@@ -181,7 +166,6 @@ func TestAssertionIDRequestRoundTrip(t *testing.T) {
 	assert.True(t, again.IssueInstant.Equal(request.IssueInstant))
 }
 
-// The signature of a request goes after the Issuer, where SAMLCore §3.2.1 has it.
 func TestQueryElementsPlaceSignatureAfterIssuer(t *testing.T) {
 	signature := func() *etree.Element { return etree.NewElement("ds:Signature") }
 	issuer := &Issuer{Value: "https://sp.example.com"}
@@ -199,4 +183,16 @@ func TestQueryElementsPlaceSignatureAfterIssuer(t *testing.T) {
 			assert.Equal(t, children[1].Tag, "Signature")
 		})
 	}
+}
+
+func queryElementBytes(t *testing.T, el *etree.Element) []byte {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	doc.SetRoot(el)
+
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return buf
 }

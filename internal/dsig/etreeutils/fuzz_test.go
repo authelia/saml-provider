@@ -26,17 +26,14 @@ func FuzzNSTraverse(f *testing.F) {
 
 		ctx := NewDefaultNSContext()
 
-		// Exercise tree traversal — looking for panics and hangs.
 		NSTraverse(ctx, root, func(_ NSContext, _ *etree.Element) error {
 			return nil
 		})
 
-		// Exercise find iterate with a common namespace.
 		NSFindIterate(root, "http://www.w3.org/2000/09/xmldsig#", "Signature", func(_ NSContext, _ *etree.Element) error {
 			return ErrTraversalHalted
 		})
 
-		// Exercise select one.
 		NSSelectOne(root, "http://www.w3.org/2000/09/xmldsig#", "SignedInfo")
 	})
 }
@@ -58,11 +55,9 @@ func FuzzTransformExcC14n(f *testing.F) {
 			return
 		}
 
-		// Test with comments=false
 		el := root.Copy()
 		TransformExcC14n(el, prefixList, false)
 
-		// Test with comments=true
 		el = root.Copy()
 		TransformExcC14n(el, prefixList, true)
 	})

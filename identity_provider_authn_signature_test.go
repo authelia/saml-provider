@@ -24,98 +24,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-const signatureTestSSOURL = "https://idp.example.com/saml/sso"
-
-// signatureTestIDP returns an identity provider whose service provider signs its requests with a
-// certificate that is currently valid.
-func signatureTestIDP(t *testing.T) *IdentityProviderTest {
-	t.Helper()
-	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-
-	previousClock := Clock
-
-	t.Cleanup(func() { Clock = previousClock })
-
-	Clock = dsig.NewFakeClockAt(test.SPCertificate.NotBefore)
-
-	return test
-}
-
-// signedRedirectURL returns the URL of a signed HTTP-Redirect request.
-func signedRedirectURL(t *testing.T, test *IdentityProviderTest) *url.URL {
-	t.Helper()
-
-	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
-	require.NoError(t, err)
-	u, err := request.Redirect("relay", &test.SP)
-	require.NoError(t, err)
-
-	return u
-}
-
-func validateURL(t *testing.T, test *IdentityProviderTest, target string) error {
-	t.Helper()
-
-	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, target, nil))
-	if err != nil {
-		return err
-	}
-
-	return req.Validate()
-}
-
-// signedPostBody returns the XML of a request with an enveloped signature, after mutate has changed
-// the request and before it is signed.
-func signedPostBody(t *testing.T, sp *ServiceProvider, mutate func(*AuthnRequest)) []byte {
-	t.Helper()
-
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	if mutate != nil {
-		mutate(request)
-	}
-
-	require.NoError(t, sp.SignAuthnRequest(request))
-
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-	buf, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	return buf
-}
-
-func validatePost(t *testing.T, test *IdentityProviderTest, body []byte) error {
-	t.Helper()
-
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req, err := NewIdpAuthnRequest(&test.IDP, r)
-	require.NoError(t, err)
-
-	return req.Validate()
-}
-
-// serviceProviderWithOtherKey returns a copy of the service provider which signs with a key that its
-// metadata doesn't list, while still presenting the listed certificate. The identity provider and
-// service provider test fixtures share a key, so this generates one.
-func serviceProviderWithOtherKey(t *testing.T, test *IdentityProviderTest) ServiceProvider {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	other := test.SP
-	other.Key = key
-
-	return other
-}
-
 func TestValidateAcceptsSignedRedirect(t *testing.T) {
 	test := signatureTestIDP(t)
 	require.NoError(t, validateURL(t, test, signedRedirectURL(t, test).String()))
@@ -179,7 +87,6 @@ func TestValidateRejectsRedirectSignedWithExpiredCertificate(t *testing.T) {
 	assert.True(t, validateURL(t, test, u.String()) != nil)
 }
 
-// A service provider which doesn't declare that it signs still can't send a bad signature.
 func TestValidateRejectsBadSignatureFromUndeclaredSigner(t *testing.T) {
 	test := signatureTestIDP(t)
 	u := signedRedirectURL(t, test)
@@ -206,8 +113,6 @@ func TestValidateRequiresSignatureWhenDeclaredBySP(t *testing.T) {
 	assert.Contains(t, errorText(validateURL(t, test, u.String())), "not signed")
 }
 
-// The descriptor in use is selected by the unauthenticated request, so it must not be able to choose
-// one that doesn't declare signing.
 func TestValidateRequiresSignatureWhenDeclaredByAnyDescriptor(t *testing.T) {
 	test := signatureTestIDP(t)
 	yes, no := true, false
@@ -257,50 +162,6 @@ func TestMetadataDeclaresWantAuthnRequestsSigned(t *testing.T) {
 	want := test.IDP.Metadata().IDPSSODescriptors[0].WantAuthnRequestsSigned
 	require.NotNil(t, want)
 	assert.True(t, *want)
-}
-
-// ecdsaServiceProvider makes the test service provider's metadata list a new ECDSA certificate.
-func ecdsaServiceProvider(t *testing.T, test *IdentityProviderTest) *ecdsa.PrivateKey {
-	t.Helper()
-
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp"},
-		NotBefore:    test.SPCertificate.NotBefore.Add(-time.Hour),
-		NotAfter:     test.SPCertificate.NotAfter,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	test.SP.Certificate, err = x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return key
-}
-
-// ecdsaRedirectURL returns a request signed with key, encoded by encode.
-func ecdsaRedirectURL(t *testing.T, test *IdentityProviderTest, key *ecdsa.PrivateKey, encode func(r, s *big.Int, digest []byte) []byte) string {
-	t.Helper()
-
-	unsigned := test.SP
-	unsigned.SignatureMethod = ""
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
-	require.NoError(t, err)
-	u, err := request.Redirect("", &unsigned)
-	require.NoError(t, err)
-
-	query := u.RawQuery + "&SigAlg=" + url.QueryEscape(dsig.ECDSASHA256SignatureMethod)
-	h := crypto.SHA256.New()
-	h.Write([]byte(query))
-	digest := h.Sum(nil)
-	r, s, err := ecdsa.Sign(rand.Reader, key, digest)
-	require.NoError(t, err)
-
-	u.RawQuery = query + "&Signature=" + url.QueryEscape(base64.StdEncoding.EncodeToString(encode(r, s, digest)))
-
-	return u.String()
 }
 
 func TestValidateAcceptsECDSARedirectInXMLSignatureForm(t *testing.T) {
@@ -374,7 +235,6 @@ func TestValidateRequiresSignatureOnPostWhenDeclaredBySP(t *testing.T) {
 	assert.Contains(t, errorText(validatePost(t, test, body)), "not signed")
 }
 
-// SAMLBind §3.5.5.2 requires a signed message to carry the Destination.
 func TestValidateRequiresDestinationOnSignedRequest(t *testing.T) {
 	test := signatureTestIDP(t)
 	body := signedPostBody(t, &test.SP, func(r *AuthnRequest) { r.Destination = "" })
@@ -382,7 +242,6 @@ func TestValidateRequiresDestinationOnSignedRequest(t *testing.T) {
 	assert.Contains(t, errorText(validatePost(t, test, body)), "destination")
 }
 
-// The login form carries the signed query, because the signature doesn't survive as a POST.
 func TestSignedRedirectResumesThroughFormField(t *testing.T) {
 	test := signatureTestIDP(t)
 	u := signedRedirectURL(t, test)
@@ -391,7 +250,6 @@ func TestSignedRedirectResumesThroughFormField(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, first.RedirectQuery, u.RawQuery)
 
-	// The form's other fields are unsigned, so they must not take the place of the signed values.
 	form := url.Values{
 		"SAMLRequest":          {base64.StdEncoding.EncodeToString([]byte("<forged/>"))},
 		"RelayState":           {"forged"},
@@ -431,30 +289,6 @@ func TestUnsignedRedirectHasNoRedirectQuery(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, req.RedirectQuery, "")
 	assert.NoError(t, req.Validate())
-}
-
-// smuggleRootAttributes adds attributes to the root of a signed request. Exclusive canonicalization
-// drops unused namespace declarations, so these don't change the digest, while encoding/xml matches
-// attributes by local name in any namespace.
-func smuggleRootAttributes(t *testing.T, body []byte, attributes string) []byte {
-	t.Helper()
-	return []byte(appendAttributes(t, string(body), "<samlp:AuthnRequest ", attributes))
-}
-
-// appendAttributes adds attributes to the end of the first tag that starts with prefix, because
-// encoding/xml keeps the last of two attributes with the same local name.
-func appendAttributes(t *testing.T, body, prefix, attributes string) string {
-	t.Helper()
-
-	start := strings.Index(body, prefix)
-	require.True(t, start >= 0, "no %s in %s", prefix, body)
-
-	end := start + strings.Index(body[start:], ">")
-	if body[end-1] == '/' {
-		end--
-	}
-
-	return body[:end] + " " + attributes + body[end:]
 }
 
 func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
@@ -504,7 +338,7 @@ func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 			}
 
 			if err != nil {
-				return // refusing the request is also safe.
+				return
 			}
 
 			assert.Equal(t, req.ACSEndpoint.Location, "https://sp.example.com/saml2/acs")
@@ -535,7 +369,6 @@ func TestValidateIgnoresSmuggledNameIDPolicyFormat(t *testing.T) {
 	assert.Equal(t, *req.Request.NameIDPolicy.Format, format)
 }
 
-// A signature must not turn a document that is too deep to process into a panic.
 func TestValidateDoesNotPanicOnOversizedSignedDocument(t *testing.T) {
 	test := signatureTestIDP(t)
 	unsigned := test.SP
@@ -558,7 +391,6 @@ func TestValidateDoesNotPanicOnOversizedSignedDocument(t *testing.T) {
 	assert.True(t, validatePost(t, test, body) != nil)
 }
 
-// A chain in the metadata must not make the issuer of the certificate a trusted signer.
 func TestSigningCertificatesExcludeChain(t *testing.T) {
 	test := signatureTestIDP(t)
 	key := ecdsaServiceProvider(t, test)
@@ -577,7 +409,6 @@ func TestSigningCertificatesExcludeChain(t *testing.T) {
 	assert.True(t, validateURL(t, test, target) != nil)
 }
 
-// The relay state is often a URL, and a signature must survive it unchanged.
 func TestSignedRedirectPreservesRelayState(t *testing.T) {
 	for _, relayState := range []string{"a&b=c", "https://app.example.com/x?a=1&b=2", "100%", "a+b", "a b"} {
 		t.Run(relayState, func(t *testing.T) {
@@ -595,7 +426,6 @@ func TestSignedRedirectPreservesRelayState(t *testing.T) {
 	}
 }
 
-// SAMLBind §3.4.4.1 signs only the SAML parameters, not others already in the SSO URL.
 func TestSignedRedirectExcludesOtherQueryParameters(t *testing.T) {
 	test := signatureTestIDP(t)
 	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
@@ -608,4 +438,147 @@ func TestSignedRedirectExcludesOtherQueryParameters(t *testing.T) {
 	assert.Equal(t, u.Query().Get("tenant"), "1")
 
 	assert.NoError(t, validateURL(t, test, u.String()))
+}
+
+func signatureTestIDP(t *testing.T) *IdentityProviderTest {
+	t.Helper()
+	test := NewIdentityProviderTest(t, applyKey)
+	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+
+	previousClock := Clock
+
+	t.Cleanup(func() { Clock = previousClock })
+
+	Clock = dsig.NewFakeClockAt(test.SPCertificate.NotBefore)
+
+	return test
+}
+
+func signedRedirectURL(t *testing.T, test *IdentityProviderTest) *url.URL {
+	t.Helper()
+
+	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	require.NoError(t, err)
+	u, err := request.Redirect("relay", &test.SP)
+	require.NoError(t, err)
+
+	return u
+}
+
+func validateURL(t *testing.T, test *IdentityProviderTest, target string) error {
+	t.Helper()
+
+	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, target, nil))
+	if err != nil {
+		return err
+	}
+
+	return req.Validate()
+}
+
+func signedPostBody(t *testing.T, sp *ServiceProvider, mutate func(*AuthnRequest)) []byte {
+	t.Helper()
+
+	unsigned := *sp
+	unsigned.SignatureMethod = ""
+	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	if mutate != nil {
+		mutate(request)
+	}
+
+	require.NoError(t, sp.SignAuthnRequest(request))
+
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+	buf, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	return buf
+}
+
+func validatePost(t *testing.T, test *IdentityProviderTest, body []byte) error {
+	t.Helper()
+
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req, err := NewIdpAuthnRequest(&test.IDP, r)
+	require.NoError(t, err)
+
+	return req.Validate()
+}
+
+func serviceProviderWithOtherKey(t *testing.T, test *IdentityProviderTest) ServiceProvider {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	other := test.SP
+	other.Key = key
+
+	return other
+}
+
+func ecdsaServiceProvider(t *testing.T, test *IdentityProviderTest) *ecdsa.PrivateKey {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "sp"},
+		NotBefore:    test.SPCertificate.NotBefore.Add(-time.Hour),
+		NotAfter:     test.SPCertificate.NotAfter,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	require.NoError(t, err)
+	test.SP.Certificate, err = x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return key
+}
+
+func ecdsaRedirectURL(t *testing.T, test *IdentityProviderTest, key *ecdsa.PrivateKey, encode func(r, s *big.Int, digest []byte) []byte) string {
+	t.Helper()
+
+	unsigned := test.SP
+	unsigned.SignatureMethod = ""
+	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	require.NoError(t, err)
+	u, err := request.Redirect("", &unsigned)
+	require.NoError(t, err)
+
+	query := u.RawQuery + "&SigAlg=" + url.QueryEscape(dsig.ECDSASHA256SignatureMethod)
+	h := crypto.SHA256.New()
+	h.Write([]byte(query))
+	digest := h.Sum(nil)
+	r, s, err := ecdsa.Sign(rand.Reader, key, digest)
+	require.NoError(t, err)
+
+	u.RawQuery = query + "&Signature=" + url.QueryEscape(base64.StdEncoding.EncodeToString(encode(r, s, digest)))
+
+	return u.String()
+}
+
+func smuggleRootAttributes(t *testing.T, body []byte, attributes string) []byte {
+	t.Helper()
+	return []byte(appendAttributes(t, string(body), "<samlp:AuthnRequest ", attributes))
+}
+
+func appendAttributes(t *testing.T, body, prefix, attributes string) string {
+	t.Helper()
+
+	start := strings.Index(body, prefix)
+	require.True(t, start >= 0, "no %s in %s", prefix, body)
+
+	end := start + strings.Index(body[start:], ">")
+	if body[end-1] == '/' {
+		end--
+	}
+
+	return body[:end] + " " + attributes + body[end:]
 }

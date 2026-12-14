@@ -15,187 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const nameIDMappingTestURL = "https://idp.example.com/saml/nim"
-
-// nameIDMappingProvider is a NameIDProvider which maps the identifiers it is given, and records the requests it
-// is asked about.
-type nameIDMappingProvider struct {
-	DefaultNameIDProvider
-
-	// mapped is the NameID of each principal for each target, by the value of the identifier of the request
-	// and the entity ID of the target.
-	mapped map[string]map[string]NameID
-	calls  []IdpNameIDMappingRequest
-	err    error
-}
-
-func (p *nameIDMappingProvider) MapNameID(_ *http.Request, req *IdpNameIDMappingRequest) (*NameID, error) {
-	p.calls = append(p.calls, *req)
-
-	if p.err != nil {
-		return nil, p.err
-	}
-
-	targets, ok := p.mapped[req.Request.NameID.Value]
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrUnknownPrincipal, req.Request.NameID.Value)
-	}
-
-	nameID, ok := targets[req.TargetMetadata.EntityID]
-	if !ok {
-		return nil, fmt.Errorf("%w: no identifier for the target", ErrInvalidNameIDPolicy)
-	}
-
-	return &nameID, nil
-}
-
-// nameIDMappingFixture is an identity provider with a name identifier mapping service, the requester A, which
-// may map to the service provider B, and C, which nobody may map to.
-type nameIDMappingFixture struct {
-	test     *IdentityProviderTest
-	provider *nameIDMappingProvider
-	a, b, c  *ServiceProvider
-}
-
-func newNameIDMappingFixture(t *testing.T) *nameIDMappingFixture {
-	t.Helper()
-
-	test := signatureTestIDP(t)
-	test.IDP.Observer = logObserver(io.Discard)
-	test.IDP.NameIDMappingURL = mustParseURL(nameIDMappingTestURL)
-
-	f := &nameIDMappingFixture{test: test, a: &test.SP}
-
-	other := func(name string) *ServiceProvider {
-		sp := test.SP
-		sp.MetadataURL = mustParseURL("https://" + name + ".example.com/saml2/metadata")
-		sp.AcsURL = mustParseURL("https://" + name + ".example.com/saml2/acs")
-		sp.Key, sp.Certificate = propagationServiceProviderKey(t)
-
-		return &sp
-	}
-
-	f.b, f.c = other("sp-b"), other("sp-c")
-
-	f.provider = &nameIDMappingProvider{mapped: map[string]map[string]NameID{
-		"p-alice": {
-			f.a.MetadataURL.String(): {Format: string(EmailAddressNameIDFormat), Value: "alice@example.com"},
-			f.b.MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "b-alice", SPProvidedID: "b-alias"},
-			f.c.MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "c-alice"},
-		},
-	}}
-	test.IDP.NameIDProvider = f.provider
-	test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
-		f.a.MetadataURL.String(): {f.b.MetadataURL.String()},
-	}}
-
-	for _, sp := range []*ServiceProvider{f.a, f.b, f.c} {
-		sp.IDPMetadata = test.IDP.Metadata()
-	}
-
-	nameIDTestServiceProviders(test, nil, f.a, f.b, f.c)
-
-	return f
-}
-
-// nameIDMappingOptions change the NameIDMappingRequest that a test sends.
-type nameIDMappingOptions struct {
-	// mutate changes the request before it is serialized.
-	mutate func(*NameIDMappingRequest)
-
-	// mutateEl changes the element of the request before it is signed.
-	mutateEl func(*etree.Element)
-
-	// signer signs the request in place of A.
-	signer *ServiceProvider
-
-	// unsigned leaves the request unsigned.
-	unsigned bool
-}
-
-// nameIDMappingResult is the answer of the identity provider to a NameIDMappingRequest.
-type nameIDMappingResult struct {
-	// Response is the response, from the content that the signature of the identity provider covers.
-	Response *NameIDMappingResponse
-
-	// Element is that content.
-	Element *etree.Element
-
-	// RequestID is the ID of the request.
-	RequestID string
-}
-
-// send sends the NameIDMappingRequest of A for the identifier that p-alice has at B, as the options change it.
-func (f *nameIDMappingFixture) send(t *testing.T, opts nameIDMappingOptions) nameIDMappingResult {
-	t.Helper()
-
-	target := f.b.MetadataURL.String()
-
-	request := &NameIDMappingRequest{
-		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		Version:      "2.0",
-		IssueInstant: TimeNow(),
-		Destination:  nameIDMappingTestURL,
-		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
-		NameID:       testNameID(f.test, f.a),
-		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
-	}
-
-	if opts.mutate != nil {
-		opts.mutate(request)
-	}
-
-	el := request.Element()
-
-	if opts.mutateEl != nil {
-		opts.mutateEl(el)
-	}
-
-	el = signTestElement(t, testSigner(f.a, opts.signer, opts.unsigned), el)
-
-	w := httptest.NewRecorder()
-	f.test.IDP.ServeNameIDMapping(w, nameIDTestSOAPPost(t, nameIDMappingTestURL, el))
-
-	result := nameIDMappingResult{RequestID: request.ID, Response: &NameIDMappingResponse{}}
-
-	// SAMLProfiles §7.3.2: the response is signed.
-	result.Element = nameIDTestSOAPMessage(t, w, "NameIDMappingResponse")
-	require.NoError(t, unmarshalElement(result.Element, result.Response))
-
-	// SAMLProfiles §7.4.2.
-	assert.Equal(t, result.Response.Version, "2.0")
-	require.NotNil(t, result.Response.Issuer)
-	assert.Equal(t, result.Response.Issuer.Value, f.test.IDP.MetadataURL.String())
-	assert.Equal(t, result.Response.Issuer.Format, string(EntityNameIDFormat))
-	assert.Equal(t, result.Response.Destination, "")
-
-	return result
-}
-
-// checkNoIdentifier checks that the response has the error status and holds no identifier, but the empty NameID
-// that the schema of SAMLCore §3.8.2 requires in its place.
-func (result nameIDMappingResult) checkNoIdentifier(t *testing.T, top, second string) {
-	t.Helper()
-
-	checkStatus(t, result.Response.Status, top, second)
-
-	assert.Nil(t, result.Element.FindElement("./EncryptedID"))
-
-	nameIDs := result.Element.FindElements("./NameID")
-	if assert.Len(t, nameIDs, 1) {
-		assert.Equal(t, nameIDs[0].Text(), "")
-
-		// The verified content declares its namespaces on each element; a NameID has no other attribute.
-		for _, attr := range nameIDs[0].Attr {
-			assert.True(t, attr.Space == "xmlns" || attr.Key == "xmlns", "attribute %s", attr.Key)
-		}
-	}
-
-	assert.False(t, strings.Contains(elementToString(result.Element), "alice"))
-}
-
-// SAMLCore §3.8 and SAMLProfiles §7.4.2, §7.5: the mapped identifier is encrypted to the service provider that it
-// is for, which the requester is not.
 func TestNameIDMappingAllowed(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
@@ -203,7 +22,6 @@ func TestNameIDMappingAllowed(t *testing.T) {
 	checkStatus(t, result.Response.Status, StatusSuccess, "")
 	assert.Equal(t, result.Response.InResponseTo, result.RequestID)
 
-	// SAMLCore §3.8.2: the status and then the identifier, which is only there as a ciphertext.
 	assert.Equal(t, childTags(result.Element), []string{"Issuer", "Status", "EncryptedID"})
 	assert.False(t, strings.Contains(elementToString(result.Element), "alice"))
 	assert.False(t, strings.Contains(elementToString(result.Element), "b-alias"))
@@ -211,12 +29,10 @@ func TestNameIDMappingAllowed(t *testing.T) {
 	encryptedID := result.Element.FindElement("./EncryptedID")
 	assert.Equal(t, encryptedID.NamespaceURI(), samlAssertionNamespace)
 
-	// SAMLCore §2.2.4: the key names the entity it was encrypted for.
 	encryptedKey := encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey")
 	require.NotNil(t, encryptedKey)
 	assert.Equal(t, encryptedKey.SelectAttrValue("Recipient", ""), f.b.MetadataURL.String())
 
-	// The target decrypts it with the code of the library's own service provider.
 	nameID, err := f.b.DecryptNameID(reparse(t, encryptedID))
 	require.NoError(t, err)
 	assert.Equal(t, *nameID, NameID{
@@ -227,7 +43,6 @@ func TestNameIDMappingAllowed(t *testing.T) {
 		Value:           "b-alice",
 	})
 
-	// The requester can't.
 	_, err = f.a.DecryptNameID(reparse(t, encryptedID))
 	assert.NotNil(t, err)
 
@@ -243,7 +58,6 @@ func TestNameIDMappingAllowed(t *testing.T) {
 	assert.False(t, call.Unidentified)
 }
 
-// The NameIDPolicy states the format, and whether an identifier may be created (SAMLCore §3.4.1.1).
 func TestNameIDMappingPolicyAttributes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		format string
@@ -251,8 +65,7 @@ func TestNameIDMappingPolicyAttributes(t *testing.T) {
 	}{
 		"persistent":  {string(PersistentNameIDFormat), string(PersistentNameIDFormat)},
 		"unspecified": {string(UnspecifiedNameIDFormat), ""},
-		// The encrypted format asks for an EncryptedID, which every response holds, of any format.
-		"encrypted": {string(EncryptedNameIDFormat), ""},
+		"encrypted":   {string(EncryptedNameIDFormat), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newNameIDMappingFixture(t)
@@ -270,8 +83,6 @@ func TestNameIDMappingPolicyAttributes(t *testing.T) {
 	}
 }
 
-// A requester that names no SPNameQualifier asks for its own identifier in another format, which the policy must
-// allow like any other, and which is encrypted to the requester.
 func TestNameIDMappingToRequester(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
@@ -300,7 +111,6 @@ func TestNameIDMappingToRequester(t *testing.T) {
 	})
 }
 
-// The principal may be identified with an EncryptedID (SAMLCore §3.8.1).
 func TestNameIDMappingWithEncryptedID(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
@@ -321,8 +131,6 @@ func TestNameIDMappingWithEncryptedID(t *testing.T) {
 	assert.Equal(t, *f.provider.calls[0].Request.NameID, *testNameID(f.test, f.a))
 }
 
-// Nothing is mapped that the policy doesn't allow, and the answer doesn't tell why: whether the target exists,
-// has a key, or is only not allowed (SAMLCore §3.8.3).
 func TestNameIDMappingDenied(t *testing.T) {
 	target := func(entityID string) func(*NameIDMappingRequest) {
 		return func(request *NameIDMappingRequest) { request.NameIDPolicy.SPNameQualifier = &entityID }
@@ -385,22 +193,9 @@ func TestNameIDMappingDenied(t *testing.T) {
 
 			f.send(t, opts).checkNoIdentifier(t, StatusRequester, StatusInvalidNameIDPolicy)
 
-			// The principal is not even looked up.
 			assert.Len(t, f.provider.calls, 0)
 		})
 	}
-}
-
-// A custom policy is asked with the requester and the target.
-type recordingMappingPolicy struct {
-	requester, target string
-	allow             bool
-}
-
-func (p *recordingMappingPolicy) AllowNameIDMapping(_ *http.Request, requester, target *EntityDescriptor) bool {
-	p.requester, p.target = requester.EntityID, target.EntityID
-
-	return p.allow
 }
 
 func TestNameIDMappingCustomPolicy(t *testing.T) {
@@ -418,8 +213,6 @@ func TestNameIDMappingCustomPolicy(t *testing.T) {
 	checkStatus(t, f.send(t, nameIDMappingOptions{}).Response.Status, StatusSuccess, "")
 }
 
-// An identifier that the requester doesn't share with the identity provider is answered as an unknown principal
-// is, whatever the reason, so that an EncryptedID that can't be decrypted is not told apart (errata E93).
 func TestNameIDMappingUnknownPrincipal(t *testing.T) {
 	for name, tc := range map[string]struct {
 		mutate       func(t *testing.T, f *nameIDMappingFixture, request *NameIDMappingRequest)
@@ -478,7 +271,6 @@ func TestNameIDMappingUnknownPrincipal(t *testing.T) {
 	}
 }
 
-// What a provider answers for a request that names nobody is ignored: nothing is mapped.
 func TestNameIDMappingUnidentifiedIsNeverMapped(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 	f.provider.mapped = nil
@@ -496,26 +288,6 @@ func TestNameIDMappingUnidentifiedIsNeverMapped(t *testing.T) {
 	assert.Equal(t, always.calls, 1)
 }
 
-// alwaysMappingProvider maps every identifier, even one that names nobody.
-type alwaysMappingProvider struct {
-	DefaultNameIDProvider
-	calls  int
-	nameID NameID
-}
-
-func (p *alwaysMappingProvider) MapNameID(*http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
-	p.calls++
-
-	if p.nameID.Value == "" {
-		return &NameID{Format: string(PersistentNameIDFormat), Value: "b-alice"}, nil
-	}
-
-	nameID := p.nameID
-
-	return &nameID, nil
-}
-
-// Transient identifiers can be mapped from, unlike in the Name Identifier Management protocol.
 func TestNameIDMappingFromTransient(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 	f.provider.mapped["t-1234"] = f.provider.mapped["p-alice"]
@@ -526,7 +298,6 @@ func TestNameIDMappingFromTransient(t *testing.T) {
 	checkStatus(t, result.Response.Status, StatusSuccess, "")
 }
 
-// Without a NameIDMappingProvider the protocol is not supported, and not advertised.
 func TestNameIDMappingWithoutProvider(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
@@ -540,7 +311,6 @@ func TestNameIDMappingWithoutProvider(t *testing.T) {
 	f.send(t, nameIDMappingOptions{}).checkNoIdentifier(t, StatusResponder, StatusRequestUnsupported)
 	assert.Len(t, f.test.IDP.Metadata().IDPSSODescriptors[0].NameIDMappingServices, 0)
 
-	// A service that refuses everything is not advertised either.
 	f.test.IDP.NameIDProvider = f.provider
 	f.test.IDP.NameIDMappingPolicy = nil
 	assert.Len(t, f.test.IDP.Metadata().IDPSSODescriptors[0].NameIDMappingServices, 0)
@@ -550,7 +320,6 @@ func TestNameIDMappingWithoutProvider(t *testing.T) {
 	assert.Len(t, f.test.IDP.Metadata().IDPSSODescriptors[0].NameIDMappingServices, 0)
 }
 
-// What the provider returns is checked against what was requested and allowed.
 func TestNameIDMappingProviderResult(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err         error
@@ -590,20 +359,11 @@ func TestNameIDMappingProviderResult(t *testing.T) {
 	})
 }
 
-type nilMappingProvider struct{ DefaultNameIDProvider }
-
-func (nilMappingProvider) MapNameID(*http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
-	return nil, nil
-}
-
-// A request whose requester isn't verified is answered with RequestDenied, and nothing is looked up
-// (SAMLProfiles §7.3.1).
 func TestNameIDMappingRejectsUnauthenticatedRequests(t *testing.T) {
 	for name, options := range map[string]func(t *testing.T, f *nameIDMappingFixture) nameIDMappingOptions{
 		"unsigned": func(*testing.T, *nameIDMappingFixture) nameIDMappingOptions {
 			return nameIDMappingOptions{unsigned: true}
 		},
-		// B is a registered service provider, but not the issuer.
 		"signed by another service provider": func(_ *testing.T, f *nameIDMappingFixture) nameIDMappingOptions {
 			return nameIDMappingOptions{signer: f.b}
 		},
@@ -628,7 +388,6 @@ func TestNameIDMappingRejectsUnauthenticatedRequests(t *testing.T) {
 func TestNameIDMappingRejectsAlteredRequest(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
-	// The policy would allow a mapping to C, which the signed request doesn't ask for.
 	f.test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
 		f.a.MetadataURL.String(): {f.b.MetadataURL.String(), f.c.MetadataURL.String()},
 	}}
@@ -703,7 +462,6 @@ func TestNameIDMappingRequestStatus(t *testing.T) {
 	}
 }
 
-// SAMLBind §3.2 doesn't require a Destination on SOAP.
 func TestNameIDMappingWithoutDestination(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
@@ -749,7 +507,6 @@ func TestServeNameIDMappingEnvelope(t *testing.T) {
 	assert.Len(t, f.provider.calls, 0)
 }
 
-// Only the content that the signature covers is acted on, not what the message says outside of it.
 func TestNameIDMappingUsesSignedContent(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
@@ -774,7 +531,6 @@ func TestNameIDMappingUsesSignedContent(t *testing.T) {
 	assert.Len(t, f.provider.calls, 0)
 }
 
-// SAMLSec §6.1.2: a request is answered once.
 func TestNameIDMappingRefusesReplay(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
@@ -806,7 +562,6 @@ func TestNameIDMappingRefusesReplay(t *testing.T) {
 
 	signed := signTestElement(t, f.a, request.Element())
 
-	// A request that isn't verified is not recorded.
 	serve(request.Element()).checkNoIdentifier(t, StatusRequester, StatusRequestDenied)
 	assert.Equal(t, store.calls(), 0)
 
@@ -817,16 +572,205 @@ func TestNameIDMappingRefusesReplay(t *testing.T) {
 	assert.True(t, strings.HasPrefix(store.keys[0], replayKindNameIDMappingRequest+":"))
 	assert.Len(t, f.provider.calls, 1)
 
-	// The same request again gets no identifier, and the provider is not asked.
 	result = serve(signed.Copy())
 	result.checkNoIdentifier(t, StatusRequester, StatusRequestDenied)
 	assert.Equal(t, result.Response.InResponseTo, request.ID)
 	assert.Len(t, f.provider.calls, 1)
 
-	// If the store fails nothing is known about a request, and it is refused.
 	store.err = errors.New("store down")
 	request.ID = "id-another-request"
 
 	serve(signTestElement(t, f.a, request.Element())).checkNoIdentifier(t, StatusResponder, "")
 	assert.Len(t, f.provider.calls, 1)
+}
+
+type nameIDMappingProvider struct {
+	DefaultNameIDProvider
+
+	mapped map[string]map[string]NameID
+	calls  []IdpNameIDMappingRequest
+	err    error
+}
+
+func (p *nameIDMappingProvider) MapNameID(_ *http.Request, req *IdpNameIDMappingRequest) (*NameID, error) {
+	p.calls = append(p.calls, *req)
+
+	if p.err != nil {
+		return nil, p.err
+	}
+
+	targets, ok := p.mapped[req.Request.NameID.Value]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrUnknownPrincipal, req.Request.NameID.Value)
+	}
+
+	nameID, ok := targets[req.TargetMetadata.EntityID]
+	if !ok {
+		return nil, fmt.Errorf("%w: no identifier for the target", ErrInvalidNameIDPolicy)
+	}
+
+	return &nameID, nil
+}
+
+type nameIDMappingFixture struct {
+	test     *IdentityProviderTest
+	provider *nameIDMappingProvider
+	a, b, c  *ServiceProvider
+}
+
+func newNameIDMappingFixture(t *testing.T) *nameIDMappingFixture {
+	t.Helper()
+
+	test := signatureTestIDP(t)
+	test.IDP.Observer = logObserver(io.Discard)
+	test.IDP.NameIDMappingURL = mustParseURL(nameIDMappingTestURL)
+
+	f := &nameIDMappingFixture{test: test, a: &test.SP}
+
+	other := func(name string) *ServiceProvider {
+		sp := test.SP
+		sp.MetadataURL = mustParseURL("https://" + name + ".example.com/saml2/metadata")
+		sp.AcsURL = mustParseURL("https://" + name + ".example.com/saml2/acs")
+		sp.Key, sp.Certificate = propagationServiceProviderKey(t)
+
+		return &sp
+	}
+
+	f.b, f.c = other("sp-b"), other("sp-c")
+
+	f.provider = &nameIDMappingProvider{mapped: map[string]map[string]NameID{
+		"p-alice": {
+			f.a.MetadataURL.String(): {Format: string(EmailAddressNameIDFormat), Value: "alice@example.com"},
+			f.b.MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "b-alice", SPProvidedID: "b-alias"},
+			f.c.MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "c-alice"},
+		},
+	}}
+	test.IDP.NameIDProvider = f.provider
+	test.IDP.NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
+		f.a.MetadataURL.String(): {f.b.MetadataURL.String()},
+	}}
+
+	for _, sp := range []*ServiceProvider{f.a, f.b, f.c} {
+		sp.IDPMetadata = test.IDP.Metadata()
+	}
+
+	nameIDTestServiceProviders(test, nil, f.a, f.b, f.c)
+
+	return f
+}
+
+type nameIDMappingOptions struct {
+	mutate func(*NameIDMappingRequest)
+
+	mutateEl func(*etree.Element)
+
+	signer *ServiceProvider
+
+	unsigned bool
+}
+
+type nameIDMappingResult struct {
+	Response *NameIDMappingResponse
+
+	Element *etree.Element
+
+	RequestID string
+}
+
+func (f *nameIDMappingFixture) send(t *testing.T, opts nameIDMappingOptions) nameIDMappingResult {
+	t.Helper()
+
+	target := f.b.MetadataURL.String()
+
+	request := &NameIDMappingRequest{
+		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
+		Version:      "2.0",
+		IssueInstant: TimeNow(),
+		Destination:  nameIDMappingTestURL,
+		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
+		NameID:       testNameID(f.test, f.a),
+		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
+	}
+
+	if opts.mutate != nil {
+		opts.mutate(request)
+	}
+
+	el := request.Element()
+
+	if opts.mutateEl != nil {
+		opts.mutateEl(el)
+	}
+
+	el = signTestElement(t, testSigner(f.a, opts.signer, opts.unsigned), el)
+
+	w := httptest.NewRecorder()
+	f.test.IDP.ServeNameIDMapping(w, nameIDTestSOAPPost(t, nameIDMappingTestURL, el))
+
+	result := nameIDMappingResult{RequestID: request.ID, Response: &NameIDMappingResponse{}}
+
+	result.Element = nameIDTestSOAPMessage(t, w, "NameIDMappingResponse")
+	require.NoError(t, unmarshalElement(result.Element, result.Response))
+
+	assert.Equal(t, result.Response.Version, "2.0")
+	require.NotNil(t, result.Response.Issuer)
+	assert.Equal(t, result.Response.Issuer.Value, f.test.IDP.MetadataURL.String())
+	assert.Equal(t, result.Response.Issuer.Format, string(EntityNameIDFormat))
+	assert.Equal(t, result.Response.Destination, "")
+
+	return result
+}
+
+func (result nameIDMappingResult) checkNoIdentifier(t *testing.T, top, second string) {
+	t.Helper()
+
+	checkStatus(t, result.Response.Status, top, second)
+
+	assert.Nil(t, result.Element.FindElement("./EncryptedID"))
+
+	nameIDs := result.Element.FindElements("./NameID")
+	if assert.Len(t, nameIDs, 1) {
+		assert.Equal(t, nameIDs[0].Text(), "")
+
+		for _, attr := range nameIDs[0].Attr {
+			assert.True(t, attr.Space == "xmlns" || attr.Key == "xmlns", "attribute %s", attr.Key)
+		}
+	}
+
+	assert.False(t, strings.Contains(elementToString(result.Element), "alice"))
+}
+
+type recordingMappingPolicy struct {
+	requester, target string
+	allow             bool
+}
+
+func (p *recordingMappingPolicy) AllowNameIDMapping(_ *http.Request, requester, target *EntityDescriptor) bool {
+	p.requester, p.target = requester.EntityID, target.EntityID
+
+	return p.allow
+}
+
+type alwaysMappingProvider struct {
+	DefaultNameIDProvider
+	calls  int
+	nameID NameID
+}
+
+func (p *alwaysMappingProvider) MapNameID(*http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
+	p.calls++
+
+	if p.nameID.Value == "" {
+		return &NameID{Format: string(PersistentNameIDFormat), Value: "b-alice"}, nil
+	}
+
+	nameID := p.nameID
+
+	return &nameID, nil
+}
+
+type nilMappingProvider struct{ DefaultNameIDProvider }
+
+func (nilMappingProvider) MapNameID(*http.Request, *IdpNameIDMappingRequest) (*NameID, error) {
+	return nil, nil
 }

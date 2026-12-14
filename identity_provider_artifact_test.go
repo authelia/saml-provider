@@ -30,267 +30,18 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-const artifactTestURL = "https://idp.example.com/saml/artifact"
-
-// artifactTestIDP is signatureTestIDP with an artifact resolution URL, a session for every request, random
-// numbers that don't repeat, and a logger which keeps what the identity provider logs.
-func artifactTestIDP(t *testing.T) (*IdentityProviderTest, *bytes.Buffer) {
-	t.Helper()
-
-	test := signatureTestIDP(t)
-	useSession(test)
-
-	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
-
-	t.Cleanup(func() { RandReader, xmlenc.RandReader = previousRand, previousEncryptionRand })
-
-	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
-
-	logs := &bytes.Buffer{}
-
-	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
-	test.IDP.Observer = logObserver(logs)
-	test.SP.IDPMetadata = test.IDP.Metadata()
-
-	return test, logs
-}
-
-// artifactSSO sends the signed AuthnRequest of sp, which asks for the HTTP-Artifact binding, to the identity
-// provider, and returns the response and the ID of the request.
-func artifactSSO(t *testing.T, test *IdentityProviderTest, sp *ServiceProvider, mutate func(*AuthnRequest)) (*httptest.ResponseRecorder, string) {
-	t.Helper()
-
-	body := signedPostBody(t, sp, func(request *AuthnRequest) {
-		request.ProtocolBinding = HTTPArtifactBinding
-
-		if mutate != nil {
-			mutate(request)
-		}
-	})
-
-	return serveSSO(test, replayPostRequest(body, url.Values{"RelayState": {"relay state&"}})), authnRequestID(t, body)
-}
-
-// redirectedArtifact returns the location that w redirects to, and the artifact in its query.
-func redirectedArtifact(t *testing.T, w *httptest.ResponseRecorder) (*url.URL, string) {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusFound, "body: %s", w.Body.String())
-	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
-	assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
-
-	location, err := url.Parse(w.Header().Get("Location"))
-	require.NoError(t, err)
-
-	artifact := location.Query().Get("SAMLart")
-	require.True(t, artifact != "")
-
-	return location, artifact
-}
-
-// postedArtifact returns the controls of the form in w, which posts an artifact, the default encoding.
-func postedArtifact(t *testing.T, w *httptest.ResponseRecorder) url.Values {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-	assert.Equal(t, w.Header().Get("Location"), "")
-	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
-	assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
-
-	body := w.Body.String()
-	form := url.Values{}
-
-	for _, name := range []string{"SAMLart", "RelayState"} {
-		marker := `<input type="hidden" name="` + name + `" value="`
-
-		start := strings.Index(body, marker)
-		if start < 0 {
-			continue
-		}
-
-		value, _, _ := strings.Cut(body[start+len(marker):], `"`)
-		form.Set(name, html.UnescapeString(value))
-	}
-
-	require.True(t, form.Get("SAMLart") != "", "body: %s", body)
-
-	return form
-}
-
-// issueTestArtifact has the identity provider answer a request of sp by artifact, and returns the artifact and
-// the ID of the request.
-func issueTestArtifact(t *testing.T, test *IdentityProviderTest, sp *ServiceProvider) (string, string) {
-	t.Helper()
-
-	w, id := artifactSSO(t, test, sp, nil)
-
-	if test.IDP.ArtifactRedirectEncoding {
-		_, artifact := redirectedArtifact(t, w)
-
-		return artifact, id
-	}
-
-	return postedArtifact(t, w).Get("SAMLart"), id
-}
-
-// artifactResolvePost returns a SOAP POST of the ArtifactResolve of sp for artifact, after mutate has changed it
-// and signed if sp has a SignatureMethod, and its ID.
-func artifactResolvePost(t *testing.T, sp *ServiceProvider, artifact string, mutate func(*ArtifactResolve)) (*http.Request, string) {
-	t.Helper()
-
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	request, err := unsigned.MakeArtifactResolveRequest(artifact)
-	require.NoError(t, err)
-
-	if mutate != nil {
-		mutate(request)
-	}
-
-	if sp.SignatureMethod != "" {
-		require.NoError(t, sp.SignArtifactResolve(request))
-	}
-
-	return artifactSOAPPost(soapLogoutEnvelope(t, request.Element())), request.ID
-}
-
-func artifactSOAPPost(body []byte) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, artifactTestURL, bytes.NewReader(body))
-	r.Header.Set("Content-Type", "text/xml")
-
-	return r
-}
-
-func serveArtifactResolution(test *IdentityProviderTest, r *http.Request) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	test.IDP.ServeArtifactResolution(w, r)
-
-	return w
-}
-
-// artifactResponse returns the ArtifactResponse in the SOAP envelope of w, whose signature it verifies, and the
-// message in it, or nil.
-func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*ArtifactResponse, *etree.Element) {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	envelope := soapTestParseResponse(t, w)
-
-	var body *etree.Element
-
-	for _, child := range envelope.ChildElements() {
-		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
-			body = child
-		}
-	}
-
-	require.NotNil(t, body)
-	require.Len(t, body.ChildElements(), 1)
-
-	el := detachSOAPBodyChild(body.ChildElements()[0])
-	require.Equal(t, el.Tag, "ArtifactResponse")
-
-	// SAMLCore §3.2.2: Issuer, Signature, Extensions, Status, and then the message.
-	names := make([]string, 0, 4)
-	for _, child := range el.ChildElements() {
-		names = append(names, child.Tag)
-	}
-
-	require.True(t, len(names) >= 3)
-	assert.Equal(t, names[:3], []string{"Issuer", "Signature", "Status"})
-
-	verified, err := verifyEnvelopedSignature(el, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
-	require.NoError(t, err)
-
-	response := &ArtifactResponse{}
-	require.NoError(t, unmarshalElement(verified, response))
-
-	assert.Equal(t, response.Version, "2.0")
-	require.NotNil(t, response.Issuer)
-	assert.Equal(t, response.Issuer.Value, "https://idp.example.com/saml/metadata")
-	assert.True(t, statusSaysNothingOfTheRequest(response.Status))
-	assert.Equal(t, verified.SelectAttrValue("Destination", ""), "")
-
-	var message *etree.Element
-
-	// The content that the signature covers, which is without the signature.
-	for _, child := range verified.ChildElements() {
-		if child.Tag == "Issuer" || child.Tag == "Status" {
-			continue
-		}
-
-		require.True(t, message == nil, "more than one message")
-
-		message = child
-	}
-
-	return response, message
-}
-
-// assertEmptyArtifactResponse checks that w is an empty response to the request with the ID: Success and no
-// message (SAMLCore §3.5.3).
-func assertEmptyArtifactResponse(t *testing.T, w *httptest.ResponseRecorder, id string) {
-	t.Helper()
-
-	response, message := artifactResponse(t, w)
-
-	assert.Equal(t, response.InResponseTo, id)
-	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
-	assert.Nil(t, response.Status.StatusCode.StatusCode)
-	assert.True(t, message == nil, "the response has a message")
-}
-
-// assertResolvedArtifactResponse checks that w is a Success response to the request with the ID, with a Response
-// to the AuthnRequest with the ID inResponseTo.
-func assertResolvedArtifactResponse(t *testing.T, w *httptest.ResponseRecorder, id, inResponseTo string) *etree.Element {
-	t.Helper()
-
-	response, message := artifactResponse(t, w)
-
-	assert.Equal(t, response.InResponseTo, id)
-	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
-	require.True(t, message != nil, "the response has no message")
-	assert.Equal(t, message.Tag, "Response")
-	assert.Equal(t, message.SelectAttrValue("InResponseTo", ""), inResponseTo)
-	require.NotNil(t, response.Response)
-	assert.Equal(t, response.Response.Status.StatusCode.Value, StatusSuccess)
-
-	return message
-}
-
-func assertArtifactResponseStatus(t *testing.T, w *httptest.ResponseRecorder, id, top, second string) {
-	t.Helper()
-
-	response, message := artifactResponse(t, w)
-
-	assert.Equal(t, response.InResponseTo, id)
-	assert.Equal(t, response.Status.StatusCode.Value, top)
-
-	if second == "" {
-		assert.Nil(t, response.Status.StatusCode.StatusCode)
-	} else {
-		require.NotNil(t, response.Status.StatusCode.StatusCode)
-		assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
-	}
-
-	assert.True(t, message == nil, "the response has a message")
-}
-
 func TestArtifactString(t *testing.T) {
 	artifact := Artifact{EndpointIndex: 0x0102, SourceID: ArtifactSourceID("https://idp.example.com/saml/metadata")}
 	for i := range artifact.MessageHandle {
 		artifact.MessageHandle[i] = byte(0xa0 + i)
 	}
 
-	// SAMLBind §3.6.4: the SourceID is the SHA-1 hash of the entity ID, not encoded.
 	sourceID := sha1.Sum([]byte("https://idp.example.com/saml/metadata")) //nolint:gosec // As above.
 	assert.Equal(t, artifact.SourceID, sourceID)
 
 	buf, err := base64.StdEncoding.DecodeString(artifact.String())
 	require.NoError(t, err)
 
-	// SAMLBind §3.6.4.2: TypeCode 0x0004, EndpointIndex, SourceID and MessageHandle of 20 bytes each.
 	require.Len(t, buf, 44)
 	assert.Equal(t, buf[:4], []byte{0x00, 0x04, 0x01, 0x02})
 	assert.Equal(t, buf[4:24], sourceID[:])
@@ -347,7 +98,6 @@ func TestMemoryArtifactStore(t *testing.T) {
 	message := []byte("<message/>")
 	require.NoError(t, store.SaveArtifact(ctx, "a", ArtifactEntry{ServiceProviderEntityID: "sp", Message: message, Expires: TimeNow().Add(time.Minute)}))
 
-	// The store keeps its own copy, and gives out copies.
 	message[0] = '!'
 
 	entry, err = store.GetArtifact(ctx, "a")
@@ -363,7 +113,6 @@ func TestMemoryArtifactStore(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(entry.Message), "<message/>")
 
-	// It never forgets a message that has not expired to make room for another.
 	require.NoError(t, store.SaveArtifact(ctx, "b", ArtifactEntry{Expires: TimeNow().Add(2 * time.Minute)}))
 	assert.True(t, errors.Is(store.SaveArtifact(ctx, "c", ArtifactEntry{Expires: TimeNow().Add(time.Minute)}), ErrArtifactStoreFull))
 	assert.Equal(t, store.Len(), 2)
@@ -372,7 +121,6 @@ func TestMemoryArtifactStore(t *testing.T) {
 	require.NoError(t, store.DeleteArtifact(ctx, "b"))
 	require.NoError(t, store.SaveArtifact(ctx, "b", ArtifactEntry{Expires: TimeNow().Add(2 * time.Minute)}))
 
-	// A message that has expired is not returned, and makes room.
 	advance(time.Minute)
 
 	entry, err = store.GetArtifact(ctx, "a")
@@ -425,7 +173,6 @@ func TestIdentityProviderDefaultArtifactStore(t *testing.T) {
 	require.NotNil(t, store)
 	assert.True(t, store == idp.artifactStore())
 
-	// A copy made after first use shares the store, and go vet accepts the copy.
 	clone := *idp
 	assert.True(t, clone.artifactStore() == store)
 
@@ -442,7 +189,6 @@ func TestIdentityProviderDefaultArtifactStore(t *testing.T) {
 func TestMetadataArtifactResolutionService(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
-	// It is not listed unless it is served.
 	assert.Len(t, test.IDP.Metadata().IDPSSODescriptors[0].ArtifactResolutionServices, 0)
 
 	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
@@ -450,7 +196,6 @@ func TestMetadataArtifactResolutionService(t *testing.T) {
 	buf, err := xml.Marshal(test.IDP.Metadata())
 	require.NoError(t, err)
 
-	// SAMLMeta §2.4.2: an indexed endpoint of the SSO descriptor, on the SOAP binding (SAMLProf §5.5).
 	assert.Contains(t, string(buf), `<ArtifactResolutionService Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://idp.example.com/saml/artifact" index="0"></ArtifactResolutionService>`)
 
 	var parsed EntityDescriptor
@@ -460,12 +205,10 @@ func TestMetadataArtifactResolutionService(t *testing.T) {
 		{Binding: SOAPBinding, Location: artifactTestURL, Index: 0},
 	})
 
-	// Requests are not received by artifact, so the SSO service doesn't list the binding.
 	for _, endpoint := range parsed.IDPSSODescriptors[0].SingleSignOnServices {
 		assert.True(t, endpoint.Binding != HTTPArtifactBinding)
 	}
 
-	// The service provider of this package finds it.
 	test.SP.IDPMetadata = &parsed
 	assert.Equal(t, test.SP.GetArtifactBindingLocation(SOAPBinding), artifactTestURL)
 }
@@ -483,27 +226,8 @@ func TestHandlerServesArtifactResolution(t *testing.T) {
 	test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, artifactTestURL, nil))
 	assert.Equal(t, w.Code, http.StatusNotFound)
 
-	// Nor does the handler itself answer when it is mounted without the URL.
 	r, _ := artifactResolvePost(t, &test.SP, Artifact{}.String(), nil)
 	assert.Equal(t, serveArtifactResolution(test, r).Code, http.StatusNotFound)
-}
-
-// artifactACSMetadata returns the metadata of the service provider with these assertion consumer services.
-func artifactACSMetadata(test *IdentityProviderTest, endpoints ...IndexedEndpoint) {
-	sp := test.SP
-
-	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if serviceProviderID != sp.MetadataURL.String() {
-				return nil, os.ErrNotExist
-			}
-
-			metadata := sp.Metadata()
-			metadata.SPSSODescriptors[0].AssertionConsumerServices = endpoints
-
-			return metadata, nil
-		},
-	}
 }
 
 func TestArtifactACSSelection(t *testing.T) {
@@ -525,9 +249,7 @@ func TestArtifactACSSelection(t *testing.T) {
 	}
 
 	type want struct {
-		binding, location string
-		// refused means that Validate fails without an endpoint, and unsupported that it fails with the
-		// UnsupportedBinding status for the endpoint.
+		binding, location    string
 		refused, unsupported bool
 	}
 
@@ -740,8 +462,6 @@ func TestServeSSODeliversResponseByArtifactRedirect(t *testing.T) {
 
 	location, value := redirectedArtifact(t, w)
 
-	// SAMLBind §3.6.3.2: the artifact and the RelayState are added to the query of the endpoint, and nothing of
-	// the response is.
 	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, "https://sp.example.com/saml2/acs")
 	assert.Equal(t, location.Query(), url.Values{
 		"via":        {"artifact"},
@@ -755,7 +475,6 @@ func TestServeSSODeliversResponseByArtifactRedirect(t *testing.T) {
 	assert.Equal(t, artifact.EndpointIndex, uint16(0))
 	assert.Equal(t, artifact.SourceID, ArtifactSourceID("https://idp.example.com/saml/metadata"))
 
-	// The response waits in the store for the service provider it is for, under a key that is not the artifact.
 	assert.Equal(t, store.Len(), 1)
 
 	key := test.IDP.artifactKey(artifact)
@@ -809,8 +528,6 @@ func TestServeSSODeliversResponseByArtifactForm(t *testing.T) {
 	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
 	assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
 
-	// SAMLBind §3.6.3.3: a form posted to the endpoint, with the artifact and the RelayState in hidden controls,
-	// escaped. It is the default, as it keeps the artifact out of the URL: nothing is redirected.
 	assert.Equal(t, w.Header().Get("Location"), "")
 
 	body := w.Body.String()
@@ -852,45 +569,10 @@ func TestServeSSODeliversErrorResponseByArtifact(t *testing.T) {
 	assert.True(t, response.Response.Assertion == nil && response.Response.EncryptedAssertion == nil)
 }
 
-// failingArtifactStore is an ArtifactStore whose operations fail with the errors that are set, and otherwise
-// those of a MemoryArtifactStore.
-type failingArtifactStore struct {
-	*MemoryArtifactStore
-	saveErr, getErr, deleteErr error
-	deleted                    []string
-}
-
-func (s *failingArtifactStore) SaveArtifact(ctx context.Context, key string, entry ArtifactEntry) error {
-	if s.saveErr != nil {
-		return s.saveErr
-	}
-
-	return s.MemoryArtifactStore.SaveArtifact(ctx, key, entry)
-}
-
-func (s *failingArtifactStore) GetArtifact(ctx context.Context, key string) (*ArtifactEntry, error) {
-	if s.getErr != nil {
-		return nil, s.getErr
-	}
-
-	return s.MemoryArtifactStore.GetArtifact(ctx, key)
-}
-
-func (s *failingArtifactStore) DeleteArtifact(ctx context.Context, key string) error {
-	s.deleted = append(s.deleted, key)
-
-	if s.deleteErr != nil {
-		return s.deleteErr
-	}
-
-	return s.MemoryArtifactStore.DeleteArtifact(ctx, key)
-}
-
 func TestServeSSOArtifactStoreFailure(t *testing.T) {
 	test, logs := artifactTestIDP(t)
 	test.IDP.ArtifactStore = &failingArtifactStore{MemoryArtifactStore: NewMemoryArtifactStore(0), saveErr: errors.New("store down")}
 
-	// The error response can't be delivered by artifact either, so nothing is sent to the service provider.
 	w, _ := artifactSSO(t, test, &test.SP, nil)
 	assert.Equal(t, w.Code, http.StatusInternalServerError)
 	assert.Equal(t, w.Header().Get("Location"), "")
@@ -918,8 +600,6 @@ func TestWriteResponseDeletesArtifactThatIsNotSent(t *testing.T) {
 
 	w := httptest.NewRecorder()
 
-	// The participant can't be recorded, as when a logout of the session has begun, so no artifact is sent,
-	// and the response it stands for doesn't stay behind.
 	err = req.WriteResponse(w)
 	assert.True(t, errors.Is(err, ErrResponseNotBuilt))
 	assert.True(t, errors.Is(err, ErrSessionParticipantsClosed))
@@ -942,7 +622,6 @@ func TestPostBindingRefusesArtifactEndpoint(t *testing.T) {
 	_, err = req.PostBinding()
 	assert.ErrorContains(t, err, "unsupported binding")
 
-	// And the artifact binding refuses any other endpoint, or to work without a resolution service.
 	delivery, err := req.ArtifactBinding()
 	require.NoError(t, err)
 	assert.Equal(t, delivery.URL, "https://sp.example.com/saml2/acs")
@@ -984,12 +663,10 @@ func TestServeArtifactResolution(t *testing.T) {
 	r, id := artifactResolvePost(t, &test.SP, artifact, nil)
 	message := assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 
-	// The message is the signed Response that the POST binding would have delivered, unchanged.
 	_, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 	assert.Equal(t, message.SelectAttrValue("Destination", ""), "https://sp.example.com/saml2/acs")
 
-	// It is deleted once it is resolved.
 	assert.Equal(t, test.IDP.artifactStore().(*MemoryArtifactStore).Len(), 0)
 	assert.Equal(t, logs.String(), "")
 }
@@ -1011,7 +688,6 @@ func TestServeArtifactResolutionResolvesOnce(t *testing.T) {
 	r, id := artifactResolvePost(t, &test.SP, artifact, nil)
 	assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 
-	// SAMLCore §3.5.3: any later request with the same artifact, by any requester, gets an empty response.
 	b := soapLogoutServiceProviderB(t, test)
 
 	for _, sp := range []*ServiceProvider{&test.SP, b, &test.SP} {
@@ -1025,7 +701,6 @@ func TestServeArtifactResolutionResolvesOnce(t *testing.T) {
 func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	test, _ := artifactTestIDP(t)
 
-	// A store that fails to delete, as a shared one might: the ReplayStore still makes the artifact single use.
 	store := &failingArtifactStore{MemoryArtifactStore: NewMemoryArtifactStore(0), deleteErr: errors.New("store down")}
 	test.IDP.ArtifactStore = store
 
@@ -1039,14 +714,12 @@ func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 	assert.Equal(t, store.Len(), 1)
 
-	// The artifact is recorded under the key of its message, until it expires and the clocks may differ.
 	parsed, err := ParseArtifact(artifact)
 	require.NoError(t, err)
 	require.Equal(t, replay.calls(), before+1)
 	assert.Equal(t, replay.keys[before], test.IDP.artifactKey(parsed))
 	assert.True(t, replay.expiries[before].Equal(TimeNow().Add(DefaultArtifactLifetime+defaultMaxClockSkew)))
 
-	// Another instance, which shares both stores.
 	other := test.IDP
 
 	r, id = artifactResolvePost(t, &test.SP, artifact, nil)
@@ -1103,19 +776,15 @@ func TestServeArtifactResolutionRefusesAnotherServiceProvider(t *testing.T) {
 
 	artifact, _ := issueTestArtifact(t, test, &test.SP)
 
-	// SAMLProf §4.1.4.4, SAMLSec §6.5.3: B is registered and its signature is valid, but the response was not
-	// issued to it.
 	r, id := artifactResolvePost(t, b, artifact, nil)
 	assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
 	assert.Contains(t, logs.String(),
 		"https://sp-b.example.com/saml2/metadata sent an artifact that was issued for https://sp.example.com/saml2/metadata")
 
-	// An artifact that another party holds is no longer safe to resolve for anyone.
 	r, id = artifactResolvePost(t, &test.SP, artifact, nil)
 	assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
 	assert.Equal(t, test.IDP.artifactStore().(*MemoryArtifactStore).Len(), 0)
 
-	// B resolves the artifacts of its own responses.
 	artifact, authnRequestID := issueTestArtifact(t, test, b)
 	r, id = artifactResolvePost(t, b, artifact, nil)
 	assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
@@ -1126,8 +795,7 @@ func TestServeArtifactResolutionExpiredArtifact(t *testing.T) {
 		store func() ArtifactStore
 	}{
 		"store forgets": {store: func() ArtifactStore { return NewMemoryArtifactStore(0) }},
-		// A store may return an entry that has expired: the identity provider checks.
-		"store keeps": {store: func() ArtifactStore { return &keepingArtifactStore{entries: map[string]ArtifactEntry{}} }},
+		"store keeps":   {store: func() ArtifactStore { return &keepingArtifactStore{entries: map[string]ArtifactEntry{}} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
@@ -1151,41 +819,6 @@ func TestServeArtifactResolutionExpiredArtifact(t *testing.T) {
 	}
 }
 
-// keepingArtifactStore is an ArtifactStore which never forgets an entry by itself.
-type keepingArtifactStore struct {
-	mu      sync.Mutex
-	entries map[string]ArtifactEntry
-}
-
-func (s *keepingArtifactStore) SaveArtifact(_ context.Context, key string, entry ArtifactEntry) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.entries[key] = entry
-
-	return nil
-}
-
-func (s *keepingArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if entry, ok := s.entries[key]; ok {
-		return &entry, nil
-	}
-
-	return nil, nil
-}
-
-func (s *keepingArtifactStore) DeleteArtifact(_ context.Context, key string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.entries, key)
-
-	return nil
-}
-
 func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 	type fixture struct {
 		test     *IdentityProviderTest
@@ -1196,11 +829,9 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 	unknown := Artifact{SourceID: ArtifactSourceID("https://idp.example.com/saml/metadata"), MessageHandle: [20]byte{1, 2, 3}}
 
 	for name, tc := range map[string]struct {
-		// request returns the request to send for the artifact that was issued.
 		request func(t *testing.T, f *fixture) (*http.Request, string)
-		// usable reports whether the artifact can still be resolved afterwards.
-		usable bool
-		logged string
+		usable  bool
+		logged  string
 	}{
 		"unknown artifact": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
@@ -1242,7 +873,6 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 			usable: true,
 			logged: "malformed artifact",
 		},
-		// SAMLBind §3.6.5.2 and SAMLCore §3.5.3: the requester must authenticate itself as the recipient.
 		"unsigned": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				unsigned := f.test.SP
@@ -1325,12 +955,9 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 
 			r, id := tc.request(t, &fixture{test: test, artifact: artifact})
 
-			// SAMLBind §3.6.6: a Success status, even though the message is not returned.
 			assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
 			assert.Contains(t, logs.String(), tc.logged)
 
-			// Nothing is recorded for a request that is refused, so only the holder of a real artifact that
-			// is authenticated can add to the replay store.
 			assert.Equal(t, replay.calls(), recorded)
 
 			r, id = artifactResolvePost(t, &test.SP, artifact, nil)
@@ -1380,7 +1007,6 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		r, id := artifactResolvePost(t, &test.SP, artifact, func(request *ArtifactResolve) { request.Issuer = nil })
 		assertArtifactResponseStatus(t, serveArtifactResolution(test, r), id, StatusRequester, "")
 
-		// Nothing of the request is logged before its sender is verified.
 		assert.False(t, strings.Contains(logs.String(), id))
 		assert.False(t, strings.Contains(logs.String(), artifact))
 	})
@@ -1401,7 +1027,6 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 
 		r, _ := artifactResolvePost(t, &test.SP, artifact, func(request *ArtifactResolve) { request.ID = "an id" })
 
-		// The ID can't be echoed.
 		assertArtifactResponseStatus(t, serveArtifactResolution(test, r), "", StatusRequester, "")
 		assert.False(t, strings.Contains(logs.String(), "an id"))
 	})
@@ -1427,7 +1052,6 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		w := serveArtifactResolution(test, r)
 		assertArtifactResponseStatus(t, w, id, StatusResponder, "")
 
-		// SAMLCore §3.2.2.4 lets a status carry a message, but an internal error is never put in one.
 		assert.False(t, strings.Contains(w.Body.String(), "database down"))
 		assert.Contains(t, logs.String(), "database down")
 	})
@@ -1447,7 +1071,6 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assertArtifactResponseStatus(t, w, id, StatusResponder, "")
 		assert.False(t, strings.Contains(w.Body.String(), "store down"))
 
-		// The artifact was not used up.
 		store.getErr = nil
 
 		r, id = artifactResolvePost(t, &test.SP, artifact, nil)
@@ -1464,7 +1087,6 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 
 		replay.err = errors.New("replay store down")
 
-		// Without the store the artifact can't be known to be unused, so the message is not given out.
 		r, id := artifactResolvePost(t, &test.SP, artifact, nil)
 		w := serveArtifactResolution(test, r)
 		assertArtifactResponseStatus(t, w, id, StatusResponder, "")
@@ -1490,7 +1112,6 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 func TestServeArtifactResolutionFaults(t *testing.T) {
 	test, _ := artifactTestIDP(t)
 
-	// SAMLBind §3.2.3.3: a problem with the SOAP message itself is a fault.
 	r := artifactSOAPPost([]byte("<not-soap/>"))
 	w := serveArtifactResolution(test, r)
 	assert.Equal(t, soapFaultCode(t, w), "soapenv:Client")
@@ -1504,77 +1125,10 @@ func TestServeArtifactResolutionFaults(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 	assert.Equal(t, w.Header().Get("Allow"), http.MethodPost)
 
-	// The response can't be signed.
 	test.IDP.Key = nil
 
 	r, _ = artifactResolvePost(t, &test.SP, Artifact{}.String(), nil)
 	assert.Equal(t, soapFaultCode(t, serveArtifactResolution(test, r)), "soapenv:Server")
-}
-
-// artifactEndToEnd runs Web Browser SSO between the service provider and the identity provider of this package
-// with the response delivered by artifact, and returns the assertion the service provider accepts.
-func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buffer) {
-	t.Helper()
-
-	// The service provider resolves the artifact at the identity provider over HTTP.
-	server := httptest.NewServer(test.IDP.Handler())
-	t.Cleanup(server.Close)
-
-	test.IDP.ArtifactResolutionURL = mustParseURL(server.URL + "/saml/artifact")
-	server.Config.Handler = test.IDP.Handler()
-	test.SP.IDPMetadata = test.IDP.Metadata()
-
-	require.Equal(t, test.SP.GetArtifactBindingLocation(SOAPBinding), server.URL+"/saml/artifact")
-
-	// The service provider asks for the response at its artifact endpoint.
-	request, err := test.SP.MakeAuthenticationRequest(test.SP.GetSSOBindingLocation(HTTPRedirectBinding), HTTPRedirectBinding, HTTPArtifactBinding)
-	require.NoError(t, err)
-
-	redirect, err := request.Redirect("relay-state", &test.SP)
-	require.NoError(t, err)
-
-	// The browser takes the request to the identity provider, which answers with an artifact.
-	w := serveSSO(test, httptest.NewRequest(http.MethodGet, redirect.String(), nil))
-
-	var acs *http.Request
-
-	if test.IDP.ArtifactRedirectEncoding {
-		location, _ := redirectedArtifact(t, w)
-		acs = httptest.NewRequest(http.MethodGet, location.String(), nil)
-	} else {
-		acs = httptest.NewRequest(http.MethodPost, test.SP.AcsURL.String(), strings.NewReader(postedArtifact(t, w).Encode()))
-		acs.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-
-	// The browser takes the artifact to the service provider, which resolves it and accepts the assertion.
-	require.NoError(t, acs.ParseForm())
-	assert.Equal(t, acs.Form.Get("RelayState"), "relay-state")
-
-	assertion, err := test.SP.ParseResponse(acs, []string{request.ID})
-	if err != nil {
-		var invalid *InvalidResponseError
-		if errors.As(err, &invalid) {
-			t.Fatalf("the service provider refused the response: %v\nidentity provider log: %s", invalid.PrivateErr, logs)
-		}
-	}
-
-	require.NoError(t, err)
-	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
-	assert.Equal(t, assertion.Issuer.Value, "https://idp.example.com/saml/metadata")
-
-	// SAMLProf §4.1.4.2: the bearer confirmation is for the endpoint that the artifact was delivered to.
-	require.Len(t, assertion.Subject.SubjectConfirmations, 1)
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].Method, bearerSubjectConfirmationMethod)
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, test.SP.AcsURL.String())
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo, request.ID)
-
-	// The artifact is used up: presenting it to the service provider again resolves to nothing.
-	replayed := httptest.NewRequest(http.MethodGet, test.SP.AcsURL.String()+"?"+url.Values{"SAMLart": {acs.Form.Get("SAMLart")}}.Encode(), nil)
-	require.NoError(t, replayed.ParseForm())
-
-	_, err = test.SP.ParseResponse(replayed, []string{request.ID})
-	assert.NotNil(t, err)
-	assert.Contains(t, logs.String(), "unknown, expired or already resolved")
 }
 
 func TestArtifactEndToEnd(t *testing.T) {
@@ -1596,7 +1150,6 @@ func TestArtifactEndToEnd(t *testing.T) {
 
 		sp := &test.SP
 
-		// A service provider that publishes no encryption key gets the assertion signed and in the clear.
 		test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
 				if serviceProviderID != sp.MetadataURL.String() {
@@ -1617,4 +1170,372 @@ func TestArtifactEndToEnd(t *testing.T) {
 
 		artifactEndToEnd(t, test, logs)
 	})
+}
+
+func artifactTestIDP(t *testing.T) (*IdentityProviderTest, *bytes.Buffer) {
+	t.Helper()
+
+	test := signatureTestIDP(t)
+	useSession(test)
+
+	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
+
+	t.Cleanup(func() { RandReader, xmlenc.RandReader = previousRand, previousEncryptionRand })
+
+	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
+
+	logs := &bytes.Buffer{}
+
+	test.IDP.ArtifactResolutionURL = mustParseURL(artifactTestURL)
+	test.IDP.Observer = logObserver(logs)
+	test.SP.IDPMetadata = test.IDP.Metadata()
+
+	return test, logs
+}
+
+func artifactSSO(t *testing.T, test *IdentityProviderTest, sp *ServiceProvider, mutate func(*AuthnRequest)) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+
+	body := signedPostBody(t, sp, func(request *AuthnRequest) {
+		request.ProtocolBinding = HTTPArtifactBinding
+
+		if mutate != nil {
+			mutate(request)
+		}
+	})
+
+	return serveSSO(test, replayPostRequest(body, url.Values{"RelayState": {"relay state&"}})), authnRequestID(t, body)
+}
+
+func redirectedArtifact(t *testing.T, w *httptest.ResponseRecorder) (*url.URL, string) {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusFound, "body: %s", w.Body.String())
+	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
+	assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
+
+	location, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+
+	artifact := location.Query().Get("SAMLart")
+	require.True(t, artifact != "")
+
+	return location, artifact
+}
+
+func postedArtifact(t *testing.T, w *httptest.ResponseRecorder) url.Values {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+	assert.Equal(t, w.Header().Get("Location"), "")
+	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
+	assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
+
+	body := w.Body.String()
+	form := url.Values{}
+
+	for _, name := range []string{"SAMLart", "RelayState"} {
+		marker := `<input type="hidden" name="` + name + `" value="`
+
+		start := strings.Index(body, marker)
+		if start < 0 {
+			continue
+		}
+
+		value, _, _ := strings.Cut(body[start+len(marker):], `"`)
+		form.Set(name, html.UnescapeString(value))
+	}
+
+	require.True(t, form.Get("SAMLart") != "", "body: %s", body)
+
+	return form
+}
+
+func issueTestArtifact(t *testing.T, test *IdentityProviderTest, sp *ServiceProvider) (string, string) {
+	t.Helper()
+
+	w, id := artifactSSO(t, test, sp, nil)
+
+	if test.IDP.ArtifactRedirectEncoding {
+		_, artifact := redirectedArtifact(t, w)
+
+		return artifact, id
+	}
+
+	return postedArtifact(t, w).Get("SAMLart"), id
+}
+
+func artifactResolvePost(t *testing.T, sp *ServiceProvider, artifact string, mutate func(*ArtifactResolve)) (*http.Request, string) {
+	t.Helper()
+
+	unsigned := *sp
+	unsigned.SignatureMethod = ""
+	request, err := unsigned.MakeArtifactResolveRequest(artifact)
+	require.NoError(t, err)
+
+	if mutate != nil {
+		mutate(request)
+	}
+
+	if sp.SignatureMethod != "" {
+		require.NoError(t, sp.SignArtifactResolve(request))
+	}
+
+	return artifactSOAPPost(soapLogoutEnvelope(t, request.Element())), request.ID
+}
+
+func artifactSOAPPost(body []byte) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, artifactTestURL, bytes.NewReader(body))
+	r.Header.Set("Content-Type", "text/xml")
+
+	return r
+}
+
+func serveArtifactResolution(test *IdentityProviderTest, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	test.IDP.ServeArtifactResolution(w, r)
+
+	return w
+}
+
+func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*ArtifactResponse, *etree.Element) {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	envelope := soapTestParseResponse(t, w)
+
+	var body *etree.Element
+
+	for _, child := range envelope.ChildElements() {
+		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
+			body = child
+		}
+	}
+
+	require.NotNil(t, body)
+	require.Len(t, body.ChildElements(), 1)
+
+	el := detachSOAPBodyChild(body.ChildElements()[0])
+	require.Equal(t, el.Tag, "ArtifactResponse")
+
+	names := make([]string, 0, 4)
+	for _, child := range el.ChildElements() {
+		names = append(names, child.Tag)
+	}
+
+	require.True(t, len(names) >= 3)
+	assert.Equal(t, names[:3], []string{"Issuer", "Signature", "Status"})
+
+	verified, err := verifyEnvelopedSignature(el, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	require.NoError(t, err)
+
+	response := &ArtifactResponse{}
+	require.NoError(t, unmarshalElement(verified, response))
+
+	assert.Equal(t, response.Version, "2.0")
+	require.NotNil(t, response.Issuer)
+	assert.Equal(t, response.Issuer.Value, "https://idp.example.com/saml/metadata")
+	assert.True(t, statusSaysNothingOfTheRequest(response.Status))
+	assert.Equal(t, verified.SelectAttrValue("Destination", ""), "")
+
+	var message *etree.Element
+
+	for _, child := range verified.ChildElements() {
+		if child.Tag == "Issuer" || child.Tag == "Status" {
+			continue
+		}
+
+		require.True(t, message == nil, "more than one message")
+
+		message = child
+	}
+
+	return response, message
+}
+
+func assertEmptyArtifactResponse(t *testing.T, w *httptest.ResponseRecorder, id string) {
+	t.Helper()
+
+	response, message := artifactResponse(t, w)
+
+	assert.Equal(t, response.InResponseTo, id)
+	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
+	assert.Nil(t, response.Status.StatusCode.StatusCode)
+	assert.True(t, message == nil, "the response has a message")
+}
+
+func assertResolvedArtifactResponse(t *testing.T, w *httptest.ResponseRecorder, id, inResponseTo string) *etree.Element {
+	t.Helper()
+
+	response, message := artifactResponse(t, w)
+
+	assert.Equal(t, response.InResponseTo, id)
+	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
+	require.True(t, message != nil, "the response has no message")
+	assert.Equal(t, message.Tag, "Response")
+	assert.Equal(t, message.SelectAttrValue("InResponseTo", ""), inResponseTo)
+	require.NotNil(t, response.Response)
+	assert.Equal(t, response.Response.Status.StatusCode.Value, StatusSuccess)
+
+	return message
+}
+
+func assertArtifactResponseStatus(t *testing.T, w *httptest.ResponseRecorder, id, top, second string) {
+	t.Helper()
+
+	response, message := artifactResponse(t, w)
+
+	assert.Equal(t, response.InResponseTo, id)
+	assert.Equal(t, response.Status.StatusCode.Value, top)
+
+	if second == "" {
+		assert.Nil(t, response.Status.StatusCode.StatusCode)
+	} else {
+		require.NotNil(t, response.Status.StatusCode.StatusCode)
+		assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
+	}
+
+	assert.True(t, message == nil, "the response has a message")
+}
+
+func artifactACSMetadata(test *IdentityProviderTest, endpoints ...IndexedEndpoint) {
+	sp := test.SP
+
+	test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			if serviceProviderID != sp.MetadataURL.String() {
+				return nil, os.ErrNotExist
+			}
+
+			metadata := sp.Metadata()
+			metadata.SPSSODescriptors[0].AssertionConsumerServices = endpoints
+
+			return metadata, nil
+		},
+	}
+}
+
+type failingArtifactStore struct {
+	*MemoryArtifactStore
+	saveErr, getErr, deleteErr error
+	deleted                    []string
+}
+
+func (s *failingArtifactStore) SaveArtifact(ctx context.Context, key string, entry ArtifactEntry) error {
+	if s.saveErr != nil {
+		return s.saveErr
+	}
+
+	return s.MemoryArtifactStore.SaveArtifact(ctx, key, entry)
+}
+
+func (s *failingArtifactStore) GetArtifact(ctx context.Context, key string) (*ArtifactEntry, error) {
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
+
+	return s.MemoryArtifactStore.GetArtifact(ctx, key)
+}
+
+func (s *failingArtifactStore) DeleteArtifact(ctx context.Context, key string) error {
+	s.deleted = append(s.deleted, key)
+
+	if s.deleteErr != nil {
+		return s.deleteErr
+	}
+
+	return s.MemoryArtifactStore.DeleteArtifact(ctx, key)
+}
+
+type keepingArtifactStore struct {
+	mu      sync.Mutex
+	entries map[string]ArtifactEntry
+}
+
+func (s *keepingArtifactStore) SaveArtifact(_ context.Context, key string, entry ArtifactEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.entries[key] = entry
+
+	return nil
+}
+
+func (s *keepingArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if entry, ok := s.entries[key]; ok {
+		return &entry, nil
+	}
+
+	return nil, nil
+}
+
+func (s *keepingArtifactStore) DeleteArtifact(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.entries, key)
+
+	return nil
+}
+
+func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buffer) {
+	t.Helper()
+
+	server := httptest.NewServer(test.IDP.Handler())
+	t.Cleanup(server.Close)
+
+	test.IDP.ArtifactResolutionURL = mustParseURL(server.URL + "/saml/artifact")
+	server.Config.Handler = test.IDP.Handler()
+	test.SP.IDPMetadata = test.IDP.Metadata()
+
+	require.Equal(t, test.SP.GetArtifactBindingLocation(SOAPBinding), server.URL+"/saml/artifact")
+
+	request, err := test.SP.MakeAuthenticationRequest(test.SP.GetSSOBindingLocation(HTTPRedirectBinding), HTTPRedirectBinding, HTTPArtifactBinding)
+	require.NoError(t, err)
+
+	redirect, err := request.Redirect("relay-state", &test.SP)
+	require.NoError(t, err)
+
+	w := serveSSO(test, httptest.NewRequest(http.MethodGet, redirect.String(), nil))
+
+	var acs *http.Request
+
+	if test.IDP.ArtifactRedirectEncoding {
+		location, _ := redirectedArtifact(t, w)
+		acs = httptest.NewRequest(http.MethodGet, location.String(), nil)
+	} else {
+		acs = httptest.NewRequest(http.MethodPost, test.SP.AcsURL.String(), strings.NewReader(postedArtifact(t, w).Encode()))
+		acs.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+
+	require.NoError(t, acs.ParseForm())
+	assert.Equal(t, acs.Form.Get("RelayState"), "relay-state")
+
+	assertion, err := test.SP.ParseResponse(acs, []string{request.ID})
+	if err != nil {
+		var invalid *InvalidResponseError
+		if errors.As(err, &invalid) {
+			t.Fatalf("the service provider refused the response: %v\nidentity provider log: %s", invalid.PrivateErr, logs)
+		}
+	}
+
+	require.NoError(t, err)
+	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
+	assert.Equal(t, assertion.Issuer.Value, "https://idp.example.com/saml/metadata")
+
+	require.Len(t, assertion.Subject.SubjectConfirmations, 1)
+	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].Method, bearerSubjectConfirmationMethod)
+	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, test.SP.AcsURL.String())
+	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo, request.ID)
+
+	replayed := httptest.NewRequest(http.MethodGet, test.SP.AcsURL.String()+"?"+url.Values{"SAMLart": {acs.Form.Get("SAMLart")}}.Encode(), nil)
+	require.NoError(t, replayed.ParseForm())
+
+	_, err = test.SP.ParseResponse(replayed, []string{request.ID})
+	assert.NotNil(t, err)
+	assert.Contains(t, logs.String(), "unknown, expired or already resolved")
 }

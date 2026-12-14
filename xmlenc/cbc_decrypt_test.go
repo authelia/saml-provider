@@ -13,14 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func cbcElement(cipher BlockCipher, ciphertext []byte) *etree.Element {
-	el := etree.NewElement("EncryptedData")
-	el.CreateElement("EncryptionMethod").CreateAttr("Algorithm", cipher.Algorithm())
-	el.CreateElement("CipherData").CreateElement("CipherValue").SetText(base64.StdEncoding.EncodeToString(ciphertext))
-
-	return el
-}
-
 func TestCBCDecryptRejectsCiphertextOfInvalidLength(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -50,9 +42,6 @@ func TestTripleDESIsThreeKeyTripleDES(t *testing.T) {
 	assert.ErrorContains(t, err, "expected key to be 24 bytes")
 }
 
-// The ciphertext was produced by OpenSSL, independently of this package:
-//
-//	openssl enc -des-ede3-cbc -provider legacy -provider default -nopad -K <key> -iv <iv> -in <padded plaintext>
 func TestTripleDESDecryptsOpenSSLCiphertext(t *testing.T) {
 	key, err := hex.DecodeString("0123456789abcdeffedcba9876543210f0e1d2c3b4a59687")
 	require.NoError(t, err)
@@ -77,8 +66,6 @@ func TestTripleDESRoundTrip(t *testing.T) {
 	assert.Equal(t, "hello world", string(plaintext))
 }
 
-// XML Encryption §5.2: the last byte of the plaintext is the number of bytes of padding, which is at least one and
-// at most a block. A larger number would otherwise remove that many bytes of the content, up to 255 of them.
 func TestCBCDecryptRejectsPaddingLongerThanABlock(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -102,7 +89,6 @@ func TestCBCDecryptRejectsPaddingLongerThanABlock(t *testing.T) {
 			content := strings.Repeat("<saml:Assertion/>", 16)[:17*blockSize]
 
 			for last := range 256 {
-				// The last block is all padding, whatever its last byte claims.
 				padded := append([]byte(content), make([]byte, blockSize)...)
 				padded[len(padded)-1] = byte(last)
 
@@ -124,8 +110,6 @@ func TestCBCDecryptRejectsPaddingLongerThanABlock(t *testing.T) {
 	}
 }
 
-// Every padding that is not valid gives the same error, whatever is wrong with it, so that the error tells a
-// sender of modified ciphertexts nothing about the byte that was decrypted.
 func TestStripPaddingReportsOneError(t *testing.T) {
 	block := func(blockSize int, last byte) []byte {
 		buf := make([]byte, blockSize)
@@ -160,14 +144,11 @@ func TestStripPaddingReportsOneError(t *testing.T) {
 	}
 }
 
-// XML Encryption §5.2: the bytes of padding before the last are arbitrary, and the padding may be a whole block,
-// which it is when the plaintext is a whole number of blocks.
 func TestStripPaddingAcceptsEveryValidCount(t *testing.T) {
 	for _, blockSize := range []int{8, 16} {
 		for blocks := 1; blocks <= 3; blocks++ {
 			for n := 1; n <= blockSize; n++ {
 				buf := make([]byte, blocks*blockSize)
-				// The padding bytes before the last are arbitrary.
 				for i := range buf {
 					buf[i] = 0xa5
 				}
@@ -182,7 +163,6 @@ func TestStripPaddingAcceptsEveryValidCount(t *testing.T) {
 	}
 }
 
-// An empty plaintext is padded to one whole block of padding, which XML Encryption §5.2 allows.
 func TestCBCRoundTripEmptyPlaintext(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -209,14 +189,11 @@ func TestCBCRoundTripEmptyPlaintext(t *testing.T) {
 	}
 }
 
-// A ciphertext of only the IV holds no padding, which is told from its length and not from what it decrypts to.
 func TestCBCDecryptRejectsCiphertextOfOnlyTheIV(t *testing.T) {
 	_, err := AES128CBC.Decrypt(make([]byte, 16), cbcElement(AES128CBC, make([]byte, 16)))
 	assert.EqualError(t, err, "ciphertext too short")
 }
 
-// A GCM ciphertext which fails authentication gives the same error as a CBC ciphertext whose padding is not
-// valid.
 func TestGCMDecryptAuthenticationFailureIsDecryptionFailed(t *testing.T) {
 	key := make([]byte, AES128GCM.KeySize())
 
@@ -233,4 +210,12 @@ func TestGCMDecryptAuthenticationFailureIsDecryptionFailed(t *testing.T) {
 	_, err = AES128GCM.Decrypt(key, el)
 	assert.ErrorIs(t, err, ErrDecryptionFailed)
 	assert.EqualError(t, err, ErrDecryptionFailed.Error())
+}
+
+func cbcElement(cipher BlockCipher, ciphertext []byte) *etree.Element {
+	el := etree.NewElement("EncryptedData")
+	el.CreateElement("EncryptionMethod").CreateAttr("Algorithm", cipher.Algorithm())
+	el.CreateElement("CipherData").CreateElement("CipherValue").SetText(base64.StdEncoding.EncodeToString(ciphertext))
+
+	return el
 }

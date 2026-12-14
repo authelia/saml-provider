@@ -21,31 +21,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-var adminRoutes = []struct{ method, path string }{
-	{"GET", "/services/"},
-	{"GET", "/services/x"},
-	{"PUT", "/services/x"},
-	{"POST", "/services/x"},
-	{"DELETE", "/services/x"},
-	{"GET", "/users/"},
-	{"GET", "/users/x"},
-	{"PUT", "/users/x"},
-	{"DELETE", "/users/x"},
-	{"GET", "/sessions/"},
-	{"GET", "/sessions/x"},
-	{"DELETE", "/sessions/x"},
-	{"GET", "/shortcuts/"},
-	{"GET", "/shortcuts/x"},
-	{"PUT", "/shortcuts/x"},
-	{"DELETE", "/shortcuts/x"},
-}
-
-func serveAdminRoute(s *Server, method, path string) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, httptest.NewRequest(method, "https://idp.example.com"+path, strings.NewReader("{}")))
-	return w
-}
-
 func TestAdminRoutesDeniedWithoutAuthorizer(t *testing.T) {
 	test := NewServerTest(t)
 	test.Server.AdminAuthorizer = nil
@@ -115,24 +90,6 @@ func TestMemoryStoreListIsSafeForConcurrentUse(t *testing.T) {
 	wg.Wait()
 }
 
-// queueWriterStore queues a writer on the server's config lock while a session is looked up, which
-// is the window between HandleIDPInitiated taking the lock and GetServiceProvider taking it again.
-type queueWriterStore struct {
-	Store
-	mu *sync.RWMutex
-}
-
-func (s *queueWriterStore) Get(key string, value interface{}) error {
-	if strings.HasPrefix(key, "/sessions/") {
-		go func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-		}()
-		time.Sleep(50 * time.Millisecond)
-	}
-	return s.Store.Get(key, value)
-}
-
 func TestIDPInitiatedDoesNotDeadlockWithConfigWriter(t *testing.T) {
 	test := NewServerTest(t)
 	require.NoError(t, test.Store.Put("/shortcuts/app", Shortcut{ServiceProviderID: "https://sp.example.com/saml2/metadata"}))
@@ -154,13 +111,6 @@ func TestIDPInitiatedDoesNotDeadlockWithConfigWriter(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("IDP-initiated login deadlocked against a writer")
 	}
-}
-
-func hardeningAddUser(t *testing.T, test *ServerTest) {
-	t.Helper()
-	hash, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
-	require.NoError(t, err)
-	require.NoError(t, test.Store.Put("/users/alice", User{Name: "alice", Email: "alice@example.com", HashedPassword: hash}))
 }
 
 func TestSessionCookieAttributes(t *testing.T) {
@@ -198,59 +148,6 @@ func TestSessionCookieAttributes(t *testing.T) {
 			assert.Equal(t, http.SameSiteLaxMode, cookies[0].SameSite)
 		})
 	}
-}
-
-var hardeningFormRE = regexp.MustCompile(`action="([^"]*)"`)
-
-func hardeningHidden(t *testing.T, body, name string) string {
-	t.Helper()
-	m := regexp.MustCompile(`name="` + name + `" value="([^"]*)"`).FindStringSubmatch(body)
-	require.True(t, m != nil, "no %s in %s", name, body)
-	return html.UnescapeString(m[1])
-}
-
-func hardeningFormAction(t *testing.T, body string) string {
-	t.Helper()
-	m := hardeningFormRE.FindStringSubmatch(body)
-	require.True(t, m != nil, "no form in %s", body)
-	return html.UnescapeString(m[1])
-}
-
-// hardeningSubmitLogin posts credentials and the hidden fields of a login form to its action.
-func hardeningSubmitLogin(t *testing.T, test *ServerTest, form, password string) *httptest.ResponseRecorder {
-	t.Helper()
-	values := url.Values{
-		"user":        {"alice"},
-		"password":    {password},
-		"SAMLRequest": {hardeningHidden(t, form, "SAMLRequest")},
-		"RelayState":  {hardeningHidden(t, form, "RelayState")},
-	}
-	r := httptest.NewRequest("POST", hardeningFormAction(t, form), strings.NewReader(values.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	test.Server.ServeHTTP(w, r)
-	return w
-}
-
-func hardeningAssertSAMLResponse(t *testing.T, w *httptest.ResponseRecorder, relayState string) {
-	t.Helper()
-	assert.Equal(t, http.StatusOK, w.Code)
-	body := w.Body.String()
-	assert.Equal(t, "https://sp.example.com/saml2/acs", hardeningFormAction(t, body))
-	assert.Equal(t, relayState, hardeningHidden(t, body, "RelayState"))
-	response, err := base64.StdEncoding.DecodeString(hardeningHidden(t, body, "SAMLResponse"))
-	require.NoError(t, err)
-	assert.True(t, strings.Contains(string(response), "EncryptedAssertion"), string(response))
-}
-
-func hardeningStartSSO(t *testing.T, test *ServerTest) string {
-	t.Helper()
-	u, err := test.SP.MakeRedirectAuthenticationRequest("frob")
-	require.NoError(t, err)
-	w := httptest.NewRecorder()
-	test.Server.ServeHTTP(w, httptest.NewRequest("GET", u.String(), nil))
-	require.Equal(t, http.StatusOK, w.Code)
-	return w.Body.String()
 }
 
 func TestFirstLoginReturnsToServiceProvider(t *testing.T) {
@@ -296,9 +193,8 @@ func TestFirstLoginThroughShortcut(t *testing.T) {
 func TestLoginFormCanBeSubmittedAfterRequestDelay(t *testing.T) {
 	start := saml.TimeNow
 	for _, tc := range []struct {
-		name  string
-		delay time.Duration
-		// denied is whether the request has expired, which is answered at the ACS with RequestDenied.
+		name   string
+		delay  time.Duration
 		denied bool
 	}{
 		{name: "past the issue delay", delay: saml.MaxIssueDelay + time.Second},
@@ -402,7 +298,85 @@ func TestSignedRedirectResumesAfterLogin(t *testing.T) {
 	test.Server.ServeHTTP(w, r)
 	hardeningAssertSAMLResponse(t, w, "frob")
 
-	// Without the signed query the request is refused, so the field can't simply be dropped.
 	failed := hardeningSubmitLogin(t, test, form, "hunter2")
 	assert.Equal(t, http.StatusBadRequest, failed.Code)
+}
+
+func serveAdminRoute(s *Server, method, path string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(method, "https://idp.example.com"+path, strings.NewReader("{}")))
+	return w
+}
+
+type queueWriterStore struct {
+	Store
+	mu *sync.RWMutex
+}
+
+func (s *queueWriterStore) Get(key string, value interface{}) error {
+	if strings.HasPrefix(key, "/sessions/") {
+		go func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+		}()
+		time.Sleep(50 * time.Millisecond)
+	}
+	return s.Store.Get(key, value)
+}
+
+func hardeningAddUser(t *testing.T, test *ServerTest) {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte("hunter2"), bcrypt.MinCost)
+	require.NoError(t, err)
+	require.NoError(t, test.Store.Put("/users/alice", User{Name: "alice", Email: "alice@example.com", HashedPassword: hash}))
+}
+
+func hardeningHidden(t *testing.T, body, name string) string {
+	t.Helper()
+	m := regexp.MustCompile(`name="` + name + `" value="([^"]*)"`).FindStringSubmatch(body)
+	require.True(t, m != nil, "no %s in %s", name, body)
+	return html.UnescapeString(m[1])
+}
+
+func hardeningFormAction(t *testing.T, body string) string {
+	t.Helper()
+	m := hardeningFormRE.FindStringSubmatch(body)
+	require.True(t, m != nil, "no form in %s", body)
+	return html.UnescapeString(m[1])
+}
+
+func hardeningSubmitLogin(t *testing.T, test *ServerTest, form, password string) *httptest.ResponseRecorder {
+	t.Helper()
+	values := url.Values{
+		"user":        {"alice"},
+		"password":    {password},
+		"SAMLRequest": {hardeningHidden(t, form, "SAMLRequest")},
+		"RelayState":  {hardeningHidden(t, form, "RelayState")},
+	}
+	r := httptest.NewRequest("POST", hardeningFormAction(t, form), strings.NewReader(values.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	test.Server.ServeHTTP(w, r)
+	return w
+}
+
+func hardeningAssertSAMLResponse(t *testing.T, w *httptest.ResponseRecorder, relayState string) {
+	t.Helper()
+	assert.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Equal(t, "https://sp.example.com/saml2/acs", hardeningFormAction(t, body))
+	assert.Equal(t, relayState, hardeningHidden(t, body, "RelayState"))
+	response, err := base64.StdEncoding.DecodeString(hardeningHidden(t, body, "SAMLResponse"))
+	require.NoError(t, err)
+	assert.True(t, strings.Contains(string(response), "EncryptedAssertion"), string(response))
+}
+
+func hardeningStartSSO(t *testing.T, test *ServerTest) string {
+	t.Helper()
+	u, err := test.SP.MakeRedirectAuthenticationRequest("frob")
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	test.Server.ServeHTTP(w, httptest.NewRequest("GET", u.String(), nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	return w.Body.String()
 }

@@ -19,16 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func mustHex(t *testing.T, s string) []byte {
-	t.Helper()
-
-	b, err := hex.DecodeString(strings.ReplaceAll(s, " ", ""))
-	require.NoError(t, err)
-
-	return b
-}
-
-// RFC 3394 §4.1, §4.3 and §4.6.
 func TestAESKeyWrapVectors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		wrap               AESKeyWrap
@@ -89,36 +79,11 @@ func TestKDFParamEncoding(t *testing.T) {
 		assert.Equal(t, got, want, value)
 	}
 
-	// XML Encryption 1.1 §5.4.1: 03D8 is the five bits 11011, which aren't whole octets.
 	_, err := decodeKDFParam("PartyUInfo", "03D8")
 	assert.ErrorContains(t, err, "whole number of octets")
 
 	_, err = decodeKDFParam("PartyUInfo", "zz")
 	assert.ErrorContains(t, err, "hexBinary")
-}
-
-// ecTestCertificate returns a key on curve and a self-signed certificate for it.
-func ecTestCertificate(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, *x509.Certificate) {
-	t.Helper()
-
-	key, err := ecdsa.GenerateKey(curve, rand.Reader)
-	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp.example.com"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyAgreement,
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	require.NoError(t, err)
-
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return key, cert
 }
 
 func TestECDHESRoundTrip(t *testing.T) {
@@ -180,7 +145,6 @@ func TestECDHESStructure(t *testing.T) {
 	assert.Equal(t, agreement.FindElement("./OriginatorKeyInfo/KeyValue/ECKeyValue/NamedCurve").SelectAttrValue("URI", ""), "urn:oid:1.2.840.10045.3.1.7")
 	assert.Equal(t, agreement.FindElement("./RecipientKeyInfo/X509Data/X509Certificate").Text(), base64.StdEncoding.EncodeToString(cert.Raw))
 
-	// A bare key is named by its ECKeyValue.
 	el, err = ECDH_ES().Encrypt(&key.PublicKey, []byte("<a/>"), nil)
 	require.NoError(t, err)
 
@@ -209,16 +173,6 @@ func TestECDHESRefusesUnsupportedKeys(t *testing.T) {
 
 	_, err = ECDHES{BlockCipher: AES128GCM}.Encrypt(rsaCert, []byte("<a/>"), nil)
 	assert.ErrorContains(t, err, "KeyWrap")
-}
-
-// ecdhesEncrypted returns an EncryptedData for key, and its EncryptedKey.
-func ecdhesEncrypted(t *testing.T, key *ecdsa.PrivateKey) (*etree.Element, *etree.Element) {
-	t.Helper()
-
-	el, err := ECDH_ES().Encrypt(&key.PublicKey, []byte("<a/>"), nil)
-	require.NoError(t, err)
-
-	return el, el.FindElement("./KeyInfo/EncryptedKey")
 }
 
 func TestECDHESDecryptFailures(t *testing.T) {
@@ -273,7 +227,6 @@ func TestECDHESDecryptFailures(t *testing.T) {
 	}
 }
 
-// The agreed key wraps with a key encryption key that the caller may also give directly.
 func TestAESKeyWrapDecryptWithKeyEncryptionKey(t *testing.T) {
 	cek := make([]byte, 16)
 	kek := make([]byte, 32)
@@ -288,4 +241,45 @@ func TestAESKeyWrapDecryptWithKeyEncryptionKey(t *testing.T) {
 	got, err := Decrypt(kek, el)
 	require.NoError(t, err)
 	assert.Equal(t, got, cek)
+}
+
+func mustHex(t *testing.T, s string) []byte {
+	t.Helper()
+
+	b, err := hex.DecodeString(strings.ReplaceAll(s, " ", ""))
+	require.NoError(t, err)
+
+	return b
+}
+
+func ecTestCertificate(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(curve, rand.Reader)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "sp.example.com"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyAgreement,
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return key, cert
+}
+
+func ecdhesEncrypted(t *testing.T, key *ecdsa.PrivateKey) (*etree.Element, *etree.Element) {
+	t.Helper()
+
+	el, err := ECDH_ES().Encrypt(&key.PublicKey, []byte("<a/>"), nil)
+	require.NoError(t, err)
+
+	return el, el.FindElement("./KeyInfo/EncryptedKey")
 }

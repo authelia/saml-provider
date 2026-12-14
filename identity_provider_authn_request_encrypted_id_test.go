@@ -16,218 +16,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// encryptedSubjectFixture is an identity provider with a session for alice, and a service provider which signs
-// its requests and has an encryption key.
-type encryptedSubjectFixture struct {
-	test *IdentityProviderTest
-
-	// requests are the requests that the SessionProvider was asked for a session for.
-	requests []*IdpAuthnRequest
-
-	// metadata changes the metadata of the service provider, if it is not nil.
-	metadata func(*EntityDescriptor)
-}
-
-func newEncryptedSubjectFixture(t *testing.T) *encryptedSubjectFixture {
-	t.Helper()
-
-	f := &encryptedSubjectFixture{test: signatureTestIDP(t)}
-
-	f.test.IDP.SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
-			f.requests = append(f.requests, req)
-
-			return subjectSession()
-		},
-	}
-	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if serviceProviderID != f.test.SP.MetadataURL.String() {
-				return nil, os.ErrNotExist
-			}
-
-			metadata := f.test.SP.Metadata()
-			if f.metadata != nil {
-				f.metadata(metadata)
-			}
-
-			return metadata, nil
-		},
-	}
-
-	return f
-}
-
-// alice is the NameID that the assertion for the session of the fixture has when the format is left open.
-func (f *encryptedSubjectFixture) alice() *NameID {
-	return &NameID{Format: string(EmailAddressNameIDFormat), Value: "alice"}
-}
-
-// requestElement returns the element of an unsigned request of the service provider on binding, with no
-// NameIDPolicy and with a Subject that has the identifiers.
-func (f *encryptedSubjectFixture) requestElement(t *testing.T, binding string, identifiers ...*etree.Element) *etree.Element {
-	t.Helper()
-
-	unsigned := f.test.SP
-	unsigned.SignatureMethod = ""
-
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, binding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	request.NameIDPolicy = nil
-	request.Subject = &Subject{}
-
-	el := request.Element()
-
-	subject := el.FindElement("./Subject")
-	require.NotNil(t, subject)
-
-	for _, identifier := range identifiers {
-		subject.AddChild(identifier)
-	}
-
-	return el
-}
-
-// encrypted returns an EncryptedID of nameID to the identity provider.
-func (f *encryptedSubjectFixture) encrypted(t *testing.T, nameID *NameID) *etree.Element {
-	t.Helper()
-
-	encryptedID, err := idpEncrypter(t, f.test).encryptNameID(nameID)
-	require.NoError(t, err)
-
-	return encryptedID
-}
-
-// allowUnsigned makes the metadata of the service provider not declare that its requests are signed, after the
-// change that the fixture already makes to it.
-func (f *encryptedSubjectFixture) allowUnsigned() {
-	edit := f.metadata
-
-	f.metadata = func(metadata *EntityDescriptor) {
-		if edit != nil {
-			edit(metadata)
-		}
-
-		metadata.SPSSODescriptors[0].AuthnRequestsSigned = nil
-	}
-}
-
-// post serves the request element on the HTTP-POST binding, with an enveloped signature if signed.
-func (f *encryptedSubjectFixture) post(t *testing.T, el *etree.Element, signed bool) *httptest.ResponseRecorder {
-	t.Helper()
-
-	if signed {
-		signingContext, err := GetSigningContext(&f.test.SP)
-		require.NoError(t, err)
-
-		el, err = signingContext.SignEnveloped(el)
-		require.NoError(t, err)
-	}
-
-	doc := etree.NewDocument()
-	doc.SetRoot(el)
-
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	w := httptest.NewRecorder()
-	f.test.IDP.ServeSSO(w, r)
-
-	return w
-}
-
-// redirect serves the request element on the HTTP-Redirect binding, with a signature in the query if signed.
-func (f *encryptedSubjectFixture) redirect(t *testing.T, el *etree.Element, signed bool) *httptest.ResponseRecorder {
-	t.Helper()
-
-	sp := f.test.SP
-	if !signed {
-		sp.SignatureMethod = ""
-	}
-
-	u, err := redirectURL(signatureTestSSOURL, "SAMLRequest", el, "relay", &sp)
-	require.NoError(t, err)
-	assert.Equal(t, u.Query().Has("Signature"), signed)
-
-	w := httptest.NewRecorder()
-	f.test.IDP.ServeSSO(w, httptest.NewRequest(http.MethodGet, u.String(), nil))
-
-	return w
-}
-
-// encryptedSubjectBindings are the browser bindings of a signed request.
-var encryptedSubjectBindings = []struct {
-	name  string
-	serve func(*encryptedSubjectFixture, *testing.T, *etree.Element, bool) *httptest.ResponseRecorder
-}{
-	{HTTPPostBinding, (*encryptedSubjectFixture).post},
-	{HTTPRedirectBinding, (*encryptedSubjectFixture).redirect},
-}
-
-// unidentified returns the debug messages of the EventPrincipalUnidentified events.
-func (f *encryptedSubjectFixture) unidentified() []string {
-	events := eventsOfKind(f.test.Events, EventPrincipalUnidentified)
-	reasons := make([]string, 0, len(events))
-
-	for _, event := range events {
-		reasons = append(reasons, event.Err.Debug())
-	}
-
-	return reasons
-}
-
-func assertSubjectStatus(t *testing.T, w *httptest.ResponseRecorder, top, second string) {
-	t.Helper()
-
-	response := subjectResponse(t, w)
-	assert.Equal(t, response.Status.StatusCode.Value, top)
-	require.NotNil(t, response.Status.StatusCode.StatusCode)
-	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
-	assert.Nil(t, response.Assertion)
-	assert.Nil(t, response.EncryptedAssertion)
-}
-
-// sentAssertionEl returns the assertion that req was answered with, as the service provider decrypts it.
-func sentAssertionEl(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequest) *etree.Element {
-	t.Helper()
-
-	require.NotNil(t, req.AssertionEl)
-	require.Equal(t, req.AssertionEl.Tag, "EncryptedAssertion")
-
-	assertionEl, err := test.SP.decryptElement(req.AssertionEl)
-	require.NoError(t, err)
-
-	return assertionEl
-}
-
-// assertEncryptedIDIssued checks that req was answered with an assertion whose Subject is an EncryptedID that the
-// service provider decrypts to the NameID of the session.
-func assertEncryptedIDIssued(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequest) {
-	t.Helper()
-
-	assertionEl := sentAssertionEl(t, test, req)
-
-	subjectEl := assertionEl.FindElement("./Subject")
-	require.NotNil(t, subjectEl)
-	assert.Nil(t, subjectEl.FindElement("./NameID"))
-	assert.False(t, strings.Contains(elementToString(assertionEl), "alice"))
-
-	encryptedID := subjectEl.FindElement("./EncryptedID")
-	require.NotNil(t, encryptedID)
-
-	decrypted, err := test.SP.DecryptNameID(encryptedID)
-	require.NoError(t, err)
-	assert.Equal(t, decrypted.Value, "alice")
-	assert.Equal(t, decrypted.Format, string(EmailAddressNameIDFormat))
-}
-
-// A signed request may name the principal with an EncryptedID (SAMLCore §3.4.1, §2.2.4), and the assertion then
-// carries the identifier as an EncryptedID to the service provider.
 func TestServeSSOEncryptedSubject(t *testing.T) {
 	for _, binding := range encryptedSubjectBindings {
 		t.Run(binding.name, func(t *testing.T) {
@@ -247,7 +35,6 @@ func TestServeSSOEncryptedSubject(t *testing.T) {
 			w := binding.serve(f, t, el, true)
 			assert.Equal(t, subjectResponse(t, w).Status.StatusCode.Value, StatusSuccess)
 
-			// The session provider and the enforcer are given the identifier that was encrypted.
 			require.Len(t, f.requests, 1)
 
 			req := f.requests[0]
@@ -262,8 +49,6 @@ func TestServeSSOEncryptedSubject(t *testing.T) {
 	}
 }
 
-// The default enforcer compares the assertion with the identifier that was encrypted, so an EncryptedID of another
-// principal is refused as a NameID of one is.
 func TestServeSSOEncryptedSubjectOfOtherPrincipal(t *testing.T) {
 	for _, binding := range encryptedSubjectBindings {
 		t.Run(binding.name, func(t *testing.T) {
@@ -279,7 +64,6 @@ func TestServeSSOEncryptedSubjectOfOtherPrincipal(t *testing.T) {
 	}
 }
 
-// A request with a NameID is not one with an encrypted Subject, and its assertion has a NameID.
 func TestServeSSOPlainSubjectIsNotEncrypted(t *testing.T) {
 	f := newEncryptedSubjectFixture(t)
 
@@ -294,8 +78,6 @@ func TestServeSSOPlainSubjectIsNotEncrypted(t *testing.T) {
 	assert.Nil(t, assertionEl.FindElement("./Subject/EncryptedID"))
 }
 
-// Nothing is decrypted for a request that is not signed, as the service provider is not known to have sent the
-// ciphertext (SAMLCore §6.2, errata E93). It is refused whether or not the EncryptedID could be decrypted.
 func TestServeSSOUnsignedEncryptedSubjectIsUnsupported(t *testing.T) {
 	for _, binding := range encryptedSubjectBindings {
 		for name, encrypter := range map[string]func(*testing.T, *IdentityProviderTest) *elementEncrypter{
@@ -312,7 +94,6 @@ func TestServeSSOUnsignedEncryptedSubjectIsUnsupported(t *testing.T) {
 				w := binding.serve(f, t, f.requestElement(t, binding.name, encryptedID), false)
 				assertSubjectStatus(t, w, StatusRequester, StatusRequestUnsupported)
 
-				// It is refused before there is a session, and nothing was decrypted that could be reported.
 				assert.Len(t, f.requests, 0)
 				assert.Len(t, f.unidentified(), 0)
 			})
@@ -320,15 +101,12 @@ func TestServeSSOUnsignedEncryptedSubjectIsUnsupported(t *testing.T) {
 	}
 }
 
-// An EncryptedID can't be answered to a service provider with no encryption key without sending the identifier in
-// plaintext, so it is refused before it is decrypted.
 func TestServeSSOEncryptedSubjectWithoutEncryptionKey(t *testing.T) {
 	for _, binding := range encryptedSubjectBindings {
 		t.Run(binding.name, func(t *testing.T) {
 			f := newEncryptedSubjectFixture(t)
 			f.metadata = withoutEncryptionKey(nil)
 
-			// One that can't be decrypted is refused in the same way, which shows that it isn't tried.
 			encryptedID, err := otherKeyEncrypter(t, f.test).encryptNameID(f.alice())
 			require.NoError(t, err)
 
@@ -343,9 +121,6 @@ func TestServeSSOEncryptedSubjectWithoutEncryptionKey(t *testing.T) {
 	}
 }
 
-// An EncryptedID that names nobody the service provider shares an identifier with is answered as a Subject that
-// names another principal, whatever is wrong with it, so that the answer says nothing of what it held (errata
-// E93). The reason only goes to the Observer.
 func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 	const other = "https://other.example.com/metadata"
 
@@ -391,7 +166,6 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 	}
 
 	for _, binding := range encryptedSubjectBindings {
-		// What a signed request that names another principal with a NameID is answered with.
 		baseline := newEncryptedSubjectFixture(t)
 		mismatch := subjectResponse(t, binding.serve(baseline, t,
 			baseline.requestElement(t, binding.name, (&NameID{Value: "bob"}).Element()), true))
@@ -402,8 +176,6 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 			t.Run(binding.name+"/"+tc.name, func(t *testing.T) {
 				f := newEncryptedSubjectFixture(t)
 
-				// An enforcer that accepts anything is not asked, so it can't accept a principal that
-				// is not identified.
 				enforced := 0
 				f.test.IDP.SubjectEnforcer = subjectEnforcerFunc(func(*IdpAuthnRequest, *Session) error {
 					enforced++
@@ -419,7 +191,6 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 				assert.True(t, statusSaysNothingOfTheRequest(response.Status))
 				assert.Equal(t, enforced, 0)
 
-				// As for the mismatch, it fails once there is a session, and not before.
 				require.Len(t, f.requests, 1)
 				assert.True(t, f.requests[0].SubjectEncrypted)
 				assert.Nil(t, f.requests[0].Request.Subject.NameID)
@@ -440,8 +211,6 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 	}
 }
 
-// SAMLCore §3.4.1 and §2.4.1.1: a Subject has one identifier. This doesn't depend on a signature, and comes before
-// anything is decrypted.
 func TestServeSSOSubjectIdentifierRules(t *testing.T) {
 	baseID := func() *etree.Element {
 		el := etree.NewElement("saml:BaseID")
@@ -485,8 +254,6 @@ func TestServeSSOSubjectIdentifierRules(t *testing.T) {
 	}
 }
 
-// An EncryptedID that an enveloped signature doesn't cover is not the one that is decrypted: the Subject is read
-// from the content that was verified.
 func TestServeSSOEncryptedSubjectMustBeSigned(t *testing.T) {
 	f := newEncryptedSubjectFixture(t)
 
@@ -496,7 +263,6 @@ func TestServeSSOEncryptedSubjectMustBeSigned(t *testing.T) {
 	signed, err := signingContext.SignEnveloped(f.requestElement(t, HTTPPostBinding, f.alice().Element()))
 	require.NoError(t, err)
 
-	// The NameID that was signed is replaced after the fact.
 	subject := signed.FindElement("./Subject")
 	subject.RemoveChild(subject.FindElement("./NameID"))
 	subject.AddChild(f.encrypted(t, f.alice()))
@@ -519,7 +285,6 @@ func TestServeSSOEncryptedSubjectMustBeSigned(t *testing.T) {
 	assert.Len(t, f.unidentified(), 0)
 }
 
-// A request of the Enhanced Client or Proxy profile is verified by its enveloped signature like one on HTTP-POST.
 func TestServeECPEncryptedSubject(t *testing.T) {
 	setup := func(t *testing.T, signed, encryptionKey bool) (*IdentityProviderTest, *ecpSessionProvider, func(*AuthnRequest)) {
 		t.Helper()
@@ -586,7 +351,6 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 	})
 }
 
-// The login form re-presents the request, which is validated again, and the EncryptedID is decrypted each time.
 func TestEncryptedSubjectSurvivesResume(t *testing.T) {
 	f := newEncryptedSubjectFixture(t)
 
@@ -609,4 +373,189 @@ func TestEncryptedSubjectSurvivesResume(t *testing.T) {
 	require.Len(t, f.requests, 1)
 	assert.Equal(t, *f.requests[0].Request.Subject.NameID, *f.alice())
 	assertEncryptedIDIssued(t, f.test, f.requests[0])
+}
+
+type encryptedSubjectFixture struct {
+	test *IdentityProviderTest
+
+	requests []*IdpAuthnRequest
+
+	metadata func(*EntityDescriptor)
+}
+
+func newEncryptedSubjectFixture(t *testing.T) *encryptedSubjectFixture {
+	t.Helper()
+
+	f := &encryptedSubjectFixture{test: signatureTestIDP(t)}
+
+	f.test.IDP.SessionProvider = &mockSessionProvider{
+		GetSessionFunc: func(_ http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
+			f.requests = append(f.requests, req)
+
+			return subjectSession()
+		},
+	}
+	f.test.IDP.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			if serviceProviderID != f.test.SP.MetadataURL.String() {
+				return nil, os.ErrNotExist
+			}
+
+			metadata := f.test.SP.Metadata()
+			if f.metadata != nil {
+				f.metadata(metadata)
+			}
+
+			return metadata, nil
+		},
+	}
+
+	return f
+}
+
+func (f *encryptedSubjectFixture) alice() *NameID {
+	return &NameID{Format: string(EmailAddressNameIDFormat), Value: "alice"}
+}
+
+func (f *encryptedSubjectFixture) requestElement(t *testing.T, binding string, identifiers ...*etree.Element) *etree.Element {
+	t.Helper()
+
+	unsigned := f.test.SP
+	unsigned.SignatureMethod = ""
+
+	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, binding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	request.NameIDPolicy = nil
+	request.Subject = &Subject{}
+
+	el := request.Element()
+
+	subject := el.FindElement("./Subject")
+	require.NotNil(t, subject)
+
+	for _, identifier := range identifiers {
+		subject.AddChild(identifier)
+	}
+
+	return el
+}
+
+func (f *encryptedSubjectFixture) encrypted(t *testing.T, nameID *NameID) *etree.Element {
+	t.Helper()
+
+	encryptedID, err := idpEncrypter(t, f.test).encryptNameID(nameID)
+	require.NoError(t, err)
+
+	return encryptedID
+}
+
+func (f *encryptedSubjectFixture) allowUnsigned() {
+	edit := f.metadata
+
+	f.metadata = func(metadata *EntityDescriptor) {
+		if edit != nil {
+			edit(metadata)
+		}
+
+		metadata.SPSSODescriptors[0].AuthnRequestsSigned = nil
+	}
+}
+
+func (f *encryptedSubjectFixture) post(t *testing.T, el *etree.Element, signed bool) *httptest.ResponseRecorder {
+	t.Helper()
+
+	if signed {
+		signingContext, err := GetSigningContext(&f.test.SP)
+		require.NoError(t, err)
+
+		el, err = signingContext.SignEnveloped(el)
+		require.NoError(t, err)
+	}
+
+	doc := etree.NewDocument()
+	doc.SetRoot(el)
+
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
+	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	w := httptest.NewRecorder()
+	f.test.IDP.ServeSSO(w, r)
+
+	return w
+}
+
+func (f *encryptedSubjectFixture) redirect(t *testing.T, el *etree.Element, signed bool) *httptest.ResponseRecorder {
+	t.Helper()
+
+	sp := f.test.SP
+	if !signed {
+		sp.SignatureMethod = ""
+	}
+
+	u, err := redirectURL(signatureTestSSOURL, "SAMLRequest", el, "relay", &sp)
+	require.NoError(t, err)
+	assert.Equal(t, u.Query().Has("Signature"), signed)
+
+	w := httptest.NewRecorder()
+	f.test.IDP.ServeSSO(w, httptest.NewRequest(http.MethodGet, u.String(), nil))
+
+	return w
+}
+
+func (f *encryptedSubjectFixture) unidentified() []string {
+	events := eventsOfKind(f.test.Events, EventPrincipalUnidentified)
+	reasons := make([]string, 0, len(events))
+
+	for _, event := range events {
+		reasons = append(reasons, event.Err.Debug())
+	}
+
+	return reasons
+}
+
+func assertSubjectStatus(t *testing.T, w *httptest.ResponseRecorder, top, second string) {
+	t.Helper()
+
+	response := subjectResponse(t, w)
+	assert.Equal(t, response.Status.StatusCode.Value, top)
+	require.NotNil(t, response.Status.StatusCode.StatusCode)
+	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, second)
+	assert.Nil(t, response.Assertion)
+	assert.Nil(t, response.EncryptedAssertion)
+}
+
+func sentAssertionEl(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequest) *etree.Element {
+	t.Helper()
+
+	require.NotNil(t, req.AssertionEl)
+	require.Equal(t, req.AssertionEl.Tag, "EncryptedAssertion")
+
+	assertionEl, err := test.SP.decryptElement(req.AssertionEl)
+	require.NoError(t, err)
+
+	return assertionEl
+}
+
+func assertEncryptedIDIssued(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequest) {
+	t.Helper()
+
+	assertionEl := sentAssertionEl(t, test, req)
+
+	subjectEl := assertionEl.FindElement("./Subject")
+	require.NotNil(t, subjectEl)
+	assert.Nil(t, subjectEl.FindElement("./NameID"))
+	assert.False(t, strings.Contains(elementToString(assertionEl), "alice"))
+
+	encryptedID := subjectEl.FindElement("./EncryptedID")
+	require.NotNil(t, encryptedID)
+
+	decrypted, err := test.SP.DecryptNameID(encryptedID)
+	require.NoError(t, err)
+	assert.Equal(t, decrypted.Value, "alice")
+	assert.Equal(t, decrypted.Format, string(EmailAddressNameIDFormat))
 }

@@ -4,9 +4,8 @@
 package xmlenc
 
 import (
-	"testing"
-
 	"strings"
+	"testing"
 )
 
 func TestPastFuzzingFailures(t *testing.T) {

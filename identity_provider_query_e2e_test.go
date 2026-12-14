@@ -16,170 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// queryE2ESessionProvider has one logged in user, whom it finds by the NameID that single sign-on asserts for the
-// session: the email address, qualified with the service provider it was asserted to.
-type queryE2ESessionProvider struct {
-	session *Session
-}
-
-func (p *queryE2ESessionProvider) GetSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-	return p.session
-}
-
-func (p *queryE2ESessionProvider) matches(req *IdpQueryRequest, nameID *NameID) bool {
-	return nameID.Value == p.session.NameID && nameID.Format == p.session.NameIDFormat &&
-		nameID.SPNameQualifier == req.ServiceProviderMetadata.EntityID
-}
-
-func (p *queryE2ESessionProvider) GetQuerySubject(_ *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
-	if !p.matches(req, nameID) {
-		return nil, nil
-	}
-
-	return p.session, nil
-}
-
-func (p *queryE2ESessionProvider) GetAuthnSessions(_ *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
-	if !p.matches(req, nameID) {
-		return nil, nil
-	}
-
-	return []*Session{p.session}, nil
-}
-
-// queryE2E is an identity provider served by Handler on a real listener, and what a service provider learned of
-// it from its metadata.
-type queryE2E struct {
-	f      *queryFixture
-	server *httptest.Server
-
-	attributeService          string
-	authnQueryService         string
-	assertionIDRequestService string
-}
-
-func newQueryE2E(t *testing.T) *queryE2E {
-	t.Helper()
-
-	e := &queryE2E{f: newQueryFixture(t)}
-
-	var handler http.Handler
-
-	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
-	t.Cleanup(e.server.Close)
-
-	session := attributeReleaseSession()
-	session.NameID = "alice@example.com"
-	session.Index = "index-e2e"
-	session.CreateTime = TimeNow().Add(-10 * 60 * 1e9)
-	session.AuthnContextClassRef = strongClass
-
-	idp := &e.f.test.IDP
-	idp.SessionProvider = &queryE2ESessionProvider{session: session}
-	idp.MetadataURL = mustParseURL(e.server.URL + "/saml/metadata")
-	idp.SSOURL = mustParseURL(e.server.URL + "/saml/sso")
-	idp.AttributeServiceURL = mustParseURL(e.server.URL + "/saml/attributes")
-	idp.AuthnQueryServiceURL = mustParseURL(e.server.URL + "/saml/authn-query")
-	idp.AssertionIDRequestServiceURL = mustParseURL(e.server.URL + "/saml/assertion-id")
-
-	handler = idp.Handler()
-
-	e.f.test.SP.AuthnNameIDFormat = EmailAddressNameIDFormat
-	e.f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat), requested(affiliationAttributeName, uriAttrNameFormat))
-
-	// The service provider learns the services from the metadata that the identity provider serves.
-	res, err := http.Get(idp.MetadataURL.String())
-	require.NoError(t, err)
-
-	defer res.Body.Close()
-
-	body, err := io.ReadAll(res.Body)
-	require.NoError(t, err)
-
-	metadata := &EntityDescriptor{}
-	require.NoError(t, xml.Unmarshal(body, metadata))
-
-	e.f.test.SP.IDPMetadata = metadata
-
-	soapLocation := func(endpoints []Endpoint) string {
-		t.Helper()
-
-		require.Len(t, endpoints, 1)
-		require.Equal(t, endpoints[0].Binding, SOAPBinding)
-
-		return endpoints[0].Location
-	}
-
-	require.Len(t, metadata.AttributeAuthorityDescriptors, 1)
-	require.Len(t, metadata.AuthnAuthorityDescriptors, 1)
-
-	e.attributeService = soapLocation(metadata.AttributeAuthorityDescriptors[0].AttributeServices)
-	e.authnQueryService = soapLocation(metadata.AuthnAuthorityDescriptors[0].AuthnQueryServices)
-	e.assertionIDRequestService = soapLocation(metadata.IDPSSODescriptors[0].AssertionIDRequestServices)
-
-	return e
-}
-
-// sso logs the user in at the service provider, which validates the response as it would at its assertion consumer
-// service, and returns the assertion.
-func (e *queryE2E) sso(t *testing.T) *Assertion {
-	t.Helper()
-
-	sp := &e.f.test.SP
-
-	request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(HTTPPostBinding), HTTPPostBinding, HTTPPostBinding)
-	require.NoError(t, err)
-
-	doc := etree.NewDocument()
-	doc.SetRoot(request.Element())
-	body, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	res, err := http.PostForm(request.Destination, url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}})
-	require.NoError(t, err)
-
-	defer res.Body.Close()
-
-	page, err := io.ReadAll(res.Body)
-	require.NoError(t, err)
-	require.Equal(t, res.StatusCode, http.StatusOK, "body: %s", page)
-
-	posted, _ := postedResponse(t, string(page))
-	responseXML, err := posted.WriteToBytes()
-	require.NoError(t, err)
-
-	assertion, err := sp.ParseXMLResponse(responseXML, []string{request.ID}, sp.AcsURL)
-	require.NoError(t, err)
-
-	return assertion
-}
-
-// post signs message as sp, if it has a signature method, posts it in a SOAP envelope to location, and returns the
-// parsed answer.
-func (e *queryE2E) post(t *testing.T, sp *ServiceProvider, location string, message *etree.Element) *queryResponse {
-	t.Helper()
-
-	if sp.SignatureMethod != "" {
-		message = signQueryElement(t, sp, message)
-	}
-
-	req, err := http.NewRequest(http.MethodPost, location, bytes.NewReader(soapLogoutEnvelope(t, message)))
-	require.NoError(t, err)
-
-	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
-	req.Header.Set("SOAPAction", `"`+soapActionSAML+`"`)
-
-	res, err := e.server.Client().Do(req)
-	require.NoError(t, err)
-
-	defer res.Body.Close()
-
-	body, err := io.ReadAll(res.Body)
-	require.NoError(t, err)
-
-	return parseQueryResponse(t, sp, res.StatusCode, res.Header, body)
-}
-
 func TestQueryEndToEnd(t *testing.T) {
 	e := newQueryE2E(t)
 	f, sp := e.f, &e.f.test.SP
@@ -262,7 +98,6 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.True(t, statement.AuthnInstant.Equal(issued.AuthnStatements[0].AuthnInstant))
 		assert.Equal(t, statement.AuthnContext.AuthnContextClassRef, issued.AuthnStatements[0].AuthnContext.AuthnContextClassRef)
 
-		// The assertion that answered the query can itself be fetched.
 		request := f.assertionIDRequest(assertion.ID)
 		request.Destination = e.assertionIDRequestService
 
@@ -281,7 +116,6 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Len(t, response.Assertions, 0)
 	})
 
-	// Another service provider, with its own key, learns nothing of the first one's user or assertions.
 	other := *sp
 	other.MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
 	other.AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
@@ -350,4 +184,159 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Equal(t, res.StatusCode, http.StatusInternalServerError)
 		assert.Contains(t, string(body), "soapenv:Client")
 	})
+}
+
+type queryE2ESessionProvider struct {
+	session *Session
+}
+
+func (p *queryE2ESessionProvider) GetSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+	return p.session
+}
+
+func (p *queryE2ESessionProvider) matches(req *IdpQueryRequest, nameID *NameID) bool {
+	return nameID.Value == p.session.NameID && nameID.Format == p.session.NameIDFormat &&
+		nameID.SPNameQualifier == req.ServiceProviderMetadata.EntityID
+}
+
+func (p *queryE2ESessionProvider) GetQuerySubject(_ *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
+	if !p.matches(req, nameID) {
+		return nil, nil
+	}
+
+	return p.session, nil
+}
+
+func (p *queryE2ESessionProvider) GetAuthnSessions(_ *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
+	if !p.matches(req, nameID) {
+		return nil, nil
+	}
+
+	return []*Session{p.session}, nil
+}
+
+type queryE2E struct {
+	f      *queryFixture
+	server *httptest.Server
+
+	attributeService          string
+	authnQueryService         string
+	assertionIDRequestService string
+}
+
+func newQueryE2E(t *testing.T) *queryE2E {
+	t.Helper()
+
+	e := &queryE2E{f: newQueryFixture(t)}
+
+	var handler http.Handler
+
+	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	t.Cleanup(e.server.Close)
+
+	session := attributeReleaseSession()
+	session.NameID = "alice@example.com"
+	session.Index = "index-e2e"
+	session.CreateTime = TimeNow().Add(-10 * 60 * 1e9)
+	session.AuthnContextClassRef = strongClass
+
+	idp := &e.f.test.IDP
+	idp.SessionProvider = &queryE2ESessionProvider{session: session}
+	idp.MetadataURL = mustParseURL(e.server.URL + "/saml/metadata")
+	idp.SSOURL = mustParseURL(e.server.URL + "/saml/sso")
+	idp.AttributeServiceURL = mustParseURL(e.server.URL + "/saml/attributes")
+	idp.AuthnQueryServiceURL = mustParseURL(e.server.URL + "/saml/authn-query")
+	idp.AssertionIDRequestServiceURL = mustParseURL(e.server.URL + "/saml/assertion-id")
+
+	handler = idp.Handler()
+
+	e.f.test.SP.AuthnNameIDFormat = EmailAddressNameIDFormat
+	e.f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat), requested(affiliationAttributeName, uriAttrNameFormat))
+
+	res, err := http.Get(idp.MetadataURL.String())
+	require.NoError(t, err)
+
+	defer res.Body.Close()
+
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+
+	metadata := &EntityDescriptor{}
+	require.NoError(t, xml.Unmarshal(body, metadata))
+
+	e.f.test.SP.IDPMetadata = metadata
+
+	soapLocation := func(endpoints []Endpoint) string {
+		t.Helper()
+
+		require.Len(t, endpoints, 1)
+		require.Equal(t, endpoints[0].Binding, SOAPBinding)
+
+		return endpoints[0].Location
+	}
+
+	require.Len(t, metadata.AttributeAuthorityDescriptors, 1)
+	require.Len(t, metadata.AuthnAuthorityDescriptors, 1)
+
+	e.attributeService = soapLocation(metadata.AttributeAuthorityDescriptors[0].AttributeServices)
+	e.authnQueryService = soapLocation(metadata.AuthnAuthorityDescriptors[0].AuthnQueryServices)
+	e.assertionIDRequestService = soapLocation(metadata.IDPSSODescriptors[0].AssertionIDRequestServices)
+
+	return e
+}
+
+func (e *queryE2E) sso(t *testing.T) *Assertion {
+	t.Helper()
+
+	sp := &e.f.test.SP
+
+	request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(HTTPPostBinding), HTTPPostBinding, HTTPPostBinding)
+	require.NoError(t, err)
+
+	doc := etree.NewDocument()
+	doc.SetRoot(request.Element())
+	body, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	res, err := http.PostForm(request.Destination, url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}})
+	require.NoError(t, err)
+
+	defer res.Body.Close()
+
+	page, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Equal(t, res.StatusCode, http.StatusOK, "body: %s", page)
+
+	posted, _ := postedResponse(t, string(page))
+	responseXML, err := posted.WriteToBytes()
+	require.NoError(t, err)
+
+	assertion, err := sp.ParseXMLResponse(responseXML, []string{request.ID}, sp.AcsURL)
+	require.NoError(t, err)
+
+	return assertion
+}
+
+func (e *queryE2E) post(t *testing.T, sp *ServiceProvider, location string, message *etree.Element) *queryResponse {
+	t.Helper()
+
+	if sp.SignatureMethod != "" {
+		message = signQueryElement(t, sp, message)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, location, bytes.NewReader(soapLogoutEnvelope(t, message)))
+	require.NoError(t, err)
+
+	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
+	req.Header.Set("SOAPAction", `"`+soapActionSAML+`"`)
+
+	res, err := e.server.Client().Do(req)
+	require.NoError(t, err)
+
+	defer res.Body.Close()
+
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+
+	return parseQueryResponse(t, sp, res.StatusCode, res.Header, body)
 }

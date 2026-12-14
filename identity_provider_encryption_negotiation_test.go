@@ -2,16 +2,10 @@ package saml
 
 import (
 	"crypto"
-	"crypto/rand"
 	"crypto/rsa"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
-	"math/big"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
@@ -19,160 +13,6 @@ import (
 
 	"authelia.com/provider/saml/xmlenc"
 )
-
-const (
-	aes192GCM       = "http://www.w3.org/2009/xmlenc11#aes192-gcm"
-	camellia128CBC  = "http://www.w3.org/2001/04/xmldsig-more#camellia128-cbc"
-	rsaOAEP11       = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
-	rsaPKCS1v15     = "http://www.w3.org/2001/04/xmlenc#rsa-1_5"
-	ecdhES          = "http://www.w3.org/2009/xmlenc11#ECDH-ES"
-	digestSHA1      = "http://www.w3.org/2000/09/xmldsig#sha1"
-	digestSHA256    = "http://www.w3.org/2001/04/xmlenc#sha256"
-	digestSHA512    = "http://www.w3.org/2001/04/xmlenc#sha512"
-	digestLegacy256 = "http://www.w3.org/2000/09/xmldsig#sha256"
-	digestRIPEMD160 = "http://www.w3.org/2001/04/xmlenc#ripemd160"
-	mgf1SHA1        = "http://www.w3.org/2009/xmlenc11#mgf1sha1"
-	mgf1SHA224      = "http://www.w3.org/2009/xmlenc11#mgf1sha224"
-	mgf1SHA256      = "http://www.w3.org/2009/xmlenc11#mgf1sha256"
-	mgf1SHA512      = "http://www.w3.org/2009/xmlenc11#mgf1sha512"
-)
-
-var negotiationKey = sync.OnceValues(func() (*rsa.PrivateKey, *x509.Certificate) {
-	// RSA-OAEP with SHA-512 needs a key of more than 1024 bits, which is the size of the key of the test SP.
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		panic(err)
-	}
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp.example.com"},
-		NotBefore:    time.Unix(0, 0),
-		NotAfter:     time.Now().Add(100 * 365 * 24 * time.Hour),
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		panic(err)
-	}
-
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		panic(err)
-	}
-
-	return key, cert
-})
-
-func method(algorithm string) EncryptionMethod {
-	return EncryptionMethod{Algorithm: algorithm}
-}
-
-func oaepMethod(algorithm, digest, mgf string) EncryptionMethod {
-	m := EncryptionMethod{Algorithm: algorithm}
-	if digest != "" {
-		m.DigestMethod = &DigestMethod{Algorithm: digest}
-	}
-
-	if mgf != "" {
-		m.MGF = &MGF{Algorithm: mgf}
-	}
-
-	return m
-}
-
-// negotiatedAssertion makes an assertion for a service provider whose encryption key lists methods, with the
-// identity provider configured by configure, and returns the EncryptedData of the assertion.
-func negotiatedAssertion(t *testing.T, configure func(*IdentityProvider), methods ...EncryptionMethod) (*etree.Element, error) {
-	t.Helper()
-
-	_, cert := negotiationKey()
-
-	test := NewIdentityProviderTest(t, applyKey)
-	if configure != nil {
-		configure(&test.IDP)
-	}
-
-	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
-	require.NoError(t, err)
-	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
-
-	descriptor := KeyDescriptor{Use: "encryption", EncryptionMethods: methods}
-	descriptor.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}
-
-	req.SPSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
-	if err := req.MakeAssertionEl(); err != nil {
-		assert.True(t, req.AssertionEl == nil, "no assertion may be sent when negotiation fails")
-		return nil, err
-	}
-
-	doc := etree.NewDocument()
-	doc.SetRoot(req.AssertionEl)
-	serialized, err := doc.WriteToBytes()
-	require.NoError(t, err)
-
-	parsed := etree.NewDocument()
-	require.NoError(t, parsed.ReadFromBytes(serialized))
-	assert.Equal(t, "EncryptedAssertion", parsed.Root().Tag)
-	encryptedData := parsed.Root().FindElement("./EncryptedData")
-	require.NotNil(t, encryptedData)
-
-	return encryptedData, nil
-}
-
-// negotiated is what an encrypted assertion was encrypted with.
-type negotiated struct {
-	content      string
-	keyTransport string
-	digest       string
-	mgf          string
-}
-
-// checkNegotiated checks that the assertion was encrypted with want, and that it decrypts both with the
-// decrypter of this library and with an RSA-OAEP of the parameters the specifications define for what it states.
-func checkNegotiated(t *testing.T, encryptedData *etree.Element, want negotiated) {
-	t.Helper()
-
-	key, _ := negotiationKey()
-	keyMethod := encryptedData.FindElement("./KeyInfo/EncryptedKey/EncryptionMethod")
-	require.NotNil(t, keyMethod)
-
-	got := negotiated{
-		content:      encryptedData.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""),
-		keyTransport: keyMethod.SelectAttrValue("Algorithm", ""),
-	}
-	if el := keyMethod.FindElement("./DigestMethod"); el != nil {
-		got.digest = el.SelectAttrValue("Algorithm", "")
-	}
-
-	if el := keyMethod.FindElement("./MGF"); el != nil {
-		assert.Equal(t, "http://www.w3.org/2009/xmlenc11#", el.NamespaceURI())
-		got.mgf = el.SelectAttrValue("Algorithm", "")
-	}
-
-	assert.Equal(t, want, got)
-
-	// RSA-OAEP-MGF1P always uses MGF1 with SHA-1 (XML Encryption §5.4.2), and XML Encryption 1.1 RSA-OAEP the one
-	// its MGF names (§5.5.2), so check the key transport against crypto/rsa directly as well.
-	hashes := map[string]crypto.Hash{digestSHA1: crypto.SHA1, digestSHA256: crypto.SHA256, digestSHA512: crypto.SHA512,
-		mgf1SHA1: crypto.SHA1, mgf1SHA256: crypto.SHA256, mgf1SHA512: crypto.SHA512}
-
-	mgfHash := crypto.SHA1
-	if want.mgf != "" {
-		mgfHash = hashes[want.mgf]
-	}
-
-	value := encryptedData.FindElement("./KeyInfo/EncryptedKey/CipherData/CipherValue")
-	require.NotNil(t, value)
-	ciphertext, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value.Text()))
-	require.NoError(t, err)
-	_, err = key.Decrypt(nil, ciphertext, &rsa.OAEPOptions{Hash: hashes[want.digest], MGFHash: mgfHash})
-	assert.NoError(t, err, "the key transport must be what the EncryptedKey states")
-
-	plaintext, err := xmlenc.Decrypt(key, encryptedData)
-	require.NoError(t, err)
-	assert.True(t, strings.Contains(string(plaintext), sessionFor))
-}
 
 func TestIDPNegotiatesEncryptionWithServiceProvider(t *testing.T) {
 	defaults := negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA1}
@@ -363,8 +203,6 @@ func TestIDPEncryptionAlgorithmConfiguration(t *testing.T) {
 }
 
 func TestIDPEncryptionNegotiationLeavesPlaintextServiceProvidersAlone(t *testing.T) {
-	// A service provider with no encryption key is sent a signed assertion in plaintext, which the configuration
-	// of encryption algorithms must not change.
 	test := NewIdentityProviderTest(t, applyKey)
 	test.IDP.ContentEncryptionMethods = []string{tripleDES}
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
@@ -390,4 +228,107 @@ func TestSPOfThisLibraryNegotiatesWithIDPOfThisLibrary(t *testing.T) {
 	el, err := negotiatedAssertion(t, nil, sp.Metadata().SPSSODescriptors[0].KeyDescriptors[0].EncryptionMethods...)
 	require.NoError(t, err)
 	checkNegotiated(t, el, negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA1})
+}
+
+func method(algorithm string) EncryptionMethod {
+	return EncryptionMethod{Algorithm: algorithm}
+}
+
+func oaepMethod(algorithm, digest, mgf string) EncryptionMethod {
+	m := EncryptionMethod{Algorithm: algorithm}
+	if digest != "" {
+		m.DigestMethod = &DigestMethod{Algorithm: digest}
+	}
+
+	if mgf != "" {
+		m.MGF = &MGF{Algorithm: mgf}
+	}
+
+	return m
+}
+
+func negotiatedAssertion(t *testing.T, configure func(*IdentityProvider), methods ...EncryptionMethod) (*etree.Element, error) {
+	t.Helper()
+
+	_, cert := negotiationKey()
+
+	test := NewIdentityProviderTest(t, applyKey)
+	if configure != nil {
+		configure(&test.IDP)
+	}
+
+	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, TimeNow(), hardeningIssuer))
+	require.NoError(t, err)
+	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
+
+	descriptor := KeyDescriptor{Use: "encryption", EncryptionMethods: methods}
+	descriptor.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}
+
+	req.SPSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
+	if err := req.MakeAssertionEl(); err != nil {
+		assert.True(t, req.AssertionEl == nil, "no assertion may be sent when negotiation fails")
+		return nil, err
+	}
+
+	doc := etree.NewDocument()
+	doc.SetRoot(req.AssertionEl)
+	serialized, err := doc.WriteToBytes()
+	require.NoError(t, err)
+
+	parsed := etree.NewDocument()
+	require.NoError(t, parsed.ReadFromBytes(serialized))
+	assert.Equal(t, "EncryptedAssertion", parsed.Root().Tag)
+	encryptedData := parsed.Root().FindElement("./EncryptedData")
+	require.NotNil(t, encryptedData)
+
+	return encryptedData, nil
+}
+
+type negotiated struct {
+	content      string
+	keyTransport string
+	digest       string
+	mgf          string
+}
+
+func checkNegotiated(t *testing.T, encryptedData *etree.Element, want negotiated) {
+	t.Helper()
+
+	key, _ := negotiationKey()
+	keyMethod := encryptedData.FindElement("./KeyInfo/EncryptedKey/EncryptionMethod")
+	require.NotNil(t, keyMethod)
+
+	got := negotiated{
+		content:      encryptedData.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""),
+		keyTransport: keyMethod.SelectAttrValue("Algorithm", ""),
+	}
+	if el := keyMethod.FindElement("./DigestMethod"); el != nil {
+		got.digest = el.SelectAttrValue("Algorithm", "")
+	}
+
+	if el := keyMethod.FindElement("./MGF"); el != nil {
+		assert.Equal(t, "http://www.w3.org/2009/xmlenc11#", el.NamespaceURI())
+		got.mgf = el.SelectAttrValue("Algorithm", "")
+	}
+
+	assert.Equal(t, want, got)
+
+	hashes := map[string]crypto.Hash{digestSHA1: crypto.SHA1, digestSHA256: crypto.SHA256, digestSHA512: crypto.SHA512,
+		mgf1SHA1: crypto.SHA1, mgf1SHA256: crypto.SHA256, mgf1SHA512: crypto.SHA512}
+
+	mgfHash := crypto.SHA1
+	if want.mgf != "" {
+		mgfHash = hashes[want.mgf]
+	}
+
+	value := encryptedData.FindElement("./KeyInfo/EncryptedKey/CipherData/CipherValue")
+	require.NotNil(t, value)
+	ciphertext, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value.Text()))
+	require.NoError(t, err)
+	_, err = key.Decrypt(nil, ciphertext, &rsa.OAEPOptions{Hash: hashes[want.digest], MGFHash: mgfHash})
+	assert.NoError(t, err, "the key transport must be what the EncryptedKey states")
+
+	plaintext, err := xmlenc.Decrypt(key, encryptedData)
+	require.NoError(t, err)
+	assert.True(t, strings.Contains(string(plaintext), sessionFor))
 }

@@ -24,465 +24,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-const (
-	attributeServiceTestURL    = "https://idp.example.com/saml/attributes"
-	authnQueryServiceTestURL   = "https://idp.example.com/saml/authn-query"
-	assertionIDRequestTestURL  = "https://idp.example.com/saml/assertion-id"
-	queryTestAffiliationID     = "https://affiliation.example.com"
-	queryTestOtherProviderID   = "https://sp-other.example.com/saml2/metadata"
-	queryTestPersistentNameID  = "0f1e2d3c4b5a"
-	queryTestSurnameAttribute  = "urn:oid:2.5.4.4"
-	queryTestUnknownIssuerID   = "https://unknown.example.com/saml2/metadata"
-	queryTestStoredAssertionID = "id-stored"
-)
-
-// querySessionProvider is a QuerySessionProvider which records what it was asked.
-type querySessionProvider struct {
-	mockSessionProvider
-
-	subject     *Session
-	subjectErr  error
-	sessions    []*Session
-	sessionsErr error
-
-	nameIDs          []NameID
-	serviceProviders []string
-}
-
-func (p *querySessionProvider) GetQuerySubject(r *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
-	p.record(r, req, nameID)
-
-	return p.subject, p.subjectErr
-}
-
-func (p *querySessionProvider) GetAuthnSessions(r *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
-	p.record(r, req, nameID)
-
-	return p.sessions, p.sessionsErr
-}
-
-func (p *querySessionProvider) record(r *http.Request, req *IdpQueryRequest, nameID *NameID) {
-	if r == nil || req == nil || req.ServiceProviderMetadata == nil {
-		panic("the provider must get the HTTP request and the verified service provider")
-	}
-
-	p.nameIDs = append(p.nameIDs, *nameID)
-	p.serviceProviders = append(p.serviceProviders, req.ServiceProviderMetadata.EntityID)
-}
-
-// testAssertionStore is an AssertionStore in memory which records what it was asked.
-type testAssertionStore struct {
-	assertions map[string]*StoredAssertion
-	saved      []string
-	gets       []string
-	saveErr    error
-	getErr     error
-}
-
-func (s *testAssertionStore) SaveAssertion(r *http.Request, assertion *StoredAssertion) error {
-	if r == nil {
-		panic("the store must get the HTTP request")
-	}
-
-	if s.saveErr != nil {
-		return s.saveErr
-	}
-
-	if s.assertions == nil {
-		s.assertions = map[string]*StoredAssertion{}
-	}
-
-	id := assertion.Assertion.SelectAttrValue("ID", "")
-	s.assertions[id] = assertion
-	s.saved = append(s.saved, id)
-
-	return nil
-}
-
-func (s *testAssertionStore) GetAssertion(_ *http.Request, id string) (*StoredAssertion, error) {
-	s.gets = append(s.gets, id)
-
-	if s.getErr != nil {
-		return nil, s.getErr
-	}
-
-	return s.assertions[id], nil
-}
-
-// queryFixture is an identity provider with every service of the assertion query and request protocol, and a
-// service provider which signs its requests and has an encryption key.
-type queryFixture struct {
-	test     *IdentityProviderTest
-	provider *querySessionProvider
-	store    *testAssertionStore
-	log      *bytes.Buffer
-
-	// metadata changes the metadata of the service provider, if it is not nil.
-	metadata func(*EntityDescriptor)
-
-	// entities are other entities that the ServiceProviderProvider knows.
-	entities map[string]*EntityDescriptor
-
-	// providerErr is returned by the ServiceProviderProvider, if it is not nil.
-	providerErr error
-
-	// requests counts the requests that were made, each of which has an ID of its own, as a request with the
-	// ID of an earlier one is a replay.
-	requests int
-
-	// lastID is the ID of the last of them.
-	lastID string
-}
-
-// nextID returns an ID for a request that no other request of the fixture has.
-func (f *queryFixture) nextID(prefix string) string {
-	f.requests++
-	f.lastID = prefix + "-" + strconv.Itoa(f.requests)
-
-	return f.lastID
-}
-
-func newQueryFixture(t *testing.T) *queryFixture {
-	t.Helper()
-
-	f := &queryFixture{
-		test:     signatureTestIDP(t),
-		provider: &querySessionProvider{},
-		store:    &testAssertionStore{},
-		log:      &bytes.Buffer{},
-		entities: map[string]*EntityDescriptor{},
-	}
-
-	f.provider.subject = attributeReleaseSession()
-	f.provider.sessions = []*Session{
-		{ID: "session-one", Index: "index-one", CreateTime: TimeNow().Add(-time.Hour)},
-		{ID: "session-two", Index: "index-two", CreateTime: TimeNow().Add(-time.Minute), AuthnContextClassRef: strongClass, ClientAddress: "192.0.2.7"},
-	}
-
-	idp := &f.test.IDP
-	idp.AttributeServiceURL = mustParseURL(attributeServiceTestURL)
-	idp.AuthnQueryServiceURL = mustParseURL(authnQueryServiceTestURL)
-	idp.AssertionIDRequestServiceURL = mustParseURL(assertionIDRequestTestURL)
-	idp.SessionProvider = f.provider
-	idp.AssertionStore = f.store
-	idp.Observer = logObserver(f.log)
-	idp.ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
-			if f.providerErr != nil {
-				return nil, f.providerErr
-			}
-
-			if entity, ok := f.entities[serviceProviderID]; ok {
-				return entity, nil
-			}
-
-			if serviceProviderID != f.test.SP.MetadataURL.String() {
-				return nil, os.ErrNotExist
-			}
-
-			metadata := f.test.SP.Metadata()
-			if f.metadata != nil {
-				f.metadata(metadata)
-			}
-
-			return metadata, nil
-		},
-	}
-
-	return f
-}
-
-// requestAttributes makes the metadata of the service provider request attributes with a default
-// AttributeConsumingService.
-func (f *queryFixture) requestAttributes(attributes ...RequestedAttribute) {
-	f.metadata = func(metadata *EntityDescriptor) {
-		metadata.SPSSODescriptors[0].AttributeConsumingServices = []AttributeConsumingService{service(1, nil, attributes...)}
-	}
-}
-
-// subject returns the Subject of a query for the principal, as the identity provider would have named it.
-func (f *queryFixture) subject() *Subject {
-	return &Subject{NameID: &NameID{
-		Format:          string(PersistentNameIDFormat),
-		NameQualifier:   f.test.IDP.MetadataURL.String(),
-		SPNameQualifier: f.test.SP.MetadataURL.String(),
-		Value:           queryTestPersistentNameID,
-	}}
-}
-
-func (f *queryFixture) issuer() *Issuer {
-	return &Issuer{Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity", Value: f.test.SP.MetadataURL.String()}
-}
-
-func (f *queryFixture) attributeQuery(attributes ...Attribute) *AttributeQuery {
-	return &AttributeQuery{
-		ID:           f.nextID("id-attribute-query"),
-		Version:      "2.0",
-		IssueInstant: TimeNow(),
-		Destination:  attributeServiceTestURL,
-		Issuer:       f.issuer(),
-		Subject:      f.subject(),
-		Attributes:   attributes,
-	}
-}
-
-func (f *queryFixture) authnQuery() *AuthnQuery {
-	return &AuthnQuery{
-		ID:           f.nextID("id-authn-query"),
-		Version:      "2.0",
-		IssueInstant: TimeNow(),
-		Destination:  authnQueryServiceTestURL,
-		Issuer:       f.issuer(),
-		Subject:      f.subject(),
-	}
-}
-
-func (f *queryFixture) assertionIDRequest(ids ...string) *AssertionIDRequest {
-	request := &AssertionIDRequest{
-		ID:           f.nextID("id-assertion-id-request"),
-		Version:      "2.0",
-		IssueInstant: TimeNow(),
-		Destination:  assertionIDRequestTestURL,
-		Issuer:       f.issuer(),
-	}
-
-	for _, id := range ids {
-		request.AssertionIDRefs = append(request.AssertionIDRefs, AssertionIDRef{Value: id})
-	}
-
-	return request
-}
-
-// queryService is one of the services of the protocol, for the tests that apply to all of them.
-type queryService struct {
-	name    string
-	url     string
-	serve   func(*IdentityProvider) http.HandlerFunc
-	message func(*queryFixture) *etree.Element
-}
-
-var queryServices = []queryService{
-	{
-		name:    attributeQueryMessage,
-		url:     attributeServiceTestURL,
-		serve:   func(idp *IdentityProvider) http.HandlerFunc { return idp.ServeAttributeQuery },
-		message: func(f *queryFixture) *etree.Element { return f.attributeQuery().Element() },
-	},
-	{
-		name:    authnQueryMessage,
-		url:     authnQueryServiceTestURL,
-		serve:   func(idp *IdentityProvider) http.HandlerFunc { return idp.ServeAuthnQuery },
-		message: func(f *queryFixture) *etree.Element { return f.authnQuery().Element() },
-	},
-	{
-		name:  assertionIDRequestMessage,
-		url:   assertionIDRequestTestURL,
-		serve: func(idp *IdentityProvider) http.HandlerFunc { return idp.ServeAssertionIDRequest },
-		message: func(f *queryFixture) *etree.Element {
-			return f.assertionIDRequest(queryTestStoredAssertionID).Element()
-		},
-	},
-}
-
-// signQueryElement signs el with the key of sp, and puts the signature after the Issuer, where SAMLCore §3.2.1
-// has it.
-func signQueryElement(t *testing.T, sp *ServiceProvider, el *etree.Element) *etree.Element {
-	t.Helper()
-
-	signingContext, err := GetSigningContext(sp)
-	require.NoError(t, err)
-
-	signed, err := signingContext.SignEnveloped(el)
-	require.NoError(t, err)
-
-	// SignEnveloped appends the signature without making it a child, so it is taken off the same way.
-	signature := signed.Child[len(signed.Child)-1]
-	signed.Child = signed.Child[:len(signed.Child)-1]
-
-	if issuer := signed.FindElement("./Issuer"); issuer != nil {
-		signed.InsertChildAt(issuer.Index()+1, signature)
-	} else {
-		signed.AddChild(signature)
-	}
-
-	return signed
-}
-
-// queryPost returns a SOAP POST of message to location.
-func queryPost(t *testing.T, location string, message *etree.Element) *http.Request {
-	t.Helper()
-
-	r := httptest.NewRequest(http.MethodPost, location, bytes.NewReader(soapLogoutEnvelope(t, message)))
-	r.Header.Set("Content-Type", "text/xml; charset=utf-8")
-
-	return r
-}
-
-// queryResponse is the parsed answer to a query.
-type queryResponse struct {
-	Response Response
-
-	// Assertions are the assertions of the response, decrypted, whose signatures have been verified.
-	Assertions []*Assertion
-
-	// AssertionEls are the elements of Assertions, as they were signed.
-	AssertionEls []*etree.Element
-
-	// Encrypted is how many of them were encrypted.
-	Encrypted int
-}
-
-// parseQueryResponse parses the SOAP body of a 200 answer, verifying that the identity provider signed the
-// Response and every assertion in it.
-func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http.Header, body []byte) *queryResponse {
-	t.Helper()
-
-	require.Equal(t, code, http.StatusOK, "body: %s", body)
-	assert.Equal(t, header.Get("Content-Type"), "text/xml; charset=utf-8")
-	assert.Equal(t, header.Get("Cache-Control"), "no-cache, no-store")
-	assert.Equal(t, header.Get("Pragma"), "no-cache")
-
-	_, headers, message, err := parseSOAPEnvelope(body)
-	require.NoError(t, err)
-	assert.Len(t, headers, 0)
-	require.Equal(t, message.Tag, "Response")
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
-
-	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}
-
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys(certificates), anySignaturePolicy)
-	require.NoError(t, err)
-
-	// SAMLCore §3.2.2: the Issuer, then the Signature, then the Status.
-	children := message.ChildElements()
-	require.True(t, len(children) >= 3)
-	assert.Equal(t, children[0].Tag, "Issuer")
-	assert.Equal(t, children[1].Tag, "Signature")
-	assert.Equal(t, children[2].Tag, "Status")
-
-	out := &queryResponse{}
-	require.NoError(t, unmarshalElement(verified, &out.Response))
-
-	// What the signature covers has no Signature.
-	children = verified.ChildElements()
-	require.True(t, len(children) >= 2)
-	assert.Equal(t, children[1].Tag, "Status")
-
-	for _, child := range children[2:] {
-		assertionEl := child
-
-		switch child.Tag {
-		case "Assertion":
-		case "EncryptedAssertion":
-			out.Encrypted++
-
-			assertionEl, err = sp.decryptElement(child)
-			require.NoError(t, err)
-		default:
-			t.Fatalf("unexpected %s in the response", child.Tag)
-		}
-
-		require.Equal(t, assertionEl.Tag, "Assertion")
-
-		verifiedAssertion, err := verifyEnvelopedSignature(assertionEl, certificateVerificationKeys(certificates), anySignaturePolicy)
-		require.NoError(t, err)
-
-		assertion := &Assertion{}
-		require.NoError(t, unmarshalElement(verifiedAssertion, assertion))
-
-		out.Assertions = append(out.Assertions, assertion)
-		out.AssertionEls = append(out.AssertionEls, assertionEl)
-	}
-
-	return out
-}
-
-// serve sends r to the handler of service and returns the recorder.
-func (f *queryFixture) serve(service queryService, r *http.Request) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	service.serve(&f.test.IDP)(w, r)
-
-	return w
-}
-
-// query signs message, sends it to the service, and returns the parsed answer.
-func (f *queryFixture) query(t *testing.T, service queryService, message *etree.Element) *queryResponse {
-	t.Helper()
-
-	return f.answer(t, f.serve(service, queryPost(t, service.url, signQueryElement(t, &f.test.SP, message))))
-}
-
-func (f *queryFixture) answer(t *testing.T, w *httptest.ResponseRecorder) *queryResponse {
-	t.Helper()
-
-	return parseQueryResponse(t, &f.test.SP, w.Code, w.Header(), w.Body.Bytes())
-}
-
-func (f *queryFixture) queryAttributes(t *testing.T, query *AttributeQuery) *queryResponse {
-	t.Helper()
-
-	return f.query(t, queryServices[0], query.Element())
-}
-
-func (f *queryFixture) queryAuthn(t *testing.T, query *AuthnQuery) *queryResponse {
-	t.Helper()
-
-	return f.query(t, queryServices[1], query.Element())
-}
-
-func (f *queryFixture) requestAssertions(t *testing.T, request *AssertionIDRequest) *queryResponse {
-	t.Helper()
-
-	return f.query(t, queryServices[2], request.Element())
-}
-
-// assertQueryStatus asserts the status codes of the response, that it carries no message, and that it carries
-// assertions only with Success.
-func assertQueryStatus(t *testing.T, response *queryResponse, top, second string) {
-	t.Helper()
-
-	status := response.Response.Status
-
-	assert.Equal(t, status.StatusCode.Value, top)
-	assert.True(t, statusSaysNothingOfTheRequest(status), "a StatusMessage is never sent")
-
-	if second == "" {
-		assert.Nil(t, status.StatusCode.StatusCode)
-	} else {
-		require.NotNil(t, status.StatusCode.StatusCode)
-		assert.Equal(t, status.StatusCode.StatusCode.Value, second)
-	}
-
-	if top != StatusSuccess {
-		assert.Len(t, response.Assertions, 0)
-	}
-}
-
-// assertQueryAssertion asserts what every assertion in answer to a query has in common (SAMLCore §3.3.4).
-func (f *queryFixture) assertQueryAssertion(t *testing.T, assertion *Assertion, subject *Subject) {
-	t.Helper()
-
-	assert.Equal(t, assertion.Version, "2.0")
-	assert.Equal(t, assertion.Issuer.Value, f.test.IDP.MetadataURL.String())
-	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
-	assert.Equal(t, *assertion.Subject.NameID, *subject.NameID)
-	assert.Len(t, assertion.Subject.SubjectConfirmations, 0)
-	require.NotNil(t, assertion.Conditions)
-	assert.True(t, assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)))
-	assert.True(t, assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)))
-	require.Len(t, assertion.Conditions.AudienceRestrictions, 1)
-	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{{Value: f.test.SP.MetadataURL.String()}})
-}
-
-func queryAttributeValues(attribute Attribute) []string {
-	values := make([]string, 0, len(attribute.Values))
-	for _, value := range attribute.Values {
-		values = append(values, value.Value)
-	}
-
-	return values
-}
-
 func TestServeQueryRejects(t *testing.T) {
 	mutated := func(mutate func(*queryFixture, *etree.Element)) func(*testing.T, *queryFixture, queryService) *http.Request {
 		return func(t *testing.T, f *queryFixture, service queryService) *http.Request {
@@ -710,7 +251,6 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 	}
 }
 
-// Nothing of a request is logged before its signature is verified.
 func TestServeQueryLogsNoUnverifiedContent(t *testing.T) {
 	const marker = "SECRET-MARKER"
 
@@ -736,9 +276,6 @@ func TestServeQueryLogsNoUnverifiedContent(t *testing.T) {
 			response := f.answer(t, f.serve(service, queryPost(t, service.url, message)))
 			assertQueryStatus(t, response, StatusRequester, StatusRequestDenied)
 
-			// The Issuer and the ID of a request that is not verified are only reported as what they are: the
-			// service provider of an event that is not verified, and the ID of its request. Nothing else of the
-			// request is reported, and none of it is in the text of the error.
 			events := observer.Events()
 			require.Len(t, events, 1)
 
@@ -794,11 +331,9 @@ func TestServeAttributeQuery(t *testing.T) {
 	require.Len(t, assertion.AttributeStatements, 1)
 	assert.Equal(t, attributeNames(assertion.AttributeStatements[0].Attributes), []string{uidAttributeName, mailAttributeName})
 
-	// The provider is asked about the NameID of the query, for the service provider that signed it.
 	assert.Equal(t, f.provider.nameIDs, []NameID{*query.Subject.NameID})
 	assert.Equal(t, f.provider.serviceProviders, []string{f.test.SP.MetadataURL.String()})
 
-	// The assertion is saved as it was signed, before it was encrypted.
 	require.Equal(t, f.store.saved, []string{assertion.ID})
 
 	saved := f.store.assertions[assertion.ID]
@@ -904,7 +439,6 @@ func TestServeAttributeQueryNarrows(t *testing.T) {
 			response := f.queryAttributes(t, f.attributeQuery(tc.query...))
 			assertQueryStatus(t, response, StatusSuccess, "")
 
-			// SAMLCore §3.3.4: Success with no assertion when there is nothing to state.
 			if len(tc.released) == 0 {
 				assert.Len(t, response.Assertions, 0)
 				assert.Len(t, f.store.saved, 0)
@@ -925,7 +459,6 @@ func TestServeAttributeQueryNarrows(t *testing.T) {
 	}
 }
 
-// The default AttributeConsumingService is the ceiling, as for single sign-on without an index.
 func TestServeAttributeQueryUsesDefaultAttributeConsumingService(t *testing.T) {
 	yes := true
 
@@ -975,8 +508,6 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 		require.Len(t, got.Requested, 1)
 		assert.Equal(t, got.Requested[0].Name, affiliationAttributeName)
 
-		// The candidates are not narrowed to the query, so that the policy decides as for single sign-on. This
-		// policy releases beyond the ceiling, and the answer is narrowed to the query.
 		assert.Contains(t, attributeNames(candidates), mailAttributeName)
 		assert.Contains(t, attributeNames(candidates), SubjectIDAttributeName)
 		assert.Equal(t, queryAttributeValues(*attributeNamed(candidates, affiliationAttributeName)), []string{"Users", "Administrators"})
@@ -1019,8 +550,6 @@ func TestServeAttributeQueryPrincipal(t *testing.T) {
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 		f.provider.subject = nil
 
-		// SAMLCore §3.3.4: there is nothing to state, so the answer is a Success with no assertion, which is also
-		// what an AuthnQuery for an unknown principal gets, and doesn't tell which principals exist.
 		response := f.queryAttributes(t, f.attributeQuery())
 		assertQueryStatus(t, response, StatusSuccess, "")
 		assert.Len(t, response.Assertions, 0)
@@ -1043,117 +572,6 @@ func TestServeAttributeQueryPrincipal(t *testing.T) {
 
 		assertQueryStatus(t, f.queryAttributes(t, f.attributeQuery()), StatusResponder, StatusRequestUnsupported)
 	})
-}
-
-// querySubjectCase is a Subject that a query is refused for, or accepted with.
-type querySubjectCase struct {
-	name        string
-	setup       func(*queryFixture)
-	mutate      func(*queryFixture, *etree.Element)
-	top, second string
-}
-
-var querySubjectCases = []querySubjectCase{
-	{
-		name: "no subject",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			message.RemoveChild(message.FindElement("./Subject"))
-		},
-		top: StatusRequester,
-	},
-	{
-		name: "EncryptedID beside a NameID",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			message.FindElement("./Subject").CreateElement("saml:EncryptedID")
-		},
-		top: StatusRequester, second: StatusRequestDenied,
-	},
-	{
-		name: "two NameIDs",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			subject := message.FindElement("./Subject")
-			subject.InsertChildAt(0, subject.FindElement("./NameID").Copy())
-		},
-		top: StatusRequester, second: StatusRequestDenied,
-	},
-	{
-		name: "BaseID",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			subject := message.FindElement("./Subject")
-			subject.RemoveChild(subject.FindElement("./NameID"))
-			subject.CreateElement("saml:BaseID")
-		},
-		top: StatusRequester, second: StatusRequestUnsupported,
-	},
-	{
-		name: "SubjectConfirmation",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			message.FindElement("./Subject").CreateElement("saml:SubjectConfirmation").CreateAttr("Method", bearerSubjectConfirmationMethod)
-		},
-		top: StatusRequester, second: StatusRequestUnsupported,
-	},
-	{
-		name: "no identifier",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			subject := message.FindElement("./Subject")
-			subject.RemoveChild(subject.FindElement("./NameID"))
-		},
-		top: StatusRequester, second: StatusUnknownPrincipal,
-	},
-	{
-		name: "empty NameID",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			message.FindElement("./Subject/NameID").SetText("")
-		},
-		top: StatusRequester, second: StatusUnknownPrincipal,
-	},
-	{
-		name: "SPNameQualifier of another service provider",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			message.FindElement("./Subject/NameID").CreateAttr("SPNameQualifier", queryTestOtherProviderID)
-		},
-		top: StatusRequester, second: StatusRequestDenied,
-	},
-	{
-		name: "SPNameQualifier of an affiliation of other service providers",
-		setup: func(f *queryFixture) {
-			f.entities[queryTestAffiliationID] = &EntityDescriptor{
-				EntityID:              queryTestAffiliationID,
-				AffiliationDescriptor: &AffiliationDescriptor{AffiliationOwnerID: queryTestOtherProviderID, AffiliateMembers: []string{queryTestOtherProviderID}},
-			}
-		},
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			message.FindElement("./Subject/NameID").CreateAttr("SPNameQualifier", queryTestAffiliationID)
-		},
-		top: StatusRequester, second: StatusRequestDenied,
-	},
-	{
-		name: "SPNameQualifier of an affiliation of the service provider",
-		setup: func(f *queryFixture) {
-			f.entities[queryTestAffiliationID] = &EntityDescriptor{
-				EntityID: queryTestAffiliationID,
-				AffiliationDescriptor: &AffiliationDescriptor{
-					AffiliationOwnerID: queryTestOtherProviderID,
-					AffiliateMembers:   []string{queryTestOtherProviderID, f.test.SP.MetadataURL.String()},
-				},
-			}
-		},
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			message.FindElement("./Subject/NameID").CreateAttr("SPNameQualifier", queryTestAffiliationID)
-		},
-		top: StatusSuccess,
-	},
-	{
-		name: "no SPNameQualifier",
-		mutate: func(_ *queryFixture, message *etree.Element) {
-			nameID := message.FindElement("./Subject/NameID")
-			nameID.RemoveAttr("SPNameQualifier")
-			nameID.RemoveAttr("NameQualifier")
-			nameID.CreateAttr("Format", string(EmailAddressNameIDFormat))
-			nameID.SetText("alice@example.com")
-		},
-		top: StatusSuccess,
-	},
 }
 
 func TestServeQuerySubject(t *testing.T) {
@@ -1179,7 +597,6 @@ func TestServeQuerySubject(t *testing.T) {
 					return
 				}
 
-				// SAMLCore §3.3.4: the identifier of the assertion is identical to that of the query.
 				queried := &Subject{}
 				require.NoError(t, unmarshalElement(message.FindElement("./Subject"), queried))
 
@@ -1271,7 +688,6 @@ func TestServeQueryEncryption(t *testing.T) {
 				f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 				f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
 
-				// The certificate of the fixture expired before the mocked time, which the default refuses.
 				f.test.IDP.EncryptionKeyEnforcer = nil
 
 				response := f.query(t, service, service.message(f))
@@ -1385,7 +801,6 @@ func TestServeAuthnQueryFilters(t *testing.T) {
 			response := f.queryAuthn(t, query)
 			assertQueryStatus(t, response, StatusSuccess, "")
 
-			// SAMLCore §3.3.4: Success with no assertion when there is nothing to state.
 			if len(tc.indexes) == 0 {
 				assert.Len(t, response.Assertions, 0)
 
@@ -1404,8 +819,6 @@ func TestServeAuthnQueryFilters(t *testing.T) {
 	}
 }
 
-// A session is stated with its declaration reference and authorities, and a requested declaration
-// reference is matched against that of the session.
 func TestServeAuthnQueryDeclRef(t *testing.T) {
 	f := newQueryFixture(t)
 	f.provider.sessions[1].AuthnContextDeclRef = testDeclRef
@@ -1454,36 +867,6 @@ func TestServeAuthnQueryPrincipal(t *testing.T) {
 	})
 }
 
-// storeAssertion saves a signed assertion with that ID, issued to the service provider with that entity ID.
-func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string) *etree.Element {
-	t.Helper()
-
-	assertion := &Assertion{
-		ID:           id,
-		IssueInstant: TimeNow(),
-		Version:      "2.0",
-		Issuer:       Issuer{Value: f.test.IDP.MetadataURL.String()},
-		Subject:      &Subject{NameID: &NameID{Value: "alice"}},
-	}
-
-	signingContext, err := f.test.IDP.signingContext()
-	require.NoError(t, err)
-
-	assertionEl, err := assertion.Element()
-	require.NoError(t, err)
-
-	signed, err := signingContext.SignEnveloped(assertionEl)
-	require.NoError(t, err)
-
-	if f.store.assertions == nil {
-		f.store.assertions = map[string]*StoredAssertion{}
-	}
-
-	f.store.assertions[id] = &StoredAssertion{ServiceProvider: serviceProviderID, Assertion: signed, NotOnOrAfter: TimeNow().Add(MaxIssueDelay)}
-
-	return signed
-}
-
 func TestServeAssertionIDRequest(t *testing.T) {
 	f := newQueryFixture(t)
 	stored := f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
@@ -1506,18 +889,6 @@ func TestServeAssertionIDRequest(t *testing.T) {
 	assert.Equal(t, elementString(t, stored), before, "the stored assertion is not modified")
 	assert.Nil(t, stored.Parent())
 	assert.Len(t, f.provider.nameIDs, 0)
-}
-
-func elementString(t *testing.T, el *etree.Element) string {
-	t.Helper()
-
-	doc := etree.NewDocument()
-	doc.SetRoot(el.Copy())
-
-	s, err := doc.WriteToString()
-	require.NoError(t, err)
-
-	return s
 }
 
 func TestServeAssertionIDRequestSelects(t *testing.T) {
@@ -1668,7 +1039,6 @@ func TestServeAssertionIDRequestTooMany(t *testing.T) {
 	assert.Len(t, f.store.gets, maxAssertionIDRefs)
 }
 
-// An assertion that answers a query can be fetched again by its ID.
 func TestServeAssertionIDRequestReturnsQueryAssertion(t *testing.T) {
 	f := newQueryFixture(t)
 	f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
@@ -1693,7 +1063,6 @@ func TestAssertionStoreSaveFailureDoesNotFailTheRequest(t *testing.T) {
 	assert.Contains(t, f.log.String(), "failed to save assertion: storage unavailable")
 }
 
-// Single sign-on saves the assertion as it was signed, before it is encrypted.
 func TestServeSSOSavesAssertion(t *testing.T) {
 	f := newQueryFixture(t)
 	f.provider.GetSessionFunc = func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
@@ -1731,7 +1100,6 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 	assert.Equal(t, elementString(t, saved.Assertion), elementString(t, assertionEl))
 	assert.True(t, saved.Encrypted, "it was sent encrypted")
 
-	// The service provider can fetch what it was sent.
 	fetched := f.requestAssertions(t, f.assertionIDRequest(id))
 	assertQueryStatus(t, fetched, StatusSuccess, "")
 	require.Len(t, fetched.Assertions, 1)
@@ -1859,7 +1227,6 @@ func TestHandlerServesQueries(t *testing.T) {
 			assert.Len(t, response.Assertions, 1)
 		})
 
-		// Each service only accepts its own message.
 		for _, other := range queryServices {
 			if other.name == service.name {
 				continue
@@ -1899,22 +1266,20 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 			store := newRecordingReplayStore()
 			f.test.IDP.ReplayStore = store
 
+			issued := TimeNow().Add(-10 * time.Second)
 			message := service.message(f)
+			message.CreateAttr("IssueInstant", issued.Format(timeFormat))
 
-			// A request that can't be verified is refused without being recorded, so nobody but the service
-			// provider can use up its IDs.
 			assertQueryStatus(t, f.answer(t, f.serve(service, queryPost(t, service.url, message))), StatusRequester, StatusRequestDenied)
 			assert.Equal(t, store.calls(), 0)
 
-			// SAMLSec §6.1.2: the request is answered once, and is a replay after that.
 			assertQueryStatus(t, f.query(t, service, message), StatusSuccess, "")
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(TimeNow().Add(MaxIssueDelay+2*defaultMaxClockSkew)))
+			assert.True(t, store.expiries[0].Equal(issued.Add(MaxIssueDelay+2*defaultMaxClockSkew)))
 
 			assertQueryStatus(t, f.query(t, service, message), StatusRequester, StatusRequestDenied)
 			assert.Contains(t, f.log.String(), "is a replay")
 
-			// Another request is not, and nor is the same ID from another kind of message.
 			assertQueryStatus(t, f.query(t, service, service.message(f)), StatusSuccess, "")
 
 			other := (i + 1) % len(queryServices)
@@ -1922,7 +1287,6 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 			reused.CreateAttr("ID", message.SelectAttrValue("ID", ""))
 			assertQueryStatus(t, f.query(t, queryServices[other], reused), StatusSuccess, "")
 
-			// If the store fails the request is refused, as nothing is known about it.
 			store.err = errors.New("store down")
 			response := f.query(t, service, service.message(f))
 			assertQueryStatus(t, response, StatusResponder, "")
@@ -1944,4 +1308,444 @@ func TestEncryptedAssertionKeepsX500Encoding(t *testing.T) {
 	require.Len(t, response.Assertions[0].AttributeStatements, 1)
 	assertX500Encoded(t, response.Assertions[0].AttributeStatements[0].Attributes, 10)
 	assertAttributeElementsBindX500(t, response.AssertionEls[0])
+}
+
+type querySessionProvider struct {
+	mockSessionProvider
+
+	subject     *Session
+	subjectErr  error
+	sessions    []*Session
+	sessionsErr error
+
+	nameIDs          []NameID
+	serviceProviders []string
+}
+
+func (p *querySessionProvider) GetQuerySubject(r *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {
+	p.record(r, req, nameID)
+
+	return p.subject, p.subjectErr
+}
+
+func (p *querySessionProvider) GetAuthnSessions(r *http.Request, req *IdpQueryRequest, nameID *NameID) ([]*Session, error) {
+	p.record(r, req, nameID)
+
+	return p.sessions, p.sessionsErr
+}
+
+func (p *querySessionProvider) record(r *http.Request, req *IdpQueryRequest, nameID *NameID) {
+	if r == nil || req == nil || req.ServiceProviderMetadata == nil {
+		panic("the provider must get the HTTP request and the verified service provider")
+	}
+
+	p.nameIDs = append(p.nameIDs, *nameID)
+	p.serviceProviders = append(p.serviceProviders, req.ServiceProviderMetadata.EntityID)
+}
+
+type testAssertionStore struct {
+	assertions map[string]*StoredAssertion
+	saved      []string
+	gets       []string
+	saveErr    error
+	getErr     error
+}
+
+func (s *testAssertionStore) SaveAssertion(r *http.Request, assertion *StoredAssertion) error {
+	if r == nil {
+		panic("the store must get the HTTP request")
+	}
+
+	if s.saveErr != nil {
+		return s.saveErr
+	}
+
+	if s.assertions == nil {
+		s.assertions = map[string]*StoredAssertion{}
+	}
+
+	id := assertion.Assertion.SelectAttrValue("ID", "")
+	s.assertions[id] = assertion
+	s.saved = append(s.saved, id)
+
+	return nil
+}
+
+func (s *testAssertionStore) GetAssertion(_ *http.Request, id string) (*StoredAssertion, error) {
+	s.gets = append(s.gets, id)
+
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
+
+	return s.assertions[id], nil
+}
+
+type queryFixture struct {
+	test     *IdentityProviderTest
+	provider *querySessionProvider
+	store    *testAssertionStore
+	log      *bytes.Buffer
+
+	metadata func(*EntityDescriptor)
+
+	entities map[string]*EntityDescriptor
+
+	providerErr error
+
+	requests int
+
+	lastID string
+}
+
+func (f *queryFixture) nextID(prefix string) string {
+	f.requests++
+	f.lastID = prefix + "-" + strconv.Itoa(f.requests)
+
+	return f.lastID
+}
+
+func newQueryFixture(t *testing.T) *queryFixture {
+	t.Helper()
+
+	f := &queryFixture{
+		test:     signatureTestIDP(t),
+		provider: &querySessionProvider{},
+		store:    &testAssertionStore{},
+		log:      &bytes.Buffer{},
+		entities: map[string]*EntityDescriptor{},
+	}
+
+	f.provider.subject = attributeReleaseSession()
+	f.provider.sessions = []*Session{
+		{ID: "session-one", Index: "index-one", CreateTime: TimeNow().Add(-time.Hour)},
+		{ID: "session-two", Index: "index-two", CreateTime: TimeNow().Add(-time.Minute), AuthnContextClassRef: strongClass, ClientAddress: "192.0.2.7"},
+	}
+
+	idp := &f.test.IDP
+	idp.AttributeServiceURL = mustParseURL(attributeServiceTestURL)
+	idp.AuthnQueryServiceURL = mustParseURL(authnQueryServiceTestURL)
+	idp.AssertionIDRequestServiceURL = mustParseURL(assertionIDRequestTestURL)
+	idp.SessionProvider = f.provider
+	idp.AssertionStore = f.store
+	idp.Observer = logObserver(f.log)
+	idp.ServiceProviderProvider = &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
+			if f.providerErr != nil {
+				return nil, f.providerErr
+			}
+
+			if entity, ok := f.entities[serviceProviderID]; ok {
+				return entity, nil
+			}
+
+			if serviceProviderID != f.test.SP.MetadataURL.String() {
+				return nil, os.ErrNotExist
+			}
+
+			metadata := f.test.SP.Metadata()
+			if f.metadata != nil {
+				f.metadata(metadata)
+			}
+
+			return metadata, nil
+		},
+	}
+
+	return f
+}
+
+func (f *queryFixture) requestAttributes(attributes ...RequestedAttribute) {
+	f.metadata = func(metadata *EntityDescriptor) {
+		metadata.SPSSODescriptors[0].AttributeConsumingServices = []AttributeConsumingService{service(1, nil, attributes...)}
+	}
+}
+
+func (f *queryFixture) subject() *Subject {
+	return &Subject{NameID: &NameID{
+		Format:          string(PersistentNameIDFormat),
+		NameQualifier:   f.test.IDP.MetadataURL.String(),
+		SPNameQualifier: f.test.SP.MetadataURL.String(),
+		Value:           queryTestPersistentNameID,
+	}}
+}
+
+func (f *queryFixture) issuer() *Issuer {
+	return &Issuer{Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity", Value: f.test.SP.MetadataURL.String()}
+}
+
+func (f *queryFixture) attributeQuery(attributes ...Attribute) *AttributeQuery {
+	return &AttributeQuery{
+		ID:           f.nextID("id-attribute-query"),
+		Version:      "2.0",
+		IssueInstant: TimeNow(),
+		Destination:  attributeServiceTestURL,
+		Issuer:       f.issuer(),
+		Subject:      f.subject(),
+		Attributes:   attributes,
+	}
+}
+
+func (f *queryFixture) authnQuery() *AuthnQuery {
+	return &AuthnQuery{
+		ID:           f.nextID("id-authn-query"),
+		Version:      "2.0",
+		IssueInstant: TimeNow(),
+		Destination:  authnQueryServiceTestURL,
+		Issuer:       f.issuer(),
+		Subject:      f.subject(),
+	}
+}
+
+func (f *queryFixture) assertionIDRequest(ids ...string) *AssertionIDRequest {
+	request := &AssertionIDRequest{
+		ID:           f.nextID("id-assertion-id-request"),
+		Version:      "2.0",
+		IssueInstant: TimeNow(),
+		Destination:  assertionIDRequestTestURL,
+		Issuer:       f.issuer(),
+	}
+
+	for _, id := range ids {
+		request.AssertionIDRefs = append(request.AssertionIDRefs, AssertionIDRef{Value: id})
+	}
+
+	return request
+}
+
+type queryService struct {
+	name    string
+	url     string
+	serve   func(*IdentityProvider) http.HandlerFunc
+	message func(*queryFixture) *etree.Element
+}
+
+func signQueryElement(t *testing.T, sp *ServiceProvider, el *etree.Element) *etree.Element {
+	t.Helper()
+
+	signingContext, err := GetSigningContext(sp)
+	require.NoError(t, err)
+
+	signed, err := signingContext.SignEnveloped(el)
+	require.NoError(t, err)
+
+	signature := signed.Child[len(signed.Child)-1]
+	signed.Child = signed.Child[:len(signed.Child)-1]
+
+	if issuer := signed.FindElement("./Issuer"); issuer != nil {
+		signed.InsertChildAt(issuer.Index()+1, signature)
+	} else {
+		signed.AddChild(signature)
+	}
+
+	return signed
+}
+
+func queryPost(t *testing.T, location string, message *etree.Element) *http.Request {
+	t.Helper()
+
+	r := httptest.NewRequest(http.MethodPost, location, bytes.NewReader(soapLogoutEnvelope(t, message)))
+	r.Header.Set("Content-Type", "text/xml; charset=utf-8")
+
+	return r
+}
+
+type queryResponse struct {
+	Response Response
+
+	Assertions []*Assertion
+
+	AssertionEls []*etree.Element
+
+	Encrypted int
+}
+
+func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http.Header, body []byte) *queryResponse {
+	t.Helper()
+
+	require.Equal(t, code, http.StatusOK, "body: %s", body)
+	assert.Equal(t, header.Get("Content-Type"), "text/xml; charset=utf-8")
+	assert.Equal(t, header.Get("Cache-Control"), "no-cache, no-store")
+	assert.Equal(t, header.Get("Pragma"), "no-cache")
+
+	_, headers, message, err := parseSOAPEnvelope(body)
+	require.NoError(t, err)
+	assert.Len(t, headers, 0)
+	require.Equal(t, message.Tag, "Response")
+	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+
+	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}
+
+	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys(certificates), anySignaturePolicy)
+	require.NoError(t, err)
+
+	children := message.ChildElements()
+	require.True(t, len(children) >= 3)
+	assert.Equal(t, children[0].Tag, "Issuer")
+	assert.Equal(t, children[1].Tag, "Signature")
+	assert.Equal(t, children[2].Tag, "Status")
+
+	out := &queryResponse{}
+	require.NoError(t, unmarshalElement(verified, &out.Response))
+
+	children = verified.ChildElements()
+	require.True(t, len(children) >= 2)
+	assert.Equal(t, children[1].Tag, "Status")
+
+	for _, child := range children[2:] {
+		assertionEl := child
+
+		switch child.Tag {
+		case "Assertion":
+		case "EncryptedAssertion":
+			out.Encrypted++
+
+			assertionEl, err = sp.decryptElement(child)
+			require.NoError(t, err)
+		default:
+			t.Fatalf("unexpected %s in the response", child.Tag)
+		}
+
+		require.Equal(t, assertionEl.Tag, "Assertion")
+
+		verifiedAssertion, err := verifyEnvelopedSignature(assertionEl, certificateVerificationKeys(certificates), anySignaturePolicy)
+		require.NoError(t, err)
+
+		assertion := &Assertion{}
+		require.NoError(t, unmarshalElement(verifiedAssertion, assertion))
+
+		out.Assertions = append(out.Assertions, assertion)
+		out.AssertionEls = append(out.AssertionEls, assertionEl)
+	}
+
+	return out
+}
+
+func (f *queryFixture) serve(service queryService, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	service.serve(&f.test.IDP)(w, r)
+
+	return w
+}
+
+func (f *queryFixture) query(t *testing.T, service queryService, message *etree.Element) *queryResponse {
+	t.Helper()
+
+	return f.answer(t, f.serve(service, queryPost(t, service.url, signQueryElement(t, &f.test.SP, message))))
+}
+
+func (f *queryFixture) answer(t *testing.T, w *httptest.ResponseRecorder) *queryResponse {
+	t.Helper()
+
+	return parseQueryResponse(t, &f.test.SP, w.Code, w.Header(), w.Body.Bytes())
+}
+
+func (f *queryFixture) queryAttributes(t *testing.T, query *AttributeQuery) *queryResponse {
+	t.Helper()
+
+	return f.query(t, queryServices[0], query.Element())
+}
+
+func (f *queryFixture) queryAuthn(t *testing.T, query *AuthnQuery) *queryResponse {
+	t.Helper()
+
+	return f.query(t, queryServices[1], query.Element())
+}
+
+func (f *queryFixture) requestAssertions(t *testing.T, request *AssertionIDRequest) *queryResponse {
+	t.Helper()
+
+	return f.query(t, queryServices[2], request.Element())
+}
+
+func assertQueryStatus(t *testing.T, response *queryResponse, top, second string) {
+	t.Helper()
+
+	status := response.Response.Status
+
+	assert.Equal(t, status.StatusCode.Value, top)
+	assert.True(t, statusSaysNothingOfTheRequest(status), "a StatusMessage is never sent")
+
+	if second == "" {
+		assert.Nil(t, status.StatusCode.StatusCode)
+	} else {
+		require.NotNil(t, status.StatusCode.StatusCode)
+		assert.Equal(t, status.StatusCode.StatusCode.Value, second)
+	}
+
+	if top != StatusSuccess {
+		assert.Len(t, response.Assertions, 0)
+	}
+}
+
+func (f *queryFixture) assertQueryAssertion(t *testing.T, assertion *Assertion, subject *Subject) {
+	t.Helper()
+
+	assert.Equal(t, assertion.Version, "2.0")
+	assert.Equal(t, assertion.Issuer.Value, f.test.IDP.MetadataURL.String())
+	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
+	assert.Equal(t, *assertion.Subject.NameID, *subject.NameID)
+	assert.Len(t, assertion.Subject.SubjectConfirmations, 0)
+	require.NotNil(t, assertion.Conditions)
+	assert.True(t, assertion.Conditions.NotBefore.Equal(TimeNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, assertion.Conditions.NotOnOrAfter.Equal(TimeNow().Add(MaxIssueDelay)))
+	require.Len(t, assertion.Conditions.AudienceRestrictions, 1)
+	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{{Value: f.test.SP.MetadataURL.String()}})
+}
+
+func queryAttributeValues(attribute Attribute) []string {
+	values := make([]string, 0, len(attribute.Values))
+	for _, value := range attribute.Values {
+		values = append(values, value.Value)
+	}
+
+	return values
+}
+
+type querySubjectCase struct {
+	name        string
+	setup       func(*queryFixture)
+	mutate      func(*queryFixture, *etree.Element)
+	top, second string
+}
+
+func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string) *etree.Element {
+	t.Helper()
+
+	assertion := &Assertion{
+		ID:           id,
+		IssueInstant: TimeNow(),
+		Version:      "2.0",
+		Issuer:       Issuer{Value: f.test.IDP.MetadataURL.String()},
+		Subject:      &Subject{NameID: &NameID{Value: "alice"}},
+	}
+
+	signingContext, err := f.test.IDP.signingContext()
+	require.NoError(t, err)
+
+	assertionEl, err := assertion.Element()
+	require.NoError(t, err)
+
+	signed, err := signingContext.SignEnveloped(assertionEl)
+	require.NoError(t, err)
+
+	if f.store.assertions == nil {
+		f.store.assertions = map[string]*StoredAssertion{}
+	}
+
+	f.store.assertions[id] = &StoredAssertion{ServiceProvider: serviceProviderID, Assertion: signed, NotOnOrAfter: TimeNow().Add(MaxIssueDelay)}
+
+	return signed
+}
+
+func elementString(t *testing.T, el *etree.Element) string {
+	t.Helper()
+
+	doc := etree.NewDocument()
+	doc.SetRoot(el.Copy())
+
+	s, err := doc.WriteToString()
+	require.NoError(t, err)
+
+	return s
 }

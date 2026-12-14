@@ -13,74 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const handlerTestSharedURL = "https://idp.example.com/saml/sso"
-
-// handlerSessionProvider is a QuerySessionProvider which also serves the Enhanced Client or Proxy profile.
-type handlerSessionProvider struct {
-	*querySessionProvider
-}
-
-func (p *handlerSessionProvider) GetECPSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-	return &Session{ID: "session-one", Index: "index-one", CreateTime: TimeNow(), NameID: "alice", UserName: "alice"}
-}
-
-// newHandlerFixture is a queryFixture whose identity provider has every service, each at the URL that urlOf
-// returns for the name of its field.
-func newHandlerFixture(t *testing.T, urlOf func(field string) string) *queryFixture {
-	t.Helper()
-
-	f := newQueryFixture(t)
-	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
-
-	f.metadata = func(metadata *EntityDescriptor) {
-		descriptor := &metadata.SPSSODescriptors[0]
-		descriptor.AttributeConsumingServices = []AttributeConsumingService{service(1, nil, requested(mailAttributeName, uriAttrNameFormat))}
-		descriptor.AssertionConsumerServices = append(descriptor.AssertionConsumerServices, IndexedEndpoint{
-			Binding:  PAOSBinding,
-			Location: ecpTestPAOSURL,
-			Index:    3,
-		})
-	}
-
-	idp := &f.test.IDP
-	idp.SessionProvider = &handlerSessionProvider{f.provider}
-	idp.MetadataURL = mustParseURL(urlOf("MetadataURL"))
-	idp.SSOURL = mustParseURL(urlOf("SSOURL"))
-	idp.LogoutURL = mustParseURL(urlOf("LogoutURL"))
-	idp.SOAPLogoutURL = mustParseURL(urlOf("SOAPLogoutURL"))
-	idp.ECPURL = mustParseURL(urlOf("ECPURL"))
-	idp.ArtifactResolutionURL = mustParseURL(urlOf("ArtifactResolutionURL"))
-	idp.AttributeServiceURL = mustParseURL(urlOf("AttributeServiceURL"))
-	idp.AuthnQueryServiceURL = mustParseURL(urlOf("AuthnQueryServiceURL"))
-	idp.AssertionIDRequestServiceURL = mustParseURL(urlOf("AssertionIDRequestServiceURL"))
-
-	return f
-}
-
-// handlerSOAPPost returns a SOAP POST of body to the shared URL by a client which authenticates as alice.
-func handlerSOAPPost(body []byte) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, handlerTestSharedURL, bytes.NewReader(body))
-	r.Header.Set("Content-Type", "text/xml; charset=utf-8")
-	r.SetBasicAuth("alice", "secret")
-
-	return r
-}
-
-// handlerAnswer returns the message in the envelope that w answered with.
-func handlerAnswer(t *testing.T, w *httptest.ResponseRecorder) *etree.Element {
-	t.Helper()
-
-	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
-
-	_, _, message, err := parseSOAPEnvelope(w.Body.Bytes())
-	require.NoError(t, err)
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
-
-	return message
-}
-
-// Every service at one path: a SOAP request goes to the service of the message in its envelope, which answers it
-// as it would at a path of its own, and anything else goes to the front-channel service.
 func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 	f := newHandlerFixture(t, func(field string) string {
 		if field == "MetadataURL" {
@@ -138,7 +70,6 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.Equal(t, message.SelectAttrValue("InResponseTo", ""), request.ID)
 	})
 
-	// The first service on the SOAP binding, which is the logout service, refuses what none of them is for.
 	t.Run("another message", func(t *testing.T) {
 		el, _ := soapLogoutRequestElement(t, sp, nil)
 		el.Tag = "ManageNameIDRequest"
@@ -162,7 +93,6 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "soapenv:Client")
 	})
 
-	// A body over the limit is not parsed to choose a service, and the service refuses it for its size.
 	t.Run("too large", func(t *testing.T) {
 		message := queryServices[0].message(f)
 		message.CreateElement("saml:Padding").SetText(strings.Repeat("a", soapMaxMessageSize))
@@ -172,8 +102,6 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "soapenv:Client")
 	})
 
-	// Requests that are not SOAP requests reach the single sign-on service, which refuses these as they hold no
-	// request.
 	t.Run("front channel", func(t *testing.T) {
 		w := serve(httptest.NewRequest(http.MethodGet, handlerTestSharedURL, nil))
 		assert.Equal(t, w.Code, http.StatusBadRequest)
@@ -194,8 +122,6 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 	})
 }
 
-// Services on the SOAP binding that share a path with no front-channel service refuse a request that is not of
-// the binding as each would alone.
 func TestHandlerSOAPServicesWithoutFrontChannel(t *testing.T) {
 	const soapURL = "https://idp.example.com/saml/soap"
 
@@ -231,20 +157,17 @@ func TestHandlerSOAPServicesWithoutFrontChannel(t *testing.T) {
 	assertQueryStatus(t, f.answer(t, w), StatusSuccess, "")
 }
 
-// No configuration makes Handler panic, as registering a path twice with a mux would.
 func TestHandlerDoesNotPanicOnSharedPaths(t *testing.T) {
 	t.Run("nothing set", func(t *testing.T) {
 		assert.True(t, (&IdentityProvider{}).Handler() != nil)
 
 		f := newQueryFixture(t)
 		f.test.IDP.MetadataURL, f.test.IDP.SSOURL = url.URL{}, url.URL{}
-		// The entity ID defaults to the MetadataURL, and the metadata is refused without one.
 		f.test.IDP.EntityID = "https://idp.example.com/metadata"
 
 		w := httptest.NewRecorder()
 		f.test.IDP.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/anything", nil))
 
-		// Both URLs are served at "/", where the metadata comes first.
 		assert.Equal(t, w.Code, http.StatusOK)
 		assert.Contains(t, w.Body.String(), "EntityDescriptor")
 	})
@@ -264,4 +187,63 @@ func TestHandlerDoesNotPanicOnSharedPaths(t *testing.T) {
 		handler.ServeHTTP(w, queryPost(t, handlerTestSharedURL, signQueryElement(t, &f.test.SP, message)))
 		assertQueryStatus(t, f.answer(t, w), StatusSuccess, "")
 	})
+}
+
+type handlerSessionProvider struct {
+	*querySessionProvider
+}
+
+func (p *handlerSessionProvider) GetECPSession(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+	return &Session{ID: "session-one", Index: "index-one", CreateTime: TimeNow(), NameID: "alice", UserName: "alice"}
+}
+
+func newHandlerFixture(t *testing.T, urlOf func(field string) string) *queryFixture {
+	t.Helper()
+
+	f := newQueryFixture(t)
+	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+
+	f.metadata = func(metadata *EntityDescriptor) {
+		descriptor := &metadata.SPSSODescriptors[0]
+		descriptor.AttributeConsumingServices = []AttributeConsumingService{service(1, nil, requested(mailAttributeName, uriAttrNameFormat))}
+		descriptor.AssertionConsumerServices = append(descriptor.AssertionConsumerServices, IndexedEndpoint{
+			Binding:  PAOSBinding,
+			Location: ecpTestPAOSURL,
+			Index:    3,
+		})
+	}
+
+	idp := &f.test.IDP
+	idp.SessionProvider = &handlerSessionProvider{f.provider}
+	idp.MetadataURL = mustParseURL(urlOf("MetadataURL"))
+	idp.SSOURL = mustParseURL(urlOf("SSOURL"))
+	idp.LogoutURL = mustParseURL(urlOf("LogoutURL"))
+	idp.SOAPLogoutURL = mustParseURL(urlOf("SOAPLogoutURL"))
+	idp.ECPURL = mustParseURL(urlOf("ECPURL"))
+	idp.ArtifactResolutionURL = mustParseURL(urlOf("ArtifactResolutionURL"))
+	idp.AttributeServiceURL = mustParseURL(urlOf("AttributeServiceURL"))
+	idp.AuthnQueryServiceURL = mustParseURL(urlOf("AuthnQueryServiceURL"))
+	idp.AssertionIDRequestServiceURL = mustParseURL(urlOf("AssertionIDRequestServiceURL"))
+
+	return f
+}
+
+func handlerSOAPPost(body []byte) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, handlerTestSharedURL, bytes.NewReader(body))
+	r.Header.Set("Content-Type", "text/xml; charset=utf-8")
+	r.SetBasicAuth("alice", "secret")
+
+	return r
+}
+
+func handlerAnswer(t *testing.T, w *httptest.ResponseRecorder) *etree.Element {
+	t.Helper()
+
+	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+	_, _, message, err := parseSOAPEnvelope(w.Body.Bytes())
+	require.NoError(t, err)
+	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+
+	return message
 }

@@ -11,38 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newSOAPPropagationFixture is newSOAPLogoutFixture with the SOAP logout URL set, so that A can log out over SOAP.
-// Every LogoutRequest that B is sent is recorded in the calls of the session provider as "logout B", after handler
-// has decided the answer.
-func newSOAPPropagationFixture(t *testing.T, handler soapLogoutSPHandler) (*propagationFixture, *soapLogoutSPRecorder) {
-	t.Helper()
-
-	var f *propagationFixture
-
-	f, _, recorder := newSOAPLogoutFixture(t, func(w http.ResponseWriter, request *LogoutRequest, response *LogoutResponse) bool {
-		f.provider.calls = append(f.provider.calls, "logout B")
-
-		return handler == nil || handler(w, request, response)
-	})
-
-	f.test.IDP.SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
-
-	return f, recorder
-}
-
-// serveSOAPLogoutFromA sends A's signed LogoutRequest over SOAP, and returns the LogoutResponse to it, checking that
-// it answers the request.
-func (f *propagationFixture) serveSOAPLogoutFromA(t *testing.T) *LogoutResponse {
-	t.Helper()
-
-	r, id := soapLogoutRequest(t, f.a, nil)
-
-	response := soapLogoutResponse(t, serveSOAPLogout(f.test, r))
-	assert.Equal(t, response.InResponseTo, id)
-
-	return response
-}
-
 func TestServeSOAPLogoutPropagatesToSOAPParticipant(t *testing.T) {
 	f, recorder := newSOAPPropagationFixture(t, nil)
 
@@ -164,4 +132,31 @@ func TestServeSOAPLogoutPropagatesToEverySOAPParticipant(t *testing.T) {
 	assert.Equal(t, receivedC[0].Request.Destination, c.SloURL.String())
 	require.NotNil(t, receivedC[0].Request.NameID)
 	assert.Equal(t, receivedC[0].Request.NameID.SPNameQualifier, c.MetadataURL.String())
+}
+
+func newSOAPPropagationFixture(t *testing.T, handler soapLogoutSPHandler) (*propagationFixture, *soapLogoutSPRecorder) {
+	t.Helper()
+
+	var f *propagationFixture
+
+	f, _, recorder := newSOAPLogoutFixture(t, func(w http.ResponseWriter, request *LogoutRequest, response *LogoutResponse) bool {
+		f.provider.calls = append(f.provider.calls, "logout B")
+
+		return handler == nil || handler(w, request, response)
+	})
+
+	f.test.IDP.SOAPLogoutURL = mustParseURL(soapLogoutTestURL)
+
+	return f, recorder
+}
+
+func (f *propagationFixture) serveSOAPLogoutFromA(t *testing.T) *LogoutResponse {
+	t.Helper()
+
+	r, id := soapLogoutRequest(t, f.a, nil)
+
+	response := soapLogoutResponse(t, serveSOAPLogout(f.test, r))
+	assert.Equal(t, response.InResponseTo, id)
+
+	return response
 }

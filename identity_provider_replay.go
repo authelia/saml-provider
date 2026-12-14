@@ -15,18 +15,21 @@ import (
 )
 
 // ErrReplayStoreFull is returned by MemoryReplayStore.Consume when the store holds its capacity of keys that
-// have not yet expired. The identity provider treats it like any other failure of the store, and refuses the
-// message.
+// have not yet expired. The identity provider and the service provider treat it like any other failure of the store,
+// and refuse the message.
 var ErrReplayStoreFull = errors.New("the replay store is full")
 
-// DefaultMemoryReplayStoreCapacity is the capacity of the MemoryReplayStore an IdentityProvider uses when it has
-// no ReplayStore. Each key takes roughly 150 bytes, so a full store takes roughly 10 MB.
+// DefaultMemoryReplayStoreCapacity is the capacity of the MemoryReplayStore that an IdentityProvider or a
+// ServiceProvider uses when it has no ReplayStore. Each key takes roughly 150 bytes, so a full store takes roughly 10 MB.
 const DefaultMemoryReplayStoreCapacity = 65536
 
 // ReplayStore records values that may be used only once, such as the ID of a request, until they expire. It is
-// used by IdentityProvider to refuse a message that it has already acted on (SAMLSec §6.1.2, §7.1.1.4), and
-// defaults to a MemoryReplayStore, which is private to one process. An identity provider that runs as several
-// instances must set a store they share, or a message can be used once at each of them.
+// used by IdentityProvider to refuse a message that it has already acted on (SAMLSec §6.1.2, §7.1.1.4), and by
+// ServiceProvider to refuse an assertion that it has already accepted (SAMLProf §4.1.4.5). It defaults to a
+// MemoryReplayStore, which is private to one process. A provider that runs as several instances must set a store
+// they share, or a message can be used once at each of them. Those instances must also have the same MaxClockSkew, as
+// a key is recorded for as long as the instance that records it accepts the message, and one with a larger
+// MaxClockSkew may accept the message for longer than that.
 //
 // The store is not specific to a kind of message: each key names its kind, so one store also serves any other
 // value with a one-time-use property, such as an artifact (SAMLBind §3.6.5).
@@ -44,8 +47,11 @@ type ReplayStore interface {
 	Consume(ctx context.Context, key string, expires time.Time) error
 }
 
-// The kinds of value which the identity provider records in its ReplayStore, each the prefix of a key.
+// The kinds of value which a provider records in its ReplayStore, each the prefix of a key. An assertion is the only
+// one that the service provider records.
 const (
+	replayKindAssertion = "assertion"
+
 	replayKindAuthnRequest       = "authnrequest"
 	replayKindLogoutRequest      = "logoutrequest"
 	replayKindAttributeQuery     = "attributequery"
@@ -80,13 +86,29 @@ func (idp *IdentityProvider) replayStore() ReplayStore {
 		return idp.ReplayStore
 	}
 
-	if store := (*MemoryReplayStore)(atomic.LoadPointer(&idp.defaultReplayStore)); store != nil {
+	return loadDefaultReplayStore(&idp.defaultReplayStore)
+}
+
+// replayStore returns the ReplayStore of the service provider, or the MemoryReplayStore that it uses when it has
+// none, which is made on first use.
+func (sp *ServiceProvider) replayStore() ReplayStore {
+	if sp.ReplayStore != nil {
+		return sp.ReplayStore
+	}
+
+	return loadDefaultReplayStore(&sp.defaultReplayStore)
+}
+
+// loadDefaultReplayStore returns the *MemoryReplayStore at p, the defaultReplayStore field of a provider, and makes
+// it if there is none.
+func loadDefaultReplayStore(p *unsafe.Pointer) *MemoryReplayStore {
+	if store := (*MemoryReplayStore)(atomic.LoadPointer(p)); store != nil {
 		return store
 	}
 
-	atomic.CompareAndSwapPointer(&idp.defaultReplayStore, nil, unsafe.Pointer(NewMemoryReplayStore(DefaultMemoryReplayStoreCapacity)))
+	atomic.CompareAndSwapPointer(p, nil, unsafe.Pointer(NewMemoryReplayStore(DefaultMemoryReplayStoreCapacity)))
 
-	return (*MemoryReplayStore)(atomic.LoadPointer(&idp.defaultReplayStore))
+	return (*MemoryReplayStore)(atomic.LoadPointer(p))
 }
 
 // checkReplay consumes the ID of a message of the kind, which issuer sent to this identity provider, in the
@@ -102,15 +124,27 @@ func (idp *IdentityProvider) replayStore() ReplayStore {
 // IdpAuthnRequest.CheckReplay, IdpLogoutRequest.Validate, the assertion query and request services, and the
 // Validate of the name identifier management and mapping requests.
 //
-// The error is a StatusError. A replay is ErrReplayed, which is Requester with RequestDenied. A failure of the
-// store is ErrServerError, which is Responder, as the message is refused although nothing is known to be wrong
-// with it.
+// The error is a StatusError. A replay is ErrReplayed, which is Requester with RequestDenied, as is
+// ErrRequestNotCurrent, for a message that expired before the store was asked. A failure of the store is
+// ErrServerError, which is Responder, as the message is refused although nothing is known to be wrong with it.
 func (idp *IdentityProvider) checkReplay(ctx context.Context, kind, issuer, id string, expires time.Time) error {
-	key := replayKey(kind, idp.entityID(), issuer, id)
+	return consumeMessage(ctx, idp.replayStore(), idp.clockSkew(), kind, idp.entityID(), issuer, id, expires)
+}
 
-	err := idp.replayStore().Consume(ctx, key, expires.Add(2*time.Duration(idp.clockSkew())))
+// consumeMessage consumes the ID of a message of the kind, which issuer sent to the provider with the entity ID
+// recipient, in store. It is IdentityProvider.checkReplay, which describes it, for a provider of either role.
+//
+// The message was found to be valid at an earlier time than the store looks for its key, and the store may have
+// forgotten the key in between. So the clock is read again once the store has answered, and a message whose key has
+// expired by then is refused with ErrRequestNotCurrent, as it isn't known whether it was used before.
+func consumeMessage(ctx context.Context, store ReplayStore, skew clockSkew, kind, recipient, issuer, id string, expires time.Time) error {
+	expires = expires.Add(2 * time.Duration(skew))
+
+	err := store.Consume(ctx, replayKey(kind, recipient, issuer, id), expires)
 
 	switch {
+	case err == nil && !TimeNow().Before(expires):
+		return ErrRequestNotCurrent.WithDebugf("%s %s of %s expired before it was checked for a replay", kind, id, issuer)
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrReplayed):
@@ -269,4 +303,40 @@ func (req *IdpLogoutRequest) checkReplay() error {
 
 	return req.IDP.checkReplay(requestContext(req.HTTPRequest), replayKindLogoutRequest, req.Request.Issuer.Value,
 		req.Request.ID, expires)
+}
+
+// checkReplay consumes the ID of an assertion in the ReplayStore of the service provider, which MUST ensure that a
+// bearer assertion is not used twice (SAMLProf §4.1.4.5). The error is ErrReplayed if the assertion was used before,
+// ErrRequestNotCurrent if it expired before the store was asked, and ErrServerError if the store failed, in which case
+// the assertion must not be used either. That an assertion has a OneTimeUse condition makes no difference, as every one
+// is used once (SAMLCore §2.5.1.5).
+//
+// It must only be called for an assertion that has passed every other check and that is about to be returned, so that
+// a message which is refused uses nothing up, and only the identity provider can add to the store.
+//
+// The assertion is valid until the sooner of MaxIssueDelay after its IssueInstant and the NotOnOrAfter of its bearer
+// confirmation. One confirmation that holds is enough (errata E26), and which of them does may differ between two
+// responses, as it depends on the request IDs that are possible, so it is the latest NotOnOrAfter that counts.
+func (sp *ServiceProvider) checkReplay(ctx context.Context, assertion *Assertion) error {
+	if assertion.ID == "" {
+		return errors.New("the assertion has no ID")
+	}
+
+	var expires time.Time
+
+	if assertion.Subject != nil {
+		for _, confirmation := range assertion.Subject.SubjectConfirmations {
+			data := confirmation.SubjectConfirmationData
+			if confirmation.Method == bearerSubjectConfirmationMethod && data != nil && data.NotOnOrAfter.After(expires) {
+				expires = data.NotOnOrAfter
+			}
+		}
+	}
+
+	if oldest := assertion.IssueInstant.Add(MaxIssueDelay); oldest.Before(expires) {
+		expires = oldest
+	}
+
+	return consumeMessage(ctx, sp.replayStore(), sp.clockSkew(), replayKindAssertion,
+		firstSet(sp.EntityID, sp.MetadataURL.String()), assertion.Issuer.Value, assertion.ID, expires)
 }

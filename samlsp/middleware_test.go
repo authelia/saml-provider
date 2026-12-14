@@ -26,114 +26,6 @@ import (
 	"authelia.com/provider/saml/testsaml"
 )
 
-type MiddlewareTest struct {
-	AuthnRequest          []byte
-	SamlResponse          []byte
-	Key                   *rsa.PrivateKey
-	JWTKey                *rsa.PrivateKey
-	Certificate           *x509.Certificate
-	IDPMetadata           []byte
-	Middleware            *Middleware
-	expectedSessionCookie string
-}
-
-type testRandomReader struct {
-	Next byte
-}
-
-func (tr *testRandomReader) Read(p []byte) (n int, err error) {
-	for i := 0; i < len(p); i++ {
-		p[i] = tr.Next
-		tr.Next += 2
-	}
-
-	return len(p), nil
-}
-
-func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
-	test := MiddlewareTest{}
-	saml.TimeNow = func() time.Time {
-		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 MST 2006", "Mon Dec 1 01:57:09.123456789 UTC 2015")
-		return rv
-	}
-	saml.Clock = dsig.NewFakeClockAt(saml.TimeNow())
-	saml.RandReader = &testRandomReader{}
-
-	test.AuthnRequest = golden.Get(t, "authn_request.url")
-	test.Key = mustParsePrivateKey(golden.Get(t, "key.pem")).(*rsa.PrivateKey)
-	test.JWTKey = mustParsePrivateKey(golden.Get(t, "jwt_key.pem")).(*rsa.PrivateKey)
-	test.Certificate = mustParseCertificate(golden.Get(t, "cert.pem"))
-	test.SamlResponse = withGCMEncryptedAssertion(t, golden.Get(t, "saml_response.xml"), test.Key, test.Certificate)
-	test.IDPMetadata = golden.Get(t, "idp_metadata.xml")
-
-	var metadata saml.EntityDescriptor
-	if err := xml.Unmarshal(test.IDPMetadata, &metadata); err != nil {
-		panic(err)
-	}
-
-	opts := Options{
-		URL:         mustParseURL("https://15661444.ngrok.io/"),
-		Key:         test.Key,
-		Certificate: test.Certificate,
-		IDPMetadata: &metadata,
-	}
-
-	var err error
-
-	test.Middleware, err = New(opts)
-	if err != nil {
-		panic(err)
-	}
-
-	requestTracker := test.Middleware.RequestTracker.(CookieRequestTracker)
-	requestTrackerCodec := requestTracker.Codec.(JWTTrackedRequestCodec)
-	requestTrackerCodec.Key = test.JWTKey
-	requestTracker.Codec = requestTrackerCodec
-	test.Middleware.RequestTracker = requestTracker
-
-	sessionProvider := DefaultSessionProvider(opts)
-	sessionProvider.Name = "ttt"
-	sessionProvider.MaxAge = 7200 * time.Second
-
-	sessionCodec := sessionProvider.Codec.(JWTSessionCodec)
-	sessionCodec.MaxAge = 7200 * time.Second
-	sessionCodec.Key = test.JWTKey
-	sessionProvider.Codec = sessionCodec
-
-	test.Middleware.Session = sessionProvider
-
-	test.Middleware.ServiceProvider.MetadataURL.Path = "/saml2/metadata"
-	test.Middleware.ServiceProvider.AcsURL.Path = "/saml2/acs"
-	test.Middleware.ServiceProvider.SloURL.Path = "/saml2/slo"
-
-	var tc JWTSessionClaims
-	if err := json.Unmarshal(golden.Get(t, "token.json"), &tc); err != nil {
-		panic(err)
-	}
-
-	test.expectedSessionCookie, err = sessionProvider.Codec.Encode(tc)
-	if err != nil {
-		panic(err)
-	}
-
-	return &test
-}
-
-func (test *MiddlewareTest) makeTrackedRequest(id string) string {
-	codec := test.Middleware.RequestTracker.(CookieRequestTracker).Codec
-
-	token, err := codec.Encode(TrackedRequest{
-		Index:         "KCosLjAyNDY4Ojw-QEJERkhKTE5QUlRWWFpcXmBiZGZoamxucHJ0dnh6",
-		SAMLRequestID: id,
-		URI:           "/frob",
-	})
-	if err != nil {
-		panic(err)
-	}
-
-	return token
-}
-
 func TestMiddlewareCanProduceMetadata(t *testing.T) {
 	test := NewMiddlewareTest(t)
 	req, _ := http.NewRequest("GET", "/saml2/metadata", nil)
@@ -226,7 +118,6 @@ func TestMiddlewareRequireAccountNoCredsPostBinding(t *testing.T) {
 
 	golden.Assert(t, resp.Body.String(), "expected_post_binding_response.html")
 
-	// check that the CSP script hash is set correctly.
 	scriptContent := "document.getElementById('SAMLSubmitButton').style.visibility=\"hidden\";document.getElementById('SAMLRequestForm').submit();"
 	scriptSum := sha256.Sum256([]byte(scriptContent))
 	scriptHash := base64.StdEncoding.EncodeToString(scriptSum[:])
@@ -518,7 +409,7 @@ func TestMiddlewareDefaultCookieDomainIPv4(t *testing.T) {
 }
 
 func TestMiddlewareDefaultCookieDomainIPv6(t *testing.T) {
-	t.Skip("fails") // TODO(ross): fix this test.
+	t.Skip("fails")
 
 	test := NewMiddlewareTest(t)
 
@@ -596,12 +487,117 @@ func TestMiddlewareHandlesInvalidResponse(t *testing.T) {
 	resp := httptest.NewRecorder()
 	test.Middleware.ServeHTTP(resp, req)
 
-	// note: it is important that when presented with an invalid request,
-	// the ACS handles DOES NOT reveal detailed error information in the
-	// HTTP response.
 	assert.Equal(t, http.StatusForbidden, resp.Code)
 	respBody, _ := io.ReadAll(resp.Body)
 	assert.Equal(t, "Forbidden\n", string(respBody))
 	assert.Equal(t, "", resp.Header().Get("Location"))
 	assert.Equal(t, "", resp.Header().Get("Set-Cookie"))
+}
+
+type MiddlewareTest struct {
+	AuthnRequest          []byte
+	SamlResponse          []byte
+	Key                   *rsa.PrivateKey
+	JWTKey                *rsa.PrivateKey
+	Certificate           *x509.Certificate
+	IDPMetadata           []byte
+	Middleware            *Middleware
+	expectedSessionCookie string
+}
+
+type testRandomReader struct {
+	Next byte
+}
+
+func (tr *testRandomReader) Read(p []byte) (n int, err error) {
+	for i := 0; i < len(p); i++ {
+		p[i] = tr.Next
+		tr.Next += 2
+	}
+
+	return len(p), nil
+}
+
+func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
+	test := MiddlewareTest{}
+	saml.TimeNow = func() time.Time {
+		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 MST 2006", "Mon Dec 1 01:57:09.123456789 UTC 2015")
+		return rv
+	}
+	saml.Clock = dsig.NewFakeClockAt(saml.TimeNow())
+	saml.RandReader = &testRandomReader{}
+
+	test.AuthnRequest = golden.Get(t, "authn_request.url")
+	test.Key = mustParsePrivateKey(golden.Get(t, "key.pem")).(*rsa.PrivateKey)
+	test.JWTKey = mustParsePrivateKey(golden.Get(t, "jwt_key.pem")).(*rsa.PrivateKey)
+	test.Certificate = mustParseCertificate(golden.Get(t, "cert.pem"))
+	test.SamlResponse = withGCMEncryptedAssertion(t, golden.Get(t, "saml_response.xml"), test.Key, test.Certificate)
+	test.IDPMetadata = golden.Get(t, "idp_metadata.xml")
+
+	var metadata saml.EntityDescriptor
+	if err := xml.Unmarshal(test.IDPMetadata, &metadata); err != nil {
+		panic(err)
+	}
+
+	opts := Options{
+		URL:         mustParseURL("https://15661444.ngrok.io/"),
+		Key:         test.Key,
+		Certificate: test.Certificate,
+		IDPMetadata: &metadata,
+	}
+
+	var err error
+
+	test.Middleware, err = New(opts)
+	if err != nil {
+		panic(err)
+	}
+
+	requestTracker := test.Middleware.RequestTracker.(CookieRequestTracker)
+	requestTrackerCodec := requestTracker.Codec.(JWTTrackedRequestCodec)
+	requestTrackerCodec.Key = test.JWTKey
+	requestTracker.Codec = requestTrackerCodec
+	test.Middleware.RequestTracker = requestTracker
+
+	sessionProvider := DefaultSessionProvider(opts)
+	sessionProvider.Name = "ttt"
+	sessionProvider.MaxAge = 7200 * time.Second
+
+	sessionCodec := sessionProvider.Codec.(JWTSessionCodec)
+	sessionCodec.MaxAge = 7200 * time.Second
+	sessionCodec.Key = test.JWTKey
+	sessionProvider.Codec = sessionCodec
+
+	test.Middleware.Session = sessionProvider
+
+	test.Middleware.ServiceProvider.MetadataURL.Path = "/saml2/metadata"
+	test.Middleware.ServiceProvider.AcsURL.Path = "/saml2/acs"
+	test.Middleware.ServiceProvider.SloURL.Path = "/saml2/slo"
+
+	var tc JWTSessionClaims
+	if err := json.Unmarshal(golden.Get(t, "token.json"), &tc); err != nil {
+		panic(err)
+	}
+
+	test.expectedSessionCookie, err = sessionProvider.Codec.Encode(tc)
+	if err != nil {
+		panic(err)
+	}
+
+	return &test
+}
+
+func (test *MiddlewareTest) makeTrackedRequest(id string) string {
+	codec := test.Middleware.RequestTracker.(CookieRequestTracker).Codec
+
+	token, err := codec.Encode(TrackedRequest{
+		Index:         "KCosLjAyNDY4Ojw-QEJERkhKTE5QUlRWWFpcXmBiZGZoamxucHJ0dnh6",
+		SAMLRequestID: id,
+		URI:           "/frob",
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	return token
 }
