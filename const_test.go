@@ -318,6 +318,8 @@ const testTransientNameID = "KCosLjAyNDY4Ojw-QEJERg"
 
 const interopRequesterHeader = "X-Interop-Requester"
 
+const interopNodeSAMLLogoutBinding = "logout-redirect-signed"
+
 const testNSAlg = "urn:oasis:names:tc:SAML:metadata:algsupport"
 
 const algorithmSupportExample = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
@@ -1194,6 +1196,9 @@ var interopServiceProviders = map[string]string{
 	"sp-ecdh":          "https://sp-ecdh.example.com/saml2/metadata",
 	"sp-rsa-mail":      "https://sp-rsa-mail.example.com/saml2/metadata",
 	"sp-rsa-artifact":  "https://sp-rsa-artifact.example.com/saml2/metadata",
+
+	"node-saml":            "https://node-saml.example.com/saml2/metadata",
+	"node-saml-encryption": "https://node-saml-encryption.example.com/saml2/metadata",
 }
 
 var interopEncryptionKeys = map[string]string{
@@ -1203,13 +1208,17 @@ var interopEncryptionKeys = map[string]string{
 	"sp-ecdh":          "sp-ec",
 	"sp-rsa-mail":      "sp-rsa",
 	"sp-rsa-artifact":  "sp-rsa",
+
+	"node-saml":            "sp-rsa",
+	"node-saml-encryption": "sp-rsa",
 }
 
 var _ QuerySessionProvider = interopSessionProvider{}
 
 var (
-	interopResponseInput = regexp.MustCompile(`name="SAMLResponse" value="([^"]*)"`)
-	interopArtifactInput = regexp.MustCompile(`name="SAMLart" value="([^"]*)"`)
+	interopResponseInput   = regexp.MustCompile(`name="SAMLResponse" value="([^"]*)"`)
+	interopRelayStateInput = regexp.MustCompile(`name="RelayState" value="([^"]*)"`)
+	interopArtifactInput   = regexp.MustCompile(`name="SAMLart" value="([^"]*)"`)
 )
 
 var interopBindings = map[string]string{

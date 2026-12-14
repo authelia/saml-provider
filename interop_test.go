@@ -221,6 +221,7 @@ type interopCase struct {
 	Binding      string        `json:"binding"`
 	Request      string        `json:"request"`
 	RequestID    string        `json:"request_id"`
+	RelayState   string        `json:"relay_state,omitempty"`
 	Endpoint     string        `json:"endpoint,omitempty"`
 	After        string        `json:"after,omitempty"`
 	ArtifactOf   string        `json:"artifact_of,omitempty"`
@@ -442,7 +443,12 @@ func interopSPMetadata(tb testing.TB, name string) *EntityDescriptor {
 		return nil
 	}
 
-	data, err := os.ReadFile(filepath.Join("testdata", "interop", "sp", "metadata", name+".xml"))
+	dir := filepath.Join("testdata", "interop", "sp", "metadata")
+	if strings.HasPrefix(name, "node-saml") {
+		dir = filepath.Join("testdata", "interop", "node-saml", "metadata")
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, name+".xml"))
 	require.NoError(tb, err)
 
 	metadata, err := ParseServiceProviderMetadata(data)
@@ -697,6 +703,12 @@ func (r *interopReplay) serve(tb testing.TB, c interopCase) (string, *etree.Elem
 
 	match := interopResponseInput.FindStringSubmatch(w.Body.String())
 	require.NotNil(tb, match, "no SAMLResponse in %s", w.Body.String())
+
+	if c.RelayState != "" {
+		relayState := interopRelayStateInput.FindStringSubmatch(w.Body.String())
+		require.NotNil(tb, relayState, "no RelayState in %s", w.Body.String())
+		assert.Equal(tb, c.RelayState, html.UnescapeString(relayState[1]))
+	}
 
 	encoded := html.UnescapeString(match[1])
 
