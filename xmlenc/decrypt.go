@@ -113,13 +113,22 @@ func carriesKeys(decrypter Decrypter) bool {
 	return false
 }
 
+// whiteSpaceRemover removes what XML 1.0 §2.3 has as white space.
+var whiteSpaceRemover = strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "")
+
+// decodeBase64 decodes the value of an element of the type base64Binary, as XML Encryption 1.1 §3.3 has CipherValue. White
+// space may be anywhere in it (XML Schema Part 2 §3.2.16), as a value that is wrapped and indented has it.
+func decodeBase64(value string) ([]byte, error) {
+	return base64.StdEncoding.DecodeString(whiteSpaceRemover.Replace(value))
+}
+
 func getCiphertext(encryptedKey *etree.Element) ([]byte, error) {
 	ciphertextEl := encryptedKey.FindElement("./CipherData/CipherValue")
 	if ciphertextEl == nil {
 		return nil, fmt.Errorf("cannot find CipherData element containing a CipherValue element")
 	}
 
-	ciphertext, err := base64.StdEncoding.DecodeString(strings.TrimSpace(ciphertextEl.Text()))
+	ciphertext, err := decodeBase64(ciphertextEl.Text())
 	if err != nil {
 		return nil, err
 	}

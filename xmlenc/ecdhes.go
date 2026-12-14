@@ -482,7 +482,7 @@ func readECKeyValue(keyValueEl *etree.Element, curve ecdh.Curve) (*ecdh.PublicKe
 		return nil, ErrCannotFindRequiredElement("ECKeyValue/PublicKey")
 	}
 
-	point, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(publicKeyEl.Text()), ""))
+	point, err := decodeBase64(publicKeyEl.Text())
 	if err != nil {
 		return nil, err
 	}

@@ -332,6 +332,41 @@ func TestValidateHoldsToTheSAMLReferenceProfile(t *testing.T) {
 	}
 }
 
+func TestValidateIgnoresWhiteSpaceInBase64(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rewrite func(string) string
+		refused bool
+	}{
+		"as signed": {rewrite: func(value string) string { return value }},
+		"wrapped":   {rewrite: func(value string) string { return value[:20] + "\n" + value[20:] }},
+		"indented":  {rewrite: func(value string) string { return "\n\t    " + value[:21] + "\n\t    " + value[21:] + "\n\t" }},
+		"carriage returns": {rewrite: func(value string) string {
+			return value[:20] + "\r\n  " + value[20:]
+		}},
+		"white space that isn't of XML": {rewrite: func(value string) string { return value[:20] + "\u00a0" + value[20:] }, refused: true},
+		"another character":             {rewrite: func(value string) string { return value[:20] + "-" + value[20:] }, refused: true},
+	} {
+		t.Run(name+"/DigestValue", func(t *testing.T) {
+			signed, ctx := signForProfileTest(t, func(signedInfo *etree.Element) {
+				el := reference(t, signedInfo).FindElement("./ds:DigestValue")
+				el.SetText(tc.rewrite(el.Text()))
+			})
+
+			_, err := ctx.Validate(signed)
+			require.Equal(t, tc.refused, err != nil, "%v", err)
+		})
+
+		t.Run(name+"/SignatureValue", func(t *testing.T) {
+			signed, ctx := signForProfileTest(t, nil)
+			el := signed.FindElement("./ds:Signature/ds:SignatureValue")
+			el.SetText(tc.rewrite(el.Text()))
+
+			_, err := ctx.Validate(signed)
+			require.Equal(t, tc.refused, err != nil, "%v", err)
+		})
+	}
+}
+
 func TestValidateRefusesASignedElementWithoutID(t *testing.T) {
 	signed, validationContext := signForProfileTest(t, nil)
 	signed.RemoveAttr("ID")
