@@ -51,7 +51,7 @@ func (sp *ServiceProvider) SignedMetadata() ([]byte, error) {
 		return nil, err
 	}
 
-	signingContext, err := sp.metadataSigningContext()
+	signingContext, err := sp.defaultSigningContext()
 	if err != nil {
 		return nil, err
 	}

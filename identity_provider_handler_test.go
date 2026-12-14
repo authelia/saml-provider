@@ -62,7 +62,7 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 	})
 
 	t.Run("ArtifactResolve", func(t *testing.T) {
-		request, err := sp.MakeArtifactResolveRequest("unknown")
+		request, err := sp.MakeArtifactResolveRequest("", "unknown")
 		require.NoError(t, err)
 
 		message := handlerAnswer(t, serve(handlerSOAPPost(soapLogoutEnvelope(t, request.Element()))))

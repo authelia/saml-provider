@@ -73,10 +73,18 @@ type Options struct {
 	// nil, the time is that of the system.
 	Clock saml.Clock
 
-	// ReplayStore sets saml.ServiceProvider.ReplayStore, which records the assertions that were accepted, so that each
-	// is accepted once. Defaults to a saml.MemoryReplayStore, which is private to the service provider that is made: one
+	// ReplayStore sets saml.ServiceProvider.ReplayStore, which records the assertions that were accepted and the
+	// artifacts that were received, so that each is used once. Defaults to a saml.MemoryReplayStore, which is private to the service provider that is made: one
 	// that runs as several instances must set a store that they share.
 	ReplayStore saml.ReplayStore
+
+	// IDPArtifactSourceID sets the saml.ServiceProvider field of the same name, for an identity provider whose artifacts
+	// don't have the recommended SourceID.
+	IDPArtifactSourceID *[20]byte
+
+	// AllowInsecureArtifactResolution sets the saml.ServiceProvider field of the same name, which allows artifacts to be
+	// resolved over plain http.
+	AllowInsecureArtifactResolution bool
 
 	// IgnoreSigningCertificateValidityPeriod sets the saml.ServiceProvider field of the same name, which accepts a
 	// signature of the identity provider even if its signing certificate is expired or not yet valid.
@@ -219,6 +227,8 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		Clock:                   opts.Clock,
 		ReplayStore:             opts.ReplayStore,
 
+		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
+		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,
 	}
 }

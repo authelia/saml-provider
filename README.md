@@ -1292,6 +1292,18 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   - A received HTTP Redirect `LogoutResponse` may also use an embedded XML signature instead of the `SigAlg` and
     `Signature` query parameters the binding requires. `SignatureVerifier` does not apply to the query parameters.
 - **SOAP:** only used as a client to send `ArtifactResolve`.
+- **HTTP Artifact:** an artifact is resolved at the SOAP `ArtifactResolutionService` whose `index` is its
+  `EndpointIndex` (SAMLBind §3.6.4.2). It is refused without contacting the IdP if it isn't of type 0x0004, if no such
+  endpoint is in the metadata, or if its `SourceID` isn't the SHA-1 of the entity ID of the IdP. Set
+  `ServiceProvider.IDPArtifactSourceID` for an IdP that chose another `SourceID`.
+  - Each artifact is resolved once, even if that fails (SAMLBind §3.6.5.2). It is recorded in
+    `ServiceProvider.ReplayStore`, or in an in-memory store of its own if none is set. Anyone can make up an artifact, so
+    a `ReplayStore` that is set needs room for them.
+  - The endpoint must be https, or http on a loopback host, unless `AllowInsecureArtifactResolution` is set.
+  - The `ArtifactResolve` is signed whenever the SP has a `Key`, whether or not `SignatureMethod` is set, and its
+    metadata always lists that key with `use="signing"`. An IdP that has older metadata of the SP without the key must
+    load it again. Without a `Key`, `HTTPClient` must authenticate the SP, such as with a TLS client certificate.
+  - A SOAP header in the answer that must be understood makes it invalid, as none is supported.
 - **`Scoping` and `ProxyRestriction`:** `ServiceProvider.Scoping` is sent with every `AuthnRequest`, under its
   signature when it is signed. `samlsp.Options` has no setting for it; set it on `Middleware.ServiceProvider`. A
   `ProxyRestriction` of an assertion is returned in `Assertion.Conditions.ProxyRestriction` and nothing more: it
@@ -1310,8 +1322,8 @@ without acting on it. See **`Scoping` and `ProxyRestriction`** below.
   posted the response must therefore log in again. The default store is a bounded `MemoryReplayStore` that is private
   to the `ServiceProvider`, so an SP which runs as several instances, or which makes a `ServiceProvider` for each
   request, must set a `ReplayStore` they share, with `samlsp.Options.ReplayStore` for the middleware, and the same
-  `MaxClockSkew` on each. If the store fails or is full the assertion is refused. An artifact is not recorded, only the
-  assertion it resolves to.
+  `MaxClockSkew` on each. If the store fails or is full the assertion is refused. Artifacts are recorded too, see
+  **HTTP Artifact**.
 - **ECDSA signatures:** only the `r||s` form XML Signature requires is accepted, so an IdP which signs in DER fails
   verification unless `SignatureVerifier` is set.
 - **Decrypt `EncryptedAssertion`:** supported algorithms are AES-128/192/256-CBC, AES-128/192/256-GCM and 3DES for

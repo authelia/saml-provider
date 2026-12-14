@@ -2065,7 +2065,7 @@ func TestMakeArtifactResolveRequest(t *testing.T) {
 		IDPMetadata: &EntityDescriptor{},
 	}
 
-	req, err := sp.MakeArtifactResolveRequest("artifactId")
+	req, err := sp.MakeArtifactResolveRequest("https://idp.example.com/saml/artifact", "artifactId")
 	assert.NoError(t, err)
 
 	x, err := xml.Marshal(req)
@@ -2086,7 +2086,7 @@ func TestMakeSignedArtifactResolveRequest(t *testing.T) {
 		SignatureMethod: dsig.RSASHA1SignatureMethod,
 	}
 
-	req, err := sp.MakeArtifactResolveRequest("artifactId")
+	req, err := sp.MakeArtifactResolveRequest("https://idp.example.com/saml/artifact", "artifactId")
 	assert.NoError(t, err)
 
 	x, err := xml.Marshal(req)
@@ -2107,7 +2107,7 @@ func TestMakeSignedArtifactResolveRequestWithBogusSignatureMethod(t *testing.T) 
 		SignatureMethod: "bogus",
 	}
 
-	_, err := sp.MakeArtifactResolveRequest("artifactId")
+	_, err := sp.MakeArtifactResolveRequest("https://idp.example.com/saml/artifact", "artifactId")
 	assert.ErrorContains(t, err, "invalid signing method bogus")
 }
 

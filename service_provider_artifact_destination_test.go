@@ -14,56 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestArtifactResolutionOnlyContactsLocationInMetadata(t *testing.T) {
-	const location = "https://idp.example.com/saml/artifact"
-
-	for _, artifact := range []string{
-		"AAQAAMFbLinlXaCM+FIxiDwGOLAy2T71gbpO7ZhNzAgEANlB90ECfpNEVLg=",
-		"http://169.254.169.254/latest/meta-data/",
-		"https://attacker.example.com/",
-		"</samlp:Artifact><samlp:Artifact>forged",
-		"\"><x:y xmlns:x=\"urn:x\"/>",
-	} {
-		t.Run(artifact, func(t *testing.T) {
-			test := NewServiceProviderTest(t)
-			transport := &recordingTransport{}
-			sp := ServiceProvider{
-				Clock:       testClock{},
-				Key:         test.Key,
-				Certificate: test.Certificate,
-				MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
-				AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-				IDPMetadata: &EntityDescriptor{},
-				HTTPClient:  &http.Client{Transport: transport},
-			}
-			require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
-			sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{
-				{Binding: SOAPBinding, Location: location},
-			}
-
-			req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {artifact}}.Encode()))
-			require.NoError(t, err)
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			require.NoError(t, req.ParseForm())
-
-			_, err = sp.ParseResponse(req, nil)
-			require.NotNil(t, err)
-			assert.Equal(t, location, transport.url)
-
-			doc := etree.NewDocument()
-			require.NoError(t, doc.ReadFromString(transport.body))
-			artifacts := doc.FindElements("//Artifact")
-			require.Len(t, artifacts, 1)
-			assert.Equal(t, artifact, artifacts[0].Text())
-			assert.Len(t, doc.FindElements("//y"), 0)
-		})
-	}
-}
 
 func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 	for _, status := range []int{
@@ -102,7 +55,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 					require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
 					sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: idp.URL}}
 
-					req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {"artifact"}}.Encode()))
+					req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {artifactFor(sp.IDPMetadata, 0, 1)}}.Encode()))
 					require.NoError(t, err)
 					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 					require.NoError(t, req.ParseForm())
@@ -129,7 +82,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 			HTTPClient:  client,
 		}
 		require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
-		_, _ = sp.handleArtifactRequest(context.Background(), "artifact", nil)
+		_, _ = sp.handleArtifactRequest(context.Background(), artifactFor(sp.IDPMetadata, 0, 1), nil)
 
 		assert.Nil(t, client.CheckRedirect)
 		assert.Nil(t, http.DefaultClient.CheckRedirect)
@@ -206,21 +159,23 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 }
 
 type recordingTransport struct {
-	url  string
-	body string
+	requests []*http.Request
+	bodies   []string
 }
 
 func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	r.url = req.URL.String()
-
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
 		return nil, err
 	}
 
-	r.body = string(body)
+	r.requests, r.bodies = append(r.requests, req), append(r.bodies, string(body))
 
 	return nil, errors.New("request recorded")
+}
+
+func artifactFor(metadata *EntityDescriptor, index uint16, handle byte) string {
+	return Artifact{EndpointIndex: index, SourceID: ArtifactSourceID(metadata.EntityID), MessageHandle: [20]byte{handle}}.String()
 }
 
 func artifactRequestTo(t *testing.T, location string) (*ServiceProvider, *http.Request) {
@@ -237,7 +192,7 @@ func artifactRequestTo(t *testing.T, location string) (*ServiceProvider, *http.R
 	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
 	sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: location}}
 
-	req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {"artifact"}}.Encode()))
+	req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {artifactFor(sp.IDPMetadata, 0, 1)}}.Encode()))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	require.NoError(t, req.ParseForm())
