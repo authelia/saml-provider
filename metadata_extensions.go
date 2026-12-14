@@ -480,7 +480,17 @@ func (m *EntityAttributes) write(w *extensionWriter) {
 		w.open("saml:Attribute", attrs...)
 
 		for _, value := range attribute.Values {
-			w.leaf("saml:AttributeValue", value.Value, attributeValueTypeAttrs(value.Type)...)
+			attrs := attributeValueTypeAttrs(value.Type)
+			if !value.Nil {
+				w.leaf("saml:AttributeValue", value.Value, attrs...)
+				continue
+			}
+
+			if len(attrs) == 0 {
+				attrs = append(attrs, extAttr("xmlns:xsi", xsiNamespace))
+			}
+
+			w.leaf("saml:AttributeValue", "", append(attrs, extAttr("xsi:nil", "true"))...)
 		}
 
 		w.close("saml:Attribute")

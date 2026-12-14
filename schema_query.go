@@ -48,7 +48,7 @@ func (r *AttributeQuery) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *AttributeQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r AttributeQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias AttributeQuery
 
 	aux := &struct {
@@ -56,7 +56,7 @@ func (r *AttributeQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)
@@ -128,7 +128,7 @@ func (r *AuthnQuery) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *AuthnQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r AuthnQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias AuthnQuery
 
 	aux := &struct {
@@ -136,7 +136,7 @@ func (r *AuthnQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)
@@ -194,7 +194,7 @@ func (r *AssertionIDRequest) Element() *etree.Element {
 }
 
 // MarshalXML implements [xml.Marshaler].
-func (r *AssertionIDRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+func (r AssertionIDRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type Alias AssertionIDRequest
 
 	aux := &struct {
@@ -202,7 +202,7 @@ func (r *AssertionIDRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) erro
 		*Alias
 	}{
 		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(r),
+		Alias:        (*Alias)(&r),
 	}
 
 	return e.Encode(aux)

@@ -33,6 +33,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -917,6 +918,10 @@ type IdentityProvider struct {
 	// ServiceProviderProvider rewrite or remove the endpoints of the metadata it returns.
 	AllowInsecureServiceProviderEndpoints bool
 
+	// AllowLongRelayState allows ServeIDPInitiated to send a RelayState that is longer than MaxRelayStateLength, which
+	// SAMLBind §3.5.3 and §3.6.3.1 forbid. The RelayState of a request is returned whatever its length, as §3.1.1 requires.
+	AllowLongRelayState bool
+
 	// ContentEncryptionMethods lists the identifiers of the block ciphers the identity provider may encrypt an
 	// assertion, a NameID or an attribute with, and those it accepts an EncryptedID to be encrypted with. When the service provider lists content encryption algorithms for its key, the first of them
 	// in its order of preference that is also listed here is used, and when it lists none the first one listed
@@ -1764,7 +1769,8 @@ func (req *IdpAuthnRequest) writeError(w http.ResponseWriter, err error) error {
 
 // ServeIDPInitiated handes an IDP-initiated authorization request. Requests of this
 // type require us to know a registered service provider and (optionally) the RelayState
-// that will be passed to the application.
+// that will be passed to the application. A RelayState that is longer than MaxRelayStateLength is
+// refused with 400 Bad Request, unless AllowLongRelayState is set.
 func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Request, serviceProviderID string, relayState string) {
 	req := &IdpAuthnRequest{
 		IDP:                   idp,
@@ -1787,6 +1793,14 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 	}
 
 	var err error
+
+	if !idp.AllowLongRelayState {
+		if err = checkRelayStateLength(relayState); err != nil {
+			fail(ErrMalformedRequest.WithDebugError(err).WithWrap(err))
+
+			return
+		}
+	}
 
 	req.ServiceProviderMetadata, err = idp.serviceProvider(r, serviceProviderID)
 	if errors.Is(err, os.ErrNotExist) {
@@ -2028,11 +2042,24 @@ func readRedirectRequest(rawQuery string) (buf []byte, relayState, signedQuery s
 // readRedirectMessage returns the decoded message of the parameter and the RelayState from the query string of the
 // HTTP-Redirect binding, and the query string itself if it carries a signature.
 func readRedirectMessage(rawQuery, parameter string) (buf []byte, relayState, signedQuery string, err error) {
-	// As with url.URL.Query, malformed pairs are dropped. Those can't affect a signed request, which
-	// verifyRedirectSignature rejects if the query has a malformed key.
-	values, _ := url.ParseQuery(rawQuery)
+	// The parameters are split as verifyRedirectSignature splits them, so that what is used is what is signed.
+	// url.ParseQuery drops a pair with a semicolon, which a URL may have unencoded, and with it a RelayState that must be
+	// returned exactly (SAMLBind §3.1.1).
+	parameters, err := redirectParameters(rawQuery)
+	if err != nil {
+		return nil, "", "", err
+	}
 
-	compressedRequest, err := base64.StdEncoding.DecodeString(values.Get(parameter))
+	encodedRequest, err := url.QueryUnescape(parameters[parameter])
+	if err != nil {
+		return nil, "", "", fmt.Errorf("malformed %s parameter", parameter)
+	}
+
+	if relayState, err = url.QueryUnescape(parameters["RelayState"]); err != nil {
+		return nil, "", "", errors.New("malformed RelayState parameter")
+	}
+
+	compressedRequest, err := base64.StdEncoding.DecodeString(encodedRequest)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("cannot decode request: %s", err)
 	}
@@ -2047,8 +2074,8 @@ func readRedirectMessage(rawQuery, parameter string) (buf []byte, relayState, si
 		return nil, "", "", err
 	}
 
-	relayState = values.Get("RelayState")
-	if values.Has("Signature") || values.Has("SigAlg") {
+	_, hasSignature := parameters["Signature"]
+	if _, hasSigAlg := parameters["SigAlg"]; hasSignature || hasSigAlg {
 		signedQuery = rawQuery
 	}
 
@@ -2806,7 +2833,7 @@ func sessionAttributes(session *Session) []Attribute {
 	}
 
 	if session.UserScopedAffiliation != "" {
-		attributes = append(attributes, NewX500Attribute(EduPersonScopedAffiliationAttributeName, "scopedAffiliation", session.UserScopedAffiliation))
+		attributes = append(attributes, NewX500Attribute(EduPersonScopedAffiliationAttributeName, "eduPersonScopedAffiliation", session.UserScopedAffiliation))
 	}
 
 	// The policy may change its candidates, so it gets copies of the custom attributes of the session.
@@ -2985,8 +3012,13 @@ func narrowAttribute(wanted []Attribute, candidate Attribute) (Attribute, bool) 
 }
 
 // equal returns true if a and b are the same value. A NameID value is compared by its content and
-// qualifiers, since the text of its AttributeValue is only the whitespace around the NameID.
+// qualifiers, since the text of its AttributeValue is only the whitespace around the NameID. A null value only
+// equals another.
 func (a AttributeValue) equal(b AttributeValue) bool {
+	if a.Nil || b.Nil {
+		return a.Nil && b.Nil
+	}
+
 	if a.NameID != nil || b.NameID != nil {
 		return a.NameID != nil && b.NameID != nil && *a.NameID == *b.NameID
 	}
@@ -3428,29 +3460,29 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 	}, nil
 }
 
-var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").Parse(`<html>` +
-	`<form method="post" action="{{.URL}}" id="SAMLResponseForm">` +
+var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").Parse(xhtml.Head +
+	`<form method="post" action="{{.URL}}" id="SAMLResponseForm"><div>` +
 	`<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}" />` +
 	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
 	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
 	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" />` +
+	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
 	`</form>` +
-	`<script>document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script>document.getElementById('SAMLResponseForm').submit();</script>` +
-	`</html>`))
+	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
+	`<script type="text/javascript">document.getElementById('SAMLResponseForm').submit();</script>` +
+	xhtml.Foot))
 
-var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-request-form").Parse(`<html>` +
-	`<form method="post" action="{{.URL}}" id="SAMLRequestForm">` +
+var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-request-form").Parse(xhtml.Head +
+	`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
 	`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
 	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
 	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
 	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" />` +
+	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
 	`</form>` +
-	`<script>document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script>document.getElementById('SAMLRequestForm').submit();</script>` +
-	`</html>`))
+	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
+	`<script type="text/javascript">document.getElementById('SAMLRequestForm').submit();</script>` +
+	xhtml.Foot))
 
 // ErrResponseNotBuilt is wrapped by an error of IdpAuthnRequest.WriteResponse that happened before
 // anything was written, so the request can still be answered, such as with WriteErrorResponse. Any other

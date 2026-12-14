@@ -1,7 +1,6 @@
 package samlsp
 
 import (
-	"bytes"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -9,6 +8,7 @@ import (
 	"unicode"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/xhtml"
 )
 
 // Middleware implements middleware than allows a web application
@@ -197,6 +197,16 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// A RequestTracker may return any RelayState.
+	if err = m.ServiceProvider.CheckRelayState(relayState); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	// SAMLBind §3.4.5.1 and §3.5.5.1.
+	w.Header().Set("Cache-Control", "no-cache, no-store")
+	w.Header().Set("Pragma", "no-cache")
+
 	if binding == saml.HTTPRedirectBinding {
 		redirectURL, err := authReq.Redirect(relayState, &m.ServiceProvider)
 		if err != nil {
@@ -217,12 +227,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 			"reflected-xss block; referrer no-referrer;")
 		w.Header().Add("Content-type", "text/html")
 
-		var buf bytes.Buffer
-		buf.WriteString(`<!DOCTYPE html><html><body>`)
-		buf.Write(authReq.Post(relayState))
-		buf.WriteString(`</body></html>`)
-
-		if _, err := w.Write(buf.Bytes()); err != nil {
+		if _, err := w.Write(xhtml.Page(authReq.Post(relayState))); err != nil { //nolint:gosec // The form is escaped by html/template.
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

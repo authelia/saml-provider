@@ -86,6 +86,10 @@ type Options struct {
 	// resolved over plain http.
 	AllowInsecureArtifactResolution bool
 
+	// AllowLongRelayState sets the saml.ServiceProvider field of the same name, which allows RelayStateFunc to return more
+	// than saml.MaxRelayStateLength bytes.
+	AllowLongRelayState bool
+
 	// IgnoreSigningCertificateValidityPeriod sets the saml.ServiceProvider field of the same name, which accepts a
 	// signature of the identity provider even if its signing certificate is expired or not yet valid.
 	IgnoreSigningCertificateValidityPeriod bool
@@ -229,6 +233,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 
 		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
 		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
+		AllowLongRelayState:                    opts.AllowLongRelayState,
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,
 	}
 }

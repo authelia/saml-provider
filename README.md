@@ -1410,7 +1410,16 @@ successful completion, be directed to the originally requested link, rather than
 
 Unfortunately, _RelayState_ is less useful than it could be. Firstly, it is **not** authenticated, so anything you 
 supply must be signed to avoid XSS or CSRF. Secondly, it is limited to 80 bytes in length, which precludes signing. (See
-section 3.6.3.1 of SAMLProfiles.)
+sections 3.4.3, 3.5.3 and 3.6.3.1 of SAMLBindings.)
+
+A request of the service provider or an IdP-initiated response with a longer _RelayState_ is refused, with an error that
+matches `ErrRelayStateTooLong` or with 400 Bad Request. Set `AllowLongRelayState` on the `ServiceProvider`, the
+`IdentityProvider` or the `samlsp.Options` to send it anyway, such as for a deep link to a peer that is known to accept
+it. A response always returns the _RelayState_ of its request unchanged, whatever its length. `AuthnRequest.Post` and
+`LogoutRequest.Post` return no error, so check the value with `ServiceProvider.CheckRelayState` before you call them.
+
+`AuthnRequest.Post`, `LogoutRequest.Post` and `LogoutResponse.Post` return the content of a `<body>`. The page around it
+must be XHTML (SAMLBindings section 3.5.4), as the pages that this package writes itself are.
 
 ## References
 

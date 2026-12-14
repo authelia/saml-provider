@@ -83,6 +83,6 @@ func TestShortcut(t *testing.T) {
 		"<input type=\"hidden\" name=\"RelayState\" value=\"/whoami\" />"),
 		body)
 	assert.True(t, strings.Contains(body,
-		"<script>document.getElementById('SAMLResponseForm').submit();</script>"),
+		"<script type=\"text/javascript\">document.getElementById('SAMLResponseForm').submit();</script>"),
 		body)
 }

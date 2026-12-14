@@ -21,6 +21,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -421,15 +422,15 @@ func (req *IdpAuthnRequest) ArtifactBinding() (IdpAuthnRequestArtifact, error) {
 	return delivery, nil
 }
 
-var defaultArtifactFormTemplate = template.Must(template.New("saml-artifact-form").Parse(`<html>` +
-	`<form method="post" action="{{.URL}}" id="SAMLArtifactForm">` +
+var defaultArtifactFormTemplate = template.Must(template.New("saml-artifact-form").Parse(xhtml.Head +
+	`<form method="post" action="{{.URL}}" id="SAMLArtifactForm"><div>` +
 	`<input type="hidden" name="SAMLart" value="{{.SAMLart}}" />` +
 	`{{if .RelayState}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" />` +
+	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
 	`</form>` +
-	`<script>document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script>document.getElementById('SAMLArtifactForm').submit();</script>` +
-	`</html>`))
+	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
+	`<script type="text/javascript">document.getElementById('SAMLArtifactForm').submit();</script>` +
+	xhtml.Foot))
 
 // writeArtifactResponse is WriteResponse for an ACSEndpoint with the HTTP-Artifact binding: it sends the browser
 // to the assertion consumer service with an artifact for the response, by a form that it posts (SAMLBind

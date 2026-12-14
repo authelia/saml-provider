@@ -96,6 +96,21 @@ func (r *ManageNameIDRequest) Element() *etree.Element {
 	return el
 }
 
+// MarshalXML implements [xml.Marshaler].
+func (r ManageNameIDRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+	type Alias ManageNameIDRequest
+
+	aux := &struct {
+		IssueInstant RelaxedTime `xml:",attr"`
+		*Alias
+	}{
+		IssueInstant: RelaxedTime(r.IssueInstant),
+		Alias:        (*Alias)(&r),
+	}
+
+	return e.Encode(aux)
+}
+
 // UnmarshalXML implements [xml.Unmarshaler]. The EncryptedID and NewEncryptedID are not unmarshalled.
 func (r *ManageNameIDRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias ManageNameIDRequest
@@ -151,6 +166,21 @@ func (r *ManageNameIDResponse) Element() *etree.Element {
 	el.AddChild(r.Status.Element())
 
 	return el
+}
+
+// MarshalXML implements [xml.Marshaler].
+func (r ManageNameIDResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+	type Alias ManageNameIDResponse
+
+	aux := &struct {
+		IssueInstant RelaxedTime `xml:",attr"`
+		*Alias
+	}{
+		IssueInstant: RelaxedTime(r.IssueInstant),
+		Alias:        (*Alias)(&r),
+	}
+
+	return e.Encode(aux)
 }
 
 // UnmarshalXML implements [xml.Unmarshaler].
@@ -250,6 +280,21 @@ func (r *NameIDMappingRequest) Element() *etree.Element {
 	return el
 }
 
+// MarshalXML implements [xml.Marshaler].
+func (r NameIDMappingRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+	type Alias NameIDMappingRequest
+
+	aux := &struct {
+		IssueInstant RelaxedTime `xml:",attr"`
+		*Alias
+	}{
+		IssueInstant: RelaxedTime(r.IssueInstant),
+		Alias:        (*Alias)(&r),
+	}
+
+	return e.Encode(aux)
+}
+
 // UnmarshalXML implements [xml.Unmarshaler]. The EncryptedID is not unmarshalled.
 func (r *NameIDMappingRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias NameIDMappingRequest
@@ -318,6 +363,21 @@ func (r *NameIDMappingResponse) Element() *etree.Element {
 	}
 
 	return el
+}
+
+// MarshalXML implements [xml.Marshaler].
+func (r NameIDMappingResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
+	type Alias NameIDMappingResponse
+
+	aux := &struct {
+		IssueInstant RelaxedTime `xml:",attr"`
+		*Alias
+	}{
+		IssueInstant: RelaxedTime(r.IssueInstant),
+		Alias:        (*Alias)(&r),
+	}
+
+	return e.Encode(aux)
 }
 
 // UnmarshalXML implements [xml.Unmarshaler]. The EncryptedID is not unmarshalled.
