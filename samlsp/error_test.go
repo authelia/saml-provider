@@ -67,6 +67,18 @@ func TestDefaultOnErrorLimitsLoggedStatus(t *testing.T) {
 func captureDefaultOnError(t *testing.T, err error) string {
 	t.Helper()
 
+	recorder := httptest.NewRecorder()
+	output := captureLog(t, func() {
+		DefaultOnError(recorder, httptest.NewRequest("POST", "/saml/acs", nil), err)
+	})
+	assert.Equal(t, 403, recorder.Code)
+
+	return output
+}
+
+func captureLog(t *testing.T, run func()) string {
+	t.Helper()
+
 	var output bytes.Buffer
 
 	previousWriter, previousFlags := log.Writer(), log.Flags()
@@ -78,9 +90,7 @@ func captureDefaultOnError(t *testing.T, err error) string {
 		log.SetFlags(previousFlags)
 	})
 
-	recorder := httptest.NewRecorder()
-	DefaultOnError(recorder, httptest.NewRequest("POST", "/saml/acs", nil), err)
-	assert.Equal(t, 403, recorder.Code)
+	run()
 
 	return output.String()
 }

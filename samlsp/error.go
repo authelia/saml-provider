@@ -51,6 +51,19 @@ func DefaultOnError(w http.ResponseWriter, r *http.Request, err error) {
 	http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 }
 
+// internalServerError logs err with message, and answers 500 without saying why, as err may describe the keys, the metadata
+// or the stores of the service provider, which are of no concern to whoever sent the request.
+func internalServerError(w http.ResponseWriter, r *http.Request, message string, err error) {
+	logError(r, message, err)
+
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+}
+
+// logError logs err with [slog.Default], as an attribute that is limited in size.
+func logError(r *http.Request, message string, err error) {
+	slog.Default().ErrorContext(r.Context(), message, slog.String("error", logValue(err.Error())))
+}
+
 // logStatus returns the group that the LogValue of statusErr returns with each string in it limited in size, as
 // the debug message and the cause can hold text from the identity provider of any size.
 func logStatus(statusErr *saml.StatusError) slog.Value {

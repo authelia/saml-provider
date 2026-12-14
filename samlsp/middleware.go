@@ -1,7 +1,7 @@
 package samlsp
 
 import (
-	"log/slog"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -89,17 +89,14 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
 	buf, err := m.ServiceProvider.SignedMetadata()
 	if err != nil {
-		slog.Default().ErrorContext(r.Context(), "saml: cannot serve metadata", slog.Any("error", err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-
+		internalServerError(w, r, "saml: cannot serve metadata", err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")
 
 	if _, err = w.Write(buf); err != nil { //nolint:gosec // The metadata is generated from configuration, not the request.
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		logError(r, "saml: cannot write metadata", err)
 	}
 }
 
@@ -158,7 +155,11 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 	})
 }
 
-// HandleStartAuthFlow is called to start the SAML authentication process.
+// cannotStartAuthFlow is what is logged with an error of HandleStartAuthFlow.
+const cannotStartAuthFlow = "saml: cannot start the authentication flow"
+
+// HandleStartAuthFlow is called to start the SAML authentication process. If it can't be started the response is a 500
+// without the reason, which is logged with [slog.Default].
 func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request) {
 	// If we try to redirect when the original request is the ACS URL we'll
 	// end up in a loop. This is a programming error, so we panic here. In
@@ -185,18 +186,18 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	// A request with no destination would be sent to the URL it is served at, which is also a loop.
 	if bindingLocation == "" {
 		if _, err := m.ServiceProvider.CurrentIDPMetadata(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, cannotStartAuthFlow, err)
 			return
 		}
 
-		http.Error(w, "the identity provider has no single sign-on service for the binding", http.StatusInternalServerError)
+		internalServerError(w, r, cannotStartAuthFlow, errors.New("the identity provider has no single sign-on service for the binding"))
 
 		return
 	}
 
 	authReq, err := m.ServiceProvider.MakeAuthenticationRequest(bindingLocation, binding, m.ResponseBinding)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		internalServerError(w, r, cannotStartAuthFlow, err)
 		return
 	}
 
@@ -206,13 +207,13 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	// against the SAML response when we get it.
 	relayState, err := m.RequestTracker.TrackRequest(w, r, authReq.ID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		internalServerError(w, r, cannotStartAuthFlow, err)
 		return
 	}
 
 	// A RequestTracker may return any RelayState.
 	if err = m.ServiceProvider.CheckRelayState(relayState); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		internalServerError(w, r, cannotStartAuthFlow, err)
 		return
 	}
 
@@ -223,7 +224,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	if binding == saml.HTTPRedirectBinding {
 		redirectURL, err := authReq.Redirect(relayState, &m.ServiceProvider)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			internalServerError(w, r, cannotStartAuthFlow, err)
 			return
 		}
 
@@ -238,8 +239,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		w.Header().Add("Content-type", "text/html")
 
 		if _, err := w.Write(xhtml.Page(authReq.Post(relayState))); err != nil { //nolint:gosec // The form is escaped by html/template.
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			logError(r, "saml: cannot write the authentication request", err)
 		}
 
 		return

@@ -34,7 +34,7 @@ func CreateLink(w http.ResponseWriter, r *http.Request) {
 
 	randomness := make([]byte, 8)
 	if _, err := r.Body.Read(randomness); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
 	l := Link{

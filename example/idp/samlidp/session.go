@@ -96,15 +96,16 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 		return nil
 	}
 
+	// The username is logged quoted, as it is whatever the request has, which could otherwise forge a line of the log.
 	user := User{}
 	if err := s.Store.Get(fmt.Sprintf("/users/%s", r.PostForm.Get("user")), &user); err != nil {
-		s.logger.Printf("ERROR: User '%s' doesn't exists", r.PostForm.Get("user"))
+		s.logger.Printf("ERROR: User %q doesn't exist", r.PostForm.Get("user"))
 		s.sendLoginForm(w, req, "Invalid username or password")
 		return nil
 	}
 
 	if err := bcrypt.CompareHashAndPassword(user.HashedPassword, []byte(r.PostForm.Get("password"))); err != nil {
-		s.logger.Printf("ERROR: Invalid password for user '%s'", r.PostForm.Get("user"))
+		s.logger.Printf("ERROR: Invalid password for user %q", r.PostForm.Get("user"))
 		s.sendLoginForm(w, req, "Invalid username or password")
 		return nil
 	}
@@ -132,7 +133,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *saml.
 
 	http.SetCookie(w, s.sessionCookie(r, session.ID, int(sessionMaxAge.Seconds())))
 
-	s.logger.Printf("User '%s' authenticated successfully", r.PostForm.Get("user"))
+	s.logger.Printf("User %q authenticated successfully", r.PostForm.Get("user"))
 	return session
 }
 
