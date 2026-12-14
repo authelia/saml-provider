@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,8 +14,6 @@ import (
 )
 
 func TestServeMetadataIsSigned(t *testing.T) {
-	useSystemClock(t)
-
 	for name, signRequest := range map[string]bool{"signed requests": true, "unsigned requests": false} {
 		t.Run(name, func(t *testing.T) {
 			pair := newEncryptionPair(t)
@@ -49,13 +46,4 @@ func TestServeMetadataFailsWithoutAKeyToSignWith(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.NotContains(t, w.Body.String(), "EntityDescriptor")
 	assert.NotContains(t, w.Body.String(), "ServiceProvider.Key")
-}
-
-func useSystemClock(t *testing.T) {
-	t.Helper()
-
-	timeNow, clock := saml.TimeNow, saml.Clock
-	saml.TimeNow, saml.Clock = time.Now, nil
-
-	t.Cleanup(func() { saml.TimeNow, saml.Clock = timeNow, clock })
 }
