@@ -175,10 +175,12 @@ func TestMiddlewareSaysThatTheIDPMetadataHasExpired(t *testing.T) {
 	test.Middleware.ServiceProvider.IDPMetadata.ValidUntil = testNow().Add(-time.Hour)
 
 	resp := httptest.NewRecorder()
-	test.Middleware.HandleStartAuthFlow(resp, httptest.NewRequest(http.MethodGet, "/frob", nil))
+	output := captureLog(t, func() {
+		test.Middleware.HandleStartAuthFlow(resp, httptest.NewRequest(http.MethodGet, "/frob", nil))
+	})
 
 	assert.Equal(t, http.StatusInternalServerError, resp.Code)
-	assert.Contains(t, resp.Body.String(), "expired")
+	assert.Contains(t, output, "expired")
 	assert.Empty(t, resp.Header().Get("Location"))
 }
 

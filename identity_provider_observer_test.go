@@ -2,11 +2,14 @@ package saml
 
 import (
 	"bytes"
+	"encoding/base64"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -55,6 +58,36 @@ func TestIDPNilObserverLogs(t *testing.T) {
 		test.IDP.ServeSLO(w, r)
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
+}
+
+func TestUnauthenticatedIssuerCannotForgeALogLine(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	test.IDP.Observer = nil
+
+	for name, issuer := range map[string]string{
+		"line break":      "https://sp.example.com/x&#10;level=INFO msg=forged",
+		"carriage return": "https://sp.example.com/x&#13;level=INFO msg=forged",
+		"escape sequence": "https://sp.example.com/x&#x9b;2Jlevel=INFO msg=forged",
+	} {
+		t.Run(name, func(t *testing.T) {
+			logged := captureDefaultLog(t)
+			request := `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-1" Version="2.0" IssueInstant="` +
+				testNow().Format(time.RFC3339) + `"><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">` + issuer + `</Issuer></samlp:AuthnRequest>`
+			body := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString([]byte(request))}}.Encode()
+			r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(body))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			w := httptest.NewRecorder()
+			test.IDP.ServeSSO(w, r)
+
+			assert.NotEqual(t, http.StatusOK, w.Code)
+			assert.Contains(t, logged.String(), "msg=forged")
+			assert.Equal(t, 1, strings.Count(logged.String(), "\n"), logged.String())
+			assert.NotContains(t, logged.String(), "\r")
+			assert.NotContains(t, logged.String(), "\u009b")
+			assert.NotContains(t, w.Body.String(), "forged")
+		})
+	}
 }
 
 func captureDefaultLog(t *testing.T) *bytes.Buffer {
