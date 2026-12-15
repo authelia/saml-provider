@@ -2,7 +2,6 @@ package saml
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -216,9 +215,12 @@ func postBindingForm(signingContext *dsig.SigningContext, binding, parameter str
 	return message, *signature, nil
 }
 
-// writeResponseForm writes the form that posts the signed message el to the destination, as a SAMLResponse on binding,
-// which is HTTP-POST or HTTP-POST-SimpleSign. Nothing is written if it returns an error from making the form.
-func (idp *IdentityProvider) writeResponseForm(ctx context.Context, w http.ResponseWriter, signingContext *dsig.SigningContext, binding, destination, relayState string, el *etree.Element) error {
+// writeResponseForm writes the form that posts the signed message el to the destination of the service provider, as a
+// SAMLResponse on binding, which is HTTP-POST or HTTP-POST-SimpleSign. Nothing is written if it returns an error from
+// making the form.
+func (idp *IdentityProvider) writeResponseForm(w http.ResponseWriter, r *http.Request, serviceProvider string, signingContext *dsig.SigningContext, binding, destination, relayState string, el *etree.Element) error {
+	ctx := requestContext(r)
+
 	message, signature, err := postBindingForm(signingContext, binding, "SAMLResponse", el, relayState)
 	if err != nil {
 		return err
@@ -239,6 +241,8 @@ func (idp *IdentityProvider) writeResponseForm(ctx context.Context, w http.Respo
 	}); err != nil {
 		return err
 	}
+
+	idp.traceSent(r, binding, serviceProvider, el, nil)
 
 	setNoCacheHeaders(w)
 

@@ -134,6 +134,9 @@ type IdpQueryRequest struct {
 
 	// signing holds the keys that the answer is signed with. See signingExchange.
 	signing *signingExchange
+
+	// issued is the assertion that issueAssertion made, which the MessageObserver is shown in plaintext.
+	issued *Assertion
 }
 
 // queryHeader is the content of RequestAbstractType (SAMLCore §3.2.1) that is checked for every request.
@@ -979,6 +982,8 @@ func (req *IdpQueryRequest) issueAssertion(assertion *Assertion, encryptedID boo
 		return nil, fmt.Errorf("cannot make the assertion: %w", err)
 	}
 
+	req.issued = assertion
+
 	return []*etree.Element{shell.AssertionEl}, nil
 }
 
@@ -1036,7 +1041,12 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 		return err
 	}
 
-	return writeSOAPResponse(w, nil, el)
+	var plaintext func() []byte
+	if req.issued != nil && len(assertions) != 0 {
+		plaintext = func() []byte { return plaintextAssertion(req.issued) }
+	}
+
+	return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), el, plaintext)
 }
 
 // saveAssertion saves the signed assertion of req in the AssertionStore of the identity provider, if it has

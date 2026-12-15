@@ -886,6 +886,8 @@ func newIdpLogoutRequest(idp *IdentityProvider, r *http.Request) (*IdpLogoutRequ
 		return nil, fmt.Errorf("method not allowed")
 	}
 
+	idp.traceReceived(r, req.binding, req.RequestBuffer)
+
 	return req, nil
 }
 
@@ -1278,17 +1280,21 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 			return err
 		}
 
-		return writeSOAPResponse(w, nil, el)
+		return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), el, nil)
 	}
 
 	setNoCacheHeaders(w)
 
 	switch req.SLOEndpoint.Binding {
 	case HTTPRedirectBinding:
-		u, err := redirectURLWithContext(response.Destination, "SAMLResponse", response.Element(), req.RelayState, signingContext)
+		el := response.Element()
+
+		u, err := redirectURLWithContext(response.Destination, "SAMLResponse", el, req.RelayState, signingContext)
 		if err != nil {
 			return err
 		}
+
+		req.IDP.traceSent(req.HTTPRequest, HTTPRedirectBinding, traceEntityID(req.ServiceProviderMetadata), el, nil)
 
 		http.Redirect(w, req.HTTPRequest, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
@@ -1299,7 +1305,7 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 			return err
 		}
 
-		return req.IDP.writeResponseForm(requestContext(req.HTTPRequest), w, signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
+		return req.IDP.writeResponseForm(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
 	default:
 		return fmt.Errorf("unsupported binding %s", req.SLOEndpoint.Binding)
 	}

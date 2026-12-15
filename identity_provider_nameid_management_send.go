@@ -108,7 +108,7 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 		return fmt.Errorf("cannot sign the name identifier management request: %w", err)
 	}
 
-	message, overTLS, err := idp.postSOAPMessage(r, endpoint.Location, el, "name identifier management")
+	message, overTLS, err := idp.postSOAPMessage(r, metadata.EntityID, endpoint.Location, el, "name identifier management")
 	if err != nil {
 		return err
 	}

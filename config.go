@@ -60,6 +60,9 @@ type ErrorConfigProvider interface {
 	// GetObserver returns the Observer, as IdentityProviderConfig describes.
 	GetObserver(ctx context.Context) Observer
 
+	// GetMessageObserver returns the MessageObserver, as IdentityProviderConfig describes.
+	GetMessageObserver(ctx context.Context) MessageObserver
+
 	// GetExposeDebug returns the ExposeDebug, as IdentityProviderConfig describes.
 	GetExposeDebug(ctx context.Context) bool
 

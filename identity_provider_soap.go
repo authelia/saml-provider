@@ -270,6 +270,8 @@ func (idp *IdentityProvider) receiveSOAPRequest(w http.ResponseWriter, r *http.R
 		return nil, false
 	}
 
+	idp.traceReceived(r, SOAPBinding, req.Body)
+
 	return req, true
 }
 

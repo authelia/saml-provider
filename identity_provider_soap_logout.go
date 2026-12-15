@@ -89,7 +89,7 @@ func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *Logo
 		go func() {
 			defer close(exchange.done)
 
-			exchange.message, exchange.overTLS, exchange.err = idp.postSOAPMessage(r, exchange.endpoint.Location, exchange.el, "logout")
+			exchange.message, exchange.overTLS, exchange.err = idp.postSOAPMessage(r, exchange.metadata.EntityID, exchange.endpoint.Location, exchange.el, "logout")
 			exchange.received = idp.now(requestContext(r))
 		}()
 	}
@@ -172,11 +172,13 @@ func (idp *IdentityProvider) failSOAPLogoutRequest(r *http.Request, state *Logou
 		ErrInvalidResponse.WithDebugf("failed to log the session participant out over SOAP: %s", err).WithWrap(err))
 }
 
-// postSOAPMessage posts the signed message el to location in a SOAP envelope with HTTPClient, and returns the
-// message of the answer, serialized standalone, and whether it came back over TLS. The location must be an
-// endpoint from metadata which passed CheckServiceProviderBackChannelEndpoint. kind names the protocol in the
-// errors, such as logout.
-func (idp *IdentityProvider) postSOAPMessage(r *http.Request, location string, el *etree.Element, kind string) ([]byte, bool, error) {
+// postSOAPMessage posts the signed message el to location of the service provider in a SOAP envelope with HTTPClient,
+// and returns the message of the answer, serialized standalone, and whether it came back over TLS. The location must
+// be an endpoint from metadata which passed CheckServiceProviderBackChannelEndpoint. kind names the protocol in the
+// errors, such as logout. The MessageObserver is shown both messages.
+func (idp *IdentityProvider) postSOAPMessage(r *http.Request, serviceProvider, location string, el *etree.Element, kind string) ([]byte, bool, error) {
+	idp.traceSent(r, SOAPBinding, serviceProvider, el, nil)
+
 	doc, envelope := newSOAPEnvelope()
 	envelope.CreateElement("soapenv:Body").AddChild(el)
 
@@ -218,6 +220,8 @@ func (idp *IdentityProvider) postSOAPMessage(r *http.Request, location string, e
 	if err != nil {
 		return nil, false, err
 	}
+
+	idp.traceReceived(r, SOAPBinding, message)
 
 	return message, res.TLS != nil, nil
 }

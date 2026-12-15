@@ -887,5 +887,5 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 		return err
 	}
 
-	return writeSOAPResponse(w, nil, el)
+	return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.metadata), el, nil)
 }

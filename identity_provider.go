@@ -1509,6 +1509,8 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 		if err := req.readRedirectQuery(r.URL.RawQuery); err != nil {
 			return nil, err
 		}
+
+		idp.traceReceived(r, HTTPRedirectBinding, req.RequestBuffer)
 	case "POST":
 		if err := parsePostedForm(r); err != nil {
 			return nil, err
@@ -1521,6 +1523,8 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 				return nil, err
 			}
 
+			idp.traceReceived(r, HTTPRedirectBinding, req.RequestBuffer)
+
 			return req, nil
 		}
 
@@ -1530,6 +1534,8 @@ func newIdpAuthnRequest(idp *IdentityProvider, r *http.Request) (*IdpAuthnReques
 		}
 
 		req.RequestBuffer, req.RelayState, req.SimpleSignature = posted.buf, posted.relayState, posted.signature
+
+		idp.traceReceived(r, posted.binding(), req.RequestBuffer)
 	default:
 		return nil, ErrMalformedRequest.WithHTTPStatus(http.StatusMethodNotAllowed).
 			WithDebugf("the method %q is not GET or POST", r.Method)

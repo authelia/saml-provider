@@ -164,6 +164,8 @@ func NewIdpManageNameIDRequest(idp *IdentityProvider, r *http.Request) (*IdpMana
 	req.RequestBuffer, req.RelayState, req.binding = signature.message, signature.relayState, binding
 	req.RedirectQuery, req.SimpleSignature = signature.redirectQuery, signature.simple
 
+	idp.traceReceived(r, binding, req.RequestBuffer)
+
 	return req, nil
 }
 
