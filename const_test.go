@@ -739,6 +739,23 @@ var (
 	secureACS   = IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs", Index: 2}
 )
 
+const (
+	tenantACSA        = "https://sp.example.com/saml2/acs/a"
+	tenantACSB        = "https://sp.example.com/saml2/acs/b"
+	tenantACSC        = "https://sp.example.com/saml2/acs/c"
+	tenantACSD        = "https://sp.example.com/saml2/acs/d"
+	tenantACSInsecure = "http://sp.example.com/saml2/acs/e"
+)
+
+var tenantACS = []IndexedEndpoint{
+	{Binding: HTTPPostBinding, Location: tenantACSB, Index: 2},
+	{Binding: HTTPPostBinding, Location: tenantACSA, Index: 1, IsDefault: new(true)},
+	{Binding: HTTPPostSimpleSignBinding, Location: tenantACSC, Index: 3},
+	{Binding: HTTPRedirectBinding, Location: tenantACSD, Index: 4},
+	{Binding: HTTPPostBinding, Location: tenantACSInsecure, Index: 5},
+	{Binding: HTTPPostSimpleSignBinding, Location: tenantACSB, Index: 6},
+}
+
 var (
 	issuanceLegacyEncryption = ServiceProviderIssuance{
 		ContentEncryptionMethod:  aes256CBC,

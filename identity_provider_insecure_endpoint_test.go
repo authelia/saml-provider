@@ -234,7 +234,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-		test.IDP.ServeIDPInitiated(w, r, test.SP.MetadataURL.String(), "relay")
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
 		assert.Equal(t, w.Code, http.StatusInternalServerError)
 		assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 	})
@@ -245,7 +245,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-		test.IDP.ServeIDPInitiated(w, r, test.SP.MetadataURL.String(), "relay")
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
 		assert.Equal(t, w.Code, http.StatusOK)
 		assert.Contains(t, w.Body.String(), `action="https://sp.example.com/saml2/acs"`)
 	})
@@ -257,7 +257,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-		test.IDP.ServeIDPInitiated(w, r, test.SP.MetadataURL.String(), "relay")
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
 		assert.Equal(t, w.Code, http.StatusOK)
 		assert.Contains(t, w.Body.String(), `action="http://sp.example.com/saml2/acs"`)
 	})

@@ -566,6 +566,14 @@ idp := saml.NewIdentityProvider(store, config)
   mapping from `IdpAuthnRequest.Respondable` and `WriteErrorResponse` (see **Errors**), and `WriteResponse` wraps
   `ErrResponseNotBuilt` when nothing has been written. IdP-initiated SSO has no request to answer, so its failures are
   HTTP errors.
+- **IdP-initiated SSO:** `IdentityProvider.ServeIDPInitiated` takes an `IDPInitiatedRequest` with the entity ID of
+  the SP and the _RelayState_. Its response goes to the default `AssertionConsumerService` of the metadata, unless the
+  request names another by `AssertionConsumerServiceIndex`, or by `AssertionConsumerServiceURL` or `ProtocolBinding`
+  or both, as an `AuthnRequest` would (SAMLCore §3.4.1), for an SP with an endpoint for each tenant behind one entity
+  ID. An endpoint that the request names must be in the metadata, with a binding the IdP can respond with, and secure
+  unless `AllowInsecureServiceProviderEndpoints` is set; otherwise nothing is sent and the request fails with 400 Bad
+  Request. If it names none and the metadata has no default endpoint that can be used, it fails with 500 Internal
+  Server Error.
 - **`ForceAuthn` / `IsPassive`:** a `SessionProvider` must also implement `ForceAuthnSessionProvider` or
   `PassiveSessionProvider` to serve these requests. Otherwise they receive an `AuthnFailed` or `NoPassive` status.
   `samlidp` implements both, resuming its login form with `IdpAuthnRequest.ResumeFormValues`, and returns `NoPassive`

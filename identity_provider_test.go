@@ -666,7 +666,7 @@ func TestIDPIDPInitiatedNewSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r, _ := http.NewRequest("GET", "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, test.SP.MetadataURL.String(), "ThisIsTheRelayState")
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
 	assert.Equal(t, 200, w.Code)
 	assert.Equal(t, "RelayState: ThisIsTheRelayState", w.Body.String())
 }
@@ -685,7 +685,7 @@ func TestIDPIDPInitiatedExistingSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r, _ := http.NewRequest("GET", "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, test.SP.MetadataURL.String(), "ThisIsTheRelayState")
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
 	assert.Equal(t, 200, w.Code)
 	golden.Assert(t, w.Body.String(), t.Name()+"_response")
 }
@@ -704,7 +704,7 @@ func TestIDPIDPInitiatedBadServiceProvider(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r, _ := http.NewRequest("GET", "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, "https://wrong.url/metadata", "ThisIsTheRelayState")
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: "https://wrong.url/metadata", RelayState: "ThisIsTheRelayState"})
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 

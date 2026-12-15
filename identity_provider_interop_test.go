@@ -165,7 +165,7 @@ func TestIDPInitiatedUsesDefaultACS(t *testing.T) {
 	)))
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest("GET", "https://idp.example.com/x", nil), interopEntityID, "")
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest("GET", "https://idp.example.com/x", nil), IDPInitiatedRequest{ServiceProviderID: interopEntityID})
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.True(t, strings.Contains(w.Body.String(), `action="https://sp/new"`), w.Body.String())
 }

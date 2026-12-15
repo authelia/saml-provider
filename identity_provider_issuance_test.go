@@ -365,8 +365,7 @@ func TestIssuanceIDPInitiated(t *testing.T) {
 	issuanceFor(test, ServiceProviderIssuance{Sign: SignAssertion, SignatureMethod: dsig.RSASHA1SignatureMethod})
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil),
-		test.SP.MetadataURL.String(), "relay")
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
 	doc, _ := postedResponse(t, w.Body.String())

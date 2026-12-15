@@ -104,7 +104,7 @@ func TestServeIDPInitiatedSkipsNameIDPolicyEnforcer(t *testing.T) {
 		return nil
 	})
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), test.SP.MetadataURL.String(), "")
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
 	assert.Equal(t, w.Code, http.StatusOK)
 }
 

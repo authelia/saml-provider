@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"authelia.com/provider/saml"
 )
 
 // Shortcut represents an IDP-initiated SAML flow. When a user
@@ -134,7 +136,7 @@ func (s *Server) HandleIDPInitiated(w http.ResponseWriter, r *http.Request) {
 
 	// Do not hold idpConfigMu here: GetServiceProvider takes it, and a recursive read lock deadlocks
 	// if a writer queues in between.
-	s.IDP.ServeIDPInitiated(w, r, shortcut.ServiceProviderID, relayState)
+	s.IDP.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: shortcut.ServiceProviderID, RelayState: relayState})
 }
 
 func isDotSegment(segment string) bool {

@@ -208,7 +208,7 @@ func TestRelayStateLimitOfAnIDPInitiatedResponse(t *testing.T) {
 			}
 
 			w := httptest.NewRecorder()
-			test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), test.SP.MetadataURL.String(), strings.Repeat("r", tc.length))
+			test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: strings.Repeat("r", tc.length)})
 			assert.Equal(t, tc.status, w.Code)
 			assert.Equal(t, tc.status == http.StatusOK, strings.Contains(w.Body.String(), "SAMLResponse"))
 		})

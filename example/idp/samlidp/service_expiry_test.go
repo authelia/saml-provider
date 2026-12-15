@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml"
 )
 
 func TestPutServiceRejectsExpiredMetadata(t *testing.T) {
@@ -144,7 +146,7 @@ func idpInitiated(server *Server, cookie *http.Cookie) *httptest.ResponseRecorde
 	r.AddCookie(cookie)
 
 	w := httptest.NewRecorder()
-	server.IDP.ServeIDPInitiated(w, r, expiryEntityID, "")
+	server.IDP.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: expiryEntityID})
 
 	return w
 }

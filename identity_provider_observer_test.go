@@ -34,7 +34,7 @@ func TestIDPNilObserverLogs(t *testing.T) {
 		}
 		r := httptest.NewRequest("GET", "https://idp.example.com/saml/idp-initiated", nil)
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, r, "https://unknown.example.com/metadata", "")
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: "https://unknown.example.com/metadata"})
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
