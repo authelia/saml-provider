@@ -111,7 +111,7 @@ func identityProviderValidUntil(metadata *EntityDescriptor, skew clockSkew, now 
 
 	for _, descriptor := range metadata.IDPSSODescriptors {
 		if descriptor.ValidUntil != nil && !skew.roleExpiredAt(descriptor.ValidUntil, now) {
-			validUntil = earliestValidUntil(validUntil, time.Time(*descriptor.ValidUntil))
+			validUntil = earliestValidUntil(validUntil, descriptor.ValidUntil.Time)
 		}
 	}
 

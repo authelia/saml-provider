@@ -476,13 +476,13 @@ func TestManageNameIDRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		"issued in the future": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = testNow().Add(defaultMaxClockSkew + time.Minute)
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(defaultMaxClockSkew + time.Minute)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -722,7 +722,7 @@ func TestHandlerServesNameIDServicesAtOneSOAPPath(t *testing.T) {
 	mapping := &NameIDMappingRequest{
 		ID:           "id-mapping-request",
 		Version:      "2.0",
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  nameIDMappingTestURL,
 		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
@@ -842,7 +842,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 
 func TestManageNameIDUsesSignedContent(t *testing.T) {
 	old := manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-		request.IssueInstant = request.IssueInstant.Add(-time.Hour)
+		request.IssueInstant = RelaxedTime{Time: request.IssueInstant.Add(-time.Hour)}
 	}}
 
 	t.Run("post", func(t *testing.T) {
@@ -1018,7 +1018,7 @@ func manageNameIDRequestElement(test *IdentityProviderTest, destination string, 
 	request := &ManageNameIDRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  destination,
 		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: test.SP.MetadataURL.String()},
 		NameID:       testNameID(test, &test.SP),

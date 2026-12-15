@@ -230,11 +230,11 @@ func (req *receivedLogoutRequest) checkContent() error {
 
 	now := req.sp.now()
 
-	if err := req.sp.clockSkew().checkIssueInstant("request", req.request.IssueInstant, now, req.sp.maxIssueDelay()); err != nil {
+	if err := req.sp.clockSkew().checkIssueInstant("request", req.request.IssueInstant.Time, now, req.sp.maxIssueDelay()); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
-	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew().pastValidity(*notOnOrAfter, now) {
+	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew().pastValidity(notOnOrAfter.Time, now) {
 		return ErrRequestNotCurrent.WithDebugf("request expired at %s", *notOnOrAfter)
 	}
 
@@ -280,7 +280,7 @@ func (req *receivedLogoutRequest) identifyPrincipal() error {
 func (req *receivedLogoutRequest) checkReplay(ctx context.Context) error {
 	expires := req.request.IssueInstant.Add(req.sp.maxIssueDelay())
 	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && notOnOrAfter.Before(expires) {
-		expires = *notOnOrAfter
+		expires = notOnOrAfter.Time
 	}
 
 	return consumeMessage(ctx, req.sp.replayStore(), req.sp.Clock, req.sp.clockSkew(), replayKindLogoutRequest,
@@ -376,7 +376,7 @@ func (sp *ServiceProvider) newLogoutResponse(location, logoutRequestID string, s
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		InResponseTo: logoutRequestID,
 		Version:      "2.0",
-		IssueInstant: sp.now(),
+		IssueInstant: RelaxedTime{Time: sp.now()},
 		Destination:  location,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",

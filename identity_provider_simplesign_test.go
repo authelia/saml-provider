@@ -274,7 +274,7 @@ func TestSimpleSignManageNameID(t *testing.T) {
 	test.Config().NameIDProvider = provider
 
 	request := &ManageNameIDRequest{
-		ID: "id-manage", Version: "2.0", IssueInstant: testNow(), Destination: manageNameIDTestURL,
+		ID: "id-manage", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}, Destination: manageNameIDTestURL,
 		Issuer:    &Issuer{Value: test.SP.MetadataURL.String()},
 		NameID:    &NameID{Value: "alice", Format: string(PersistentNameIDFormat)},
 		Terminate: true,

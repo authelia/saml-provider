@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -283,7 +282,7 @@ func (a *Attribute) attributeExtensionAttrs(declare bool) []xml.Attr {
 	}
 
 	if !a.LastModified.IsZero() {
-		attrs = append(attrs, extAttr(attributeExtPrefix+":LastModified", RelaxedTime(a.LastModified).String()))
+		attrs = append(attrs, extAttr(attributeExtPrefix+":LastModified", RelaxedTime{Time: a.LastModified}.String()))
 	}
 
 	return attrs
@@ -337,7 +336,7 @@ func (a *Attribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	if lastModified := strings.TrimSpace(aux.LastModified); lastModified != "" {
 		var t RelaxedTime
 		if err := t.UnmarshalText([]byte(lastModified)); err == nil {
-			a.LastModified = time.Time(t)
+			a.LastModified = t.Time
 		} else {
 			a.Attrs = append(a.Attrs, xml.Attr{
 				Name:  xml.Name{Space: attributeExtNamespace, Local: "LastModified"},

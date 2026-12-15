@@ -65,9 +65,9 @@ func TestMetadataValidUntilForms(t *testing.T) {
 
 			assert.True(t, expected.Equal(metadata.ValidUntil))
 			require.NotNil(t, metadata.SPSSODescriptors[0].ValidUntil)
-			assert.True(t, expected.Equal(time.Time(*metadata.SPSSODescriptors[0].ValidUntil)))
+			assert.True(t, expected.Equal(metadata.SPSSODescriptors[0].ValidUntil.Time))
 			require.NotNil(t, metadata.AffiliationDescriptor.ValidUntil)
-			assert.True(t, expected.Equal(time.Time(*metadata.AffiliationDescriptor.ValidUntil)))
+			assert.True(t, expected.Equal(metadata.AffiliationDescriptor.ValidUntil.Time))
 
 			out, _ := roundTripEntity(t, metadata)
 			assert.Equal(t, 3, strings.Count(out, `validUntil="2030-01-02T03:04:05Z"`), out)

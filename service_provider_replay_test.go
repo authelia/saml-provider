@@ -54,7 +54,7 @@ func TestSPRefusesReplayedAssertionInAnotherResponse(t *testing.T) {
 	forgedEl := mustElement((&Response{
 		ID:           "id-forged",
 		Version:      "2.0",
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 	}).Element())
 	forgedEl.AddChild(req.AssertionEl.Copy())
@@ -76,7 +76,7 @@ func TestSPRefusesReplayUntilLastConfirmationExpires(t *testing.T) {
 	body := f.response(t, "", func(a *Assertion) {
 		confirmation := a.Subject.SubjectConfirmations[0]
 		data := *confirmation.SubjectConfirmationData
-		data.NotOnOrAfter = testNow().Add(10 * time.Second)
+		data.NotOnOrAfter = RelaxedTime{Time: testNow().Add(10 * time.Second)}
 		sooner := confirmation
 		sooner.SubjectConfirmationData = &data
 		other := sooner
@@ -119,7 +119,7 @@ func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
 
 			issued := testNow()
 			body := f.response(t, "", func(a *Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = issued.Add(tc.notAfter)
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: issued.Add(tc.notAfter)}
 			})
 
 			f.advance(10 * time.Second)
@@ -151,7 +151,7 @@ func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 			f.sp.ReplayStore = store
 
 			body := f.response(t, "", func(a *Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = testNow().Add(validity)
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: testNow().Add(validity)}
 			})
 
 			_, err := f.parse(body)

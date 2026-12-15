@@ -1033,7 +1033,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 		test, _ := logoutTestIDP(t)
 		configure(&test.IDP)
 
-		response := &ManageNameIDResponse{ID: "id-response", Version: "2.0", IssueInstant: testNow()}
+		response := &ManageNameIDResponse{ID: "id-response", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}}
 		el := signAsTestSP(t, test, response.Element(), signature, digest)
 
 		policy, err := test.IDP.signaturePolicy(context.Background())

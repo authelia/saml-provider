@@ -183,11 +183,11 @@ func TestServeSLOVersionTooLow(t *testing.T) {
 }
 
 func TestServeSLOExpiredDenied(t *testing.T) {
-	requestStageLogoutStatus(t, func(r *LogoutRequest) { r.IssueInstant = r.IssueInstant.Add(-time.Hour) }, StatusRequester, StatusRequestDenied)
+	requestStageLogoutStatus(t, func(r *LogoutRequest) { r.IssueInstant = RelaxedTime{Time: r.IssueInstant.Add(-time.Hour)} }, StatusRequester, StatusRequestDenied)
 }
 
 func TestServeSLOFutureDenied(t *testing.T) {
-	requestStageLogoutStatus(t, func(r *LogoutRequest) { r.IssueInstant = r.IssueInstant.Add(time.Hour) }, StatusRequester, StatusRequestDenied)
+	requestStageLogoutStatus(t, func(r *LogoutRequest) { r.IssueInstant = RelaxedTime{Time: r.IssueInstant.Add(time.Hour)} }, StatusRequester, StatusRequestDenied)
 }
 
 func TestServeSLONotOnOrAfterDenied(t *testing.T) {
@@ -195,7 +195,7 @@ func TestServeSLONotOnOrAfterDenied(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			requestStageLogoutStatus(t, func(r *LogoutRequest) {
 				notOnOrAfter := testNow().Add(offset)
-				r.NotOnOrAfter = &notOnOrAfter
+				r.NotOnOrAfter = &RelaxedTime{Time: notOnOrAfter}
 			}, StatusRequester, StatusRequestDenied)
 		})
 	}
@@ -207,7 +207,7 @@ func TestServeSLONotOnOrAfterAllowsClockSkew(t *testing.T) {
 			test, provider := logoutTestIDP(t)
 			r, _ := redirectLogoutRequest(t, &test.SP, func(r *LogoutRequest) {
 				notOnOrAfter := testNow().Add(offset)
-				r.NotOnOrAfter = &notOnOrAfter
+				r.NotOnOrAfter = &RelaxedTime{Time: notOnOrAfter}
 			})
 			_, response := redirectedLogoutResponse(t, serveSLO(test, r))
 			assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
@@ -266,7 +266,7 @@ func TestServeSLORejectsInvalidRequests(t *testing.T) {
 func TestServeSLOUsesSignedContent(t *testing.T) {
 	test, provider := logoutTestIDP(t)
 	r, id := postLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
-		request.IssueInstant = request.IssueInstant.Add(-time.Hour)
+		request.IssueInstant = RelaxedTime{Time: request.IssueInstant.Add(-time.Hour)}
 	})
 	require.NoError(t, r.ParseForm())
 	body, err := base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLRequest"))
@@ -425,7 +425,7 @@ func TestLogoutRequestSessionIndexes(t *testing.T) {
 	request := LogoutRequest{
 		ID:             "id",
 		Version:        "2.0",
-		IssueInstant:   testNow(),
+		IssueInstant:   RelaxedTime{Time: testNow()},
 		NameID:         &NameID{Value: "alice"},
 		SessionIndexes: []SessionIndex{{Value: "one"}, {Value: "two"}},
 	}

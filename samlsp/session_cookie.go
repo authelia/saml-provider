@@ -165,7 +165,7 @@ func (c CookieSessionProvider) decodeSession(r *http.Request) (Session, error) {
 // The sessions of a principal are those with the Issuer of the request, and with the Format and the value of its NameID.
 // The qualifiers are not compared, as they may be omitted from one and not from the other.
 func (c CookieSessionProvider) EndSessions(w http.ResponseWriter, r *http.Request, request *saml.LogoutRequest) error {
-	ended := SAMLSession{Issuer: request.Issuer.Value, NameID: *request.NameID, IssueInstant: request.IssueInstant}
+	ended := SAMLSession{Issuer: request.Issuer.Value, NameID: *request.NameID, IssueInstant: request.IssueInstant.Time}
 	for _, index := range request.SessionIndexes {
 		ended.SessionIndexes = append(ended.SessionIndexes, index.Value)
 	}

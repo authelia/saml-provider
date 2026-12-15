@@ -80,8 +80,8 @@ func (idp *IdentityProvider) makeLogoutRequest(r *http.Request, state *LogoutSta
 	request := &LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: idp.now(requestContext(r)),
-		NotOnOrAfter: &state.ExpireTime,
+		IssueInstant: RelaxedTime{Time: idp.now(requestContext(r))},
+		NotOnOrAfter: &RelaxedTime{Time: state.ExpireTime},
 		Destination:  endpoint.Location,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",

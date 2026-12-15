@@ -39,7 +39,7 @@ func (m EntitiesDescriptor) MarshalXML(e *xml.Encoder, _ xml.StartElement) error
 	)
 
 	if m.ValidUntil != nil {
-		validUntil = new(RelaxedTime(*m.ValidUntil))
+		validUntil = new(RelaxedTime{Time: *m.ValidUntil})
 	}
 
 	if m.CacheDuration != nil {
@@ -77,7 +77,7 @@ func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 	}
 
 	if aux.ValidUntil != nil {
-		m.ValidUntil = new(time.Time(*aux.ValidUntil))
+		m.ValidUntil = new(aux.ValidUntil.Time)
 	}
 
 	if aux.CacheDuration != nil {
@@ -191,7 +191,7 @@ func (m *EntityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 		return err
 	}
 
-	m.ValidUntil = time.Time(aux.ValidUntil)
+	m.ValidUntil = aux.ValidUntil.Time
 	m.CacheDuration = time.Duration(aux.CacheDuration)
 
 	m.resolveRoleTypes(start.Attr)

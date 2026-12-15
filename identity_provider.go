@@ -1796,7 +1796,7 @@ func (req *IdpAuthnRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -2172,11 +2172,11 @@ func satisfiesConfirmationData(requested, asserted *SubjectConfirmationData) boo
 		return false
 	}
 
-	if !requested.NotBefore.IsZero() && asserted.NotBefore.Before(requested.NotBefore) {
+	if !requested.NotBefore.IsZero() && asserted.NotBefore.Before(requested.NotBefore.Time) {
 		return false
 	}
 
-	if !requested.NotOnOrAfter.IsZero() && (asserted.NotOnOrAfter.IsZero() || asserted.NotOnOrAfter.After(requested.NotOnOrAfter)) {
+	if !requested.NotOnOrAfter.IsZero() && (asserted.NotOnOrAfter.IsZero() || asserted.NotOnOrAfter.After(requested.NotOnOrAfter.Time)) {
 		return false
 	}
 
@@ -2246,7 +2246,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 	}
 
 	// SAMLCore §2.7.2 requires SessionNotOnOrAfter to be encoded in UTC.
-	var sessionNotOnOrAfter *time.Time
+	var sessionNotOnOrAfter *RelaxedTime
 
 	if issuance.IncludeSessionNotOnOrAfter && !session.ExpireTime.IsZero() {
 		if !req.Now.Before(session.ExpireTime) {
@@ -2254,7 +2254,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 		}
 
 		expire := session.ExpireTime.UTC()
-		sessionNotOnOrAfter = &expire
+		sessionNotOnOrAfter = &RelaxedTime{Time: expire}
 	}
 
 	service := req.AttributeConsumingService()
@@ -2301,7 +2301,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 
 	req.Assertion = &Assertion{
 		ID:           assertionID,
-		IssueInstant: req.IDP.now(ctx),
+		IssueInstant: RelaxedTime{Time: req.IDP.now(ctx)},
 		Version:      "2.0",
 		Issuer: Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -2315,15 +2315,15 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 					SubjectConfirmationData: &SubjectConfirmationData{
 						Address:      address,
 						InResponseTo: req.Request.ID,
-						NotOnOrAfter: notOnOrAfter,
+						NotOnOrAfter: RelaxedTime{Time: notOnOrAfter},
 						Recipient:    req.ACSEndpoint.Location,
 					},
 				},
 			},
 		},
 		Conditions: &Conditions{
-			NotBefore:    notBefore,
-			NotOnOrAfter: notOnOrAfter,
+			NotBefore:    RelaxedTime{Time: notBefore},
+			NotOnOrAfter: RelaxedTime{Time: notOnOrAfter},
 			AudienceRestrictions: []AudienceRestriction{
 				{
 					Audiences: audiences,
@@ -2334,7 +2334,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 		},
 		AuthnStatements: []AuthnStatement{
 			{
-				AuthnInstant:        session.CreateTime,
+				AuthnInstant:        RelaxedTime{Time: session.CreateTime},
 				SessionIndex:        session.Index,
 				SessionNotOnOrAfter: sessionNotOnOrAfter,
 				SubjectLocality: &SubjectLocality{
@@ -3488,7 +3488,7 @@ func (req *IdpAuthnRequest) newResponse(status Status) *Response {
 		Destination:  req.ACSEndpoint.Location,
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		InResponseTo: req.Request.ID,
-		IssueInstant: req.Now,
+		IssueInstant: RelaxedTime{Time: req.Now},
 		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",

@@ -338,13 +338,15 @@ func TestServeECPRequestStatuses(t *testing.T) {
 			top:     StatusVersionMismatch, second: StatusRequestVersionTooHigh,
 		},
 		{
-			name:    "expired",
-			request: func(r *AuthnRequest) { r.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew) },
-			top:     StatusRequester, second: StatusRequestDenied,
+			name: "expired",
+			request: func(r *AuthnRequest) {
+				r.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+			},
+			top: StatusRequester, second: StatusRequestDenied,
 		},
 		{
 			name:    "issued in the future",
-			request: func(r *AuthnRequest) { r.IssueInstant = testNow().Add(time.Hour) },
+			request: func(r *AuthnRequest) { r.IssueInstant = RelaxedTime{Time: testNow().Add(time.Hour)} },
 			top:     StatusRequester, second: StatusRequestDenied,
 		},
 		{

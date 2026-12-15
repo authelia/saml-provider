@@ -327,7 +327,7 @@ func (req *IdpAuthnRequest) CheckReplay() error {
 func (req *IdpLogoutRequest) checkReplay() error {
 	expires := req.Request.IssueInstant.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)))
 	if notOnOrAfter := req.Request.NotOnOrAfter; notOnOrAfter != nil && notOnOrAfter.Before(expires) {
-		expires = *notOnOrAfter
+		expires = notOnOrAfter.Time
 	}
 
 	return req.IDP.checkReplay(requestContext(req.HTTPRequest), replayKindLogoutRequest, req.Request.Issuer.Value,
@@ -357,7 +357,7 @@ func (sp *ServiceProvider) checkReplay(ctx context.Context, assertion *Assertion
 		for _, confirmation := range assertion.Subject.SubjectConfirmations {
 			data := confirmation.SubjectConfirmationData
 			if confirmation.Method == bearerSubjectConfirmationMethod && data != nil && data.NotOnOrAfter.After(expires) {
-				expires = data.NotOnOrAfter
+				expires = data.NotOnOrAfter.Time
 			}
 		}
 	}

@@ -794,11 +794,11 @@ func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration time
 			switch attr.Name.Local {
 			case "validUntil":
 				var value RelaxedTime
-				if err = value.UnmarshalText([]byte(attr.Value)); err != nil || time.Time(value).IsZero() {
+				if err = value.UnmarshalText([]byte(attr.Value)); err != nil || value.IsZero() {
 					return time.Time{}, 0, fmt.Errorf("metadata has an invalid validUntil %q", attr.Value)
 				}
 
-				validUntil = time.Time(value)
+				validUntil = value.Time
 			case "cacheDuration":
 				var value Duration
 				if value.UnmarshalText([]byte(attr.Value)) == nil && value > 0 {

@@ -424,15 +424,15 @@ func (req *IdpQueryRequest) header() queryHeader {
 	case req.AttributeQuery != nil:
 		r := req.AttributeQuery
 
-		return queryHeader{r.ID, r.Version, r.IssueInstant, r.Destination, r.Issuer}
+		return queryHeader{r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Issuer}
 	case req.AuthnQuery != nil:
 		r := req.AuthnQuery
 
-		return queryHeader{r.ID, r.Version, r.IssueInstant, r.Destination, r.Issuer}
+		return queryHeader{r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Issuer}
 	case req.AssertionIDRequest != nil:
 		r := req.AssertionIDRequest
 
-		return queryHeader{r.ID, r.Version, r.IssueInstant, r.Destination, r.Issuer}
+		return queryHeader{r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Issuer}
 	default:
 		return queryHeader{}
 	}
@@ -753,7 +753,7 @@ func (req *IdpQueryRequest) answerAuthnQuery() ([]*etree.Element, error) {
 		}
 
 		statements = append(statements, AuthnStatement{
-			AuthnInstant:    session.CreateTime,
+			AuthnInstant:    RelaxedTime{Time: session.CreateTime},
 			SessionIndex:    session.Index,
 			SubjectLocality: sessionSubjectLocality(session),
 			AuthnContext:    sessionAuthnContext(session),
@@ -928,7 +928,7 @@ func (req *IdpQueryRequest) authnRequest() *IdpAuthnRequest {
 func (req *IdpQueryRequest) newAssertion(nameID *NameID) *Assertion {
 	return &Assertion{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: req.Now,
+		IssueInstant: RelaxedTime{Time: req.Now},
 		Version:      "2.0",
 		Issuer: Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -936,8 +936,8 @@ func (req *IdpQueryRequest) newAssertion(nameID *NameID) *Assertion {
 		},
 		Subject: &Subject{NameID: nameID},
 		Conditions: &Conditions{
-			NotBefore:    req.Now.Add(-time.Duration(req.IDP.clockSkew(requestContext(req.HTTPRequest)))),
-			NotOnOrAfter: req.Now.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))),
+			NotBefore:    RelaxedTime{Time: req.Now.Add(-time.Duration(req.IDP.clockSkew(requestContext(req.HTTPRequest))))},
+			NotOnOrAfter: RelaxedTime{Time: req.Now.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)))},
 			AudienceRestrictions: []AudienceRestriction{
 				{Audiences: []Audience{{Value: req.ServiceProviderMetadata.EntityID}}},
 			},
@@ -980,7 +980,7 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 	response := &Response{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: req.Now,
+		IssueInstant: RelaxedTime{Time: req.Now},
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
 			Value:  req.IDP.entityID(requestContext(req.HTTPRequest)),
@@ -1045,7 +1045,7 @@ func (req *IdpAuthnRequest) saveAssertion(signedAssertionEl *etree.Element, encr
 
 	var notOnOrAfter time.Time
 	if req.Assertion.Conditions != nil {
-		notOnOrAfter = req.Assertion.Conditions.NotOnOrAfter
+		notOnOrAfter = req.Assertion.Conditions.NotOnOrAfter.Time
 	}
 
 	err := req.IDP.Store.GetAssertionStore(requestContext(req.HTTPRequest)).SaveAssertion(requestContext(req.HTTPRequest), &StoredAssertion{

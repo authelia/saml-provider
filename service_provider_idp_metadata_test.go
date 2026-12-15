@@ -60,7 +60,7 @@ func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
 
 func TestServiceProviderLeavesOutAnExpiredIDPRole(t *testing.T) {
 	test := newExpiringIDPTest(t)
-	past := RelaxedTime(test.now.Add(-time.Hour))
+	past := RelaxedTime{Time: test.now.Add(-time.Hour)}
 
 	other := IDPSSODescriptor{SingleSignOnServices: []Endpoint{{Binding: HTTPRedirectBinding, Location: "https://idp.example.org/next"}}}
 	test.metadata.IDPSSODescriptors = append(test.metadata.IDPSSODescriptors, other)
@@ -78,8 +78,8 @@ func TestServiceProviderLeavesOutAnExpiredIDPRole(t *testing.T) {
 
 func TestServiceProviderAllowExpiredIDPMetadata(t *testing.T) {
 	test := newExpiringIDPTest(t)
-	past := RelaxedTime(test.now.Add(-time.Hour))
-	test.metadata.ValidUntil = time.Time(past)
+	past := RelaxedTime{Time: test.now.Add(-time.Hour)}
+	test.metadata.ValidUntil = past.Time
 	test.metadata.IDPSSODescriptors[0].ValidUntil = &past
 
 	_, err := test.sp.CurrentIDPMetadata()
@@ -420,7 +420,7 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 		ID:           "id-response",
 		InResponseTo: "id-request",
 		Version:      "2.0",
-		IssueInstant: now,
+		IssueInstant: RelaxedTime{Time: now},
 		Destination:  test.sp.SloURL.String(),
 		Issuer:       &Issuer{Value: metadata.EntityID},
 		Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},

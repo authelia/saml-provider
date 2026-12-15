@@ -148,7 +148,7 @@ func TestAuthnRequestScopingXMLRoundTrip(t *testing.T) {
 	expected := AuthnRequest{
 		ID:           "id-1",
 		Version:      "2.0",
-		IssueInstant: issueInstant,
+		IssueInstant: RelaxedTime{Time: issueInstant},
 		Issuer:       &Issuer{Value: "https://sp.example.com/"},
 		RequestedAuthnContext: &RequestedAuthnContext{
 			Comparison:            "exact",
@@ -216,8 +216,8 @@ func TestProxyRestrictionXMLRoundTrip(t *testing.T) {
 
 func TestConditionsProxyRestrictionXMLRoundTrip(t *testing.T) {
 	expected := Conditions{
-		NotBefore:            time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC),
-		NotOnOrAfter:         time.Date(2026, 11, 18, 12, 5, 0, 0, time.UTC),
+		NotBefore:            RelaxedTime{Time: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)},
+		NotOnOrAfter:         RelaxedTime{Time: time.Date(2026, 11, 18, 12, 5, 0, 0, time.UTC)},
 		AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: "https://sp.example.com/"}}}},
 		ProxyRestriction:     &ProxyRestriction{Count: scopingInt(1), Audiences: []Audience{{Value: "https://sp.example.com/"}}},
 	}

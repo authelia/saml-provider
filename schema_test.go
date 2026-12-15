@@ -74,9 +74,9 @@ func TestAuthnStatementXMLRoundTrip(t *testing.T) {
 	authnInstant := time.Date(2020, 7, 21, 12, 30, 45, 0, time.UTC)
 	sessionNotOnOrAfter := time.Date(2020, 7, 22, 15, 0, 0, 0, time.UTC)
 	expected := AuthnStatement{
-		AuthnInstant:        authnInstant,
+		AuthnInstant:        RelaxedTime{Time: authnInstant},
 		SessionIndex:        "index",
-		SessionNotOnOrAfter: &sessionNotOnOrAfter,
+		SessionNotOnOrAfter: &RelaxedTime{Time: sessionNotOnOrAfter},
 	}
 
 	doc := etree.NewDocument()
@@ -95,14 +95,14 @@ func TestAuthnStatementXMLRoundTrip(t *testing.T) {
 
 	x, err = xml.Marshal(expected)
 	assert.NoError(t, err)
-	assert.Equal(t, `<AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionNotOnOrAfter="2020-07-22T15:00:00Z" SessionIndex="index"><AuthnContext xmlns="urn:oasis:names:tc:SAML:2.0:assertion"></AuthnContext></AuthnStatement>`,
+	assert.Equal(t, `<AuthnStatement AuthnInstant="2020-07-21T12:30:45Z" SessionIndex="index" SessionNotOnOrAfter="2020-07-22T15:00:00Z"><AuthnContext xmlns="urn:oasis:names:tc:SAML:2.0:assertion"></AuthnContext></AuthnStatement>`,
 		string(x))
 }
 
 func TestAuthnStatementMarshalWithoutSessionNotOnOrAfter(t *testing.T) {
 	authnInstant := time.Date(2020, 7, 21, 12, 30, 45, 0, time.UTC)
 	expected := AuthnStatement{
-		AuthnInstant:        authnInstant,
+		AuthnInstant:        RelaxedTime{Time: authnInstant},
 		SessionIndex:        "index",
 		SessionNotOnOrAfter: nil,
 	}
@@ -138,9 +138,10 @@ func TestRequestedAuthnContext(t *testing.T) {
 func TestArtifactResolveElement(t *testing.T) {
 	issueInstant := time.Date(2020, 7, 21, 12, 30, 45, 0, time.UTC)
 	expected := ArtifactResolve{
+		XMLName:      xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:protocol", Local: "ArtifactResolve"},
 		ID:           "index",
 		Version:      "version",
-		IssueInstant: issueInstant,
+		IssueInstant: RelaxedTime{Time: issueInstant},
 	}
 
 	doc := etree.NewDocument()
@@ -158,7 +159,7 @@ func TestArtifactResolveElement(t *testing.T) {
 
 	x, err = xml.Marshal(expected)
 	assert.NoError(t, err)
-	assert.Equal(t, `<ArtifactResolve xmlns="urn:oasis:names:tc:SAML:2.0:protocol" IssueInstant="2020-07-21T12:30:45Z" ID="index" Version="version"><Artifact xmlns="urn:oasis:names:tc:SAML:2.0:protocol"></Artifact></ArtifactResolve>`,
+	assert.Equal(t, `<ArtifactResolve xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="index" Version="version" IssueInstant="2020-07-21T12:30:45Z"><Artifact xmlns="urn:oasis:names:tc:SAML:2.0:protocol"></Artifact></ArtifactResolve>`,
 		string(x))
 }
 
@@ -167,7 +168,7 @@ func TestArtifactResolveSoapRequest(t *testing.T) {
 	expected := ArtifactResolve{
 		ID:           "index",
 		Version:      "version",
-		IssueInstant: issueInstant,
+		IssueInstant: RelaxedTime{Time: issueInstant},
 	}
 
 	doc := etree.NewDocument()
@@ -194,19 +195,21 @@ func TestArtifactResponseElement(t *testing.T) {
 		},
 	}
 	expected := ArtifactResponse{
+		XMLName:      xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:protocol", Local: "ArtifactResponse"},
 		ID:           "index",
 		InResponseTo: "ID",
 		Version:      "version",
-		IssueInstant: issueInstant,
+		IssueInstant: RelaxedTime{Time: issueInstant},
 		Status:       status,
 		Response: &Response{
+			XMLName:      xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:protocol", Local: "Response"},
 			ID:           "index",
 			InResponseTo: "ID",
 			Version:      "version",
 			Destination:  "destination",
 			Consent:      "consent",
 			Status:       status,
-			IssueInstant: issueInstant,
+			IssueInstant: RelaxedTime{Time: issueInstant},
 		},
 	}
 
@@ -225,7 +228,7 @@ func TestArtifactResponseElement(t *testing.T) {
 
 	x, err = xml.Marshal(expected)
 	assert.NoError(t, err)
-	assert.Equal(t, `<ArtifactResponse xmlns="urn:oasis:names:tc:SAML:2.0:protocol" IssueInstant="2020-07-21T12:30:45Z" ID="index" InResponseTo="ID" Version="version"><Status xmlns="urn:oasis:names:tc:SAML:2.0:protocol"><StatusCode xmlns="urn:oasis:names:tc:SAML:2.0:protocol" Value="value"></StatusCode></Status><Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol" IssueInstant="2020-07-21T12:30:45Z" ID="index" InResponseTo="ID" Version="version" Destination="destination" Consent="consent"><Status xmlns="urn:oasis:names:tc:SAML:2.0:protocol"><StatusCode xmlns="urn:oasis:names:tc:SAML:2.0:protocol" Value="value"></StatusCode></Status></Response></ArtifactResponse>`,
+	assert.Equal(t, `<ArtifactResponse xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="index" InResponseTo="ID" Version="version" IssueInstant="2020-07-21T12:30:45Z"><Status xmlns="urn:oasis:names:tc:SAML:2.0:protocol"><StatusCode xmlns="urn:oasis:names:tc:SAML:2.0:protocol" Value="value"></StatusCode></Status><Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="index" InResponseTo="ID" Version="version" IssueInstant="2020-07-21T12:30:45Z" Destination="destination" Consent="consent"><Status xmlns="urn:oasis:names:tc:SAML:2.0:protocol"><StatusCode xmlns="urn:oasis:names:tc:SAML:2.0:protocol" Value="value"></StatusCode></Status></Response></ArtifactResponse>`,
 		string(x))
 }
 
@@ -233,10 +236,11 @@ func TestLogoutRequestXMLRoundTrip(t *testing.T) {
 	issueInstant := time.Date(2021, 10, 8, 12, 30, 0, 0, time.UTC)
 	notOnOrAfter := time.Date(2021, 10, 8, 12, 35, 0, 0, time.UTC)
 	expected := LogoutRequest{
+		XMLName:      xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:protocol", Local: "LogoutRequest"},
 		ID:           "request-id",
 		Version:      "2.0",
-		IssueInstant: issueInstant,
-		NotOnOrAfter: &notOnOrAfter,
+		IssueInstant: RelaxedTime{Time: issueInstant},
+		NotOnOrAfter: &RelaxedTime{Time: notOnOrAfter},
 		Issuer: &Issuer{
 			XMLName: xml.Name{
 				Space: "urn:oasis:names:tc:SAML:2.0:assertion",
@@ -267,16 +271,17 @@ func TestLogoutRequestXMLRoundTrip(t *testing.T) {
 
 	x, err = xml.Marshal(expected)
 	assert.NoError(t, err)
-	assert.Equal(t, `<LogoutRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" IssueInstant="2021-10-08T12:30:00Z" NotOnOrAfter="2021-10-08T12:35:00Z" ID="request-id" Version="2.0" Destination=""><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion" NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">uri:issuer</Issuer><NameID xmlns="urn:oasis:names:tc:SAML:2.0:assertion" NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">name-id</NameID><SessionIndex xmlns="urn:oasis:names:tc:SAML:2.0:protocol">index</SessionIndex></LogoutRequest>`,
+	assert.Equal(t, `<LogoutRequest xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="request-id" Version="2.0" IssueInstant="2021-10-08T12:30:00Z" NotOnOrAfter="2021-10-08T12:35:00Z" Destination=""><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion" NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">uri:issuer</Issuer><NameID xmlns="urn:oasis:names:tc:SAML:2.0:assertion" NameQualifier="" SPNameQualifier="" Format="" SPProvidedID="">name-id</NameID><SessionIndex xmlns="urn:oasis:names:tc:SAML:2.0:protocol">index</SessionIndex></LogoutRequest>`,
 		string(x))
 }
 
 func TestLogoutRequestMarshalWithoutNotOnOrAfter(t *testing.T) {
 	issueInstant := time.Date(2021, 10, 8, 12, 30, 0, 0, time.UTC)
 	expected := LogoutRequest{
+		XMLName:      xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:protocol", Local: "LogoutRequest"},
 		ID:           "request-id",
 		Version:      "2.0",
-		IssueInstant: issueInstant,
+		IssueInstant: RelaxedTime{Time: issueInstant},
 		Issuer: &Issuer{
 			XMLName: xml.Name{
 				Space: "urn:oasis:names:tc:SAML:2.0:assertion",

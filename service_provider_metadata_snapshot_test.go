@@ -54,7 +54,7 @@ func TestServiceProviderRefusesTheIssuerOfMetadataThatDidNotVerifyTheSignature(t
 			ID:           "id-response",
 			InResponseTo: "id-request",
 			Version:      "2.0",
-			IssueInstant: test.now,
+			IssueInstant: RelaxedTime{Time: test.now},
 			Destination:  test.sp.SloURL.String(),
 			Issuer:       &Issuer{Value: other.EntityID},
 			Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},

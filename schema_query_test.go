@@ -14,7 +14,7 @@ func TestAttributeQueryRoundTrip(t *testing.T) {
 	query := &AttributeQuery{
 		ID:           "id-1",
 		Version:      "2.0",
-		IssueInstant: time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC),
+		IssueInstant: RelaxedTime{Time: time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)},
 		Destination:  "https://idp.example.com/saml/attributes",
 		Consent:      "urn:oasis:names:tc:SAML:2.0:consent:obtained",
 		Issuer:       &Issuer{Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity", Value: "https://sp.example.com"},
@@ -47,7 +47,7 @@ func TestAttributeQueryRoundTrip(t *testing.T) {
 	require.NoError(t, xml.Unmarshal(buf, parsed))
 	assert.Equal(t, parsed.ID, query.ID)
 	assert.Equal(t, parsed.Version, query.Version)
-	assert.True(t, parsed.IssueInstant.Equal(query.IssueInstant))
+	assert.True(t, parsed.IssueInstant.Equal(query.IssueInstant.Time))
 	assert.Equal(t, parsed.Destination, query.Destination)
 	assert.Equal(t, parsed.Consent, query.Consent)
 	require.NotNil(t, parsed.Issuer)
@@ -62,7 +62,7 @@ func TestAttributeQueryRoundTrip(t *testing.T) {
 	again := &AttributeQuery{}
 	require.NoError(t, xml.Unmarshal(marshalled, again))
 	assert.Equal(t, again.ID, query.ID)
-	assert.True(t, again.IssueInstant.Equal(query.IssueInstant))
+	assert.True(t, again.IssueInstant.Equal(query.IssueInstant.Time))
 	assert.Equal(t, again.Attributes, query.Attributes)
 }
 
@@ -88,7 +88,7 @@ func TestAuthnQueryRoundTrip(t *testing.T) {
 	query := &AuthnQuery{
 		ID:           "id-2",
 		Version:      "2.0",
-		IssueInstant: time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC),
+		IssueInstant: RelaxedTime{Time: time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)},
 		Issuer:       &Issuer{Value: "https://sp.example.com"},
 		Subject:      &Subject{NameID: &NameID{Value: "abc"}},
 		SessionIndex: "index-1",
@@ -109,7 +109,7 @@ func TestAuthnQueryRoundTrip(t *testing.T) {
 	parsed := &AuthnQuery{}
 	require.NoError(t, xml.Unmarshal(buf, parsed))
 	assert.Equal(t, parsed.ID, query.ID)
-	assert.True(t, parsed.IssueInstant.Equal(query.IssueInstant))
+	assert.True(t, parsed.IssueInstant.Equal(query.IssueInstant.Time))
 	assert.Equal(t, parsed.SessionIndex, "index-1")
 	require.True(t, parsed.Subject != nil && parsed.Subject.NameID != nil)
 	assert.Equal(t, parsed.Subject.NameID.Value, "abc")
@@ -130,14 +130,14 @@ func TestAuthnQueryRoundTrip(t *testing.T) {
 	again := &AuthnQuery{}
 	require.NoError(t, xml.Unmarshal(marshalled, again))
 	assert.Equal(t, again.SessionIndex, "index-1")
-	assert.True(t, again.IssueInstant.Equal(query.IssueInstant))
+	assert.True(t, again.IssueInstant.Equal(query.IssueInstant.Time))
 }
 
 func TestAssertionIDRequestRoundTrip(t *testing.T) {
 	request := &AssertionIDRequest{
 		ID:              "id-4",
 		Version:         "2.0",
-		IssueInstant:    time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC),
+		IssueInstant:    RelaxedTime{Time: time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)},
 		Destination:     "https://idp.example.com/saml/assertion-id",
 		Issuer:          &Issuer{Value: "https://sp.example.com"},
 		AssertionIDRefs: []AssertionIDRef{{Value: "id-a"}, {Value: "id-b"}},
@@ -153,7 +153,7 @@ func TestAssertionIDRequestRoundTrip(t *testing.T) {
 	parsed := &AssertionIDRequest{}
 	require.NoError(t, xml.Unmarshal(buf, parsed))
 	assert.Equal(t, parsed.ID, request.ID)
-	assert.True(t, parsed.IssueInstant.Equal(request.IssueInstant))
+	assert.True(t, parsed.IssueInstant.Equal(request.IssueInstant.Time))
 	assert.Equal(t, parsed.Destination, request.Destination)
 	assert.Equal(t, parsed.AssertionIDRefs, request.AssertionIDRefs)
 
@@ -163,7 +163,7 @@ func TestAssertionIDRequestRoundTrip(t *testing.T) {
 	again := &AssertionIDRequest{}
 	require.NoError(t, xml.Unmarshal(marshalled, again))
 	assert.Equal(t, again.AssertionIDRefs, request.AssertionIDRefs)
-	assert.True(t, again.IssueInstant.Equal(request.IssueInstant))
+	assert.True(t, again.IssueInstant.Equal(request.IssueInstant.Time))
 }
 
 func TestQueryElementsPlaceSignatureAfterIssuer(t *testing.T) {

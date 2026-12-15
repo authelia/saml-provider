@@ -339,7 +339,7 @@ func TestServeAttributeQuery(t *testing.T) {
 
 	saved := f.store.assertions[assertion.ID]
 	assert.Equal(t, saved.ServiceProvider, f.test.SP.MetadataURL.String())
-	assert.True(t, saved.NotOnOrAfter.Equal(assertion.Conditions.NotOnOrAfter))
+	assert.True(t, saved.NotOnOrAfter.Equal(assertion.Conditions.NotOnOrAfter.Time))
 	assert.Equal(t, saved.Assertion.Tag, "Assertion")
 	assert.True(t, saved.Encrypted, "it was sent encrypted")
 
@@ -1481,7 +1481,7 @@ func (f *queryFixture) attributeQuery(attributes ...Attribute) *AttributeQuery {
 	return &AttributeQuery{
 		ID:           f.nextID("id-attribute-query"),
 		Version:      "2.0",
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  attributeServiceTestURL,
 		Issuer:       f.issuer(),
 		Subject:      f.subject(),
@@ -1493,7 +1493,7 @@ func (f *queryFixture) authnQuery() *AuthnQuery {
 	return &AuthnQuery{
 		ID:           f.nextID("id-authn-query"),
 		Version:      "2.0",
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  authnQueryServiceTestURL,
 		Issuer:       f.issuer(),
 		Subject:      f.subject(),
@@ -1504,7 +1504,7 @@ func (f *queryFixture) assertionIDRequest(ids ...string) *AssertionIDRequest {
 	request := &AssertionIDRequest{
 		ID:           f.nextID("id-assertion-id-request"),
 		Version:      "2.0",
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  assertionIDRequestTestURL,
 		Issuer:       f.issuer(),
 	}
@@ -1717,7 +1717,7 @@ func (f *queryFixture) storeAssertion(t *testing.T, id, serviceProviderID string
 
 	assertion := &Assertion{
 		ID:           id,
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Version:      "2.0",
 		Issuer:       Issuer{Value: f.test.Config().MetadataURL.String()},
 		Subject:      &Subject{NameID: &NameID{Value: "alice"}},

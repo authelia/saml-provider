@@ -199,7 +199,7 @@ func (req *IdpManageNameIDRequest) header() protocolRequestHeader {
 	return protocolRequestHeader{
 		ID:           req.Request.ID,
 		Version:      req.Request.Version,
-		IssueInstant: req.Request.IssueInstant,
+		IssueInstant: req.Request.IssueInstant.Time,
 		Destination:  req.Request.Destination,
 		Issuer:       req.Request.Issuer,
 	}
@@ -419,7 +419,7 @@ func (req *IdpManageNameIDRequest) MakeResponse(status Status) *ManageNameIDResp
 	response := &ManageNameIDResponse{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: req.Now,
+		IssueInstant: RelaxedTime{Time: req.Now},
 		// SAMLProfiles §4.5.4.2: the Issuer MUST be the responding entity.
 		Issuer: &Issuer{Format: string(EntityNameIDFormat), Value: req.IDP.entityID(requestContext(req.HTTPRequest))},
 		Status: status,

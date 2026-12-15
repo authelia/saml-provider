@@ -141,7 +141,7 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 			tc.template.notBefore, tc.template.notAfter = now.Add(-time.Hour), now.Add(time.Hour)
 
 			req := spCertRequest(&test.IDP, makeSPCert(t, tc.template))
-			req.Assertion = &Assertion{ID: "id-1", IssueInstant: now, Version: "2.0", Issuer: Issuer{Value: "https://idp.example.com/saml/metadata"}}
+			req.Assertion = &Assertion{ID: "id-1", IssueInstant: RelaxedTime{Time: now}, Version: "2.0", Issuer: Issuer{Value: "https://idp.example.com/saml/metadata"}}
 
 			err := req.MakeAssertionEl()
 			if tc.err != "" {

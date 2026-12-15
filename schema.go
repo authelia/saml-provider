@@ -53,7 +53,7 @@ type AuthnRequest struct {
 
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -89,8 +89,8 @@ type LogoutRequest struct {
 
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
-	NotOnOrAfter *time.Time     `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
+	NotOnOrAfter *RelaxedTime   `xml:",attr,omitempty"`
 	Destination  string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
 	NameID       *NameID        `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
@@ -115,10 +115,10 @@ func (r *LogoutRequest) Element() *etree.Element {
 	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
 	el.CreateAttr("ID", r.ID)
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.NotOnOrAfter != nil {
-		el.CreateAttr("NotOnOrAfter", RelaxedTime(*r.NotOnOrAfter).String())
+		el.CreateAttr("NotOnOrAfter", r.NotOnOrAfter.String())
 	}
 
 	if r.Destination != "" {
@@ -150,44 +150,6 @@ func (r *LogoutRequest) Element() *etree.Element {
 	}
 
 	return el
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (r LogoutRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias LogoutRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime  `xml:",attr"`
-		NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		NotOnOrAfter: (*RelaxedTime)(r.NotOnOrAfter),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *LogoutRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias LogoutRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime  `xml:",attr"`
-		NotOnOrAfter *RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-	r.NotOnOrAfter = (*time.Time)(aux.NotOnOrAfter)
-
-	return nil
 }
 
 // Bytes returns a byte array representation of the LogoutRequest.
@@ -236,7 +198,7 @@ func (r *AuthnRequest) Element() *etree.Element {
 	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
 	el.CreateAttr("ID", r.ID)
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.Destination != "" {
 		el.CreateAttr("Destination", r.Destination)
@@ -309,40 +271,6 @@ func (r *AuthnRequest) Element() *etree.Element {
 	return el
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (r AuthnRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias AuthnRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *AuthnRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias AuthnRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
-}
-
 // Issuer represents the SAML object of the same name.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf
@@ -412,7 +340,7 @@ type ArtifactResolve struct {
 	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResolve"`
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr,omitempty"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
 	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
@@ -439,7 +367,7 @@ func (r *ArtifactResolve) Element() *etree.Element {
 
 	el.CreateAttr("ID", r.ID)
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.Destination != "" {
 		el.CreateAttr("Destination", r.Destination)
@@ -485,40 +413,6 @@ func soapRequestEnvelope(message *etree.Element) *etree.Element {
 	return envelope
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (r ArtifactResolve) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias ArtifactResolve
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *ArtifactResolve) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias ArtifactResolve
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
-}
-
 // ArtifactResponse represents the SAML object of the same name. The message that it returns is optional (SAMLCore
 // §3.5.2): Response is nil for an empty response, or when the message is not a Response.
 type ArtifactResponse struct {
@@ -526,7 +420,7 @@ type ArtifactResponse struct {
 	ID           string         `xml:",attr"`
 	InResponseTo string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
 	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
 
@@ -559,7 +453,7 @@ func (r *ArtifactResponse) Element() (*etree.Element, error) {
 	}
 
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.Issuer != nil {
 		el.AddChild(r.Issuer.Element())
@@ -587,40 +481,6 @@ func (r *ArtifactResponse) Element() (*etree.Element, error) {
 	return el, nil
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (r ArtifactResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias ArtifactResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *ArtifactResponse) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias ArtifactResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
-}
-
 // Response represents the SAML object of the same name.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf
@@ -629,7 +489,7 @@ type Response struct {
 	ID           string         `xml:",attr"`
 	InResponseTo string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -669,7 +529,7 @@ func (r *Response) Element() (*etree.Element, error) {
 	}
 
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.Destination != "" {
 		el.CreateAttr("Destination", r.Destination)
@@ -707,40 +567,6 @@ func (r *Response) Element() (*etree.Element, error) {
 	}
 
 	return el, nil
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (r Response) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias Response
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *Response) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias Response
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
 }
 
 // Status represents the SAML object of the same name.
@@ -888,7 +714,7 @@ func (sm *StatusDetail) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 type Assertion struct {
 	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:assertion Assertion"`
 	ID           string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Version      string         `xml:",attr"`
 	Issuer       Issuer         `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
 	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
@@ -909,7 +735,7 @@ func (a *Assertion) Element() (*etree.Element, error) {
 	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	el.CreateAttr("Version", "2.0")
 	el.CreateAttr("ID", a.ID)
-	el.CreateAttr("IssueInstant", RelaxedTime(a.IssueInstant).String())
+	el.CreateAttr("IssueInstant", a.IssueInstant.String())
 	el.AddChild(a.Issuer.Element())
 
 	if a.Signature != nil {
@@ -943,40 +769,6 @@ func (a *Assertion) Element() (*etree.Element, error) {
 	}
 
 	return el, nil
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (a Assertion) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias Assertion
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(a.IssueInstant),
-		Alias:        (*Alias)(&a),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (a *Assertion) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias Assertion
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(a),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	a.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
 }
 
 // Subject represents the SAML element Subject.
@@ -1106,22 +898,22 @@ func (a *SubjectConfirmation) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.4.1.2.
 type SubjectConfirmationData struct {
-	NotBefore    time.Time `xml:",attr"`
-	NotOnOrAfter time.Time `xml:",attr"`
-	Recipient    string    `xml:",attr,omitempty"`
-	InResponseTo string    `xml:",attr,omitempty"`
-	Address      string    `xml:",attr,omitempty"`
+	NotBefore    RelaxedTime `xml:",attr"`
+	NotOnOrAfter RelaxedTime `xml:",attr"`
+	Recipient    string      `xml:",attr,omitempty"`
+	InResponseTo string      `xml:",attr,omitempty"`
+	Address      string      `xml:",attr,omitempty"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
 func (s *SubjectConfirmationData) Element() *etree.Element {
 	el := etree.NewElement("saml:SubjectConfirmationData")
 	if !s.NotBefore.IsZero() {
-		el.CreateAttr("NotBefore", RelaxedTime(s.NotBefore).String())
+		el.CreateAttr("NotBefore", s.NotBefore.String())
 	}
 
 	if !s.NotOnOrAfter.IsZero() {
-		el.CreateAttr("NotOnOrAfter", RelaxedTime(s.NotOnOrAfter).String())
+		el.CreateAttr("NotOnOrAfter", s.NotOnOrAfter.String())
 	}
 
 	if s.Recipient != "" {
@@ -1139,50 +931,12 @@ func (s *SubjectConfirmationData) Element() *etree.Element {
 	return el
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (s SubjectConfirmationData) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-	type Alias SubjectConfirmationData
-
-	aux := &struct {
-		NotBefore    *RelaxedTime `xml:",attr,omitempty"`
-		NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
-		*Alias
-	}{
-		NotBefore:    optionalTime(s.NotBefore),
-		NotOnOrAfter: optionalTime(s.NotOnOrAfter),
-		Alias:        (*Alias)(&s),
-	}
-
-	return e.EncodeElement(aux, start)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (s *SubjectConfirmationData) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias SubjectConfirmationData
-
-	aux := &struct {
-		NotBefore    RelaxedTime `xml:",attr"`
-		NotOnOrAfter RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(s),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	s.NotBefore = time.Time(aux.NotBefore)
-	s.NotOnOrAfter = time.Time(aux.NotOnOrAfter)
-
-	return nil
-}
-
 // Conditions represents the SAML element Conditions.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.5.1.
 type Conditions struct {
-	NotBefore            time.Time             `xml:",attr"`
-	NotOnOrAfter         time.Time             `xml:",attr"`
+	NotBefore            RelaxedTime           `xml:",attr"`
+	NotOnOrAfter         RelaxedTime           `xml:",attr"`
 	AudienceRestrictions []AudienceRestriction `xml:"urn:oasis:names:tc:SAML:2.0:assertion AudienceRestriction"`
 	OneTimeUse           *OneTimeUse           `xml:"urn:oasis:names:tc:SAML:2.0:assertion OneTimeUse"`
 	ProxyRestriction     *ProxyRestriction     `xml:"urn:oasis:names:tc:SAML:2.0:assertion ProxyRestriction"`
@@ -1192,11 +946,11 @@ type Conditions struct {
 func (c *Conditions) Element() *etree.Element {
 	el := etree.NewElement("saml:Conditions")
 	if !c.NotBefore.IsZero() {
-		el.CreateAttr("NotBefore", RelaxedTime(c.NotBefore).String())
+		el.CreateAttr("NotBefore", c.NotBefore.String())
 	}
 
 	if !c.NotOnOrAfter.IsZero() {
-		el.CreateAttr("NotOnOrAfter", RelaxedTime(c.NotOnOrAfter).String())
+		el.CreateAttr("NotOnOrAfter", c.NotOnOrAfter.String())
 	}
 
 	for _, v := range c.AudienceRestrictions {
@@ -1212,44 +966,6 @@ func (c *Conditions) Element() *etree.Element {
 	}
 
 	return el
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (c Conditions) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-	type Alias Conditions
-
-	aux := &struct {
-		NotBefore    *RelaxedTime `xml:",attr,omitempty"`
-		NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
-		*Alias
-	}{
-		NotBefore:    optionalTime(c.NotBefore),
-		NotOnOrAfter: optionalTime(c.NotOnOrAfter),
-		Alias:        (*Alias)(&c),
-	}
-
-	return e.EncodeElement(aux, start)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (c *Conditions) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias Conditions
-
-	aux := &struct {
-		NotBefore    RelaxedTime `xml:",attr"`
-		NotOnOrAfter RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(c),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	c.NotBefore = time.Time(aux.NotBefore)
-	c.NotOnOrAfter = time.Time(aux.NotOnOrAfter)
-
-	return nil
 }
 
 // AudienceRestriction represents the SAML element AudienceRestriction.
@@ -1367,9 +1083,9 @@ func (a *ProxyRestriction) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.7.2.
 type AuthnStatement struct {
-	AuthnInstant        time.Time        `xml:",attr"`
+	AuthnInstant        RelaxedTime      `xml:",attr"`
 	SessionIndex        string           `xml:",attr"`
-	SessionNotOnOrAfter *time.Time       `xml:",attr,omitempty"`
+	SessionNotOnOrAfter *RelaxedTime     `xml:",attr,omitempty"`
 	SubjectLocality     *SubjectLocality `xml:"urn:oasis:names:tc:SAML:2.0:assertion SubjectLocality"`
 	AuthnContext        AuthnContext     `xml:"urn:oasis:names:tc:SAML:2.0:assertion AuthnContext"`
 }
@@ -1377,14 +1093,14 @@ type AuthnStatement struct {
 // Element returns an etree.Element representing the object in XML form.
 func (a *AuthnStatement) Element() *etree.Element {
 	el := etree.NewElement("saml:AuthnStatement")
-	el.CreateAttr("AuthnInstant", RelaxedTime(a.AuthnInstant).String())
+	el.CreateAttr("AuthnInstant", a.AuthnInstant.String())
 
 	if a.SessionIndex != "" {
 		el.CreateAttr("SessionIndex", a.SessionIndex)
 	}
 
 	if a.SessionNotOnOrAfter != nil {
-		el.CreateAttr("SessionNotOnOrAfter", RelaxedTime(*a.SessionNotOnOrAfter).String())
+		el.CreateAttr("SessionNotOnOrAfter", a.SessionNotOnOrAfter.String())
 	}
 
 	if a.SubjectLocality != nil {
@@ -1394,44 +1110,6 @@ func (a *AuthnStatement) Element() *etree.Element {
 	el.AddChild(a.AuthnContext.Element())
 
 	return el
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (a AuthnStatement) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-	type Alias AuthnStatement
-
-	aux := &struct {
-		AuthnInstant        RelaxedTime  `xml:",attr"`
-		SessionNotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
-		*Alias
-	}{
-		AuthnInstant:        RelaxedTime(a.AuthnInstant),
-		SessionNotOnOrAfter: (*RelaxedTime)(a.SessionNotOnOrAfter),
-		Alias:               (*Alias)(&a),
-	}
-
-	return e.EncodeElement(aux, start)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (a *AuthnStatement) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias AuthnStatement
-
-	aux := &struct {
-		AuthnInstant        RelaxedTime  `xml:",attr"`
-		SessionNotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
-		*Alias
-	}{
-		Alias: (*Alias)(a),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	a.AuthnInstant = time.Time(aux.AuthnInstant)
-	a.SessionNotOnOrAfter = (*time.Time)(aux.SessionNotOnOrAfter)
-
-	return nil
 }
 
 // SubjectLocality represents the SAML element SubjectLocality.
@@ -1682,7 +1360,7 @@ type LogoutResponse struct {
 	ID           string         `xml:",attr"`
 	InResponseTo string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -1706,7 +1384,7 @@ func (r *LogoutResponse) Element() *etree.Element {
 	}
 
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.Destination != "" {
 		el.CreateAttr("Destination", r.Destination)
@@ -1731,38 +1409,4 @@ func (r *LogoutResponse) Element() *etree.Element {
 	el.AddChild(r.Status.Element())
 
 	return el
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (r LogoutResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias LogoutResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *LogoutResponse) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias LogoutResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
 }

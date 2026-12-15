@@ -72,9 +72,9 @@ func TestServeSSOMatchesSubjectConfirmation(t *testing.T) {
 			return data(d)()
 		}
 	}
-	notOnOrAfter := func(d *SubjectConfirmationData, t time.Time) { d.NotOnOrAfter = t }
+	notOnOrAfter := func(d *SubjectConfirmationData, t time.Time) { d.NotOnOrAfter = RelaxedTime{Time: t} }
 
-	notBefore := func(d *SubjectConfirmationData, t time.Time) { d.NotBefore = t }
+	notBefore := func(d *SubjectConfirmationData, t time.Time) { d.NotBefore = RelaxedTime{Time: t} }
 	for name, tc := range map[string]struct {
 		confirmations func() []SubjectConfirmation
 		success       bool
@@ -140,12 +140,12 @@ func TestSatisfiesConfirmationDataPeriod(t *testing.T) {
 		satisfied bool
 	}{
 		"no asserted data":            {SubjectConfirmationData{Recipient: "r"}, nil, false},
-		"same not before":             {SubjectConfirmationData{NotBefore: now}, &SubjectConfirmationData{NotBefore: now}, true},
-		"later not before":            {SubjectConfirmationData{NotBefore: now}, &SubjectConfirmationData{NotBefore: now.Add(time.Second)}, true},
-		"earlier not before":          {SubjectConfirmationData{NotBefore: now}, &SubjectConfirmationData{NotBefore: now.Add(-time.Second)}, false},
-		"no asserted not before":      {SubjectConfirmationData{NotBefore: now}, &SubjectConfirmationData{}, false},
-		"same not on or after":        {SubjectConfirmationData{NotOnOrAfter: now}, &SubjectConfirmationData{NotOnOrAfter: now}, true},
-		"no asserted not on or after": {SubjectConfirmationData{NotOnOrAfter: now}, &SubjectConfirmationData{}, false},
+		"same not before":             {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, true},
+		"later not before":            {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now.Add(time.Second)}}, true},
+		"earlier not before":          {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now.Add(-time.Second)}}, false},
+		"no asserted not before":      {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{}, false},
+		"same not on or after":        {SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, true},
+		"no asserted not on or after": {SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, &SubjectConfirmationData{}, false},
 		"same address":                {SubjectConfirmationData{Address: "192.0.2.1"}, &SubjectConfirmationData{Address: "192.0.2.1"}, true},
 		"address in other notation":   {SubjectConfirmationData{Address: "2001:DB8:0::1"}, &SubjectConfirmationData{Address: "2001:db8::1"}, true},
 		"other address":               {SubjectConfirmationData{Address: "2001:db8::1"}, &SubjectConfirmationData{Address: "2001:db8::2"}, false},

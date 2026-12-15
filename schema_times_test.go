@@ -13,10 +13,10 @@ func TestSubjectConfirmationDataTimes(t *testing.T) {
 	var data SubjectConfirmationData
 
 	require.NoError(t, xml.Unmarshal([]byte(`<SubjectConfirmationData NotBefore="2030-01-02T03:04:05" NotOnOrAfter="2030-01-02T03:09:05"/>`), &data))
-	assert.True(t, time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC).Equal(data.NotBefore))
-	assert.True(t, time.Date(2030, 1, 2, 3, 9, 5, 0, time.UTC).Equal(data.NotOnOrAfter))
+	assert.True(t, time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC).Equal(data.NotBefore.Time))
+	assert.True(t, time.Date(2030, 1, 2, 3, 9, 5, 0, time.UTC).Equal(data.NotOnOrAfter.Time))
 
-	data.NotBefore = time.Date(2030, 1, 2, 4, 4, 5, 123456789, time.FixedZone("", 3600))
+	data.NotBefore = RelaxedTime{Time: time.Date(2030, 1, 2, 4, 4, 5, 123456789, time.FixedZone("", 3600))}
 
 	buf, err := xml.Marshal(&data)
 	require.NoError(t, err)
@@ -32,7 +32,7 @@ func TestMarshalOmitsUnsetAttributes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, `<Conditions></Conditions>`, string(buf))
 
-	buf, err = xml.Marshal(&LogoutRequest{ID: "id", IssueInstant: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)})
+	buf, err = xml.Marshal(&LogoutRequest{ID: "id", IssueInstant: RelaxedTime{Time: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)}})
 	require.NoError(t, err)
 	assert.Contains(t, string(buf), `IssueInstant="2030-01-02T03:04:05Z"`)
 	assert.NotContains(t, string(buf), "NotOnOrAfter")

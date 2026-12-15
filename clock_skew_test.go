@@ -74,26 +74,26 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 		},
 		"AuthnRequest over ECP": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := ecpTestIDP(t, nil)
-			w, _ := serveECP(t, test, func(r *AuthnRequest) { r.IssueInstant = issueInstant })
+			w, _ := serveECP(t, test, func(r *AuthnRequest) { r.IssueInstant = RelaxedTime{Time: issueInstant} })
 
 			return status(parseECPResponse(t, w).Response.Status)
 		},
 		"LogoutRequest": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := logoutTestIDP(t)
-			r, _ := redirectLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = issueInstant })
+			r, _ := redirectLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = RelaxedTime{Time: issueInstant} })
 			_, response := redirectedLogoutResponse(t, serveSLO(test, r))
 
 			return status(response.Status)
 		},
 		"LogoutRequest over SOAP": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := soapLogoutTestIDP(t)
-			r, _ := soapLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = issueInstant })
+			r, _ := soapLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = RelaxedTime{Time: issueInstant} })
 
 			return status(soapLogoutResponse(t, serveSOAPLogout(test, r)).Status)
 		},
 		"LogoutResponse": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := logoutTestIDP(t)
-			r := signedLogoutResponse(t, HTTPPostBinding, &test.SP, &test.SP, func(r *LogoutResponse) { r.IssueInstant = issueInstant })
+			r := signedLogoutResponse(t, HTTPPostBinding, &test.SP, &test.SP, func(r *LogoutResponse) { r.IssueInstant = RelaxedTime{Time: issueInstant} })
 			_, err := validateLogoutResponse(test, r, logoutResponseState(test))
 
 			return err == nil
@@ -101,14 +101,14 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 		"ArtifactResolve": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := artifactTestIDP(t)
 			artifact, _ := issueTestArtifact(t, test, &test.SP)
-			r, _ := artifactResolvePost(t, &test.SP, artifact, func(r *ArtifactResolve) { r.IssueInstant = issueInstant })
+			r, _ := artifactResolvePost(t, &test.SP, artifact, func(r *ArtifactResolve) { r.IssueInstant = RelaxedTime{Time: issueInstant} })
 			_, message := artifactResponse(t, serveArtifactResolution(test, r))
 
 			return message != nil
 		},
 		"ManageNameIDRequest": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := manageNameIDTestIDP(t)
-			result := manageNameIDBindings["soap"](t, test, manageNameIDOptions{mutate: func(r *ManageNameIDRequest) { r.IssueInstant = issueInstant }})
+			result := manageNameIDBindings["soap"](t, test, manageNameIDOptions{mutate: func(r *ManageNameIDRequest) { r.IssueInstant = RelaxedTime{Time: issueInstant} }})
 			require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 
 			return status(result.Response.Status)
@@ -116,7 +116,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 		"ManageNameIDResponse": func(t *testing.T, issueInstant time.Time) bool {
 			test, sp, _ := sendManageNameIDFixture(t)
 			sp.respond = func(_ http.ResponseWriter, response *ManageNameIDResponse) bool {
-				response.IssueInstant = issueInstant
+				response.IssueInstant = RelaxedTime{Time: issueInstant}
 
 				return true
 			}
@@ -124,7 +124,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 			return sendManageNameID(test, NameIDChange{NameID: *testNameID(test, &test.SP), Terminate: true}) == nil
 		},
 		"NameIDMappingRequest": func(t *testing.T, issueInstant time.Time) bool {
-			result := newNameIDMappingFixture(t).send(t, nameIDMappingOptions{mutate: func(r *NameIDMappingRequest) { r.IssueInstant = issueInstant }})
+			result := newNameIDMappingFixture(t).send(t, nameIDMappingOptions{mutate: func(r *NameIDMappingRequest) { r.IssueInstant = RelaxedTime{Time: issueInstant} }})
 
 			return status(result.Response.Status)
 		},
@@ -158,7 +158,7 @@ func TestIDPRecordsRequestForTheClockSkewOfAcceptance(t *testing.T) {
 
 	issued := testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)
 
-	r, _ := soapLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = issued })
+	r, _ := soapLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = RelaxedTime{Time: issued} })
 	assertLogoutStatus(t, soapLogoutResponse(t, serveSOAPLogout(test, r)), StatusSuccess, "")
 
 	require.Equal(t, store.calls(), 1)
@@ -176,42 +176,48 @@ func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
 		"valid": {mutate: func(*Assertion) {}},
 		"IssueInstant older, within the clock skew": {
 			mutate: func(a *Assertion) {
-				a.IssueInstant = now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)
+				a.IssueInstant = RelaxedTime{Time: now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)}
 			},
 		},
 		"IssueInstant older by the clock skew": {
-			mutate: func(a *Assertion) { a.IssueInstant = now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew) },
-			err:    "assertion expired at",
+			mutate: func(a *Assertion) {
+				a.IssueInstant = RelaxedTime{Time: now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+			},
+			err: "assertion expired at",
 		},
 		"IssueInstant in the future, at the clock skew": {
-			mutate: func(a *Assertion) { a.IssueInstant = now.Add(defaultMaxClockSkew) },
+			mutate: func(a *Assertion) { a.IssueInstant = RelaxedTime{Time: now.Add(defaultMaxClockSkew)} },
 		},
 		"IssueInstant in the future, beyond the clock skew": {
-			mutate: func(a *Assertion) { a.IssueInstant = now.Add(defaultMaxClockSkew + time.Second) },
+			mutate: func(a *Assertion) { a.IssueInstant = RelaxedTime{Time: now.Add(defaultMaxClockSkew + time.Second)} },
 			err:    "assertion issued in the future at",
 		},
 		"NotBefore at the clock skew": {
-			mutate: func(a *Assertion) { a.Conditions.NotBefore = now.Add(defaultMaxClockSkew) },
+			mutate: func(a *Assertion) { a.Conditions.NotBefore = RelaxedTime{Time: now.Add(defaultMaxClockSkew)} },
 		},
 		"NotBefore beyond the clock skew": {
-			mutate: func(a *Assertion) { a.Conditions.NotBefore = now.Add(defaultMaxClockSkew + time.Second) },
-			err:    "assertion Conditions is not yet valid",
+			mutate: func(a *Assertion) {
+				a.Conditions.NotBefore = RelaxedTime{Time: now.Add(defaultMaxClockSkew + time.Second)}
+			},
+			err: "assertion Conditions is not yet valid",
 		},
 		"Conditions NotOnOrAfter within the clock skew": {
-			mutate: func(a *Assertion) { a.Conditions.NotOnOrAfter = now.Add(-defaultMaxClockSkew + time.Second) },
+			mutate: func(a *Assertion) {
+				a.Conditions.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew + time.Second)}
+			},
 		},
 		"Conditions NotOnOrAfter the clock skew ago": {
-			mutate: func(a *Assertion) { a.Conditions.NotOnOrAfter = now.Add(-defaultMaxClockSkew) },
+			mutate: func(a *Assertion) { a.Conditions.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew)} },
 			err:    "assertion Conditions is expired",
 		},
 		"SubjectConfirmationData NotOnOrAfter within the clock skew": {
 			mutate: func(a *Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = now.Add(-defaultMaxClockSkew + time.Second)
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew + time.Second)}
 			},
 		},
 		"SubjectConfirmationData NotOnOrAfter the clock skew ago": {
 			mutate: func(a *Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = now.Add(-defaultMaxClockSkew)
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew)}
 			},
 			err: "assertion SubjectConfirmationData is expired",
 		},
@@ -304,7 +310,9 @@ func TestMetadataValidUntilAllowsClockSkew(t *testing.T) {
 
 	metadata := func(entity time.Time, role *time.Time) *EntityDescriptor {
 		descriptor := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: "https://sp.example.com/acs", Index: 1}}}
-		descriptor.ValidUntil = (*RelaxedTime)(role)
+		if role != nil {
+			descriptor.ValidUntil = &RelaxedTime{Time: *role}
+		}
 
 		return &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: entity, SPSSODescriptors: []SPSSODescriptor{descriptor}}
 	}
@@ -372,10 +380,10 @@ func TestSPMaxClockSkew(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sp := ServiceProvider{Clock: testClock{}, MaxClockSkew: tc.setting, AllowIDPInitiated: true}
 
-			confirmation := SubjectConfirmation{SubjectConfirmationData: &SubjectConfirmationData{NotOnOrAfter: now.Add(-tc.skew + time.Second)}}
+			confirmation := SubjectConfirmation{SubjectConfirmationData: &SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now.Add(-tc.skew + time.Second)}}}
 			assert.NoError(t, sp.validateBearerSubjectConfirmation(confirmation, nil, now))
 
-			confirmation.SubjectConfirmationData.NotOnOrAfter = now.Add(-tc.skew)
+			confirmation.SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-tc.skew)}
 			assert.ErrorContains(t, sp.validateBearerSubjectConfirmation(confirmation, nil, now), "expired")
 		})
 	}
@@ -412,7 +420,7 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 
 			check := func(offset time.Duration) error {
 				el := etree.NewElement("EntityDescriptor")
-				el.CreateAttr("validUntil", RelaxedTime(testNow().Add(offset)).String())
+				el.CreateAttr("validUntil", RelaxedTime{Time: testNow().Add(offset)}.String())
 
 				return v.checkValidUntil(el, testNow())
 			}
@@ -435,19 +443,19 @@ func clockSkewAssertion(now time.Time) (*ServiceProvider, *Assertion) {
 
 	return sp, &Assertion{
 		ID:           "id-assertion",
-		IssueInstant: now,
+		IssueInstant: RelaxedTime{Time: now},
 		Issuer:       Issuer{Value: sp.IDPMetadata.EntityID},
 		Subject: &Subject{SubjectConfirmations: []SubjectConfirmation{{
 			Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer",
 			SubjectConfirmationData: &SubjectConfirmationData{
 				InResponseTo: "id-request",
 				Recipient:    sp.AcsURL.String(),
-				NotOnOrAfter: now.Add(time.Hour),
+				NotOnOrAfter: RelaxedTime{Time: now.Add(time.Hour)},
 			},
 		}}},
 		Conditions: &Conditions{
-			NotBefore:            now.Add(-time.Hour),
-			NotOnOrAfter:         now.Add(time.Hour),
+			NotBefore:            RelaxedTime{Time: now.Add(-time.Hour)},
+			NotOnOrAfter:         RelaxedTime{Time: now.Add(time.Hour)},
 			AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: sp.EntityID}}}},
 		},
 	}

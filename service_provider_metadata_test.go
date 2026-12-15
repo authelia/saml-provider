@@ -23,7 +23,9 @@ func TestCurrentMetadata(t *testing.T) {
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}
-		d.ValidUntil = (*RelaxedTime)(validUntil)
+		if validUntil != nil {
+			d.ValidUntil = &RelaxedTime{Time: *validUntil}
+		}
 
 		return d
 	}
@@ -182,7 +184,9 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}
-		d.ValidUntil = (*RelaxedTime)(validUntil)
+		if validUntil != nil {
+			d.ValidUntil = &RelaxedTime{Time: *validUntil}
+		}
 
 		return d
 	}

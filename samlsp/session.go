@@ -82,7 +82,7 @@ func NewSAMLSession(assertion *saml.Assertion, createdAt time.Time) *SAMLSession
 	session := &SAMLSession{
 		Issuer:       assertion.Issuer.Value,
 		NameID:       *assertion.Subject.NameID,
-		IssueInstant: assertion.IssueInstant,
+		IssueInstant: assertion.IssueInstant.Time,
 		CreatedAt:    createdAt,
 	}
 

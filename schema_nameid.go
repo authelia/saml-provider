@@ -15,7 +15,7 @@ type ManageNameIDRequest struct {
 
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -53,7 +53,7 @@ func (r *ManageNameIDRequest) Element() *etree.Element {
 	el.CreateAttr("xmlns:samlp", samlProtocolNS)
 	el.CreateAttr("ID", r.ID)
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.Destination != "" {
 		el.CreateAttr("Destination", r.Destination)
@@ -96,29 +96,13 @@ func (r *ManageNameIDRequest) Element() *etree.Element {
 	return el
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (r ManageNameIDRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias ManageNameIDRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
 // UnmarshalXML implements [xml.Unmarshaler]. The EncryptedID and NewEncryptedID are not unmarshalled.
 func (r *ManageNameIDRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias ManageNameIDRequest
 
 	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		NewID        *string     `xml:"urn:oasis:names:tc:SAML:2.0:protocol NewID"`
-		Terminate    *struct{}   `xml:"urn:oasis:names:tc:SAML:2.0:protocol Terminate"`
+		NewID     *string   `xml:"urn:oasis:names:tc:SAML:2.0:protocol NewID"`
+		Terminate *struct{} `xml:"urn:oasis:names:tc:SAML:2.0:protocol Terminate"`
 		*Alias
 	}{
 		Alias: (*Alias)(r),
@@ -127,7 +111,6 @@ func (r *ManageNameIDRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElemen
 		return err
 	}
 
-	r.IssueInstant = time.Time(aux.IssueInstant)
 	r.Terminate = aux.Terminate != nil
 
 	if aux.NewID != nil {
@@ -148,7 +131,7 @@ type ManageNameIDResponse struct {
 	ID           string         `xml:",attr"`
 	InResponseTo string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -162,44 +145,10 @@ type ManageNameIDResponse struct {
 // Element returns an etree.Element representing the object in XML form.
 func (r *ManageNameIDResponse) Element() *etree.Element {
 	el := etree.NewElement("samlp:ManageNameIDResponse")
-	statusResponseElement(el, r.ID, r.InResponseTo, r.Version, r.IssueInstant, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	statusResponseElement(el, r.ID, r.InResponseTo, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
 	el.AddChild(r.Status.Element())
 
 	return el
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (r ManageNameIDResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias ManageNameIDResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *ManageNameIDResponse) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias ManageNameIDResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
 }
 
 func (r *ManageNameIDResponse) setSignature(signature *etree.Element) {
@@ -214,7 +163,7 @@ type NameIDMappingRequest struct {
 
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -243,7 +192,7 @@ func (r *NameIDMappingRequest) Element() *etree.Element {
 	el.CreateAttr("xmlns:samlp", samlProtocolNS)
 	el.CreateAttr("ID", r.ID)
 	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", RelaxedTime(r.IssueInstant).String())
+	el.CreateAttr("IssueInstant", r.IssueInstant.String())
 
 	if r.Destination != "" {
 		el.CreateAttr("Destination", r.Destination)
@@ -280,40 +229,6 @@ func (r *NameIDMappingRequest) Element() *etree.Element {
 	return el
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (r NameIDMappingRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias NameIDMappingRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler]. The EncryptedID is not unmarshalled.
-func (r *NameIDMappingRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias NameIDMappingRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
-}
-
 func (r *NameIDMappingRequest) setSignature(signature *etree.Element) {
 	r.Signature = signature
 }
@@ -325,7 +240,7 @@ type NameIDMappingResponse struct {
 	ID           string         `xml:",attr"`
 	InResponseTo string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -349,7 +264,7 @@ type NameIDMappingResponse struct {
 // with an error status, is written with an empty NameID.
 func (r *NameIDMappingResponse) Element() *etree.Element {
 	el := etree.NewElement("samlp:NameIDMappingResponse")
-	statusResponseElement(el, r.ID, r.InResponseTo, r.Version, r.IssueInstant, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	statusResponseElement(el, r.ID, r.InResponseTo, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
 	el.AddChild(r.Status.Element())
 
 	// A NameID must never be written beside its own ciphertext.
@@ -363,40 +278,6 @@ func (r *NameIDMappingResponse) Element() *etree.Element {
 	}
 
 	return el
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (r NameIDMappingResponse) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias NameIDMappingResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler]. The EncryptedID is not unmarshalled.
-func (r *NameIDMappingResponse) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias NameIDMappingResponse
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
 }
 
 func (r *NameIDMappingResponse) setSignature(signature *etree.Element) {
@@ -415,7 +296,7 @@ func statusResponseElement(el *etree.Element, id, inResponseTo, version string, 
 	}
 
 	el.CreateAttr("Version", version)
-	el.CreateAttr("IssueInstant", RelaxedTime(issueInstant).String())
+	el.CreateAttr("IssueInstant", RelaxedTime{Time: issueInstant}.String())
 
 	if destination != "" {
 		el.CreateAttr("Destination", destination)

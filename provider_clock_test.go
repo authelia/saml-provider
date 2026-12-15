@@ -87,7 +87,7 @@ func TestProvidersIssueAtTheirOwnTime(t *testing.T) {
 	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
-	assert.Equal(t, at.UTC(), request.IssueInstant)
+	assert.Equal(t, at.UTC(), request.IssueInstant.Time)
 	assert.True(t, test.IDP.Metadata(context.Background()).ValidUntil.After(at))
 }
 
