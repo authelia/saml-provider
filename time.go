@@ -124,21 +124,6 @@ func (s clockSkew) expiredAt(validUntil, now time.Time) bool {
 	return !validUntil.IsZero() && s.pastValidity(validUntil, now)
 }
 
-// optionalTime returns t to be written as an optional attribute, or nil if it is zero, which is one that isn't set.
-// Written out it would be a time in the year 1, which says that something has long expired.
-func optionalTime(t time.Time) *RelaxedTime {
-	if t.IsZero() {
-		return nil
-	}
-
-	return &RelaxedTime{Time: t}
-}
-
-// roleExpiredAt is expiredAt for the validUntil of a role or an affiliation, which is nil if there is none.
-func (s clockSkew) roleExpiredAt(validUntil *RelaxedTime, now time.Time) bool {
-	return validUntil != nil && s.expiredAt(validUntil.Time, now)
-}
-
 // validBeyond reports whether a validUntil is further than maxValidity after now, allowing for the clock skew, as
 // the clock of the publisher that worked the validUntil out may be ahead (SAML2Int SDP-MD03 and SDP-G01).
 func (s clockSkew) validBeyond(validUntil, now time.Time, maxValidity time.Duration) bool {

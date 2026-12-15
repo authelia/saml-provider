@@ -24,7 +24,7 @@ func TestCurrentMetadata(t *testing.T) {
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}
 		if validUntil != nil {
-			d.ValidUntil = &RelaxedTime{Time: *validUntil}
+			d.ValidUntil = RelaxedTime{Time: *validUntil}
 		}
 
 		return d
@@ -48,7 +48,7 @@ func TestCurrentMetadata(t *testing.T) {
 		"no descriptors":         {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			metadata := &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: tc.entity, SPSSODescriptors: tc.descriptors}
+			metadata := &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: RelaxedTime{Time: tc.entity}, SPSSODescriptors: tc.descriptors}
 			original := len(metadata.SPSSODescriptors)
 
 			current := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata, now)
@@ -75,7 +75,7 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 	expire := func(test *IdentityProviderTest) {
 		metadata := test.SP.Metadata()
 		expired := testNow().Add(-defaultMaxClockSkew)
-		metadata.ValidUntil = expired
+		metadata.ValidUntil = RelaxedTime{Time: expired}
 		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 		}
@@ -185,7 +185,7 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}
 		if validUntil != nil {
-			d.ValidUntil = &RelaxedTime{Time: *validUntil}
+			d.ValidUntil = RelaxedTime{Time: *validUntil}
 		}
 
 		return d
@@ -223,7 +223,7 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}}
-			metadata := &EntityDescriptor{ValidUntil: tc.entity, SPSSODescriptors: tc.descriptors}
+			metadata := &EntityDescriptor{ValidUntil: RelaxedTime{Time: tc.entity}, SPSSODescriptors: tc.descriptors}
 
 			err := idp.CheckServiceProviderMetadata(context.Background(), metadata, now)
 			switch {

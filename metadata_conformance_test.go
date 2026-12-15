@@ -63,7 +63,7 @@ func TestMetadataValidUntilForms(t *testing.T) {
 			metadata := parseEntity(t, entityMetadata(attr, spRole(attr, "")+
 				`<md:AffiliationDescriptor affiliationOwnerID="https://sp.example.com" `+attr+`><md:AffiliateMember>https://sp.example.com</md:AffiliateMember></md:AffiliationDescriptor>`))
 
-			assert.True(t, expected.Equal(metadata.ValidUntil))
+			assert.True(t, expected.Equal(metadata.ValidUntil.Time))
 			require.NotNil(t, metadata.SPSSODescriptors[0].ValidUntil)
 			assert.True(t, expected.Equal(metadata.SPSSODescriptors[0].ValidUntil.Time))
 			require.NotNil(t, metadata.AffiliationDescriptor.ValidUntil)
@@ -97,8 +97,8 @@ func TestMetadataOmitsUnsetAttributes(t *testing.T) {
 	var decoded EntityDescriptor
 
 	require.NoError(t, json.Unmarshal(buf, &decoded))
-	assert.Nil(t, decoded.SPSSODescriptors[0].ValidUntil)
-	assert.Nil(t, decoded.AffiliationDescriptor.ValidUntil)
+	assert.True(t, decoded.SPSSODescriptors[0].ValidUntil.IsZero())
+	assert.True(t, decoded.AffiliationDescriptor.ValidUntil.IsZero())
 }
 
 func TestEndpointWhiteSpace(t *testing.T) {

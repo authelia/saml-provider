@@ -144,7 +144,7 @@ func TestServeAssertionURIExpiredMetadata(t *testing.T) {
 	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
 	f.metadata = func(metadata *EntityDescriptor) {
 		stripEncryptionKeys(metadata)
-		metadata.ValidUntil = testNow().Add(-time.Hour)
+		metadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 	}
 
 	w := f.get("ID=" + queryTestStoredAssertionID)

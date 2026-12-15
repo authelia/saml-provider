@@ -97,7 +97,7 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 		return &metadataSnapshot{
 			entities:      map[string]*EntityDescriptor{entity.EntityID: entity},
 			validUntil:    identityProviderValidUntil(entity, source.skew, now),
-			cacheDuration: entity.CacheDuration,
+			cacheDuration: entity.CacheDuration.Duration(),
 		}, nil
 	}
 
@@ -110,12 +110,12 @@ func identityProviderValidUntil(metadata *EntityDescriptor, skew clockSkew, now 
 	validUntil := metadata.ValidUntil
 
 	for _, descriptor := range metadata.IDPSSODescriptors {
-		if descriptor.ValidUntil != nil && !skew.roleExpiredAt(descriptor.ValidUntil, now) {
-			validUntil = earliestValidUntil(validUntil, descriptor.ValidUntil.Time)
+		if !skew.expiredAt(descriptor.ValidUntil.Time, now) {
+			validUntil = earliestValidUntil(validUntil, descriptor.ValidUntil)
 		}
 	}
 
-	return validUntil
+	return validUntil.Time
 }
 
 // IdentityProviderMetadata returns the metadata that was loaded last, or an error if none was. It is returned also once

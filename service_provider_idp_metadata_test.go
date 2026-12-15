@@ -30,7 +30,7 @@ func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := newExpiringIDPTest(t)
-			test.metadata.ValidUntil = test.now.Add(tc.validUntil)
+			test.metadata.ValidUntil = RelaxedTime{Time: test.now.Add(tc.validUntil)}
 			test.sp.MaxClockSkew = tc.skew
 
 			_, requestErr := test.sp.MakeRedirectAuthenticationRequest("")
@@ -64,13 +64,13 @@ func TestServiceProviderLeavesOutAnExpiredIDPRole(t *testing.T) {
 
 	other := IDPSSODescriptor{SingleSignOnServices: []Endpoint{{Binding: HTTPRedirectBinding, Location: "https://idp.example.org/next"}}}
 	test.metadata.IDPSSODescriptors = append(test.metadata.IDPSSODescriptors, other)
-	test.metadata.IDPSSODescriptors[0].ValidUntil = &past
+	test.metadata.IDPSSODescriptors[0].ValidUntil = past
 
 	assert.Equal(t, "https://idp.example.org/next", test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
 	assert.Error(t, test.validate(), "the key of the expired role must not verify")
 	assert.Len(t, test.metadata.IDPSSODescriptors, 2, "the metadata of the application must not be changed")
 
-	test.metadata.IDPSSODescriptors[1].ValidUntil = &past
+	test.metadata.IDPSSODescriptors[1].ValidUntil = past
 
 	assert.Empty(t, test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
 	assert.ErrorContains(t, test.validate(), "expired")
@@ -79,8 +79,8 @@ func TestServiceProviderLeavesOutAnExpiredIDPRole(t *testing.T) {
 func TestServiceProviderAllowExpiredIDPMetadata(t *testing.T) {
 	test := newExpiringIDPTest(t)
 	past := RelaxedTime{Time: test.now.Add(-time.Hour)}
-	test.metadata.ValidUntil = past.Time
-	test.metadata.IDPSSODescriptors[0].ValidUntil = &past
+	test.metadata.ValidUntil = past
+	test.metadata.IDPSSODescriptors[0].ValidUntil = past
 
 	_, err := test.sp.CurrentIDPMetadata()
 	assert.ErrorIs(t, err, ErrIDPMetadataExpired)
@@ -98,7 +98,7 @@ func TestServiceProviderRefusesExpiredIDPMetadataWithAConfiguredCertificate(t *t
 
 	require.NoError(t, test.validate())
 
-	test.metadata.ValidUntil = test.now.Add(-time.Hour)
+	test.metadata.ValidUntil = RelaxedTime{Time: test.now.Add(-time.Hour)}
 
 	assert.ErrorIs(t, test.validate(), ErrIDPMetadataExpired)
 }
@@ -113,7 +113,7 @@ func TestServiceProviderIDPMetadataProvider(t *testing.T) {
 	assert.NoError(t, test.validate())
 
 	expired := *test.metadata
-	expired.ValidUntil = test.now.Add(-time.Hour)
+	expired.ValidUntil = RelaxedTime{Time: test.now.Add(-time.Hour)}
 	current = &expired
 
 	assert.ErrorIs(t, test.validate(), ErrIDPMetadataExpired, "expiry is enforced whatever the provider does about it")
@@ -223,7 +223,7 @@ func TestParseIdentityProviderMetadataCacheDuration(t *testing.T) {
 
 	metadata, err := ParseIdentityProviderMetadata([]byte(data), IdentityProviderMetadataOptions{Clock: testClock{}})
 	require.NoError(t, err)
-	assert.Equal(t, time.Hour, metadata.CacheDuration)
+	assert.Equal(t, XSDDuration("PT1H"), metadata.CacheDuration)
 }
 
 func TestParseIdentityProviderMetadataSignature(t *testing.T) {

@@ -208,7 +208,7 @@ func TestParseServiceProvidersMetadataOfAVerifiedAggregate(t *testing.T) {
 
 	for _, entity := range entities {
 		ids = append(ids, entity.EntityID)
-		validUntil[entity.EntityID] = entity.ValidUntil
+		validUntil[entity.EntityID] = entity.ValidUntil.Time
 	}
 
 	assert.Equal(t, []string{"https://sp1.example.org/", "https://sp2.example.org/", "https://sp3.example.org/"}, ids)

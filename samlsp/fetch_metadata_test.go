@@ -163,7 +163,7 @@ func TestNewPassesOnTheIDPMetadataSettings(t *testing.T) {
 
 func TestMiddlewareSaysThatTheIDPMetadataHasExpired(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	test.Middleware.ServiceProvider.IDPMetadata.ValidUntil = testNow().Add(-time.Hour)
+	test.Middleware.ServiceProvider.IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 
 	resp := httptest.NewRecorder()
 	output := captureLog(t, func() {

@@ -169,3 +169,29 @@ func (d *XSDDuration) UnmarshalJSON(data []byte) error {
 
 	return d.UnmarshalText([]byte(text))
 }
+
+// Duration returns the duration as a [time.Duration], in which a year and a month are of fixed lengths, as Duration
+// reads them. It is zero if the duration is absent or isn't an xsd:duration.
+func (d XSDDuration) Duration() time.Duration {
+	if d == "" {
+		return 0
+	}
+
+	var duration Duration
+	if err := duration.UnmarshalText([]byte(d)); err != nil {
+		return 0
+	}
+
+	return time.Duration(duration)
+}
+
+// newXSDDuration returns d as an xsd:duration, or the empty duration, which is absent, if d is zero.
+func newXSDDuration(d time.Duration) XSDDuration {
+	if d == 0 {
+		return ""
+	}
+
+	text, _ := Duration(d).MarshalText()
+
+	return XSDDuration(text)
+}

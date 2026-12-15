@@ -20,7 +20,9 @@ func TestStartAuthFlowErrorsAreLoggedAndNotSent(t *testing.T) {
 		logged  string
 	}{
 		"expired metadata": {
-			breaks: func(m *Middleware) { m.ServiceProvider.IDPMetadata.ValidUntil = testNow().Add(-time.Hour) },
+			breaks: func(m *Middleware) {
+				m.ServiceProvider.IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
+			},
 			logged: "expired",
 		},
 		"no endpoint": {

@@ -410,8 +410,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 
 	authnRequestsSigned := len(sp.SignatureMethod) > 0
 	wantAssertionsSigned := true
-	validUntil := sp.now().Add(validDuration)
-	roleValidUntil := RelaxedTime{Time: validUntil}
+	validUntil := RelaxedTime{Time: sp.now().Add(validDuration)}
 
 	var keyDescriptors []KeyDescriptor
 
@@ -454,7 +453,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 					RoleDescriptor: RoleDescriptor{
 						ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
 						KeyDescriptors:             keyDescriptors,
-						ValidUntil:                 &roleValidUntil,
+						ValidUntil:                 validUntil,
 					},
 					SingleLogoutServices: sloEndpoints,
 					NameIDFormats:        []NameIDFormat{sp.AuthnNameIDFormat},

@@ -198,7 +198,7 @@ func TestSPRefusesToSendAttributeQuery(t *testing.T) {
 		},
 		"expired attribute authority": {
 			configure: func(f *attributeQueryFixture) {
-				f.authority().ValidUntil = new(RelaxedTime{Time: testNow().Add(-time.Hour)})
+				f.authority().ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
 			err:    ErrAttributeQuery,
 			reason: "no AttributeService",
@@ -219,9 +219,11 @@ func TestSPRefusesToSendAttributeQuery(t *testing.T) {
 			reason:    "requires an ECDSA key",
 		},
 		"expired metadata": {
-			configure: func(f *attributeQueryFixture) { f.sp.IDPMetadata.ValidUntil = testNow().Add(-time.Hour) },
-			err:       ErrIDPMetadataExpired,
-			reason:    "expired",
+			configure: func(f *attributeQueryFixture) {
+				f.sp.IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+			},
+			err:    ErrIDPMetadataExpired,
+			reason: "expired",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -245,7 +247,7 @@ func TestSPRefusesToSendAttributeQuery(t *testing.T) {
 func TestSPQueriesTheAttributeAuthorityThatHasNotExpired(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	expired := *f.authority()
-	expired.ValidUntil = new(RelaxedTime{Time: testNow().Add(-time.Hour)})
+	expired.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 	expired.AttributeServices = []Endpoint{{Binding: SOAPBinding, Location: "https://old.example.com/saml/attributes"}}
 	f.sp.IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{expired, *f.authority()}
 	f.sp.IDPMetadata.IDPSSODescriptors = nil
