@@ -67,6 +67,8 @@ func NewIdpLogoutResponse(idp *IdentityProvider, r *http.Request) (*IdpLogoutRes
 		if err != nil {
 			return nil, err
 		}
+
+		idp.traceReceived(r, HTTPRedirectBinding, resp.ResponseBuffer)
 	case http.MethodPost:
 		posted, err := readPostedMessage(r, "SAMLResponse")
 		if err != nil {
@@ -74,6 +76,8 @@ func NewIdpLogoutResponse(idp *IdentityProvider, r *http.Request) (*IdpLogoutRes
 		}
 
 		resp.ResponseBuffer, resp.RelayState, resp.SimpleSignature = posted.buf, posted.relayState, posted.signature
+
+		idp.traceReceived(r, posted.binding(), resp.ResponseBuffer)
 	default:
 		return nil, fmt.Errorf("method not allowed")
 	}

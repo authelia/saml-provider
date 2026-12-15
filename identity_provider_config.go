@@ -56,6 +56,11 @@ type IdentityProviderConfig struct {
 	// nil the events are logged with [slog.Default], so that a failure is never silent.
 	Observer Observer
 
+	// MessageObserver, if it is not nil, is shown each SAML message that is received from or sent to a service
+	// provider, as XML, as MessageObserver describes. It is for troubleshooting: the messages hold the personal data
+	// of users. When it is nil no message is serialized for it.
+	MessageObserver MessageObserver
+
 	// ExposeDebug adds the debug message of a StatusError to the SAML response that reports it, as a Debug
 	// element in the namespace StatusDetailDebugNamespace within the StatusDetail. It is off by default and is
 	// for finding a fault with a service provider that is being set up, not for production: the debug message
@@ -570,6 +575,11 @@ func (c *IdentityProviderConfig) GetDecryptionKeys(_ context.Context) []Decrypti
 // GetObserver implements ErrorConfigProvider.
 func (c *IdentityProviderConfig) GetObserver(_ context.Context) Observer {
 	return c.Observer
+}
+
+// GetMessageObserver implements ErrorConfigProvider.
+func (c *IdentityProviderConfig) GetMessageObserver(_ context.Context) MessageObserver {
+	return c.MessageObserver
 }
 
 // GetExposeDebug implements ErrorConfigProvider.

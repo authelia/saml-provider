@@ -325,12 +325,16 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 
 	switch endpoint.Binding {
 	case HTTPRedirectBinding:
-		u, err := redirectURLWithContext(endpoint.Location, "SAMLRequest", request.Element(), state.ID, signingContext)
+		el := request.Element()
+
+		u, err := redirectURLWithContext(endpoint.Location, "SAMLRequest", el, state.ID, signingContext)
 		if err != nil {
 			return nil, err
 		}
 
 		return func() error {
+			idp.traceSent(r, HTTPRedirectBinding, metadata.EntityID, el, nil)
+
 			setNoCacheHeaders(w)
 			http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
@@ -364,6 +368,8 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 		}
 
 		return func() error {
+			idp.traceSent(r, endpoint.Binding, metadata.EntityID, el, nil)
+
 			setNoCacheHeaders(w)
 
 			_, err := w.Write(body.Bytes())

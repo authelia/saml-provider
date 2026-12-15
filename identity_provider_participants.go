@@ -78,7 +78,8 @@ func (req *IdpAuthnRequest) sessionParticipant() (*SessionParticipant, error) {
 // by MakeResponse and the identity provider has a SessionParticipantProvider, the service
 // provider is first recorded as a participant of the session, on every call. If the participant can't be recorded,
 // such as because a logout of the session has begun, publish isn't called and an error is returned, so no assertion
-// is sent once the participants of its session are closed.
+// is sent once the participants of its session are closed. Otherwise the MessageObserver is shown the Response just
+// before publish is called, so a Response that is never published is never shown.
 //
 // WriteResponse calls it. A caller which sends the response itself, such as one which renders the form PostBinding
 // returns, must send it from publish, or a logout may miss the service provider.
@@ -88,6 +89,8 @@ func (req *IdpAuthnRequest) PublishResponse(publish func() error) error {
 			return fmt.Errorf("cannot record the service provider of a session: %w", err)
 		}
 	}
+
+	req.traceResponse()
 
 	return publish()
 }

@@ -865,6 +865,31 @@ idp := saml.NewIdentityProvider(store, config)
   - `ServiceProviderMetadataResolverOptions.Observer` receives a `metadata_refresh` failure for each refresh in the
     background that fails. `saml.RecordingObserver` keeps the events, for tests. `samlsp.DefaultOnError` logs with
     `slog.Default()`.
+- **Message tracing:** `IdentityProviderConfig.MessageObserver` is shown each SAML message that the IdP receives
+  from or sends to an SP, as XML, which is what an administrator needs to find out why an SP and the IdP don't agree
+  and what the `Observer` never shows. It is nil by default, and then nothing is serialized for it. A `MessageTrace`
+  has the `Direction` (`received` or `sent`), the `Binding`, the `ServiceProvider`, the `Name`, `ID` and
+  `InResponseTo` of the root element, and the `XML`: a received message as it was decoded from the binding, before
+  it was parsed or verified, so that one which is then refused is seen too, and a sent one as it was signed, before
+  it was encoded. On the SOAP binding it is the content of the Body. The `ServiceProvider` of a received message is
+  its `Issuer` as read, which is untrusted. A sent `Response` of SSO or of an `AttributeQuery` or `AuthnQuery` that
+  carries an assertion also has `Assertion`: the assertion with each part in plaintext and without its signature,
+  since in the `XML` it, its `NameID` or its attributes may be encrypted to the SP. A `Response` of SSO is traced
+  only when it is published, so one that `PublishResponse` refuses is never seen. Every profile is traced: SSO on each binding and ECP, logout on the front
+  and back channels, artifact resolution, the queries, the URI binding and name identifier management and mapping.
+  The context is that of the HTTP request, so a trace can be matched to its `Event`.
+
+  The messages hold the personal data of users, and with `Assertion` whatever is encrypted for the SP, so this is
+  for troubleshooting and not for an audit trail, which is what the `Observer` is for.
+
+  ```go
+  config.MessageObserver = saml.MessageObserverFunc(func(ctx context.Context, trace saml.MessageTrace) {
+      slog.DebugContext(ctx, "SAML message", "direction", trace.Direction, "name", trace.Name,
+          "service_provider", trace.ServiceProvider, "id", trace.ID, "in_response_to", trace.InResponseTo,
+          "xml", string(trace.XML))
+  })
+  ```
+
 - **Replay detection:** the ID of every `AuthnRequest` that is answered for a session, and of every verified
   `LogoutRequest` and `ManageNameIDRequest` on any binding, `AttributeQuery`, `AuthnQuery`, `AssertionIDRequest` and
   `NameIDMappingRequest`, is recorded in `IdentityProviderStore.ReplayStore` until the request expires, and a

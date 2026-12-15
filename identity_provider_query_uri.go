@@ -90,6 +90,8 @@ func (idp *IdentityProvider) ServeAssertionURI(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	idp.traceSent(r, URIBinding, state.serviceProvider, assertion, nil)
+
 	w.Header().Set("Content-Type", assertionURIContentType)
 	w.WriteHeader(http.StatusOK)
 

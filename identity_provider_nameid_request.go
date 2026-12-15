@@ -238,10 +238,14 @@ func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r 
 
 	switch binding {
 	case HTTPRedirectBinding:
-		u, err := redirectURLWithContext(destination, "SAMLResponse", message.Element(), relayState, signingContext)
+		el := message.Element()
+
+		u, err := redirectURLWithContext(destination, "SAMLResponse", el, relayState, signingContext)
 		if err != nil {
 			return err
 		}
+
+		idp.traceSent(r, HTTPRedirectBinding, traceEntityID(metadata), el, nil)
 
 		setNoCacheHeaders(w)
 		http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
@@ -253,7 +257,7 @@ func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r 
 			return err
 		}
 
-		return idp.writeResponseForm(requestContext(r), w, signingContext, binding, destination, relayState, el)
+		return idp.writeResponseForm(w, r, traceEntityID(metadata), signingContext, binding, destination, relayState, el)
 	default:
 		return fmt.Errorf("unsupported binding %s", binding)
 	}
@@ -273,7 +277,7 @@ func (idp *IdentityProvider) writeSOAPMessage(w http.ResponseWriter, r *http.Req
 		return err
 	}
 
-	return writeSOAPResponse(w, nil, el)
+	return idp.writeTracedSOAPResponse(w, r, traceEntityID(metadata), el, nil)
 }
 
 // requestSubject is the principal that a request about a name identifier names.
