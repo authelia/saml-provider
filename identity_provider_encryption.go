@@ -941,9 +941,17 @@ func (idp *IdentityProvider) elementDecrypter(ctx context.Context) (elementDecry
 // ownRequest returns a request of the identity provider's own making, with ctx, to its LogoutURL, for what is done
 // for a request where there is none: the HTTPRequest of an IssuanceRequest or of an enforcer, and the request that
 // NameIDManagementProvider.SPProvidedID is given during BackChannelLogout. It has no body, client or headers.
+//
+// Its context is marked as that of such a request, so that logoutPeerRequest makes another one in the context of a
+// participant, to the LogoutURL of that context, rather than keep the URL of this one.
 func (idp *IdentityProvider) ownRequest(ctx context.Context) (*http.Request, error) {
-	return http.NewRequestWithContext(ctx, http.MethodGet, urlString(idp.Config.GetLogoutURL(ctx)), nil)
+	ctx = context.WithValue(ctx, ownRequestContextKey{}, true)
+
+	return http.NewRequestWithContext(ctx, http.MethodGet, urlString(idp.Config.GetLogoutURL(ctx)), nil) //nolint:gosec // G704: the request is never sent, and its URL is the identity provider's own LogoutURL.
 }
+
+// ownRequestContextKey marks the context of a request that ownRequest made.
+type ownRequestContextKey struct{}
 
 // serviceProviderElementEncrypter returns the encrypter of elements to a service provider outside an
 // AuthnRequest, such as of the NameID of a LogoutRequest: to the encryption key of the first of its

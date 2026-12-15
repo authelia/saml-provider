@@ -301,6 +301,10 @@ type IdentityProviderConfig struct {
 	// it asserts. SAML2Int SDP-G04 requires it to be an absolute URI of no more than 256 characters, and a message
 	// is refused if it is not. Defaults to MetadataURL, which remains the URL at which the metadata is served
 	// whatever the entity ID is.
+	//
+	// A MetadataConfigProvider may give another for each context. A logout then reaches a service provider in the
+	// context that LogoutContext derives for it, as the identity provider has the entity ID there that the service
+	// provider was asserted to by.
 	EntityID string
 
 	// MetadataInfo is what the metadata says about the identity provider for a federation and for users: its
@@ -550,6 +554,26 @@ type IdentityProviderConfig struct {
 	// UnsignedLogoutPolicy describes, and needs a LogoutSessionProvider that is a BrowserLogoutSessionProvider.
 	UnsignedLogoutPolicy UnsignedLogoutPolicy
 
+	// LogoutContext derives the context of the messages of a logout that the identity provider exchanges with the
+	// service provider with serviceProviderEntityID, from ctx, the context of the request that the logout goes on
+	// in. identityProviderEntityID is the entity ID that the service provider knows the identity provider by: that
+	// of the LogoutParticipant, which the SessionParticipant recorded when the assertion was issued, or of the
+	// LogoutOrigin. It is empty for a participant that was recorded without one.
+	//
+	// The context it returns is the one that the LogoutRequest to a participant is made, signed and sent in, on the
+	// front channel, the back channel and in a parallel logout, and that its LogoutResponse is validated in. It is
+	// also the one that the LogoutResponse to the service provider that started a logout is made in, when the logout
+	// is finished in a later request. Each is asked of the configuration with that context, so a setting that
+	// depends on the context, such as the EntityID, the LogoutURL or the SigningKeys, is that of the identity the
+	// service provider knows. A LogoutRequest must have the requesting entity as its Issuer, and identify the
+	// principal as the assertion that it issued did (SAMLProfiles §4.4.4.1, SAMLCore §3.3.4), so it must be made by
+	// the identity provider that issued the assertion.
+	//
+	// Nil, the default, uses ctx for every service provider. A participant whose identityProviderEntityID is not
+	// empty and is not the entity ID in the context that it gives is sent no LogoutRequest and is Skipped, and its
+	// LogoutResponse is not accepted, as its service provider would refuse a request from another issuer.
+	LogoutContext func(ctx context.Context, serviceProviderEntityID, identityProviderEntityID string) context.Context
+
 	// ArtifactResolutionURL is the artifact resolution service on the SOAP binding, which
 	// ServeArtifactResolution handles. It is not served if the storage has no ArtifactStore, which an
 	// IdentityProviderStore always has. It may share its path with the other services on the SOAP binding, which
@@ -760,6 +784,11 @@ func (c *IdentityProviderConfig) GetLogoutNameIDValueOnly(_ context.Context) boo
 // GetLogoutStateLifetime implements LogoutConfigProvider.
 func (c *IdentityProviderConfig) GetLogoutStateLifetime(_ context.Context) time.Duration {
 	return c.LogoutStateLifetime
+}
+
+// GetLogoutContext implements LogoutConfigProvider.
+func (c *IdentityProviderConfig) GetLogoutContext(_ context.Context) func(ctx context.Context, serviceProviderEntityID, identityProviderEntityID string) context.Context {
+	return c.LogoutContext
 }
 
 // GetUnsignedLogoutPolicy implements LogoutConfigProvider.

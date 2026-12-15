@@ -189,6 +189,14 @@
 // FinishParallelLogout then visits the others in turn through the browser, as the sequential mode does, before the
 // logout finishes.
 //
+// An IdP whose entity ID differs by context, through [MetadataConfigProvider.GetEntityID], records the entity ID that
+// asserted to each participant in [SessionParticipant.IdentityProviderEntityID]. A logout goes on in the context of one
+// request, so [IdentityProviderConfig.LogoutContext] derives the context of each participant from it, in which its
+// LogoutRequest is made, signed and sent, on either channel and in a parallel logout, and its LogoutResponse is
+// validated. It also derives the context that the SP which started the logout is answered in, with the entity ID that
+// it asked. A participant whose entity ID is not that of the IdP in its context is Skipped, rather than sent a
+// LogoutRequest with another Issuer (SAMLProfiles §4.4.4.1).
+//
 // A logout begins with [SessionParticipantProvider.CloseSessionParticipants], which must atomically return the
 // participants and stop AddSessionParticipant from recording more. A response is only sent once its participant is
 // recorded, so no assertion is sent once the logout has begun, and no SP is sent an assertion that the logout won't
@@ -552,9 +560,10 @@
 // reference with the declaration reference of the statement by the same rules as a class, and a statement needs a class
 // or a declaration reference to be accepted. A request that lists both kinds, or a kind the statement doesn't state,
 // receives NoAuthnContext. minimum, maximum and better need [DefaultAuthnContextEnforcer.Strength] to rank classes or
-// declaration references. Without it, minimum and maximum only match a listed value, and better never matches. The
-// service provider parses these elements and does not act on them. Set [IdentityProviderConfig.AuthnContextEnforcer] to
-// decide differently.
+// declaration references, or [DefaultAuthnContextEnforcer.ServiceProviderStrength] to rank them differently for one
+// service provider, as the enforcer is told which service provider asked. Without either, minimum and maximum only
+// match a listed value, and better never matches. The service provider parses these elements and does not act on them.
+// Set [IdentityProviderConfig.AuthnContextEnforcer] to decide differently.
 //
 // # Identity Provider: Scoping and ProxyRestriction
 //
@@ -1167,6 +1176,10 @@
 // SignatureMethods of a [SigningKey], which are what the IdP signs with. A [ServiceProvider] has SignatureMethods and
 // DigestMethods of its own, with the same default, so it accepts SHA-1 from an IdP only when both list it.
 //
+// To accept SHA-1 from one SP only, replace GetSignatureMethods and GetDigestMethods of the
+// [SignatureVerificationConfigProvider]: they are asked with a context from which [ServiceProviderFromContext] returns
+// the metadata of the SP whose message is verified, the Issuer whose keys verify it.
+//
 // # Identity Provider: Expired signing certificates
 //
 // By default neither the IdP nor the SP verifies a signature with the key of a certificate that is expired or not yet
@@ -1198,7 +1211,8 @@
 // because the lists hold for every signature the IdP verifies, whichever role the message is for, and what an entity
 // lists applies to each role that lists nothing of its own (§2.5). The order of the two settings is the order
 // published, which an SP takes as the order of preference, so list SHA-1 last if it must be accepted; it is never
-// published unless it is listed. Nothing is published that the IdP would refuse (SAML2Int SDP-MD04), and nothing at all
+// published unless it is listed. The lists are those for a context without an SP, so an algorithm that is accepted only
+// from some SPs is not published. Nothing is published that the IdP would refuse (SAML2Int SDP-MD04), and nothing at all
 // while a list names an algorithm that isn't supported. No MinKeySize is stated, as the IdP doesn't hold the signing
 // key of an SP to a size. There is no setting to turn it off: remove the elements in MetadataHook
 // (metadata.Extensions.SigningMethods, metadata.Extensions.DigestMethods = nil, nil), and a hook that added them

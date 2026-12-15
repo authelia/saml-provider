@@ -37,8 +37,9 @@ type ParallelLogoutHandler interface {
 // once FinishParallelLogout is called, so that a service provider which refuses to be framed, or which needs its own
 // cookie to find the session, can still be logged out (SAMLProfiles §4.4.3.3 leaves the binding of each request to
 // the capability of the participant and the availability of the user agent). The participant is a copy, which the
-// policy must not keep. A participant reached only on the SOAP binding is logged out over SOAP and the policy is not
-// asked of it.
+// policy must not keep, and ctx is the one that IdentityProviderConfig.LogoutContext derives for it, which the policy
+// is also got in. A participant reached only on the SOAP binding is logged out over SOAP and the policy is not asked
+// of it.
 type ParallelLogoutPolicy func(ctx context.Context, participant *LogoutParticipant, metadata *EntityDescriptor) bool
 
 // ParallelLogout is what a ParallelLogoutHandler sends from its page: a signed LogoutRequest for every participant
@@ -100,22 +101,13 @@ func (idp *IdentityProvider) startParallelLogout(w http.ResponseWriter, r *http.
 		exchanges []*soapLogoutExchange
 	)
 
-	policy := idp.Config.GetParallelLogoutPolicy(requestContext(r))
-
 	for i := range state.Participants {
 		participant := &state.Participants[i]
 		if participant.Outcome != LogoutOutcomePending {
 			continue
 		}
 
-		metadata, err := idp.serviceProvider(r, participant.ServiceProviderEntityID)
-		if err != nil {
-			idp.skipLogoutParticipant(r, state, participant, err)
-
-			continue
-		}
-
-		endpoint, err := idp.logoutRequestEndpoint(requestContext(r), metadata, frontChannelLogoutBindings...)
+		peer, metadata, endpoint, err := idp.logoutTarget(r, participant, frontChannelLogoutBindings...)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
 
@@ -123,23 +115,24 @@ func (idp *IdentityProvider) startParallelLogout(w http.ResponseWriter, r *http.
 		}
 
 		if endpoint.Binding == SOAPBinding {
-			exchanges = append(exchanges, &soapLogoutExchange{participant: i, metadata: metadata, endpoint: endpoint})
+			exchanges = append(exchanges, &soapLogoutExchange{participant: i, request: peer, metadata: metadata, endpoint: endpoint})
 
 			continue
 		}
 
-		if asked := *participant; policy != nil && !policy(requestContext(r), &asked, metadata) {
+		// The policy is the one of the context of the participant, which it is asked in.
+		if policy, asked := idp.Config.GetParallelLogoutPolicy(requestContext(peer)), *participant; policy != nil && !policy(requestContext(peer), &asked, metadata) {
 			continue
 		}
 
-		request, err := idp.makeLogoutRequest(r, state, participant, metadata, endpoint)
+		request, err := idp.makeLogoutRequest(peer, state, participant, metadata, endpoint)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
 
 			continue
 		}
 
-		prepared, err := idp.parallelLogoutRequest(r, state, participant, request, metadata, endpoint)
+		prepared, err := idp.parallelLogoutRequest(peer, state, participant, request, metadata, endpoint)
 		if err != nil {
 			idp.failLogoutParticipant(r, state, participant, fmt.Errorf("cannot make the logout request: %w", err))
 
@@ -181,7 +174,8 @@ func (idp *IdentityProvider) startParallelLogout(w http.ResponseWriter, r *http.
 	return nil
 }
 
-// parallelLogoutRequest signs request, as prepareLogoutRequest does, and returns it as what a page sends from a frame.
+// parallelLogoutRequest signs request in the context of r, which is that of the participant, as prepareLogoutRequest
+// does, and returns it as what a page sends from a frame.
 func (idp *IdentityProvider) parallelLogoutRequest(r *http.Request, state *LogoutState, participant *LogoutParticipant, request *LogoutRequest, metadata *EntityDescriptor, endpoint *Endpoint) (ParallelLogoutRequest, error) {
 	prepared := ParallelLogoutRequest{ServiceProviderEntityID: participant.ServiceProviderEntityID, Binding: endpoint.Binding}
 

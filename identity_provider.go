@@ -217,14 +217,16 @@ type NameIDPolicyEnforcer interface {
 }
 
 // AuthnContextEnforcer is an interface used by IdentityProvider to decide whether the authentication of
-// a session satisfies a RequestedAuthnContext, for single sign-on and for an AuthnQuery alike. The
-// default implementation is DefaultAuthnContextEnforcer, which is used if no AuthnContextEnforcer is
-// specified.
+// a session satisfies a RequestedAuthnContext, for single sign-on and for an AuthnQuery alike, which allows the
+// decision to differ for each service provider. The default implementation is DefaultAuthnContextEnforcer, which
+// is used if no AuthnContextEnforcer is specified.
 type AuthnContextEnforcer interface {
 	// SatisfiesAuthnContext returns an error if the authentication of session, whose class is
 	// session.AuthnContextClassRef or PasswordProtectedTransport when it sets neither a class nor a
 	// declaration reference, and whose declaration reference is session.AuthnContextDeclRef, doesn't
-	// satisfy requested, which is not nil.
+	// satisfy requested, which is not nil. serviceProvider is the metadata of the service provider whose
+	// AuthnRequest or AuthnQuery has requested in it, which is never nil. SAMLCore §3.3.2.2.1 leaves what is
+	// stronger to be "deemed by the responder", so the ranking may be that of the service provider.
 	//
 	// ServeSSO calls it once for each AuthnStatement of the assertion, with a copy of the session whose
 	// AuthnContextClassRef, AuthnContextDeclRef and AuthenticatingAuthorities are those that the
@@ -232,7 +234,7 @@ type AuthnContextEnforcer interface {
 	// asserts. The service provider receives a NoAuthnContext status, not the error.
 	// ServeAuthnQuery calls it for each session of the principal, and leaves out those that return an
 	// error.
-	SatisfiesAuthnContext(ctx context.Context, requested *RequestedAuthnContext, session *Session) error
+	SatisfiesAuthnContext(ctx context.Context, serviceProvider *EntityDescriptor, requested *RequestedAuthnContext, session *Session) error
 }
 
 // SubjectEnforcer is an interface used by IdentityProvider to decide whether an assertion is about
@@ -391,12 +393,26 @@ type DefaultAuthnContextEnforcer struct {
 	// leaves the ordering to the identity provider. References that share a value are
 	// equally strong. A reference that isn't listed is only equal to itself.
 	Strength map[string]int
+
+	// ServiceProviderStrength ranks the references for the service provider with the entity ID, as Strength
+	// does, in place of Strength. A service provider that isn't listed is ranked by Strength, and one that is
+	// listed with an empty map has nothing ranked.
+	ServiceProviderStrength map[string]map[string]int
 }
 
 // SatisfiesAuthnContext implements AuthnContextEnforcer.
 // With minimum and maximum the reference of the session must be at least as strong as, or no stronger
-// than, one of the requested references, and with better it must be stronger than one of them.
-func (e DefaultAuthnContextEnforcer) SatisfiesAuthnContext(_ context.Context, requested *RequestedAuthnContext, session *Session) error {
+// than, one of the requested references, and with better it must be stronger than one of them. They are
+// ranked by the ServiceProviderStrength of the service provider if it has one, and otherwise by Strength.
+func (e DefaultAuthnContextEnforcer) SatisfiesAuthnContext(_ context.Context, serviceProvider *EntityDescriptor, requested *RequestedAuthnContext, session *Session) error {
+	strength := e.Strength
+
+	if serviceProvider != nil {
+		if ranking, ok := e.ServiceProviderStrength[serviceProvider.EntityID]; ok {
+			strength = ranking
+		}
+	}
+
 	var satisfies func(asserted, class string) bool
 
 	switch requested.Comparison {
@@ -404,14 +420,14 @@ func (e DefaultAuthnContextEnforcer) SatisfiesAuthnContext(_ context.Context, re
 		satisfies = func(asserted, class string) bool { return asserted == class }
 	case AuthnContextComparisonMinimum:
 		satisfies = func(asserted, class string) bool {
-			return asserted == class || e.ranked(asserted, class) && e.compare(asserted, class) >= 0
+			return asserted == class || strengthRanks(strength, asserted, class) && compareStrength(strength, asserted, class) >= 0
 		}
 	case AuthnContextComparisonMaximum:
 		satisfies = func(asserted, class string) bool {
-			return asserted == class || e.ranked(asserted, class) && e.compare(asserted, class) <= 0
+			return asserted == class || strengthRanks(strength, asserted, class) && compareStrength(strength, asserted, class) <= 0
 		}
 	case AuthnContextComparisonBetter:
-		satisfies = func(asserted, class string) bool { return e.compare(asserted, class) > 0 }
+		satisfies = func(asserted, class string) bool { return compareStrength(strength, asserted, class) > 0 }
 	default:
 		return fmt.Errorf("unknown comparison %q", requested.Comparison)
 	}
@@ -483,10 +499,10 @@ func sessionAuthnContext(session *Session) AuthnContext {
 	return authn
 }
 
-// satisfiesAuthnContext returns an error unless every AuthnStatement of assertion satisfies requested,
-// by asking the AuthnContextEnforcer about a copy of session with the class, declaration reference and
-// authorities that the statement asserts.
-func (idp *IdentityProvider) satisfiesAuthnContext(ctx context.Context, requested *RequestedAuthnContext, assertion *Assertion, session *Session) error {
+// satisfiesAuthnContext returns an error unless every AuthnStatement of assertion satisfies requested of the
+// service provider with that metadata, by asking the AuthnContextEnforcer about a copy of session with the class,
+// declaration reference and authorities that the statement asserts.
+func (idp *IdentityProvider) satisfiesAuthnContext(ctx context.Context, serviceProvider *EntityDescriptor, requested *RequestedAuthnContext, assertion *Assertion, session *Session) error {
 	if assertion == nil || len(assertion.AuthnStatements) == 0 {
 		return fmt.Errorf("assertion has no AuthnStatement")
 	}
@@ -513,7 +529,7 @@ func (idp *IdentityProvider) satisfiesAuthnContext(ctx context.Context, requeste
 			return fmt.Errorf("an AuthnStatement has neither an AuthnContextClassRef nor an AuthnContextDeclRef")
 		}
 
-		if err := enforcer.SatisfiesAuthnContext(ctx, requested, &asserted); err != nil {
+		if err := enforcer.SatisfiesAuthnContext(ctx, serviceProvider, requested, &asserted); err != nil {
 			return err
 		}
 	}
@@ -531,20 +547,21 @@ func (idp *IdentityProvider) authnContextEnforcer(ctx context.Context) AuthnCont
 	return DefaultAuthnContextEnforcer{}
 }
 
-// compare returns a positive number if a is stronger than b, a negative number if it is weaker, and
-// zero if they are equally strong or either is not ranked.
-func (e DefaultAuthnContextEnforcer) compare(a, b string) int {
-	if !e.ranked(a, b) {
+// compareStrength returns a positive number if a is stronger than b by strength, a negative number if it is
+// weaker, and zero if they are equally strong or either is not ranked.
+func compareStrength(strength map[string]int, a, b string) int {
+	if !strengthRanks(strength, a, b) {
 		return 0
 	}
 
-	return cmp.Compare(e.Strength[a], e.Strength[b])
+	return cmp.Compare(strength[a], strength[b])
 }
 
-// ranked reports whether Strength ranks both a and b, so that compare returning zero means they are equally strong.
-func (e DefaultAuthnContextEnforcer) ranked(a, b string) bool {
-	_, okA := e.Strength[a]
-	_, okB := e.Strength[b]
+// strengthRanks reports whether strength ranks both a and b, so that compareStrength returning zero means they are
+// equally strong.
+func strengthRanks(strength map[string]int, a, b string) bool {
+	_, okA := strength[a]
+	_, okB := strength[b]
 
 	return okA && okB
 }
@@ -1174,7 +1191,7 @@ func (req *IdpAuthnRequest) makeAssertion(session *Session) error {
 	}
 
 	if req.Request.RequestedAuthnContext != nil {
-		if err := idp.satisfiesAuthnContext(requestContext(req.HTTPRequest), req.Request.RequestedAuthnContext, req.Assertion, session); err != nil {
+		if err := idp.satisfiesAuthnContext(requestContext(req.HTTPRequest), req.ServiceProviderMetadata, req.Request.RequestedAuthnContext, req.Assertion, session); err != nil {
 			return statusErrorOr(err, ErrNoAuthnContext)
 		}
 	}

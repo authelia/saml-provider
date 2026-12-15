@@ -185,7 +185,7 @@ func (idp *IdentityProvider) verifySOAPRequester(r *http.Request, message *etree
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := idp.signaturePolicy(requestContext(r))
+	policy, err := idp.signaturePolicy(requestContext(r), metadata)
 	if err != nil {
 		return nil, nil, ErrServerError.WithDebugError(err)
 	}

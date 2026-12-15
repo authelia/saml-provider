@@ -133,6 +133,12 @@ type EndpointConfigProvider interface {
 // MetadataConfigProvider configures the identity and the metadata of the identity provider.
 type MetadataConfigProvider interface {
 	// GetEntityID returns the EntityID, as IdentityProviderConfig describes.
+	//
+	// It may differ by context, such as to be known by another entity ID to each service provider. A logout goes on
+	// in the context of one request but reaches every participant of the session, so the entity ID that each
+	// participant was asserted to by is recorded with it, and the LogoutContext that GetLogoutContext returns must
+	// then derive a context in which GetEntityID returns that entity ID again. A participant for which it doesn't is
+	// Skipped rather than sent a LogoutRequest with the wrong Issuer and signature (SAMLProfiles §4.4.4.1).
 	GetEntityID(ctx context.Context) string
 
 	// GetMetadataInfo returns the MetadataInfo, as IdentityProviderConfig describes.
@@ -173,6 +179,9 @@ type LogoutConfigProvider interface {
 
 	// GetUnsignedLogoutPolicy returns the UnsignedLogoutPolicy, as IdentityProviderConfig describes.
 	GetUnsignedLogoutPolicy(ctx context.Context) UnsignedLogoutPolicy
+
+	// GetLogoutContext returns the LogoutContext, as IdentityProviderConfig describes.
+	GetLogoutContext(ctx context.Context) func(ctx context.Context, serviceProviderEntityID, identityProviderEntityID string) context.Context
 }
 
 // QueryConfigProvider configures the assertion query and request protocol.

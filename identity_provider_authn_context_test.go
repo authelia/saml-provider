@@ -225,22 +225,22 @@ func TestDefaultAuthnContextEnforcerComparisons(t *testing.T) {
 
 	t.Run("statement without a class", func(t *testing.T) {
 		assertion := &Assertion{AuthnStatements: []AuthnStatement{{}}}
-		assert.True(t, idp.satisfiesAuthnContext(context.Background(), request("", weakClass), assertion, &Session{}) != nil)
+		assert.True(t, idp.satisfiesAuthnContext(context.Background(), nil, request("", weakClass), assertion, &Session{}) != nil)
 	})
 
 	t.Run("no assertion", func(t *testing.T) {
-		assert.True(t, idp.satisfiesAuthnContext(context.Background(), request("", weakClass), nil, &Session{}) != nil)
+		assert.True(t, idp.satisfiesAuthnContext(context.Background(), nil, request("", weakClass), nil, &Session{}) != nil)
 	})
 
 	t.Run("the class of the session", func(t *testing.T) {
-		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), request("", strongClass), &Session{AuthnContextClassRef: strongClass}))
-		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), request("", strongClass), &Session{AuthnContextClassRef: weakClass}) != nil)
-		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), request(AuthnContextComparisonMinimum, weakClass), &Session{AuthnContextClassRef: strongClass}))
+		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", strongClass), &Session{AuthnContextClassRef: strongClass}))
+		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", strongClass), &Session{AuthnContextClassRef: weakClass}) != nil)
+		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request(AuthnContextComparisonMinimum, weakClass), &Session{AuthnContextClassRef: strongClass}))
 	})
 
 	t.Run("a session without a class is PasswordProtectedTransport", func(t *testing.T) {
-		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), request("", transportClass), &Session{}))
-		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), request("", strongClass), &Session{}) != nil)
+		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", transportClass), &Session{}))
+		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", strongClass), &Session{}) != nil)
 	})
 }
 
@@ -297,7 +297,7 @@ func TestDefaultAuthnContextEnforcerDeclRefs(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := enforcer.SatisfiesAuthnContext(context.Background(), tc.requested, &tc.session)
+			err := enforcer.SatisfiesAuthnContext(context.Background(), nil, tc.requested, &tc.session)
 			if tc.ok {
 				assert.NoError(t, err)
 			} else {
@@ -317,22 +317,22 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 	declOnly := withStatement(AuthnContext{AuthnContextDeclRef: &AuthnContextDeclRef{Value: testDeclRef}})
 
 	t.Run("declaration asserted", func(t *testing.T) {
-		assert.NoError(t, idp.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, &Session{}))
+		assert.NoError(t, idp.satisfiesAuthnContext(context.Background(), nil, &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, &Session{}))
 	})
 
 	t.Run("class of the session but not of the statement", func(t *testing.T) {
 		requested := &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}
-		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), requested, declOnly, &Session{AuthnContextClassRef: strongClass}))
+		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), nil, requested, declOnly, &Session{AuthnContextClassRef: strongClass}))
 	})
 
 	t.Run("declaration of the session but not of the statement", func(t *testing.T) {
 		assertion := withStatement(AuthnContext{AuthnContextClassRef: &AuthnContextClassRef{Value: weakClass}})
 		requested := &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}
-		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), requested, assertion, &Session{AuthnContextDeclRef: testDeclRef}))
+		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), nil, requested, assertion, &Session{AuthnContextDeclRef: testDeclRef}))
 	})
 
 	t.Run("statement with neither", func(t *testing.T) {
-		err := idp.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, withStatement(AuthnContext{}), &Session{})
+		err := idp.satisfiesAuthnContext(context.Background(), nil, &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, withStatement(AuthnContext{}), &Session{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "neither")
 	})
@@ -346,7 +346,7 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 			"blank class": {AuthnContextClassRef: &AuthnContextClassRef{Value: "  "}},
 		} {
 			t.Run(name, func(t *testing.T) {
-				err := idp.satisfiesAuthnContext(context.Background(), requested, withStatement(authn), &Session{})
+				err := idp.satisfiesAuthnContext(context.Background(), nil, requested, withStatement(authn), &Session{})
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "neither")
 			})
@@ -376,17 +376,60 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 			AuthnContextDeclRef:       &AuthnContextDeclRef{Value: testDeclRef},
 			AuthenticatingAuthorities: []string{upstreamAuthority},
 		})
-		require.NoError(t, recorder.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, assertion, session))
+		require.NoError(t, recorder.satisfiesAuthnContext(context.Background(), nil, &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, assertion, session))
 		assert.Equal(t, seen.NameID, "alice")
 		assert.Equal(t, seen.AuthnContextClassRef, strongClass)
 		assert.Equal(t, seen.AuthnContextDeclRef, testDeclRef)
 		assert.Equal(t, seen.AuthenticatingAuthorities, []string{upstreamAuthority})
 		assert.Equal(t, original, *session, "the session is not changed")
 
-		require.NoError(t, recorder.satisfiesAuthnContext(context.Background(), &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, session))
+		require.NoError(t, recorder.satisfiesAuthnContext(context.Background(), nil, &RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, session))
 		assert.Equal(t, seen.AuthnContextClassRef, "")
 		assert.Equal(t, seen.AuthnContextDeclRef, testDeclRef)
 		assert.Nil(t, seen.AuthenticatingAuthorities)
+	})
+}
+
+func TestDefaultAuthnContextEnforcerRanksForEachServiceProvider(t *testing.T) {
+	enforcer := DefaultAuthnContextEnforcer{
+		Strength: map[string]int{weakClass: 1, strongClass: 2},
+		ServiceProviderStrength: map[string]map[string]int{
+			testServiceProviderEntityID: {weakClass: 2, strongClass: 1},
+			persistentTestOther:         {},
+		},
+	}
+
+	minimum := &RequestedAuthnContext{Comparison: AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}}
+	session := &Session{AuthnContextClassRef: strongClass}
+
+	assert.NoError(t, enforcer.SatisfiesAuthnContext(context.Background(), nil, minimum, session))
+	assert.NoError(t, enforcer.SatisfiesAuthnContext(context.Background(), &EntityDescriptor{EntityID: "https://unlisted.example.com"}, minimum, session))
+	assert.Error(t, enforcer.SatisfiesAuthnContext(context.Background(), &EntityDescriptor{EntityID: testServiceProviderEntityID}, minimum, session))
+	assert.Error(t, enforcer.SatisfiesAuthnContext(context.Background(), &EntityDescriptor{EntityID: persistentTestOther}, minimum, session))
+	assert.NoError(t, enforcer.SatisfiesAuthnContext(context.Background(), &EntityDescriptor{EntityID: persistentTestOther}, &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, session))
+}
+
+func TestAuthnContextEnforcerIsToldTheServiceProvider(t *testing.T) {
+	t.Run("ServeSSO", func(t *testing.T) {
+		test := NewIdentityProviderTest(t, applyKey)
+		recorder := &serviceProviderAuthnContextEnforcer{}
+		test.Config().AuthnContextEnforcer = recorder
+
+		response := serveSSOWithAuthnContext(t, test, &RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}})
+		assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
+		assert.Equal(t, recorder.entityIDs, []string{testServiceProviderEntityID})
+	})
+
+	t.Run("ServeAuthnQuery", func(t *testing.T) {
+		f := newQueryFixture(t)
+		recorder := &serviceProviderAuthnContextEnforcer{}
+		f.test.Config().AuthnContextEnforcer = recorder
+
+		query := f.authnQuery()
+		query.RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}}
+
+		assertQueryStatus(t, f.queryAuthn(t, query), StatusSuccess, "")
+		assert.Equal(t, recorder.entityIDs, []string{testServiceProviderEntityID, testServiceProviderEntityID})
 	})
 }
 
@@ -458,7 +501,17 @@ func TestRequestedAuthnContextElement(t *testing.T) {
 
 type authnContextEnforcerFunc func(*RequestedAuthnContext, *Session) error
 
-func (f authnContextEnforcerFunc) SatisfiesAuthnContext(_ context.Context, requested *RequestedAuthnContext, session *Session) error {
+type serviceProviderAuthnContextEnforcer struct {
+	entityIDs []string
+}
+
+func (e *serviceProviderAuthnContextEnforcer) SatisfiesAuthnContext(_ context.Context, serviceProvider *EntityDescriptor, _ *RequestedAuthnContext, _ *Session) error {
+	e.entityIDs = append(e.entityIDs, serviceProvider.EntityID)
+
+	return nil
+}
+
+func (f authnContextEnforcerFunc) SatisfiesAuthnContext(_ context.Context, _ *EntityDescriptor, requested *RequestedAuthnContext, session *Session) error {
 	return f(requested, session)
 }
 
@@ -517,5 +570,5 @@ func enforceAssertedClasses(enforcer DefaultAuthnContextEnforcer, requested *Req
 
 	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, AuthnContextEnforcer: enforcer}}
 
-	return idp.satisfiesAuthnContext(context.Background(), requested, assertion, &Session{})
+	return idp.satisfiesAuthnContext(context.Background(), nil, requested, assertion, &Session{})
 }

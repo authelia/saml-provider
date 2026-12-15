@@ -902,6 +902,11 @@ const (
 	// EventStatusDetail is a child of the StatusDetail of an error that was left out of the response, as
 	// StatusError.WithStatusDetail describes.
 	EventStatusDetail EventKind = "status_detail"
+
+	// EventLogoutContext is a service provider that started a logout which could not be answered in the context
+	// that IdentityProviderConfig.LogoutContext derives for it, as the identity provider has another entity ID
+	// there than the one it asked, and which is answered in the context of the request instead.
+	EventLogoutContext EventKind = "logout_context"
 )
 
 const (

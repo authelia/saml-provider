@@ -147,7 +147,47 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			}, dsig.RSASHA256SignatureMethod)
 			assert.Contains(t, errorText(err), "is not allowed")
 		})
+
+		t.Run(path+"/sha-1 allowed for the service provider", func(t *testing.T) {
+			assert.NoError(t, verify(t, allowSHA1For(testServiceProviderEntityID), dsig.RSASHA1SignatureMethod))
+		})
+
+		t.Run(path+"/sha-1 allowed for another service provider", func(t *testing.T) {
+			err := verify(t, allowSHA1For(persistentTestOther), dsig.RSASHA1SignatureMethod)
+			assert.Contains(t, errorText(err), "is not allowed")
+		})
 	}
+}
+
+func TestSignatureMethodsDependOnServiceProvider(t *testing.T) {
+	for path, verify := range envelopedSignaturePaths {
+		if path == "metadata" {
+			continue
+		}
+
+		t.Run(path+"/allowed for the service provider", func(t *testing.T) {
+			assert.NoError(t, verify(t, allowSHA1For(testServiceProviderEntityID), dsig.RSASHA1SignatureMethod, dsig.SHA1DigestMethod))
+		})
+
+		t.Run(path+"/allowed for another service provider", func(t *testing.T) {
+			err := verify(t, allowSHA1For(persistentTestOther), dsig.RSASHA1SignatureMethod, dsig.SHA1DigestMethod)
+			assert.Contains(t, errorText(err), "is not allowed")
+		})
+	}
+
+	t.Run("metadata states the lists without a service provider", func(t *testing.T) {
+		idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
+		allowSHA1For(testServiceProviderEntityID)(idp)
+
+		ed := &EntityDescriptor{}
+		idp.describeAlgorithmSupport(context.Background(), ed)
+		require.NotNil(t, ed.Extensions)
+		assert.NotContains(t, ed.Extensions.SigningMethods, SigningMethod{Algorithm: dsig.RSASHA1SignatureMethod})
+	})
+
+	t.Run("the context carries nothing else", func(t *testing.T) {
+		assert.Nil(t, ServiceProviderFromContext(context.Background()))
+	})
 }
 
 func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
@@ -186,7 +226,7 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 }
 
 func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
-	policy, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).signaturePolicy(context.Background())
+	policy, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).signaturePolicy(context.Background(), nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, policy.signatureMethods, []string{
@@ -200,11 +240,11 @@ func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
 	for _, method := range []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod} {
 		assert.False(t, slices.Contains(policy.signatureMethods, method))
 
-		_, err = (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, SignatureMethods: []string{method}}}).signaturePolicy(context.Background())
+		_, err = (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, SignatureMethods: []string{method}}}).signaturePolicy(context.Background(), nil)
 		assert.NoError(t, err)
 	}
 
-	_, err = (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, DigestMethods: []string{dsig.SHA1DigestMethod}}}).signaturePolicy(context.Background())
+	_, err = (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, DigestMethods: []string{dsig.SHA1DigestMethod}}}).signaturePolicy(context.Background(), nil)
 	assert.NoError(t, err)
 }
 
@@ -308,6 +348,12 @@ func TestIdentityProviderRequireExclusiveCanonicalization(t *testing.T) {
 	assert.Error(t, validatePost(t, test, documentReference))
 }
 
+func allowSHA1For(entityID string) func(*IdentityProvider) {
+	return func(idp *IdentityProvider) {
+		idp.Config = &serviceProviderSignatureConfig{IdentityProviderConfig: idpConfig(idp), entityID: entityID}
+	}
+}
+
 func allowSHA1(idp *IdentityProvider) {
 	idpConfig(idp).SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
 	idpConfig(idp).DigestMethods = []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
@@ -383,4 +429,25 @@ func unsignedTestLogoutRequest(t *testing.T, test *IdentityProviderTest, destina
 	require.NoError(t, err)
 
 	return request.Element()
+}
+
+type serviceProviderSignatureConfig struct {
+	*IdentityProviderConfig
+	entityID string
+}
+
+func (c *serviceProviderSignatureConfig) GetSignatureMethods(ctx context.Context) []string {
+	if sp := ServiceProviderFromContext(ctx); sp != nil && sp.EntityID == c.entityID {
+		return []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
+	}
+
+	return c.IdentityProviderConfig.GetSignatureMethods(ctx)
+}
+
+func (c *serviceProviderSignatureConfig) GetDigestMethods(ctx context.Context) []string {
+	if sp := ServiceProviderFromContext(ctx); sp != nil && sp.EntityID == c.entityID {
+		return []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
+	}
+
+	return c.IdentityProviderConfig.GetDigestMethods(ctx)
 }

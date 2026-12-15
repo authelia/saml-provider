@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -90,7 +91,8 @@ func NewIdpLogoutResponse(idp *IdentityProvider, r *http.Request) (*IdpLogoutRes
 }
 
 // Validate checks the response against the outstanding requests of state and returns nil only if it is a valid,
-// signed answer from the participant whose outstanding request it answers, by its InResponseTo. A response on the SOAP binding may be unsigned when it comes back over TLS
+// signed answer from the participant whose outstanding request it answers, by its InResponseTo, checked in the
+// context that IdentityProviderConfig.LogoutContext derives for that participant. A response on the SOAP binding may be unsigned when it comes back over TLS
 // on the connection to the service provider (see verifySignature). Its status is not checked here. On the front channel an
 // error that wraps ErrLogoutResponseUncorrelated is not attributable to any participant.
 func (resp *IdpLogoutResponse) Validate(state *LogoutState) error {
@@ -120,24 +122,32 @@ func (resp *IdpLogoutResponse) Validate(state *LogoutState) error {
 		return ErrLogoutResponseUncorrelated
 	}
 
-	entityID := state.Participants[resp.participant].ServiceProviderEntityID
+	participant := &state.Participants[resp.participant]
+	entityID := participant.ServiceProviderEntityID
 
-	if err := resp.checkResponse(state, entityID); err != nil {
+	// The response is checked in the context that the request it answers was sent in, whose LogoutURL it was sent
+	// to and whose identity provider it answers.
+	peer, err := resp.IDP.logoutPeerRequest(resp.HTTPRequest, entityID, participant.IdentityProviderEntityID)
+	if err != nil {
 		return err
 	}
 
-	metadata, err := resp.IDP.serviceProvider(resp.HTTPRequest, entityID)
+	if err := resp.checkResponse(requestContext(peer), state, entityID); err != nil {
+		return err
+	}
+
+	metadata, err := resp.IDP.serviceProvider(peer, entityID)
 	if err != nil {
 		return fmt.Errorf("cannot find service provider %s: %w", entityID, err)
 	}
 
-	return resp.verifySignature(state, entityID, metadata)
+	return resp.verifySignature(requestContext(peer), state, entityID, metadata)
 }
 
-// checkResponse makes the checks that depend only on the content of Response, the state and the identity provider.
-// The response is correlated with the outstanding request first, so that no other check can fail a participant on
-// account of a response that is not its own.
-func (resp *IdpLogoutResponse) checkResponse(state *LogoutState, entityID string) error {
+// checkResponse makes the checks that depend only on the content of Response, the state and the identity provider in
+// ctx, which is that of the participant. The response is correlated with the outstanding request first, so that no
+// other check can fail a participant on account of a response that is not its own.
+func (resp *IdpLogoutResponse) checkResponse(ctx context.Context, state *LogoutState, entityID string) error {
 	// The response that a signature covers must answer the same participant as the one that was read.
 	if i := state.awaiting(resp.Response.InResponseTo); i < 0 || i != resp.participant {
 		return ErrLogoutResponseUncorrelated
@@ -156,18 +166,19 @@ func (resp *IdpLogoutResponse) checkResponse(state *LogoutState, entityID string
 		return fmt.Errorf("expected SAML response version 2.0 got %v", resp.Response.Version)
 	}
 
-	if resp.binding != SOAPBinding && resp.Response.Destination != "" && resp.Response.Destination != urlString(resp.IDP.Config.GetLogoutURL(requestContext(resp.HTTPRequest))) {
-		return fmt.Errorf("expected destination to be %q, not %q", urlString(resp.IDP.Config.GetLogoutURL(requestContext(resp.HTTPRequest))), untrustedValue(resp.Response.Destination))
+	if resp.binding != SOAPBinding && resp.Response.Destination != "" && resp.Response.Destination != urlString(resp.IDP.Config.GetLogoutURL(ctx)) {
+		return fmt.Errorf("expected destination to be %q, not %q", urlString(resp.IDP.Config.GetLogoutURL(ctx)), untrustedValue(resp.Response.Destination))
 	}
 
-	return resp.IDP.clockSkew(requestContext(resp.HTTPRequest)).checkIssueInstant("response", resp.Response.IssueInstant.Time, resp.Now, resp.IDP.maxIssueDelay(requestContext(resp.HTTPRequest)))
+	return resp.IDP.clockSkew(ctx).checkIssueInstant("response", resp.Response.IssueInstant.Time, resp.Now, resp.IDP.maxIssueDelay(ctx))
 }
 
 // verifySignature verifies the signature of the response, which is required except on SOAP when the response comes
 // back over TLS on the connection to the service provider, which authenticates it (SAMLBind §3.2.4). Over plain http,
 // allowed by AllowInsecureServiceProviderEndpoints, nothing else authenticates it, so it must be signed. A signature embedded in the message replaces Response with
-// the content that it covers, for the reason given at IdpAuthnRequest.useVerifiedRequest.
-func (resp *IdpLogoutResponse) verifySignature(state *LogoutState, entityID string, metadata *EntityDescriptor) error {
+// the content that it covers, for the reason given at IdpAuthnRequest.useVerifiedRequest. The algorithms that are
+// accepted are those of ctx, the context of the participant, for the service provider with that metadata.
+func (resp *IdpLogoutResponse) verifySignature(ctx context.Context, state *LogoutState, entityID string, metadata *EntityDescriptor) error {
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(resp.ResponseBuffer); err != nil {
 		return err
@@ -197,7 +208,7 @@ func (resp *IdpLogoutResponse) verifySignature(state *LogoutState, entityID stri
 		return errors.New("response is signed but the service provider has no signing key")
 	}
 
-	policy, err := resp.IDP.signaturePolicy(requestContext(resp.HTTPRequest))
+	policy, err := resp.IDP.signaturePolicy(ctx, metadata)
 	if err != nil {
 		return err
 	}
@@ -217,7 +228,7 @@ func (resp *IdpLogoutResponse) verifySignature(state *LogoutState, entityID stri
 			return err
 		}
 
-		if err := resp.checkResponse(state, entityID); err != nil {
+		if err := resp.checkResponse(ctx, state, entityID); err != nil {
 			return err
 		}
 	}
