@@ -378,7 +378,7 @@ func (q *ServiceProviderMetadataQuery) load(ctx context.Context, entry *metadata
 // fetch asks for the entity and returns its metadata. The error is [os.ErrNotExist] if the responder doesn't know the
 // entity, or the filter refuses it. Unless it succeeds the next request is not conditional on what this one returned.
 func (q *ServiceProviderMetadataQuery) fetch(ctx context.Context, entry *metadataQueryEntry) (*EntityDescriptor, error) {
-	ctx, cancel := context.WithTimeout(ctx, q.resolver.timeout)
+	ctx, cancel := context.WithTimeout(ctx, entry.source.FetchTimeout)
 	defer cancel()
 
 	select {

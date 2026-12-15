@@ -52,6 +52,18 @@ type MetadataSource struct {
 	// Filter, when it isn't nil, is called for each service provider in the metadata, and one that it returns
 	// false for is not served. The aggregate of a federation names every service provider in it.
 	Filter func(metadata *EntityDescriptor) bool
+
+	// MinRefreshInterval, MaxRefreshInterval, RefreshJitter, FetchTimeout and MaxSize are those of
+	// ServiceProviderMetadataResolverOptions for this source alone, so that the aggregate of a federation can be
+	// larger, and be asked for less often, than the metadata of a single service provider in the same resolver.
+	// Zero means the value of the resolver. A negative RefreshJitter means none, also if the resolver has one. The
+	// interval still follows the cacheDuration and the validUntil of the metadata within these bounds (SAMLMeta
+	// §2.3.1, and §4.3.1 as changed by errata E94).
+	MinRefreshInterval time.Duration
+	MaxRefreshInterval time.Duration
+	RefreshJitter      float64
+	FetchTimeout       time.Duration
+	MaxSize            int64
 }
 
 // ServiceProviderMetadataResolverOptions are the settings of a ServiceProviderMetadataResolver.
@@ -74,7 +86,8 @@ type ServiceProviderMetadataResolverOptions struct {
 
 	// MinRefreshInterval and MaxRefreshInterval bound the time between two requests to a source. The metadata
 	// is refreshed when its cacheDuration has passed, and before its validUntil, within these. Zero means
-	// DefaultMetadataMinRefreshInterval and DefaultMetadataMaxRefreshInterval.
+	// DefaultMetadataMinRefreshInterval and DefaultMetadataMaxRefreshInterval. These, RefreshJitter, FetchTimeout
+	// and MaxSize apply to each source that doesn't have its own.
 	MinRefreshInterval time.Duration
 	MaxRefreshInterval time.Duration
 
@@ -130,6 +143,7 @@ type ServiceProviderMetadataResolver struct {
 	clock    MetadataClock
 	observer Observer
 
+	// minInterval, maxInterval, jitter, timeout and maxSize are those of a source that doesn't have its own.
 	minInterval time.Duration
 	maxInterval time.Duration
 	jitter      float64
@@ -147,7 +161,8 @@ type ServiceProviderMetadataResolver struct {
 	wg      sync.WaitGroup
 }
 
-// metadataSource is a source and what was loaded from it.
+// metadataSource is a source and what was loaded from it. Its MinRefreshInterval, MaxRefreshInterval, RefreshJitter,
+// FetchTimeout and MaxSize are those that apply to it, and a RefreshJitter of zero is none.
 type metadataSource struct {
 	MetadataSource
 
@@ -264,7 +279,7 @@ func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOpti
 	}
 
 	for i, source := range opts.Sources {
-		s, err := newMetadataSource(i, source, opts.MaxClockSkew, r.clock)
+		s, err := r.newMetadataSource(i, source, opts.MaxClockSkew)
 		if err != nil {
 			return nil, err
 		}
@@ -310,7 +325,7 @@ func (r *ServiceProviderMetadataResolver) setDefaults() {
 }
 
 // newMetadataSource returns the state of the source at index, or an error if the source can't be used.
-func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration, clock Clock) (*metadataSource, error) {
+func (r *ServiceProviderMetadataResolver) newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration) (*metadataSource, error) {
 	if (source.URL == "") == (source.File == "") {
 		return nil, fmt.Errorf("metadata source %d must have either a URL or a File", index)
 	}
@@ -325,12 +340,16 @@ func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Durat
 		s.MaxValidity = DefaultMetadataMaxValidity
 	}
 
+	if err := r.inheritSettings(s); err != nil {
+		return nil, err
+	}
+
 	if source.Verifier != nil && len(source.Verifier.Certificates) == 0 {
 		return nil, fmt.Errorf("metadata source %s has a Verifier with no certificates", s.name)
 	}
 
 	if source.Verifier != nil {
-		s.Verifier = source.Verifier.withDefaults(maxClockSkew, clock)
+		s.Verifier = source.Verifier.withDefaults(maxClockSkew, r.clock)
 	}
 
 	if source.URL != "" {
@@ -340,6 +359,48 @@ func newMetadataSource(index int, source MetadataSource, maxClockSkew time.Durat
 	}
 
 	return s, nil
+}
+
+// inheritSettings replaces each of MinRefreshInterval, MaxRefreshInterval, RefreshJitter, FetchTimeout and MaxSize of
+// the source that is zero with that of the resolver, and a negative RefreshJitter with zero, or returns an error if
+// what applies to the source can't be used.
+func (r *ServiceProviderMetadataResolver) inheritSettings(s *metadataSource) error {
+	if s.MinRefreshInterval < 0 || s.MaxRefreshInterval < 0 || s.FetchTimeout < 0 || s.MaxSize < 0 {
+		return fmt.Errorf("metadata source %s has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize", s.name)
+	}
+
+	if s.RefreshJitter >= 1 {
+		return fmt.Errorf("metadata source %s has a RefreshJitter that is not less than 1", s.name)
+	}
+
+	if s.MinRefreshInterval == 0 {
+		s.MinRefreshInterval = r.minInterval
+	}
+
+	if s.MaxRefreshInterval == 0 {
+		s.MaxRefreshInterval = r.maxInterval
+	}
+
+	switch {
+	case s.RefreshJitter == 0:
+		s.RefreshJitter = r.jitter
+	case s.RefreshJitter < 0:
+		s.RefreshJitter = 0
+	}
+
+	if s.FetchTimeout == 0 {
+		s.FetchTimeout = r.timeout
+	}
+
+	if s.MaxSize == 0 {
+		s.MaxSize = r.maxSize
+	}
+
+	if s.MinRefreshInterval > s.MaxRefreshInterval {
+		return fmt.Errorf("metadata source %s has a MinRefreshInterval longer than its MaxRefreshInterval", s.name)
+	}
+
+	return nil
 }
 
 // metadataSourceName returns what the source at index is called in an error and in its status: its file, or its URL
@@ -542,7 +603,7 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 	if err != nil {
 		s.failures++
 		s.err = fmt.Errorf("metadata source %s: %w", s.name, err)
-		s.nextRefresh = now.Add(r.retryInterval(s.failures))
+		s.nextRefresh = now.Add(s.retryInterval(s.failures))
 
 		// What was loaded before is served until it expires. Once it has, it is dropped, unless it is to be kept,
 		// and so is what would make the next request conditional on it.
@@ -562,7 +623,7 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 	s.failures = 0
 	s.err = nil
 	s.lastSuccess = now
-	s.nextRefresh = now.Add(r.refreshInterval(snapshot, now))
+	s.nextRefresh = now.Add(s.refreshInterval(snapshot, now))
 
 	return nil
 }
@@ -570,7 +631,7 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 // load returns the document of the source, which is the one that is served already if the source says that it
 // has not changed, and what identifies it.
 func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataSource, now time.Time) (*metadataSnapshot, metadataValidators, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	ctx, cancel := context.WithTimeout(ctx, s.FetchTimeout)
 	defer cancel()
 
 	// A request is only conditional on a document that is still there.
@@ -588,9 +649,9 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 	)
 
 	if s.URL != "" {
-		data, validators, err = r.fetchURL(ctx, s.URL, previous)
+		data, validators, err = r.fetchURL(ctx, s.URL, s.MaxSize, previous)
 	} else {
-		data, validators, err = r.readFile(s.File, previous)
+		data, validators, err = readMetadataFile(s.File, s.MaxSize, previous)
 	}
 
 	if err != nil {
@@ -616,8 +677,9 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 	return snapshot, validators, err
 }
 
-// fetchURL returns the document at location and what identifies it, or no document if previous still does.
-func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location string, previous metadataValidators) ([]byte, metadataValidators, error) {
+// fetchURL returns the document at location, which is no larger than maxSize, and what identifies it, or no document if
+// previous still does.
+func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
 	// The location is configured, but for the entity ID of a metadata query, which is escaped as one segment of its path.
@@ -654,20 +716,21 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 		return nil, none, fmt.Errorf("unexpected status %s", resp.Status)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, r.maxSize+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 	if err != nil {
 		return nil, none, err
 	}
 
-	if int64(len(data)) > r.maxSize {
-		return nil, none, fmt.Errorf("metadata is larger than %d bytes", r.maxSize)
+	if int64(len(data)) > maxSize {
+		return nil, none, fmt.Errorf("metadata is larger than %d bytes", maxSize)
 	}
 
 	return data, metadataValidators{etag: resp.Header.Get("ETag"), lastModified: resp.Header.Get("Last-Modified")}, nil
 }
 
-// readFile returns the content of the file and what identifies it, or no content if previous still does.
-func (r *ServiceProviderMetadataResolver) readFile(path string, previous metadataValidators) ([]byte, metadataValidators, error) {
+// readMetadataFile returns the content of the file, which is no larger than maxSize, and what identifies it, or no
+// content if previous still does.
+func readMetadataFile(path string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
 	file, err := os.Open(path) //nolint:gosec // G703: the path is configured.
@@ -682,8 +745,8 @@ func (r *ServiceProviderMetadataResolver) readFile(path string, previous metadat
 		return nil, none, err
 	}
 
-	if info.Size() > r.maxSize {
-		return nil, none, fmt.Errorf("metadata is larger than %d bytes", r.maxSize)
+	if info.Size() > maxSize {
+		return nil, none, fmt.Errorf("metadata is larger than %d bytes", maxSize)
 	}
 
 	validators := metadataValidators{modTime: info.ModTime(), size: info.Size()}
@@ -692,13 +755,13 @@ func (r *ServiceProviderMetadataResolver) readFile(path string, previous metadat
 	}
 
 	// The limit is applied again, as the file may have grown.
-	data, err := io.ReadAll(io.LimitReader(file, r.maxSize+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
 	if err != nil {
 		return nil, none, err
 	}
 
-	if int64(len(data)) > r.maxSize {
-		return nil, none, fmt.Errorf("metadata is larger than %d bytes", r.maxSize)
+	if int64(len(data)) > maxSize {
+		return nil, none, fmt.Errorf("metadata is larger than %d bytes", maxSize)
 	}
 
 	return data, validators, nil
@@ -811,12 +874,12 @@ func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration time
 	}
 }
 
-// refreshInterval returns the time until the next refresh of a document that was loaded, or found not to have
-// changed, at now: its cacheDuration (SAMLMeta §4.3.1), and no more than three quarters of the time until its
-// validUntil, so that a refresh that fails can be tried again before the document expires, less the jitter, and
-// within the minimum and the maximum interval.
-func (r *ServiceProviderMetadataResolver) refreshInterval(snapshot *metadataSnapshot, now time.Time) time.Duration {
-	interval := r.maxInterval
+// refreshInterval returns the time until the next refresh of a document of the source that was loaded, or found not
+// to have changed, at now: its cacheDuration (SAMLMeta §2.3.1, and §4.3.1 as changed by errata E94), and no more than
+// three quarters of the time until its validUntil, so that a refresh that fails can be tried again before the document
+// expires, less the jitter, and within the minimum and the maximum interval of the source.
+func (s *metadataSource) refreshInterval(snapshot *metadataSnapshot, now time.Time) time.Duration {
+	interval := s.MaxRefreshInterval
 
 	if snapshot.cacheDuration > 0 && snapshot.cacheDuration < interval {
 		interval = snapshot.cacheDuration
@@ -826,29 +889,29 @@ func (r *ServiceProviderMetadataResolver) refreshInterval(snapshot *metadataSnap
 		interval = min(interval, snapshot.validUntil.Sub(now)/4*3)
 	}
 
-	if r.jitter > 0 {
+	if s.RefreshJitter > 0 {
 		// 53 random bits make a number that is evenly spread over [0, 1).
 		random := float64(binary.BigEndian.Uint64(randomBytes(8))>>11) / (1 << 53)
-		interval -= time.Duration(float64(interval) * r.jitter * random)
+		interval -= time.Duration(float64(interval) * s.RefreshJitter * random)
 	}
 
-	return max(interval, r.minInterval)
+	return max(interval, s.MinRefreshInterval)
 }
 
 // retryInterval returns the time until the next attempt after a number of failures in a row: the minimum
-// interval, doubled for each failure after the first, up to the maximum interval.
-func (r *ServiceProviderMetadataResolver) retryInterval(failures int) time.Duration {
-	interval := r.minInterval
+// interval of the source, doubled for each failure after the first, up to its maximum interval.
+func (s *metadataSource) retryInterval(failures int) time.Duration {
+	interval := s.MinRefreshInterval
 
 	for range failures - 1 {
-		if interval >= r.maxInterval {
+		if interval >= s.MaxRefreshInterval {
 			break
 		}
 
 		interval *= 2
 	}
 
-	return min(interval, r.maxInterval)
+	return min(interval, s.MaxRefreshInterval)
 }
 
 var (
