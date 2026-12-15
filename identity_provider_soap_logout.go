@@ -212,7 +212,8 @@ func soapResponseMessage(body []byte, kind string) ([]byte, error) {
 
 // ServeSOAPLogout handles a SAML LogoutRequest from a service provider on the SOAP binding, at SOAPLogoutURL, and
 // answers on the same connection with a signed LogoutResponse in a SOAP envelope. The request must carry an
-// enveloped signature by its issuer, as SAMLProfiles §4.4.4.1 requires it to be authenticated. The session at the
+// enveloped signature by its issuer, as SAMLProfiles §4.4.4.1 requires it to be authenticated, unless it has none
+// and the SOAPRequesterAuthenticator authenticates its issuer by the binding, which §4.4.4.1 also allows. The session at the
 // identity provider is ended by the LogoutSessionProvider, which is required; headers that
 // TerminateSession sets are discarded, as there is no browser to receive them.
 //

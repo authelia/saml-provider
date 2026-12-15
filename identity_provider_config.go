@@ -512,6 +512,15 @@ type IdentityProviderConfig struct {
 	// their own setting, DefaultEncryptionKeyEnforcer.IgnoreValidityPeriod.
 	IgnoreSigningCertificateValidityPeriod bool
 
+	// SOAPRequesterAuthenticator authenticates the service provider that sent a request on the SOAP binding which
+	// is not signed: an ArtifactResolve, a LogoutRequest, a ManageNameIDRequest, a NameIDMappingRequest, an
+	// AttributeQuery, an AuthnQuery or an AssertionIDRequest. The profiles let the requester authenticate itself by
+	// the binding in place of a signature (SAMLBind §3.1.2.2), such as by the client certificate of mutual TLS,
+	// which TLSClientCertificateAuthenticator matches to the metadata. A request that is signed is verified by its
+	// signature, and this is not asked about it. Nil, the default, refuses every unsigned request on the binding as
+	// one that must be signed.
+	SOAPRequesterAuthenticator SOAPRequesterAuthenticator
+
 	// LogoutNameIDValueOnly makes IdpLogoutRequest.MatchesSession compare only the NameID value and the session
 	// indexes of a LogoutRequest, as earlier versions did, for service providers that don't echo the Format and
 	// qualifiers of the NameID they were given. The value is compared with Session.NameID when
@@ -843,6 +852,11 @@ func (c *IdentityProviderConfig) GetRequireExclusiveCanonicalization(_ context.C
 // GetIgnoreSigningCertificateValidityPeriod implements SignatureVerificationConfigProvider.
 func (c *IdentityProviderConfig) GetIgnoreSigningCertificateValidityPeriod(_ context.Context) bool {
 	return c.IgnoreSigningCertificateValidityPeriod
+}
+
+// GetSOAPRequesterAuthenticator implements SignatureVerificationConfigProvider.
+func (c *IdentityProviderConfig) GetSOAPRequesterAuthenticator(_ context.Context) SOAPRequesterAuthenticator {
+	return c.SOAPRequesterAuthenticator
 }
 
 // GetResponseFormTemplate implements ResponseConfigProvider.

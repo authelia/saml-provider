@@ -956,8 +956,9 @@ func (req *IdpLogoutRequest) Validate() error {
 	return req.checkReplay()
 }
 
-// validateSOAP is the rest of Validate on the SOAP binding, after checkTrust: the enveloped signature is verified
-// against the service provider of the Issuer, and the content that it covers is checked.
+// validateSOAP is the rest of Validate on the SOAP binding, after checkTrust: the service provider of the Issuer is
+// authenticated by the enveloped signature or the transport, as verifySOAPRequester describes, and the content that
+// is authenticated is checked.
 func (req *IdpLogoutRequest) validateSOAP() error {
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(req.RequestBuffer); err != nil {

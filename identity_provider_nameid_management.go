@@ -165,8 +165,8 @@ func NewIdpManageNameIDRequest(idp *IdentityProvider, r *http.Request) (*IdpMana
 }
 
 // Respondable reports whether a failure of the request may be answered with a ManageNameIDResponse that says what
-// failed: on the front channel once ResponseEndpoint is set, and on the SOAP binding once the signature of the
-// request is verified, as IdpLogoutRequest.Respondable describes.
+// failed: on the front channel once ResponseEndpoint is set, and on the SOAP binding once the requester is
+// authenticated, as IdpLogoutRequest.Respondable describes.
 func (req *IdpManageNameIDRequest) Respondable() bool {
 	if req.binding == SOAPBinding {
 		return req.verifiedEl != nil
@@ -266,8 +266,9 @@ func (req *IdpManageNameIDRequest) Validate() error {
 }
 
 // verifyRequester verifies the signature of the request, whose root element is given, against the service
-// provider of its Issuer, and assigns ServiceProviderMetadata, Request from the content that the signature
-// covers, and on the front channel ResponseEndpoint. It returns the URL of the endpoint of the identity provider
+// provider of its Issuer, or on the SOAP binding authenticates the transport of a request with none, and assigns
+// ServiceProviderMetadata, Request from the content that is authenticated, and on the front channel
+// ResponseEndpoint. It returns the URL of the endpoint of the identity provider
 // that the request was received at.
 func (req *IdpManageNameIDRequest) verifyRequester(root *etree.Element) (string, error) {
 	var err error
@@ -523,8 +524,9 @@ func (req *IdpManageNameIDRequest) answer(w http.ResponseWriter, err error) {
 // ServeSOAPManageNameID handles a SAML ManageNameIDRequest from a service provider on the SOAP binding, at
 // SOAPManageNameIDURL, and answers on the same connection with a signed ManageNameIDResponse in a SOAP envelope
 // (SAMLProfiles §4.5, SAMLBind §3.2). The request must carry an enveloped signature by its issuer, which is how
-// the requester authenticates itself (SAMLProfiles §4.5.3.1). It is otherwise handled as ServeManageNameID
-// describes.
+// the requester authenticates itself (SAMLProfiles §4.5.4.1), unless it has none and the SOAPRequesterAuthenticator
+// authenticates its issuer by the binding, which §4.5.4.1 also allows. It is otherwise handled as
+// ServeManageNameID describes.
 //
 // Every SAML message gets a ManageNameIDResponse: one that is not a ManageNameIDRequest gets Requester with
 // RequestUnsupported, and one that can't be verified Requester with RequestDenied. A request that is not a POST

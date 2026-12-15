@@ -824,7 +824,9 @@ func fingerprintFormat(fp []byte) (string, error) {
 //
 // It is signed if the service provider has a Key, with SignatureMethod or the default for the key, as the identity
 // provider must authenticate the sender before it returns a message that is meant for it (SAMLBind §3.6.5.2). Without a
-// Key, HTTPClient must authenticate the service provider, such as with a TLS client certificate.
+// Key, HTTPClient must authenticate the service provider, such as with a TLS client certificate, which SAMLProf §4.1.4.4
+// and §5.4.1 allow in place of the signature. The IdentityProvider of this package only accepts that when its
+// SOAPRequesterAuthenticator does, such as a TLSClientCertificateAuthenticator, and otherwise requires the signature.
 func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string) (*ArtifactResolve, error) {
 	req := ArtifactResolve{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),

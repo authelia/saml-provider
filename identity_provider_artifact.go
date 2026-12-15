@@ -527,10 +527,12 @@ type artifactResolveRequest struct {
 // resolved before, at any instance that shares the ReplayStore, and was issued for the service provider that
 // asks.
 //
-// The service provider must authenticate itself with an enveloped signature on the ArtifactResolve, from a
-// signing key in its metadata, as only the service provider that a response was issued to may be given it
-// (SAMLProf §4.1.4.4, SAMLBind §3.6.5.2). The ArtifactResponse is signed in turn (SAMLProf §5.4.2). The
-// exchange must also be confidential, so ArtifactResolutionURL must be served over TLS.
+// The service provider must authenticate itself, as only the service provider that a response was issued to may
+// be given it (SAMLProf §4.1.4.4, SAMLBind §3.6.5.2): with an enveloped signature on the ArtifactResolve, from a
+// signing key in its metadata, or by the binding, such as with a TLS client certificate, which the
+// SOAPRequesterAuthenticator must then accept, as SAMLProf §4.1.4.4 and §5.4.1 allow. The ArtifactResponse is
+// signed in turn (SAMLProf §5.4.2). The exchange must also be confidential, so ArtifactResolutionURL must be
+// served over TLS.
 //
 // SAMLCore §3.5.3 and SAMLBind §3.6.6 require that a request which is understood is answered with a Success
 // status whether or not it is given the message. So a request whose sender can't be authenticated, that is too
@@ -541,8 +543,8 @@ type artifactResolveRequest struct {
 // §6.5.3).
 //
 // A message that is not an ArtifactResolve gets Requester/RequestUnsupported, one that can't be parsed gets
-// Requester, one of another version gets VersionMismatch, and a failure to look up the service provider or of
-// either store gets Responder. A request that is not a POST gets StatusMethodNotAllowed, one that is not a SOAP
+// Requester, one of another version gets VersionMismatch, and a failure to look up the service provider, of the
+// SOAPRequesterAuthenticator or of either store gets Responder. A request that is not a POST gets StatusMethodNotAllowed, one that is not a SOAP
 // 1.1 envelope gets a Client fault, and a failure to sign or write the response gets a Server fault. If
 // ArtifactResolutionURL is not set, or there is no ArtifactStore, the answer is StatusNotFound.
 //
@@ -680,9 +682,9 @@ func (req *artifactResolveRequest) resolve() (*etree.Element, error) {
 	return doc.Root(), nil
 }
 
-// validate parses the ArtifactResolve, authenticates its sender by the enveloped signature, and checks the
-// content that the signature covers. The errors are those of resolve. They don't include anything from the
-// request until its signature is verified.
+// validate parses the ArtifactResolve, authenticates its sender by the enveloped signature or the transport, and
+// checks the content that is authenticated. The errors are those of resolve. They don't include anything from the
+// request until its sender is authenticated.
 func (req *artifactResolveRequest) validate() error {
 	// SAMLCore §3.5.3 has a request that is understood answered with success, so one that is not is Requester
 	// with no second-level status, and not the RequestDenied of a requester that is refused.
@@ -713,9 +715,9 @@ func (req *artifactResolveRequest) validate() error {
 
 	issuer := req.Request.Issuer.Value
 
-	// SAMLBind §3.6.5.2 and SAMLProf §4.1.4.4: the sender must be authenticated, which on this binding means a
-	// valid signature by a key in its metadata. SAMLCore §3.5.3: a requester that can't authenticate itself as
-	// the intended recipient gets an empty response.
+	// SAMLBind §3.6.5.2 and SAMLProf §4.1.4.4: the sender must be authenticated, by a valid signature by a key in
+	// its metadata or by the binding. SAMLCore §3.5.3: a requester that can't authenticate itself as the intended
+	// recipient gets an empty response.
 	metadata, verified, err := req.IDP.verifySOAPRequester(req.HTTPRequest, doc.Root(), issuer)
 	if err != nil {
 		if errors.Is(err, ErrServerError) {
