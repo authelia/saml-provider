@@ -860,9 +860,18 @@ idp := saml.NewIdentityProvider(store, config)
     `attribute_query`, `authn_query`, `assertion_id_request`, `name_id_management`, `name_id_mapping`, `metadata`,
     `metadata_refresh`, and the warnings `algorithm_fallback`, `session_termination`, `attribute_release`,
     `principal_unidentified`, `store`, `metadata_expired`, `status_detail`), `Outcome` (`success`, `warning`,
-    `failure`), `Err` (a `*StatusError`), `ServiceProvider`, `Verified`, `RequestID`, `SigningKeyID` and `Time`. The context is that
+    `failure`), `Err` (a `*StatusError`), `ServiceProvider`, `Verified`, `RequestID`, `SigningKeyID`, `Subject`,
+    `NameIDFormat`, `SessionIndex` and `Time`. The context is that
     of the HTTP request. `Verified` says whether the message was authenticated as one of that SP: until it is, and
     for an `AuthnRequest` that isn't signed, `ServiceProvider` is the `Issuer` that somebody sent.
+  - **Audit record of an assertion:** an `sso`, `idp_initiated_sso` or `ecp` event has the `Subject`, which is the
+    `Session.UserName` of the principal, once the `SessionProvider` has given the session, so that a request refused
+    after that says who it was for. A success also has the `NameIDFormat` and `SessionIndex` of the assertion that
+    was issued, as it was made and before any part of it was encrypted, so the event that proves the issuance is
+    enough for an audit line of who was asserted to which SP; together with `ServiceProvider`, `RequestID` and
+    `SigningKeyID`. The value of the `NameID` is not in the event, as a persistent or transient one is a secret
+    shared with the SP. `Subject` is personal data, and the default observer logs it with each success at the
+    level of information.
   - **Not every outcome is an error.** A logout that is answered with `Success` and `PartialLogout`, and an
     artifact that is answered with `Success` and no message, are results. They are reported with `warning`, and are
     never a `StatusError` that is returned. A request that the `SessionProvider` answers itself, such as with a

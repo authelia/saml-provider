@@ -1072,6 +1072,28 @@ func (req *IdpAuthnRequest) state() requestState {
 
 	state.signingKeyID = req.signing.signedWith()
 
+	if req.Session != nil {
+		state.subject = req.Session.UserName
+	}
+
+	return state
+}
+
+// issued returns state, for the successful answer to the request, with what the assertion that it issued says of its
+// subject.
+func (req *IdpAuthnRequest) issued(state requestState) requestState {
+	if req.Assertion == nil {
+		return state
+	}
+
+	if req.Assertion.Subject != nil && req.Assertion.Subject.NameID != nil {
+		state.nameIDFormat = req.Assertion.Subject.NameID.Format
+	}
+
+	if len(req.Assertion.AuthnStatements) != 0 {
+		state.sessionIndex = req.Assertion.AuthnStatements[0].SessionIndex
+	}
+
 	return state
 }
 
@@ -1133,7 +1155,7 @@ func (req *IdpAuthnRequest) respond(w http.ResponseWriter, session *Session, kin
 		return
 	}
 
-	idp.observe(req.HTTPRequest, req.state().event(kind, nil))
+	idp.observe(req.HTTPRequest, req.issued(req.state()).event(kind, nil))
 }
 
 // makeAssertion has the AssertionMaker make the assertion for session, and checks that it satisfies the Subject,
@@ -1325,7 +1347,13 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 	// provider, unless the SessionProvider refuses the principal with WriteErrorResponse. The service provider is
 	// the choice of the identity provider, so it is established once its metadata is found.
 	state := func() requestState {
-		return requestState{serviceProvider: serviceProviderID, verified: req.ServiceProviderMetadata != nil}
+		s := requestState{serviceProvider: serviceProviderID, verified: req.ServiceProviderMetadata != nil}
+
+		if req.Session != nil {
+			s.subject = req.Session.UserName
+		}
+
+		return s
 	}
 
 	fail := func(err *StatusError) {
@@ -1409,7 +1437,7 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	idp.observe(r, state().event(EventIDPInitiatedSSO, nil))
+	idp.observe(r, req.issued(state()).event(EventIDPInitiatedSSO, nil))
 }
 
 // IdpAuthnRequest is used by IdentityProvider to handle a single authentication request.

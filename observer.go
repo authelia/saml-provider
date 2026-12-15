@@ -167,6 +167,19 @@ type Event struct {
 	// message that the identity provider sent on its own account, such as a LogoutRequest, doesn't have it.
 	SigningKeyID string
 
+	// Subject is the Session.UserName of the principal that an event of EventSSO, EventIDPInitiatedSSO or EventECP is
+	// about, once the SessionProvider has given the session, so that a request which is then refused for a known
+	// principal says who it was. It is empty before then, and for every other kind of event. It is personal data.
+	Subject string
+
+	// NameIDFormat and SessionIndex are the Format of the NameID and the SessionIndex of the AuthnStatement of the
+	// assertion that a successful event of EventSSO, EventIDPInitiatedSSO or EventECP issued, so that the event which
+	// proves the issuance is enough for an audit record. Either is empty if the assertion has none, and both are
+	// empty for a failure, as nothing was issued, and for every other kind of event. The value of the NameID is not
+	// given, as that of a persistent or transient identifier is a secret shared with the service provider.
+	NameIDFormat string
+	SessionIndex string
+
 	// Time is when the event happened.
 	Time time.Time
 }
@@ -185,6 +198,18 @@ func (e Event) String() string {
 
 	if e.SigningKeyID != "" {
 		s += " signing_key_id=" + logToken(e.SigningKeyID)
+	}
+
+	if e.Subject != "" {
+		s += " subject=" + logToken(e.Subject)
+	}
+
+	if e.NameIDFormat != "" {
+		s += " name_id_format=" + logToken(e.NameIDFormat)
+	}
+
+	if e.SessionIndex != "" {
+		s += " session_index=" + logToken(e.SessionIndex)
 	}
 
 	if e.Err != nil {
@@ -215,6 +240,18 @@ func (e Event) LogValue() slog.Value {
 		attrs = append(attrs, slog.String("signing_key_id", e.SigningKeyID))
 	}
 
+	if e.Subject != "" {
+		attrs = append(attrs, slog.String("subject", e.Subject))
+	}
+
+	if e.NameIDFormat != "" {
+		attrs = append(attrs, slog.String("name_id_format", e.NameIDFormat))
+	}
+
+	if e.SessionIndex != "" {
+		attrs = append(attrs, slog.String("session_index", e.SessionIndex))
+	}
+
 	if e.Err != nil {
 		attrs = append(attrs, slog.Any("error", e.Err))
 	}
@@ -241,6 +278,18 @@ func (e Event) Fields() map[string]any {
 
 	if e.SigningKeyID != "" {
 		fields["signing_key_id"] = e.SigningKeyID
+	}
+
+	if e.Subject != "" {
+		fields["subject"] = e.Subject
+	}
+
+	if e.NameIDFormat != "" {
+		fields["name_id_format"] = e.NameIDFormat
+	}
+
+	if e.SessionIndex != "" {
+		fields["session_index"] = e.SessionIndex
 	}
 
 	if e.Err != nil {
@@ -333,6 +382,11 @@ type requestState struct {
 	// signingKeyID is the ID of the key that the answer was signed with, once it was.
 	signingKeyID string
 
+	// subject, nameIDFormat and sessionIndex are what Event describes, for a request for an assertion.
+	subject      string
+	nameIDFormat string
+	sessionIndex string
+
 	// respondable is whether a failure may be reported with everything the error has to say: on the front
 	// channel and for the Enhanced Client or Proxy profile, that the endpoint for the response was chosen from
 	// the metadata of the service provider, without which no SAML response is sent at all; on the SOAP
@@ -353,6 +407,13 @@ func (s requestState) event(kind EventKind, err error) Event {
 		SigningKeyID:    s.signingKeyID,
 	}
 
+	// Only the events of a request for an assertion say who it is for. A warning about the same request, such as of
+	// EventStore or EventStatusDetail, doesn't.
+	assertion := kind == EventSSO || kind == EventIDPInitiatedSSO || kind == EventECP
+	if assertion {
+		event.Subject = s.subject
+	}
+
 	// Until the requester is established its entity ID is the Issuer of the message, which anyone can make as long
 	// as the request allows.
 	if !s.verified {
@@ -361,6 +422,8 @@ func (s requestState) event(kind EventKind, err error) Event {
 
 	if err != nil {
 		event.Outcome, event.Err = OutcomeFailure, ToStatusError(err)
+	} else if assertion {
+		event.NameIDFormat, event.SessionIndex = s.nameIDFormat, s.sessionIndex
 	}
 
 	return event
