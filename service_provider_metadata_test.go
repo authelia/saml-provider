@@ -187,8 +187,12 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 		return d
 	}
 
-	withUse := descriptor(nil, "https://sp.example.com/acs")
-	withUse.KeyDescriptors = []KeyDescriptor{{Use: "other"}}
+	withUse := func(use string) SPSSODescriptor {
+		d := descriptor(nil, "https://sp.example.com/acs")
+		d.KeyDescriptors = []KeyDescriptor{{Use: use}}
+
+		return d
+	}
 
 	for name, tc := range map[string]struct {
 		insecure    bool
@@ -198,7 +202,12 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 		insecureErr bool
 	}{
 		"https":                 {descriptors: []SPSSODescriptor{descriptor(nil, "https://sp.example.com/acs")}},
-		"unrecognized key use":  {descriptors: []SPSSODescriptor{withUse}, err: "other"},
+		"unrecognized key use":  {descriptors: []SPSSODescriptor{withUse("other")}, err: "other"},
+		"key use both":          {descriptors: []SPSSODescriptor{withUse("both")}, err: "both"},
+		"key use of other case": {descriptors: []SPSSODescriptor{withUse("Encryption")}, err: "Encryption"},
+		"encryption key use":    {descriptors: []SPSSODescriptor{withUse("encryption")}},
+		"signing key use":       {descriptors: []SPSSODescriptor{withUse("signing")}},
+		"key without use":       {descriptors: []SPSSODescriptor{withUse("")}},
 		"no descriptors":        {err: "no service provider metadata"},
 		"expired":               {entity: before, descriptors: []SPSSODescriptor{descriptor(nil, "https://sp.example.com/acs")}, err: "expired"},
 		"http only":             {descriptors: []SPSSODescriptor{descriptor(nil, "http://sp.example.com/acs")}, insecureErr: true},

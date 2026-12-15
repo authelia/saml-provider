@@ -109,8 +109,7 @@ type Session struct {
 }
 
 // SessionProvider is an interface used by IdentityProvider to determine the
-// Session associated with a request. For an example implementation, see
-// GetSession in the example/idp/samlidp package.
+// Session associated with a request. See the example of [NewIdentityProvider].
 type SessionProvider interface {
 	// GetSession returns the remote user session associated with the http.Request.
 	//

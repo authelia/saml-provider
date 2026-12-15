@@ -51,9 +51,6 @@ linters:
           - godoclint
         path: _test\.go$
       - linters:
-          - forbidigo
-        path: example/
-      - linters:
           - gosec
         path: identity_provider_logout_propagation\.go$
         text: G710
@@ -80,7 +77,6 @@ linters:
       - third_party$
       - builtin$
       - examples$
-      - example/(service\.go|trivial/.*\.go|idp/idp\.go)$
       - internal/dsig/.*\.go$
 issues:
   max-issues-per-linter: 0
