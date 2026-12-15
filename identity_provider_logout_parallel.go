@@ -18,7 +18,8 @@ import (
 // and a cookie with SameSite=Lax or Strict, keep its session cookie from it, and many service providers refuse to be
 // framed. Only a service provider which ends its session by the NameID and SessionIndex of the LogoutRequest, and
 // which allows framing, is logged out this way. Any other may answer Success with its session still alive, or never
-// answer. The identity provider finds the logout by its RelayState and needs no cookie of its own.
+// answer. The identity provider finds the logout by its RelayState and needs no cookie of its own. A ParallelLogoutPolicy
+// chooses which participants that is, and the others are visited in turn through the browser after the page.
 type ParallelLogoutHandler interface {
 	// WriteParallelLogout completes r with the page that sends every request of logout to its participant. The page
 	// must later have the browser call a handler of the application, at the top level, which calls
@@ -29,6 +30,16 @@ type ParallelLogoutHandler interface {
 	// LogoutResponse of a participant, in its frame, once its outcome is recorded.
 	WriteParallelLogoutFrame(ctx context.Context, w http.ResponseWriter, r *http.Request, frame *ParallelLogoutFrame)
 }
+
+// ParallelLogoutPolicy is set in IdentityProviderConfig.ParallelLogoutPolicy. It reports whether participant, a
+// service provider with that metadata which is reached on the front channel, is sent its LogoutRequest from the page
+// of the ParallelLogoutHandler. If not, it is sent its request through the browser in turn, as in a sequential logout,
+// once FinishParallelLogout is called, so that a service provider which refuses to be framed, or which needs its own
+// cookie to find the session, can still be logged out (SAMLProfiles §4.4.3.3 leaves the binding of each request to
+// the capability of the participant and the availability of the user agent). The participant is a copy, which the
+// policy must not keep. A participant reached only on the SOAP binding is logged out over SOAP and the policy is not
+// asked of it.
+type ParallelLogoutPolicy func(ctx context.Context, participant *LogoutParticipant, metadata *EntityDescriptor) bool
 
 // ParallelLogout is what a ParallelLogoutHandler sends from its page: a signed LogoutRequest for every participant
 // of the logout that is reached on the front channel. A participant reached only on the SOAP binding has been logged
@@ -70,15 +81,17 @@ type ParallelLogoutFrame struct {
 	// Participant is the participant that answered, with its outcome.
 	Participant LogoutParticipant
 
-	// Pending is how many participants have not answered yet.
+	// Pending is how many participants that were sent their request from the page have not answered yet. A participant
+	// that the ParallelLogoutPolicy refused is not counted, as it is visited after the page.
 	Pending int
 }
 
 // startParallelLogout sends a LogoutRequest to every pending participant at once, through handler. A participant
 // reached only on the SOAP binding is logged out during this request, and one that can't be sent a request is skipped,
-// or failed if its request can't be signed. The state is saved before handler writes, and the logout is finished at
-// once if no participant is left to answer. It returns an error only if nothing has been written to w, as
-// continueLogout does.
+// or failed if its request can't be signed. One that the ParallelLogoutPolicy refuses is left pending, without a
+// request, for FinishParallelLogout to visit. The state is saved before handler writes. If no request is sent from the
+// page, the logout continues as a sequential one, which finishes it at once if no participant is pending. It returns an
+// error only if nothing has been written to w, as continueLogout does.
 func (idp *IdentityProvider) startParallelLogout(w http.ResponseWriter, r *http.Request, provider LogoutStateProvider, state *LogoutState, handler ParallelLogoutHandler) error {
 	state.Parallel = true
 
@@ -86,6 +99,8 @@ func (idp *IdentityProvider) startParallelLogout(w http.ResponseWriter, r *http.
 		requests  []ParallelLogoutRequest
 		exchanges []*soapLogoutExchange
 	)
+
+	policy := idp.Config.GetParallelLogoutPolicy(requestContext(r))
 
 	for i := range state.Participants {
 		participant := &state.Participants[i]
@@ -113,6 +128,10 @@ func (idp *IdentityProvider) startParallelLogout(w http.ResponseWriter, r *http.
 			continue
 		}
 
+		if asked := *participant; policy != nil && !policy(requestContext(r), &asked, metadata) {
+			continue
+		}
+
 		request, err := idp.makeLogoutRequest(r, state, participant, metadata, endpoint)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
@@ -137,7 +156,9 @@ func (idp *IdentityProvider) startParallelLogout(w http.ResponseWriter, r *http.
 	}
 
 	if len(requests) == 0 {
-		return idp.finishLogout(w, r, provider, state, false)
+		state.Parallel = false
+
+		return idp.continueLogout(w, r, provider, state)
 	}
 
 	if err := saveLogoutState(r, provider, state); errors.Is(err, ErrLogoutStateConflict) {
@@ -248,7 +269,7 @@ func (idp *IdentityProvider) serveParallelLogoutResponse(w http.ResponseWriter, 
 				idp.observeLogoutParticipant(r, state, participant, true, resp.statusError())
 			}
 
-			idp.writeParallelLogoutFrame(w, r, &ParallelLogoutFrame{StateID: state.ID, Participant: *participant, Pending: state.pending()})
+			idp.writeParallelLogoutFrame(w, r, &ParallelLogoutFrame{StateID: state.ID, Participant: *participant, Pending: state.unanswered()})
 
 			return
 		}
@@ -299,17 +320,34 @@ func (s *LogoutState) pending() int {
 	return n
 }
 
+// unanswered returns how many participants have an outstanding LogoutRequest.
+func (s *LogoutState) unanswered() int {
+	n := 0
+
+	for i := range s.Participants {
+		if s.Participants[i].Outcome == LogoutOutcomePending && s.Participants[i].RequestID != "" {
+			n++
+		}
+	}
+
+	return n
+}
+
 // FinishParallelLogout ends the parallel logout with the ID that ParallelLogout.StateID gave, which the page of the
 // ParallelLogoutHandler calls for at the top level once every frame has answered, or when it stops waiting. Every
-// participant that has not answered is Failed with ErrNoLogoutResponse as its Reason, so that the logout is partial,
-// and a response that arrives later is refused. The logout is then finished as a sequential one is: the service
-// provider that started it is sent its LogoutResponse, or else the LogoutResultHandler is called, or the browser is
-// redirected to the return URL.
+// participant that was sent its request from the page and has not answered is Failed with ErrNoLogoutResponse as its
+// Reason, so that the logout is partial, and a response that arrives later is refused.
+//
+// If the ParallelLogoutPolicy refused any participant, the logout then continues as a sequential one: the state is
+// saved as no longer parallel, and the browser is sent to each of those participants in turn, whose responses
+// ServeSLO handles, as without a ParallelLogoutHandler. Otherwise the logout is finished as a sequential one is: the
+// service provider that started it is sent its LogoutResponse, or else the LogoutResultHandler is called, or the
+// browser is redirected to the return URL.
 //
 // It returns an error, having written nothing, if there is no LogoutStateProvider, if the logout is unknown, which
 // wraps [os.ErrNotExist] and includes one that has expired or was finished already, if it is not parallel, if
 // another request changed it at the same moment, which wraps ErrLogoutStateConflict, or if it can't be saved as
-// finished, so that it can't be finished twice.
+// finished or as no longer parallel, so that it can't be finished twice.
 func (idp *IdentityProvider) FinishParallelLogout(w http.ResponseWriter, r *http.Request, stateID string) error {
 	provider := idp.Store.GetLogoutStateProvider(requestContext(r))
 	if provider == nil {
@@ -333,14 +371,24 @@ func (idp *IdentityProvider) FinishParallelLogout(w http.ResponseWriter, r *http
 	var unanswered []int
 
 	for i := range state.Participants {
-		if participant := &state.Participants[i]; participant.Outcome == LogoutOutcomePending {
+		if participant := &state.Participants[i]; participant.Outcome == LogoutOutcomePending && participant.RequestID != "" {
 			participant.Outcome, participant.Reason, participant.RequestID = LogoutOutcomeFailed, ErrNoLogoutResponse.Error(), ""
 
 			unanswered = append(unanswered, i)
 		}
 	}
 
-	if err = idp.finishLogout(w, r, provider, state, true); err != nil {
+	if state.pending() == 0 {
+		err = idp.finishLogout(w, r, provider, state, true)
+	} else {
+		state.Parallel = false
+
+		if err = saveLogoutState(r, provider, state); err != nil {
+			err = fmt.Errorf("cannot save the logout state as no longer parallel: %w", err)
+		}
+	}
+
+	if err != nil {
 		return err
 	}
 
@@ -349,5 +397,9 @@ func (idp *IdentityProvider) FinishParallelLogout(w http.ResponseWriter, r *http
 			ErrServerError.WithDebug(ErrNoLogoutResponse.Error()).WithWrap(ErrNoLogoutResponse))
 	}
 
-	return nil
+	if state.Finished {
+		return nil
+	}
+
+	return idp.continueLogout(w, r, provider, state)
 }

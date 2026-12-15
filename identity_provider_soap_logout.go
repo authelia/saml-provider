@@ -2,6 +2,7 @@ package saml
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -295,6 +296,86 @@ func (idp *IdentityProvider) soapLogoutStatus(r *http.Request, req *IdpLogoutReq
 	idp.backChannelLogout(r, state)
 
 	return state.status(), nil
+}
+
+// BackChannelLogout logs every participant of the sessions out over SOAP, without a browser, for an application which
+// ends a session that no request is about, such as one that has expired or that an administrator ended. This is the
+// logout that SAMLProfiles §4.4.3.2 lets the identity provider initiate, and SAMLCore §3.7.3.2 for reasons other than
+// a LogoutRequest, propagated on the synchronous binding of SAMLProfiles §4.4.3.3 and SAMLBind §3.2.
+//
+// The participants of the sessions are closed and read through the SessionParticipantProvider, which is required, so
+// that no assertion is issued for them that the logout won't reach. Each service provider and NameID is then sent a
+// signed LogoutRequest at a SingleLogoutService of its metadata on the SOAP binding, as ServeSOAPLogout does, and the
+// LogoutResponse it answers with is verified. A participant that has no such service, whose metadata can't be found
+// or whose NameID can't be encrypted to it is Skipped, as it can't be reached without a browser. The requests are not
+// cancelled with ctx, as the participants are already closed, but HTTPClient bounds them.
+//
+// It ends no session and calls no LogoutSessionProvider, and saves no LogoutState: the state that it returns only
+// records the Outcome and Reason of each participant, and SessionTerminated is not set. A participant that was not
+// logged out can be tried again with BackChannelLogoutParticipant. The logout is reported to the Observer as one
+// EventLogout, with a PartialLogout warning if any participant was not logged out, after an EventLogoutPropagation for
+// each participant.
+//
+// It returns an error, having sent nothing, if there is no SessionParticipantProvider. If the participants of a
+// session can't be read it still logs out those of the sessions before it, whose participants are already closed and
+// can't be read again, and returns their state with the error; the state is nil if there were none.
+func (idp *IdentityProvider) BackChannelLogout(ctx context.Context, sessions []*Session) (*LogoutState, error) {
+	provider := idp.Store.GetSessionParticipantProvider(ctx)
+	if provider == nil {
+		return nil, errors.New("the identity provider has no SessionParticipantProvider")
+	}
+
+	r, err := idp.ownRequest(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	participants, err := closeSessionParticipants(r, provider, sessions)
+	if err != nil && len(participants) == 0 {
+		return nil, err
+	}
+
+	state := newLogoutState(ctx, idp, participants, "")
+
+	idp.reportedBackChannelLogout(r, state)
+
+	return state, err
+}
+
+// BackChannelLogoutParticipant sends participant, such as one that BackChannelLogout did not log out, a new
+// LogoutRequest over SOAP, as BackChannelLogout does, and returns it with the Outcome and Reason of that request. Its
+// NameID, NameIDEncrypted and SessionIndexes are sent as they are, whatever its Outcome, Reason and RequestID were. The
+// request expires after LogoutStateLifetime, as the requests of a logout do. Nothing is closed, ended or saved, and
+// the logout is reported to the Observer as BackChannelLogout reports one.
+func (idp *IdentityProvider) BackChannelLogoutParticipant(ctx context.Context, participant LogoutParticipant) LogoutParticipant {
+	participant.Outcome, participant.Reason, participant.RequestID = LogoutOutcomePending, "", ""
+
+	state := newLogoutState(ctx, idp, nil, "")
+	state.Participants = []LogoutParticipant{participant}
+
+	r, err := idp.ownRequest(ctx)
+	if err != nil {
+		r = (&http.Request{Method: http.MethodGet, Header: http.Header{}}).WithContext(ctx)
+
+		idp.skipLogoutParticipant(r, state, &state.Participants[0], err)
+	}
+
+	idp.reportedBackChannelLogout(r, state)
+
+	return state.Participants[0]
+}
+
+// reportedBackChannelLogout is backChannelLogout of a logout that the identity provider initiated, which it reports
+// as an EventLogout once every participant has an outcome.
+func (idp *IdentityProvider) reportedBackChannelLogout(r *http.Request, state *LogoutState) {
+	idp.backChannelLogout(r, state)
+
+	status := Status{StatusCode: StatusCode{Value: StatusSuccess}}
+	if !state.propagated() {
+		status.StatusCode.StatusCode = &StatusCode{Value: StatusPartialLogout}
+	}
+
+	idp.observe(r, logoutStatusEvent(state.requestState(), status, nil))
 }
 
 // backChannelLogout logs every pending participant of state out over SOAP; one without a usable SOAP endpoint, or

@@ -294,6 +294,141 @@ func TestSequentialLogoutIsTheDefault(t *testing.T) {
 	}
 }
 
+func TestParallelLogoutPolicyVisitsRefusedParticipantsAfterTheFrames(t *testing.T) {
+	f, handler := newParallelLogoutFixture(t)
+
+	type asked struct {
+		participant LogoutParticipant
+		metadata    string
+	}
+
+	var calls []asked
+
+	f.test.Config().ParallelLogoutPolicy = func(_ context.Context, participant *LogoutParticipant, metadata *EntityDescriptor) bool {
+		calls = append(calls, asked{participant: *participant, metadata: metadata.EntityID})
+
+		return participant.ServiceProviderEntityID != f.b.MetadataURL.String()
+	}
+
+	w := f.startLogout(t)
+	assert.Equal(t, http.StatusOK, w.Code)
+
+	require.Len(t, calls, 2)
+	assert.Equal(t, f.a.MetadataURL.String(), calls[0].metadata)
+	assert.Equal(t, f.a.MetadataURL.String(), calls[0].participant.ServiceProviderEntityID)
+	assert.Equal(t, "alice", calls[0].participant.NameID.Value)
+	assert.Equal(t, f.b.MetadataURL.String(), calls[1].metadata)
+
+	require.Len(t, handler.logouts, 1)
+	logout := handler.logouts[0]
+	require.Len(t, logout.Requests, 1)
+	assert.Equal(t, f.a.MetadataURL.String(), logout.Requests[0].ServiceProviderEntityID)
+
+	state := f.provider.states[logout.StateID]
+	require.NotNil(t, state)
+	assert.True(t, state.Parallel)
+	assert.NotEmpty(t, state.Participants[0].RequestID)
+	assert.Equal(t, LogoutOutcomePending, state.Participants[1].Outcome)
+	assert.Empty(t, state.Participants[1].RequestID)
+
+	w = serveSLO(f.test, respondAsSP(t, f.a, parallelLogoutLocation(t, logout.Requests[0])))
+	assert.Equal(t, http.StatusAccepted, w.Code)
+	require.Len(t, handler.frames, 1)
+	assert.Equal(t, 0, handler.frames[0].Pending)
+
+	w = httptest.NewRecorder()
+	require.NoError(t, f.test.IDP.FinishParallelLogout(w, httptest.NewRequest(http.MethodGet, "/logout/done", nil), logout.StateID))
+	assert.Nil(t, f.provider.result)
+
+	state = f.provider.states[logout.StateID]
+	require.NotNil(t, state)
+	assert.False(t, state.Parallel)
+	assert.Equal(t, 1, outstandingIndex(state))
+
+	err := f.test.IDP.FinishParallelLogout(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/logout/done", nil), logout.StateID)
+	assert.ErrorContains(t, err, "not parallel")
+
+	w = serveSLO(f.test, respondAsSP(t, f.b, sentLogoutRequest(t, w)))
+	assert.Equal(t, http.StatusNoContent, w.Code)
+
+	require.NotNil(t, f.provider.result)
+	assert.False(t, f.provider.result.Partial())
+	assert.Equal(t, map[string]LogoutOutcome{
+		f.a.MetadataURL.String(): LogoutOutcomeSuccess,
+		f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+	}, participantOutcomes(f.provider.result.Participants))
+	assert.Len(t, f.provider.states, 0)
+	assert.Equal(t, 1, f.provider.finished)
+}
+
+func TestParallelLogoutPolicyFailsOnlyTheFramesThatDidNotAnswer(t *testing.T) {
+	f, handler := newParallelLogoutFixture(t)
+	f.test.Config().ParallelLogoutPolicy = func(_ context.Context, participant *LogoutParticipant, _ *EntityDescriptor) bool {
+		return participant.ServiceProviderEntityID == f.a.MetadataURL.String()
+	}
+
+	f.startLogout(t)
+	require.Len(t, handler.logouts, 1)
+
+	w := httptest.NewRecorder()
+	require.NoError(t, f.test.IDP.FinishParallelLogout(w, httptest.NewRequest(http.MethodGet, "/logout/done", nil), handler.logouts[0].StateID))
+
+	w = serveSLO(f.test, respondAsSP(t, f.b, sentLogoutRequest(t, w)))
+	assert.Equal(t, http.StatusNoContent, w.Code)
+
+	require.NotNil(t, f.provider.result)
+	assert.True(t, f.provider.result.Partial())
+	assert.Equal(t, LogoutOutcomeFailed, f.provider.result.Participants[0].Outcome)
+	assert.Equal(t, ErrNoLogoutResponse.Error(), f.provider.result.Participants[0].Reason)
+	assert.Equal(t, LogoutOutcomeSuccess, f.provider.result.Participants[1].Outcome)
+}
+
+func TestParallelLogoutPolicyRefusingEveryParticipantIsSequential(t *testing.T) {
+	f, handler := newParallelLogoutFixture(t)
+	f.test.Config().ParallelLogoutPolicy = func(context.Context, *LogoutParticipant, *EntityDescriptor) bool { return false }
+
+	w := f.startLogout(t)
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Empty(t, handler.logouts)
+
+	require.Len(t, f.provider.states, 1)
+
+	for _, state := range f.provider.states {
+		assert.False(t, state.Parallel)
+		assert.Equal(t, 0, outstandingIndex(state))
+	}
+
+	w = serveSLO(f.test, respondAsSP(t, f.a, sentLogoutRequest(t, w)))
+	assert.Equal(t, http.StatusFound, w.Code)
+
+	w = serveSLO(f.test, respondAsSP(t, f.b, sentLogoutRequest(t, w)))
+	assert.Equal(t, http.StatusNoContent, w.Code)
+	require.NotNil(t, f.provider.result)
+	assert.False(t, f.provider.result.Partial())
+}
+
+func TestParallelLogoutPolicyIsNotAskedOfSOAPParticipants(t *testing.T) {
+	f, handler := newParallelLogoutFixture(t)
+
+	server, recorder := soapLogoutSP(t, f.b, nil)
+	f.test.Config().HTTPClient = server.Client()
+
+	var asked []string
+
+	f.test.Config().ParallelLogoutPolicy = func(_ context.Context, participant *LogoutParticipant, _ *EntityDescriptor) bool {
+		asked = append(asked, participant.ServiceProviderEntityID)
+
+		return true
+	}
+
+	w := f.startLogout(t)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, []string{f.a.MetadataURL.String()}, asked)
+	assert.Len(t, recorder.Received(), 1)
+	require.Len(t, handler.logouts, 1)
+	assert.Len(t, handler.logouts[0].Requests, 1)
+}
+
 type recordingParallelLogoutHandler struct {
 	logouts []*ParallelLogout
 	frames  []*ParallelLogoutFrame

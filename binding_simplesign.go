@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -209,38 +210,143 @@ func postBindingForm(signingContext *dsig.SigningContext, binding, parameter str
 	return message, *signature, nil
 }
 
-// writeResponseForm writes the form that posts the signed message el to the destination of the service provider, as a
-// SAMLResponse on binding, which is HTTP-POST or HTTP-POST-SimpleSign. Nothing is written if it returns an error from
-// making the form.
-func (idp *IdentityProvider) writeResponseForm(w http.ResponseWriter, r *http.Request, serviceProvider string, signingContext *dsig.SigningContext, binding, destination, relayState string, el *etree.Element) error {
+// MessageForm is a message that the identity provider sends to a service provider through the browser, in a form that
+// posts it on the HTTP-POST or HTTP-POST-SimpleSign binding: a LogoutRequest, a LogoutResponse or a
+// ManageNameIDResponse. IdentityProviderConfig.MessageFormWriter is given it to write the page.
+//
+// The page must be an XHTML document with a form whose action is URL and whose method is POST, and which has a hidden
+// control named Parameter with the value Message, and one named RelayState with the value RelayState if a RelayState is
+// to be sent (SAMLBind §3.5.4). On HTTP-POST-SimpleSign it must also have the controls SigAlg and Signature with the
+// values of Signature (SimpleSign §2.5). The values must be escaped for XHTML. How the form is submitted is up to the
+// page, as long as the service provider needs nothing else to process the message.
+type MessageForm struct {
+	// ServiceProviderEntityID is the entity ID of the service provider that the message is for. It is empty for a
+	// LogoutResponse to a service provider that is no longer known, which is still answered.
+	ServiceProviderEntityID string
+
+	// Binding is HTTP-POST or HTTP-POST-SimpleSign.
+	Binding string
+
+	// URL is the endpoint of the service provider that the form posts to.
+	URL string
+
+	// Parameter is the name of the control of the message: SAMLRequest for a request and SAMLResponse for a response
+	// (SAMLBind §3.5.4).
+	Parameter string
+
+	// Message is the signed message in base64.
+	Message string
+
+	// RelayState is the RelayState to post with the message. When Signature is set and RelayState is empty the form
+	// must not have the control, as the signature covers it if it is there.
+	RelayState string
+
+	// Signature is the SimpleSignature of a message on the HTTP-POST-SimpleSign binding, and is empty on HTTP-POST.
+	Signature SimpleSignature
+}
+
+// newMessageForm returns the form that posts the signed message el to the destination of the service provider, in the
+// control named parameter on binding, which is HTTP-POST or HTTP-POST-SimpleSign.
+func newMessageForm(signingContext *dsig.SigningContext, serviceProvider, binding, parameter, destination, relayState string, el *etree.Element) (MessageForm, error) {
+	message, signature, err := postBindingForm(signingContext, binding, parameter, el, relayState)
+	if err != nil {
+		return MessageForm{}, err
+	}
+
+	return MessageForm{
+		ServiceProviderEntityID: serviceProvider,
+		Binding:                 binding,
+		URL:                     destination,
+		Parameter:               parameter,
+		Message:                 message,
+		RelayState:              relayState,
+		Signature:               signature,
+	}, nil
+}
+
+// messageFormWriter returns the function that writes the page of form: the MessageFormWriter, or else the page that
+// LogoutRequestFormTemplate renders for a request and ResponseFormTemplate for a response. A template is rendered now,
+// so that its failure is an error before anything is written or saved.
+func (idp *IdentityProvider) messageFormWriter(r *http.Request, form MessageForm) (func(w http.ResponseWriter) error, error) {
 	ctx := requestContext(r)
 
-	message, signature, err := postBindingForm(signingContext, binding, "SAMLResponse", el, relayState)
+	if write := idp.Config.GetMessageFormWriter(ctx); write != nil {
+		return func(w http.ResponseWriter) error {
+			return write(w, r, form)
+		}, nil
+	}
+
+	var (
+		page bytes.Buffer
+		err  error
+	)
+
+	if form.Parameter == "SAMLRequest" {
+		tmpl := idp.Config.GetLogoutRequestFormTemplate(ctx)
+		if tmpl == nil {
+			tmpl = defaultLogoutRequestFormTemplate
+		}
+
+		err = tmpl.Execute(&page, IdpLogoutRequestForm{
+			URL:         form.URL,
+			SAMLRequest: form.Message,
+			RelayState:  form.RelayState,
+			SigAlg:      form.Signature.SigAlg,
+			Signature:   form.Signature.Signature,
+		})
+	} else {
+		tmpl := idp.Config.GetResponseFormTemplate(ctx)
+		if tmpl == nil {
+			tmpl = defaultResponseFormTemplate
+		}
+
+		err = tmpl.Execute(&page, IdpAuthnRequestForm{
+			URL:          form.URL,
+			SAMLResponse: form.Message,
+			RelayState:   form.RelayState,
+			SigAlg:       form.Signature.SigAlg,
+			Signature:    form.Signature.Signature,
+		})
+	}
+
 	if err != nil {
+		return nil, err
+	}
+
+	return func(w http.ResponseWriter) error {
+		_, err := w.Write(page.Bytes())
+
 		return err
-	}
+	}, nil
+}
 
-	tmpl := idp.Config.GetResponseFormTemplate(ctx)
-	if tmpl == nil {
-		tmpl = defaultResponseFormTemplate
-	}
-
-	var body bytes.Buffer
-	if err = tmpl.Execute(&body, IdpAuthnRequestForm{
-		URL:          destination,
-		SAMLResponse: message,
-		RelayState:   relayState,
-		SigAlg:       signature.SigAlg,
-		Signature:    signature.Signature,
-	}); err != nil {
-		return err
-	}
-
-	idp.traceSent(r, binding, serviceProvider, el, nil)
-
+// sendMessageForm writes the page of form, which carries el, with write, which messageFormWriter returned, after the
+// headers that stop it from being cached (SAMLBind §3.5.5.1). The MessageObserver is shown el unless write wrote
+// nothing, which its error then wraps ErrResponseNotBuilt to say.
+func (idp *IdentityProvider) sendMessageForm(w http.ResponseWriter, r *http.Request, form MessageForm, el *etree.Element, write func(w http.ResponseWriter) error) error {
 	setNoCacheHeaders(w)
 
-	_, err = w.Write(body.Bytes())
+	err := write(w)
+	if !errors.Is(err, ErrResponseNotBuilt) {
+		idp.traceSent(r, form.Binding, form.ServiceProviderEntityID, el, nil)
+	}
 
 	return err
+}
+
+// writeResponseForm writes the form that posts the signed message el to the destination of the service provider, as a
+// SAMLResponse on binding, which is HTTP-POST or HTTP-POST-SimpleSign, with the MessageFormWriter or
+// ResponseFormTemplate. The error wraps ErrResponseNotBuilt if nothing was written.
+func (idp *IdentityProvider) writeResponseForm(w http.ResponseWriter, r *http.Request, serviceProvider string, signingContext *dsig.SigningContext, binding, destination, relayState string, el *etree.Element) error {
+	form, err := newMessageForm(signingContext, serviceProvider, binding, "SAMLResponse", destination, relayState, el)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
+	}
+
+	write, err := idp.messageFormWriter(r, form)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
+	}
+
+	return idp.sendMessageForm(w, r, form, el, write)
 }

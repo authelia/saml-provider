@@ -523,6 +523,8 @@ type propagationSessionProvider struct {
 	closed          map[string]bool
 	participantsErr error
 
+	participantsErrSession string
+
 	sessionParticipantsErr error
 	terminateErr           error
 
@@ -571,7 +573,7 @@ func (p *propagationSessionProvider) AddSessionParticipant(_ context.Context, se
 func (p *propagationSessionProvider) CloseSessionParticipants(_ context.Context, session *Session) ([]SessionParticipant, error) {
 	p.calls = append(p.calls, "participants "+session.ID)
 
-	if p.participantsErr != nil {
+	if p.participantsErr != nil && (p.participantsErrSession == "" || p.participantsErrSession == session.ID) {
 		return nil, p.participantsErr
 	}
 

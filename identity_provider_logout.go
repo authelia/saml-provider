@@ -569,7 +569,7 @@ func (req *IdpLogoutRequest) answer(w http.ResponseWriter, status Status, reason
 }
 
 // writeResponse is WriteResponse, which completes the HTTP request with a StatusInternalServerError, or a Server
-// fault on the SOAP binding, if it fails.
+// fault on the SOAP binding, if it fails. On the front channel nothing more is written once the page has started.
 func (req *IdpLogoutRequest) writeResponse(w http.ResponseWriter, status Status) error {
 	err := req.WriteResponse(w, status)
 
@@ -577,7 +577,7 @@ func (req *IdpLogoutRequest) writeResponse(w http.ResponseWriter, status Status)
 	case err == nil:
 	case req.binding == SOAPBinding:
 		writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
-	default:
+	case errors.Is(err, ErrResponseNotBuilt):
 		req.IDP.writeHTTPError(w, req.HTTPRequest, ErrServerError.WithDebugError(err))
 	}
 
@@ -1242,20 +1242,21 @@ func (req *IdpLogoutRequest) MakeResponse(status Status) *LogoutResponse {
 
 // WriteResponse writes a signed LogoutResponse with the given status to the SLOEndpoint, which
 // Validate assigns. On the HTTP-Redirect binding the signature is in the query, as SAMLBind §3.4.4.1
-// requires, and on the HTTP-POST binding it is enveloped. On the HTTP-POST-SimpleSign binding there is one in the
-// form as well as the enveloped one. A request on the SOAP binding is answered on w in a SOAP envelope, with an
-// enveloped signature.
+// requires, and on the HTTP-POST binding it is enveloped, in the form that the MessageFormWriter or
+// ResponseFormTemplate writes. On the HTTP-POST-SimpleSign binding there is one in the form as well as the enveloped
+// one. A request on the SOAP binding is answered on w in a SOAP envelope, with an enveloped signature.
 //
 // It returns an error, before anything is signed or written, if SLOEndpoint is not set on a binding other than SOAP,
-// such as because Validate was not called or failed, or if it has another binding than those.
+// such as because Validate was not called or failed, or if it has another binding than those. An error wraps
+// ErrResponseNotBuilt if nothing was written, so that the request can still be answered with an HTTP error.
 func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status) error {
 	if req.binding != SOAPBinding {
 		if req.SLOEndpoint == nil {
-			return errors.New("the request has no single logout service endpoint: call Validate first")
+			return fmt.Errorf("%w: the request has no single logout service endpoint: call Validate first", ErrResponseNotBuilt)
 		}
 
 		if binding := req.SLOEndpoint.Binding; binding != HTTPRedirectBinding && binding != HTTPPostBinding && binding != HTTPPostSimpleSignBinding {
-			return fmt.Errorf("unsupported binding %s", binding)
+			return fmt.Errorf("%w: unsupported binding %s", ErrResponseNotBuilt, binding)
 		}
 	}
 
@@ -1263,42 +1264,38 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 
 	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing))
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}
 
 	if req.binding == SOAPBinding {
 		el, err := signMessageEnveloped(signingContext, response)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 
 		return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), el, nil)
 	}
 
-	setNoCacheHeaders(w)
-
-	switch req.SLOEndpoint.Binding {
-	case HTTPRedirectBinding:
+	if req.SLOEndpoint.Binding == HTTPRedirectBinding {
 		el := response.Element()
 
 		u, err := redirectURLWithContext(response.Destination, "SAMLResponse", el, req.RelayState, signingContext)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 
 		req.IDP.traceSent(req.HTTPRequest, HTTPRedirectBinding, traceEntityID(req.ServiceProviderMetadata), el, nil)
 
+		setNoCacheHeaders(w)
 		http.Redirect(w, req.HTTPRequest, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 		return nil
-	case HTTPPostBinding, HTTPPostSimpleSignBinding:
-		el, err := signMessageEnveloped(signingContext, response)
-		if err != nil {
-			return err
-		}
-
-		return req.IDP.writeResponseForm(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
-	default:
-		return fmt.Errorf("unsupported binding %s", req.SLOEndpoint.Binding)
 	}
+
+	el, err := signMessageEnveloped(signingContext, response)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
+	}
+
+	return req.IDP.writeResponseForm(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
 }

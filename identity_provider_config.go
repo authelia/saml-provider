@@ -212,6 +212,12 @@ type IdentityProviderConfig struct {
 	// the other through the browser, which is the default. See ParallelLogoutHandler for when that works.
 	ParallelLogoutHandler ParallelLogoutHandler
 
+	// ParallelLogoutPolicy, if it is set with a ParallelLogoutHandler, chooses the participants of a parallel logout
+	// that are sent their LogoutRequest from the page of the handler. Every other participant reached on the front
+	// channel is visited in turn through the browser once the page has finished, as without a ParallelLogoutHandler.
+	// If it is nil every such participant is sent its request from the page.
+	ParallelLogoutPolicy ParallelLogoutPolicy
+
 	// ResponseFormTemplate renders the form of a message that is posted to a service provider in SAMLResponse, with an
 	// IdpAuthnRequestForm. It must post SAMLResponse and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and
 	// Signature, as IdpAuthnRequestForm describes. Defaults to a form which does.
@@ -224,11 +230,27 @@ type IdentityProviderConfig struct {
 	//
 	// WriteResponse calls it from PublishResponse, so it isn't called with an assertion once a logout of the session has
 	// begun, and with the headers already set that stop the page from being cached (SAMLBind §3.5.5.1). It isn't called on the
-	// HTTP-Artifact binding, for the SOAP envelope of the Enhanced Client or Proxy profile, or for a logout message.
+	// HTTP-Artifact binding, for the SOAP envelope of the Enhanced Client or Proxy profile, or for a logout message or a
+	// ManageNameIDResponse, which MessageFormWriter writes.
 	//
 	// An error must wrap ErrResponseNotBuilt if nothing was written, and the request is then answered with an error
 	// instead. After any other error nothing more is written.
 	ResponseFormWriter func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error
+
+	// MessageFormWriter, if it is not nil, writes the page that posts every other message that the identity provider
+	// sends through the browser on the HTTP-POST or HTTP-POST-SimpleSign binding, in place of ResponseFormTemplate and
+	// LogoutRequestFormTemplate: a LogoutRequest that propagates a logout, the LogoutResponse to a LogoutRequest, and
+	// the ManageNameIDResponse to a ManageNameIDRequest. r is the request of the browser that the page answers. It is
+	// for an application that renders the form in a page of its own, or sets headers such as a Content-Security-Policy
+	// with a nonce for each request. The page must post the form as MessageForm describes, and nothing in it may change.
+	//
+	// It is called with the headers already set that stop the page from being cached (SAMLBind §3.5.5.1), and for a
+	// LogoutRequest once the LogoutState that it belongs to has been saved.
+	//
+	// An error must wrap ErrResponseNotBuilt if nothing was written. A response is then answered with an HTTP error
+	// instead, and a LogoutRequest fails its participant and every other pending one, so that the logout is finished
+	// at once, as when the request can't be signed. After any other error nothing more is written.
+	MessageFormWriter func(w http.ResponseWriter, r *http.Request, form MessageForm) error
 
 	// LogoutRequestFormTemplate renders the HTTP-POST form of a LogoutRequest, with an IdpLogoutRequestForm.
 	// It must post SAMLRequest and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and Signature. Defaults to
@@ -725,6 +747,11 @@ func (c *IdentityProviderConfig) GetLogoutResultHandler(_ context.Context) Logou
 	return c.LogoutResultHandler
 }
 
+// GetParallelLogoutPolicy implements LogoutConfigProvider.
+func (c *IdentityProviderConfig) GetParallelLogoutPolicy(_ context.Context) ParallelLogoutPolicy {
+	return c.ParallelLogoutPolicy
+}
+
 // GetLogoutNameIDValueOnly implements LogoutConfigProvider.
 func (c *IdentityProviderConfig) GetLogoutNameIDValueOnly(_ context.Context) bool {
 	return c.LogoutNameIDValueOnly
@@ -853,6 +880,11 @@ func (c *IdentityProviderConfig) GetResponseFormTemplate(_ context.Context) *tem
 // GetResponseFormWriter implements ResponseConfigProvider.
 func (c *IdentityProviderConfig) GetResponseFormWriter(_ context.Context) func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error {
 	return c.ResponseFormWriter
+}
+
+// GetMessageFormWriter implements ResponseConfigProvider.
+func (c *IdentityProviderConfig) GetMessageFormWriter(_ context.Context) func(w http.ResponseWriter, r *http.Request, form MessageForm) error {
+	return c.MessageFormWriter
 }
 
 // GetLogoutRequestFormTemplate implements ResponseConfigProvider.

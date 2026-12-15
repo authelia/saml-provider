@@ -206,13 +206,15 @@ func (idp *IdentityProvider) manageNameIDResponseEndpoint(ctx context.Context, m
 
 // writeFrontChannelResponse sends the signed message to destination through the browser, as a SAMLResponse on
 // binding. On the HTTP-Redirect binding the signature is in the query, as SAMLBind §3.4.4.1 requires, and on
-// the HTTP-POST binding it is enveloped. On the HTTP-POST-SimpleSign binding there is one in the form as well as the
-// enveloped one. The destination must be an endpoint from metadata which passed CheckServiceProviderEndpoint. It is
-// signed with the algorithms that the IssuancePolicy gives for the service provider with that metadata.
+// the HTTP-POST binding it is enveloped, in the form that the MessageFormWriter or ResponseFormTemplate writes. On the
+// HTTP-POST-SimpleSign binding there is one in the form as well as the enveloped one. The destination must be an
+// endpoint from metadata which passed CheckServiceProviderEndpoint. It is signed with the algorithms that the
+// IssuancePolicy gives for the service provider with that metadata. An error wraps ErrResponseNotBuilt if nothing was
+// written.
 func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r *http.Request, metadata *EntityDescriptor, exchange *signingExchange, binding, destination, relayState string, message signableMessage) error {
 	signingContext, err := idp.exchangeSigningContext(r, metadata, exchange)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}
 
 	switch binding {
@@ -221,7 +223,7 @@ func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r 
 
 		u, err := redirectURLWithContext(destination, "SAMLResponse", el, relayState, signingContext)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 
 		idp.traceSent(r, HTTPRedirectBinding, traceEntityID(metadata), el, nil)
@@ -233,12 +235,12 @@ func (idp *IdentityProvider) writeFrontChannelResponse(w http.ResponseWriter, r 
 	case HTTPPostBinding, HTTPPostSimpleSignBinding:
 		el, err := signMessageEnveloped(signingContext, message)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 
 		return idp.writeResponseForm(w, r, traceEntityID(metadata), signingContext, binding, destination, relayState, el)
 	default:
-		return fmt.Errorf("unsupported binding %s", binding)
+		return fmt.Errorf("%w: unsupported binding %s", ErrResponseNotBuilt, binding)
 	}
 }
 

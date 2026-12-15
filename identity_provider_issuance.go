@@ -146,7 +146,8 @@ type Issuance struct {
 // IssuanceRequest describes what an IssuancePolicy is asked about: a Response of single sign-on, or another
 // message that the identity provider signs for a service provider.
 type IssuanceRequest struct {
-	// HTTPRequest is the request being served.
+	// HTTPRequest is the request being served. During BackChannelLogout and BackChannelLogoutParticipant, which serve
+	// none, it is one of the identity provider's own making, to its LogoutURL, with the context they were given.
 	HTTPRequest *http.Request
 
 	// ServiceProviderMetadata is the metadata of the service provider that the message is for.
