@@ -12,7 +12,6 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
-	"authelia.com/provider/saml/internal/xmlrv"
 )
 
 // soapFault is a SOAP 1.1 Fault.
@@ -30,107 +29,6 @@ type soapRequest struct {
 	Headers  []*etree.Element // Children of Header.
 	Body     []byte           // The single SAML message, serialized standalone with its in-scope namespaces.
 	Message  *etree.Element   // Root of Body re-parsed.
-}
-
-// parseSOAPEnvelope validates buf with xmlrv, parses it, checks the Envelope and Body, and returns the envelope
-// document, the header blocks, and the one Body child detached with its in-scope namespaces.
-func parseSOAPEnvelope(buf []byte) (*etree.Document, []*etree.Element, *etree.Element, error) {
-	if err := xmlrv.Validate(buf); err != nil {
-		return nil, nil, nil, fmt.Errorf("%w: %w", errSOAPNotXML, err)
-	}
-
-	doc := etree.NewDocument()
-
-	if err := doc.ReadFromBytes(buf); err != nil {
-		return nil, nil, nil, errSOAPNotXML
-	}
-
-	root := doc.Root()
-
-	if root == nil || root.Tag != "Envelope" || root.NamespaceURI() != soapEnvelopeNS {
-		return nil, nil, nil, errSOAPNotEnvelope
-	}
-
-	var (
-		header, body *etree.Element
-	)
-
-	for _, child := range root.ChildElements() {
-		if child.NamespaceURI() != soapEnvelopeNS {
-			continue
-		}
-
-		switch child.Tag {
-		case "Header":
-			if header == nil {
-				header = child
-			}
-		case "Body":
-			if body == nil {
-				body = child
-			}
-		}
-	}
-
-	if body == nil {
-		return nil, nil, nil, errSOAPNoBody
-	}
-
-	children := body.ChildElements()
-
-	if len(children) != 1 {
-		return nil, nil, nil, errSOAPBodyChildren
-	}
-
-	var headers []*etree.Element
-
-	if header != nil {
-		headers = header.ChildElements()
-	}
-
-	return doc, headers, detachSOAPBodyChild(children[0]), nil
-}
-
-// detachSOAPBodyChild copies el and declares on the copy every namespace in scope for el that the copy does not
-// already declare, the nearest declaration winning.
-func detachSOAPBodyChild(el *etree.Element) *etree.Element {
-	c := el.Copy()
-
-	declared := make(map[string]bool)
-
-	for _, attr := range c.Attr {
-		if name, ok := soapNamespaceDeclaration(attr); ok {
-			declared[name] = true
-		}
-	}
-
-	for p := el.Parent(); p != nil; p = p.Parent() {
-		for _, attr := range p.Attr {
-			name, ok := soapNamespaceDeclaration(attr)
-			if !ok || declared[name] {
-				continue
-			}
-
-			declared[name] = true
-
-			c.Attr = append(c.Attr, etree.Attr{Space: attr.Space, Key: attr.Key, Value: attr.Value})
-		}
-	}
-
-	return c
-}
-
-// soapNamespaceDeclaration returns the declared prefix (empty for the default namespace) and true if attr is an
-// xmlns or xmlns:p declaration.
-func soapNamespaceDeclaration(attr etree.Attr) (string, bool) {
-	switch {
-	case attr.Space == "" && attr.Key == "xmlns":
-		return "", true
-	case attr.Space == "xmlns":
-		return attr.Key, true
-	default:
-		return "", false
-	}
 }
 
 // readSOAPRequest reads a POSTed SOAP request. The method is checked by the caller.
@@ -184,44 +82,6 @@ func readSOAPRequestError(r *http.Request, understood []xml.Name) (*soapRequest,
 	return &soapRequest{Envelope: envelope, Headers: headers, Body: body, Message: parsed.Root()}, nil
 }
 
-// soapHeaderMustBeUnderstood returns true if the header block is addressed to this node, is marked
-// mustUnderstand, and is not one of the understood names.
-func soapHeaderMustBeUnderstood(header *etree.Element, understood []xml.Name) bool {
-	if !soapHeaderAttrIsTrue(header, "mustUnderstand") {
-		return false
-	}
-
-	if actor := soapHeaderAttr(header, "actor"); actor != "" && actor != soapActorNext {
-		return false
-	}
-
-	name := xml.Name{Space: header.NamespaceURI(), Local: header.Tag}
-
-	for _, u := range understood {
-		if u == name {
-			return false
-		}
-	}
-
-	return true
-}
-
-func soapHeaderAttr(header *etree.Element, local string) string {
-	for _, attr := range header.Attr {
-		if attr.Key == local && attr.Space != "" && attr.Space != "xmlns" && attr.NamespaceURI() == soapEnvelopeNS {
-			return attr.Value
-		}
-	}
-
-	return ""
-}
-
-func soapHeaderAttrIsTrue(header *etree.Element, local string) bool {
-	v := soapHeaderAttr(header, local)
-
-	return v == "1" || v == "true"
-}
-
 // receiveSOAPRequest answers a non-POST with 405 and a bad envelope with a fault, and returns false in both
 // cases, which it reports as the failure of the operation of the kind. These are the errors of SOAP itself,
 // which SAMLBind §3.2.3.3 has answered with a fault, before there is a SAML message to answer with a status.
@@ -251,15 +111,6 @@ func (idp *IdentityProvider) receiveSOAPRequest(w http.ResponseWriter, r *http.R
 	return req, true
 }
 
-func newSOAPEnvelope() (*etree.Document, *etree.Element) {
-	doc := etreeutils.NewDocument()
-
-	envelope := doc.CreateElement("soapenv:Envelope")
-	envelope.CreateAttr("xmlns:soapenv", soapEnvelopeNS)
-
-	return doc, envelope
-}
-
 func writeSOAPDocument(w http.ResponseWriter, status int, doc *etree.Document) error {
 	buf, err := doc.WriteToBytes()
 	if err != nil {
@@ -280,26 +131,9 @@ func writeSOAPBytes(w http.ResponseWriter, status int, buf []byte) error {
 	return err
 }
 
-// newSOAPResponse returns a SOAP envelope carrying the header blocks, if any, and the message.
-func newSOAPResponse(headers []*etree.Element, message *etree.Element) *etree.Document {
-	doc, envelope := newSOAPEnvelope()
-
-	if len(headers) != 0 {
-		header := envelope.CreateElement("soapenv:Header")
-
-		for _, h := range headers {
-			header.AddChild(h.Copy())
-		}
-	}
-
-	envelope.CreateElement("soapenv:Body").AddChild(message.Copy())
-
-	return doc
-}
-
 // writeSOAPResponse writes a 200 SOAP envelope carrying the header blocks, if any, and the message.
 func writeSOAPResponse(w http.ResponseWriter, headers []*etree.Element, message *etree.Element) error {
-	return writeSOAPDocument(w, http.StatusOK, newSOAPResponse(headers, message))
+	return writeSOAPDocument(w, http.StatusOK, newSOAPMessage(headers, message))
 }
 
 // writeSOAPFault writes a 500 SOAP envelope carrying the fault.

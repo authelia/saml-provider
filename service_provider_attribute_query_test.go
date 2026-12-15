@@ -298,7 +298,7 @@ func TestSPAttributeQueryTransport(t *testing.T) {
 		},
 		"not XML": {
 			func(*http.Request) (*http.Response, error) { return httpAnswer(http.StatusOK, "no"), nil },
-			ErrMalformedRequest, "invalid xml",
+			ErrMalformedRequest, "not a SOAP 1.1 Envelope",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -326,7 +326,7 @@ func TestSPAttributeQueryLimitsResponseSize(t *testing.T) {
 
 	_, err := f.sp.QueryAttributes(context.Background(), f.nameID)
 	assert.ErrorIs(t, err, ErrAttributeQuery)
-	assert.ErrorContains(t, err, "too large")
+	assert.ErrorContains(t, err, "larger than 1024 bytes")
 }
 
 func TestSPAttributeQueryUsesTheContext(t *testing.T) {
@@ -834,7 +834,7 @@ func (a *attributeAnswer) element(t *testing.T, f *attributeQueryFixture) *etree
 func (a *attributeAnswer) bytes(t *testing.T, f *attributeQueryFixture) []byte {
 	t.Helper()
 
-	buf, err := newSOAPResponse(nil, a.element(t, f)).WriteToBytes()
+	buf, err := newSOAPMessage(nil, a.element(t, f)).WriteToBytes()
 	require.NoError(t, err)
 
 	return buf

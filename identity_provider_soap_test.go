@@ -36,6 +36,21 @@ func TestReadSOAPRequest(t *testing.T) {
 			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"></soapenv:Envelope>`, nil, "Client", 0,
 		},
 		{"ShouldRejectTwoBodyChildren", "text/xml", soapTestEnvelope("", soapTestMessage+soapTestMessage), nil, "Client", 0},
+		{
+			"ShouldRejectTwoBodies", "text/xml",
+			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Body>` + soapTestMessage + `</soapenv:Body></soapenv:Envelope>`,
+			nil, "Client", 0,
+		},
+		{
+			"ShouldRejectHeaderAfterBody", "text/xml",
+			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Header/></soapenv:Envelope>`,
+			nil, "Client", 0,
+		},
+		{
+			"ShouldRejectTwoHeaders", "text/xml",
+			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Header/><soapenv:Header/><soapenv:Body>` + soapTestMessage + `</soapenv:Body></soapenv:Envelope>`,
+			nil, "Client", 0,
+		},
 		{"ShouldRejectTextOnlyBody", "text/xml", soapTestEnvelope("", "text"), nil, "Client", 0},
 		{
 			"ShouldRejectOversizedBody", "text/xml",
