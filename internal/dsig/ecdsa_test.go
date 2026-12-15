@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/pem"
@@ -17,11 +16,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestValidateECDSAAcceptsXmlsec1Signature(t *testing.T) {
@@ -129,20 +129,10 @@ func TestSignAndValidateECDSARoundTrip(t *testing.T) {
 	for name, curve := range curves {
 		for _, method := range methods {
 			t.Run(name+"/"+method, func(t *testing.T) {
-				key, err := ecdsa.GenerateKey(curve, rand.Reader)
-				require.NoError(t, err)
-				template := &x509.Certificate{
-					SerialNumber: big.NewInt(1),
-					Subject:      pkix.Name{CommonName: "test"},
-					NotBefore:    time.Now().Add(-time.Hour),
-					NotAfter:     time.Now().Add(time.Hour),
-				}
-				der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-				require.NoError(t, err)
-				cert, err := x509.ParseCertificate(der)
-				require.NoError(t, err)
+				key := testcert.ECDSA(t, curve)
+				cert := testcert.New(t, key)
 
-				ctx, err := NewSigningContext(key, [][]byte{der})
+				ctx, err := NewSigningContext(key, [][]byte{cert.Raw})
 				require.NoError(t, err)
 				ctx.Canonicalizer = MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
 				require.NoError(t, ctx.SetSignatureMethod(method))

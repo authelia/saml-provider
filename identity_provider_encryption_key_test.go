@@ -4,12 +4,10 @@ import (
 	"context"
 	"crypto"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // The digest of a key hint, which identifies a certificate and protects nothing.
 	"crypto/sha256"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/xml"
 	"io"
@@ -24,6 +22,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestIDPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
@@ -712,22 +712,12 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 func encryptionTestCertificate(t *testing.T, key crypto.Signer, commonName string, edit func(*x509.Certificate)) *x509.Certificate {
 	t.Helper()
 
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: commonName},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
+	options := []testcert.Option{testcert.CommonName(commonName)}
 	if edit != nil {
-		edit(template)
+		options = append(options, edit)
 	}
 
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return cert
+	return testcert.New(t, key, options...)
 }
 
 func encryptionTestPair(t *testing.T, i int, commonName string) DecryptionKey {

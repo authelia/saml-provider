@@ -9,10 +9,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"errors"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +19,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestIDPEncryptionCertificatePolicy(t *testing.T) {
@@ -248,19 +248,7 @@ type spCertTemplate struct {
 func makeSPCert(t *testing.T, tmpl spCertTemplate) *x509.Certificate {
 	t.Helper()
 
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp.example.com"},
-		NotBefore:    tmpl.notBefore,
-		NotAfter:     tmpl.notAfter,
-		KeyUsage:     tmpl.keyUsage,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, tmpl.key.Public(), tmpl.key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return cert
+	return testcert.New(t, tmpl.key, testcert.CommonName("sp.example.com"), testcert.Validity(tmpl.notBefore, tmpl.notAfter), testcert.KeyUsage(tmpl.keyUsage))
 }
 
 func spCertRequest(idp *IdentityProvider, cert *x509.Certificate, keys ...KeyDescriptor) *IdpAuthnRequest {

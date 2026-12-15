@@ -5,12 +5,8 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/rsa"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/xml"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestIDPMetadataPublishesTheAlgorithmsItAccepts(t *testing.T) {
@@ -362,21 +359,8 @@ func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
 
-			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-			require.NoError(t, err)
-
-			template := &x509.Certificate{
-				SerialNumber: big.NewInt(1),
-				Subject:      pkix.Name{CommonName: "idp"},
-				NotBefore:    time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
-				NotAfter:     time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
-			}
-
-			der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-			require.NoError(t, err)
-
-			certificate, err := x509.ParseCertificate(der)
-			require.NoError(t, err)
+			key := testcert.ECDSA(t, elliptic.P256())
+			certificate := testcert.New(t, key, testcert.CommonName("idp"), testcert.Validity(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)))
 
 			apply(&test.IDP, key)
 			test.Config().SigningKeys[0].Certificate = certificate

@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"math/big"
 	"net/http"
@@ -23,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestValidateAcceptsSignedRedirect(t *testing.T) {
@@ -526,19 +526,8 @@ func serviceProviderWithOtherKey(t *testing.T, test *IdentityProviderTest) Servi
 func ecdsaServiceProvider(t *testing.T, test *IdentityProviderTest) *ecdsa.PrivateKey {
 	t.Helper()
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp"},
-		NotBefore:    test.SPCertificate.NotBefore.Add(-time.Hour),
-		NotAfter:     test.SPCertificate.NotAfter,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	test.SP.Certificate, err = x509.ParseCertificate(der)
-	require.NoError(t, err)
+	key := testcert.ECDSA(t, elliptic.P256())
+	test.SP.Certificate = testcert.New(t, key, testcert.CommonName("sp"), testcert.Validity(test.SPCertificate.NotBefore.Add(-time.Hour), test.SPCertificate.NotAfter))
 
 	return key
 }

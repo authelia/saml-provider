@@ -259,12 +259,7 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 			require.NotNil(t, err)
 
 			if tc.reason != "" {
-				private := err
-				if invalid, ok := err.(*InvalidResponseError); ok {
-					private = invalid.PrivateErr
-				}
-
-				assert.ErrorContains(t, private, tc.reason)
+				assert.ErrorContains(t, privateError(err), tc.reason)
 			}
 		})
 	}

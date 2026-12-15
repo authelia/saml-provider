@@ -63,7 +63,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 					_, err = sp.ParseResponse(req, nil)
 					require.NotNil(t, err)
 					assert.Equal(t, int32(0), hits.Load())
-					assert.ErrorContains(t, err.(*InvalidResponseError).PrivateErr, "HTTP status")
+					assert.ErrorContains(t, privateError(err), "HTTP status")
 				})
 			}
 		})
@@ -114,7 +114,7 @@ func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
 			_, err := sp.ParseResponse(req, nil)
 			require.NotNil(t, err)
 
-			reason := err.(*InvalidResponseError).PrivateErr
+			reason := privateError(err)
 			if tc.tooMuch {
 				assert.ErrorContains(t, reason, "too large")
 			} else {
@@ -140,7 +140,7 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 		start := time.Now()
 		_, err := sp.ParseResponse(req, nil)
 		require.NotNil(t, err)
-		assert.ErrorContains(t, err.(*InvalidResponseError).PrivateErr, "cannot resolve artifact")
+		assert.ErrorContains(t, privateError(err), "cannot resolve artifact")
 		assert.True(t, time.Since(start) < 5*time.Second)
 	})
 

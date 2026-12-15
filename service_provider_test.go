@@ -403,7 +403,7 @@ func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
 		assertion, err := s.ParseResponse(&req, []string{"id-6d976cdde8e76df5df0a8ff58148fc0b7ec6796d"})
 		require.Error(t, err)
 		assert.Nil(t, assertion)
-		assert.ErrorContains(t, err.(*InvalidResponseError).PrivateErr, "not covered by a verified signature")
+		assert.ErrorContains(t, privateError(err), "not covered by a verified signature")
 	}
 }
 
@@ -526,7 +526,7 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 		_, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		assert.NotNil(t, err)
 
-		realErr := err.(*InvalidResponseError).PrivateErr
+		realErr := privateError(err)
 		assert.EqualError(t, realErr,
 			"cannot validate signature on Response: Signature could not be verified")
 	}
@@ -540,7 +540,7 @@ func TestSPCanParseResponse(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.CapturedSamlResponse))
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	require.Error(t, err)
-	assert.ErrorContains(t, err.(*InvalidResponseError).PrivateErr, "not covered by a verified signature")
+	assert.ErrorContains(t, privateError(err), "not covered by a verified signature")
 
 	req = http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
@@ -689,7 +689,7 @@ func TestServiceProviderMismatchedDestinationsWithSignaturePresent(t *testing.T)
 	bytes, _ := test.responseDom(t).WriteToBytes()
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(bytes))
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"https://15661444.ngrok.io/saml2/acs\", requested \"https://wrong/saml2/acs\", acs \"https://wrong/saml2/acs\")")
 }
 
@@ -704,7 +704,7 @@ func TestDestinationMatchesCurrentUrlButNotAcsUrlWithSignaturePresent(t *testing
 
 	assertion, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	if err != nil {
-		t.Logf("%s", err.(*InvalidResponseError).PrivateErr)
+		t.Logf("%s", privateError(err))
 	}
 
 	assert.NoError(t, err)
@@ -722,7 +722,7 @@ func TestDestinationMatchesAcsUrlButNotCurrentUrlWithSignaturePresent(t *testing
 
 	assertion, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	if err != nil {
-		t.Logf("%s", err.(*InvalidResponseError).PrivateErr)
+		t.Logf("%s", privateError(err))
 	}
 
 	assert.NoError(t, err)
@@ -757,7 +757,7 @@ func TestSPMismatchedDestinationsWithNoSignaturePresent(t *testing.T) {
 	bytes, _ := test.responseDom(t).WriteToBytes()
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(bytes))
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"https://wrong/saml2/acs\", requested \"https://15661444.ngrok.io/saml2/acs\", acs \"https://15661444.ngrok.io/saml2/acs\")")
 }
 
@@ -1399,7 +1399,7 @@ func TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert(t *testing.T) {
 
 	_, err := s.ParseResponse(&req, []string{"id-3992f74e652d89c3cf1efd6c7e472abaac9bc917"})
 	if err != nil {
-		assert.NoError(t, err.(*InvalidResponseError).PrivateErr)
+		assert.NoError(t, privateError(err))
 	}
 
 	assert.NoError(t, err)
@@ -1421,7 +1421,7 @@ func TestSPRealWorldAssertionSignedNotResponse(t *testing.T) {
 
 	_, err := s.ParseResponse(&req, []string{"id-3992f74e652d89c3cf1efd6c7e472abaac9bc917"})
 	if err != nil {
-		assert.NoError(t, err.(*InvalidResponseError).PrivateErr)
+		assert.NoError(t, privateError(err))
 	}
 
 	assert.NoError(t, err)
@@ -1454,7 +1454,7 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 
 	assertion, err := s.ParseResponse(&req, []string{"ONELOGIN_4fee3b046395c4e751011e97f8900b5273d56685"})
 	if err != nil {
-		t.Logf("%s", err.(*InvalidResponseError).PrivateErr)
+		t.Logf("%s", privateError(err))
 	}
 
 	assert.NoError(t, err)
@@ -1643,7 +1643,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	}
 
 	assertion, err := sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"cannot validate signature on ArtifactResponse: cannot find any signing certificate in the IDP SSO descriptor")
 	assert.Nil(t, assertion)
 
@@ -1651,7 +1651,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	assert.NoError(t, err)
 
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"http://localhost:8000/saml/acs\", requested \"https://example.com/saml2/acs\", acs \"https://example.com/saml2/acs\")")
 	assert.Nil(t, assertion)
 
@@ -1660,7 +1660,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	setTestNow(t, time.Date(2022, time.August, 17, 10, 26, 57, 0, time.UTC))
 
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"response expired at 2021-08-17 10:28:50.146 +0000 UTC")
 	assert.Nil(t, assertion)
 
@@ -1669,7 +1669,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	sp.MaxClockSkew = 20 * 365 * 24 * time.Hour
 
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"cannot validate signature on ArtifactResponse: Cert is not valid at this time")
 	assert.Nil(t, assertion)
 
@@ -1679,29 +1679,29 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 
 	wrongReqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c8"
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, wrongReqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"`InResponseTo` does not match the artifact request ID (expected id-218eb155248f7db7c85fe4e2709a3f17a70d09c8)")
 	assert.Nil(t, assertion)
 
 	wrongPossibleReqIDs := []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b95"}
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, wrongPossibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"`InResponseTo` does not match any of the possible request IDs (expected [id-f3c7bc7d626a4ededa6028b718e5252c6e770b95])")
 	assert.Nil(t, assertion)
 
 	sp.Key = mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey)
 	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"failed to decrypt EncryptedAssertion: failed to decrypt key from response: certificate does not match provided key")
 	assert.Nil(t, assertion)
 
 	assertion, err = sp.ParseXMLArtifactResponse([]byte("<!-- no xml root -->"), possibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"invalid xml: no root")
 	assert.Nil(t, assertion)
 
 	assertion, err = sp.ParseXMLArtifactResponse([]byte("<invalid xml"), possibleReqIDs, reqID, sp.AcsURL)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"invalid xml: XML syntax error on line 1: unexpected EOF")
 	assert.Nil(t, assertion)
 }
@@ -1720,12 +1720,12 @@ func TestParseBadXMLResponse(t *testing.T) {
 	}
 
 	assertion, err := sp.ParseXMLResponse([]byte("<!-- no xml root -->"), []string{}, mustParseURL("http://test.com"))
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"invalid xml: no root")
 	assert.Nil(t, assertion)
 
 	assertion, err = sp.ParseXMLResponse([]byte("<invalid xml"), []string{}, mustParseURL("http://test.com"))
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"invalid xml: XML syntax error on line 1: unexpected EOF")
 	assert.Nil(t, assertion)
 }
@@ -1744,7 +1744,7 @@ func TestMultipleAssertions(t *testing.T) {
 	profile, err := s.ParseResponse(&req, []string{"id-3992f74e652d89c3cf1efd6c7e472abaac9bc917"})
 
 	require.Error(t, err)
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not 2")
 	assert.Nil(t, profile)
 }
@@ -1785,24 +1785,24 @@ func TestSPInvalidResponses(t *testing.T) {
 	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
 	req.PostForm.Set("SAMLResponse", "???")
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"cannot parse base64: illegal base64 data at input byte 0")
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString([]byte("<hello>World!</hello>")))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"cannot unmarshal response: expected element type <Response> but have <hello>")
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"wrongRequestID"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"`InResponseTo` does not match any of the possible request IDs (expected [wrongRequestID])")
 
 	setTestNow(t, time.Date(2016, time.November, 30, 20, 57, 9, 0, time.UTC))
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"response expired at 2015-12-01 01:57:51.375 +0000 UTC")
 
 	setTestNow(t, fixtureNow)
@@ -1811,7 +1811,7 @@ func TestSPInvalidResponses(t *testing.T) {
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"response Issuer does not match the IDP metadata (expected \"http://snakeoil.com\")")
 
 	s.IDPMetadata.EntityID = "https://idp.testshib.org/idp/shibboleth"
@@ -1835,7 +1835,7 @@ func TestSPInvalidResponses(t *testing.T) {
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"cannot validate signature on Assertion: cannot parse certificate: illegal base64 data at input byte 4")
 
 	s.IDPMetadata.IDPSSODescriptors[0].KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data = "aW52YWxpZA=="
@@ -1843,7 +1843,7 @@ func TestSPInvalidResponses(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 
-	assert.EqualError(t, err.(*InvalidResponseError).PrivateErr,
+	assert.EqualError(t, privateError(err),
 		"cannot validate signature on Assertion: x509: malformed certificate")
 }
 

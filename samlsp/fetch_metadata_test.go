@@ -3,11 +3,7 @@ package samlsp
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestFetchMetadata(t *testing.T) {
@@ -85,19 +82,8 @@ func TestParseMetadataRefusesExpired(t *testing.T) {
 }
 
 func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	now := time.Now()
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "idp"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
+	key := testcert.RSA(t)
+	cert := testcert.New(t, key, testcert.CommonName("idp"))
 
 	idp := saml.NewIdentityProvider(&saml.IdentityProviderStore{}, &saml.IdentityProviderConfig{
 		SigningKeys: []saml.SigningKey{{Signer: key, Certificate: cert}},

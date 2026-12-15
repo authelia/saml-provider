@@ -1,21 +1,16 @@
 package samlsp
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestNewWithEncryptionKeys(t *testing.T) {
@@ -58,19 +53,7 @@ func TestInvalidEncryptionKeysAreAnError(t *testing.T) {
 func newEncryptionPair(t *testing.T) saml.DecryptionKey {
 	t.Helper()
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	key := testcert.RSA(t)
 
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "encryption"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return saml.DecryptionKey{Certificate: cert, Key: key}
+	return saml.DecryptionKey{Certificate: testcert.New(t, key, testcert.CommonName("encryption")), Key: key}
 }

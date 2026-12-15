@@ -8,10 +8,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"errors"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -28,6 +26,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -632,19 +631,7 @@ var ecdhKey = sync.OnceValues(func() (*ecdsa.PrivateKey, *x509.Certificate) {
 		panic(err)
 	}
 
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp.example.com"},
-		NotBefore:    time.Unix(0, 0),
-		NotAfter:     time.Now().Add(100 * 365 * 24 * time.Hour),
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		panic(err)
-	}
-
-	cert, err := x509.ParseCertificate(der)
+	cert, err := testcert.Create(key, testcert.CommonName("sp.example.com"), testcert.Validity(time.Unix(0, 0), time.Now().Add(100*365*24*time.Hour)))
 	if err != nil {
 		panic(err)
 	}
@@ -714,19 +701,7 @@ var negotiationKey = sync.OnceValues(func() (*rsa.PrivateKey, *x509.Certificate)
 		panic(err)
 	}
 
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp.example.com"},
-		NotBefore:    time.Unix(0, 0),
-		NotAfter:     time.Now().Add(100 * 365 * 24 * time.Hour),
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		panic(err)
-	}
-
-	cert, err := x509.ParseCertificate(der)
+	cert, err := testcert.Create(key, testcert.CommonName("sp.example.com"), testcert.Validity(time.Unix(0, 0), time.Now().Add(100*365*24*time.Hour)))
 	if err != nil {
 		panic(err)
 	}
