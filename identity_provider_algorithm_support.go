@@ -39,28 +39,6 @@ func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *E
 	}
 }
 
-// The signature methods that are negotiated with a service provider, for each type of key, and the digests. Those
-// of SHA-1 are not among them: the Metadata Profile for Algorithm Support §2.6 warns that metadata can be used to
-// step down to a weaker algorithm than the parties support, so a service provider is only signed for with SHA-1
-// when the operator chose it, in the SignatureMethods of a SigningKey or in an IssuancePolicy.
-var (
-	negotiatedRSASignatureMethods = []string{
-		dsig.RSASHA256SignatureMethod,
-		dsig.RSASHA384SignatureMethod,
-		dsig.RSASHA512SignatureMethod,
-	}
-	negotiatedECDSASignatureMethods = []string{
-		dsig.ECDSASHA256SignatureMethod,
-		dsig.ECDSASHA384SignatureMethod,
-		dsig.ECDSASHA512SignatureMethod,
-	}
-	negotiatedDigestMethods = []string{
-		dsig.SHA256DigestMethod,
-		dsig.SHA384DigestMethod,
-		dsig.SHA512DigestMethod,
-	}
-)
-
 // negotiationNote is why the signature method, or else the digest method, of a message is not one that the
 // metadata of its service provider lists, although it lists some.
 type negotiationNote struct {

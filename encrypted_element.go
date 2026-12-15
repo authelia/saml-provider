@@ -20,25 +20,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-const (
-	samlAssertionNamespace = "urn:oasis:names:tc:SAML:2.0:assertion"
-	xmlencNamespace        = "http://www.w3.org/2001/04/xmlenc#"
-
-	// xmlencElementType is the Type of an EncryptedData which replaces an element, the only one SAMLCore §6.1
-	// allows.
-	xmlencElementType = "http://www.w3.org/2001/04/xmlenc#Element"
-
-	// maxEncryptedKeys is the most EncryptedKey elements of an EncryptedData that are tried, so that an
-	// encrypted element can't be made to cost an unbounded number of private key operations.
-	maxEncryptedKeys = 4
-)
-
-// EncryptedNameIDFormat is the Format of a NameIDPolicy which requests that the identifier is sent as an
-// EncryptedID (SAMLCore §3.4.1.1). It is never the Format of a NameID: the identifier that is encrypted has a
-// format of its own, which the service provider can't choose (errata E6). A ServiceProvider requests it with
-// EncryptNameID, rather than as its AuthnNameIDFormat.
-const EncryptedNameIDFormat NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted"
-
 // elementEncrypter encrypts SAML elements to one entity, as SAMLCore §6.1 describes: the EncryptedData takes the
 // place of the element, with its EncryptedKey inside it, which errata E43 allows.
 type elementEncrypter struct {
@@ -372,20 +353,6 @@ func (d elementDecrypter) candidateKeys(encryptedKeyEl *etree.Element) []decrypt
 	return identified
 }
 
-const (
-	xmldsigNamespace   = "http://www.w3.org/2000/09/xmldsig#"
-	xmldsig11Namespace = "http://www.w3.org/2009/xmldsig11#"
-)
-
-// x509DigestHashes are the hashes of the X509Digest of XML Signature 1.1 §4.5.4.1 that are compared, by the
-// identifier of the digest.
-var x509DigestHashes = map[string]crypto.Hash{
-	"http://www.w3.org/2000/09/xmldsig#sha1":        crypto.SHA1,
-	"http://www.w3.org/2001/04/xmlenc#sha256":       crypto.SHA256,
-	"http://www.w3.org/2001/04/xmldsig-more#sha384": crypto.SHA384,
-	"http://www.w3.org/2001/04/xmlenc#sha512":       crypto.SHA512,
-}
-
 // keyInfoIdentifies returns whether a child of keyInfoEl identifies cert (XML Signature §4.4): a KeyName which is
 // its subject or the common name of its subject, the RSAKeyValue of its key, or in an X509Data the certificate,
 // its subject key identifier, its subject or its digest. An X509IssuerSerial is not compared, as the forms in
@@ -576,17 +543,6 @@ func (policy *encryptionPolicy) acceptsKeyTransport(encryptedKeyEl *etree.Elemen
 	}
 
 	return nil
-}
-
-// keyAgreementDigests are the digests of ConcatKDF that are accepted in what is encrypted to this entity by
-// ECDH-ES: SHA-256, which XML Encryption 1.1 §5.4.1 requires, and the stronger SHA-384 and SHA-512. SHA-1, which it
-// keeps only for backwards compatibility, is not. SHA-384 has the identifiers of RFC 9231 §2.1.3 and XML Encryption 1.1
-// §5.8.3.
-var keyAgreementDigests = []string{
-	"http://www.w3.org/2001/04/xmlenc#sha256",
-	"http://www.w3.org/2001/04/xmldsig-more#sha384",
-	"http://www.w3.org/2001/04/xmlenc#sha384",
-	"http://www.w3.org/2001/04/xmlenc#sha512",
 }
 
 // acceptsKeyAgreement returns an error unless encryptedKeyEl wraps its key with keyWrap, which the policy allows,

@@ -14,12 +14,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 )
 
-// samlProtocolNS is the namespace of the SAML protocol messages.
-const samlProtocolNS = "urn:oasis:names:tc:SAML:2.0:protocol"
-
-// defaultHTTPClientTimeout is the timeout of the client that httpClient returns when HTTPClient is not set.
-const defaultHTTPClientTimeout = 10 * time.Second
-
 // httpClient returns a client which follows no redirects: a copy of HTTPClient, with the 10 second timeout if its
 // Timeout is 0, or a client with the 10 second timeout.
 func (idp *IdentityProvider) httpClient(ctx context.Context) *http.Client {

@@ -11,15 +11,6 @@ import (
 	"authelia.com/provider/saml/internal/xhtml"
 )
 
-// maxLogoutBodySize limits how much of the body of a request to the single logout endpoint is read.
-const maxLogoutBodySize = 1 << 20
-
-// requestFormPolicy is the Content-Security-Policy of a page that posts a request to the identity provider. The hash is
-// that of the script of saml.AuthnRequest.Post and saml.LogoutRequest.Post, which is also that of their PostSimpleSign.
-const requestFormPolicy = "default-src; " +
-	"script-src 'sha256-AjPdJSbZmeWHnEc5ykvJFay8FTWeTeRbs9dutfZ0HqE='; " +
-	"reflected-xss block; referrer no-referrer;"
-
 // ServeSLO handles requests for the single logout endpoint, SloURL: a LogoutRequest of the identity provider, on the
 // HTTP-Redirect, HTTP-POST, HTTP-POST-SimpleSign or SOAP binding, and the LogoutResponse to the request of HandleStartLogout.
 //

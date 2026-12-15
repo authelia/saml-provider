@@ -11,10 +11,6 @@ import (
 	"unicode/utf8"
 )
 
-// maxServiceProviderEntityIDLength is the longest entity identifier of a service provider, in characters, which is the
-// longest that the entityIDType of SAMLMeta §2.2.1 allows.
-const maxServiceProviderEntityIDLength = 1024
-
 // ServiceProviderSettings is what NewServiceProviderMetadata makes the metadata of a service provider from, for one
 // that is registered from settings rather than from metadata that it publishes.
 type ServiceProviderSettings struct {

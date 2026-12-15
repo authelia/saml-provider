@@ -511,8 +511,6 @@ var testEncryptedNameID = NameID{
 	Value:           "p-1234",
 }
 
-var _ MetadataClock = (*fakeClock)(nil)
-
 var releaseEveryAttribute = attributeReleasePolicyFunc(func(_ AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
 	return candidates, nil
 })
@@ -1229,8 +1227,6 @@ var interopEncryptionKeys = map[string]string{
 	"node-saml-encryption": "sp-rsa",
 }
 
-var _ QuerySessionProvider = interopSessionProvider{}
-
 var (
 	interopResponseInput   = regexp.MustCompile(`name="SAMLResponse" value="([^"]*)"`)
 	interopRelayStateInput = regexp.MustCompile(`name="RelayState" value="([^"]*)"`)
@@ -1268,10 +1264,6 @@ var fixedStatusMessages = func() map[string]bool {
 
 	return messages
 }()
-
-var _ ServiceProviderProvider = (*ServiceProviderMetadataQuery)(nil)
-
-var _ ServiceProviderProvider = (*ServiceProviderMetadataResolver)(nil)
 
 var (
 	sha1SignatureFixtureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}

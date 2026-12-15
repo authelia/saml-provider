@@ -20,44 +20,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-// redirectSignatureHashes lists the signature algorithms that can be verified on the HTTP-Redirect binding, which
-// are those that can be verified in an XML signature.
-var redirectSignatureHashes = map[string]crypto.Hash{
-	dsig.RSASHA1SignatureMethod:     crypto.SHA1,
-	dsig.RSASHA256SignatureMethod:   crypto.SHA256,
-	dsig.RSASHA384SignatureMethod:   crypto.SHA384,
-	dsig.RSASHA512SignatureMethod:   crypto.SHA512,
-	dsig.ECDSASHA1SignatureMethod:   crypto.SHA1,
-	dsig.ECDSASHA256SignatureMethod: crypto.SHA256,
-	dsig.ECDSASHA384SignatureMethod: crypto.SHA384,
-	dsig.ECDSASHA512SignatureMethod: crypto.SHA512,
-}
-
-// defaultSignatureMethods are the signature algorithms the identity provider accepts on what it receives when
-// IdentityProviderConfig.SignatureMethods is empty: all that it can verify but those of SHA-1.
-var defaultSignatureMethods = []string{
-	dsig.RSASHA256SignatureMethod,
-	dsig.RSASHA384SignatureMethod,
-	dsig.RSASHA512SignatureMethod,
-	dsig.ECDSASHA256SignatureMethod,
-	dsig.ECDSASHA384SignatureMethod,
-	dsig.ECDSASHA512SignatureMethod,
-}
-
-// defaultDigestMethods are the digest algorithms the identity provider accepts in the signature of what it
-// receives when IdentityProviderConfig.DigestMethods is empty: all that it can verify but SHA-1.
-var defaultDigestMethods = []string{
-	dsig.SHA256DigestMethod,
-	dsig.SHA384DigestMethod,
-	dsig.SHA512DigestMethod,
-}
-
-// sha1SignatureMethods and sha1DigestMethods can be verified, and are only accepted when they are listed.
-var (
-	sha1SignatureMethods = []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod}
-	sha1DigestMethods    = []string{dsig.SHA1DigestMethod}
-)
-
 // signaturePolicy is the algorithms that a signature is accepted with, and whether its canonicalization must be
 // exclusive, which is the RequireExclusiveCanonicalization of dsig.ValidationContext.
 type signaturePolicy struct {
@@ -73,13 +35,6 @@ type signaturePolicy struct {
 	// clock gives the time that a certificate must be valid at, which is that of the system if it is nil.
 	clock Clock
 }
-
-// supportedSignatureMethods and supportedDigestMethods are every algorithm that can be verified, which a list
-// that is configured may name.
-var (
-	supportedSignatureMethods = slices.Concat(defaultSignatureMethods, sha1SignatureMethods)
-	supportedDigestMethods    = slices.Concat(defaultDigestMethods, sha1DigestMethods)
-)
 
 // newSignaturePolicy returns the policy of the lists of signature and digest methods, and of
 // requireExclusiveCanonicalization, which are the fields of the type named owner. An empty list means the default,
@@ -409,8 +364,6 @@ func keyDescriptorSigningKeyValue(keyDescriptor *KeyDescriptor) (*rsa.PublicKey,
 
 	return nil, nil
 }
-
-var whitespaceRemover = strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "")
 
 // verifyEnvelopedSignature verifies the signature on el with any of the keys, and returns the content that it
 // covers. They are tried in turn. A signature made with a signature method that the policy doesn't list, or with a

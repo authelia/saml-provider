@@ -17,30 +17,6 @@ import (
 	"time"
 )
 
-// The defaults of a ServiceProviderMetadataResolver.
-const (
-	// DefaultMetadataMaxValidity is how far in the future the validUntil of metadata may be, see
-	// MetadataSource.MaxValidity. It is how long a key that was withdrawn can still be used by someone who
-	// replays the last metadata that had it, and it is what large federations publish.
-	DefaultMetadataMaxValidity = 14 * 24 * time.Hour
-
-	// DefaultMetadataMinRefreshInterval is the least time between two requests to a source.
-	DefaultMetadataMinRefreshInterval = 5 * time.Minute
-
-	// DefaultMetadataMaxRefreshInterval is the most time between two requests to a source.
-	DefaultMetadataMaxRefreshInterval = 4 * time.Hour
-
-	// DefaultMetadataRefreshJitter is the part of the time until a refresh that is random.
-	DefaultMetadataRefreshJitter = 0.1
-
-	// DefaultMetadataFetchTimeout is the time a source has to answer a request in full.
-	DefaultMetadataFetchTimeout = time.Minute
-
-	// DefaultMetadataMaxSize is the size of the largest document that is read, which allows for the aggregate of
-	// a large federation.
-	DefaultMetadataMaxSize int64 = 128 << 20
-)
-
 // MetadataSource is where a ServiceProviderMetadataResolver loads metadata from: a URL or a file, which holds an
 // EntityDescriptor, or an EntitiesDescriptor such as the aggregate of a federation.
 type MetadataSource struct {
@@ -640,9 +616,6 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 	return snapshot, validators, err
 }
 
-// errMetadataNotFound is returned when a server answers that there is nothing at the URL.
-var errMetadataNotFound = errors.New("unexpected status 404 Not Found")
-
 // fetchURL returns the document at location and what identifies it, or no document if previous still does.
 func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location string, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
@@ -877,3 +850,7 @@ func (r *ServiceProviderMetadataResolver) retryInterval(failures int) time.Durat
 
 	return min(interval, r.maxInterval)
 }
+
+var (
+	_ ServiceProviderProvider = (*ServiceProviderMetadataResolver)(nil)
+)

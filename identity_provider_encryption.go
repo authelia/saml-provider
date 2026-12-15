@@ -20,63 +20,6 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-const (
-	algorithmRSAOAEPMGF1P = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
-	algorithmRSAOAEP2009  = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
-	algorithmECDHES       = "http://www.w3.org/2009/xmlenc11#ECDH-ES"
-)
-
-// keyWrapAlgorithms are the symmetric key wrap algorithms this identity provider can wrap the key of an assertion
-// with when it agrees the key with ECDH-ES, in the default order of IdentityProviderConfig.KeyWrapMethods. XML
-// Encryption 1.1 §5.1 requires every implementation to support AES Key Wrap with a 128-bit and a 256-bit key, and
-// the 256-bit one is first, as it is the stronger.
-var keyWrapAlgorithms = []xmlenc.KeyWrap{
-	xmlenc.AES256KW,
-	xmlenc.AES192KW,
-	xmlenc.AES128KW,
-}
-
-// keyWrapIdentifiers are the identifiers of the symmetric key wrap algorithms of XML Encryption §5.6, XML
-// Encryption 1.1 §5.7 and RFC 6931, including those this identity provider can't use. They tell which algorithms
-// a service provider lists are key wrap algorithms, for the Metadata Profile for Algorithm Support §2.5.
-var keyWrapIdentifiers = []string{
-	"http://www.w3.org/2001/04/xmlenc#kw-tripledes",
-	"http://www.w3.org/2001/04/xmlenc#kw-aes128",
-	"http://www.w3.org/2001/04/xmlenc#kw-aes192",
-	"http://www.w3.org/2001/04/xmlenc#kw-aes256",
-	"http://www.w3.org/2009/xmlenc11#kw-aes-128-pad",
-	"http://www.w3.org/2009/xmlenc11#kw-aes-192-pad",
-	"http://www.w3.org/2009/xmlenc11#kw-aes-256-pad",
-	"http://www.w3.org/2001/04/xmldsig-more#kw-camellia128",
-	"http://www.w3.org/2001/04/xmldsig-more#kw-camellia192",
-	"http://www.w3.org/2001/04/xmldsig-more#kw-camellia256",
-	"http://www.w3.org/2007/05/xmldsig-more#kw-seed128",
-}
-
-// contentEncryptionCiphers are the block ciphers this identity provider can encrypt an assertion with, in the
-// default order of IdentityProviderConfig.ContentEncryptionMethods. Those in GCM mode are first, as SAML2Int SDP-ALG01
-// requires AES-128-GCM or AES-256-GCM to be used and CBC doesn't protect the integrity of what it encrypts
-// (errata E93). AES-128-GCM is the first of them because XML Encryption 1.1 §5.1 requires every implementation
-// to support it and leaves AES-256-GCM optional, so it is what a service provider which lists no algorithm is
-// most likely to decrypt.
-var contentEncryptionCiphers = []xmlenc.BlockCipher{
-	xmlenc.AES128GCM,
-	xmlenc.AES192GCM,
-	xmlenc.AES256GCM,
-	xmlenc.AES128CBC,
-	xmlenc.AES192CBC,
-	xmlenc.AES256CBC,
-}
-
-// keyTransportAlgorithms are the key transport algorithms this identity provider can encrypt the key of an
-// assertion with, in the default order of IdentityProviderConfig.KeyTransportMethods. RSA-OAEP-MGF1P is first because
-// XML Encryption §5.1 requires every implementation to support it, and it is the key transport algorithm of
-// SAML2Int SDP-ALG01.
-var keyTransportAlgorithms = []string{
-	algorithmRSAOAEPMGF1P,
-	algorithmRSAOAEP2009,
-}
-
 // keyTransportDigest is a digest this identity provider can use for RSA-OAEP, with the MGF1 mask generation
 // function of the same hash (XML Encryption 1.1 §5.5.2).
 type keyTransportDigest struct {
@@ -96,55 +39,6 @@ func (d keyTransportDigest) named(algorithm string) xmlenc.DigestMethod {
 	}
 
 	return d.method
-}
-
-// keyTransportDigests are the digests this identity provider can use for RSA-OAEP, in the default order of
-// IdentityProviderConfig.KeyTransportDigestMethods. SHA-1 is first because it is the default of XML Encryption §5.4.2,
-// and so the digest a service provider which names none is certain to support, and the key transport digest of
-// SAML2Int SDP-ALG01. SHA-384 has the identifier of RFC 9231 §2.1.3 and XML Signature 1.1, which implementations
-// write, and that of XML Encryption 1.1 §5.8.3.
-var keyTransportDigests = []keyTransportDigest{
-	{method: xmlenc.SHA1, hash: crypto.SHA1, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
-	{method: xmlenc.SHA256, hash: crypto.SHA256, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
-	{method: xmlenc.SHA384, hash: crypto.SHA384, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha384", alternate: xmlenc.XMLEncSHA384},
-	{method: xmlenc.SHA512, hash: crypto.SHA512, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha512"},
-}
-
-// legacyDigestIdentifiers are the identifiers which some implementations write for a digest in place of its
-// standard one, which are accepted but never written.
-var legacyDigestIdentifiers = map[string]string{
-	xmlenc.LegacySHA256.Algorithm(): xmlenc.SHA256.Algorithm(),
-	xmlenc.LegacySHA512.Algorithm(): xmlenc.SHA512.Algorithm(),
-}
-
-// contentEncryptionIdentifiers are the identifiers of the block encryption algorithms of XML Encryption §5.2,
-// XML Encryption 1.1 §5.2 and RFC 6931, including those this identity provider can't use. They tell which
-// algorithms a service provider lists are content encryption algorithms, as the Metadata Profile for Algorithm
-// Support §2.5 has a metadata consumer choose from the algorithms of each type separately.
-var contentEncryptionIdentifiers = []string{
-	"http://www.w3.org/2001/04/xmlenc#tripledes-cbc",
-	"http://www.w3.org/2001/04/xmlenc#aes128-cbc",
-	"http://www.w3.org/2001/04/xmlenc#aes192-cbc",
-	"http://www.w3.org/2001/04/xmlenc#aes256-cbc",
-	"http://www.w3.org/2009/xmlenc11#aes128-gcm",
-	"http://www.w3.org/2009/xmlenc11#aes192-gcm",
-	"http://www.w3.org/2009/xmlenc11#aes256-gcm",
-	"http://www.w3.org/2001/04/xmldsig-more#camellia128-cbc",
-	"http://www.w3.org/2001/04/xmldsig-more#camellia192-cbc",
-	"http://www.w3.org/2001/04/xmldsig-more#camellia256-cbc",
-	"http://www.w3.org/2007/05/xmldsig-more#seed128-cbc",
-}
-
-// keyTransportIdentifiers are the identifiers of the key transport and key agreement algorithms of XML
-// Encryption §5.4 and §5.5 and XML Encryption 1.1 §5.5 and §5.6, which the Metadata Profile for Algorithm Support
-// §2.3 treats as one type, including those this identity provider can't use.
-var keyTransportIdentifiers = []string{
-	"http://www.w3.org/2001/04/xmlenc#rsa-1_5",
-	algorithmRSAOAEPMGF1P,
-	algorithmRSAOAEP2009,
-	"http://www.w3.org/2001/04/xmlenc#dh",
-	"http://www.w3.org/2009/xmlenc11#dh-es",
-	"http://www.w3.org/2009/xmlenc11#ECDH-ES",
 }
 
 // encryptionPolicy is what the IdentityProvider allows assertions to be encrypted with, in its order of preference.
@@ -696,17 +590,6 @@ func (k decryptionKey) agreesKeys() bool {
 
 	return false
 }
-
-const (
-	// minimumEncryptionKeySize is the size in bits of the smallest RSA key that an entity publishes or accepts as
-	// its own for encryption (SAML V2.0 Deployment Profile for Federation Interoperability
-	// SDP-MD06).
-	minimumEncryptionKeySize = 2048
-
-	// maxDecryptionKeys is the most DecryptionKeys an entity can have. Each of them may cost a private
-	// key operation for each EncryptedKey of a request, of which maxEncryptedKeys are tried.
-	maxDecryptionKeys = 4
-)
 
 // CheckEncryptionKeys returns an error unless EncryptionCertificate, EncryptionKey and DecryptionKeys are valid:
 // each certificate has its private key and the other way round, the key is an RSA key of at least 2048 bits or an

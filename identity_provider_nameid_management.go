@@ -14,11 +14,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// maxSPProvidedIDLength is the longest NewID, in characters, that a service provider may register as its
-// SPProvidedID. SAMLCore doesn't limit it; this is the limit that §8.3.7 puts on a persistent identifier, which
-// it is carried beside in every NameID from then on.
-const maxSPProvidedIDLength = 256
-
 // NameIDManagementProvider is an optional interface of a NameIDProvider, which is required to serve a
 // ManageNameIDRequest from a service provider (SAMLCore §3.6, SAMLProfiles §4.5). The NameIDProvider issues
 // the identifiers, so it is what keeps the state of them that this protocol changes. Without it those requests

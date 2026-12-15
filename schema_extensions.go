@@ -14,13 +14,6 @@ import (
 	"github.com/beevik/etree"
 )
 
-// attributeExtNamespace is the namespace of the XML attributes of the SAML V2.0 Attribute Extensions, and
-// attributeExtPrefix the prefix they are marshalled with, which is the one their specification uses.
-const (
-	attributeExtNamespace = "urn:oasis:names:tc:SAML:attribute:ext"
-	attributeExtPrefix    = "ext"
-)
-
 // ProtocolExtensions represents the samlp:Extensions element of a request or a response, which holds extensions
 // to the protocol that the parties have agreed on (SAMLCore §3.2.1, §3.2.2). The extensions are not modelled, and
 // each is kept whole in Elements, so that one which isn't understood can be passed on or ignored. A party need not
@@ -136,29 +129,6 @@ func isNCName(s string) bool {
 	}
 
 	return true
-}
-
-// nameStartChars are the NameStartChar of XML 1.0 §2.3, but for the colon.
-var nameStartChars = &unicode.RangeTable{
-	R16: []unicode.Range16{
-		{Lo: 'A', Hi: 'Z', Stride: 1},
-		{Lo: '_', Hi: '_', Stride: 1},
-		{Lo: 'a', Hi: 'z', Stride: 1},
-		{Lo: 0xC0, Hi: 0xD6, Stride: 1},
-		{Lo: 0xD8, Hi: 0xF6, Stride: 1},
-		{Lo: 0xF8, Hi: 0x2FF, Stride: 1},
-		{Lo: 0x370, Hi: 0x37D, Stride: 1},
-		{Lo: 0x37F, Hi: 0x1FFF, Stride: 1},
-		{Lo: 0x200C, Hi: 0x200D, Stride: 1},
-		{Lo: 0x2070, Hi: 0x218F, Stride: 1},
-		{Lo: 0x2C00, Hi: 0x2FEF, Stride: 1},
-		{Lo: 0x3001, Hi: 0xD7FF, Stride: 1},
-		{Lo: 0xF900, Hi: 0xFDCF, Stride: 1},
-		{Lo: 0xFDF0, Hi: 0xFFFD, Stride: 1},
-	},
-	R32: []unicode.Range32{
-		{Lo: 0x10000, Hi: 0xEFFFF, Stride: 1},
-	},
 }
 
 // isNameStartChar reports whether r is a NameStartChar of XML 1.0 §2.3, but for the colon.

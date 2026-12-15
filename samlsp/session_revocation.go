@@ -5,19 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"sync"
 	"time"
 
 	"authelia.com/provider/saml"
 )
-
-// DefaultMemorySessionRevocationStoreCapacity is the capacity of the MemorySessionRevocationStore that
-// DefaultSessionProvider uses.
-const DefaultMemorySessionRevocationStoreCapacity = 65536
-
-// ErrSessionRevocationStoreFull is returned by MemorySessionRevocationStore.RevokeSessions when it has no room.
-var ErrSessionRevocationStoreFull = errors.New("the session revocation store is full")
 
 // SessionRevocationStore records which sessions a logout ended, until they would have expired. A service provider that
 // runs as several instances must give them a store that they share, or a session ends only at the instance that received
@@ -67,9 +59,6 @@ type MemorySessionRevocationStore struct {
 	records   map[string]SessionRevocation
 	nextSweep time.Time
 }
-
-// sessionRevocationSweepInterval is how often the expired records are removed at most, unless the store is full.
-const sessionRevocationSweepInterval = time.Minute
 
 // NewMemorySessionRevocationStore returns a MemorySessionRevocationStore for at most capacity keys, or
 // DefaultMemorySessionRevocationStoreCapacity if it is not positive. A key is never forgotten early to make room.

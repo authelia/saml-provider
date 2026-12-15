@@ -6,12 +6,6 @@ import (
 	"io"
 )
 
-// flateUncompressLimit is the most that a message of the HTTP-Redirect binding is inflated to. The message is in a
-// URL, and inflates to a few kilobytes in practice. Every byte that is inflated is then checked and parsed before any
-// signature is verified, and DEFLATE compresses repetitive XML about a thousand times, so the limit bounds the work
-// that a request of a few kilobytes can cause.
-const flateUncompressLimit = 1024 * 1024
-
 func newSaferFlateReader(r io.Reader) io.ReadCloser {
 	return &saferFlateReader{r: flate.NewReader(r)}
 }

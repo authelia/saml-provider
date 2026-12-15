@@ -10,8 +10,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-var _ RequestTracker = CookieRequestTracker{}
-
 // CookieRequestTracker tracks requests by setting a uniquely named
 // cookie for each request.
 type CookieRequestTracker struct {
@@ -135,3 +133,7 @@ func (t CookieRequestTracker) GetTrackedRequest(r *http.Request, index string) (
 
 	return trackedRequest, nil
 }
+
+var (
+	_ RequestTracker = CookieRequestTracker{}
+)

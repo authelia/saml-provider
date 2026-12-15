@@ -9,7 +9,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,39 +21,8 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
-	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
-
-const (
-	// artifactTypeCode is the type code of the one artifact format of SAML V2.0 (SAMLBind §3.6.4.2). No other
-	// format may be used with the binding (errata E4).
-	artifactTypeCode = 0x0004
-
-	// artifactSize is the size of an artifact of that type before it is encoded: the type code, the endpoint
-	// index, the SourceID and the MessageHandle.
-	artifactSize = 2 + 2 + 20 + 20
-
-	// artifactResolutionServiceIndex is the index of the one ArtifactResolutionService in the metadata of the
-	// identity provider, and so the EndpointIndex of every artifact it issues (SAMLProf §5.5).
-	artifactResolutionServiceIndex = 0
-
-	// replayKindArtifact is the kind of the key an artifact has in the ArtifactStore and the ReplayStore.
-	replayKindArtifact = "artifact"
-)
-
-// DefaultArtifactLifetime is how long an artifact can be resolved for when IdentityProviderConfig.ArtifactLifetime is
-// not set. SAMLCore §3.5.3 asks for the shortest practical time: the service provider resolves the artifact
-// while it handles the request that delivers it.
-const DefaultArtifactLifetime = time.Minute
-
-// DefaultMemoryArtifactStoreCapacity is the capacity of the MemoryArtifactStore an IdentityProvider uses when
-// it has no ArtifactStore.
-const DefaultMemoryArtifactStoreCapacity = 4096
-
-// ErrArtifactStoreFull is returned by MemoryArtifactStore.SaveArtifact when the store holds its capacity of
-// messages that have not expired. The response that was to be delivered by artifact is then not sent.
-var ErrArtifactStoreFull = errors.New("the artifact store is full")
 
 // Artifact is a SAML V2.0 artifact, of type 0x0004 (SAMLBind §3.6.4.2): a reference to a protocol message that
 // is passed through the browser in its place with the HTTP-Artifact binding, and exchanged for the message with
@@ -277,9 +245,6 @@ func (idp *IdentityProvider) artifactStore(ctx context.Context) ArtifactStore {
 	}
 }
 
-// errNoArtifactStore is the error of a noArtifactStore.
-var errNoArtifactStore = errors.New("the storage has no ArtifactStore")
-
 // noArtifactStore is the ArtifactStore of an identity provider whose Store has none.
 type noArtifactStore struct{}
 
@@ -462,16 +427,6 @@ func (req *IdpAuthnRequest) ArtifactBinding() (IdpAuthnRequestArtifact, error) {
 
 	return delivery, nil
 }
-
-var defaultArtifactFormTemplate = template.Must(template.New("saml-artifact-form").Parse(xhtml.Head +
-	`<form method="post" action="{{.URL}}" id="SAMLArtifactForm"><div>` +
-	`<input type="hidden" name="SAMLart" value="{{.SAMLart}}" />` +
-	`{{if .RelayState}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
-	`</form>` +
-	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script type="text/javascript">document.getElementById('SAMLArtifactForm').submit();</script>` +
-	xhtml.Foot))
 
 // writeArtifactResponse is WriteResponse for an ACSEndpoint with the HTTP-Artifact binding: it sends the browser
 // to the assertion consumer service with an artifact for the response, by a form that it posts (SAMLBind

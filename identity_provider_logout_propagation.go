@@ -24,15 +24,6 @@ type IdpLogoutRequestForm struct {
 	Signature string
 }
 
-var (
-	// frontChannelLogoutBindings are the bindings a LogoutRequest is sent on while the browser is at the identity
-	// provider, in order of preference. A request on the SOAP binding is still sent without the browser.
-	frontChannelLogoutBindings = []string{HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding, SOAPBinding}
-
-	// backChannelLogoutBindings are the bindings a LogoutRequest is sent on without the browser.
-	backChannelLogoutBindings = []string{SOAPBinding}
-)
-
 // logoutRequestEndpoint returns the SingleLogoutService to send a LogoutRequest to: the first of the bindings, in
 // order of preference, whose Location passes CheckServiceProviderEndpoint, or CheckServiceProviderBackChannelEndpoint
 // on the SOAP binding.
@@ -393,11 +384,6 @@ func signLogoutRequestEnveloped(signingContext *dsig.SigningContext, request *Lo
 
 	return request.Element(), nil
 }
-
-// ErrLogoutNotPropagated is wrapped by the error of StartLogout when the session at the identity provider was ended,
-// but the logout could not begin, so no service provider was sent a LogoutRequest and each may still be logged in
-// (SAMLProfiles §4.4). Nothing has been written to the response but headers, so the caller completes it.
-var ErrLogoutNotPropagated = errors.New("the session was ended but the logout was not propagated to the service providers")
 
 // StartLogout logs the user of session out of the identity provider and of every service provider it signed into,
 // and finishes with LogoutResultHandler or a redirect to returnURL, which is not validated. The identity

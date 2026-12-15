@@ -5,69 +5,9 @@ import (
 	"strings"
 )
 
-// The names of the entity attributes that federations use, each with the NameFormat
-// urn:oasis:names:tc:SAML:2.0:attrname-format:uri.
-const (
-	// EntityCategoryAttributeName names the categories that an entity belongs to, which its registrar vouches for.
-	EntityCategoryAttributeName = "http://macedir.org/entity-category"
-
-	// EntityCategorySupportAttributeName names the categories that an entity supports: an identity provider
-	// lists a category here when it releases the attributes of the category to the service providers in it.
-	EntityCategorySupportAttributeName = "http://macedir.org/entity-category-support"
-
-	// AssuranceCertificationAttributeName names the certifications that an entity has, such as
-	// AssuranceCertificationSIRTFI (SAML V2.0 Identity Assurance Profiles §3).
-	AssuranceCertificationAttributeName = "urn:oasis:names:tc:SAML:attribute:assurance-certification"
-
-	// SubjectIDRequirementAttributeName names the subject identifier that a service provider requires. See
-	// EntityDescriptor.SubjectIDRequirement.
-	SubjectIDRequirementAttributeName = "urn:oasis:names:tc:SAML:profiles:subject-id:req"
-)
-
-// Values of the entity attributes that federations use.
-const (
-	// EntityCategoryResearchAndScholarship is the REFEDS Research and Scholarship category.
-	EntityCategoryResearchAndScholarship = "http://refeds.org/category/research-and-scholarship"
-
-	// EntityCategoryCodeOfConductV1 is the GÉANT Data Protection Code of Conduct, version 1.
-	EntityCategoryCodeOfConductV1 = "http://www.geant.net/uri/dataprotection-code-of-conduct/v1"
-
-	// EntityCategoryCodeOfConductV2 is the REFEDS Data Protection Code of Conduct, version 2.
-	EntityCategoryCodeOfConductV2 = "https://refeds.org/category/code-of-conduct/v2"
-
-	// EntityCategoryAnonymous, EntityCategoryPseudonymous and EntityCategoryPersonalized are the REFEDS access
-	// categories.
-	EntityCategoryAnonymous    = "https://refeds.org/category/anonymous"
-	EntityCategoryPseudonymous = "https://refeds.org/category/pseudonymous"
-	EntityCategoryPersonalized = "https://refeds.org/category/personalized"
-
-	// AssuranceCertificationSIRTFI is the REFEDS Security Incident Response Trust Framework for Federated
-	// Identity, a value of AssuranceCertificationAttributeName.
-	AssuranceCertificationSIRTFI = "https://refeds.org/sirtfi"
-)
-
 // SubjectIDRequirement is the subject identifier attribute that a service provider says it requires in its
 // metadata (SAML V2.0 Subject Identifier Attributes Profile §3.5.1).
 type SubjectIDRequirement string
-
-const (
-	// SubjectIDRequirementUnspecified is that of a service provider which doesn't signal a requirement, or
-	// doesn't signal exactly one that the profile defines. SAML2Int (SDP-IDP17) then leaves the identity provider
-	// free to state either attribute, both or neither.
-	SubjectIDRequirementUnspecified SubjectIDRequirement = ""
-
-	// SubjectIDRequirementSubjectID requires the subject-id attribute.
-	SubjectIDRequirementSubjectID SubjectIDRequirement = "subject-id"
-
-	// SubjectIDRequirementPairwiseID requires the pairwise-id attribute.
-	SubjectIDRequirementPairwiseID SubjectIDRequirement = "pairwise-id"
-
-	// SubjectIDRequirementNone requires neither attribute.
-	SubjectIDRequirementNone SubjectIDRequirement = "none"
-
-	// SubjectIDRequirementAny requires either attribute, whichever the identity provider chooses.
-	SubjectIDRequirementAny SubjectIDRequirement = "any"
-)
 
 // Requests reports whether the requirement is met by the attribute called name, which is SubjectIDAttributeName
 // or PairwiseIDAttributeName. It is false for both when nothing is signalled, and for every other attribute.

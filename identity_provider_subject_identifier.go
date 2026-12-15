@@ -5,25 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
-)
-
-// SubjectIDAttributeName and PairwiseIDAttributeName are the names of the attributes of the SAML V2.0 Subject
-// Identifier Attributes Profile, whose NameFormat is urn:oasis:names:tc:SAML:2.0:attrname-format:uri. Both have
-// one value, of the form uniqueID@scope, which is compared without regard to case. A subject-id is the same for
-// every service provider, and a pairwise-id is an opaque one that differs for each.
-const (
-	SubjectIDAttributeName  = "urn:oasis:names:tc:SAML:attribute:subject-id"
-	PairwiseIDAttributeName = "urn:oasis:names:tc:SAML:attribute:pairwise-id"
-)
-
-// subjectIdentifier and subjectIdentifierScope are the syntax that the profile gives the value of both attributes
-// and its scope: a uniqueID of 1 to 127 ASCII letters, digits, "=" and "-", then "@", then a scope of 1 to 127 ASCII
-// letters, digits, "-" and ".", each of which starts with a letter or a digit. \z rather than $ is the end of the
-// value, which a trailing newline is not part of.
-var (
-	subjectIdentifier      = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9=-]{0,126}@[A-Za-z0-9][A-Za-z0-9.-]{0,126}\z`)
-	subjectIdentifierScope = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9.-]{0,126}\z`)
 )
 
 // ValidateSubjectIdentifier returns an error unless value has the syntax of the value of a subject-id or

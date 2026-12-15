@@ -26,15 +26,6 @@ type RequestedAuthnContext struct {
 	AuthnContextDeclRefs  []string `xml:"urn:oasis:names:tc:SAML:2.0:assertion AuthnContextDeclRef"`
 }
 
-// The values of RequestedAuthnContext.Comparison, from SAMLCore §3.3.2.2.1. An empty Comparison
-// means AuthnContextComparisonExact.
-const (
-	AuthnContextComparisonExact   = "exact"
-	AuthnContextComparisonMinimum = "minimum"
-	AuthnContextComparisonMaximum = "maximum"
-	AuthnContextComparisonBetter  = "better"
-)
-
 // Element returns an etree.Element representing the object in XML form.
 func (r *RequestedAuthnContext) Element() *etree.Element {
 	el := etree.NewElement("samlp:RequestedAuthnContext")
@@ -798,85 +789,6 @@ func (s *StatusCode) Element() *etree.Element {
 
 	return el
 }
-
-// StatusSuccess means the request succeeded. Additional information MAY be returned in the <StatusMessage> and/or <StatusDetail> elements.
-//
-// TODO(ross): this value is mostly constant, but is mutated in tests. Fix the hacky test so this can be const.
-var StatusSuccess = "urn:oasis:names:tc:SAML:2.0:status:Success"
-
-const (
-	// The permissible top-level <StatusCode> values are as follows:.
-
-	// StatusRequester means the request could not be performed due to an error on the part of the requester.
-	StatusRequester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
-
-	// StatusResponder means the request could not be performed due to an error on the part of the SAML responder or SAML authority.
-	StatusResponder = "urn:oasis:names:tc:SAML:2.0:status:Responder"
-
-	// StatusVersionMismatch means the SAML responder could not process the request because the version of the request message was incorrect.
-	StatusVersionMismatch = "urn:oasis:names:tc:SAML:2.0:status:VersionMismatch"
-
-	// The following second-level status codes are referenced at various places in this specification. Additional
-	// second-level status codes MAY be defined in future versions of the SAML specification. System entities
-	// are free to define more specific status codes by defining appropriate URI references.
-
-	// StatusAuthnFailed means the responding provider was unable to successfully authenticate the principal.
-	StatusAuthnFailed = "urn:oasis:names:tc:SAML:2.0:status:AuthnFailed"
-
-	// StatusInvalidAttrNameOrValue means Unexpected or invalid content was encountered within a <saml:Attribute> or <saml:AttributeValue> element.
-	StatusInvalidAttrNameOrValue = "urn:oasis:names:tc:SAML:2.0:status:InvalidAttrNameOrValue"
-
-	// StatusInvalidNameIDPolicy means the responding provider cannot or will not support the requested name identifier policy.
-	StatusInvalidNameIDPolicy = "urn:oasis:names:tc:SAML:2.0:status:InvalidNameIDPolicy"
-
-	// StatusNoAuthnContext means the specified authentication context requirements cannot be met by the responder.
-	StatusNoAuthnContext = "urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext"
-
-	// StatusNoAvailableIDP is used by an intermediary to indicate that none of the supported identity provider <Loc> elements in an <IDPList> can be resolved or that none of the supported identity providers are available.
-	StatusNoAvailableIDP = "urn:oasis:names:tc:SAML:2.0:status:NoAvailableIDP"
-
-	// StatusNoPassive means Indicates the responding provider cannot authenticate the principal passively, as has been requested.
-	StatusNoPassive = "urn:oasis:names:tc:SAML:2.0:status:NoPassive" //nolint:gosec
-
-	// StatusNoSupportedIDP is used by an intermediary to indicate that none of the identity providers in an <IDPList> are supported by the intermediary.
-	StatusNoSupportedIDP = "urn:oasis:names:tc:SAML:2.0:status:NoSupportedIDP"
-
-	// StatusPartialLogout is used by a session authority to indicate to a session participant that it was not able to propagate logout to all other session participants.
-	StatusPartialLogout = "urn:oasis:names:tc:SAML:2.0:status:PartialLogout"
-
-	// StatusProxyCountExceeded means Indicates that a responding provider cannot authenticate the principal directly and is not permitted to proxy the request further.
-	StatusProxyCountExceeded = "urn:oasis:names:tc:SAML:2.0:status:ProxyCountExceeded"
-
-	// StatusRequestDenied means the SAML responder or SAML authority is able to process the request but has chosen not to respond. This status code MAY be used when there is concern about the security context of the request message or the sequence of request messages received from a particular requester.
-	StatusRequestDenied = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied"
-
-	// StatusRequestUnsupported means the SAML responder or SAML authority does not support the request.
-	StatusRequestUnsupported = "urn:oasis:names:tc:SAML:2.0:status:RequestUnsupported"
-
-	// StatusRequestVersionDeprecated means the SAML responder cannot process any requests with the protocol version specified in the request.
-	StatusRequestVersionDeprecated = "urn:oasis:names:tc:SAML:2.0:status:RequestVersionDeprecated"
-
-	// StatusRequestVersionTooHigh means the SAML responder cannot process the request because the protocol version specified in the request message is a major upgrade from the highest protocol version supported by the responder.
-	StatusRequestVersionTooHigh = "urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooHigh"
-
-	// StatusRequestVersionTooLow means the SAML responder cannot process the request because the protocol version specified in the request message is too low.
-	StatusRequestVersionTooLow = "urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooLow"
-
-	// StatusResourceNotRecognized means the resource value provided in the request message is invalid or unrecognized.
-	StatusResourceNotRecognized = "urn:oasis:names:tc:SAML:2.0:status:ResourceNotRecognized"
-
-	// StatusTooManyResponses means the response message would contain more elements than the SAML responder is able to return.
-	StatusTooManyResponses = "urn:oasis:names:tc:SAML:2.0:status:TooManyResponses"
-
-	// StatusUnknownAttrProfile means an entity that has no knowledge of a particular attribute profile has been presented with an attribute means drawn from that profile.
-	StatusUnknownAttrProfile = "urn:oasis:names:tc:SAML:2.0:status:UnknownAttrProfile"
-
-	// StatusUnknownPrincipal means the responding provider does not recognize the principal specified or implied by the request.
-	StatusUnknownPrincipal = "urn:oasis:names:tc:SAML:2.0:status:UnknownPrincipal"
-
-	// StatusUnsupportedBinding means the SAML responder cannot properly fulfill the request using the protocol binding specified in the request.
-	StatusUnsupportedBinding = "urn:oasis:names:tc:SAML:2.0:status:UnsupportedBinding"
-)
 
 // StatusMessage represents the SAML element StatusMessage.
 //

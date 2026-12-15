@@ -17,28 +17,12 @@ import (
 	"github.com/beevik/etree"
 )
 
-const (
-	algorithmECDHES    = namespaceXMLEnc11 + "ECDH-ES"
-	algorithmConcatKDF = namespaceXMLEnc11 + "ConcatKDF"
-	namespaceXMLDSig   = "http://www.w3.org/2000/09/xmldsig#"
-	namespaceXMLEnc    = "http://www.w3.org/2001/04/xmlenc#"
-	namespaceXMLDSig11 = "http://www.w3.org/2009/xmldsig11#"
-)
-
 // namedCurve is a prime curve that ECDH-ES can agree a key on, with the URI of its object identifier that a
 // dsig11:NamedCurve names it by (XML Signature 1.1 §4.5.2.3.1).
 type namedCurve struct {
 	ecdh  ecdh.Curve
 	ecdsa elliptic.Curve
 	uri   string
-}
-
-// namedCurves are the curves of XML Encryption 1.1 §5.6.4: P-256, which it requires, and P-384 and P-521, which it
-// recommends.
-var namedCurves = []namedCurve{
-	{ecdh.P256(), elliptic.P256(), "urn:oid:1.2.840.10045.3.1.7"},
-	{ecdh.P384(), elliptic.P384(), "urn:oid:1.3.132.0.34"},
-	{ecdh.P521(), elliptic.P521(), "urn:oid:1.3.132.0.35"},
 }
 
 // ECDHES implements Encrypter with the ephemeral-static Elliptic Curve Diffie-Hellman key agreement of XML

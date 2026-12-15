@@ -24,12 +24,6 @@ type SimpleSignature struct {
 	Signature string
 }
 
-// The form fields of a SimpleSignature, which are also the query parameters of the HTTP-Redirect binding.
-const (
-	sigAlgFormField    = "SigAlg"
-	signatureFormField = "Signature"
-)
-
 // readSimpleSignature returns the signature in the form, or nil if it has none. A message with a Signature field must be
 // processed as one of the HTTP-POST-SimpleSign binding, and is otherwise one of the HTTP-POST binding (SimpleSign §2.10).
 // One with a SigAlg alone has lost its signature, and is not taken for one that never had any.

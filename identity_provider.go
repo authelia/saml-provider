@@ -9,12 +9,10 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"math"
 	"net"
@@ -22,7 +20,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,22 +31,8 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig"
-	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
-
-// maxAuthnRequestSize is the largest decoded AuthnRequest that the identity provider will process.
-// Real requests are a few kilobytes, including any signature and certificate. Requests are parsed
-// before any authentication, so this limit bounds the work an anonymous client can cause.
-const maxAuthnRequestSize = 16 * 1024
-
-// maxAuthnRequestBodySize is the largest HTTP POST body that the identity provider will read. It
-// allows for a request of maxAuthnRequestSize whose base64 is entirely percent-encoded, with room
-// for RelayState and any login form fields.
-const maxAuthnRequestBodySize = 128 * 1024
-
-// maxAuthnRequestIDLength is the longest AuthnRequest ID that the identity provider will accept.
-const maxAuthnRequestIDLength = 256
 
 // Session represents a user session. It is returned by the
 // SessionProvider implementation's GetSession method. Fields here
@@ -588,10 +571,6 @@ func NewIdentityProvider(store IdentityProviderStorage, config IdentityProviderC
 	return &IdentityProvider{Store: store, Config: config}
 }
 
-// ErrInsecureEndpoint is returned when the endpoint that a response would be sent to is not secure.
-// See IdentityProviderConfig.AllowInsecureServiceProviderEndpoints.
-var ErrInsecureEndpoint = errors.New("the endpoint is not https")
-
 // CheckServiceProviderEndpoint returns an error that wraps ErrInsecureEndpoint if the identity
 // provider would refuse to send a response to location, which must be an absolute https URL or an
 // http URL on a loopback host, unless AllowInsecureServiceProviderEndpoints allows any http URL.
@@ -887,10 +866,6 @@ func (idp *IdentityProvider) entityID(ctx context.Context) string {
 	return urlString(idp.Config.GetMetadataURL(ctx))
 }
 
-// maxEntityIDLength is the longest entity identifier that SAML2Int SDP-G04 allows a deployment to be named by, in
-// characters. SAMLCore §8.3.6 allows 1024, so the entity identifier of a service provider may be longer.
-const maxEntityIDLength = 256
-
 // checkEntityID returns an error unless the entity identifier is an absolute URI, as SAMLCore §1.3.2 requires, of
 // no more than 256 characters, as SAML2Int SDP-G04 requires.
 func (idp *IdentityProvider) checkEntityID(ctx context.Context) error {
@@ -909,9 +884,6 @@ func (idp *IdentityProvider) checkEntityID(ctx context.Context) error {
 
 	return nil
 }
-
-// minimumECKeySize is the shortest EC public key that SAML2Int SDP-MD07 allows, in bits.
-const minimumECKeySize = 256
 
 // checkSigningKeySize returns an error if public is an ECDSA key on a curve of fewer than 256 bits, such as
 // P-224, which SAML2Int SDP-MD07 does not allow. The size of an RSA key is not checked.
@@ -1521,10 +1493,6 @@ type IdpAuthnRequest struct {
 	// signing holds the keys that each part of the response is signed with. See signingExchange.
 	signing *signingExchange
 }
-
-// RedirectQueryFormField is the POST form field which re-presents a signed HTTP-Redirect request. See
-// IdpAuthnRequest.RedirectQuery.
-const RedirectQueryFormField = "SAMLRedirectQuery"
 
 // ResumeFormValues returns the hidden form fields a SessionProvider which shows a login form must
 // include so that posting the form back to the SSO endpoint resumes this request.
@@ -2228,9 +2196,6 @@ func sameAddress(a, b string) bool {
 	return err == nil && x == y
 }
 
-// bearerSubjectConfirmationMethod is the only confirmation method of the assertions made here.
-const bearerSubjectConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:bearer" //nolint:gosec // A SAML method identifier, not a credential.
-
 // DefaultNameIDPolicyEnforcer applies the rules of SAMLCore §3.4.1.1, as changed by errata E15.
 type DefaultNameIDPolicyEnforcer struct {
 }
@@ -2266,13 +2231,6 @@ func (DefaultNameIDPolicyEnforcer) EnforceNameIDPolicy(_ context.Context, req *I
 
 	return nil
 }
-
-// unspecifiedNameIDFormat is the value that SAMLCore §3.4.1.1 gives for a format left open, which
-// differs from the identifier that UnspecifiedNameIDFormat holds, as defined by SAMLCore §8.3.1.
-const unspecifiedNameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified"
-
-// encryptedNameIDFormat is the format that requests an EncryptedID, from SAMLCore §3.4.1.1.
-const encryptedNameIDFormat = string(EncryptedNameIDFormat)
 
 // DefaultAssertionMaker produces a SAML assertion for the
 // given request and assigns it to req.Assertion.
@@ -2522,10 +2480,6 @@ func requestedNameAttributes(service *AttributeConsumingService, session *Sessio
 	return attributes
 }
 
-// nonAlphanumeric matches the characters which are ignored in a name recognised by
-// requestedNameAttributes.
-var nonAlphanumeric = regexp.MustCompile("[^A-Za-z0-9]+")
-
 // AttributeConsumingService returns the AttributeConsumingService of req.SPSSODescriptor which
 // describes the attributes the service provider wants, or nil if there is none. The result is a copy
 // of the service in the metadata, but its RequestedAttributes are shared and must not be modified.
@@ -2688,10 +2642,6 @@ func clientAddress(r *http.Request, session *Session) string {
 
 	return ip.WithZone("").String()
 }
-
-// The Canonicalizer prefix list MUST be empty. Various implementations
-// (maybe ours?) do not appear to support non-empty prefix lists in XML C14N.
-const canonicalizerPrefixList = ""
 
 // MakeAssertionEl sets `AssertionEl` to a signed, possibly encrypted, version of `Assertion`. The assertion is
 // encrypted, as an EncryptedAssertion, if the service provider has an encryption key, unless the IssuancePolicy
@@ -2990,14 +2940,6 @@ func (req *IdpAuthnRequest) sentAssertion(resolveEncrypter func() (*elementEncry
 	return &sent, nil
 }
 
-// errNoAssertion is returned when an assertion element or a response is to be made for an IdpAuthnRequest whose
-// Assertion is not set, because no AssertionMaker was called for it.
-var errNoAssertion = errors.New("the request has no assertion: call MakeAssertion first")
-
-// errNoACSEndpoint is returned when a response is to be made for an IdpAuthnRequest whose ACSEndpoint is not set,
-// typically because Validate was not called or failed.
-var errNoACSEndpoint = errors.New("the request has no assertion consumer service endpoint: call Validate first")
-
 // IdpAuthnRequestForm contans HTML form information to be submitted to the
 // SAML HTTP POST binding ACS.
 type IdpAuthnRequestForm struct {
@@ -3077,35 +3019,6 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 		Signature:    signature.Signature,
 	}, nil
 }
-
-var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").Parse(xhtml.Head +
-	`<form method="post" action="{{.URL}}" id="SAMLResponseForm"><div>` +
-	`<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}" />` +
-	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
-	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
-	`</form>` +
-	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script type="text/javascript">document.getElementById('SAMLResponseForm').submit();</script>` +
-	xhtml.Foot))
-
-var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-request-form").Parse(xhtml.Head +
-	`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
-	`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
-	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
-	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
-	`</form>` +
-	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script type="text/javascript">document.getElementById('SAMLRequestForm').submit();</script>` +
-	xhtml.Foot))
-
-// ErrResponseNotBuilt is wrapped by an error of IdpAuthnRequest.WriteResponse that happened before
-// anything was written, so the request can still be answered, such as with WriteErrorResponse. Any other
-// error of WriteResponse may have happened after the body started.
-var ErrResponseNotBuilt = errors.New("the response could not be built")
 
 // WriteResponse writes the `Response` to the [http.ResponseWriter]. If
 // `Response` is not already set, it calls MakeResponse to produce it. The response is written by
@@ -3311,24 +3224,11 @@ func (req *IdpAuthnRequest) spEncryptionKey() (*ServiceProviderEncryptionKey, er
 	return &key, nil
 }
 
-// oidExtensionKeyUsage is the identifier of the KeyUsage extension, from RFC 5280 §4.2.1.3.
-var oidExtensionKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
-
 // hasKeyUsageExtension returns true if the certificate has a KeyUsage extension, which can't be told
 // from a KeyUsage field with no bits set.
 func hasKeyUsageExtension(cert *x509.Certificate) bool {
 	return slices.ContainsFunc(cert.Extensions, func(ext pkix.Extension) bool { return ext.Id.Equal(oidExtensionKeyUsage) })
 }
-
-// DefaultMinimumRSAKeySize is the shortest RSA key, in bits, that DefaultEncryptionKeyEnforcer
-// accepts unless its MinimumRSAKeySize is set. It follows NIST SP 800-131A, which disallows RSA keys
-// shorter than 2048 bits for key transport.
-const DefaultMinimumRSAKeySize = 2048
-
-// DefaultMinimumECKeySize is the size in bits of the smallest curve of an elliptic curve key that
-// DefaultEncryptionKeyEnforcer accepts unless its MinimumECKeySize is set. It is that of P-256, the smallest curve
-// that the SAML V2.0 Deployment Profile for Federation Interoperability allows (SDP-MD07).
-const DefaultMinimumECKeySize = 256
 
 // DefaultEncryptionKeyEnforcer is the default EncryptionKeyEnforcer. With no options set it refuses an RSA key
 // shorter than DefaultMinimumRSAKeySize, an elliptic curve key on a curve of fewer than DefaultMinimumECKeySize

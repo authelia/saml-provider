@@ -8,7 +8,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/beevik/etree"
 )
@@ -30,10 +29,6 @@ type ErrCannotFindRequiredElement string
 func (e ErrCannotFindRequiredElement) Error() string {
 	return "cannot find required element: " + string(e)
 }
-
-// ErrIncorrectTag is returned when Decrypt is passed an element which
-// is neither an EncryptedType nor an EncryptedKey.
-var ErrIncorrectTag = fmt.Errorf("tag must be an EncryptedType or EncryptedKey")
 
 // ErrIncorrectKeyLength is returned when the fixed length key is not
 // of the required length.
@@ -112,9 +107,6 @@ func carriesKeys(decrypter Decrypter) bool {
 
 	return false
 }
-
-// whiteSpaceRemover removes what XML 1.0 §2.3 has as white space.
-var whiteSpaceRemover = strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "")
 
 // decodeBase64 decodes the value of an element of the type base64Binary, as XML Encryption 1.1 §3.3 has CipherValue. White
 // space may be anywhere in it (XML Schema Part 2 §3.2.16), as a value that is wrapped and indented has it.

@@ -15,9 +15,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// metadataNamespace is the namespace of the elements of SAML metadata.
-const metadataNamespace = "urn:oasis:names:tc:SAML:2.0:metadata"
-
 // SignedMetadata returns the metadata of the identity provider as an XML document whose EntityDescriptor has an
 // enveloped signature by the first of the keys that the identity provider signs with (SAMLMeta §3), so that it can be published over a
 // channel which doesn't authenticate it, or added to a federation which checks who signed it. The signature

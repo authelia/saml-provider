@@ -4,7 +4,6 @@ package golden
 
 import (
 	"bytes"
-	"flag"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,8 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-var update = flag.Bool("test.update-golden", false, "update golden files")
 
 // Path returns the path to the named file in the testdata directory.
 func Path(filename string) string {

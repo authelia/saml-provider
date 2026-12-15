@@ -3,7 +3,6 @@ package saml
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"slices"
 	"sort"
@@ -12,20 +11,6 @@ import (
 
 // LogoutOutcome is the result of the LogoutRequest sent to one participant of a logout.
 type LogoutOutcome string
-
-const (
-	// LogoutOutcomePending means no result is known yet.
-	LogoutOutcomePending LogoutOutcome = ""
-
-	// LogoutOutcomeSuccess means the service provider reported that it ended the session.
-	LogoutOutcomeSuccess LogoutOutcome = "success"
-
-	// LogoutOutcomeFailed means the service provider reported a failure, or the request could not be completed.
-	LogoutOutcomeFailed LogoutOutcome = "failed"
-
-	// LogoutOutcomeSkipped means no LogoutRequest was sent to the service provider.
-	LogoutOutcomeSkipped LogoutOutcome = "skipped"
-)
 
 // LogoutParticipant is one LogoutRequest of a logout: a service provider and the NameID it was given.
 type LogoutParticipant struct {
@@ -90,10 +75,6 @@ type LogoutState struct {
 	// Origin is set for a logout that a service provider initiated.
 	Origin *LogoutOrigin
 }
-
-// ErrLogoutStateConflict is wrapped by the error of LogoutStateProvider.SaveLogoutState when the stored state is not
-// the revision that state follows, as another request has advanced, finished or abandoned the logout.
-var ErrLogoutStateConflict = errors.New("the logout state was changed by another request")
 
 // LogoutStateProvider stores the LogoutState of logouts in progress. It is set in
 // IdentityProviderStore.LogoutStateProvider.

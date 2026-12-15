@@ -50,13 +50,6 @@ type SigningKey struct {
 	PublishOnly bool
 }
 
-// rsaSignatureMethods and ecdsaSignatureMethods are every signature method that each type of key can sign with. Those
-// of SHA-1 are only used when they are chosen.
-var (
-	rsaSignatureMethods   = slices.Concat(negotiatedRSASignatureMethods, []string{dsig.RSASHA1SignatureMethod})
-	ecdsaSignatureMethods = slices.Concat(negotiatedECDSASignatureMethods, []string{dsig.ECDSASHA1SignatureMethod})
-)
-
 // supportedMethods returns every signature method that the type of the key can sign with.
 func (k SigningKey) supportedMethods() []string {
 	switch k.Certificate.PublicKey.(type) {

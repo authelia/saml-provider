@@ -123,8 +123,6 @@ type IdentityProviderStore struct {
 	defaultArtifactStore unsafe.Pointer
 }
 
-var _ IdentityProviderStorage = (*IdentityProviderStore)(nil)
-
 // GetServiceProvider implements ServiceProviderProvider with the ServiceProviderProvider, or returns [os.ErrNotExist] if
 // there is none.
 func (s *IdentityProviderStore) GetServiceProvider(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
@@ -184,3 +182,7 @@ func (s *IdentityProviderStore) GetReplayStore(_ context.Context) ReplayStore {
 
 	return defaultReplayStore{store: loadDefaultReplayStore(&s.defaultReplayStore)}
 }
+
+var (
+	_ IdentityProviderStorage = (*IdentityProviderStore)(nil)
+)

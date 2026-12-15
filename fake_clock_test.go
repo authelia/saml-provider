@@ -115,3 +115,7 @@ func (t *fakeTimer) Stop() bool {
 
 	return false
 }
+
+var (
+	_ MetadataClock = (*fakeClock)(nil)
+)

@@ -1,9 +1,7 @@
 package xmlenc
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
-	"crypto/des" //nolint: gosec
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
@@ -141,36 +139,6 @@ func (e CBC) Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, erro
 	return plaintext, nil
 }
 
-var (
-	// AES128CBC implements AES128-CBC symetric key mode for encryption and decryption.
-	AES128CBC BlockCipher = CBC{
-		keySize:   16,
-		algorithm: "http://www.w3.org/2001/04/xmlenc#aes128-cbc",
-		cipher:    aes.NewCipher,
-	}
-
-	// AES192CBC implements AES192-CBC symetric key mode for encryption and decryption.
-	AES192CBC BlockCipher = CBC{
-		keySize:   24,
-		algorithm: "http://www.w3.org/2001/04/xmlenc#aes192-cbc",
-		cipher:    aes.NewCipher,
-	}
-
-	// AES256CBC implements AES256-CBC symetric key mode for encryption and decryption.
-	AES256CBC BlockCipher = CBC{
-		keySize:   32,
-		algorithm: "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
-		cipher:    aes.NewCipher,
-	}
-
-	// TripleDES implements 3DES in CBC mode for encryption and decryption.
-	TripleDES BlockCipher = CBC{
-		keySize:   24,
-		algorithm: "http://www.w3.org/2001/04/xmlenc#tripledes-cbc",
-		cipher:    des.NewTripleDESCipher,
-	}
-)
-
 func init() {
 	RegisterDecrypter(AES128CBC)
 	RegisterDecrypter(AES192CBC)
@@ -185,17 +153,6 @@ func appendPadding(buf []byte, blockSize int) []byte {
 
 	return append(buf, padding...)
 }
-
-// ErrDecryptionFailed is returned for a ciphertext which does not decrypt to an acceptable plaintext: one in CBC
-// mode whose padding is not valid, or one in GCM mode which fails authentication. It carries no detail, so that a
-// caller which also rejects plaintext it can't parse, as the saml package does for CBC, can report that with the
-// same error, and a sender of modified ciphertexts can't tell the failures apart.
-//
-// CBC doesn't protect the integrity of what it encrypts, and remains malleable whatever the padding check: the
-// attacks on XML Encryption of Jager and Somorovsky (2011) need only learn whether a modified ciphertext decrypts
-// to well-formed XML. A CBC ciphertext must only be decrypted when a signature or the peer vouches for it, and
-// GCM should be used wherever the sender supports it.
-var ErrDecryptionFailed = errors.New("xmlenc: decryption failed")
 
 // stripPadding removes the padding of XML Encryption §5.2 from buf: the last byte is the number of bytes of
 // padding, which is from one to blockSize, and the bytes before it are arbitrary. They aren't checked, because

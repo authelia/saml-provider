@@ -14,15 +14,6 @@ import (
 	"unsafe"
 )
 
-// ErrReplayStoreFull is returned by MemoryReplayStore.Consume when the store holds its capacity of keys that
-// have not yet expired. The identity provider and the service provider treat it like any other failure of the store,
-// and refuse the message.
-var ErrReplayStoreFull = errors.New("the replay store is full")
-
-// DefaultMemoryReplayStoreCapacity is the capacity of the MemoryReplayStore that an IdentityProvider or a
-// ServiceProvider uses when it has no ReplayStore. Each key takes roughly 150 bytes, so a full store takes roughly 10 MB.
-const DefaultMemoryReplayStoreCapacity = 65536
-
 // ReplayStore records values that may be used only once, such as the ID of a request, until they expire. It is
 // used by IdentityProvider to refuse a message that it has already acted on (SAMLSec §6.1.2, §7.1.1.4), and by
 // ServiceProvider to refuse an assertion that it has already accepted (SAMLProf §4.1.4.5). It defaults to a
@@ -50,21 +41,6 @@ type ReplayStore interface {
 	// not be recorded, as the message it stands for is refused for its age.
 	Consume(ctx context.Context, key string, expires time.Time) error
 }
-
-// The kinds of value which a provider records in its ReplayStore, each the prefix of a key. The service provider
-// only records an assertion and an artifact, whose kind is replayKindArtifact.
-const (
-	replayKindAssertion = "assertion"
-
-	replayKindAuthnRequest       = "authnrequest"
-	replayKindLogoutRequest      = "logoutrequest"
-	replayKindAttributeQuery     = "attributequery"
-	replayKindAuthnQuery         = "authnquery"
-	replayKindAssertionIDRequest = "assertionidrequest"
-
-	replayKindManageNameIDRequest  = "managenameidrequest"
-	replayKindNameIDMappingRequest = "nameidmappingrequest"
-)
 
 // replayKey returns the key of a ReplayStore for a value of the kind, which parts identify. The parts are
 // digested with their lengths, so that no two lists of parts share a key, and the key has a fixed size whatever
@@ -127,9 +103,6 @@ type defaultReplayStore struct {
 func (s defaultReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
 	return s.store.consume(key, expires, clockTime(s.clock))
 }
-
-// defaultReplayStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
-var defaultReplayStoreMu sync.Mutex
 
 // loadDefaultReplayStore returns the *MemoryReplayStore at p, the defaultReplayStore field of a provider, and makes
 // it if there is none. The field is written once and never again, so that a caller may copy the provider after this

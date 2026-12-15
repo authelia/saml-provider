@@ -60,18 +60,6 @@ func ecdsaRawToDER(public *ecdsa.PublicKey, raw []byte) ([]byte, error) {
 	})
 }
 
-// signatureHashes are the hashes of the signature algorithms that can be verified.
-var signatureHashes = map[x509.SignatureAlgorithm]crypto.Hash{
-	x509.SHA1WithRSA:     crypto.SHA1,
-	x509.SHA256WithRSA:   crypto.SHA256,
-	x509.SHA384WithRSA:   crypto.SHA384,
-	x509.SHA512WithRSA:   crypto.SHA512,
-	x509.ECDSAWithSHA1:   crypto.SHA1,
-	x509.ECDSAWithSHA256: crypto.SHA256,
-	x509.ECDSAWithSHA384: crypto.SHA384,
-	x509.ECDSAWithSHA512: crypto.SHA512,
-}
-
 // checkSignature verifies a decoded SignatureValue against the public key, which is that of a certificate or one
 // that is trusted without a certificate, such as the key of a ds:KeyValue. The signature algorithm must be one for
 // the type of the key: RSASSA-PKCS1-v1_5 for an RSA key (XML Signature §6.4.2), and ECDSA for an elliptic curve

@@ -4,8 +4,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-var _ AssertionHandler = NopAssertionHandler{}
-
 // NopAssertionHandler is an implementation of AssertionHandler that does nothing.
 type NopAssertionHandler struct{}
 
@@ -13,3 +11,7 @@ type NopAssertionHandler struct{}
 func (as NopAssertionHandler) HandleAssertion(_ *saml.Assertion) error {
 	return nil
 }
+
+var (
+	_ AssertionHandler = NopAssertionHandler{}
+)

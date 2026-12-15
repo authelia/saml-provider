@@ -133,9 +133,6 @@ type Options struct {
 	IgnoreSigningCertificateValidityPeriod bool
 }
 
-// defaultMaxClockSkew is the clock skew that saml.ServiceProvider allows when its MaxClockSkew is zero.
-const defaultMaxClockSkew = 3 * time.Minute
-
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
 	if signer == nil {
 		return jose.RS256

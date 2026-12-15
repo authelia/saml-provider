@@ -166,9 +166,6 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 	})
 }
 
-// cannotStartAuthFlow is what is logged with an error of HandleStartAuthFlow.
-const cannotStartAuthFlow = "saml: cannot start the authentication flow"
-
 // HandleStartAuthFlow is called to start the SAML authentication process. If it can't be started the response is a 500
 // without the reason, which is logged with [slog.Default].
 func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request) {

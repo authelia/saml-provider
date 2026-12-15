@@ -12,35 +12,6 @@ import (
 	"github.com/beevik/etree"
 )
 
-const (
-	algorithmRSAOAEPMGF1P = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
-	algorithmRSAOAEP2009  = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
-	namespaceXMLEnc11     = "http://www.w3.org/2009/xmlenc11#"
-	algorithmMGF1SHA1     = "http://www.w3.org/2009/xmlenc11#mgf1sha1"
-	algorithmMGF1SHA224   = "http://www.w3.org/2009/xmlenc11#mgf1sha224"
-	algorithmMGF1SHA256   = "http://www.w3.org/2009/xmlenc11#mgf1sha256"
-	algorithmMGF1SHA384   = "http://www.w3.org/2009/xmlenc11#mgf1sha384"
-	algorithmMGF1SHA512   = "http://www.w3.org/2009/xmlenc11#mgf1sha512"
-)
-
-// mgfAlgorithms are the mask generation functions of XML Encryption 1.1 §5.5.2, by the hash MGF1 uses.
-var mgfAlgorithms = map[crypto.Hash]string{
-	crypto.SHA1:   algorithmMGF1SHA1,
-	crypto.SHA224: algorithmMGF1SHA224,
-	crypto.SHA256: algorithmMGF1SHA256,
-	crypto.SHA384: algorithmMGF1SHA384,
-	crypto.SHA512: algorithmMGF1SHA512,
-}
-
-// mgfHashes are the hashes MGF1 uses, by the identifier of their mask generation function.
-var mgfHashes = map[string]crypto.Hash{
-	algorithmMGF1SHA1:   crypto.SHA1,
-	algorithmMGF1SHA224: crypto.SHA224,
-	algorithmMGF1SHA256: crypto.SHA256,
-	algorithmMGF1SHA384: crypto.SHA384,
-	algorithmMGF1SHA512: crypto.SHA512,
-}
-
 // RSA implements Encrypter and Decrypter using RSA public key encryption.
 //
 // Use function like OAEP(), or PKCS1v15() to get an instance of this type ready
@@ -108,20 +79,6 @@ func digestCryptoHash(digest DigestMethod) (crypto.Hash, bool) {
 	}
 
 	return hash, hash.Available() && hash.Size() == digest.Hash().Size()
-}
-
-// digestIdentifierHashes are the hash functions named by the digest identifiers of XML Encryption §5.8, XML
-// Encryption 1.1 §5.8, RFC 9231 §2.1, and the legacy identifiers of this package.
-var digestIdentifierHashes = map[string]crypto.Hash{
-	"http://www.w3.org/2000/09/xmldsig#sha1":        crypto.SHA1,
-	"http://www.w3.org/2001/04/xmldsig-more#sha224": crypto.SHA224,
-	"http://www.w3.org/2001/04/xmlenc#sha256":       crypto.SHA256,
-	"http://www.w3.org/2001/04/xmldsig-more#sha384": crypto.SHA384,
-	"http://www.w3.org/2001/04/xmlenc#sha384":       crypto.SHA384,
-	"http://www.w3.org/2001/04/xmlenc#sha512":       crypto.SHA512,
-	"http://www.w3.org/2001/04/xmlenc#ripemd160":    crypto.RIPEMD160,
-	"http://www.w3.org/2000/09/xmldsig#sha256":      crypto.SHA256,
-	"http://www.w3.org/2000/09/xmldsig#sha512":      crypto.SHA512,
 }
 
 func encryptOAEP(e RSA, pubKey *rsa.PublicKey, plaintext []byte) ([]byte, error) {

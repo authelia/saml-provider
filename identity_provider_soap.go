@@ -15,30 +15,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-const (
-	soapEnvelopeNS     = "http://schemas.xmlsoap.org/soap/envelope/"
-	soapActorNext      = "http://schemas.xmlsoap.org/soap/actor/next"
-	soapMaxMessageSize = 64 << 10
-	soapActionSAML     = "http://www.oasis-open.org/committees/security"
-)
-
-const (
-	soapFaultStringEnvelope       = "the request is not a SOAP 1.1 envelope"
-	soapFaultStringMustUnderstand = "a header block that must be understood is not"
-	soapFaultStringProcessing     = "the request could not be processed"
-)
-
-var (
-	errSOAPNotXML         = errors.New("the request is not well-formed XML")
-	errSOAPNotEnvelope    = errors.New("the root element is not a SOAP 1.1 Envelope")
-	errSOAPNoBody         = errors.New("the envelope has no Body")
-	errSOAPBodyChildren   = errors.New("the Body does not have exactly one child element")
-	errSOAPContentType    = errors.New("the content type is not text/xml")
-	errSOAPReadFailed     = errors.New("the request body could not be read")
-	errSOAPMustUnderstand = errors.New("a header block that must be understood is not")
-	errSOAPSerialize      = errors.New("the message could not be serialized")
-)
-
 // soapFault is a SOAP 1.1 Fault.
 type soapFault struct {
 	// Code is the local name of the fault code: Client, Server or MustUnderstand. It is written as soapenv:<Code>.

@@ -10,8 +10,6 @@ import (
 // found in SAML documents.
 type RelaxedTime time.Time
 
-const timeFormat = "2006-01-02T15:04:05.999Z07:00"
-
 // MarshalText implements [encoding.TextMarshaler].
 func (m RelaxedTime) MarshalText() ([]byte, error) {
 	// According to section 1.2.2 of the OASIS SAML 1.1 spec, we can't trust
@@ -67,11 +65,6 @@ func (m *RelaxedTime) UnmarshalText(text []byte) error {
 // and SAML2Int SDP-G01 requires clock skew to be allowed for at each end of it, so every check of a time that
 // another party stated is one of the methods of clockSkew: with now on the clock of this party, the time is valid from
 // the clock skew before its NotBefore, inclusive, to the clock skew after its NotOnOrAfter, exclusive.
-
-// defaultMaxClockSkew is the MaxClockSkew of an IdentityProvider, a ServiceProvider, a MetadataVerifier or a
-// ServiceProviderMetadataResolver that doesn't set one: how far the clock of another party may be behind or ahead.
-// SAML2Int SDP-G01 requires a deployment to allow between three and five minutes.
-const defaultMaxClockSkew = 3 * time.Minute
 
 // clockSkew is how far the clock of another party may be behind or ahead of the clock of this one.
 type clockSkew time.Duration

@@ -148,8 +148,6 @@ type c14nSpace struct {
 	used bool
 }
 
-const nsSpace = "xmlns"
-
 // canonicalPrep accepts an *etree.Element and transforms it into one which is ready
 // for serialization into inclusive canonical form. Specifically this
 // entails:

@@ -5,13 +5,6 @@ package dsig
 import (
 	"crypto/rsa"
 	"crypto/tls"
-	"fmt"
-)
-
-// Well-known errors
-var (
-	ErrNonRSAKey           = fmt.Errorf("Private key was not RSA")
-	ErrMissingCertificates = fmt.Errorf("No public certificates provided")
 )
 
 // TLSCertKeyStore wraps the stdlib tls.Certificate to return its contained key

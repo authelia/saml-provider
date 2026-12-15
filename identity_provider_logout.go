@@ -17,20 +17,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// ErrPartialLogout is returned by LogoutSessionProvider.TerminateSession when the session at the
-// identity provider has ended, but other session participants are known to remain logged in. The
-// service provider receives a Success status with a PartialLogout second-level status.
-var ErrPartialLogout = errors.New("other session participants were not logged out")
-
-// ErrNotSessionParticipant is returned by IdpLogoutRequest.MatchesSession, wrapped, when the requesting service
-// provider is not a participant of the session.
-var ErrNotSessionParticipant = errors.New("the service provider is not a participant of the session")
-
-// ErrCannotMatchSession is wrapped by the error of IdpLogoutRequest.MatchesSession when it can't tell whether the
-// request names the session, because something it reads failed, such as the SessionParticipants of the session. It
-// says nothing of whether the request names the session, and is answered as a failure of the identity provider.
-var ErrCannotMatchSession = errors.New("cannot tell whether the logout request names the session")
-
 // sessionMatchError is an error of MatchesSession that wraps ErrCannotMatchSession, and unwraps to its cause alone,
 // so that the cause is still the one error that [errors.Unwrap] returns.
 type sessionMatchError struct {
