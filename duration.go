@@ -153,30 +153,19 @@ func (d *XSDDuration) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// UnmarshalJSON implements the [json.Unmarshaler] interface. It also accepts the number of nanoseconds written
-// when this field was a [time.Duration], where zero means the duration is absent.
+// UnmarshalJSON implements the [json.Unmarshaler] interface. The empty string, which an absent duration is marshalled
+// as, means the duration is absent.
 func (d *XSDDuration) UnmarshalJSON(data []byte) error {
 	var text string
-	if err := json.Unmarshal(data, &text); err == nil {
-		if text == "" {
-			*d = ""
-			return nil
-		}
-
-		return d.UnmarshalText([]byte(text))
-	}
-
-	var nanoseconds int64
-	if err := json.Unmarshal(data, &nanoseconds); err != nil {
+	if err := json.Unmarshal(data, &text); err != nil {
 		return err
 	}
 
-	out, err := Duration(nanoseconds).MarshalText()
-	if err != nil {
-		return err
+	if text == "" {
+		*d = ""
+
+		return nil
 	}
 
-	*d = XSDDuration(out)
-
-	return nil
+	return d.UnmarshalText([]byte(text))
 }
