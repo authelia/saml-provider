@@ -483,7 +483,7 @@ func (req *IdpQueryRequest) checkRequestStage() error {
 	// SAMLBind §3.2 doesn't require a Destination on SOAP, but SAMLCore §3.2.1 requires one that is present to
 	// be the location the message was received at.
 	if header.Destination != "" && header.Destination != req.endpoint {
-		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", req.endpoint, header.Destination)
+		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", req.endpoint, untrustedValue(header.Destination))
 	}
 
 	return nil

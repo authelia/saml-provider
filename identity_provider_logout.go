@@ -931,9 +931,9 @@ func (req *IdpLogoutRequest) Validate() error {
 
 	serviceProvider, err := req.IDP.serviceProvider(req.HTTPRequest, serviceProviderID)
 	if errors.Is(err, os.ErrNotExist) {
-		return ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", serviceProviderID)
+		return ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(serviceProviderID))
 	} else if err != nil {
-		return ErrServerError.WithDebugf("cannot find service provider %s: %v", serviceProviderID, err).WithWrap(err)
+		return ErrServerError.WithDebugf("cannot find service provider %s: %v", untrustedValue(serviceProviderID), err).WithWrap(err)
 	}
 
 	req.ServiceProviderMetadata = serviceProvider
@@ -1052,7 +1052,7 @@ func (req *IdpLogoutRequest) checkRequestStage() error {
 	}
 
 	if req.Request.Destination != destination {
-		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, req.Request.Destination)
+		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, untrustedValue(req.Request.Destination))
 	}
 
 	return nil

@@ -567,6 +567,22 @@ func truncateDebug(s string) string {
 	return s
 }
 
+// maxUntrustedValueLength is how much of a value that the other party chose freely, such as the Destination or the
+// Issuer of a message that is not yet authenticated, is kept in a debug message or an Event. A request on the
+// HTTP-Redirect binding is compressed, so without a limit a short query would put the whole of a 16 KiB request into
+// the log, once for each place that names the value. It is the longest entity ID (SAMLMeta §2.2.1), so that the
+// Issuer of a service provider is never cut.
+const maxUntrustedValueLength = 1024
+
+// untrustedValue returns s, cut to maxUntrustedValueLength bytes with the length that it had if it is longer.
+func untrustedValue(s string) string {
+	if len(s) > maxUntrustedValueLength {
+		return fmt.Sprintf("%s... (%d bytes)", strings.ToValidUTF8(s[:maxUntrustedValueLength], ""), len(s))
+	}
+
+	return s
+}
+
 // Error implements error. It is the name of the error and its StatusMessage, and never includes the debug
 // message.
 func (e *StatusError) Error() string {

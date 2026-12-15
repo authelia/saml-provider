@@ -249,7 +249,7 @@ func (sp *ServiceProvider) validateAttributeQueryResponse(response *Response, qu
 
 	// SAMLCore §3.2.2 has a Destination that isn't where the message was received be refused.
 	if entityID := firstSet(sp.EntityID, sp.MetadataURL.String()); !slices.Contains([]string{"", entityID, sp.AcsURL.String()}, response.Destination) {
-		return responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` is not the service provider (destination %q, expected %q)", response.Destination, entityID))
+		return responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` is not the service provider (destination %q, expected %q)", untrustedValue(response.Destination), entityID))
 	}
 
 	if response.Status.StatusCode.Value != StatusSuccess {

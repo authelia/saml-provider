@@ -248,7 +248,7 @@ func (req *receivedLogoutRequest) checkContent() error {
 
 	// An empty Destination would match a SloURL that isn't set.
 	if destination := req.sp.SloURL.String(); req.request.Destination == "" || req.request.Destination != destination {
-		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, req.request.Destination)
+		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, untrustedValue(req.request.Destination))
 	}
 
 	return nil
