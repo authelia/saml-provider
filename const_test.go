@@ -269,6 +269,8 @@ const (
 	persistentTestIDP   = "https://idp.example.com/saml/metadata"
 	persistentTestSP    = "https://sp.example.com/saml2/metadata"
 	persistentTestOther = "https://other-sp.example.com/saml2/metadata"
+
+	persistentTestAffiliation = "https://affiliation.example.com/saml2/metadata"
 )
 
 const unspecifiedNameIDFormat20 = "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified"

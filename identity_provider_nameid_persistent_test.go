@@ -153,6 +153,24 @@ func TestPersistentNameIDPrincipal(t *testing.T) {
 		assert.Equal(t, renamed.Value, bySubject.Value)
 	})
 
+	t.Run("the principal key comes before the subject identifier", func(t *testing.T) {
+		bySubject, err := provider.NameID(context.Background(), nil, req, &Session{UserName: "alice", SubjectID: "u1234@example.com"})
+		require.NoError(t, err)
+
+		byKey, err := provider.NameID(context.Background(), nil, req, &Session{UserName: "alice", SubjectID: "u1234@example.com", PrincipalKey: "u1234"})
+		require.NoError(t, err)
+		assert.True(t, byKey.Value != bySubject.Value)
+		assert.True(t, byKey.Value != byName.Value)
+
+		rescoped, err := provider.NameID(context.Background(), nil, req, &Session{UserName: "alicia", SubjectID: "u1234@example.org", PrincipalKey: "u1234"})
+		require.NoError(t, err)
+		assert.Equal(t, rescoped.Value, byKey.Value)
+
+		keyOnly, err := persistentTestProvider().NameID(context.Background(), nil, req, &Session{PrincipalKey: "u1234"})
+		require.NoError(t, err)
+		assert.Equal(t, keyOnly.Value, byKey.Value)
+	})
+
 	t.Run("custom", func(t *testing.T) {
 		provider.Principal = func(session *Session) string { return session.UserEmail }
 
@@ -423,6 +441,124 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		_, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
 		assert.True(t, errors.Is(err, boom))
 		assert.False(t, errors.Is(err, ErrInvalidNameIDPolicy))
+	})
+}
+
+func TestManagedPersistentNameIDLookupNameID(t *testing.T) {
+	alice := &Session{ID: "s", UserName: "alice"}
+	ctx := context.Background()
+
+	t.Run("derived when none is stored", func(t *testing.T) {
+		provider, store := managedTestProvider()
+
+		nameID, stored, err := provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestSP, "", alice)
+		require.NoError(t, err)
+		assert.False(t, stored)
+		assert.Equal(t, store.Len(), 0)
+
+		derived, err := persistentTestProvider().NameID(ctx, nil, persistentRequest(persistentTestSP, true), alice)
+		require.NoError(t, err)
+		assert.Equal(t, nameID, derived)
+	})
+
+	t.Run("stored", func(t *testing.T) {
+		provider, store := managedTestProvider()
+		require.NoError(t, store.SavePersistentNameID(ctx, PersistentNameIDRecord{
+			NameQualifier:   persistentTestIDP,
+			SPNameQualifier: persistentTestSP,
+			Principal:       "alice",
+			Value:           "stored-value",
+			Revision:        1,
+			SPProvidedIDs:   map[string]string{persistentTestSP: "sp-alias"},
+		}))
+
+		nameID, stored, err := provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestSP, "", alice)
+		require.NoError(t, err)
+		assert.True(t, stored)
+		assert.Equal(t, nameID, persistentNameID(persistentTestIDP, persistentTestSP, "stored-value", "sp-alias"))
+
+		other, stored, err := provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestOther, "", alice)
+		require.NoError(t, err)
+		assert.False(t, stored)
+		assert.True(t, other.Value != "stored-value")
+		assert.Equal(t, store.Len(), 1)
+	})
+
+	t.Run("alias of a member of an affiliation", func(t *testing.T) {
+		provider, store := managedTestProvider()
+		require.NoError(t, store.SavePersistentNameID(ctx, PersistentNameIDRecord{
+			NameQualifier:   persistentTestIDP,
+			SPNameQualifier: persistentTestAffiliation,
+			Principal:       "alice",
+			Value:           "affiliation-value",
+			Revision:        1,
+			SPProvidedIDs:   map[string]string{persistentTestSP: "member-alias"},
+		}))
+
+		nameID, stored, err := provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestAffiliation, persistentTestSP, alice)
+		require.NoError(t, err)
+		assert.True(t, stored)
+		assert.Equal(t, nameID, persistentNameID(persistentTestIDP, persistentTestAffiliation, "affiliation-value", "member-alias"))
+
+		nameID, _, err = provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestAffiliation, "", alice)
+		require.NoError(t, err)
+		assert.Empty(t, nameID.SPProvidedID)
+	})
+
+	t.Run("same as issued", func(t *testing.T) {
+		provider, store := managedTestProvider()
+
+		issued, err := provider.NameID(ctx, nil, persistentRequest(persistentTestSP, true, store), alice)
+		require.NoError(t, err)
+
+		nameID, stored, err := provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestSP, "", alice)
+		require.NoError(t, err)
+		assert.True(t, stored)
+		assert.Equal(t, nameID, issued)
+	})
+
+	t.Run("terminated", func(t *testing.T) {
+		provider, store := managedTestProvider()
+		require.NoError(t, store.SavePersistentNameID(ctx, PersistentNameIDRecord{
+			NameQualifier:   persistentTestIDP,
+			SPNameQualifier: persistentTestSP,
+			Principal:       "alice",
+			Value:           "terminated-value",
+			Terminated:      true,
+			Revision:        1,
+		}))
+
+		nameID, stored, err := provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestSP, "", alice)
+		require.NoError(t, err)
+		assert.False(t, stored)
+		assert.Equal(t, store.Len(), 1)
+
+		next, err := provider.NameID(ctx, nil, persistentRequest(persistentTestSP, true, store), alice)
+		require.NoError(t, err)
+		assert.Equal(t, nameID, next)
+		assert.True(t, next.Value != "terminated-value")
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		provider, store := managedTestProvider()
+		boom := errors.New("boom")
+
+		_, _, err := provider.LookupNameID(ctx, failingPersistentNameIDStore{boom}, persistentTestIDP, persistentTestSP, "", alice)
+		assert.True(t, errors.Is(err, boom))
+
+		_, _, err = provider.LookupNameID(ctx, nil, persistentTestIDP, persistentTestSP, "", alice)
+		assert.ErrorContains(t, err, "PersistentNameIDStore")
+
+		_, _, err = provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestSP, "", &Session{ID: "s"})
+		assert.ErrorContains(t, err, "principal")
+
+		_, _, err = provider.LookupNameID(ctx, store, "", persistentTestSP, "", alice)
+		assert.ErrorContains(t, err, "NameQualifier")
+
+		provider.Secret = nil
+		_, _, err = provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestSP, "", alice)
+		assert.ErrorContains(t, err, "Secret")
+		assert.Equal(t, store.Len(), 0)
 	})
 }
 

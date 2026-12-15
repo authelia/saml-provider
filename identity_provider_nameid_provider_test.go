@@ -408,6 +408,141 @@ func TestResolveNameIDFallsBackWhenSPFormatUnavailable(t *testing.T) {
 	assert.True(t, (*captured).Value != "alice")
 }
 
+func TestResolveNameIDUnspecifiedFormat(t *testing.T) {
+	unspecified := string(UnspecifiedNameIDFormat)
+	unspecified20 := unspecifiedNameIDFormat20
+	transient := string(TransientNameIDFormat)
+	email := string(EmailAddressNameIDFormat)
+	issues := DefaultNameIDProvider{Formats: []string{transient, unspecified}}
+
+	for name, tc := range map[string]struct {
+		provider      NameIDProvider
+		spFormats     []NameIDFormat
+		registered    []string
+		sessionFormat string
+		policy        *NameIDPolicy
+		expected      string
+	}{
+		"SP lists unspecified":                   {issues, []NameIDFormat{UnspecifiedNameIDFormat}, nil, unspecified, nil, unspecified},
+		"SP lists the 2.0 unspecified":           {issues, []NameIDFormat{NameIDFormat(unspecified20)}, nil, unspecified, nil, unspecified},
+		"SP registered with unspecified":         {issues, []NameIDFormat{TransientNameIDFormat}, []string{unspecified}, unspecified, nil, unspecified},
+		"session format":                         {issues, nil, nil, unspecified, nil, unspecified},
+		"session format 2.0":                     {issues, nil, nil, unspecified20, nil, unspecified},
+		"policy unspecified is open":             {issues, []NameIDFormat{UnspecifiedNameIDFormat}, nil, unspecified, &NameIDPolicy{Format: &unspecified}, unspecified},
+		"policy 2.0 unspecified is open":         {issues, []NameIDFormat{UnspecifiedNameIDFormat}, nil, unspecified, &NameIDPolicy{Format: &unspecified20}, unspecified},
+		"SP prefers transient":                   {issues, []NameIDFormat{TransientNameIDFormat, UnspecifiedNameIDFormat}, nil, unspecified, nil, transient},
+		"provider does not list unspecified":     {DefaultNameIDProvider{}, []NameIDFormat{UnspecifiedNameIDFormat}, nil, unspecified, nil, transient},
+		"session of another format":              {issues, []NameIDFormat{UnspecifiedNameIDFormat}, nil, email, nil, email},
+		"session without a format":               {issues, []NameIDFormat{UnspecifiedNameIDFormat}, nil, "", nil, transient},
+		"policy names the format of the session": {issues, []NameIDFormat{UnspecifiedNameIDFormat}, nil, unspecified, &NameIDPolicy{Format: &transient}, transient},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test := NewIdentityProviderTest(t, applyKey)
+			test.Config().NameIDProvider = tc.provider
+
+			req := nameIDTestRequest(test, tc.policy)
+			req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = tc.spFormats
+
+			if tc.registered != nil {
+				req.ServiceProviderMetadata.registration = &registeredTestServiceProvider{metadata: req.ServiceProviderMetadata, formats: tc.registered}
+			}
+
+			nameID, err := req.resolveNameID(&Session{ID: "s", NameID: "alice", NameIDFormat: tc.sessionFormat})
+			require.NoError(t, err)
+			assert.Equal(t, nameID.Format, tc.expected)
+
+			if tc.expected == transient {
+				assert.True(t, nameID.Value != "alice")
+			} else {
+				assert.Equal(t, nameID, &NameID{
+					Format:          tc.expected,
+					NameQualifier:   "https://idp.example.com/saml/metadata",
+					SPNameQualifier: "https://sp.example.com/saml2/metadata",
+					Value:           "alice",
+				})
+			}
+		})
+	}
+}
+
+func TestResolveNameIDNamedFormatIsNeverUnspecified(t *testing.T) {
+	email := string(EmailAddressNameIDFormat)
+
+	test := NewIdentityProviderTest(t, applyKey)
+	test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(UnspecifiedNameIDFormat)}}
+
+	req := nameIDTestRequest(test, &NameIDPolicy{Format: &email})
+	req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{UnspecifiedNameIDFormat}
+
+	_, err := req.resolveNameID(&Session{ID: "s", NameID: "alice", NameIDFormat: string(UnspecifiedNameIDFormat)})
+	assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "%v", err)
+}
+
+func TestResolveNameIDUnspecifiedSubjectFormat(t *testing.T) {
+	for name, tc := range map[string]struct {
+		formats  []string
+		expected string
+	}{
+		"listed":     {[]string{string(TransientNameIDFormat), string(UnspecifiedNameIDFormat)}, string(UnspecifiedNameIDFormat)},
+		"not listed": {[]string{string(TransientNameIDFormat)}, string(TransientNameIDFormat)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test := NewIdentityProviderTest(t, applyKey)
+			test.Config().NameIDProvider = DefaultNameIDProvider{Formats: tc.formats}
+
+			req := nameIDTestRequest(test, nil)
+			req.Request.Subject = &Subject{NameID: &NameID{Format: string(UnspecifiedNameIDFormat), Value: "alice"}}
+
+			nameID, err := req.resolveNameID(&Session{ID: "s", NameID: "alice", NameIDFormat: string(UnspecifiedNameIDFormat)})
+			require.NoError(t, err)
+			assert.Equal(t, nameID.Format, tc.expected)
+		})
+	}
+}
+
+func TestServeSSOIssuesUnspecifiedNameID(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	withSPNameIDFormats(test, UnspecifiedNameIDFormat)
+	test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(TransientNameIDFormat), string(UnspecifiedNameIDFormat)}}
+
+	captured := captureNameID(test)
+
+	unspecified := string(UnspecifiedNameIDFormat)
+	response := serveSSOWithPolicy(t, test, &Session{ID: "s", NameID: "alice", NameIDFormat: unspecified}, &NameIDPolicy{Format: &unspecified})
+	require.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
+	require.NotNil(t, *captured)
+	assert.Equal(t, (*captured).Format, unspecified)
+	assert.Equal(t, (*captured).Value, "alice")
+}
+
+func TestDefaultNameIDProviderUnspecifiedFormat(t *testing.T) {
+	unspecified := string(UnspecifiedNameIDFormat)
+	req := NameIDRequest{Format: unspecified, SPNameQualifier: "https://sp.example.com/saml2/metadata"}
+
+	for name, tc := range map[string]struct {
+		sessionFormat string
+		err           bool
+	}{
+		"1.1":     {unspecified, false},
+		"2.0":     {unspecifiedNameIDFormat20, false},
+		"none":    {"", true},
+		"another": {string(EmailAddressNameIDFormat), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			nameID, err := DefaultNameIDProvider{}.NameID(context.Background(), nil, req, &Session{NameID: "alice", NameIDFormat: tc.sessionFormat})
+
+			if tc.err {
+				assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "%v", err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, nameID, &NameID{Format: unspecified, SPNameQualifier: "https://sp.example.com/saml2/metadata", Value: "alice"})
+		})
+	}
+}
+
 func TestResolveNameIDPassesAllowCreate(t *testing.T) {
 	yes := true
 
