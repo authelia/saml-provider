@@ -273,19 +273,20 @@ func TestCacheDurationRejectsInvalidValue(t *testing.T) {
 	var duration XSDDuration
 	assert.True(t, json.Unmarshal([]byte(`"1h"`), &duration) != nil)
 	assert.True(t, json.Unmarshal([]byte(`true`), &duration) != nil)
+	assert.True(t, json.Unmarshal([]byte(`3600000000000`), &duration) != nil)
 }
 
 func TestCacheDurationJSON(t *testing.T) {
 	metadata := EntityDescriptor{}
-	require.NoError(t, json.Unmarshal([]byte(`{"SPSSODescriptors":[{"CacheDuration":3600000000000}],"AffiliationDescriptor":{"CacheDuration":7200000000000}}`), &metadata))
+	require.NoError(t, json.Unmarshal([]byte(`{"SPSSODescriptors":[{"CacheDuration":"PT1H"}],"AffiliationDescriptor":{"CacheDuration":"PT2H"}}`), &metadata))
 	assert.Equal(t, XSDDuration("PT1H"), metadata.SPSSODescriptors[0].CacheDuration)
 	assert.Equal(t, XSDDuration("PT2H"), *metadata.AffiliationDescriptor.CacheDuration)
 
-	legacy := EntityDescriptor{}
-	require.NoError(t, json.Unmarshal([]byte(`{"SPSSODescriptors":[{"CacheDuration":0}],"AffiliationDescriptor":{"CacheDuration":0}}`), &legacy))
-	buf, err := xml.Marshal(legacy)
+	unset := EntityDescriptor{}
+	require.NoError(t, json.Unmarshal([]byte(`{"SPSSODescriptors":[{"CacheDuration":""}]}`), &unset))
+	buf, err := xml.Marshal(unset)
 	require.NoError(t, err)
-	assert.False(t, strings.Contains(string(buf), `cacheDuration`), "an unset legacy duration must stay absent: %s", buf)
+	assert.False(t, strings.Contains(string(buf), `cacheDuration`), "an unset duration must stay absent: %s", buf)
 
 	month := XSDDuration("P1M")
 	buf, err = json.Marshal(AffiliationDescriptor{CacheDuration: &month})
