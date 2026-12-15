@@ -524,7 +524,9 @@ type propagationSessionProvider struct {
 	participants    map[string][]SessionParticipant
 	closed          map[string]bool
 	participantsErr error
-	terminateErr    error
+
+	sessionParticipantsErr error
+	terminateErr           error
 
 	saveErrAfter int
 	saveErrLater error
@@ -584,6 +586,10 @@ func (p *propagationSessionProvider) CloseSessionParticipants(_ context.Context,
 }
 
 func (p *propagationSessionProvider) SessionParticipants(_ context.Context, session *Session) ([]SessionParticipant, error) {
+	if p.sessionParticipantsErr != nil {
+		return nil, p.sessionParticipantsErr
+	}
+
 	return p.participants[session.ID], nil
 }
 

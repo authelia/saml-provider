@@ -267,7 +267,11 @@ idp := saml.NewIdentityProvider(store, config)
 
 - **Single Logout:** the front channel and the SOAP back channel are supported; the Asynchronous Single Logout Profile
   Extension is not. `IdentityProvider.ServeSLO` handles a `LogoutRequest` from an SP on the HTTP Redirect or HTTP POST
-  binding at `IdentityProviderConfig.LogoutURL`, and answers with a signed `LogoutResponse`. The request must be signed.
+  binding at `IdentityProviderConfig.LogoutURL`, and answers with a signed `LogoutResponse`. The request must be signed
+  (SAMLProfiles §4.4.3.1), unless `IdentityProviderConfig.UnsignedLogoutPolicy` accepts an unsigned one from that SP,
+  such as `UnsignedLogoutServiceProviders`, which departs from the profile for SPs that can't sign. An unsigned request ends only the session of the browser that sent it, found by
+  a `LogoutSessionProvider` that is a `BrowserLogoutSessionProvider`, and only if it names that session. It is not
+  propagated to the other participants, so it is answered with a `PartialLogout` if any are known.
   `IdentityProvider.StartLogout` starts a logout from the IdP (SAMLProfiles §4.4).
   - With an `IdentityProviderStore.SessionParticipantProvider` every SP that receives an assertion is recorded as
     a participant of the session, with the NameID and `SessionIndex` it was given. The participant is recorded each

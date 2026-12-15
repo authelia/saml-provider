@@ -26,6 +26,24 @@ var ErrPartialLogout = errors.New("other session participants were not logged ou
 // provider is not a participant of the session.
 var ErrNotSessionParticipant = errors.New("the service provider is not a participant of the session")
 
+// ErrCannotMatchSession is wrapped by the error of IdpLogoutRequest.MatchesSession when it can't tell whether the
+// request names the session, because something it reads failed, such as the SessionParticipants of the session. It
+// says nothing of whether the request names the session, and is answered as a failure of the identity provider.
+var ErrCannotMatchSession = errors.New("cannot tell whether the logout request names the session")
+
+// sessionMatchError is an error of MatchesSession that wraps ErrCannotMatchSession, and unwraps to its cause alone,
+// so that the cause is still the one error that [errors.Unwrap] returns.
+type sessionMatchError struct {
+	message string
+	err     error
+}
+
+func (e *sessionMatchError) Error() string { return e.message + ": " + e.err.Error() }
+
+func (e *sessionMatchError) Unwrap() error { return e.err }
+
+func (e *sessionMatchError) Is(target error) bool { return target == ErrCannotMatchSession }
+
 // LogoutSessionProvider is set in IdentityProviderStore.LogoutSessionProvider, and is required to serve a
 // LogoutRequest. Without it those requests receive a Responder status.
 type LogoutSessionProvider interface {
@@ -46,6 +64,46 @@ type LogoutSessionProvider interface {
 	// set on w are discarded, so the session must be ended where it is stored. An error other than
 	// ErrPartialLogout sends a Responder status, and is not sent to the service provider.
 	TerminateSession(ctx context.Context, w http.ResponseWriter, r *http.Request, session *Session) error
+}
+
+// BrowserLogoutSessionProvider is an optional interface of a LogoutSessionProvider, which is required to accept a
+// LogoutRequest that is not signed, as an UnsignedLogoutPolicy allows. Without it such a request is refused as one
+// that must be signed.
+type BrowserLogoutSessionProvider interface {
+	// GetBrowserLogoutSession returns the session of the browser that sent r, found by its session cookie alone, or
+	// nil if it has none. It is only called for a request on the front channel. The request is not authenticated,
+	// so the session is ended only if req.MatchesSession(r, session) returns nil for it.
+	GetBrowserLogoutSession(ctx context.Context, r *http.Request, req *IdpLogoutRequest) (*Session, error)
+}
+
+// UnsignedLogoutPolicy decides which service providers may send a LogoutRequest that is not signed, on the
+// HTTP-Redirect or HTTP-POST binding. SAMLProf §4.4.3.1 requires such a request to be signed, and §4.4.4.1 requires
+// its requester to be authenticated, so accepting one departs from the profile. It is for service providers that
+// can't sign it, and only for those that the policy names. In place of the signature, the identity provider makes
+// sure the request is for the principal of the browser, which is the countermeasure that SAMLSec §7.1.4 gives for an
+// unsigned LogoutRequest.
+//
+// Anyone can make such a request, and have any browser send it, so one that is accepted is not trusted with more
+// than the browser's own session: the session is found with BrowserLogoutSessionProvider, and is ended only if the
+// request names it, as IdpLogoutRequest.MatchesSession decides. The other participants of the session are not
+// logged out, so the answer is a PartialLogout if any are known. The answer goes to the SingleLogoutService of the
+// metadata, as for a signed request. The ReplayStore is not used, so that a request which anyone can make doesn't
+// add to it, and the request may have no Destination, which SAMLBind §3.4.5.2 and §3.5.5.2 only require of a
+// signed message. An EncryptedID is not decrypted, as errata E93 requires integrity protection first, so the
+// principal must be named by a NameID.
+type UnsignedLogoutPolicy interface {
+	// AcceptUnsignedLogoutRequest reports whether the service provider may send a LogoutRequest that is not
+	// signed.
+	AcceptUnsignedLogoutRequest(ctx context.Context, serviceProvider *EntityDescriptor) bool
+}
+
+// UnsignedLogoutServiceProviders is an UnsignedLogoutPolicy that accepts an unsigned LogoutRequest from each of the
+// service providers whose entity ID it lists, and from no other.
+type UnsignedLogoutServiceProviders []string
+
+// AcceptUnsignedLogoutRequest implements UnsignedLogoutPolicy.
+func (s UnsignedLogoutServiceProviders) AcceptUnsignedLogoutRequest(_ context.Context, serviceProvider *EntityDescriptor) bool {
+	return serviceProvider != nil && slices.Contains(s, serviceProvider.EntityID)
 }
 
 // IdpLogoutRequest is used by IdentityProvider to handle a single logout request from a service
@@ -78,6 +136,9 @@ type IdpLogoutRequest struct {
 	// to learn about a ciphertext that it didn't make (errata E93). GetLogoutSessions is still called, so that
 	// the time taken doesn't tell either, and whatever it returns is ignored.
 	Unidentified bool
+	// Unsigned is whether the request was accepted without a signature, as an UnsignedLogoutPolicy allows. It
+	// then ends no more than the session of the browser that sent it.
+	Unsigned bool
 
 	// binding is the binding that the request was received on. On SOAP the response goes back on the same
 	// connection, so SLOEndpoint is not assigned and the response has no Destination.
@@ -109,7 +170,7 @@ type IdpLogoutRequest struct {
 // affiliation. So if there is a SessionParticipantProvider, the request also matches when it
 // carries the NameID that was asserted to the requesting service provider for the session, as recorded in
 // its SessionParticipant: exactly, or only its value with LogoutNameIDValueOnly. An error loading the
-// participants is returned.
+// participants, or the SPProvidedID that the service provider registered, wraps ErrCannotMatchSession.
 //
 // The session authority processes a LogoutRequest from a participant of the session (SAMLProf §4.4.4.1, SAMLCore
 // §3.7.3.2). If there is a SessionParticipantProvider, a request from a service provider that has no
@@ -163,7 +224,7 @@ func (req *IdpLogoutRequest) matchesSessionNameID(r *http.Request, session *Sess
 		var err error
 
 		if participants, err = provider.SessionParticipants(requestContext(r), session); err != nil {
-			return fmt.Errorf("cannot load the participants of the session: %w", err)
+			return &sessionMatchError{message: "cannot load the participants of the session", err: err}
 		}
 
 		// SAMLProf §4.4.4.1 and SAMLCore §3.7.3.2 have the session authority process a LogoutRequest from a
@@ -239,7 +300,7 @@ func (req *IdpLogoutRequest) registeredSPProvidedID(r *http.Request, nameID *Nam
 
 	alias, err := req.IDP.spProvidedID(r, req.ServiceProviderMetadata.EntityID, nameID)
 	if err != nil {
-		return false, fmt.Errorf("cannot find the SPProvidedID of the NameID: %w", err)
+		return false, &sessionMatchError{message: "cannot find the SPProvidedID of the NameID", err: err}
 	}
 
 	return alias != "" && alias == nameID.SPProvidedID, nil
@@ -294,8 +355,9 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 
 // ServeSLO handles a SAML LogoutRequest from a service provider, on the HTTP-Redirect or HTTP-POST
 // binding, and responds with a signed LogoutResponse. The request must be signed, as SAMLProfiles
-// §4.4.4.1 requires it to be authenticated. The session at the identity provider is ended by the
-// LogoutSessionProvider, which is required.
+// §4.4.3.1 and §4.4.4.1 require, unless the UnsignedLogoutPolicy accepts an unsigned request from the service
+// provider, which departs from the profile and is handled as UnsignedLogoutPolicy describes. The session at the identity
+// provider is ended by the LogoutSessionProvider, which is required.
 //
 // If there are also a SessionParticipantProvider and a LogoutStateProvider, the
 // other session participants are sent a LogoutRequest in turn through the browser before the
@@ -352,6 +414,12 @@ func (idp *IdentityProvider) ServeSLO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Unsigned {
+		req.serveUnsigned(w, r, provider)
+
+		return
+	}
+
 	sessions, err := req.logoutSessions(r, provider)
 	if err != nil {
 		req.fail(w, ErrServerError.WithDebugf("cannot find sessions to terminate: %s", err).WithWrap(err))
@@ -372,6 +440,71 @@ func (idp *IdentityProvider) ServeSLO(w http.ResponseWriter, r *http.Request) {
 		req.answer(w, withPartialLogout(idp.terminateSessions(w, r, provider, sessions, req.state())),
 			fmt.Errorf("cannot begin logout: %w", err))
 	}
+}
+
+// serveUnsigned ends the session of the browser that sent an unsigned request, if the request names it, and
+// answers the request. The other participants of the session are not logged out.
+func (req *IdpLogoutRequest) serveUnsigned(w http.ResponseWriter, r *http.Request, provider LogoutSessionProvider) {
+	browser, ok := provider.(BrowserLogoutSessionProvider)
+	if !ok {
+		req.fail(w, ErrServerError.WithDebug("cannot find the session of the browser: the LogoutSessionProvider is not a BrowserLogoutSessionProvider"))
+
+		return
+	}
+
+	session, err := browser.GetBrowserLogoutSession(requestContext(r), r, req)
+	if err != nil {
+		req.fail(w, ErrServerError.WithDebugf("cannot find the session of the browser: %s", err).WithWrap(err))
+
+		return
+	}
+
+	if session == nil {
+		req.answer(w, Status{StatusCode: StatusCode{Value: StatusSuccess}}, nil)
+
+		return
+	}
+
+	// A request that doesn't name the session of the browser is answered as one for a principal with no session, but
+	// one that can't be compared with it is a failure, so that the requester isn't told that a live session ended.
+	if err = req.MatchesSession(r, session); errors.Is(err, ErrCannotMatchSession) {
+		req.fail(w, ErrServerError.WithDebugf("cannot match the session of the browser: %s", err).WithWrap(err))
+
+		return
+	} else if err != nil {
+		req.answer(w, Status{StatusCode: StatusCode{Value: StatusSuccess}}, nil)
+
+		return
+	}
+
+	others := req.otherParticipants(r, session)
+	status := req.IDP.terminateSessions(w, r, provider, []*Session{session}, req.state())
+
+	if others {
+		req.answer(w, withPartialLogout(status), fmt.Errorf("%w: an unsigned request is not propagated", ErrPartialLogout))
+
+		return
+	}
+
+	req.answer(w, status, nil)
+}
+
+// otherParticipants reports whether a service provider other than the requester may still be logged in to the
+// session. It is so when the participants can't be loaded, and not so when they aren't tracked.
+func (req *IdpLogoutRequest) otherParticipants(r *http.Request, session *Session) bool {
+	provider := req.IDP.Store.GetSessionParticipantProvider(requestContext(r))
+	if provider == nil {
+		return false
+	}
+
+	participants, err := provider.SessionParticipants(requestContext(r), session)
+	if err != nil {
+		return true
+	}
+
+	return slices.ContainsFunc(participants, func(p SessionParticipant) bool {
+		return p.ServiceProviderEntityID != req.ServiceProviderMetadata.EntityID
+	})
 }
 
 // Respondable reports whether a failure of the request may be answered with a LogoutResponse that says what
@@ -821,6 +954,11 @@ func (req *IdpLogoutRequest) Validate() error {
 		return err
 	}
 
+	// Anyone can make an unsigned request, so it must not add to the store, and replaying one gains nothing.
+	if req.Unsigned {
+		return nil
+	}
+
 	return req.checkReplay()
 }
 
@@ -908,6 +1046,11 @@ func (req *IdpLogoutRequest) checkRequestStage() error {
 		destination = urlString(req.IDP.Config.GetSOAPLogoutURL(requestContext(req.HTTPRequest)))
 	}
 
+	// SAMLBind §3.4.5.2 and §3.5.5.2 only require the Destination of a signed message.
+	if req.Unsigned && req.Request.Destination == "" {
+		return nil
+	}
+
 	if req.Request.Destination != destination {
 		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, req.Request.Destination)
 	}
@@ -915,7 +1058,8 @@ func (req *IdpLogoutRequest) checkRequestStage() error {
 	return nil
 }
 
-// verifySignature verifies the signature of the request, which is required. A signature embedded in
+// verifySignature verifies the signature of the request, which is required unless acceptUnsigned allows a request
+// with none, which is then marked Unsigned. A signature embedded in
 // the message replaces Request with the content that it covers, for the reason given at
 // IdpAuthnRequest.useVerifiedRequest.
 func (req *IdpLogoutRequest) verifySignature() error {
@@ -936,7 +1080,7 @@ func (req *IdpLogoutRequest) verifySignature() error {
 	detached := detachedSignature{redirectQuery: req.RedirectQuery, simple: req.SimpleSignature, message: req.RequestBuffer, relayState: req.RelayState}
 
 	if !detached.present() && signatureEl == nil {
-		return ErrSignatureRequired.WithDebug("request is not signed")
+		return req.acceptUnsigned()
 	}
 
 	keys, err := serviceProviderSigningKeys(req.ServiceProviderMetadata)
@@ -981,6 +1125,26 @@ func (req *IdpLogoutRequest) verifySignature() error {
 	if req.Request.Destination == "" {
 		return errors.New("signed request has no destination")
 	}
+
+	return nil
+}
+
+// acceptUnsigned marks a request that has no signature as Unsigned, or returns ErrSignatureRequired unless the
+// UnsignedLogoutPolicy accepts an unsigned request from its service provider and the LogoutSessionProvider can find
+// the session of the browser.
+func (req *IdpLogoutRequest) acceptUnsigned() error {
+	ctx := requestContext(req.HTTPRequest)
+
+	policy := req.IDP.Config.GetUnsignedLogoutPolicy(ctx)
+	if policy == nil || !policy.AcceptUnsignedLogoutRequest(ctx, req.ServiceProviderMetadata) {
+		return ErrSignatureRequired.WithDebug("request is not signed")
+	}
+
+	if _, ok := req.IDP.Store.GetLogoutSessionProvider(ctx).(BrowserLogoutSessionProvider); !ok {
+		return ErrSignatureRequired.WithDebug("request is not signed, and the LogoutSessionProvider can't find the session of the browser")
+	}
+
+	req.Unsigned = true
 
 	return nil
 }

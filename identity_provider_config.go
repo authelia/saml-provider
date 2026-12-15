@@ -513,6 +513,11 @@ type IdentityProviderConfig struct {
 	// defaults to 5 minutes.
 	LogoutStateLifetime time.Duration
 
+	// UnsignedLogoutPolicy decides which service providers may send a LogoutRequest that is not signed. Nil, the
+	// default, accepts none. One that is accepted ends no more than the session of the browser that sent it, as
+	// UnsignedLogoutPolicy describes, and needs a LogoutSessionProvider that is a BrowserLogoutSessionProvider.
+	UnsignedLogoutPolicy UnsignedLogoutPolicy
+
 	// ArtifactResolutionURL is the artifact resolution service on the SOAP binding, which
 	// ServeArtifactResolution handles. It is not served if the storage has no ArtifactStore, which an
 	// IdentityProviderStore always has. It may share its path with the other services on the SOAP binding, which
@@ -710,6 +715,11 @@ func (c *IdentityProviderConfig) GetLogoutNameIDValueOnly(_ context.Context) boo
 // GetLogoutStateLifetime implements LogoutConfigProvider.
 func (c *IdentityProviderConfig) GetLogoutStateLifetime(_ context.Context) time.Duration {
 	return c.LogoutStateLifetime
+}
+
+// GetUnsignedLogoutPolicy implements LogoutConfigProvider.
+func (c *IdentityProviderConfig) GetUnsignedLogoutPolicy(_ context.Context) UnsignedLogoutPolicy {
+	return c.UnsignedLogoutPolicy
 }
 
 // GetURIRequesterAuthenticator implements QueryConfigProvider.
