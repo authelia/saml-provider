@@ -1697,12 +1697,12 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 
 	assertion, err = sp.ParseXMLArtifactResponse([]byte("<!-- no xml root -->"), possibleReqIDs, reqID, sp.AcsURL)
 	assert.EqualError(t, privateError(err),
-		"invalid xml: no root")
+		"the root element is not a SOAP 1.1 Envelope")
 	assert.Nil(t, assertion)
 
 	assertion, err = sp.ParseXMLArtifactResponse([]byte("<invalid xml"), possibleReqIDs, reqID, sp.AcsURL)
 	assert.EqualError(t, privateError(err),
-		"invalid xml: XML syntax error on line 1: unexpected EOF")
+		"the message is not well-formed XML: XML syntax error on line 1: unexpected EOF")
 	assert.Nil(t, assertion)
 }
 

@@ -295,20 +295,7 @@ func (r *ArtifactResolve) Element() *etree.Element {
 
 // SoapRequest returns a SOAP Envelope contining the ArtifactResolve request.
 func (r *ArtifactResolve) SoapRequest() *etree.Element {
-	return soapRequestEnvelope(r.Element())
-}
-
-// soapRequestEnvelope returns a SOAP envelope whose body is message.
-func soapRequestEnvelope(message *etree.Element) *etree.Element {
-	envelope := etree.NewElement("soapenv:Envelope")
-	envelope.CreateAttr("xmlns:soapenv", "http://schemas.xmlsoap.org/soap/envelope/")
-	envelope.CreateAttr("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
-
-	body := etree.NewElement("soapenv:Body")
-	envelope.AddChild(body)
-	body.AddChild(message)
-
-	return envelope
+	return newSOAPMessage(nil, r.Element()).Root()
 }
 
 // ArtifactResponse represents the SAML object of the same name. The message that it returns is optional (SAMLCore

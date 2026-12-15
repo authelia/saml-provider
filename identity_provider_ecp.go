@@ -166,7 +166,7 @@ func (req *IdpAuthnRequest) writeECPResponse(w http.ResponseWriter) error {
 		}
 	}
 
-	buf, err := newSOAPResponse(req.ecpHeaders(), req.ResponseEl).WriteToBytes()
+	buf, err := newSOAPMessage(req.ecpHeaders(), req.ResponseEl).WriteToBytes()
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}

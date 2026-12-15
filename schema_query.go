@@ -39,7 +39,7 @@ func (r *AttributeQuery) Element() *etree.Element {
 
 // SoapRequest returns a SOAP Envelope element with the request in its Body.
 func (r *AttributeQuery) SoapRequest() *etree.Element {
-	return soapRequestEnvelope(r.Element())
+	return newSOAPMessage(nil, r.Element()).Root()
 }
 
 // AuthnQuery represents the SAML object of the same name, a request from a service provider for

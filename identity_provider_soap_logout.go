@@ -1,11 +1,8 @@
 package saml
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -175,41 +172,14 @@ func (idp *IdentityProvider) failSOAPLogoutRequest(r *http.Request, state *Logou
 func (idp *IdentityProvider) postSOAPMessage(r *http.Request, serviceProvider, location string, el *etree.Element, kind string) ([]byte, bool, error) {
 	idp.traceSent(r, SOAPBinding, serviceProvider, el, nil)
 
-	doc, envelope := newSOAPEnvelope()
-	envelope.CreateElement("soapenv:Body").AddChild(el)
-
-	buf, err := doc.WriteToBytes()
+	buf, err := newSOAPMessage(nil, el).WriteToBytes()
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot serialize the %s request: %w", kind, err)
 	}
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, location, bytes.NewReader(buf))
+	body, overTLS, err := postSOAP(r.Context(), idp.httpClient(requestContext(r)), location, buf, soapMaxMessageSize)
 	if err != nil {
-		return nil, false, fmt.Errorf("cannot make the %s request: %w", kind, err)
-	}
-
-	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
-	// SOAP 1.1 §6.1.1 makes the value a quoted string.
-	req.Header.Set("SOAPAction", `"`+soapActionSAML+`"`)
-
-	res, err := idp.httpClient(requestContext(r)).Do(req)
-	if err != nil {
-		return nil, false, fmt.Errorf("cannot send the %s request: %w", kind, err)
-	}
-
-	defer res.Body.Close()
-
-	if res.StatusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("the service provider answered with HTTP status %d", res.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(res.Body, soapMaxMessageSize+1))
-	if err != nil {
-		return nil, false, fmt.Errorf("cannot read the %s response: %w", kind, err)
-	}
-
-	if len(body) > soapMaxMessageSize {
-		return nil, false, fmt.Errorf("the %s response is larger than %d bytes", kind, soapMaxMessageSize)
+		return nil, false, fmt.Errorf("the %s request failed: %w", kind, err)
 	}
 
 	message, err := soapResponseMessage(body, kind)
@@ -219,19 +189,15 @@ func (idp *IdentityProvider) postSOAPMessage(r *http.Request, serviceProvider, l
 
 	idp.traceReceived(r, SOAPBinding, message)
 
-	return message, res.TLS != nil, nil
+	return message, overTLS, nil
 }
 
-// soapResponseMessage returns the message in the SOAP envelope of a response, serialized standalone, or an error if
-// the envelope is invalid or carries a Fault. kind names the protocol in the errors.
+// soapResponseMessage returns the message in the SOAP envelope of a response, serialized standalone, or the error of
+// soapAnswerMessage. kind names the protocol in the errors.
 func soapResponseMessage(body []byte, kind string) ([]byte, error) {
-	_, _, message, err := parseSOAPEnvelope(body)
+	message, err := soapAnswerMessage(body)
 	if err != nil {
-		return nil, fmt.Errorf("invalid %s response envelope: %w", kind, err)
-	}
-
-	if message.Tag == "Fault" && message.NamespaceURI() == soapEnvelopeNS {
-		return nil, errors.New("the service provider answered with a SOAP fault")
+		return nil, fmt.Errorf("invalid %s response: %w", kind, err)
 	}
 
 	doc := etreeutils.NewDocumentWithRoot(message)

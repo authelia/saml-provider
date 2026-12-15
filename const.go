@@ -680,9 +680,11 @@ const (
 )
 
 var (
-	errSOAPNotXML         = errors.New("the request is not well-formed XML")
+	errSOAPNotXML         = errors.New("the message is not well-formed XML")
 	errSOAPNotEnvelope    = errors.New("the root element is not a SOAP 1.1 Envelope")
-	errSOAPNoBody         = errors.New("the envelope has no Body")
+	errSOAPHeaderNotFirst = errors.New("the Header is not the first element of the envelope")
+	errSOAPBody           = errors.New("the envelope does not have exactly one Body")
+	errSOAPFault          = errors.New("the answer is a SOAP Fault")
 	errSOAPBodyChildren   = errors.New("the Body does not have exactly one child element")
 	errSOAPContentType    = errors.New("the content type is not text/xml")
 	errSOAPReadFailed     = errors.New("the request body could not be read")

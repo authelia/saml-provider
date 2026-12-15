@@ -194,7 +194,7 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 		},
 		{
 			name:   "ShouldFailOnFaultWithStatus200",
-			reason: "SOAP fault",
+			reason: "SOAP Fault",
 			handler: func(w http.ResponseWriter, _ *LogoutRequest, _ *LogoutResponse) bool {
 				w.Header().Set("Content-Type", "text/xml")
 				w.WriteHeader(http.StatusOK)

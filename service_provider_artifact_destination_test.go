@@ -116,9 +116,9 @@ func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
 
 			reason := privateError(err)
 			if tc.tooMuch {
-				assert.ErrorContains(t, reason, "too large")
+				assert.ErrorContains(t, reason, "larger than 1024 bytes")
 			} else {
-				assert.False(t, strings.Contains(reason.Error(), "too large"), reason.Error())
+				assert.False(t, strings.Contains(reason.Error(), "larger than"), reason.Error())
 			}
 		})
 	}
