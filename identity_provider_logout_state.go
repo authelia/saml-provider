@@ -41,6 +41,12 @@ type LogoutParticipant struct {
 
 	// Reason is a status code or error, for the application. It is never sent to a service provider.
 	Reason string
+
+	// RequestID is the ID of the LogoutRequest to the participant that is outstanding, and empty when none is. A
+	// LogoutResponse is the answer of the participant whose RequestID is its InResponseTo. In a sequential logout at
+	// most one participant has one; in a parallel logout every participant sent a request on the front channel has
+	// one until it answers or the logout is finished.
+	RequestID string
 }
 
 // LogoutOrigin is the service provider whose LogoutRequest started a logout.
@@ -61,11 +67,13 @@ type LogoutState struct {
 	// it replaces the previous revision, so that two requests which loaded the same revision can't both advance it.
 	Revision uint64
 
-	// Current is the index into Participants of the outstanding request, or -1.
-	Current int
+	// Parallel is set for a logout whose participants were all sent their LogoutRequest at once, through a
+	// ParallelLogoutHandler, and which FinishParallelLogout finishes.
+	Parallel bool
 
-	// PendingRequestID is the ID of the outstanding LogoutRequest.
-	PendingRequestID string
+	// Finished is set when the logout is finished, before the state is deleted, so that a copy that is left because
+	// it could not be deleted is never finished again.
+	Finished bool
 
 	// SessionTerminated is set when every session of the logout was ended at the identity provider, including with
 	// ErrPartialLogout.
@@ -181,7 +189,6 @@ func newLogoutState(ctx context.Context, idp *IdentityProvider, participants []S
 	state := &LogoutState{
 		ID:         base64.RawURLEncoding.EncodeToString(randomBytes(32)),
 		ExpireTime: idp.now(ctx).Add(idp.logoutStateLifetime(ctx)),
-		Current:    -1,
 	}
 
 	index := map[logoutGroupKey]int{}
@@ -250,5 +257,39 @@ func (s *LogoutState) status() Status {
 		return Status{StatusCode: StatusCode{Value: StatusSuccess, StatusCode: &StatusCode{Value: StatusPartialLogout}}}
 	default:
 		return Status{StatusCode: StatusCode{Value: StatusSuccess}}
+	}
+}
+
+// awaiting returns the index of the pending participant whose outstanding LogoutRequest has the ID, or -1. An empty ID
+// is never outstanding, so that a response which omits InResponseTo matches nobody.
+func (s *LogoutState) awaiting(requestID string) int {
+	if requestID == "" {
+		return -1
+	}
+
+	for i := range s.Participants {
+		if s.Participants[i].Outcome == LogoutOutcomePending && s.Participants[i].RequestID == requestID {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// outstanding reports whether any participant has an outstanding LogoutRequest.
+func (s *LogoutState) outstanding() bool {
+	for i := range s.Participants {
+		if s.Participants[i].Outcome == LogoutOutcomePending && s.Participants[i].RequestID != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
+// clearRequests clears the outstanding request of every participant, so that no response is correlated any more.
+func (s *LogoutState) clearRequests() {
+	for i := range s.Participants {
+		s.Participants[i].RequestID = ""
 	}
 }

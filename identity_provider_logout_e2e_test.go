@@ -375,8 +375,8 @@ func TestServeSLOResponseReplayedLeavesOutstandingParticipant(t *testing.T) {
 	assert.Nil(t, f.provider.result)
 
 	after := f.provider.states[stateID]
-	assert.Equal(t, after.Current, before.Current)
-	assert.Equal(t, after.PendingRequestID, before.PendingRequestID)
+	assert.Equal(t, outstandingIndex(after), outstandingIndex(&before))
+	assert.Equal(t, outstandingRequestID(after), outstandingRequestID(&before))
 	assert.Equal(t, after.Participants[1].Outcome, LogoutOutcomePending)
 
 	w = serveSLO(f.test, respondAsSP(t, f.b, toB))
@@ -403,7 +403,7 @@ func TestServeSLOResponseConcurrentCopiesConflict(t *testing.T) {
 	w = serveSLO(f.test, httptest.NewRequest(http.MethodGet, fromA.URL.String(), nil))
 	assert.Equal(t, w.Code, http.StatusConflict)
 	assert.Equal(t, f.provider.states[stateID].Revision, advanced.Revision)
-	assert.Equal(t, f.provider.states[stateID].PendingRequestID, advanced.PendingRequestID)
+	assert.Equal(t, outstandingRequestID(f.provider.states[stateID]), outstandingRequestID(&advanced))
 
 	fromB := respondAsSP(t, f.b, toB)
 	stale, err = f.provider.memoryLogoutStateProvider.LoadLogoutState(context.Background(), stateID)
@@ -531,6 +531,7 @@ type propagationSessionProvider struct {
 	saveErrAfter int
 	saveErrLater error
 	saves        int
+	conflicts    int
 
 	calls      []string
 	terminated []*Session
@@ -599,6 +600,12 @@ func (p *propagationSessionProvider) SaveLogoutState(ctx context.Context, state 
 
 	if p.saveErrAfter != 0 && p.saves > p.saveErrAfter {
 		return p.saveErrLater
+	}
+
+	if p.conflicts > 0 {
+		p.conflicts--
+
+		return ErrLogoutStateConflict
 	}
 
 	return p.memoryLogoutStateProvider.SaveLogoutState(ctx, state)

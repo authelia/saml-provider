@@ -61,8 +61,8 @@ func TestContinueLogoutRedirect(t *testing.T) {
 
 	saved, err := provider.LoadLogoutState(r.Context(), state.ID)
 	require.NoError(t, err)
-	assert.Equal(t, saved.Current, 0)
-	assert.Equal(t, saved.PendingRequestID, request.ID)
+	assert.Equal(t, outstandingIndex(saved), 0)
+	assert.Equal(t, outstandingRequestID(saved), request.ID)
 }
 
 func TestContinueLogoutPost(t *testing.T) {
@@ -99,8 +99,8 @@ func TestContinueLogoutPost(t *testing.T) {
 
 	saved, err := provider.LoadLogoutState(r.Context(), state.ID)
 	require.NoError(t, err)
-	assert.Equal(t, saved.Current, 0)
-	assert.True(t, saved.PendingRequestID != "")
+	assert.Equal(t, outstandingIndex(saved), 0)
+	assert.True(t, outstandingRequestID(saved) != "")
 }
 
 func TestContinueLogoutSkipsUnknownServiceProvider(t *testing.T) {
@@ -118,7 +118,7 @@ func TestContinueLogoutSkipsUnknownServiceProvider(t *testing.T) {
 	assert.Equal(t, saved.Participants[0].Outcome, LogoutOutcomeSkipped)
 	assert.True(t, saved.Participants[0].Reason != "")
 	assert.Equal(t, saved.Participants[1].Outcome, LogoutOutcomePending)
-	assert.Equal(t, saved.Current, 1)
+	assert.Equal(t, outstandingIndex(saved), 1)
 }
 
 func TestContinueLogoutSkipsInsecureEndpoint(t *testing.T) {
@@ -173,8 +173,8 @@ func TestContinueLogoutSaveFailureFinishes(t *testing.T) {
 		assert.Contains(t, participant.Reason, "boom")
 	}
 
-	assert.Equal(t, state.Current, -1)
-	assert.Equal(t, state.PendingRequestID, "")
+	assert.Equal(t, outstandingIndex(state), -1)
+	assert.Equal(t, outstandingRequestID(state), "")
 }
 
 func TestContinueLogoutSigningFailureFinishes(t *testing.T) {
@@ -198,7 +198,7 @@ func TestFinishLogoutSaveFailureKeepsNewerState(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 
 	newer := propagationState(test.SP.MetadataURL.String())
-	newer.Revision, newer.Current, newer.PendingRequestID = 5, 0, "id-newer"
+	newer.Revision, newer.Participants[0].RequestID = 5, "id-newer"
 	provider := &memoryLogoutStateProvider{states: map[string]*LogoutState{newer.ID: newer}}
 
 	stale := propagationState(test.SP.MetadataURL.String())
@@ -213,7 +213,7 @@ func TestFinishLogoutSaveFailureKeepsNewerState(t *testing.T) {
 	assert.Equal(t, w.Code, http.StatusFound)
 	assert.Len(t, provider.deleted, 0)
 	require.NotNil(t, provider.states[newer.ID])
-	assert.Equal(t, provider.states[newer.ID].PendingRequestID, "id-newer")
+	assert.Equal(t, outstandingRequestID(provider.states[newer.ID]), "id-newer")
 }
 
 type memoryLogoutStateProvider struct {
@@ -262,7 +262,7 @@ func (p *memoryLogoutStateProvider) DeleteLogoutState(_ context.Context, id stri
 }
 
 func propagationState(entityIDs ...string) *LogoutState {
-	state := &LogoutState{ID: "state-id", ExpireTime: testNow().Add(time.Minute), Current: -1}
+	state := &LogoutState{ID: "state-id", ExpireTime: testNow().Add(time.Minute)}
 
 	for _, id := range entityIDs {
 		state.Participants = append(state.Participants, LogoutParticipant{

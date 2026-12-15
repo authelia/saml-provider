@@ -49,8 +49,8 @@ func TestBackChannelLogoutIsConcurrent(t *testing.T) {
 		assert.Equal(t, LogoutOutcomeSuccess, participant.Outcome, "participant %d: %s", i, participant.Reason)
 	}
 
-	assert.Equal(t, -1, state.Current)
-	assert.Equal(t, "", state.PendingRequestID)
+	assert.Equal(t, -1, outstandingIndex(state))
+	assert.Equal(t, "", outstandingRequestID(state))
 }
 
 func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
@@ -148,8 +148,8 @@ func TestContinueLogoutSendsSOAPRequestsTogether(t *testing.T) {
 
 	assert.Equal(t, http.StatusFound, w.Code)
 	assert.Len(t, recorder.Received(), n)
-	assert.Equal(t, 1, state.Current)
-	assert.NotEqual(t, "", state.PendingRequestID)
+	assert.Equal(t, 1, outstandingIndex(state))
+	assert.NotEqual(t, "", outstandingRequestID(state))
 
 	for i, participant := range state.Participants {
 		if i == 1 {

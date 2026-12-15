@@ -290,7 +290,7 @@ idp := saml.NewIdentityProvider(store, config)
     started it a `LogoutResponse`. If the state can't be saved, the logout still finishes, as partial, so that the
     browser isn't stranded. Without a working store duplicate responses can't be told apart, so the finish may happen
     more than once.
-  - A participant's `LogoutResponse` on the front channel must be signed. One to the outstanding request that is
+  - A participant's `LogoutResponse` on the front channel must be signed. One to an outstanding request that is
     invalid or unsigned, or that has a status other than `Success`, or `Success` with a nested `PartialLogout`
     second-level status, counts as not logged out. One that can't be read, or isn't to the outstanding request from
     that participant, such as a replayed response of an earlier participant, is refused with `400 Bad Request` and
@@ -298,6 +298,16 @@ idp := saml.NewIdentityProvider(store, config)
     failure of it counts as not logged out.
   - The logout state is found by the `RelayState` alone, without a cookie, so a participant could answer for the
     browser and receive the next participant's `LogoutRequest`. This is an accepted risk of the front channel.
+  - With an `IdentityProviderConfig.ParallelLogoutHandler` the front-channel propagation is parallel instead. Every
+    participant is sent its signed `LogoutRequest` at once from a page that `WriteParallelLogout` writes, such as from
+    an iframe for each, as a redirect URL or a POST form. The responses are accepted in any order, each correlated with
+    its participant by `InResponseTo`, and answered in the frame by `WriteParallelLogoutFrame`. A save that conflicts
+    with another response is retried. The page then calls for `IdentityProvider.FinishParallelLogout`, when every frame
+    has answered or after a timeout, which fails every participant that didn't answer and finishes the logout as above.
+    A frame is a third-party context for the SP, where browsers that block third-party cookies, and a `SameSite=Lax` or
+    `Strict` cookie, keep its session cookie from it, and many SPs refuse to be framed. Use it only for SPs that end
+    their session by the `NameID` and `SessionIndex` of the request and allow framing. The sequential mode is the
+    default.
   - A logout begins with `SessionParticipantProvider.CloseSessionParticipants`, which must atomically return the
     participants and stop `AddSessionParticipant` from recording more. A response is only sent once its participant is
     recorded, so no assertion is sent once the logout has begun, and no SP is sent an assertion that the logout won't

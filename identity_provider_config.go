@@ -207,6 +207,11 @@ type IdentityProviderConfig struct {
 	// browser is redirected to the return URL.
 	LogoutResultHandler LogoutResultHandler
 
+	// ParallelLogoutHandler, when it is set, makes every logout that is propagated on the front channel parallel:
+	// every participant is sent its LogoutRequest at once from a page that the handler writes, rather than one after
+	// the other through the browser, which is the default. See ParallelLogoutHandler for when that works.
+	ParallelLogoutHandler ParallelLogoutHandler
+
 	// ResponseFormTemplate renders the form of a message that is posted to a service provider in SAMLResponse, with an
 	// IdpAuthnRequestForm. It must post SAMLResponse and RelayState, and on the HTTP-POST-SimpleSign binding SigAlg and
 	// Signature, as IdpAuthnRequestForm describes. Defaults to a form which does.
@@ -710,6 +715,11 @@ func (c *IdentityProviderConfig) GetWantAuthnRequestsSigned(_ context.Context) b
 // GetSessionProvider implements SessionConfigProvider.
 func (c *IdentityProviderConfig) GetSessionProvider(_ context.Context) SessionProvider {
 	return c.SessionProvider
+}
+
+// GetParallelLogoutHandler implements LogoutConfigProvider.
+func (c *IdentityProviderConfig) GetParallelLogoutHandler(_ context.Context) ParallelLogoutHandler {
+	return c.ParallelLogoutHandler
 }
 
 // GetLogoutResultHandler implements LogoutConfigProvider.

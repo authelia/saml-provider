@@ -25,9 +25,9 @@ func TestLogoutResponseValid(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, resp.RelayState, "state-id")
 
-			resp.outcome(state)
+			resp.outcome(&state.Participants[0])
 			assert.Equal(t, state.Participants[0].Outcome, LogoutOutcomeSuccess)
-			assert.Equal(t, state.PendingRequestID, logoutResponseTestRequestID)
+			assert.Equal(t, outstandingRequestID(state), "")
 		})
 	}
 }
@@ -48,7 +48,7 @@ func TestLogoutResponseRejects(t *testing.T) {
 			return &other
 		}, expected: "invalid response signature"},
 		{name: "wrong InResponseTo", mutate: func(r *LogoutResponse) { r.InResponseTo = "id-other" }, expected: "response is not to the outstanding logout request", uncorrelated: true},
-		{name: "no InResponseTo", mutate: func(r *LogoutResponse) { r.InResponseTo = "" }, state: func(s *LogoutState) { s.PendingRequestID = "" }, expected: "response is not to the outstanding logout request", uncorrelated: true},
+		{name: "no InResponseTo", mutate: func(r *LogoutResponse) { r.InResponseTo = "" }, expected: "response is not to the outstanding logout request", uncorrelated: true},
 		{name: "wrong issuer", mutate: func(r *LogoutResponse) { r.Issuer.Value = "https://other.example.com/metadata" }, expected: "response is not from the service provider that was sent the logout request", uncorrelated: true},
 		{name: "no issuer", mutate: func(r *LogoutResponse) { r.Issuer = nil }, expected: "response is not from the service provider that was sent the logout request", uncorrelated: true},
 		{name: "issuer of another format", mutate: func(r *LogoutResponse) { r.Issuer.Format = string(UnspecifiedNameIDFormat) }, expected: "an issuer which is not of the entity format"},
@@ -62,7 +62,7 @@ func TestLogoutResponseRejects(t *testing.T) {
 		}, expected: "response expired at"},
 		{name: "in the future", mutate: func(r *LogoutResponse) { r.IssueInstant = r.IssueInstant.Add(defaultMaxClockSkew + time.Minute) }, expected: "response issued in the future"},
 		{name: "version 1.0", mutate: func(r *LogoutResponse) { r.Version = "1.0" }, expected: "expected SAML response version 2.0 got 1.0"},
-		{name: "no outstanding request", state: func(s *LogoutState) { s.Current = -1 }, expected: "there is no outstanding logout request", uncorrelated: true},
+		{name: "no outstanding request", state: func(s *LogoutState) { s.clearRequests() }, expected: "there is no outstanding logout request", uncorrelated: true},
 	}
 
 	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding} {
@@ -122,7 +122,7 @@ func TestLogoutResponseNonSuccessStatus(t *testing.T) {
 			resp, err := validateLogoutResponse(test, r, state)
 			require.NoError(t, err)
 
-			resp.outcome(state)
+			resp.outcome(&state.Participants[0])
 			assert.Equal(t, state.Participants[0].Outcome, LogoutOutcomeFailed)
 			assert.Equal(t, state.Participants[0].Reason, StatusRequester)
 		})
@@ -134,7 +134,7 @@ func TestLogoutResponseOutcomeWithoutStatusIsFailed(t *testing.T) {
 	state := logoutResponseState(test)
 	resp := &IdpLogoutResponse{}
 
-	resp.outcome(state)
+	resp.outcome(&state.Participants[0])
 	assert.Equal(t, state.Participants[0].Outcome, LogoutOutcomeFailed)
 }
 
@@ -158,7 +158,7 @@ func TestLogoutResponseOutcome(t *testing.T) {
 			state := logoutResponseState(test)
 			resp := &IdpLogoutResponse{Response: LogoutResponse{Status: Status{StatusCode: tc.code}}}
 
-			resp.outcome(state)
+			resp.outcome(&state.Participants[0])
 			assert.Equal(t, state.Participants[0].Outcome, tc.outcome)
 			assert.Equal(t, state.Participants[0].Reason, tc.expected)
 		})
@@ -167,8 +167,7 @@ func TestLogoutResponseOutcome(t *testing.T) {
 
 func logoutResponseState(test *IdentityProviderTest) *LogoutState {
 	state := propagationState(test.SP.MetadataURL.String())
-	state.Current = 0
-	state.PendingRequestID = logoutResponseTestRequestID
+	state.Participants[0].RequestID = logoutResponseTestRequestID
 
 	return state
 }
