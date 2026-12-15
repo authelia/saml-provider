@@ -6,45 +6,6 @@ import (
 	"strings"
 )
 
-// The names of the attributes that the attribute bundles of the REFEDS entity categories hold, each with the
-// NameFormat urn:oasis:names:tc:SAML:2.0:attrname-format:uri. DefaultAssertionMaker states those of the fields of
-// a Session under these names, as attributes of the X.500/LDAP Attribute Profile which state x500:Encoding="LDAP"
-// (X.500 profile §2.4). A session has no field for EduPersonTargetedIDAttributeName,
-// EduPersonAssuranceAttributeName and SchacHomeOrganizationAttributeName, which are stated when
-// Session.CustomAttributes holds an attribute with the name.
-const (
-	// DisplayNameAttributeName names displayName, which is Session.UserDisplayName.
-	DisplayNameAttributeName = "urn:oid:2.16.840.1.113730.3.1.241"
-
-	// GivenNameAttributeName names givenName, which is Session.UserGivenName.
-	GivenNameAttributeName = "urn:oid:2.5.4.42"
-
-	// SurnameAttributeName names sn, which is Session.UserSurname.
-	SurnameAttributeName = "urn:oid:2.5.4.4"
-
-	// MailAttributeName names mail, which is Session.UserEmail.
-	MailAttributeName = "urn:oid:0.9.2342.19200300.100.1.3"
-
-	// EduPersonPrincipalNameAttributeName names eduPersonPrincipalName, which is Session.EduPersonPrincipalName,
-	// or else Session.UserEmail.
-	EduPersonPrincipalNameAttributeName = "urn:oid:1.3.6.1.4.1.5923.1.1.1.6"
-
-	// EduPersonTargetedIDAttributeName names eduPersonTargetedID, whose value is a persistent NameID.
-	EduPersonTargetedIDAttributeName = "urn:oid:1.3.6.1.4.1.5923.1.1.1.10"
-
-	// EduPersonScopedAffiliationAttributeName names eduPersonScopedAffiliation, which is
-	// Session.UserScopedAffiliation.
-	EduPersonScopedAffiliationAttributeName = "urn:oid:1.3.6.1.4.1.5923.1.1.1.9"
-
-	// EduPersonAssuranceAttributeName names eduPersonAssurance, whose values are those of the REFEDS Assurance
-	// Framework.
-	EduPersonAssuranceAttributeName = "urn:oid:1.3.6.1.4.1.5923.1.1.1.11"
-
-	// SchacHomeOrganizationAttributeName names schacHomeOrganization, the domain name of the organization of the
-	// principal.
-	SchacHomeOrganizationAttributeName = "urn:oid:1.3.6.1.4.1.25178.1.2.9"
-)
-
 // bundleAttribute returns an entry of an attribute bundle.
 func bundleAttribute(friendlyName, name string) Attribute {
 	return Attribute{FriendlyName: friendlyName, Name: name, NameFormat: AttributeNameFormatURI}

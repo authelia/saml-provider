@@ -14,33 +14,6 @@ import (
 	"unicode/utf8"
 )
 
-// The defaults of a ServiceProviderMetadataQuery, where they differ from those of a ServiceProviderMetadataResolver.
-const (
-	// DefaultMetadataQueryRetryInterval is the time until a service provider is asked for again after it was not
-	// found or the request failed.
-	DefaultMetadataQueryRetryInterval = time.Minute
-
-	// DefaultMetadataQueryFetchTimeout is the time the responder has to answer a request in full, which a user may be
-	// waiting for.
-	DefaultMetadataQueryFetchTimeout = 10 * time.Second
-
-	// DefaultMetadataQueryMaxSize is the size of the largest answer that is read, which is the metadata of one entity.
-	DefaultMetadataQueryMaxSize int64 = 4 << 20
-
-	// DefaultMetadataQueryMaxEntities is the number of service providers that are kept.
-	DefaultMetadataQueryMaxEntities = 1000
-
-	// DefaultMetadataQueryMaxRequests is the number of requests that are made at the same time.
-	DefaultMetadataQueryMaxRequests = 10
-)
-
-// metadataQueryAccept is the media type that the SAML profile of the Metadata Query Protocol §2.1 has a request ask for.
-const metadataQueryAccept = "application/samlmetadata+xml"
-
-// maxServiceProviderIDLength is the longest entity identifier that SAMLCore §8.3.6 allows, in characters. A service
-// provider isn't held to the shorter one of SAML2Int, as maxEntityIDLength is for this identity provider.
-const maxServiceProviderIDLength = 1024
-
 // ServiceProviderMetadataQueryOptions are the settings of a ServiceProviderMetadataQuery.
 type ServiceProviderMetadataQueryOptions struct {
 	// URL is the base URL of the responder, which ends with a slash and has no query or fragment
@@ -453,3 +426,7 @@ func redactedURL(location string) string {
 
 	return parsed.Redacted()
 }
+
+var (
+	_ ServiceProviderProvider = (*ServiceProviderMetadataQuery)(nil)
+)

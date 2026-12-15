@@ -18,20 +18,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// samlAssertionNS is the namespace of SAML assertions and their content.
-const samlAssertionNS = "urn:oasis:names:tc:SAML:2.0:assertion"
-
-// The local names of the requests of the assertion query and request protocol (SAMLCore §3.3) that are served.
-const (
-	attributeQueryMessage     = "AttributeQuery"
-	authnQueryMessage         = "AuthnQuery"
-	assertionIDRequestMessage = "AssertionIDRequest"
-)
-
-// maxAssertionIDRefs is the most assertions that one AssertionIDRequest may ask for. Each one is looked up and
-// encrypted, so this bounds the work of one request.
-const maxAssertionIDRefs = 32
-
 // QuerySessionProvider is set in IdentityProviderStore.QuerySessionProvider, and is required to serve an
 // AttributeQuery or an AuthnQuery. Without it those requests receive a Responder status with
 // RequestUnsupported, and their services are not listed in the metadata.

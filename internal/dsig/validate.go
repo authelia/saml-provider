@@ -10,7 +10,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -20,22 +19,12 @@ import (
 	"authelia.com/provider/saml/internal/dsig/types"
 )
 
-var uriRegexp = regexp.MustCompile("^#[a-zA-Z_][\\w.-]*$")
-var whiteSpace = regexp.MustCompile("\\s+")
-
 // decodeBase64 decodes the value of an element of the type base64Binary, as XML Signature §4.3 and §4.4.3.6 have
 // SignatureValue and DigestValue. White space may be anywhere in it (XML Schema Part 2 §3.2.16), as a value that is wrapped
 // and indented has it. What is digested and signed is the text as it is, so this doesn't change what a signature covers.
 func decodeBase64(value string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(whiteSpace.ReplaceAllString(value, ""))
 }
-
-var (
-	// ErrMissingSignature indicates that the element passed for signature verification has no enveloped signature,
-	// or has no ID that one could reference. A signature which references something else is ErrInvalidSignature.
-	ErrMissingSignature = errors.New("Missing signature referencing the top-level element")
-	ErrInvalidSignature = errors.New("Invalid Signature")
-)
 
 type ValidationContext struct {
 	CertificateStore X509CertificateStore

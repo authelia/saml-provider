@@ -13,32 +13,6 @@ import (
 	"time"
 )
 
-// HTTPPostBinding is the official URN for the HTTP-POST binding (transport).
-const HTTPPostBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
-
-// HTTPRedirectBinding is the official URN for the HTTP-Redirect binding (transport).
-const HTTPRedirectBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
-
-// HTTPPostSimpleSignBinding is the URN for the HTTP-POST-SimpleSign binding, which is that of HTTP-POST with a signature
-// over the octets of the message, in place of one in its XML or in addition to it.
-const HTTPPostSimpleSignBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign"
-
-// HTTPArtifactBinding is the official URN for the HTTP-Artifact binding (transport).
-const HTTPArtifactBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact"
-
-// SOAPBinding is the official URN for the SOAP binding (transport).
-const SOAPBinding = "urn:oasis:names:tc:SAML:2.0:bindings:SOAP"
-
-// URIBinding is the official URN for the SAML URI binding, by which an assertion is fetched by its ID.
-const URIBinding = "urn:oasis:names:tc:SAML:2.0:bindings:URI"
-
-// PAOSBinding is the official URN for the reverse SOAP (PAOS) binding, which a service provider receives the Response
-// of the Enhanced Client or Proxy profile on.
-const PAOSBinding = "urn:oasis:names:tc:SAML:2.0:bindings:PAOS"
-
-// SOAPBindingV1 is the URN for the SOAP binding in SAML 1.0.
-const SOAPBindingV1 = "urn:oasis:names:tc:SAML:1.0:bindings:SOAP-binding"
-
 // EntitiesDescriptor represents the SAML object of the same name. Its signature is not kept, nor is that of any
 // descriptor in it, as it would not verify once the metadata is marshalled again. MetadataVerifier verifies the
 // signature of a document before it is parsed.
@@ -116,15 +90,6 @@ func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 
 	return nil
 }
-
-// Metadata as been renamed to EntityDescriptor
-//
-// This change was made to be consistent with the rest of the API which uses names
-// from the SAML specification for types.
-//
-// This is a tombstone to help you discover this fact. You should update references
-// to saml.Metadata to be saml.EntityDescriptor.
-var Metadata = struct{}{}
 
 // EntityDescriptor represents the SAML EntityDescriptor object. Its signature is not kept, as that of an
 // EntitiesDescriptor isn't. SignedMetadata of IdentityProvider and ServiceProvider returns signed metadata.

@@ -3,7 +3,6 @@ package saml
 import (
 	"bytes"
 	"encoding/base64"
-	"html/template"
 
 	"github.com/beevik/etree"
 
@@ -157,19 +156,6 @@ type messageForm struct {
 	Signature SimpleSignature
 	Nonce     string
 }
-
-// messageFormTemplate leaves an empty RelayState out of a form with a SimpleSignature, which covers the field if it is
-// there. The policies of the pages that it is on have the hash of the script for each Parameter.
-var messageFormTemplate = template.Must(template.New("saml-post-form").Parse(`` +
-	`<form method="post" action="{{.URL}}" id="{{.Parameter}}Form"><div>` +
-	`<input type="hidden" name="{{.Parameter}}" value="{{.Message}}" />` +
-	`{{if or .RelayState (not .Signature.Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`{{with .Signature}}{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
-	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
-	`</form>` +
-	`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
-	`document.getElementById('{{.Parameter}}Form').submit();</script>`))
 
 func executeMessageForm(form messageForm) ([]byte, error) {
 	var buf bytes.Buffer

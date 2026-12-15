@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/base32"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -15,19 +14,6 @@ import (
 	"strings"
 	"sync"
 )
-
-// minPersistentNameIDSecretLength is the shortest PersistentNameIDProvider.Secret, in bytes, which is the size of
-// the output of the HMAC that it keys.
-const minPersistentNameIDSecretLength = 32
-
-// persistentNameIDLabel is the first field of what the secret authenticates to derive an identifier, which keeps
-// the derivation apart from any other use of the secret.
-const persistentNameIDLabel = "saml-persistent-nameid-v1"
-
-// persistentNameIDEncoding encodes a derived identifier. Base32 has one case, so the identifier survives a service
-// provider that compares or stores it without regard to case, and it only has characters that the uniqueID of a
-// pairwise-id may have.
-var persistentNameIDEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // PersistentNameIDProvider is a NameIDProvider that issues persistent NameIDs (SAMLCore §8.3.7), and leaves every
 // other format to Fallback, so that it is the one provider of an identity provider. It keeps nothing: the
@@ -259,13 +245,6 @@ type PersistentNameIDRecord struct {
 	// (SAMLCore §3.6.3). An identifier of an affiliation may have one for each member.
 	SPProvidedIDs map[string]string
 }
-
-// ErrPersistentNameIDConflict is wrapped by the error of PersistentNameIDStore.SavePersistentNameID when the stored
-// record is not the revision that record follows, as another request has changed it.
-var ErrPersistentNameIDConflict = errors.New("the persistent NameID was changed by another request")
-
-// maxPersistentNameIDAttempts is how often a change of a record is tried while other requests keep changing it.
-const maxPersistentNameIDAttempts = 5
 
 // PersistentNameIDStore keeps the persistent identifiers that a ManagedPersistentNameIDProvider issues. An
 // identifier that doesn't exist is reported with an error that wraps [os.ErrNotExist].

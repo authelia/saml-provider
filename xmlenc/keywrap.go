@@ -9,9 +9,6 @@ import (
 	"github.com/beevik/etree"
 )
 
-// keyWrapIV is the default initial value of the AES Key Wrap of RFC 3394 §2.2.3.1.
-var keyWrapIV = []byte{0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6}
-
 // KeyWrap is a symmetric key wrap algorithm of XML Encryption §5.6, which encrypts a key with a key encryption key.
 // It is the EncryptionMethod of an EncryptedKey whose key encryption key is agreed with key agreement, such as
 // ECDH-ES.
@@ -34,17 +31,6 @@ type AESKeyWrap struct {
 	keySize   int
 	algorithm string
 }
-
-var (
-	// AES128KW is AES Key Wrap with a 128-bit key encryption key, which XML Encryption 1.1 §5.1 requires.
-	AES128KW = AESKeyWrap{keySize: 16, algorithm: "http://www.w3.org/2001/04/xmlenc#kw-aes128"}
-
-	// AES192KW is AES Key Wrap with a 192-bit key encryption key.
-	AES192KW = AESKeyWrap{keySize: 24, algorithm: "http://www.w3.org/2001/04/xmlenc#kw-aes192"}
-
-	// AES256KW is AES Key Wrap with a 256-bit key encryption key, which XML Encryption 1.1 §5.1 requires.
-	AES256KW = AESKeyWrap{keySize: 32, algorithm: "http://www.w3.org/2001/04/xmlenc#kw-aes256"}
-)
 
 // Algorithm returns the identifier of the algorithm.
 func (w AESKeyWrap) Algorithm() string {

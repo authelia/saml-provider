@@ -24,9 +24,6 @@ type URIRequesterAuthenticator interface {
 	AuthenticateURIRequester(ctx context.Context, r *http.Request) (serviceProviderEntityID string, err error)
 }
 
-// assertionURIContentType is the MIME type of an assertion on the SAML URI binding (SAMLBind §3.7.4).
-const assertionURIContentType = "application/samlassertion+xml"
-
 // assertionURIEnabled reports whether the identity provider serves the SAML URI binding: it has an
 // AssertionURIURL, an AssertionStore to find the assertions in, and a URIRequesterAuthenticator to learn whom
 // to give them to.

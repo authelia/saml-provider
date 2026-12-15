@@ -20,10 +20,6 @@ type SessionParticipant struct {
 	NameIDEncrypted bool
 }
 
-// ErrSessionParticipantsClosed may be returned by SessionParticipantProvider.AddSessionParticipant for a session whose
-// participants were closed by CloseSessionParticipants.
-var ErrSessionParticipantsClosed = errors.New("the session is being logged out and takes no more participants")
-
 // SessionParticipantProvider is set in IdentityProviderStore.SessionParticipantProvider. With it the identity provider records
 // every service provider that receives an assertion, so that a logout can reach them (SAMLProfiles §4.4.2). An
 // IdpAuthnRequest built outside ServeSSO or ServeIDPInitiated must set Session, or MakeResponse returns an error, as

@@ -14,10 +14,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// logoutResponseFormPolicy is the Content-Security-Policy of the page that posts a LogoutResponse. The hash is that of
-// the script of LogoutResponse.Post.
-const logoutResponseFormPolicy = "default-src 'none'; script-src 'sha256-ae3F9sw3MnGNUqmT+7gdyojm/I6ukOUOr9mHRkJJvCU='"
-
 // receivedLogoutRequest is a LogoutRequest that the service provider received.
 type receivedLogoutRequest struct {
 	// sp is the service provider with the metadata of the identity provider that the whole exchange uses.

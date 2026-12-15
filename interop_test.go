@@ -1045,3 +1045,7 @@ func readInteropManifest(tb testing.TB) interopManifest {
 
 	return manifest
 }
+
+var (
+	_ QuerySessionProvider = interopSessionProvider{}
+)

@@ -7,25 +7,6 @@ import (
 	"time"
 )
 
-// The namespaces of the metadata extensions that are modelled, and the prefixes they are marshalled with, which are
-// those their specifications use.
-const (
-	mduiNamespace   = "urn:oasis:names:tc:SAML:metadata:ui"
-	mdattrNamespace = "urn:oasis:names:tc:SAML:metadata:attribute"
-	mdrpiNamespace  = "urn:oasis:names:tc:SAML:metadata:rpi"
-	shibmdNamespace = "urn:mace:shibboleth:metadata:1.0"
-	samlNamespace   = "urn:oasis:names:tc:SAML:2.0:assertion"
-	xsNamespace     = "http://www.w3.org/2001/XMLSchema"
-	xsiNamespace    = "http://www.w3.org/2001/XMLSchema-instance"
-	xmlNamespace    = "http://www.w3.org/XML/1998/namespace"
-	refedsNamespace = "http://refeds.org/metadata"
-	algNamespace    = "urn:oasis:names:tc:SAML:metadata:algsupport"
-)
-
-// REFEDSSecurityContactType is the ContactPerson.REFEDSContactType of the security contact that the REFEDS Security
-// Contact Metadata Extension defines, and Sirtfi requires. Its ContactType is other.
-const REFEDSSecurityContactType = "http://refeds.org/metadata/contactType/security"
-
 // Extensions represents the SAML element Extensions, which holds what other specifications add to metadata. The
 // extensions that are modelled have a field each, and every other element is kept in Other, so that metadata which
 // is parsed and marshalled again loses none of them.

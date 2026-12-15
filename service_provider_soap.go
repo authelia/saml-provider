@@ -7,19 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/xmlrv"
-)
-
-// These are variables so that they can be changed by tests.
-var (
-	// maxSOAPResponseSize limits the size of the answer to a message that the service provider sends over SOAP.
-	maxSOAPResponseSize int64 = 10 * 1024 * 1024
-	// defaultSOAPTimeout is used if neither HTTPClient nor [http.DefaultClient] has a timeout.
-	defaultSOAPTimeout = 30 * time.Second
 )
 
 // postSOAP sends envelope to location on the SOAP binding (SAMLBind §3.2) with HTTPClient, and returns the body of the

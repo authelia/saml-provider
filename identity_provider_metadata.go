@@ -19,14 +19,6 @@ type IdentityProviderMetadataProvider interface {
 	IdentityProviderMetadata() (*EntityDescriptor, error)
 }
 
-// ErrIDPMetadataExpired is returned by a ServiceProvider for what can't be done because the validUntil of the metadata
-// of the identity provider, or that of each IDPSSODescriptor in it, has passed. See
-// ServiceProvider.AllowExpiredIDPMetadata.
-var ErrIDPMetadataExpired = errors.New("the metadata of the identity provider has expired")
-
-// errNoIDPMetadata is returned for what can't be done without the metadata of the identity provider.
-var errNoIDPMetadata = errors.New("ServiceProvider.IDPMetadata is not set")
-
 // CurrentIDPMetadata returns the metadata of the identity provider that the service provider uses now: that of
 // IDPMetadataProvider, or IDPMetadata if that isn't set, without each IDPSSODescriptor whose validUntil has passed. It
 // also leaves out each AttributeAuthorityDescriptor that has expired, which may leave none. It

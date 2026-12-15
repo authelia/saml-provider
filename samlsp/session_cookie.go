@@ -12,28 +12,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-const defaultSessionCookieName = "token"
-
-// ErrSessionsNotRevocable is returned by CookieSessionProvider.EndSessions if it has no Revocations, or a Codec that is
-// not a RevocableSessionCodec, so that only the cookie of the browser could be removed.
-var ErrSessionsNotRevocable = errors.New("saml: the sessions of other browsers can't be ended")
-
-// ErrSessionEnded is returned by CookieSessionProvider.CreateSession for an assertion which was issued before the identity
-// provider ended the session that it is for.
-var ErrSessionEnded = errors.New("saml: the identity provider ended the session of the assertion")
-
-// maxSessionCookieSize is the most bytes that the name and the value of a cookie can have together for browsers to keep
-// it. RFC 6265 §6.1 has them keep a cookie of at least 4096 bytes, and they silently drop one that is larger.
-const maxSessionCookieSize = 4096
-
-// ErrSessionCookieTooLarge is returned by CookieSessionProvider.CreateSession for a session that doesn't fit in a cookie.
-// A browser silently drops such a cookie, so the user would return without a session and be sent to the identity provider
-// again, without end. It is usually due to the number of attributes in the assertion: have the identity provider send
-// fewer, leave some out with a SessionCodec, or keep the sessions elsewhere with a SessionProvider.
-var ErrSessionCookieTooLarge = errors.New("saml: the session cookie is larger than browsers accept")
-
-var _ LogoutSessionProvider = CookieSessionProvider{}
-
 // CookieSessionProvider is an implementation of SessionProvider that stores
 // session tokens in an HTTP cookie.
 type CookieSessionProvider struct {
@@ -289,3 +267,7 @@ func (s *SAMLSession) refersTo(session *SAMLSession) bool {
 
 	return slices.ContainsFunc(session.keys(), func(key string) bool { return slices.Contains(ended, key) })
 }
+
+var (
+	_ LogoutSessionProvider = CookieSessionProvider{}
+)

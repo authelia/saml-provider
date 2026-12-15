@@ -65,9 +65,6 @@ func (p PersistentNameIDProvider) SubjectIdentifierScope(_ context.Context) stri
 	return p.Scope
 }
 
-// contactTypes are the values of the contactType of a ContactPerson (SAMLMeta §2.3.2.2).
-var contactTypes = []string{"technical", "support", "administrative", "billing", "other"}
-
 // Validate returns an error if the info can't be published as valid metadata, or breaks a rule of SAML2Int about
 // the form of what is published: a logo that is neither an https URL nor a data URI, or an errorURL that isn't an
 // https URL. It doesn't require what SAML2Int requires to be present, as an identity provider outside a federation

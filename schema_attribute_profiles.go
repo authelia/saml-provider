@@ -6,21 +6,6 @@ import (
 	"strings"
 )
 
-// The attribute name formats of SAMLCore §8.2: unspecified (§8.2.1), uri (§8.2.2) and basic (§8.2.3).
-const (
-	AttributeNameFormatUnspecified = "urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified"
-	AttributeNameFormatURI         = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
-	AttributeNameFormatBasic       = "urn:oasis:names:tc:SAML:2.0:attrname-format:basic"
-)
-
-// X500AttributeNamespace is the namespace of the XML attributes of the SAML V2.0 X.500/LDAP Attribute Profile, which
-// is the one of its x500:Encoding attribute (X.500 profile §2.4).
-const X500AttributeNamespace = "urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
-
-// X500EncodingLDAP is the value of x500:Encoding which states that the values of an attribute are encoded as LDAP
-// does (X.500 profile §2.4).
-const X500EncodingLDAP = "LDAP"
-
 // NewX500Attribute returns an attribute of the X.500/LDAP Attribute Profile for the directory attribute type with the
 // object identifier oid, which may carry a leading urn:oid:. The name has the form urn:oid:oid and the NameFormat is
 // AttributeNameFormatURI (X.500 profile §2.3), x500:Encoding is LDAP (§2.4) and each value has the type xs:string

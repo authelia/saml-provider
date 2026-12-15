@@ -25,9 +25,6 @@ func (err RoundtripError) Error() string {
 	return fmt.Sprintf("roundtrip error: expected %v, observed %v", err.Expected, err.Observed)
 }
 
-// ErrOverflow is a token whose encoding is read back as the token followed by more input.
-var ErrOverflow = errors.New("roundtrip error: unexpected input after token")
-
 // ValidationError is a token of a document that failed its round trip, and where it is in the document. Start and
 // End are the offsets of the bytes of the token, and Line and Column are where it starts, counted from 1.
 type ValidationError struct {
@@ -44,42 +41,6 @@ func (err ValidationError) Error() string {
 func (err ValidationError) Unwrap() error {
 	return err.err
 }
-
-const (
-	// MaxDepth is the deepest that Validate lets elements nest. The messages and metadata of the tests and of the
-	// implementations they were taken from nest a dozen deep at most. The parsers and the canonicalization that a
-	// document goes through before its signature is verified walk it recursively, and a document of a few
-	// kilobytes could otherwise nest thousands deep.
-	MaxDepth = 64
-
-	// MaxNamespacesInScope is the most namespace declarations that Validate lets be in scope at an element,
-	// counting a default namespace, and a prefix again each time an element within declares it again. The messages
-	// and metadata of the tests and of the implementations they were taken from have ten at most.
-	//
-	// The namespace context of an element is copied, before the signature of the document is verified, for each
-	// element that declares a namespace, so the cost of a document grows with its elements times the declarations
-	// in scope at each. Declarations repeated on sibling elements, as on each AttributeValue, are never in scope
-	// together, so they don't add up. internal/dsig refuses more than 64 distinct prefixes in scope, which this
-	// keeps, so that a document over the limit is refused before it is parsed.
-	MaxNamespacesInScope = 64
-)
-
-var (
-	// ErrTooDeep is an element nested deeper than MaxDepth.
-	ErrTooDeep = fmt.Errorf("elements nested more than %d deep", MaxDepth)
-
-	// ErrTooManyNamespaces is an element with more than MaxNamespacesInScope namespace declarations in scope.
-	ErrTooManyNamespaces = fmt.Errorf("more than %d namespace declarations in scope", MaxNamespacesInScope)
-
-	// ErrDirective is a document type declaration, or any other markup declaration. SAML2Int SDP-G03 has no
-	// message contain one and SOAP 1.1 section 3 forbids it. The parsers here would ignore what it declares, while
-	// others act on it.
-	ErrDirective = errors.New("a markup declaration, such as a DOCTYPE, is not allowed")
-
-	// ErrSecondRoot is an element after the root element, which a well-formed document can't have (XML 1.0
-	// production 1). The parsers here read one of the elements and ignore the other.
-	ErrSecondRoot = errors.New("more than one root element")
-)
 
 // Validate returns nil if every token of data survives a round trip through encoding/xml unchanged, a
 // ValidationError for the first token that doesn't, or the error of encoding/xml if data can't be read. A start
@@ -207,11 +168,6 @@ func position(data []byte, offset int64) (line, column int64) {
 func identityCharsetReader(_ string, input io.Reader) (io.Reader, error) {
 	return input, nil
 }
-
-// sentinel follows the encoding of CharData. The decoder reads CharData up to the next '<', and without one it would
-// reach the end of its input, which it doesn't recover from. Every other token ends with a '>', past which the
-// decoder reads nothing.
-var sentinel = []byte("<_/>")
 
 // checker encodes a token and reads it back, with the same buffers and decoder from one token to the next.
 type checker struct {

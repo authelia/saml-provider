@@ -42,15 +42,6 @@ func (n NameIDFormat) Element() *etree.Element {
 	return el
 }
 
-// Name ID formats.
-const (
-	UnspecifiedNameIDFormat  NameIDFormat = "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified"
-	TransientNameIDFormat    NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
-	EmailAddressNameIDFormat NameIDFormat = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
-	PersistentNameIDFormat   NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
-	EntityNameIDFormat       NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:entity"
-)
-
 // ValidationContext is the signature validation context given to a SignatureVerifier. It is exported
 // so that SignatureVerifier can be implemented outside of this module.
 type ValidationContext = dsig.ValidationContext
@@ -409,15 +400,6 @@ func (sp *ServiceProvider) maxIssueDelay() time.Duration {
 
 	return sp.MaxIssueDelay
 }
-
-// DefaultMaxIssueDelay is the MaxIssueDelay of an IdentityProvider or a ServiceProvider that doesn't set one.
-const DefaultMaxIssueDelay = 90 * time.Second
-
-// DefaultValidDuration is how long we assert that the SP metadata is valid.
-const DefaultValidDuration = time.Hour * 24 * 2
-
-// DefaultCacheDuration is how long we ask the IDP to cache the SP metadata.
-const DefaultCacheDuration = time.Hour * 24 * 1
 
 // Metadata returns the service provider metadata.
 func (sp *ServiceProvider) Metadata() *EntityDescriptor {
@@ -1421,15 +1403,6 @@ func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponse
 
 type signatureRequirement int
 
-const (
-	signatureRequired signatureRequirement = iota
-	signatureNotRequired
-
-	// signatureOfBinding is that the signature of the binding has verified, and covers the whole Response as one of its
-	// own does.
-	signatureOfBinding
-)
-
 // validateXMLResponse validates the SAML IDP response and returns
 // the verified assertion.
 //
@@ -2103,9 +2076,6 @@ func (sp *ServiceProvider) validateAudienceRestriction(assertion *Assertion) err
 
 	return nil
 }
-
-// errSignatureElementNotPresent is returned by verifySignature, as it is, for an element without a signature.
-var errSignatureElementNotPresent = responseFailure(ErrSignatureRequired, errors.New("signature element not present"))
 
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
 // exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.

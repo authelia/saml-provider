@@ -20,14 +20,6 @@ func ParseMetadata(data []byte, opts MetadataOptions) (*saml.EntityDescriptor, e
 	return saml.ParseIdentityProviderMetadata(data, opts)
 }
 
-// These are variables so that they can be changed by tests.
-var (
-	// maxMetadataSize limits the size of fetched metadata, and allows for large federations.
-	maxMetadataSize int64 = 256 * 1024 * 1024
-	// defaultFetchMetadataTimeout is used if httpClient is nil.
-	defaultFetchMetadataTimeout = 30 * time.Second
-)
-
 // FetchMetadata returns the metadata of an identity provider from a URL, once. It accepts what ParseMetadata does. A
 // service provider refuses metadata once its validUntil has passed, so one that runs for longer than that uses a
 // [saml.IdentityProviderMetadataResolver] as Options.IDPMetadataProvider instead, which refreshes the metadata.

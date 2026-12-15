@@ -23,8 +23,6 @@ type JWTTrackedRequestCodec struct {
 	Clock saml.Clock
 }
 
-var _ TrackedRequestCodec = JWTTrackedRequestCodec{}
-
 // JWTTrackedRequestClaims represents the JWT claims for a tracked request.
 type JWTTrackedRequestClaims struct {
 	jwt.Claims
@@ -68,3 +66,7 @@ func (s JWTTrackedRequestCodec) Decode(signed string) (*TrackedRequest, error) {
 
 	return &claims.TrackedRequest, nil
 }
+
+var (
+	_ TrackedRequestCodec = JWTTrackedRequestCodec{}
+)

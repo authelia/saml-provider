@@ -1,27 +1,11 @@
 package saml
 
 import (
-	"encoding/xml"
 	"fmt"
 	"net/http"
 
 	"github.com/beevik/etree"
 )
-
-const (
-	// ecpNS is the namespace of the header blocks of the Enhanced Client or Proxy profile (SAMLProf §4.2.4).
-	ecpNS = "urn:oasis:names:tc:SAML:2.0:profiles:SSO:ecp"
-
-	// channelBindingNS is the namespace of the channel bindings extension, which ECP v2.0 uses.
-	channelBindingNS = "urn:oasis:names:tc:SAML:protocol:ext:channel-binding"
-
-	soapFaultStringAuthnRequest = "the request is not an acceptable authentication request"
-)
-
-// ecpUnderstoodHeaders are the header blocks that ServeECP accepts with mustUnderstand set. A cb:ChannelBindings
-// block is understood only so that it is answered with the Response that ECP v2.0 §2.3.6.2 requires, in place of a
-// MustUnderstand fault.
-var ecpUnderstoodHeaders = []xml.Name{{Space: channelBindingNS, Local: "ChannelBindings"}}
 
 // ServeECP handles a SAML AuthnRequest of the Enhanced Client or Proxy profile, at ECPURL. The client, which is
 // not a browser, received the request from a service provider and relays it here in a SOAP envelope; it is answered

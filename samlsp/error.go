@@ -13,10 +13,6 @@ import (
 // web user.
 type ErrorFunction func(w http.ResponseWriter, r *http.Request, err error)
 
-// maxLoggedValueSize limits how much of a value from a client is logged. A response can otherwise be
-// logged at up to the size of the largest request the server accepts.
-const maxLoggedValueSize = 4096
-
 // DefaultOnError is the default ErrorFunction implementation. It logs the error with [slog.Default], with the
 // context of the request, and returns a simple text "Forbidden" message to the user. An application that wants
 // the errors elsewhere sets its own ErrorFunction.

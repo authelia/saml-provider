@@ -74,10 +74,6 @@ type ParallelLogoutFrame struct {
 	Pending int
 }
 
-// ErrNoLogoutResponse is the Reason of a participant of a parallel logout that had not answered when
-// FinishParallelLogout was called.
-var ErrNoLogoutResponse = errors.New("the service provider did not answer the logout request")
-
 // startParallelLogout sends a LogoutRequest to every pending participant at once, through handler. A participant
 // reached only on the SOAP binding is logged out during this request, and one that can't be sent a request is skipped,
 // or failed if its request can't be signed. The state is saved before handler writes, and the logout is finished at

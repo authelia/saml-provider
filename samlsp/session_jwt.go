@@ -13,11 +13,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-const (
-	defaultSessionMaxAge  = time.Hour
-	claimNameSessionIndex = "SessionIndex"
-)
-
 // JWTSessionCodec implements SessionCoded to encode and decode Sessions from
 // the corresponding JWT.
 type JWTSessionCodec struct {
@@ -30,8 +25,6 @@ type JWTSessionCodec struct {
 	// Clock gives the time that a token is issued at and must be valid at. If it is nil, it is that of the system.
 	Clock saml.Clock
 }
-
-var _ RevocableSessionCodec = JWTSessionCodec{}
 
 // New creates a Session from the SAML assertion.
 //
@@ -135,8 +128,6 @@ type JWTSessionClaims struct {
 	SAML *SAMLSession `json:"saml,omitempty"`
 }
 
-var _ Session = JWTSessionClaims{}
-
 // GetAttributes implements SessionWithAttributes. It returns the SAMl attributes.
 func (c JWTSessionClaims) GetAttributes() Attributes {
 	return c.Attributes
@@ -185,3 +176,8 @@ func verifyJWT(now time.Time, signed string, alg jose.SignatureAlgorithm, key cr
 		Time:        now,
 	}, 0)
 }
+
+var (
+	_ RevocableSessionCodec = JWTSessionCodec{}
+	_ Session               = JWTSessionClaims{}
+)

@@ -10,10 +10,6 @@ import (
 	"authelia.com/provider/saml/internal/dsig/types"
 )
 
-// exclusiveCanonicalizationNamespace is the namespace of the InclusiveNamespaces element of the exclusive
-// canonicalization transforms.
-const exclusiveCanonicalizationNamespace = "http://www.w3.org/2001/10/xml-exc-c14n#"
-
 // CheckSignatureProfile returns an error unless el has a single Signature child, as Validate requires, and that
 // signature follows the SAML profile of XML Signature as checkReferenceProfile has it, with the
 // RequireExclusiveCanonicalization of the context. Validate holds the signature that it verifies to the profile

@@ -555,8 +555,6 @@ type IdentityProviderConfig struct {
 	ArtifactFormTemplate *template.Template
 }
 
-var _ IdentityProviderConfigurator = (*IdentityProviderConfig)(nil)
-
 // GetSigningKeys implements SigningKeyConfigProvider.
 func (c *IdentityProviderConfig) GetSigningKeys(_ context.Context) []SigningKey {
 	return c.SigningKeys
@@ -891,3 +889,7 @@ func (c *IdentityProviderConfig) GetArtifactFormTemplate(_ context.Context) *tem
 func (c *IdentityProviderConfig) GetHTTPClient(_ context.Context) *http.Client {
 	return c.HTTPClient
 }
+
+var (
+	_ IdentityProviderConfigurator = (*IdentityProviderConfig)(nil)
+)

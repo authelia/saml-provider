@@ -2,7 +2,6 @@ package samlsp
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -18,13 +17,6 @@ type SessionWithAttributes interface {
 	Session
 	GetAttributes() Attributes
 }
-
-// ErrNoSession is the error returned when the remote user does not have a session.
-var ErrNoSession = errors.New("saml: session not present")
-
-// ErrSessionExpired is the error that SessionCodec.Decode returns, or wraps, for a session that was valid and has expired.
-// That is how a session normally ends, so RequireAccount doesn't log it.
-var ErrSessionExpired = errors.New("saml: session has expired")
 
 // SessionProvider is an interface implemented by types that can track
 // the active session of a user. The default implementation is CookieSessionProvider.
@@ -135,8 +127,6 @@ type RevocableSessionCodec interface {
 }
 
 type indexType int
-
-const sessionIndex indexType = iota
 
 // SessionFromContext returns the session associated with ctx, or nil
 // if no session are associated.

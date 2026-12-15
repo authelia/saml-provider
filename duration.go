@@ -5,7 +5,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -55,21 +54,6 @@ func (d Duration) MarshalText() ([]byte, error) {
 
 	return []byte(out), nil
 }
-
-const (
-	day   = 24 * time.Hour
-	month = 30 * day  // Assumed to be 30 days.
-	year  = 365 * day // Assumed to be non-leap year.
-)
-
-var (
-	durationRegexp     = regexp.MustCompile(`^(-?)P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(.+))?$`)
-	durationTimeRegexp = regexp.MustCompile(`^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.(\d+))?S)?$`)
-)
-
-// xmlWhiteSpace is the white space of XML, which XML Schema collapses in a value of any type but a string, so that
-// around the value is not part of it.
-const xmlWhiteSpace = " \t\r\n"
 
 // trimXMLSpace returns s without the white space around it.
 func trimXMLSpace(s string) string {
