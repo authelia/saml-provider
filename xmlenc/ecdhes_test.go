@@ -6,17 +6,16 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
-	"math/big"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestAESKeyWrapVectors(t *testing.T) {
@@ -255,24 +254,9 @@ func mustHex(t *testing.T, s string) []byte {
 func ecTestCertificate(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, *x509.Certificate) {
 	t.Helper()
 
-	key, err := ecdsa.GenerateKey(curve, rand.Reader)
-	require.NoError(t, err)
+	key := testcert.ECDSA(t, curve)
 
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "sp.example.com"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyAgreement,
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	require.NoError(t, err)
-
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return key, cert
+	return key, testcert.New(t, key, testcert.CommonName("sp.example.com"), testcert.KeyUsage(x509.KeyUsageDigitalSignature|x509.KeyUsageKeyAgreement))
 }
 
 func ecdhesEncrypted(t *testing.T, key *ecdsa.PrivateKey) (*etree.Element, *etree.Element) {

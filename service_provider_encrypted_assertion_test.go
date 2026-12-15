@@ -50,5 +50,5 @@ func TestSPRejectsForgedShortGCMCiphertextWithoutPanic(t *testing.T) {
 
 	_, err = sp.ParseXMLResponse(serialized, []string{"id-1"}, sp.AcsURL)
 	require.NotNil(t, err)
-	assert.ErrorContains(t, err.(*InvalidResponseError).PrivateErr, "ciphertext too short")
+	assert.ErrorContains(t, privateError(err), "ciphertext too short")
 }

@@ -6,9 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestIdentityProviderSigningCertificateValidityPeriod(t *testing.T) {
@@ -230,20 +229,7 @@ func newRSAKey(t *testing.T) *rsa.PrivateKey {
 func certificateOfKey(t *testing.T, key crypto.Signer, notBefore, notAfter time.Time) *x509.Certificate {
 	t.Helper()
 
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(2),
-		Subject:      pkix.Name{CommonName: "renewed"},
-		NotBefore:    notBefore,
-		NotAfter:     notAfter,
-	}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return cert
+	return testcert.New(t, key, testcert.SerialNumber(2), testcert.CommonName("renewed"), testcert.Validity(notBefore, notAfter))
 }
 
 func signingKeyDescriptors(certs ...*x509.Certificate) []KeyDescriptor {

@@ -2,17 +2,14 @@ package xmlenc
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
 	"encoding/base64"
-	"math/big"
 	"testing"
-	"time"
 
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestGCMRoundTrip(t *testing.T) {
@@ -67,19 +64,14 @@ func TestGCMEncryptDoesNotModifyTheNonce(t *testing.T) {
 }
 
 func TestGCMRoundTripThroughOAEP(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	key := testcert.RSA(t)
 
 	encrypter := OAEP()
 	encrypter.BlockCipher = AES128GCM
 	encrypter.DigestMethod = &SHA1
 
 	plaintext := []byte("<saml:Assertion>secret</saml:Assertion>")
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	require.NoError(t, err)
-	certificate, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
+	certificate := testcert.New(t, key)
 
 	el, err := encrypter.Encrypt(certificate, plaintext, nil)
 	require.NoError(t, err)

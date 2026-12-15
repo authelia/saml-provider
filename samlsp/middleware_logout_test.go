@@ -5,7 +5,6 @@ import (
 	"compress/flate"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -13,7 +12,6 @@ import (
 	"errors"
 	"html"
 	"io"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -27,6 +25,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/internal/xhtml"
 )
 
@@ -817,16 +816,9 @@ func advanceTestNow(t *testing.T, by time.Duration) {
 func newLogoutTestKey(t *testing.T) (*ecdsa.PrivateKey, *x509.Certificate) {
 	t.Helper()
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
+	key := testcert.ECDSA(t, elliptic.P256())
 
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: testNow().Add(-time.Hour), NotAfter: testNow().Add(time.Hour)}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(der)
-	require.NoError(t, err)
-
-	return key, cert
+	return key, testcert.New(t, key, testcert.Validity(testNow().Add(-time.Hour), testNow().Add(time.Hour)))
 }
 
 type plainCodec struct {

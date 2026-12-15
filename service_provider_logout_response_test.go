@@ -2,6 +2,7 @@ package saml
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -118,7 +119,7 @@ func TestSPRejectsLogoutResponseWithoutIssuer(t *testing.T) {
 }
 
 func privateError(err error) error {
-	if invalid, ok := err.(*InvalidResponseError); ok {
+	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 		return invalid.PrivateErr
 	}
 
