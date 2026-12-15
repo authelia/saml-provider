@@ -1063,6 +1063,33 @@ idp := saml.NewIdentityProvider(store, config)
     metadata for its `validUntil`: they are parsers, also for metadata that an operator configured by hand, which
     usually has none. `samlidp.Options.ServiceProviderMetadataVerifier` verifies the metadata of a service
     before it is registered.
+  - **Metadata from settings:** for a service provider that publishes no metadata, `NewServiceProviderMetadata` makes
+    its `EntityDescriptor` from a `ServiceProviderSettings`: the entity ID, the assertion consumer and single logout
+    services, the signing and encryption certificates, the NameID formats and the `AuthnRequestsSigned` and
+    `WantAssertionsSigned` attributes. It refuses what a parser would refuse or drop: an entity ID that is not an
+    absolute URI of at most 1024 characters, no assertion consumer service, an endpoint whose binding it doesn't know
+    or whose location is not an absolute http or https URL, an index that is not an unsigned short or is used twice,
+    and a missing certificate. The result has no `validUntil`, and is registered like parsed metadata once
+    `CheckServiceProviderMetadata` accepts it. If the metadata has an HTTP-POST or HTTP-POST-SimpleSign assertion
+    consumer service, that check refuses it when the IdP would send a response to none of them: an http one is
+    refused unless it is on a loopback host or `AllowInsecureServiceProviderEndpoints` is set. Every endpoint is
+    checked again when it is used.
+
+    ```go
+    metadata, err := saml.NewServiceProviderMetadata(saml.ServiceProviderSettings{
+        EntityID: "https://sp.example.com/saml",
+        AssertionConsumerServices: []saml.IndexedEndpoint{
+            {Binding: saml.HTTPPostBinding, Location: "https://sp.example.com/saml/acs", Index: 0},
+        },
+        SingleLogoutServices: []saml.Endpoint{
+            {Binding: saml.HTTPRedirectBinding, Location: "https://sp.example.com/saml/slo"},
+        },
+        SigningCertificates: []*x509.Certificate{certificate},
+    })
+    if err == nil {
+        err = idp.CheckServiceProviderMetadata(ctx, metadata, time.Now())
+    }
+    ```
   - **Metadata that refreshes itself:** `ServiceProviderMetadataResolver` is a `ServiceProviderProvider` that loads
     the metadata of service providers from one or more `MetadataSource`s, each a `URL` or a `File` that holds an
     `EntityDescriptor` or an `EntitiesDescriptor`, and keeps it fresh, which is what SAML2Int asks of a deployment
