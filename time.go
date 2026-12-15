@@ -2,13 +2,19 @@ package saml
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"time"
 )
 
-// RelaxedTime is a version of [time.Time] that supports the time format
-// found in SAML documents.
-type RelaxedTime time.Time
+// RelaxedTime is a time of a SAML document, an xs:dateTime. It is a [time.Time], whose methods it has, which is written
+// in UTC to the millisecond, as SAMLCore §1.3.3 requires, and read from any of the forms of xs:dateTime that other
+// parties write. An attribute whose time is zero is left out when it is marshalled, as one that is not set.
+type RelaxedTime struct {
+	time.Time
+}
 
 // MarshalText implements [encoding.TextMarshaler].
 func (m RelaxedTime) MarshalText() ([]byte, error) {
@@ -19,9 +25,39 @@ func (m RelaxedTime) MarshalText() ([]byte, error) {
 	return []byte(m.String()), nil
 }
 
+// AppendText implements [encoding.TextAppender].
+func (m RelaxedTime) AppendText(b []byte) ([]byte, error) {
+	return append(b, m.String()...), nil
+}
+
+// MarshalXMLAttr implements [xml.MarshalerAttr]. It leaves out the attribute if the time is zero.
+func (m RelaxedTime) MarshalXMLAttr(name xml.Name) (xml.Attr, error) {
+	if m.IsZero() {
+		return xml.Attr{}, nil
+	}
+
+	return xml.Attr{Name: name, Value: m.String()}, nil
+}
+
+// MarshalJSON implements [json.Marshaler], with the text that MarshalText returns.
+func (m RelaxedTime) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.String())
+}
+
+// UnmarshalJSON implements [json.Unmarshaler], with the text that UnmarshalText reads.
+func (m *RelaxedTime) UnmarshalJSON(data []byte) error {
+	var text string
+
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+
+	return m.UnmarshalText([]byte(text))
+}
+
 // String implements [fmt.Stringer].
 func (m RelaxedTime) String() string {
-	return time.Time(m).Round(time.Millisecond).UTC().Format(timeFormat)
+	return m.Round(time.Millisecond).UTC().Format(timeFormat)
 }
 
 // UnmarshalText implements [encoding.TextUnmarshaler]. White space around the time is ignored, as xs:dateTime
@@ -30,35 +66,25 @@ func (m *RelaxedTime) UnmarshalText(text []byte) error {
 	text = bytes.Trim(text, xmlWhiteSpace)
 
 	if len(text) == 0 {
-		*m = RelaxedTime(time.Time{})
-		return nil
-	}
-
-	t, err1 := time.Parse(time.RFC3339, string(text))
-	if err1 == nil {
-		t = t.Round(time.Millisecond)
-		*m = RelaxedTime(t)
+		*m = RelaxedTime{}
 
 		return nil
 	}
 
-	t, err2 := time.Parse(time.RFC3339Nano, string(text))
-	if err2 == nil {
-		t = t.Round(time.Millisecond)
-		*m = RelaxedTime(t)
+	var first error
 
-		return nil
+	for _, layout := range []string{time.RFC3339, time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
+		t, err := time.Parse(layout, string(text))
+		if err == nil {
+			*m = RelaxedTime{Time: t.Round(time.Millisecond)}
+
+			return nil
+		}
+
+		first = cmp.Or(first, err)
 	}
 
-	t, err2 = time.Parse("2006-01-02T15:04:05.999999999", string(text))
-	if err2 == nil {
-		t = t.Round(time.Millisecond)
-		*m = RelaxedTime(t)
-
-		return nil
-	}
-
-	return err1
+	return first
 }
 
 // The validity of a message is the half-open interval from its NotBefore to its NotOnOrAfter (SAMLCore §2.5.1.2),
@@ -105,12 +131,12 @@ func optionalTime(t time.Time) *RelaxedTime {
 		return nil
 	}
 
-	return (*RelaxedTime)(&t)
+	return &RelaxedTime{Time: t}
 }
 
 // roleExpiredAt is expiredAt for the validUntil of a role or an affiliation, which is nil if there is none.
 func (s clockSkew) roleExpiredAt(validUntil *RelaxedTime, now time.Time) bool {
-	return validUntil != nil && s.expiredAt(time.Time(*validUntil), now)
+	return validUntil != nil && s.expiredAt(validUntil.Time, now)
 }
 
 // validBeyond reports whether a validUntil is further than maxValidity after now, allowing for the clock skew, as

@@ -75,7 +75,7 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 	request := &ManageNameIDRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: idp.now(requestContext(r)),
+		IssueInstant: RelaxedTime{Time: idp.now(requestContext(r))},
 		Destination:  endpoint.Location,
 		// SAMLProfiles §4.5.4.1: the Issuer MUST be the requesting entity.
 		Issuer:    &Issuer{Format: string(EntityNameIDFormat), Value: idp.entityID(requestContext(r))},
@@ -254,7 +254,7 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 		return nil, fmt.Errorf("expected SAML response version 2.0 got %v", response.Version)
 	}
 
-	if err := skew.checkIssueInstant("response", response.IssueInstant, now, maxAge); err != nil {
+	if err := skew.checkIssueInstant("response", response.IssueInstant.Time, now, maxAge); err != nil {
 		return nil, err
 	}
 

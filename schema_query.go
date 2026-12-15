@@ -16,7 +16,7 @@ type AttributeQuery struct {
 
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -34,7 +34,7 @@ type AttributeQuery struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *AttributeQuery) Element() *etree.Element {
-	el := newQueryElement("samlp:AttributeQuery", r.ID, r.Version, r.IssueInstant, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	el := newQueryElement("samlp:AttributeQuery", r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
 
 	if r.Subject != nil {
 		el.AddChild(r.Subject.Element())
@@ -52,40 +52,6 @@ func (r *AttributeQuery) SoapRequest() *etree.Element {
 	return soapRequestEnvelope(r.Element())
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (r AttributeQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias AttributeQuery
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *AttributeQuery) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias AttributeQuery
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
-}
-
 // AuthnQuery represents the SAML object of the same name, a request from a service provider for
 // statements about the authentication of a subject that has already happened.
 //
@@ -95,7 +61,7 @@ type AuthnQuery struct {
 
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -115,7 +81,7 @@ type AuthnQuery struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *AuthnQuery) Element() *etree.Element {
-	el := newQueryElement("samlp:AuthnQuery", r.ID, r.Version, r.IssueInstant, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	el := newQueryElement("samlp:AuthnQuery", r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
 
 	if r.SessionIndex != "" {
 		el.CreateAttr("SessionIndex", r.SessionIndex)
@@ -132,40 +98,6 @@ func (r *AuthnQuery) Element() *etree.Element {
 	return el
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (r AuthnQuery) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias AuthnQuery
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *AuthnQuery) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias AuthnQuery
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
-}
-
 // AssertionIDRequest represents the SAML object of the same name, a request from a service provider
 // for assertions that it knows the identifiers of.
 //
@@ -175,7 +107,7 @@ type AssertionIDRequest struct {
 
 	ID           string         `xml:",attr"`
 	Version      string         `xml:",attr"`
-	IssueInstant time.Time      `xml:",attr"`
+	IssueInstant RelaxedTime    `xml:",attr"`
 	Destination  string         `xml:",attr"`
 	Consent      string         `xml:",attr"`
 	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
@@ -189,47 +121,13 @@ type AssertionIDRequest struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *AssertionIDRequest) Element() *etree.Element {
-	el := newQueryElement("samlp:AssertionIDRequest", r.ID, r.Version, r.IssueInstant, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	el := newQueryElement("samlp:AssertionIDRequest", r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
 
 	for i := range r.AssertionIDRefs {
 		el.AddChild(r.AssertionIDRefs[i].Element())
 	}
 
 	return el
-}
-
-// MarshalXML implements [xml.Marshaler].
-func (r AssertionIDRequest) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias AssertionIDRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		IssueInstant: RelaxedTime(r.IssueInstant),
-		Alias:        (*Alias)(&r),
-	}
-
-	return e.Encode(aux)
-}
-
-// UnmarshalXML implements [xml.Unmarshaler].
-func (r *AssertionIDRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias AssertionIDRequest
-
-	aux := &struct {
-		IssueInstant RelaxedTime `xml:",attr"`
-		*Alias
-	}{
-		Alias: (*Alias)(r),
-	}
-	if err := d.DecodeElement(&aux, &start); err != nil {
-		return err
-	}
-
-	r.IssueInstant = time.Time(aux.IssueInstant)
-
-	return nil
 }
 
 // AssertionIDRef represents the SAML element AssertionIDRef, a reference to an assertion by its ID.
@@ -255,7 +153,7 @@ func newQueryElement(tag, id, version string, issueInstant time.Time, destinatio
 	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
 	el.CreateAttr("ID", id)
 	el.CreateAttr("Version", version)
-	el.CreateAttr("IssueInstant", RelaxedTime(issueInstant).String())
+	el.CreateAttr("IssueInstant", RelaxedTime{Time: issueInstant}.String())
 
 	if destination != "" {
 		el.CreateAttr("Destination", destination)

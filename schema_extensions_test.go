@@ -18,67 +18,67 @@ func TestProtocolExtensionsRoundTripOnEveryMessage(t *testing.T) {
 
 	for name, got := range map[string]func(t *testing.T) *ProtocolExtensions{
 		"AuthnRequest": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &AuthnRequest{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &AuthnRequest{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Subject: &Subject{NameID: &NameID{Value: "alice"}}},
 				func(m *AuthnRequest) *ProtocolExtensions { return m.Extensions })
 		},
 		"LogoutRequest": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &LogoutRequest{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &LogoutRequest{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				NameID: &NameID{Value: "alice"}},
 				func(m *LogoutRequest) *ProtocolExtensions { return m.Extensions })
 		},
 		"LogoutResponse": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &LogoutResponse{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &LogoutResponse{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Status: Status{StatusCode: StatusCode{Value: StatusSuccess}}},
 				func(m *LogoutResponse) *ProtocolExtensions { return m.Extensions })
 		},
 		"Response": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &Response{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &Response{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Status: Status{StatusCode: StatusCode{Value: StatusSuccess}}},
 				func(m *Response) *ProtocolExtensions { return m.Extensions })
 		},
 		"ArtifactResolve": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &ArtifactResolve{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &ArtifactResolve{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Artifact: "AAQAAA"},
 				func(m *ArtifactResolve) *ProtocolExtensions { return m.Extensions })
 		},
 		"ArtifactResponse": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &ArtifactResponse{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &ArtifactResponse{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Status: Status{StatusCode: StatusCode{Value: StatusSuccess}}},
 				func(m *ArtifactResponse) *ProtocolExtensions { return m.Extensions })
 		},
 		"AttributeQuery": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &AttributeQuery{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &AttributeQuery{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Subject: &Subject{NameID: &NameID{Value: "alice"}}},
 				func(m *AttributeQuery) *ProtocolExtensions { return m.Extensions })
 		},
 		"AuthnQuery": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &AuthnQuery{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &AuthnQuery{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Subject: &Subject{NameID: &NameID{Value: "alice"}}},
 				func(m *AuthnQuery) *ProtocolExtensions { return m.Extensions })
 		},
 		"AssertionIDRequest": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &AssertionIDRequest{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &AssertionIDRequest{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				AssertionIDRefs: []AssertionIDRef{{Value: "id-2"}}},
 				func(m *AssertionIDRequest) *ProtocolExtensions { return m.Extensions })
 		},
 		"ManageNameIDRequest": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &ManageNameIDRequest{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &ManageNameIDRequest{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				NameID: &NameID{Value: "alice"}, Terminate: true},
 				func(m *ManageNameIDRequest) *ProtocolExtensions { return m.Extensions })
 		},
 		"ManageNameIDResponse": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &ManageNameIDResponse{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &ManageNameIDResponse{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Status: Status{StatusCode: StatusCode{Value: StatusSuccess}}},
 				func(m *ManageNameIDResponse) *ProtocolExtensions { return m.Extensions })
 		},
 		"NameIDMappingRequest": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &NameIDMappingRequest{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &NameIDMappingRequest{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				NameID: &NameID{Value: "alice"}, NameIDPolicy: &NameIDPolicy{}},
 				func(m *NameIDMappingRequest) *ProtocolExtensions { return m.Extensions })
 		},
 		"NameIDMappingResponse": func(t *testing.T) *ProtocolExtensions {
-			return extensionsRoundTrip(t, &NameIDMappingResponse{ID: "id-1", Version: "2.0", IssueInstant: now, Issuer: issuer(), Extensions: want,
+			return extensionsRoundTrip(t, &NameIDMappingResponse{ID: "id-1", Version: "2.0", IssueInstant: RelaxedTime{Time: now}, Issuer: issuer(), Extensions: want,
 				Status: Status{StatusCode: StatusCode{Value: StatusSuccess}}, NameID: &NameID{Value: "alice"}},
 				func(m *NameIDMappingResponse) *ProtocolExtensions { return m.Extensions })
 		},

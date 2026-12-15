@@ -595,7 +595,7 @@ func (f *logoutFixture) setIDPLogoutServices(bindings ...string) {
 
 func (f *logoutFixture) assertion(name, index string, issued time.Time) *saml.Assertion {
 	return &saml.Assertion{
-		IssueInstant:    issued,
+		IssueInstant:    saml.RelaxedTime{Time: issued},
 		Issuer:          saml.Issuer{Value: f.Middleware.ServiceProvider.IDPMetadata.EntityID},
 		Subject:         &saml.Subject{NameID: &saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: name, NameQualifier: "https://nq.example.com", SPNameQualifier: "https://spnq.example.com", SPProvidedID: "alias"}},
 		AuthnStatements: []saml.AuthnStatement{{SessionIndex: index}},

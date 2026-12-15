@@ -410,7 +410,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 
 	expected := &Assertion{
 		ID:           "id-00020406080a0c0e10121416181a1c1e20222426",
-		IssueInstant: testNow(),
+		IssueInstant: RelaxedTime{Time: testNow()},
 		Version:      "2.0",
 		Issuer: Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -425,15 +425,15 @@ func TestIDPMakeAssertion(t *testing.T) {
 					SubjectConfirmationData: &SubjectConfirmationData{
 						Address:      "",
 						InResponseTo: "id-00020406080a0c0e10121416181a1c1e",
-						NotOnOrAfter: testNow().Add(DefaultMaxIssueDelay),
+						NotOnOrAfter: RelaxedTime{Time: testNow().Add(DefaultMaxIssueDelay)},
 						Recipient:    "https://sp.example.com/saml2/acs",
 					},
 				},
 			},
 		},
 		Conditions: &Conditions{
-			NotBefore:    testNow().Add(-defaultMaxClockSkew),
-			NotOnOrAfter: testNow().Add(DefaultMaxIssueDelay),
+			NotBefore:    RelaxedTime{Time: testNow().Add(-defaultMaxClockSkew)},
+			NotOnOrAfter: RelaxedTime{Time: testNow().Add(DefaultMaxIssueDelay)},
 			AudienceRestrictions: []AudienceRestriction{
 				{
 					Audiences: []Audience{{Value: "https://sp.example.com/saml2/metadata"}},
@@ -442,7 +442,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 		},
 		AuthnStatements: []AuthnStatement{
 			{
-				AuthnInstant:    time.Time{},
+				AuthnInstant:    RelaxedTime{Time: time.Time{}},
 				SessionIndex:    "",
 				SubjectLocality: &SubjectLocality{},
 				AuthnContext: AuthnContext{

@@ -89,7 +89,7 @@ func (sp *ServiceProvider) MakeAttributeQuery(nameID NameID, attributes ...Attri
 	query := &AttributeQuery{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: sp.now(),
+		IssueInstant: RelaxedTime{Time: sp.now()},
 		Destination:  location,
 		Issuer: &Issuer{
 			Format: string(EntityNameIDFormat),
@@ -234,7 +234,7 @@ func (sp *ServiceProvider) validateAttributeQueryResponse(response *Response, qu
 		return responseFailure(ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match the ID of the attribute query (expected %q)", queryID))
 	}
 
-	if err := sp.checkResponseInstant("response", response.IssueInstant, now); err != nil {
+	if err := sp.checkResponseInstant("response", response.IssueInstant.Time, now); err != nil {
 		return err
 	}
 

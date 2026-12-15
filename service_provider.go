@@ -412,7 +412,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 	authnRequestsSigned := len(sp.SignatureMethod) > 0
 	wantAssertionsSigned := true
 	validUntil := sp.now().Add(validDuration)
-	roleValidUntil := RelaxedTime(validUntil)
+	roleValidUntil := RelaxedTime{Time: validUntil}
 
 	var keyDescriptors []KeyDescriptor
 
@@ -830,7 +830,7 @@ func fingerprintFormat(fp []byte) (string, error) {
 func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string) (*ArtifactResolve, error) {
 	req := ArtifactResolve{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: sp.now(),
+		IssueInstant: RelaxedTime{Time: sp.now()},
 		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -862,7 +862,7 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 	req := AuthnRequest{
 		Destination:  idpURL,
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: sp.now(),
+		IssueInstant: RelaxedTime{Time: sp.now()},
 		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
@@ -1289,7 +1289,7 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 			return nil, retErr
 		}
 
-		if err := sp.checkResponseInstant("response", artifactResponse.IssueInstant, now); err != nil {
+		if err := sp.checkResponseInstant("response", artifactResponse.IssueInstant.Time, now); err != nil {
 			retErr.PrivateErr = err
 			return nil, retErr
 		}
@@ -1463,7 +1463,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 			return nil, err
 		}
 
-		if err := sp.checkResponseInstant("response", response.IssueInstant, now); err != nil {
+		if err := sp.checkResponseInstant("response", response.IssueInstant.Time, now); err != nil {
 			return nil, err
 		}
 
@@ -1967,7 +1967,7 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 
 // validateAssertionIssue checks that the identity provider issued the assertion, and did so recently.
 func (sp *ServiceProvider) validateAssertionIssue(assertion *Assertion, now time.Time) error {
-	if err := sp.checkResponseInstant("assertion", assertion.IssueInstant, now); err != nil {
+	if err := sp.checkResponseInstant("assertion", assertion.IssueInstant.Time, now); err != nil {
 		return err
 	}
 
@@ -1986,11 +1986,11 @@ func (sp *ServiceProvider) validateAssertionIssue(assertion *Assertion, now time
 // validateConditions checks that the assertion is valid now, and for this service provider.
 func (sp *ServiceProvider) validateConditions(assertion *Assertion, now time.Time) error {
 	if assertion.Conditions != nil {
-		if sp.clockSkew().beforeValidity(assertion.Conditions.NotBefore, now) {
+		if sp.clockSkew().beforeValidity(assertion.Conditions.NotBefore.Time, now) {
 			return responseFailure(ErrResponseNotYetValid, errors.New("assertion Conditions is not yet valid"))
 		}
 
-		if sp.clockSkew().pastValidity(assertion.Conditions.NotOnOrAfter, now) {
+		if sp.clockSkew().pastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
 			return responseFailure(ErrResponseExpired, errors.New("assertion Conditions is expired"))
 		}
 	}
@@ -2043,7 +2043,7 @@ func (sp *ServiceProvider) validateBearerSubjectConfirmation(subjectConfirmation
 		return responseFailure(ErrDestinationMismatch, fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", sp.AcsURL.String()))
 	}
 
-	if sp.clockSkew().pastValidity(data.NotOnOrAfter, now) {
+	if sp.clockSkew().pastValidity(data.NotOnOrAfter.Time, now) {
 		return responseFailure(ErrResponseExpired, errors.New("assertion SubjectConfirmationData is expired"))
 	}
 
@@ -2293,7 +2293,7 @@ func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID
 
 	req := LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: sp.now(),
+		IssueInstant: RelaxedTime{Time: sp.now()},
 		Version:      "2.0",
 		Destination:  idpURL,
 		Issuer: &Issuer{
@@ -2783,7 +2783,7 @@ func (sp *ServiceProvider) validateLogoutResponse(resp *LogoutResponse, possible
 		return responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match SloURL (expected %q)", sp.SloURL.String()))
 	}
 
-	if err := sp.checkResponseInstant("response", resp.IssueInstant, sp.now()); err != nil {
+	if err := sp.checkResponseInstant("response", resp.IssueInstant.Time, sp.now()); err != nil {
 		return err
 	}
 

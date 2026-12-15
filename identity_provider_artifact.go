@@ -752,7 +752,7 @@ func (req *artifactResolveRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
 		return artifactNotResolved("%s sent a request that is not current: %w", issuer, err)
 	}
 
@@ -788,7 +788,7 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 	response := &ArtifactResponse{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: req.Now,
+		IssueInstant: RelaxedTime{Time: req.Now},
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
 			Value:  req.IDP.entityID(requestContext(req.HTTPRequest)),

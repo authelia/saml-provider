@@ -119,7 +119,7 @@ func (req *IdpNameIDMappingRequest) header() protocolRequestHeader {
 	return protocolRequestHeader{
 		ID:           req.Request.ID,
 		Version:      req.Request.Version,
-		IssueInstant: req.Request.IssueInstant,
+		IssueInstant: req.Request.IssueInstant.Time,
 		Destination:  req.Request.Destination,
 		Issuer:       req.Request.Issuer,
 	}
@@ -227,7 +227,7 @@ func (req *IdpNameIDMappingRequest) MakeResponse(status Status) *NameIDMappingRe
 	response := &NameIDMappingResponse{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: req.Now,
+		IssueInstant: RelaxedTime{Time: req.Now},
 		// SAMLProfiles §7.4.2: the Issuer MUST be the responding identity provider.
 		Issuer: &Issuer{Format: string(EntityNameIDFormat), Value: req.IDP.entityID(requestContext(req.HTTPRequest))},
 		Status: status,

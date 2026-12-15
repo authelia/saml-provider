@@ -219,11 +219,11 @@ func (v *MetadataVerifier) checkValidUntil(verified *etree.Element, now time.Tim
 
 	skew := newClockSkew(v.MaxClockSkew)
 
-	if skew.expiredAt(time.Time(validUntil), now) {
+	if skew.expiredAt(validUntil.Time, now) {
 		return errors.New("signed metadata has expired")
 	}
 
-	if v.MaxValidity != 0 && skew.validBeyond(time.Time(validUntil), now, v.MaxValidity) {
+	if v.MaxValidity != 0 && skew.validBeyond(validUntil.Time, now, v.MaxValidity) {
 		return fmt.Errorf("signed metadata is valid for longer than %s", v.MaxValidity)
 	}
 

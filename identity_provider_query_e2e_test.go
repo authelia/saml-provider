@@ -96,7 +96,7 @@ func TestQueryEndToEnd(t *testing.T) {
 
 		statement := assertion.AuthnStatements[0]
 		assert.Equal(t, statement.SessionIndex, issued.AuthnStatements[0].SessionIndex)
-		assert.True(t, statement.AuthnInstant.Equal(issued.AuthnStatements[0].AuthnInstant))
+		assert.True(t, statement.AuthnInstant.Equal(issued.AuthnStatements[0].AuthnInstant.Time))
 		assert.Equal(t, statement.AuthnContext.AuthnContextClassRef, issued.AuthnStatements[0].AuthnContext.AuthnContextClassRef)
 
 		request := f.assertionIDRequest(assertion.ID)

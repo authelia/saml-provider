@@ -826,21 +826,21 @@ func TestSPInvalidAssertions(t *testing.T) {
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = testNow().Add(-1 * time.Hour)
+	assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: testNow().Add(-1 * time.Hour)}
 	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion SubjectConfirmationData is expired")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	assertion.Conditions.NotBefore = testNow().Add(time.Hour)
+	assertion.Conditions.NotBefore = RelaxedTime{Time: testNow().Add(time.Hour)}
 	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions is not yet valid")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	assertion.Conditions.NotOnOrAfter = testNow().Add(-1 * time.Hour)
+	assertion.Conditions.NotOnOrAfter = RelaxedTime{Time: testNow().Add(-1 * time.Hour)}
 	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions is expired")
 
@@ -1184,7 +1184,7 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 		return SubjectConfirmation{
 			Method: method,
 			SubjectConfirmationData: &SubjectConfirmationData{
-				NotOnOrAfter: testNow().Add(time.Minute),
+				NotOnOrAfter: RelaxedTime{Time: testNow().Add(time.Minute)},
 				Recipient:    recipient,
 				InResponseTo: requestID,
 			},
@@ -1193,7 +1193,7 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 
 	expired := func() SubjectConfirmation {
 		c := confirmation(cm+"bearer", recipient)
-		c.SubjectConfirmationData.NotOnOrAfter = testNow().Add(-time.Hour)
+		c.SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: testNow().Add(-time.Hour)}
 
 		return c
 	}

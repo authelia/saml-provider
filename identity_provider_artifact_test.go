@@ -949,7 +949,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"expired request": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
 				})
 			},
 			usable: true,
@@ -958,7 +958,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"request from the future": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = testNow().Add(defaultMaxClockSkew + time.Second)
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(defaultMaxClockSkew + time.Second)}
 				})
 			},
 			usable: true,

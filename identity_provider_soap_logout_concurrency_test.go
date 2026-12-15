@@ -64,7 +64,7 @@ func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
 			time.Sleep(250 * time.Millisecond)
 			offset.Store(int64(285 * time.Second))
 
-			response.IssueInstant = testNow()
+			response.IssueInstant = RelaxedTime{Time: testNow()}
 		}
 
 		return true

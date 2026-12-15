@@ -262,7 +262,7 @@ func TestResolveNameID(t *testing.T) {
 		"expired affiliation descriptor": {
 			setup: func(test *IdentityProviderTest) {
 				withAffiliation(test, func(entity *EntityDescriptor) {
-					expired := RelaxedTime(testNow().Add(-time.Hour))
+					expired := RelaxedTime{Time: testNow().Add(-time.Hour)}
 					entity.AffiliationDescriptor.ValidUntil = &expired
 				})
 			},

@@ -198,7 +198,7 @@ func TestSPRefusesToSendAttributeQuery(t *testing.T) {
 		},
 		"expired attribute authority": {
 			configure: func(f *attributeQueryFixture) {
-				f.authority().ValidUntil = new(RelaxedTime(testNow().Add(-time.Hour)))
+				f.authority().ValidUntil = new(RelaxedTime{Time: testNow().Add(-time.Hour)})
 			},
 			err:    ErrAttributeQuery,
 			reason: "no AttributeService",
@@ -245,7 +245,7 @@ func TestSPRefusesToSendAttributeQuery(t *testing.T) {
 func TestSPQueriesTheAttributeAuthorityThatHasNotExpired(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	expired := *f.authority()
-	expired.ValidUntil = new(RelaxedTime(testNow().Add(-time.Hour)))
+	expired.ValidUntil = new(RelaxedTime{Time: testNow().Add(-time.Hour)})
 	expired.AttributeServices = []Endpoint{{Binding: SOAPBinding, Location: "https://old.example.com/saml/attributes"}}
 	f.sp.IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{expired, *f.authority()}
 	f.sp.IDPMetadata.IDPSSODescriptors = nil
@@ -514,11 +514,13 @@ func TestSPRefusesAttributeQueryAnswer(t *testing.T) {
 		},
 		"old Response": {
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
-				a.response.IssueInstant = testNow().Add(-time.Hour)
+				a.response.IssueInstant = RelaxedTime{Time: testNow().Add(-time.Hour)}
 			}, ErrResponseExpired,
 		},
 		"Response from the future": {
-			func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.IssueInstant = testNow().Add(time.Hour) }, ErrResponseNotYetValid,
+			func(_ *attributeQueryFixture, a *attributeAnswer) {
+				a.response.IssueInstant = RelaxedTime{Time: testNow().Add(time.Hour)}
+			}, ErrResponseNotYetValid,
 		},
 		"no Issuer": {
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.Issuer = nil }, ErrIssuerMismatch,
@@ -550,17 +552,17 @@ func TestSPRefusesAttributeQueryAnswer(t *testing.T) {
 		},
 		"old Assertion": {
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
-				a.assertion.IssueInstant = testNow().Add(-time.Hour)
+				a.assertion.IssueInstant = RelaxedTime{Time: testNow().Add(-time.Hour)}
 			}, ErrResponseExpired,
 		},
 		"expired Conditions": {
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
-				a.assertion.Conditions.NotOnOrAfter = testNow().Add(-time.Hour)
+				a.assertion.Conditions.NotOnOrAfter = RelaxedTime{Time: testNow().Add(-time.Hour)}
 			}, ErrResponseExpired,
 		},
 		"Conditions of the future": {
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
-				a.assertion.Conditions.NotBefore = testNow().Add(time.Hour)
+				a.assertion.Conditions.NotBefore = RelaxedTime{Time: testNow().Add(time.Hour)}
 			}, ErrResponseNotYetValid,
 		},
 		"another audience": {
@@ -680,7 +682,7 @@ func TestSPSingleSignOnDoesNotUseTheAttributeAuthority(t *testing.T) {
 		SubjectConfirmationData: &SubjectConfirmationData{
 			InResponseTo: attributeQueryTestID,
 			Recipient:    f.sp.AcsURL.String(),
-			NotOnOrAfter: testNow().Add(time.Minute),
+			NotOnOrAfter: RelaxedTime{Time: testNow().Add(time.Minute)},
 		},
 	}}
 	a.response.Destination = f.sp.AcsURL.String()
@@ -781,13 +783,13 @@ func (f *attributeQueryFixture) newAnswer(t *testing.T) *attributeAnswer {
 
 	return &attributeAnswer{
 		response: &Response{
-			ID: "id-response", InResponseTo: attributeQueryTestID, Version: "2.0", IssueInstant: testNow(), Issuer: &issuer,
+			ID: "id-response", InResponseTo: attributeQueryTestID, Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}, Issuer: &issuer,
 			Status: Status{StatusCode: StatusCode{Value: StatusSuccess}},
 		},
 		assertion: &Assertion{
-			ID: "id-assertion", Version: "2.0", IssueInstant: testNow(), Issuer: issuer, Subject: &Subject{NameID: &nameID},
+			ID: "id-assertion", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}, Issuer: issuer, Subject: &Subject{NameID: &nameID},
 			Conditions: &Conditions{
-				NotBefore: testNow(), NotOnOrAfter: testNow().Add(time.Minute),
+				NotBefore: RelaxedTime{Time: testNow()}, NotOnOrAfter: RelaxedTime{Time: testNow().Add(time.Minute)},
 				AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: f.sp.MetadataURL.String()}}}},
 			},
 			AttributeStatements: []AttributeStatement{{Attributes: []Attribute{{

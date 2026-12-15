@@ -317,7 +317,7 @@ func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 		"force authn":            {nil, `xmlns:ForceAuthn="true"`},
 		"used only in signature": {nil, `xmlns:IsPassive="true"`},
 		"expired": {
-			func(r *AuthnRequest) { r.IssueInstant = testNow().Add(-30 * 24 * time.Hour) },
+			func(r *AuthnRequest) { r.IssueInstant = RelaxedTime{Time: testNow().Add(-30 * 24 * time.Hour)} },
 			`xmlns:IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `"`,
 		},
 		"other destination": {

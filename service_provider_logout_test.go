@@ -119,8 +119,8 @@ func TestSPRefusesLogoutRequest(t *testing.T) {
 		"no issuer":                {mutate: func(r *LogoutRequest) { r.Issuer = nil }, expected: ErrMalformedRequest},
 		"issuer of another format": {mutate: func(r *LogoutRequest) { r.Issuer.Format = string(EmailAddressNameIDFormat) }, expected: ErrMalformedRequest},
 		"another version":          {mutate: func(r *LogoutRequest) { r.Version = "3.0" }, expected: ErrRequestVersionTooHigh, trusted: true},
-		"old":                      {mutate: func(r *LogoutRequest) { r.IssueInstant = r.IssueInstant.Add(-time.Hour) }, expected: ErrRequestNotCurrent, trusted: true},
-		"expired":                  {mutate: func(r *LogoutRequest) { at := testNow().Add(-4 * time.Minute); r.NotOnOrAfter = &at }, expected: ErrRequestNotCurrent, trusted: true},
+		"old":                      {mutate: func(r *LogoutRequest) { r.IssueInstant = RelaxedTime{Time: r.IssueInstant.Add(-time.Hour)} }, expected: ErrRequestNotCurrent, trusted: true},
+		"expired":                  {mutate: func(r *LogoutRequest) { at := testNow().Add(-4 * time.Minute); r.NotOnOrAfter = &RelaxedTime{Time: at} }, expected: ErrRequestNotCurrent, trusted: true},
 		"another destination":      {mutate: func(r *LogoutRequest) { r.Destination = "https://other.example.com/slo" }, expected: ErrDestinationMismatch, trusted: true},
 		"no name id":               {mutate: func(r *LogoutRequest) { r.NameID = nil }, expected: ErrRequestDenied, trusted: true},
 		"empty name id":            {mutate: func(r *LogoutRequest) { r.NameID.Value = "" }, expected: ErrRequestDenied, trusted: true},
@@ -460,7 +460,7 @@ func TestSigningALogoutMessageAgainReplacesItsSignature(t *testing.T) {
 	request, err := test.SP.MakeLogoutRequest(logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 
-	request.NotOnOrAfter = new(testNow())
+	request.NotOnOrAfter = &RelaxedTime{Time: testNow()}
 	require.NoError(t, test.SP.SignLogoutRequest(request))
 
 	response, err := test.SP.MakeLogoutResponse(logoutTestSLOURL, "id-request")
@@ -498,7 +498,7 @@ func idpLogoutRequest(test *IdentityProviderTest) *LogoutRequest {
 	return &LogoutRequest{
 		ID:             "id-logout",
 		Version:        "2.0",
-		IssueInstant:   testNow(),
+		IssueInstant:   RelaxedTime{Time: testNow()},
 		Destination:    test.SP.SloURL.String(),
 		Issuer:         &Issuer{Value: test.SP.IDPMetadata.EntityID},
 		NameID:         &NameID{Value: "alice"},

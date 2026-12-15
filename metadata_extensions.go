@@ -263,7 +263,7 @@ func parseExtensionInstant(value string) time.Time {
 		return time.Time{}
 	}
 
-	return time.Time(instant)
+	return instant.Time
 }
 
 // ExtensionElement is an element of Extensions that isn't modelled, with everything in it. Its name and those of
@@ -411,7 +411,7 @@ func (m *RegistrationInfo) write(w *extensionWriter) {
 
 	attrs := []xml.Attr{extAttr("xmlns:mdrpi", mdrpiNamespace), extAttr("registrationAuthority", m.RegistrationAuthority)}
 	if !m.RegistrationInstant.IsZero() {
-		attrs = append(attrs, extAttr("registrationInstant", RelaxedTime(m.RegistrationInstant).String()))
+		attrs = append(attrs, extAttr("registrationInstant", RelaxedTime{Time: m.RegistrationInstant}.String()))
 	}
 
 	w.open("mdrpi:RegistrationInfo", attrs...)
@@ -426,7 +426,7 @@ func (m *PublicationInfo) write(w *extensionWriter) {
 
 	attrs := []xml.Attr{extAttr("xmlns:mdrpi", mdrpiNamespace), extAttr("publisher", m.Publisher)}
 	if !m.CreationInstant.IsZero() {
-		attrs = append(attrs, extAttr("creationInstant", RelaxedTime(m.CreationInstant).String()))
+		attrs = append(attrs, extAttr("creationInstant", RelaxedTime{Time: m.CreationInstant}.String()))
 	}
 
 	if m.PublicationID != "" {

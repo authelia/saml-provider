@@ -353,7 +353,7 @@ func TestServeSSODoesNotRecordUnansweredRequests(t *testing.T) {
 			request.IsPassive = &isPassive
 		}},
 		"expired": {code: http.StatusOK, mutate: func(request *AuthnRequest) {
-			request.IssueInstant = request.IssueInstant.Add(-time.Hour)
+			request.IssueInstant = RelaxedTime{Time: request.IssueInstant.Add(-time.Hour)}
 		}},
 		"wrong destination": {code: http.StatusOK, mutate: func(request *AuthnRequest) {
 			request.Destination = "https://other.example.com/saml/sso"
@@ -404,7 +404,7 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			test.Config().MaxAuthnRequestAge = maxAge
 
 			issued := testNow().Add(-30 * time.Second)
-			body := signedPostBody(t, &test.SP, func(request *AuthnRequest) { request.IssueInstant = issued })
+			body := signedPostBody(t, &test.SP, func(request *AuthnRequest) { request.IssueInstant = RelaxedTime{Time: issued} })
 
 			r := replayPostRequest(body, nil)
 			ctx := context.WithValue(r.Context(), replayTestContextKey{}, "value")
@@ -602,8 +602,10 @@ func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
 		unsigned bool
 		mutate   func(*LogoutRequest)
 	}{
-		"unsigned":          {unsigned: true},
-		"expired":           {mutate: func(request *LogoutRequest) { request.IssueInstant = request.IssueInstant.Add(-time.Hour) }},
+		"unsigned": {unsigned: true},
+		"expired": {mutate: func(request *LogoutRequest) {
+			request.IssueInstant = RelaxedTime{Time: request.IssueInstant.Add(-time.Hour)}
+		}},
 		"wrong destination": {mutate: func(request *LogoutRequest) { request.Destination = "https://other.example.com/slo" }},
 		"unknown issuer":    {mutate: func(request *LogoutRequest) { request.Issuer.Value = "https://unknown.example.com/metadata" }},
 		"no name id":        {mutate: func(request *LogoutRequest) { request.NameID = nil }},
@@ -652,11 +654,11 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 			var issued time.Time
 
 			r, id := soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
-				issued = request.IssueInstant
+				issued = request.IssueInstant.Time
 
 				if tc.notOnOrAfter != 0 {
 					notOnOrAfter := issued.Add(tc.notOnOrAfter)
-					request.NotOnOrAfter = &notOnOrAfter
+					request.NotOnOrAfter = &RelaxedTime{Time: notOnOrAfter}
 				}
 			})
 
