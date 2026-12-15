@@ -235,8 +235,8 @@ func TestCacheDurationPreservesLexicalForm(t *testing.T) {
 		require.NoError(t, xml.Unmarshal([]byte(doc), &metadata))
 		require.Len(t, metadata.SPSSODescriptors, 1)
 		assert.Equal(t, XSDDuration(value), metadata.SPSSODescriptors[0].CacheDuration)
-		require.True(t, metadata.AffiliationDescriptor != nil && metadata.AffiliationDescriptor.CacheDuration != nil)
-		assert.Equal(t, XSDDuration(value), *metadata.AffiliationDescriptor.CacheDuration)
+		require.True(t, metadata.AffiliationDescriptor != nil && metadata.AffiliationDescriptor.CacheDuration != "")
+		assert.Equal(t, XSDDuration(value), metadata.AffiliationDescriptor.CacheDuration)
 
 		buf, err := xml.Marshal(metadata)
 		require.NoError(t, err)
@@ -252,14 +252,14 @@ func TestCacheDurationAbsentIsOmitted(t *testing.T) {
 
 	metadata := EntityDescriptor{}
 	require.NoError(t, xml.Unmarshal([]byte(doc), &metadata))
-	assert.Nil(t, metadata.AffiliationDescriptor.CacheDuration)
+	assert.Empty(t, metadata.AffiliationDescriptor.CacheDuration)
 
 	buf, err := xml.Marshal(metadata)
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(string(buf), `cacheDuration`), string(buf))
 
 	empty := XSDDuration("")
-	buf, err = xml.Marshal(AffiliationDescriptor{CacheDuration: &empty})
+	buf, err = xml.Marshal(AffiliationDescriptor{CacheDuration: empty})
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(string(buf), `cacheDuration`), string(buf))
 }
@@ -280,7 +280,7 @@ func TestCacheDurationJSON(t *testing.T) {
 	metadata := EntityDescriptor{}
 	require.NoError(t, json.Unmarshal([]byte(`{"SPSSODescriptors":[{"CacheDuration":"PT1H"}],"AffiliationDescriptor":{"CacheDuration":"PT2H"}}`), &metadata))
 	assert.Equal(t, XSDDuration("PT1H"), metadata.SPSSODescriptors[0].CacheDuration)
-	assert.Equal(t, XSDDuration("PT2H"), *metadata.AffiliationDescriptor.CacheDuration)
+	assert.Equal(t, XSDDuration("PT2H"), metadata.AffiliationDescriptor.CacheDuration)
 
 	unset := EntityDescriptor{}
 	require.NoError(t, json.Unmarshal([]byte(`{"SPSSODescriptors":[{"CacheDuration":""}]}`), &unset))
@@ -289,19 +289,19 @@ func TestCacheDurationJSON(t *testing.T) {
 	assert.False(t, strings.Contains(string(buf), `cacheDuration`), "an unset duration must stay absent: %s", buf)
 
 	month := XSDDuration("P1M")
-	buf, err = json.Marshal(AffiliationDescriptor{CacheDuration: &month})
+	buf, err = json.Marshal(AffiliationDescriptor{CacheDuration: month})
 	require.NoError(t, err)
 
 	decoded := AffiliationDescriptor{}
 	require.NoError(t, json.Unmarshal(buf, &decoded))
-	assert.Equal(t, month, *decoded.CacheDuration)
+	assert.Equal(t, month, decoded.CacheDuration)
 
 	buf, err = json.Marshal(AffiliationDescriptor{})
 	require.NoError(t, err)
 
 	decoded = AffiliationDescriptor{}
 	require.NoError(t, json.Unmarshal(buf, &decoded))
-	assert.Nil(t, decoded.CacheDuration)
+	assert.Empty(t, decoded.CacheDuration)
 }
 
 func interopACS(index int, binding, location string, isDefault *bool) IndexedEndpoint {

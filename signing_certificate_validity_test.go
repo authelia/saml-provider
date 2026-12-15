@@ -165,10 +165,10 @@ func TestServiceProviderIgnoringCertificateValidityStillRefusesExpiredMetadata(t
 	test := newExpiringIDPTest(t)
 	test.sp.IgnoreSigningCertificateValidityPeriod = true
 
-	test.metadata.ValidUntil = test.now.Add(time.Hour)
+	test.metadata.ValidUntil = RelaxedTime{Time: test.now.Add(time.Hour)}
 	require.NoError(t, test.validate())
 
-	test.metadata.ValidUntil = test.now.Add(-time.Hour)
+	test.metadata.ValidUntil = RelaxedTime{Time: test.now.Add(-time.Hour)}
 	assert.ErrorIs(t, test.validate(), ErrIDPMetadataExpired)
 }
 

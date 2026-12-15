@@ -311,10 +311,10 @@ func TestMetadataValidUntilAllowsClockSkew(t *testing.T) {
 	metadata := func(entity time.Time, role *time.Time) *EntityDescriptor {
 		descriptor := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: "https://sp.example.com/acs", Index: 1}}}
 		if role != nil {
-			descriptor.ValidUntil = &RelaxedTime{Time: *role}
+			descriptor.ValidUntil = RelaxedTime{Time: *role}
 		}
 
-		return &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: entity, SPSSODescriptors: []SPSSODescriptor{descriptor}}
+		return &EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: RelaxedTime{Time: entity}, SPSSODescriptors: []SPSSODescriptor{descriptor}}
 	}
 
 	assert.True(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata(within, nil), now) != nil)
@@ -364,10 +364,10 @@ func TestIDPMaxClockSkew(t *testing.T) {
 			require.NoError(t, test.IDP.checkReplay(t.Context(), "AuthnRequest", "issuer", "id", now.Add(time.Minute)))
 			assert.True(t, store.expiries[len(store.expiries)-1].Equal(now.Add(time.Minute+2*tc.skew)))
 
-			metadata := &EntityDescriptor{ValidUntil: now.Add(-tc.skew), SPSSODescriptors: []SPSSODescriptor{{}}}
+			metadata := &EntityDescriptor{ValidUntil: RelaxedTime{Time: now.Add(-tc.skew)}, SPSSODescriptors: []SPSSODescriptor{{}}}
 			assert.Nil(t, test.IDP.CurrentMetadata(context.Background(), metadata, now))
 
-			metadata.ValidUntil = metadata.ValidUntil.Add(time.Second)
+			metadata.ValidUntil = RelaxedTime{Time: metadata.ValidUntil.Add(time.Second)}
 			assert.NotNil(t, test.IDP.CurrentMetadata(context.Background(), metadata, now))
 		})
 	}

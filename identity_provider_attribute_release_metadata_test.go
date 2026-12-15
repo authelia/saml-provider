@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -721,7 +720,7 @@ func TestServiceProvidersOfDoesNotChangeTheGroup(t *testing.T) {
 		},
 	}
 
-	entities := serviceProvidersOf(group, time.Time{}, nil, nil)
+	entities := serviceProvidersOf(group, RelaxedTime{}, nil, nil)
 	require.Len(t, entities, 2)
 	assert.Equal(t, entities[0].EntityCategories(), []string{EntityCategoryPersonalized, EntityCategoryAnonymous})
 	assert.Equal(t, entities[1].EntityCategories(), []string{EntityCategoryAnonymous})

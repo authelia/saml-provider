@@ -253,7 +253,7 @@ func TestResolveNameID(t *testing.T) {
 		},
 		"expired affiliation": {
 			setup: func(test *IdentityProviderTest) {
-				withAffiliation(test, func(entity *EntityDescriptor) { entity.ValidUntil = testNow().Add(-time.Hour) })
+				withAffiliation(test, func(entity *EntityDescriptor) { entity.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)} })
 			},
 			session:  plainSession,
 			policy:   &NameIDPolicy{SPNameQualifier: &affiliation},
@@ -263,7 +263,7 @@ func TestResolveNameID(t *testing.T) {
 			setup: func(test *IdentityProviderTest) {
 				withAffiliation(test, func(entity *EntityDescriptor) {
 					expired := RelaxedTime{Time: testNow().Add(-time.Hour)}
-					entity.AffiliationDescriptor.ValidUntil = &expired
+					entity.AffiliationDescriptor.ValidUntil = expired
 				})
 			},
 			session:  plainSession,

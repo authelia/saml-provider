@@ -35,8 +35,8 @@ import (
 func TestIDPCanProduceMetadata(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	expected := &EntityDescriptor{
-		ValidUntil:    testNow().Add(DefaultValidDuration),
-		CacheDuration: DefaultValidDuration,
+		ValidUntil:    RelaxedTime{Time: testNow().Add(DefaultValidDuration)},
+		CacheDuration: newXSDDuration(DefaultValidDuration),
 		EntityID:      "https://idp.example.com/saml/metadata",
 		Extensions: &Extensions{
 			DigestMethods: []DigestMethod{

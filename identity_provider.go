@@ -726,8 +726,8 @@ func (idp *IdentityProvider) metadata(ctx context.Context, keys []SigningKey) *E
 
 	ed := &EntityDescriptor{
 		EntityID:      idp.entityID(ctx),
-		ValidUntil:    idp.now(ctx).Add(validDuration),
-		CacheDuration: validDuration,
+		ValidUntil:    RelaxedTime{Time: idp.now(ctx).Add(validDuration)},
+		CacheDuration: newXSDDuration(validDuration),
 		IDPSSODescriptors: []IDPSSODescriptor{
 			{
 				SSODescriptor: SSODescriptor{

@@ -16,21 +16,20 @@ import (
 // CurrentMetadata returns metadata without the service provider descriptors whose validUntil has
 // passed, or nil if the metadata itself has expired or has no descriptor left, SAMLMeta §2.3.2 and
 // §2.4.1. A validUntil has passed once it is MaxClockSkew before now, as the clock of whoever published
-// the metadata may be behind (SAML2Int SDP-G01). The zero time counts as no validUntil, as earlier
-// versions of this package wrote it for a descriptor that had none.
+// the metadata may be behind (SAML2Int SDP-G01). A validUntil that is the zero time is absent.
 func (idp *IdentityProvider) CurrentMetadata(ctx context.Context, metadata *EntityDescriptor, now time.Time) *EntityDescriptor {
 	if metadata == nil {
 		return nil
 	}
 
-	if idp.clockSkew(ctx).expiredAt(metadata.ValidUntil, now) {
+	if idp.clockSkew(ctx).expiredAt(metadata.ValidUntil.Time, now) {
 		return nil
 	}
 
 	current := *metadata
 
 	current.SPSSODescriptors = slices.DeleteFunc(slices.Clone(metadata.SPSSODescriptors), func(descriptor SPSSODescriptor) bool {
-		return idp.clockSkew(ctx).roleExpiredAt(descriptor.ValidUntil, now)
+		return idp.clockSkew(ctx).expiredAt(descriptor.ValidUntil.Time, now)
 	})
 	if len(current.SPSSODescriptors) == 0 {
 		return nil
@@ -140,7 +139,7 @@ func ParseServiceProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
 			return nil, err
 		}
 
-		entities := serviceProvidersOf(group, time.Time{}, nil, nil)
+		entities := serviceProvidersOf(group, RelaxedTime{}, nil, nil)
 		if len(entities) == 0 {
 			return nil, errors.New("metadata contained no service provider metadata")
 		}
@@ -159,10 +158,8 @@ func ParseServiceProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
 // its own, those of the nearest group first: the attributes in the Extensions of an EntitiesDescriptor "are bound
 // to each EntityDescriptor within" it (SAML V2.0 Metadata Extension for Entity Attributes §2.3). The Extensions of
 // such an entity are a copy, so group is not changed.
-func serviceProvidersOf(group *EntitiesDescriptor, validUntil time.Time, inherited []Attribute, entities []*EntityDescriptor) []*EntityDescriptor {
-	if group.ValidUntil != nil {
-		validUntil = earliestValidUntil(validUntil, *group.ValidUntil)
-	}
+func serviceProvidersOf(group *EntitiesDescriptor, validUntil RelaxedTime, inherited []Attribute, entities []*EntityDescriptor) []*EntityDescriptor {
+	validUntil = earliestValidUntil(validUntil, group.ValidUntil)
 
 	if group.Extensions != nil && group.Extensions.EntityAttributes != nil {
 		// A new slice, as the groups within this one must not share what they append to it.
@@ -214,8 +211,8 @@ func inheritEntityAttributes(extensions *Extensions, inherited []Attribute) *Ext
 }
 
 // earliestValidUntil returns the earlier of a and b, where the zero time counts as no validUntil.
-func earliestValidUntil(a, b time.Time) time.Time {
-	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
+func earliestValidUntil(a, b RelaxedTime) RelaxedTime {
+	if a.IsZero() || (!b.IsZero() && b.Before(a.Time)) {
 		return b
 	}
 

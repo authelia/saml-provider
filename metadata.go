@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"authelia.com/provider/saml/internal/base64binary"
 )
@@ -23,65 +22,20 @@ import (
 type EntitiesDescriptor struct {
 	XMLName             xml.Name             `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntitiesDescriptor"`
 	ID                  *string              `xml:",attr,omitempty"`
-	ValidUntil          *time.Time           `xml:"validUntil,attr,omitempty"`
-	CacheDuration       *time.Duration       `xml:"cacheDuration,attr,omitempty"`
+	ValidUntil          RelaxedTime          `xml:"validUntil,attr"`
+	CacheDuration       XSDDuration          `xml:"cacheDuration,attr,omitempty"`
 	Name                *string              `xml:",attr,omitempty"`
 	Extensions          *Extensions          `xml:"Extensions,omitempty"`
 	EntitiesDescriptors []EntitiesDescriptor `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntitiesDescriptor"`
 	EntityDescriptors   []EntityDescriptor   `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntityDescriptor"`
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (m EntitiesDescriptor) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	var (
-		validUntil    *RelaxedTime
-		cacheDuration *Duration
-	)
-
-	if m.ValidUntil != nil {
-		validUntil = new(RelaxedTime{Time: *m.ValidUntil})
-	}
-
-	if m.CacheDuration != nil {
-		cacheDuration = new(Duration(*m.CacheDuration))
-	}
-
-	type Alias EntitiesDescriptor
-
-	aux := &struct {
-		ValidUntil    *RelaxedTime `xml:"validUntil,attr,omitempty"`
-		CacheDuration *Duration    `xml:"cacheDuration,attr,omitempty"`
-		*Alias
-	}{
-		ValidUntil:    validUntil,
-		CacheDuration: cacheDuration,
-		Alias:         (*Alias)(&m),
-	}
-
-	return e.Encode(aux)
-}
-
 // UnmarshalXML implements [xml.Unmarshaler].
 func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias EntitiesDescriptor
 
-	aux := &struct {
-		ValidUntil    *RelaxedTime `xml:"validUntil,attr,omitempty"`
-		CacheDuration *Duration    `xml:"cacheDuration,attr,omitempty"`
-		*Alias
-	}{
-		Alias: (*Alias)(m),
-	}
-	if err := d.DecodeElement(aux, &start); err != nil {
+	if err := d.DecodeElement((*Alias)(m), &start); err != nil {
 		return err
-	}
-
-	if aux.ValidUntil != nil {
-		m.ValidUntil = new(aux.ValidUntil.Time)
-	}
-
-	if aux.CacheDuration != nil {
-		m.CacheDuration = new(time.Duration(*aux.CacheDuration))
 	}
 
 	m.resolveRoleTypes(start.Attr)
@@ -97,8 +51,8 @@ type EntityDescriptor struct {
 	XMLName                       xml.Name                       `xml:"urn:oasis:names:tc:SAML:2.0:metadata EntityDescriptor"`
 	EntityID                      string                         `xml:"entityID,attr"`
 	ID                            string                         `xml:",attr,omitempty"`
-	ValidUntil                    time.Time                      `xml:"validUntil,attr,omitempty"`
-	CacheDuration                 time.Duration                  `xml:"cacheDuration,attr,omitempty"`
+	ValidUntil                    RelaxedTime                    `xml:"validUntil,attr"`
+	CacheDuration                 XSDDuration                    `xml:"cacheDuration,attr,omitempty"`
 	Extensions                    *Extensions                    `xml:"Extensions,omitempty"`
 	RoleDescriptors               []ExtensionRoleDescriptor      `xml:"RoleDescriptor"`
 	IDPSSODescriptors             []IDPSSODescriptor             `xml:"IDPSSODescriptor"`
@@ -159,40 +113,13 @@ func (m *AdditionalMetadataLocation) UnmarshalXML(d *xml.Decoder, start xml.Star
 	return nil
 }
 
-// MarshalXML implements [xml.Marshaler].
-func (m EntityDescriptor) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	type Alias EntityDescriptor
-
-	aux := &struct {
-		ValidUntil    *RelaxedTime `xml:"validUntil,attr,omitempty"`
-		CacheDuration Duration     `xml:"cacheDuration,attr,omitempty"`
-		*Alias
-	}{
-		ValidUntil:    optionalTime(m.ValidUntil),
-		CacheDuration: Duration(m.CacheDuration),
-		Alias:         (*Alias)(&m),
-	}
-
-	return e.Encode(aux)
-}
-
 // UnmarshalXML implements [xml.Unmarshaler].
 func (m *EntityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias EntityDescriptor
 
-	aux := &struct {
-		ValidUntil    RelaxedTime `xml:"validUntil,attr,omitempty"`
-		CacheDuration Duration    `xml:"cacheDuration,attr,omitempty"`
-		*Alias
-	}{
-		Alias: (*Alias)(m),
-	}
-	if err := d.DecodeElement(aux, &start); err != nil {
+	if err := d.DecodeElement((*Alias)(m), &start); err != nil {
 		return err
 	}
-
-	m.ValidUntil = aux.ValidUntil.Time
-	m.CacheDuration = time.Duration(aux.CacheDuration)
 
 	m.resolveRoleTypes(start.Attr)
 
@@ -271,7 +198,7 @@ func (m *ContactPerson) UnmarshalXML(d *xml.Decoder, start xml.StartElement) err
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.4.1.
 type RoleDescriptor struct {
 	ID                         string          `xml:",attr,omitempty"`
-	ValidUntil                 *RelaxedTime    `xml:"validUntil,attr,omitempty"`
+	ValidUntil                 RelaxedTime     `xml:"validUntil,attr"`
 	CacheDuration              XSDDuration     `xml:"cacheDuration,attr,omitempty"`
 	ProtocolSupportEnumeration string          `xml:"protocolSupportEnumeration,attr"`
 	ErrorURL                   string          `xml:"errorURL,attr,omitempty"`
@@ -800,8 +727,8 @@ type AttributeAuthorityDescriptor struct {
 type AffiliationDescriptor struct {
 	AffiliationOwnerID string          `xml:"affiliationOwnerID,attr"`
 	ID                 string          `xml:",attr,omitempty"`
-	ValidUntil         *RelaxedTime    `xml:"validUntil,attr,omitempty"`
-	CacheDuration      *XSDDuration    `xml:"cacheDuration,attr,omitempty"`
+	ValidUntil         RelaxedTime     `xml:"validUntil,attr"`
+	CacheDuration      XSDDuration     `xml:"cacheDuration,attr,omitempty"`
 	Extensions         *Extensions     `xml:"Extensions,omitempty"`
 	AffiliateMembers   []string        `xml:"AffiliateMember"`
 	KeyDescriptors     []KeyDescriptor `xml:"KeyDescriptor"`

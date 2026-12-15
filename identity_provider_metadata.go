@@ -78,16 +78,16 @@ func errNoIDPEndpoint(service, binding string) error {
 // expired at now, or ErrIDPMetadataExpired if the metadata has, or no identity provider descriptor is left. Metadata that
 // never had one of those is not refused for it.
 func currentIdentityProvider(metadata *EntityDescriptor, skew clockSkew, now time.Time) (*EntityDescriptor, error) {
-	if skew.expiredAt(metadata.ValidUntil, now) {
+	if skew.expiredAt(metadata.ValidUntil.Time, now) {
 		return nil, ErrIDPMetadataExpired
 	}
 
 	expired := func(descriptor IDPSSODescriptor) bool {
-		return skew.roleExpiredAt(descriptor.ValidUntil, now)
+		return skew.expiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	expiredAuthority := func(descriptor AttributeAuthorityDescriptor) bool {
-		return skew.roleExpiredAt(descriptor.ValidUntil, now)
+		return skew.expiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	if !slices.ContainsFunc(metadata.IDPSSODescriptors, expired) && !slices.ContainsFunc(metadata.AttributeAuthorityDescriptors, expiredAuthority) {
@@ -255,19 +255,14 @@ func parseIdentityProviders(data []byte) ([]*EntityDescriptor, error) {
 		return nil, fmt.Errorf("expected element type <EntityDescriptor> or <EntitiesDescriptor> but have <%s>", root.XMLName.Local)
 	}
 
-	return identityProvidersOf(group, time.Time{}, 0, nil, nil), nil
+	return identityProvidersOf(group, RelaxedTime{}, "", nil, nil), nil
 }
 
 // identityProvidersOf is serviceProvidersOf for the entities that have an identity provider descriptor, which also
 // have the shortest cacheDuration of their own, that of group and cacheDuration, where zero counts as none.
-func identityProvidersOf(group *EntitiesDescriptor, validUntil time.Time, cacheDuration time.Duration, inherited []Attribute, entities []*EntityDescriptor) []*EntityDescriptor {
-	if group.ValidUntil != nil {
-		validUntil = earliestValidUntil(validUntil, *group.ValidUntil)
-	}
-
-	if group.CacheDuration != nil {
-		cacheDuration = shortestCacheDuration(cacheDuration, *group.CacheDuration)
-	}
+func identityProvidersOf(group *EntitiesDescriptor, validUntil RelaxedTime, cacheDuration XSDDuration, inherited []Attribute, entities []*EntityDescriptor) []*EntityDescriptor {
+	validUntil = earliestValidUntil(validUntil, group.ValidUntil)
+	cacheDuration = shortestCacheDuration(cacheDuration, group.CacheDuration)
 
 	if group.Extensions != nil && group.Extensions.EntityAttributes != nil {
 		// A new slice, as the groups within this one must not share what they append to it.
@@ -294,9 +289,13 @@ func identityProvidersOf(group *EntitiesDescriptor, validUntil time.Time, cacheD
 }
 
 // shortestCacheDuration returns the shorter of a and b, where one that isn't positive counts as no cacheDuration.
-func shortestCacheDuration(a, b time.Duration) time.Duration {
-	if a <= 0 || (b > 0 && b < a) {
-		return max(b, 0)
+func shortestCacheDuration(a, b XSDDuration) XSDDuration {
+	if shortest, other := a.Duration(), b.Duration(); shortest <= 0 || (other > 0 && other < shortest) {
+		if other > 0 {
+			return b
+		}
+
+		return ""
 	}
 
 	return a
