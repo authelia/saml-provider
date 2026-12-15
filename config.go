@@ -161,6 +161,9 @@ type LogoutConfigProvider interface {
 
 	// GetLogoutStateLifetime returns the LogoutStateLifetime, as IdentityProviderConfig describes.
 	GetLogoutStateLifetime(ctx context.Context) time.Duration
+
+	// GetUnsignedLogoutPolicy returns the UnsignedLogoutPolicy, as IdentityProviderConfig describes.
+	GetUnsignedLogoutPolicy(ctx context.Context) UnsignedLogoutPolicy
 }
 
 // QueryConfigProvider configures the assertion query and request protocol.
