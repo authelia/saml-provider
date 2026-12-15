@@ -470,7 +470,7 @@ func verifyRedirectSignature(rawQuery, messageParameter string, keys []signature
 // verifyDetachedSignature verifies a signature over signed that is not an XML signature, with its algorithm and its
 // value in base64, which may be wrapped. An algorithm that the policy doesn't list is refused.
 func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []signatureVerificationKey, policy *signaturePolicy) error {
-	hash, ok := redirectSignatureHashes[algorithm]
+	method, ok := dsig.LookupSignatureMethod(algorithm)
 	if !ok {
 		return errors.New("unsupported signature algorithm")
 	}
@@ -484,7 +484,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 		return errors.New("malformed Signature parameter")
 	}
 
-	h := hash.New()
+	h := method.Hash.New()
 	h.Write([]byte(signed))
 	digest := h.Sum(nil)
 
@@ -495,7 +495,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 			continue
 		}
 
-		if verifyDigest(key.publicKey, algorithm, hash, digest, signature) {
+		if verifyDigest(key.publicKey, method, digest, signature) {
 			return nil
 		}
 	}
@@ -503,26 +503,24 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 	return errors.New("no currently valid key verifies the signature")
 }
 
-// verifyDigest returns true if signature is valid for digest, under an algorithm that matches the
+// verifyDigest returns true if signature is valid for digest under the signature method, which must be one for the
 // type of the key.
-func verifyDigest(public crypto.PublicKey, algorithm string, hash crypto.Hash, digest, signature []byte) bool {
+func verifyDigest(public crypto.PublicKey, method dsig.SignatureMethod, digest, signature []byte) bool {
+	if dsig.PublicKeyAlgorithm(public) != method.PublicKeyAlgorithm {
+		return false
+	}
+
 	switch key := public.(type) {
 	case *rsa.PublicKey:
-		switch algorithm {
-		case dsig.RSASHA1SignatureMethod, dsig.RSASHA256SignatureMethod, dsig.RSASHA384SignatureMethod, dsig.RSASHA512SignatureMethod:
-			return rsa.VerifyPKCS1v15(key, hash, digest, signature) == nil
-		}
+		return rsa.VerifyPKCS1v15(key, method.Hash, digest, signature) == nil
 	case *ecdsa.PublicKey:
-		switch algorithm {
-		case dsig.ECDSASHA1SignatureMethod, dsig.ECDSASHA256SignatureMethod, dsig.ECDSASHA384SignatureMethod, dsig.ECDSASHA512SignatureMethod:
-			// XML Signature §6.4.3 specifies r||s, so any other length is rejected.
-			size := (key.Curve.Params().BitSize + 7) / 8
-			if len(signature) == 2*size {
-				r := new(big.Int).SetBytes(signature[:size])
-				s := new(big.Int).SetBytes(signature[size:])
+		// XML Signature §6.4.3 specifies r||s, so any other length is rejected.
+		size := (key.Curve.Params().BitSize + 7) / 8
+		if len(signature) == 2*size {
+			r := new(big.Int).SetBytes(signature[:size])
+			s := new(big.Int).SetBytes(signature[size:])
 
-				return ecdsa.Verify(key, digest, r, s)
-			}
+			return ecdsa.Verify(key, digest, r, s)
 		}
 	}
 

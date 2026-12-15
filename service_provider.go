@@ -5,7 +5,6 @@ import (
 	"compress/flate"
 	"context"
 	"crypto"
-	"crypto/ecdsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -907,11 +906,11 @@ func (sp *ServiceProvider) defaultSigningContext() (*dsig.SigningContext, error)
 		return sp.signingContextWith(sp.SignatureMethod)
 	}
 
-	if public, ok := sp.Key.Public().(*ecdsa.PublicKey); ok {
-		return sp.signingContextWith(dsig.DefaultECDSASignatureMethod(public))
+	if method := dsig.DefaultSignatureMethod(sp.Key.Public()); method != "" {
+		return sp.signingContextWith(method)
 	}
 
-	return sp.signingContextWith(dsig.RSASHA256SignatureMethod)
+	return nil, fmt.Errorf("cannot sign: ServiceProvider.Key is a %T, which is neither an RSA nor an ECDSA key", sp.Key)
 }
 
 // signingContextWith returns a context which signs with Key and the signature method, and whose signatures have
@@ -940,24 +939,13 @@ func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.Sig
 
 	public := sp.Key.Public()
 
-	switch signatureMethod {
-	case dsig.RSASHA1SignatureMethod,
-		dsig.RSASHA256SignatureMethod,
-		dsig.RSASHA384SignatureMethod,
-		dsig.RSASHA512SignatureMethod:
-		if _, ok := public.(*rsa.PublicKey); !ok {
-			return nil, fmt.Errorf("signature method %s requires an RSA key, not %T", signatureMethod, sp.Key)
-		}
-
-	case dsig.ECDSASHA1SignatureMethod,
-		dsig.ECDSASHA256SignatureMethod,
-		dsig.ECDSASHA384SignatureMethod,
-		dsig.ECDSASHA512SignatureMethod:
-		if _, ok := public.(*ecdsa.PublicKey); !ok {
-			return nil, fmt.Errorf("signature method %s requires an ECDSA key, not %T", signatureMethod, sp.Key)
-		}
-	default:
+	method, ok := dsig.LookupSignatureMethod(signatureMethod)
+	if !ok {
 		return nil, fmt.Errorf("invalid signing method %s", signatureMethod)
+	}
+
+	if dsig.PublicKeyAlgorithm(public) != method.PublicKeyAlgorithm {
+		return nil, fmt.Errorf("signature method %s requires an %s key, not %T", signatureMethod, method.PublicKeyAlgorithm, sp.Key)
 	}
 
 	signingContext, err := dsig.NewSigningContext(sp.Key, chain)

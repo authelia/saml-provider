@@ -2,25 +2,12 @@ package dsig
 
 import (
 	"crypto"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"regexp"
 )
 
 const nsSpace = "xmlns"
-
-// signatureHashes are the hashes of the signature algorithms that can be verified.
-var signatureHashes = map[x509.SignatureAlgorithm]crypto.Hash{
-	x509.SHA1WithRSA:     crypto.SHA1,
-	x509.SHA256WithRSA:   crypto.SHA256,
-	x509.SHA384WithRSA:   crypto.SHA384,
-	x509.SHA512WithRSA:   crypto.SHA512,
-	x509.ECDSAWithSHA1:   crypto.SHA1,
-	x509.ECDSAWithSHA256: crypto.SHA256,
-	x509.ECDSAWithSHA384: crypto.SHA384,
-	x509.ECDSAWithSHA512: crypto.SHA512,
-}
 
 // exclusiveCanonicalizationNamespace is the namespace of the InclusiveNamespaces element of the exclusive
 // canonicalization transforms.
@@ -113,31 +100,3 @@ var digestAlgorithmIdentifiers = map[crypto.Hash]string{
 }
 
 var digestAlgorithmsByIdentifier = map[string]crypto.Hash{}
-
-var signatureMethodsByIdentifier = map[string]signatureMethodInfo{}
-
-var signatureMethodIdentifiers = map[x509.PublicKeyAlgorithm]map[crypto.Hash]string{
-	x509.RSA: {
-		crypto.SHA1:   RSASHA1SignatureMethod,
-		crypto.SHA256: RSASHA256SignatureMethod,
-		crypto.SHA384: RSASHA384SignatureMethod,
-		crypto.SHA512: RSASHA512SignatureMethod,
-	},
-	x509.ECDSA: {
-		crypto.SHA1:   ECDSASHA1SignatureMethod,
-		crypto.SHA256: ECDSASHA256SignatureMethod,
-		crypto.SHA384: ECDSASHA384SignatureMethod,
-		crypto.SHA512: ECDSASHA512SignatureMethod,
-	},
-}
-
-var x509SignatureAlgorithmByIdentifier = map[string]x509.SignatureAlgorithm{
-	RSASHA1SignatureMethod:     x509.SHA1WithRSA,
-	RSASHA256SignatureMethod:   x509.SHA256WithRSA,
-	RSASHA384SignatureMethod:   x509.SHA384WithRSA,
-	RSASHA512SignatureMethod:   x509.SHA512WithRSA,
-	ECDSASHA1SignatureMethod:   x509.ECDSAWithSHA1,
-	ECDSASHA256SignatureMethod: x509.ECDSAWithSHA256,
-	ECDSASHA384SignatureMethod: x509.ECDSAWithSHA384,
-	ECDSASHA512SignatureMethod: x509.ECDSAWithSHA512,
-}

@@ -4,7 +4,6 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/rsa"
 	"crypto/x509"
 	"fmt"
 	"net/http"
@@ -343,14 +342,12 @@ func defaultSigningMethodForKey(key crypto.Signer) string {
 		return ""
 	}
 
-	switch public := key.Public().(type) {
-	case *rsa.PublicKey:
-		return dsig.RSASHA256SignatureMethod
-	case *ecdsa.PublicKey:
-		return dsig.DefaultECDSASignatureMethod(public)
-	default:
+	method := dsig.DefaultSignatureMethod(key.Public())
+	if method == "" {
 		panic(fmt.Sprintf("programming error: unsupported key type %T", key))
 	}
+
+	return method
 }
 
 // DefaultAssertionHandler returns the default AssertionHandler for the provided options,

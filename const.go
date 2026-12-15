@@ -3,6 +3,7 @@ package saml
 import (
 	"crypto"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base32"
 	"encoding/xml"
@@ -192,16 +193,12 @@ const DefaultMinimumECKeySize = 256
 // step down to a weaker algorithm than the parties support, so a service provider is only signed for with SHA-1
 // when the operator chose it, in the SignatureMethods of a SigningKey or in an IssuancePolicy.
 var (
-	negotiatedRSASignatureMethods = []string{
-		dsig.RSASHA256SignatureMethod,
-		dsig.RSASHA384SignatureMethod,
-		dsig.RSASHA512SignatureMethod,
-	}
-	negotiatedECDSASignatureMethods = []string{
-		dsig.ECDSASHA256SignatureMethod,
-		dsig.ECDSASHA384SignatureMethod,
-		dsig.ECDSASHA512SignatureMethod,
-	}
+	negotiatedRSASignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool {
+		return method.PublicKeyAlgorithm == x509.RSA && method.Hash != crypto.SHA1
+	})
+	negotiatedECDSASignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool {
+		return method.PublicKeyAlgorithm == x509.ECDSA && method.Hash != crypto.SHA1
+	})
 	negotiatedDigestMethods = []string{
 		dsig.SHA256DigestMethod,
 		dsig.SHA384DigestMethod,
@@ -614,29 +611,9 @@ const (
 // defaultStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
 var defaultStoreMu sync.Mutex
 
-// redirectSignatureHashes lists the signature algorithms that can be verified on the HTTP-Redirect binding, which
-// are those that can be verified in an XML signature.
-var redirectSignatureHashes = map[string]crypto.Hash{
-	dsig.RSASHA1SignatureMethod:     crypto.SHA1,
-	dsig.RSASHA256SignatureMethod:   crypto.SHA256,
-	dsig.RSASHA384SignatureMethod:   crypto.SHA384,
-	dsig.RSASHA512SignatureMethod:   crypto.SHA512,
-	dsig.ECDSASHA1SignatureMethod:   crypto.SHA1,
-	dsig.ECDSASHA256SignatureMethod: crypto.SHA256,
-	dsig.ECDSASHA384SignatureMethod: crypto.SHA384,
-	dsig.ECDSASHA512SignatureMethod: crypto.SHA512,
-}
-
 // defaultSignatureMethods are the signature algorithms the identity provider accepts on what it receives when
 // IdentityProviderConfig.SignatureMethods is empty: all that it can verify but those of SHA-1.
-var defaultSignatureMethods = []string{
-	dsig.RSASHA256SignatureMethod,
-	dsig.RSASHA384SignatureMethod,
-	dsig.RSASHA512SignatureMethod,
-	dsig.ECDSASHA256SignatureMethod,
-	dsig.ECDSASHA384SignatureMethod,
-	dsig.ECDSASHA512SignatureMethod,
-}
+var defaultSignatureMethods = slices.Concat(negotiatedRSASignatureMethods, negotiatedECDSASignatureMethods)
 
 // defaultDigestMethods are the digest algorithms the identity provider accepts in the signature of what it
 // receives when IdentityProviderConfig.DigestMethods is empty: all that it can verify but SHA-1.
@@ -648,7 +625,7 @@ var defaultDigestMethods = []string{
 
 // sha1SignatureMethods and sha1DigestMethods can be verified, and are only accepted when they are listed.
 var (
-	sha1SignatureMethods = []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod}
+	sha1SignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool { return method.Hash == crypto.SHA1 })
 	sha1DigestMethods    = []string{dsig.SHA1DigestMethod}
 )
 
