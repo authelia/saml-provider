@@ -1232,8 +1232,14 @@ idp := saml.NewIdentityProvider(store, config)
   - `AssertionLifetime` and `IncludeSessionNotOnOrAfter` replace those of the IdP for the assertions of single
     sign-on, and `AdditionalAudiences` adds audiences to their `AudienceRestriction` after the entity ID of the SP.
     `ProxyRestriction` states what an SP that is a proxy may issue on the basis of them, see **`Scoping` and
-    `ProxyRestriction`**. They are applied by `DefaultAssertionMaker`; another `AssertionMaker` reads them from
+    `ProxyRestriction`**. `IncludeOneTimeUse` adds a `OneTimeUse` condition (SAMLCore §2.5.1.5) for an SP that asks
+    for one. They are applied by `DefaultAssertionMaker`; another `AssertionMaker` reads them from
     `IdpAuthnRequest.Issuance`.
+  - `SignatureKeyName` puts a `ds:KeyName` before the `X509Data` of every XML signature that the IdP makes for that
+    SP: the `ID` of the `SigningKey` with `SignatureKeyNameKeyID`, or the subject of its certificate with
+    `SignatureKeyNameCertificateSubject`, either of which must then not be empty, for an SP such as AD FS that looks
+    the key up that way. A signature in the query string of the HTTP Redirect binding has no `KeyInfo`, and so no
+    `KeyName`. It is a hint (XML Signature §4.4.1), and no SP should trust a key for it, as this library's SP doesn't.
   - `ContentEncryptionMethod` is the block cipher, and `KeyTransportMethod` with `KeyTransportDigestMethod` and
     `KeyTransportMGF` the key transport, that the IdP encrypts with for that SP, whatever the `EncryptionMethod`
     elements of its key list, for an SP whose metadata lists nothing or the wrong thing and can't be changed.

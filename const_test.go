@@ -245,6 +245,7 @@ const issuanceEncryptionSP = "https://sp.example.com/saml2/metadata"
 
 const (
 	issuanceSHA1Digest   = "http://www.w3.org/2000/09/xmldsig#sha1"
+	issuanceKeyID        = "idp-signing-2026"
 	issuanceSHA256Digest = "http://www.w3.org/2001/04/xmlenc#sha256"
 	issuanceSHA512Digest = "http://www.w3.org/2001/04/xmlenc#sha512"
 )

@@ -2272,6 +2272,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 				},
 			},
 			ProxyRestriction: issuance.ProxyRestriction.clone(),
+			OneTimeUse:       oneTimeUse(issuance),
 		},
 		AuthnStatements: []AuthnStatement{
 			{
