@@ -261,7 +261,7 @@ func TestSPQueriesTheAttributeAuthorityThatHasNotExpired(t *testing.T) {
 func TestSPAllowsInsecureAttributeQuery(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	f.authority().AttributeServices[0].Location = "http://idp.example.com/saml/attributes"
-	f.sp.AllowInsecureAttributeQuery = true
+	f.sp.AllowInsecureQuery = true
 
 	query, err := f.sp.MakeAttributeQuery(f.nameID)
 	require.NoError(t, err)

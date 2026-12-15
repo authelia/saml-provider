@@ -74,9 +74,9 @@ func errNoIDPEndpoint(service, binding string) error {
 	return fmt.Errorf("the metadata of the identity provider has no %s for the binding %s", service, binding)
 }
 
-// currentIdentityProvider returns metadata without the identity provider and attribute authority descriptors that have
-// expired at now, or ErrIDPMetadataExpired if the metadata has, or no identity provider descriptor is left. Metadata that
-// never had one of those is not refused for it.
+// currentIdentityProvider returns metadata without the identity provider, authentication authority and attribute
+// authority descriptors that have expired at now, or ErrIDPMetadataExpired if the metadata has, or no identity provider
+// descriptor is left. Metadata that never had one of those is not refused for it.
 func currentIdentityProvider(metadata *EntityDescriptor, skew clockSkew, now time.Time) (*EntityDescriptor, error) {
 	if skew.expiredAt(metadata.ValidUntil.Time, now) {
 		return nil, ErrIDPMetadataExpired
@@ -86,15 +86,21 @@ func currentIdentityProvider(metadata *EntityDescriptor, skew clockSkew, now tim
 		return skew.expiredAt(descriptor.ValidUntil.Time, now)
 	}
 
+	expiredAuthn := func(descriptor AuthnAuthorityDescriptor) bool {
+		return skew.expiredAt(descriptor.ValidUntil.Time, now)
+	}
+
 	expiredAuthority := func(descriptor AttributeAuthorityDescriptor) bool {
 		return skew.expiredAt(descriptor.ValidUntil.Time, now)
 	}
 
-	if !slices.ContainsFunc(metadata.IDPSSODescriptors, expired) && !slices.ContainsFunc(metadata.AttributeAuthorityDescriptors, expiredAuthority) {
+	if !slices.ContainsFunc(metadata.IDPSSODescriptors, expired) && !slices.ContainsFunc(metadata.AuthnAuthorityDescriptors, expiredAuthn) &&
+		!slices.ContainsFunc(metadata.AttributeAuthorityDescriptors, expiredAuthority) {
 		return metadata, nil
 	}
 
 	current := *metadata
+	current.AuthnAuthorityDescriptors = slices.DeleteFunc(slices.Clone(metadata.AuthnAuthorityDescriptors), expiredAuthn)
 	current.AttributeAuthorityDescriptors = slices.DeleteFunc(slices.Clone(metadata.AttributeAuthorityDescriptors), expiredAuthority)
 
 	current.IDPSSODescriptors = slices.DeleteFunc(slices.Clone(metadata.IDPSSODescriptors), expired)

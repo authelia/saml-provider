@@ -1285,6 +1285,8 @@ var packageStatusErrors = map[string]*StatusError{
 	"ErrDecryptionFailed":             ErrDecryptionFailed,
 	"ErrArtifactResolution":           ErrArtifactResolution,
 	"ErrAttributeQuery":               ErrAttributeQuery,
+	"ErrAuthnQuery":                   ErrAuthnQuery,
+	"ErrAssertionIDRequest":           ErrAssertionIDRequest,
 	"ErrUntrustedCertificate":         ErrUntrustedCertificate,
 	"ErrCertificateNotCurrent":        ErrCertificateNotCurrent,
 	"ErrReceivedStatus":               ErrReceivedStatus,

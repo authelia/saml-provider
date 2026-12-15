@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -184,6 +185,84 @@ func TestQueryEndToEnd(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, res.StatusCode, http.StatusInternalServerError)
 		assert.Contains(t, string(body), "soapenv:Client")
+	})
+}
+
+func TestSPQueriesEndToEnd(t *testing.T) {
+	e := newQueryE2E(t)
+	sp := &e.f.test.SP
+	sp.HTTPClient = e.server.Client()
+
+	issued := e.sso(t)
+	require.True(t, issued.Subject != nil && issued.Subject.NameID != nil)
+	require.Len(t, issued.AuthnStatements, 1)
+
+	nameID := *issued.Subject.NameID
+
+	t.Run("AttributeQuery", func(t *testing.T) {
+		result, err := sp.QueryAttributes(context.Background(), nameID)
+		require.NoError(t, err)
+		require.Len(t, result.Assertions, 1)
+		assert.Equal(t, nameID, *result.Assertions[0].Subject.NameID)
+		assert.Equal(t, issued.AttributeStatements[0].Attributes, result.Attributes)
+	})
+
+	t.Run("AuthnQuery", func(t *testing.T) {
+		result, err := sp.QueryAuthentications(context.Background(), nameID, issued.AuthnStatements[0].SessionIndex, &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}})
+		require.NoError(t, err)
+		require.Len(t, result.Assertions, 1)
+		assert.Equal(t, nameID, *result.Assertions[0].Subject.NameID)
+		require.Len(t, result.AuthnStatements, 1)
+		assert.Equal(t, issued.AuthnStatements[0].SessionIndex, result.AuthnStatements[0].SessionIndex)
+		assert.True(t, result.AuthnStatements[0].AuthnInstant.Equal(issued.AuthnStatements[0].AuthnInstant.Time))
+		assert.Equal(t, issued.AuthnStatements[0].AuthnContext.AuthnContextClassRef, result.AuthnStatements[0].AuthnContext.AuthnContextClassRef)
+
+		fetched, err := sp.RequestAssertions(context.Background(), result.Assertions[0].ID)
+		require.NoError(t, err)
+		require.Len(t, fetched.Assertions, 1)
+		assert.Equal(t, result.Assertions[0], fetched.Assertions[0])
+	})
+
+	t.Run("AuthnQuery for a context the session does not have", func(t *testing.T) {
+		result, err := sp.QueryAuthentications(context.Background(), nameID, "", &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}})
+		require.NoError(t, err)
+		assert.Empty(t, result.Assertions)
+		assert.Empty(t, result.AuthnStatements)
+	})
+
+	t.Run("AuthnQuery with an encrypted NameID", func(t *testing.T) {
+		encrypting := *sp
+		encrypting.EncryptNameID = true
+
+		result, err := encrypting.QueryAuthentications(context.Background(), nameID, "", nil)
+		require.NoError(t, err)
+		require.Len(t, result.AuthnStatements, 1)
+	})
+
+	t.Run("AssertionIDRequest returns the assertion of single sign-on", func(t *testing.T) {
+		result, err := sp.RequestAssertions(context.Background(), issued.ID, "id-unknown")
+		require.NoError(t, err)
+		require.Len(t, result.Assertions, 1)
+
+		fetched := result.Assertions[0]
+		assert.Equal(t, issued.ID, fetched.ID)
+		assert.Equal(t, issued.Subject.NameID, fetched.Subject.NameID)
+		assert.Empty(t, fetched.Subject.SubjectConfirmations)
+		assert.Equal(t, issued.AttributeStatements, fetched.AttributeStatements)
+		assert.Equal(t, issued.AuthnStatements, fetched.AuthnStatements)
+	})
+
+	t.Run("an unsigned request is refused", func(t *testing.T) {
+		unsigned := *sp
+		unsigned.Key, unsigned.SignatureMethod = nil, ""
+
+		_, err := unsigned.RequestAssertions(context.Background(), issued.ID)
+		require.ErrorIs(t, err, ErrReceivedStatus)
+
+		status, ok := errors.AsType[*StatusError](err)
+		require.True(t, ok)
+		assert.Equal(t, StatusRequester, status.TopLevelField)
+		assert.Equal(t, StatusRequestDenied, status.SecondLevelField)
 	})
 }
 

@@ -79,6 +79,11 @@ func (r *AuthnQuery) Element() *etree.Element {
 	return el
 }
 
+// SoapRequest returns a SOAP Envelope element with the request in its Body.
+func (r *AuthnQuery) SoapRequest() *etree.Element {
+	return newSOAPMessage(nil, r.Element()).Root()
+}
+
 // AssertionIDRequest represents the SAML object of the same name, a request from a service provider
 // for assertions that it knows the identifiers of.
 //
@@ -100,6 +105,11 @@ func (r *AssertionIDRequest) Element() *etree.Element {
 	}
 
 	return el
+}
+
+// SoapRequest returns a SOAP Envelope element with the request in its Body.
+func (r *AssertionIDRequest) SoapRequest() *etree.Element {
+	return newSOAPMessage(nil, r.Element()).Root()
 }
 
 // AssertionIDRef represents the SAML element AssertionIDRef, a reference to an assertion by its ID.

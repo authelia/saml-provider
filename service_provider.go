@@ -137,13 +137,13 @@ type ServiceProvider struct {
 	// for testing, or for a network where something other than TLS provides that confidentiality.
 	AllowInsecureArtifactResolution bool
 
-	// AllowInsecureAttributeQuery allows an AttributeQuery to be sent to an AttributeService whose URL is plain http, on a
-	// host which is not loopback. By default such a query is not sent.
+	// AllowInsecureQuery allows an AttributeQuery, an AuthnQuery or an AssertionIDRequest to be sent to an endpoint whose
+	// URL is plain http, on a host which is not loopback. By default such a request is not sent.
 	//
-	// Enabling this is a risk. The query names a principal and the answer holds their attributes, which anyone who can read
-	// them in transit sees unless they are encrypted. It is only meant for testing, or for a network where something other
-	// than TLS provides that confidentiality.
-	AllowInsecureAttributeQuery bool
+	// Enabling this is a risk. A query names a principal, and the answer to any of them holds assertions about one, which
+	// anyone who can read them in transit sees unless they are encrypted. It is only meant for testing, or for a network
+	// where something other than TLS provides that confidentiality.
+	AllowInsecureQuery bool
 
 	// AllowLongRelayState allows a request to be sent with a RelayState that is longer than MaxRelayStateLength, which
 	// SAMLBind §3.4.3 and §3.5.3 forbid. An identity provider may refuse or truncate it. A LogoutResponse returns the
@@ -1942,6 +1942,11 @@ func (sp *ServiceProvider) validateAssertionIssue(assertion *Assertion, now time
 		return err
 	}
 
+	return sp.validateAssertionIssuer(assertion)
+}
+
+// validateAssertionIssuer checks that the identity provider issued the assertion.
+func (sp *ServiceProvider) validateAssertionIssuer(assertion *Assertion) error {
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
 		return responseFailure(ErrServerError, err)
