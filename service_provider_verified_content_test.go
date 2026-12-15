@@ -39,8 +39,8 @@ func TestParseResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testin
 
 			_, err := test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
 
-			var invalid *InvalidResponseError
-			require.True(t, errors.As(err, &invalid), "got %v", err)
+			invalid, ok := errors.AsType[*InvalidResponseError](err)
+			require.True(t, ok, "got %v", err)
 			assert.ErrorContains(t, invalid.PrivateErr, "response expired")
 		})
 	}
@@ -64,8 +64,8 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 	testNow = func() time.Time { return later }
 	_, err = test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
 
-	var invalid *InvalidResponseError
-	require.True(t, errors.As(err, &invalid), "got %v", err)
+	invalid, ok := errors.AsType[*InvalidResponseError](err)
+	require.True(t, ok, "got %v", err)
 	assert.ErrorContains(t, invalid.PrivateErr, "assertion expired at")
 }
 
@@ -137,8 +137,8 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 
 	err = parse(altered)
 
-	var invalid *InvalidResponseError
-	require.True(t, errors.As(err, &invalid), "got %v", err)
+	invalid, ok := errors.AsType[*InvalidResponseError](err)
+	require.True(t, ok, "got %v", err)
 	assert.ErrorContains(t, invalid.PrivateErr, "response expired")
 }
 

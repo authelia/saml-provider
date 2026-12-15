@@ -300,8 +300,8 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 		assert.Nil(t, assertion)
 		require.NotNil(t, err)
 
-		invalid := &InvalidResponseError{}
-		require.True(t, errors.As(err, &invalid))
+		invalid, ok := errors.AsType[*InvalidResponseError](err)
+		require.True(t, ok)
 		assert.ErrorContains(t, invalid.PrivateErr, "failed to decrypt EncryptedID")
 		assert.False(t, strings.Contains(err.Error(), "decrypt"))
 	})
@@ -333,8 +333,8 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 
 		_, err = test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
 
-		invalid := &InvalidResponseError{}
-		require.True(t, errors.As(err, &invalid))
+		invalid, ok := errors.AsType[*InvalidResponseError](err)
+		require.True(t, ok)
 		assert.False(t, strings.Contains(invalid.PrivateErr.Error(), "decrypt"), "error: %v", invalid.PrivateErr)
 	})
 }

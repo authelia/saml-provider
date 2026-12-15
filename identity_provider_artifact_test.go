@@ -1521,8 +1521,8 @@ func (s *keepingArtifactStore) DeleteArtifact(_ context.Context, key string) err
 func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buffer) {
 	t.Helper()
 
-	server := httptest.NewServer(test.IDP.Handler(context.Background()))
-	t.Cleanup(server.Close)
+	server := httptest.NewTestServer(t, test.IDP.Handler(context.Background()))
+	server.Start()
 
 	test.Config().ArtifactResolutionURL = mustParseURL(server.URL + "/saml/artifact")
 	server.Config.Handler = test.IDP.Handler(context.Background())
@@ -1553,8 +1553,7 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 
 	assertion, err := test.SP.ParseResponse(acs, []string{request.ID})
 	if err != nil {
-		var invalid *InvalidResponseError
-		if errors.As(err, &invalid) {
+		if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 			t.Fatalf("the service provider refused the response: %v\nidentity provider log: %s", invalid.PrivateErr, logs)
 		}
 	}

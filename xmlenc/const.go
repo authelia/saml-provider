@@ -15,7 +15,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 
 	//nolint:staticcheck,gosec // We should support this for legacy reasons.
@@ -66,9 +65,6 @@ var ErrDecryptionFailed = errors.New("xmlenc: decryption failed")
 // ErrIncorrectTag is returned when Decrypt is passed an element which
 // is neither an EncryptedType nor an EncryptedKey.
 var ErrIncorrectTag = fmt.Errorf("tag must be an EncryptedType or EncryptedKey")
-
-// whiteSpaceRemover removes what XML 1.0 §2.3 has as white space.
-var whiteSpaceRemover = strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "")
 
 var (
 	// SHA1 implements the SHA-1 digest method (which is considered insecure).

@@ -5,8 +5,6 @@ package dsig
 import (
 	"bytes"
 	"crypto"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -15,16 +13,10 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/dsig/types"
 )
-
-// decodeBase64 decodes the value of an element of the type base64Binary, as XML Signature §4.3 and §4.4.3.6 have
-// SignatureValue and DigestValue. White space may be anywhere in it (XML Schema Part 2 §3.2.16), as a value that is wrapped
-// and indented has it. What is digested and signed is the text as it is, so this doesn't change what a signature covers.
-func decodeBase64(value string) ([]byte, error) {
-	return base64.StdEncoding.DecodeString(whiteSpace.ReplaceAllString(value, ""))
-}
 
 type ValidationContext struct {
 	CertificateStore X509CertificateStore
@@ -267,7 +259,7 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 	}
 
 	// Decode the 'SignatureValue' so we can compare against it
-	decodedSignature, err := decodeBase64(sig.SignatureValue.Data)
+	decodedSignature, err := base64binary.Decode(sig.SignatureValue.Data)
 	if err != nil {
 		return nil, errors.New("Could not decode signature")
 	}
@@ -320,7 +312,7 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 	ref := &signedInfo.References[0]
 
 	digestAlgorithmId := ref.DigestAlgo.Algorithm
-	signedDigestValue, err := decodeBase64(ref.DigestValue)
+	signedDigestValue, err := base64binary.Decode(ref.DigestValue)
 	if err != nil {
 		return nil, err
 	}
@@ -371,15 +363,6 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 	}
 
 	return doc.Root(), nil
-}
-
-func contains(roots []*x509.Certificate, cert *x509.Certificate) bool {
-	for _, root := range roots {
-		if root.Equal(cert) {
-			return true
-		}
-	}
-	return false
 }
 
 // In most places, we use etree Elements, but while deserializing the Signature, we use
@@ -629,8 +612,7 @@ func (ctx *ValidationContext) Validate(el *etree.Element) (*etree.Element, error
 
 		verified, err = ctx.validateSignature(el, sig, root.PublicKey)
 
-		var mismatch *keyError
-		if !errors.As(err, &mismatch) {
+		if _, mismatch := errors.AsType[*keyError](err); !mismatch {
 			return verified, err
 		}
 	}

@@ -689,7 +689,7 @@ func issuanceAccept(t *testing.T, sp *ServiceProvider, responseXML []byte, possi
 	t.Helper()
 
 	assertion, err := sp.ParseXMLResponse(responseXML, possibleRequestIDs, sp.AcsURL)
-	if invalid := (&InvalidResponseError{}); errors.As(err, &invalid) {
+	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
 	}
 

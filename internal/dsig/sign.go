@@ -3,6 +3,7 @@
 package dsig
 
 import (
+	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -120,11 +121,7 @@ func (ctx *SigningContext) SetDigestMethod(algorithmID string) error {
 
 // digestHash returns the hash of the DigestMethod.
 func (ctx *SigningContext) digestHash() crypto.Hash {
-	if ctx.DigestHash != 0 {
-		return ctx.DigestHash
-	}
-
-	return ctx.Hash
+	return cmp.Or(ctx.DigestHash, ctx.Hash)
 }
 
 // digest returns the digest of el for its Reference, with the hash of the DigestMethod.

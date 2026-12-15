@@ -63,9 +63,9 @@ func errorText(err error) string {
 
 	text := err.Error()
 
-	var e *StatusError
+	e, ok := errors.AsType[*StatusError](err)
 
-	if errors.As(err, &e) {
+	if ok {
 		text += " " + e.Debug()
 
 		if e.Cause() != nil {

@@ -5,7 +5,6 @@ import (
 	"crypto"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"math/big"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/xmlenc"
@@ -440,7 +440,7 @@ func base64Equal(text string, value []byte) bool {
 		return false
 	}
 
-	decoded, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(text), ""))
+	decoded, err := base64binary.Decode(text)
 
 	return err == nil && bytes.Equal(decoded, value)
 }

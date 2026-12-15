@@ -33,7 +33,7 @@ func TestECPEndToEnd(t *testing.T) {
 	assert.Equal(t, client.statuses, []int{http.StatusUnauthorized, http.StatusOK})
 
 	assertion, err := sp.ParseXMLResponse(responseXML, []string{request.ID}, sp.AcsURL)
-	if invalid := (&InvalidResponseError{}); errors.As(err, &invalid) {
+	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
 	}
 
@@ -209,10 +209,10 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 	}}
 	useSessionProvider(&test.IDP, provider)
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		test.IDP.Handler(requestContext(r)).ServeHTTP(w, r)
 	}))
-	t.Cleanup(server.Close)
+	server.Start()
 
 	test.Config().MetadataURL = mustParseURL(server.URL + "/saml/metadata")
 	test.Config().SSOURL = mustParseURL(server.URL + "/saml/sso")

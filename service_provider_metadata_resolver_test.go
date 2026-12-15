@@ -512,10 +512,10 @@ func TestMetadataResolverUsesOnlyTheSignedElement(t *testing.T) {
 func TestMetadataResolverUnsignedURL(t *testing.T) {
 	rt := newResolverTest(t)
 
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(testSPRoot(sp1, rt.in(time.Hour))))
 	}))
-	t.Cleanup(server.Close)
+	server.StartTLS()
 
 	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
 		Sources:    []MetadataSource{{URL: server.URL, AllowUnsigned: true}},
@@ -759,10 +759,10 @@ func TestMetadataResolverLimitsTheSize(t *testing.T) {
 func TestMetadataResolverFetchTimeout(t *testing.T) {
 	rt := newResolverTest(t)
 
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	}))
-	t.Cleanup(server.Close)
+	server.Start()
 
 	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
 		Sources:      []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
@@ -900,12 +900,12 @@ func TestMetadataResolverCloseAbortsAFetch(t *testing.T) {
 	rt := newResolverTest(t)
 
 	started := make(chan struct{}, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		started <- struct{}{}
 
 		<-r.Context().Done()
 	}))
-	t.Cleanup(server.Close)
+	server.Start()
 
 	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
 		Sources: []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
@@ -1146,9 +1146,8 @@ func newMetadataServer(t *testing.T, body string) *metadataServer {
 	t.Helper()
 
 	s := &metadataServer{body: body}
-	s.Server = httptest.NewServer(s)
-
-	t.Cleanup(s.Close)
+	s.Server = httptest.NewTestServer(t, s)
+	s.Start()
 
 	return s
 }

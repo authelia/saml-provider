@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/base64binary"
 )
 
 // namedCurve is a prime curve that ECDH-ES can agree a key on, with the URI of its object identifier that a
@@ -466,7 +468,7 @@ func readECKeyValue(keyValueEl *etree.Element, curve ecdh.Curve) (*ecdh.PublicKe
 		return nil, ErrCannotFindRequiredElement("ECKeyValue/PublicKey")
 	}
 
-	point, err := decodeBase64(publicKeyEl.Text())
+	point, err := base64binary.Decode(publicKeyEl.Text())
 	if err != nil {
 		return nil, err
 	}

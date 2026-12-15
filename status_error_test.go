@@ -92,9 +92,9 @@ func TestStatusErrorIsAndAs(t *testing.T) {
 
 	assert.True(t, errors.Is(ErrRequestDenied.WithSecondLevel(""), ErrRequestDenied))
 
-	var statusErr *StatusError
+	statusErr, ok := errors.AsType[*StatusError](err)
 
-	require.True(t, errors.As(err, &statusErr))
+	require.True(t, ok)
 	assert.Equal(t, statusErr.Debug(), "request expired")
 	assert.Equal(t, statusErr.Cause(), cause)
 

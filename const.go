@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -659,8 +658,6 @@ var (
 	supportedSignatureMethods = slices.Concat(defaultSignatureMethods, sha1SignatureMethods)
 	supportedDigestMethods    = slices.Concat(defaultDigestMethods, sha1DigestMethods)
 )
-
-var whitespaceRemover = strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "")
 
 // rsaSignatureMethods and ecdsaSignatureMethods are every signature method that each type of key can sign with. Those
 // of SHA-1 are only used when they are chosen.

@@ -118,9 +118,9 @@ func TestSendManageNameIDRequestStatus(t *testing.T) {
 
 	err := sendManageNameID(test, NameIDChange{NameID: *testNameID(test, &test.SP), Terminate: true})
 
-	var statusErr *StatusError
+	statusErr, ok := errors.AsType[*StatusError](err)
 
-	require.True(t, errors.As(err, &statusErr), "%v", err)
+	require.True(t, ok, "%v", err)
 	assert.True(t, errors.Is(err, ErrReceivedStatus))
 	assert.Equal(t, statusErr.TopLevelField, StatusRequester)
 	assert.Equal(t, statusErr.SecondLevelField, StatusUnknownPrincipal)
@@ -251,7 +251,7 @@ func TestSendManageNameIDRequestUnsignedResponse(t *testing.T) {
 		test.Config().AllowInsecureServiceProviderEndpoints = true
 
 		sp := &manageNameIDSP{unsigned: true}
-		server := httptest.NewUnstartedServer(nil)
+		server := httptest.NewTestServer(t, nil)
 		server.Start()
 		sp.serve(t, test, server)
 
@@ -269,7 +269,7 @@ func TestSendManageNameIDRequestEndpoint(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t)
 
 		sp := &manageNameIDSP{}
-		server := httptest.NewUnstartedServer(nil)
+		server := httptest.NewTestServer(t, nil)
 		server.Start()
 		sp.serve(t, test, server)
 
@@ -367,8 +367,6 @@ func (m *manageNameIDSP) serve(t *testing.T, test *IdentityProviderTest, server 
 		server.StartTLS()
 	}
 
-	t.Cleanup(server.Close)
-
 	test.Config().HTTPClient = server.Client()
 
 	nameIDTestServiceProviders(test, func(metadata *EntityDescriptor) {
@@ -440,7 +438,7 @@ func sendManageNameIDFixture(t *testing.T) (*IdentityProviderTest, *manageNameID
 	test, _ := manageNameIDTestIDP(t)
 	sp := &manageNameIDSP{}
 
-	server := httptest.NewUnstartedServer(nil)
+	server := httptest.NewTestServer(t, nil)
 	sp.serve(t, test, server)
 
 	return test, sp, server

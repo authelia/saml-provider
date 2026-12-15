@@ -29,13 +29,13 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			var hits atomic.Int32
 
-			internal := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
-			defer internal.Close()
+			internal := httptest.NewTestServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+			internal.Start()
 
-			idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			idp := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				http.Redirect(w, r, internal.URL, status)
 			}))
-			defer idp.Close()
+			idp.Start()
 
 			for name, client := range map[string]*http.Client{
 				"default client": nil,
@@ -105,10 +105,10 @@ func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
 		{"far over the limit", 1 << 20, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			idp := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write(bytes.Repeat([]byte(" "), tc.size))
 			}))
-			defer idp.Close()
+			idp.Start()
 
 			sp, req := artifactRequestTo(t, idp.URL)
 			_, err := sp.ParseResponse(req, nil)
@@ -131,8 +131,8 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 	t.Cleanup(func() { defaultSOAPTimeout = previous })
 
 	release := make(chan struct{})
-	idp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-	t.Cleanup(idp.Close)
+	idp := httptest.NewTestServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	idp.Start()
 	t.Cleanup(func() { close(release) })
 
 	t.Run("the default client has one", func(t *testing.T) {

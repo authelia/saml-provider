@@ -6,7 +6,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"math/big"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 )
 
@@ -327,7 +327,7 @@ func keyDescriptorSigningCertificates(keyDescriptor *KeyDescriptor) ([]*x509.Cer
 	var certificates []*x509.Certificate
 
 	for _, certificate := range keyDescriptor.KeyInfo.X509Data.X509Certificates {
-		der, err := base64.StdEncoding.DecodeString(whitespaceRemover.Replace(certificate.Data))
+		der, err := base64binary.Decode(certificate.Data)
 		if err != nil {
 			return nil, fmt.Errorf("cannot decode service provider certificate: %w", err)
 		}
@@ -479,7 +479,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 		return fmt.Errorf("signature method %s is not allowed", algorithm)
 	}
 
-	signature, err := base64.StdEncoding.DecodeString(whitespaceRemover.Replace(encodedSignature))
+	signature, err := base64binary.Decode(encodedSignature)
 	if err != nil {
 		return errors.New("malformed Signature parameter")
 	}
