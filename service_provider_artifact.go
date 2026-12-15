@@ -76,7 +76,7 @@ func (sp *ServiceProvider) artifactReplayStore() ReplayStore {
 		return sp.ReplayStore
 	}
 
-	return defaultReplayStore{store: loadDefaultReplayStore(&sp.defaultArtifactReplayStore), clock: sp.Clock}
+	return defaultReplayStore{store: loadDefaultStore(&sp.defaultArtifactReplayStore, newDefaultMemoryReplayStore), clock: sp.Clock}
 }
 
 // consumeArtifact records artifact in store, and returns ErrReplayed if it was recorded before. SAMLBind §3.6.5.2

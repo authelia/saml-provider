@@ -180,7 +180,7 @@ func (s *IdentityProviderStore) GetReplayStore(_ context.Context) ReplayStore {
 		return s.ReplayStore
 	}
 
-	return defaultReplayStore{store: loadDefaultReplayStore(&s.defaultReplayStore)}
+	return defaultReplayStore{store: loadDefaultStore(&s.defaultReplayStore, newDefaultMemoryReplayStore)}
 }
 
 var (
