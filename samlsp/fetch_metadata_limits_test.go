@@ -69,10 +69,10 @@ func TestFetchMetadataLimitsSize(t *testing.T) {
 		{"far over the limit", 1 << 20, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write(bytes.Repeat([]byte(" "), tc.size))
 			}))
-			defer server.Close()
+			server.StartTLS()
 
 			u, err := url.Parse(server.URL)
 			require.NoError(t, err)
@@ -96,8 +96,8 @@ func TestFetchMetadataWithoutClientHasTimeout(t *testing.T) {
 	t.Cleanup(func() { defaultFetchMetadataTimeout = previous })
 
 	release := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-	t.Cleanup(server.Close)
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	server.Start()
 	t.Cleanup(func() { close(release) })
 
 	u, err := url.Parse(server.URL)

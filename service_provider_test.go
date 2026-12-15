@@ -2395,9 +2395,9 @@ func TestSPInvalidResponses(t *testing.T) {
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 
-	var statusErr *StatusError
+	statusErr, ok := errors.AsType[*StatusError](err)
 
-	require.True(t, errors.As(err, &statusErr), "%v", err)
+	require.True(t, ok, "%v", err)
 	assert.True(t, errors.Is(err, ErrReceivedStatus))
 	assert.Equal(t, statusErr.TopLevelField, "urn:oasis:names:tc:SAML:2.0:status:Success")
 	assert.Equal(t, err.Error(), "Authentication failed")

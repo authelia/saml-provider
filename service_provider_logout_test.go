@@ -78,7 +78,7 @@ func TestSPAnswersLogoutOverSOAP(t *testing.T) {
 
 			var ended []*LogoutRequest
 
-			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				answered, err := f.b.HandleLogoutRequest(w, r, func(request *LogoutRequest) error {
 					ended = append(ended, request)
 
@@ -87,7 +87,7 @@ func TestSPAnswersLogoutOverSOAP(t *testing.T) {
 				assert.True(t, answered)
 				assert.ErrorIs(t, err, tc.err)
 			}))
-			t.Cleanup(server.Close)
+			server.StartTLS()
 
 			f.b.SloURL = mustParseURL(server.URL + "/saml2/slo")
 			f.test.Config().HTTPClient = server.Client()

@@ -310,11 +310,11 @@ func TestHTTPClientSet(t *testing.T) {
 	t.Run("ShouldNotFollowARedirect", func(t *testing.T) {
 		var paths []string
 
-		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			paths = append(paths, r.URL.Path)
 			http.Redirect(w, r, "/other", http.StatusFound)
 		}))
-		t.Cleanup(server.Close)
+		server.StartTLS()
 
 		res, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, HTTPClient: server.Client()}}).httpClient(context.Background()).Get(server.URL + "/slo")
 		require.NoError(t, err)
@@ -506,7 +506,7 @@ func soapLogoutSP(t *testing.T, sp *ServiceProvider, handler soapLogoutSPHandler
 
 	recorder := &soapLogoutSPRecorder{}
 
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received := soapLogoutSPReceived{
 			Path:        r.URL.Path,
 			SOAPAction:  r.Header.Get("SOAPAction"),
@@ -551,8 +551,7 @@ func soapLogoutSP(t *testing.T, sp *ServiceProvider, handler soapLogoutSPHandler
 			t.Errorf("the service provider could not write the logout response: %v", err)
 		}
 	}))
-
-	t.Cleanup(server.Close)
+	server.StartTLS()
 
 	sp.SloURL = mustParseURL(server.URL + "/saml2/slo")
 	sp.LogoutBindings = []string{SOAPBinding}
@@ -622,8 +621,8 @@ func (f *propagationFixture) sendToB(t *testing.T) *LogoutState {
 func serveLoopbackHTTP(t *testing.T, sp *ServiceProvider, server *httptest.Server) {
 	t.Helper()
 
-	plain := httptest.NewServer(server.Config.Handler)
-	t.Cleanup(plain.Close)
+	plain := httptest.NewTestServer(t, server.Config.Handler)
+	plain.Start()
 
 	require.True(t, strings.HasPrefix(plain.URL, "http://127.0.0.1:"))
 

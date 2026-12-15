@@ -232,8 +232,8 @@ func newQueryE2E(t *testing.T) *queryE2E {
 
 	var handler http.Handler
 
-	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
-	t.Cleanup(e.server.Close)
+	e.server = httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	e.server.Start()
 
 	session := attributeReleaseSession()
 	session.NameID = "alice@example.com"

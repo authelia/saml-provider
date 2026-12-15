@@ -26,6 +26,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
@@ -774,11 +775,7 @@ func (sp *ServiceProvider) getCertBasedOnFingerprint(el *etree.Element) ([]*x509
 }
 
 func parseCert(x509Data string) (*x509.Certificate, error) {
-	// cleanup whitespace.
-	regex := regexp.MustCompile(`\s+`)
-	certStr := regex.ReplaceAllString(x509Data, "")
-
-	certBytes, err := base64.StdEncoding.DecodeString(certStr)
+	certBytes, err := base64binary.Decode(x509Data)
 	if err != nil {
 		return nil, fmt.Errorf("parse cert, cannot base64 decode cert string: %w", err)
 	}
@@ -2943,8 +2940,7 @@ func elementToBytes(el *etree.Element) ([]byte, error) {
 
 		uri, err := ctx.LookupPrefix(childEl.Space)
 
-		var undeclared etreeutils.ErrUndeclaredNSPrefix
-		if errors.As(err, &undeclared) {
+		if _, undeclared := errors.AsType[etreeutils.ErrUndeclaredNSPrefix](err); undeclared {
 			continue
 		}
 

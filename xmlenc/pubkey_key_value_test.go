@@ -74,9 +74,9 @@ func TestRSAEncryptRejectsOtherKeys(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			el, err := OAEP().Encrypt(key, []byte("<plaintext/>"), nil)
 
-			var incorrect ErrIncorrectKeyType
+			_, ok := errors.AsType[ErrIncorrectKeyType](err)
 
-			assert.True(t, errors.As(err, &incorrect), "err=%v", err)
+			assert.True(t, ok, "err=%v", err)
 			assert.Nil(t, el)
 		})
 	}

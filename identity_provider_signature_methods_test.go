@@ -235,9 +235,9 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 
 		_, _, err := test.IDP.verifySOAPRequester(soapLogoutPost(nil), el, test.SP.MetadataURL.String())
 
-		var statusErr *StatusError
+		statusErr, ok := errors.AsType[*StatusError](err)
 
-		require.True(t, errors.As(err, &statusErr))
+		require.True(t, ok)
 		assert.True(t, errors.Is(err, ErrServerError), "%v", err)
 		assert.Equal(t, statusErr.TopLevelField, StatusResponder)
 	})

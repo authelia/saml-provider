@@ -311,8 +311,8 @@ func TestMetadataQueryUnsigned(t *testing.T) {
 
 	queryServes(t, rt.query(s, ServiceProviderMetadataQueryOptions{AllowUnsigned: true, HTTPClient: s.Client()}), sp1)
 
-	redirector := httptest.NewTLSServer(http.RedirectHandler(plain.URL+sp1Path, http.StatusFound))
-	defer redirector.Close()
+	redirector := httptest.NewTestServer(t, http.RedirectHandler(plain.URL+sp1Path, http.StatusFound))
+	redirector.StartTLS()
 
 	q, err := NewServiceProviderMetadataQuery(ServiceProviderMetadataQueryOptions{
 		URL: redirector.URL + "/", AllowUnsigned: true, HTTPClient: redirector.Client(), Clock: rt.clock,
@@ -371,12 +371,12 @@ func newMetadataResponder(t *testing.T, tls bool) *metadataResponder {
 
 	s := &metadataResponder{answers: map[string]string{}, arrived: make(chan struct{}, 100)}
 	if tls {
-		s.Server = httptest.NewTLSServer(s)
+		s.Server = httptest.NewTestServer(t, s)
+		s.StartTLS()
 	} else {
-		s.Server = httptest.NewServer(s)
+		s.Server = httptest.NewTestServer(t, s)
+		s.Start()
 	}
-
-	t.Cleanup(s.Close)
 
 	return s
 }

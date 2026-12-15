@@ -293,9 +293,7 @@ func ExampleStatusErrorFromStatus() {
 		},
 	})
 
-	var statusErr *saml.StatusError
-
-	if errors.Is(err, saml.ErrReceivedStatus) && errors.As(err, &statusErr) &&
+	if statusErr, ok := errors.AsType[*saml.StatusError](err); ok && errors.Is(err, saml.ErrReceivedStatus) &&
 		statusErr.SecondLevelField == saml.StatusNoPassive {
 		fmt.Println("not logged in")
 	}

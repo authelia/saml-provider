@@ -214,8 +214,8 @@ func TestParseResponseRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
 
 	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 
-	var invalid *InvalidResponseError
-	require.True(t, errors.As(err, &invalid), "got %v", err)
+	invalid, ok := errors.AsType[*InvalidResponseError](err)
+	require.True(t, ok, "got %v", err)
 	assert.ErrorContains(t, invalid.PrivateErr, "response expired")
 }
 
@@ -283,15 +283,16 @@ func TestParseResponseRefusesASignatureReferencingTheDocument(t *testing.T) {
 
 	_, err = test.SP.ParseXMLResponse([]byte(forgedBody), []string{"id-request"}, test.SP.AcsURL)
 
-	var invalid *InvalidResponseError
-	require.True(t, errors.As(err, &invalid), "got %v", err)
+	invalid, ok := errors.AsType[*InvalidResponseError](err)
+	require.True(t, ok, "got %v", err)
 	assert.ErrorContains(t, invalid.PrivateErr, "cannot validate signature on Response")
 	assert.ErrorContains(t, invalid.PrivateErr, dsig.ErrInvalidSignature.Error())
 
 	test.SP.SignatureVerifier = acceptingVerifier{}
 
 	_, err = test.SP.ParseXMLResponse([]byte(forgedBody), []string{"id-request"}, test.SP.AcsURL)
-	require.True(t, errors.As(err, &invalid), "got %v", err)
+	invalid, ok = errors.AsType[*InvalidResponseError](err)
+	require.True(t, ok, "got %v", err)
 	assert.ErrorContains(t, invalid.PrivateErr, dsig.ErrInvalidSignature.Error())
 
 	test.SP.SignatureVerifier = nil
@@ -353,8 +354,8 @@ func TestServiceProviderRequireExclusiveCanonicalization(t *testing.T) {
 
 		_, err = test.SP.ParseXMLResponse([]byte(inclusiveBody), []string{"id-request"}, test.SP.AcsURL)
 
-		var invalid *InvalidResponseError
-		require.True(t, errors.As(err, &invalid), "got %v", err)
+		invalid, ok := errors.AsType[*InvalidResponseError](err)
+		require.True(t, ok, "got %v", err)
 		assert.ErrorContains(t, invalid.PrivateErr, "is not exclusive canonicalization")
 	}
 }

@@ -4,12 +4,13 @@ import (
 	"crypto"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/base64binary"
 )
 
 // ErrAlgorithmNotImplemented is returned when encryption used is not
@@ -108,19 +109,13 @@ func carriesKeys(decrypter Decrypter) bool {
 	return false
 }
 
-// decodeBase64 decodes the value of an element of the type base64Binary, as XML Encryption 1.1 §3.3 has CipherValue. White
-// space may be anywhere in it (XML Schema Part 2 §3.2.16), as a value that is wrapped and indented has it.
-func decodeBase64(value string) ([]byte, error) {
-	return base64.StdEncoding.DecodeString(whiteSpaceRemover.Replace(value))
-}
-
 func getCiphertext(encryptedKey *etree.Element) ([]byte, error) {
 	ciphertextEl := encryptedKey.FindElement("./CipherData/CipherValue")
 	if ciphertextEl == nil {
 		return nil, fmt.Errorf("cannot find CipherData element containing a CipherValue element")
 	}
 
-	ciphertext, err := decodeBase64(ciphertextEl.Text())
+	ciphertext, err := base64binary.Decode(ciphertextEl.Text())
 	if err != nil {
 		return nil, err
 	}

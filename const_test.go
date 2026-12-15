@@ -1034,9 +1034,9 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 
 		_, _, err := test.IDP.verifySOAPRequester(soapLogoutPost(nil), el, test.SP.MetadataURL.String())
 		if err != nil {
-			var statusErr *StatusError
+			statusErr, ok := errors.AsType[*StatusError](err)
 
-			require.True(t, errors.As(err, &statusErr))
+			require.True(t, ok)
 			assert.True(t, errors.Is(err, ErrInvalidSignature), "%v", err)
 			assert.Equal(t, statusErr.TopLevelField, StatusRequester)
 			assert.Equal(t, statusErr.SecondLevelField, StatusRequestDenied)

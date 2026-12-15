@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"authelia.com/provider/saml/internal/base64binary"
 )
 
 // EntitiesDescriptor represents the SAML object of the same name. Its signature is not kept, nor is that of any
@@ -37,13 +39,11 @@ func (m EntitiesDescriptor) MarshalXML(e *xml.Encoder, _ xml.StartElement) error
 	)
 
 	if m.ValidUntil != nil {
-		vu := RelaxedTime(*m.ValidUntil)
-		validUntil = &vu
+		validUntil = new(RelaxedTime(*m.ValidUntil))
 	}
 
 	if m.CacheDuration != nil {
-		cd := Duration(*m.CacheDuration)
-		cacheDuration = &cd
+		cacheDuration = new(Duration(*m.CacheDuration))
 	}
 
 	type Alias EntitiesDescriptor
@@ -77,13 +77,11 @@ func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 	}
 
 	if aux.ValidUntil != nil {
-		t := time.Time(*aux.ValidUntil)
-		m.ValidUntil = &t
+		m.ValidUntil = new(time.Time(*aux.ValidUntil))
 	}
 
 	if aux.CacheDuration != nil {
-		d := time.Duration(*aux.CacheDuration)
-		m.CacheDuration = &d
+		m.CacheDuration = new(time.Duration(*aux.CacheDuration))
 	}
 
 	m.resolveRoleTypes(start.Attr)
@@ -490,12 +488,12 @@ func NewRSAKeyValue(key *rsa.PublicKey) KeyValue {
 // modulus is zero, or the exponent is not one an RSA public key can have. Whitespace in the encoding is ignored,
 // as that of a long value is wrapped.
 func (v RSAKeyValue) PublicKey() (*rsa.PublicKey, error) {
-	modulus, err := base64.StdEncoding.DecodeString(whitespaceRemover.Replace(v.Modulus))
+	modulus, err := base64binary.Decode(v.Modulus)
 	if err != nil {
 		return nil, fmt.Errorf("cannot decode the Modulus of the RSAKeyValue: %w", err)
 	}
 
-	exponent, err := base64.StdEncoding.DecodeString(whitespaceRemover.Replace(v.Exponent))
+	exponent, err := base64binary.Decode(v.Exponent)
 	if err != nil {
 		return nil, fmt.Errorf("cannot decode the Exponent of the RSAKeyValue: %w", err)
 	}

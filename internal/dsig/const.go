@@ -34,8 +34,6 @@ var (
 
 var uriRegexp = regexp.MustCompile("^#[a-zA-Z_][\\w.-]*$")
 
-var whiteSpace = regexp.MustCompile("\\s+")
-
 var (
 	// ErrMissingSignature indicates that the element passed for signature verification has no enveloped signature,
 	// or has no ID that one could reference. A signature which references something else is ErrInvalidSignature.

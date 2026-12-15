@@ -314,8 +314,8 @@ func TestIdentityProviderMetadataResolverSchedule(t *testing.T) {
 		"role":              `<md:EntityDescriptor` + resolverTestNamespace + ` entityID="` + idp1 + `">` + testIDPRole(idp1, rt.in(time.Hour)) + testIDPRole(idp1, rt.in(-time.Hour)) + `</md:EntityDescriptor>`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(data)) }))
-			defer server.Close()
+			server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(data)) }))
+			server.StartTLS()
 
 			resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, HTTPClient: server.Client()})
 			require.NoError(t, resolver.Refresh(t.Context()))
@@ -331,8 +331,8 @@ func TestIdentityProviderMetadataResolverUnsigned(t *testing.T) {
 	assert.ErrorContains(t, err, "https")
 
 	plain := newMetadataServer(t, testIDP(idp1, ""))
-	redirect := httptest.NewTLSServer(http.RedirectHandler(plain.URL, http.StatusFound))
-	t.Cleanup(redirect.Close)
+	redirect := httptest.NewTestServer(t, http.RedirectHandler(plain.URL, http.StatusFound))
+	redirect.StartTLS()
 
 	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: redirect.URL, HTTPClient: redirect.Client()})
 	assert.ErrorContains(t, resolver.Refresh(t.Context()), "not https")
@@ -443,8 +443,7 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 func (test *expiringIDPTest) validate() error {
 	err := test.sp.ValidateLogoutResponseForm(test.response, []string{"id-request"})
 
-	var invalid *InvalidResponseError
-	if errors.As(err, &invalid) {
+	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 		return invalid.PrivateErr
 	}
 

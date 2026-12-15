@@ -1343,8 +1343,7 @@ func (a *ProxyRestriction) clone() *ProxyRestriction {
 	restriction := &ProxyRestriction{Audiences: slices.Clone(a.Audiences)}
 
 	if a.Count != nil {
-		count := *a.Count
-		restriction.Count = &count
+		restriction.Count = new(*a.Count)
 	}
 
 	return restriction

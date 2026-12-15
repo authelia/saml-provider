@@ -16,9 +16,9 @@ func TestValidateDepthLimit(t *testing.T) {
 	err := Validate(nest(MaxDepth + 1))
 	require.ErrorIs(t, err, ErrTooDeep)
 
-	var verr ValidationError
+	verr, ok := errors.AsType[ValidationError](err)
 
-	require.True(t, errors.As(err, &verr))
+	require.True(t, ok)
 	assert.Equal(t, int64(MaxDepth*len("<a>")), verr.Start)
 	assert.Equal(t, int64(1), verr.Line)
 	assert.Equal(t, int64(MaxDepth*len("<a>")+1), verr.Column)
@@ -81,9 +81,9 @@ func TestValidateLimitsRefuseEarly(t *testing.T) {
 			err := Validate([]byte(data))
 			require.Error(t, err)
 
-			var verr ValidationError
+			verr, ok := errors.AsType[ValidationError](err)
 
-			require.True(t, errors.As(err, &verr))
+			require.True(t, ok)
 			assert.Less(t, verr.End, int64(len(data)-len(tail)+1))
 		})
 	}

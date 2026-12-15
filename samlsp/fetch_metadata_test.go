@@ -24,12 +24,13 @@ import (
 func TestFetchMetadata(t *testing.T) {
 	test := NewMiddlewareTest(t)
 
-	testServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	testServer := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/metadata", r.URL.String())
 
 		_, err := w.Write(test.IDPMetadata)
 		assert.NoError(t, err)
 	}))
+	testServer.StartTLS()
 
 	u, _ := url.Parse(testServer.URL + "/metadata")
 	md, err := FetchMetadata(context.Background(), testServer.Client(), *u, MetadataOptions{})
@@ -42,12 +43,13 @@ func TestFetchMetadataRejectsInvalid(t *testing.T) {
 	test.IDPMetadata = bytes.ReplaceAll(test.IDPMetadata,
 		[]byte("<EntityDescriptor "), []byte("<EntityDescriptor ::foo=\"bar\">]]"))
 
-	testServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	testServer := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/metadata", r.URL.String())
 
 		_, err := w.Write(test.IDPMetadata)
 		assert.NoError(t, err)
 	}))
+	testServer.StartTLS()
 
 	u, _ := url.Parse(testServer.URL + "/metadata")
 	md, err := FetchMetadata(context.Background(), testServer.Client(), *u, MetadataOptions{})
@@ -113,17 +115,17 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
 	}
 
-	plainSigned := httptest.NewServer(handler(string(signed)))
-	defer plainSigned.Close()
+	plainSigned := httptest.NewTestServer(t, handler(string(signed)))
+	plainSigned.Start()
 
-	plainUnsigned := httptest.NewServer(handler(unsigned))
-	defer plainUnsigned.Close()
+	plainUnsigned := httptest.NewTestServer(t, handler(unsigned))
+	plainUnsigned.Start()
 
-	tlsUnsigned := httptest.NewTLSServer(handler(unsigned))
-	defer tlsUnsigned.Close()
+	tlsUnsigned := httptest.NewTestServer(t, handler(unsigned))
+	tlsUnsigned.StartTLS()
 
-	downgrade := httptest.NewTLSServer(http.RedirectHandler(plainUnsigned.URL, http.StatusFound))
-	defer downgrade.Close()
+	downgrade := httptest.NewTestServer(t, http.RedirectHandler(plainUnsigned.URL, http.StatusFound))
+	downgrade.StartTLS()
 
 	for name, tc := range map[string]struct {
 		url     string

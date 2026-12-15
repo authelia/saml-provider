@@ -30,6 +30,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
@@ -763,8 +764,7 @@ func (idp *IdentityProvider) metadata(ctx context.Context, keys []SigningKey) *E
 	}
 
 	if idp.Config.GetWantAuthnRequestsSigned(ctx) {
-		wantAuthnRequestsSigned := true
-		ed.IDPSSODescriptors[0].WantAuthnRequestsSigned = &wantAuthnRequestsSigned
+		ed.IDPSSODescriptors[0].WantAuthnRequestsSigned = new(true)
 	}
 
 	if urlString(idp.Config.GetLogoutURL(ctx)) != "" {
@@ -3371,7 +3371,7 @@ func (req *IdpAuthnRequest) serviceProviderAcceptsEncryption() bool {
 // that is empty and one that only holds whitespace are the same: neither holds a certificate.
 func firstCertificateData(keyDescriptor KeyDescriptor) string {
 	for _, certificate := range keyDescriptor.KeyInfo.X509Data.X509Certificates {
-		if data := strings.Join(strings.Fields(certificate.Data), ""); data != "" {
+		if data := base64binary.RemoveWhiteSpace(certificate.Data); data != "" {
 			return data
 		}
 	}

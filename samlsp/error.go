@@ -22,13 +22,9 @@ type ErrorFunction func(w http.ResponseWriter, r *http.Request, err error)
 // saml.StatusError that says why the response is refused is logged as the group that its LogValue returns, with each
 // of its text values limited in size as the others are.
 func DefaultOnError(w http.ResponseWriter, r *http.Request, err error) {
-	var (
-		parseErr  *saml.InvalidResponseError
-		statusErr *saml.StatusError
-		attrs     []slog.Attr
-	)
+	var attrs []slog.Attr
 
-	if errors.As(err, &parseErr) {
+	if parseErr, ok := errors.AsType[*saml.InvalidResponseError](err); ok {
 		attrs = append(attrs,
 			slog.String("response", logValue(parseErr.Response)),
 			slog.Time("now", parseErr.Now),
@@ -37,7 +33,7 @@ func DefaultOnError(w http.ResponseWriter, r *http.Request, err error) {
 		attrs = append(attrs, slog.String("error", logValue(fmt.Sprint(err))))
 	}
 
-	if errors.As(err, &statusErr) {
+	if statusErr, ok := errors.AsType[*saml.StatusError](err); ok {
 		attrs = append(attrs, slog.Any("status", logStatus(statusErr)))
 	}
 

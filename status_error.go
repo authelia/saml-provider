@@ -89,9 +89,9 @@ func ToStatusError(err error) *StatusError {
 		return nil
 	}
 
-	var e *StatusError
+	e, ok := errors.AsType[*StatusError](err)
 
-	if !errors.As(err, &e) {
+	if !ok {
 		return ErrServerError.WithWrap(err).WithDebug(err.Error())
 	}
 
@@ -530,9 +530,9 @@ func (e *StatusError) causeText() string {
 		return ""
 	}
 
-	var inner *StatusError
+	inner, ok := errors.AsType[*StatusError](e.cause)
 
-	if errors.As(e.cause, &inner) {
+	if ok {
 		return "{" + inner.detailed() + "}"
 	}
 
@@ -623,9 +623,7 @@ func versionError(version string) error {
 // statusErrorOr returns the StatusError in the chain of err, as ToStatusError does, or if there is none a copy
 // of fallback with err as its cause and its text as the debug message.
 func statusErrorOr(err error, fallback *StatusError) *StatusError {
-	var e *StatusError
-
-	if errors.As(err, &e) {
+	if _, ok := errors.AsType[*StatusError](err); ok {
 		return ToStatusError(err)
 	}
 

@@ -569,7 +569,6 @@ func (idp *IdentityProvider) ServeArtifactResolution(w http.ResponseWriter, r *h
 	var (
 		message *etree.Element
 		status  = Status{StatusCode: StatusCode{Value: StatusSuccess}}
-		empty   *errArtifactNotResolved
 		event   Event
 	)
 
@@ -577,12 +576,12 @@ func (idp *IdentityProvider) ServeArtifactResolution(w http.ResponseWriter, r *h
 		err := ErrRequestUnsupported.WithDebug("failed to handle artifact resolution request: the message is not an ArtifactResolve")
 
 		status, event = idp.status(r, err, req.state()), req.state().event(EventArtifactResolve, err)
-	} else if resolved, err := req.resolve(); errors.As(err, &empty) {
-		event = req.state().warning(EventArtifactResolve, ErrRequestDenied.WithDebugf("artifact not resolved: %s", err).WithWrap(err))
-	} else if err != nil {
-		status, event = idp.status(r, err, req.state()), req.state().event(EventArtifactResolve, err)
-	} else {
+	} else if resolved, err := req.resolve(); err == nil {
 		message, event = resolved, req.state().event(EventArtifactResolve, nil)
+	} else if _, empty := errors.AsType[*errArtifactNotResolved](err); empty {
+		event = req.state().warning(EventArtifactResolve, ErrRequestDenied.WithDebugf("artifact not resolved: %s", err).WithWrap(err))
+	} else {
+		status, event = idp.status(r, err, req.state()), req.state().event(EventArtifactResolve, err)
 	}
 
 	if err := req.writeResponse(w, status, message); err != nil {

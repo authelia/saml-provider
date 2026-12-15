@@ -82,9 +82,9 @@ func TestValidateUnstableToken(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		var validationErr ValidationError
+		validationErr, ok := errors.AsType[ValidationError](Validate([]byte(tc.doc)))
 
-		if assert.True(t, errors.As(Validate([]byte(tc.doc)), &validationErr), "doc: %q", tc.doc) {
+		if assert.True(t, ok, "doc: %q", tc.doc) {
 			assert.Equal(t, tc.line, validationErr.Line, "doc: %q", tc.doc)
 			assert.Equal(t, tc.column, validationErr.Column, "doc: %q", tc.doc)
 		}
@@ -175,16 +175,16 @@ func TestValidateRoundtripError(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			var validationErr ValidationError
+			validationErr, ok := errors.AsType[ValidationError](Validate([]byte(tc.doc)))
 
-			require.True(t, errors.As(Validate([]byte(tc.doc)), &validationErr))
+			require.True(t, ok)
 			assert.Equal(t, tc.line, validationErr.Line)
 			assert.Equal(t, tc.column, validationErr.Column)
 			assert.Equal(t, tc.source, tc.doc[validationErr.Start:validationErr.End])
 
-			var roundtripErr RoundtripError
+			roundtripErr, ok := errors.AsType[RoundtripError](validationErr)
 
-			require.True(t, errors.As(validationErr, &roundtripErr))
+			require.True(t, ok)
 			assert.Equal(t, tokenize(t, tc.source), roundtripErr.Expected)
 		})
 	}
