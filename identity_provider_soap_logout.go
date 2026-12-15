@@ -122,7 +122,7 @@ func (idp *IdentityProvider) prepareSOAPLogoutRequest(r *http.Request, state *Lo
 		return false
 	}
 
-	if exchange.el, err = signLogoutRequestEnveloped(signingContext, request); err != nil {
+	if exchange.el, err = signMessageEnveloped(signingContext, request); err != nil {
 		idp.failSOAPLogoutRequest(r, state, exchange, fmt.Errorf("cannot sign the logout request: %w", err))
 
 		return false

@@ -13,7 +13,6 @@ import (
 
 	"github.com/beevik/etree"
 
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -1268,7 +1267,7 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 	}
 
 	if req.binding == SOAPBinding {
-		el, err := signLogoutResponseEnveloped(signingContext, response)
+		el, err := signMessageEnveloped(signingContext, response)
 		if err != nil {
 			return err
 		}
@@ -1293,7 +1292,7 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 
 		return nil
 	case HTTPPostBinding, HTTPPostSimpleSignBinding:
-		el, err := signLogoutResponseEnveloped(signingContext, response)
+		el, err := signMessageEnveloped(signingContext, response)
 		if err != nil {
 			return err
 		}
@@ -1302,18 +1301,4 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 	default:
 		return fmt.Errorf("unsupported binding %s", req.SLOEndpoint.Binding)
 	}
-}
-
-// signLogoutResponseEnveloped signs response with an enveloped signature and returns its element, for a binding
-// which carries the signature in the message, as signLogoutRequestEnveloped does for a request.
-func signLogoutResponseEnveloped(signingContext *dsig.SigningContext, response *LogoutResponse) (*etree.Element, error) {
-	signedEl, err := signingContext.SignEnveloped(response.Element())
-	if err != nil {
-		return nil, err
-	}
-
-	// SAMLCore requires the signature to follow the Issuer, rather than come last.
-	response.Signature = signedEl.ChildElements()[len(signedEl.ChildElements())-1]
-
-	return response.Element(), nil
 }

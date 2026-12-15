@@ -11,29 +11,7 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
-
-// signableMessage is a protocol message that is signed with an enveloped signature.
-type signableMessage interface {
-	Element() *etree.Element
-	setSignature(signature *etree.Element)
-}
-
-// signMessageEnveloped signs message with an enveloped signature and returns its element, for a binding which
-// carries the signature in the message.
-func signMessageEnveloped(signingContext *dsig.SigningContext, message signableMessage) (*etree.Element, error) {
-	signedEl, err := signingContext.SignEnveloped(message.Element())
-	if err != nil {
-		return nil, err
-	}
-
-	// SAMLCore requires the signature to follow the Issuer, rather than come last.
-	message.setSignature(signedEl.ChildElements()[len(signedEl.ChildElements())-1])
-
-	return message.Element(), nil
-}
 
 // checkTrust makes the checks on the identity of a request that are needed before its issuer can be looked up,
 // which are those of checkIdentity and that its Issuer is of the entity format. Nothing in the request is acted on

@@ -300,7 +300,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 	}
 
 	if req.binding == SOAPBinding {
-		el, err := signLogoutResponseEnveloped(signingContext, req.sp.newLogoutResponse("", requestID, status))
+		el, err := signMessageEnveloped(signingContext, req.sp.newLogoutResponse("", requestID, status))
 		if err != nil {
 			return err
 		}
@@ -327,7 +327,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return nil
 	}
 
-	if _, err = signLogoutResponseEnveloped(signingContext, response); err != nil {
+	if _, err = signMessageEnveloped(signingContext, response); err != nil {
 		return err
 	}
 

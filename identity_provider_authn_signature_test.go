@@ -210,6 +210,12 @@ func TestValidateAcceptsSignedPost(t *testing.T) {
 	require.NoError(t, validatePost(t, test, signedPostBody(t, &test.SP, nil)))
 }
 
+func TestValidateAcceptsPostSignedTwice(t *testing.T) {
+	test := signatureTestIDP(t)
+	body := signedPostBody(t, &test.SP, func(request *AuthnRequest) { require.NoError(t, test.SP.SignAuthnRequest(request)) })
+	require.NoError(t, validatePost(t, test, body))
+}
+
 func TestValidateRejectsAlteredSignedPost(t *testing.T) {
 	test := signatureTestIDP(t)
 	body := signedPostBody(t, &test.SP, nil)

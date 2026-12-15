@@ -2742,14 +2742,12 @@ func (req *IdpAuthnRequest) signAssertion(issuance Issuance, sent *Assertion) (*
 			return nil, err
 		}
 
-		signedEl, err := signingContext.SignEnveloped(assertionEl)
+		signature, err := signEnveloped(signingContext, assertionEl)
 		if err != nil {
 			return nil, err
 		}
 
-		sigEl := signedEl.Child[len(signedEl.Child)-1]
-		req.Assertion.Signature = sigEl.(*etree.Element)
-		sent.Signature = req.Assertion.Signature
+		req.Assertion.Signature, sent.Signature = signature, signature
 	}
 
 	return sent.Element()
@@ -3536,12 +3534,9 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 		return nil, err
 	}
 
-	signedResponseEl, err := signingContext.SignEnveloped(responseEl)
-	if err != nil {
+	if response.Signature, err = signEnveloped(signingContext, responseEl); err != nil {
 		return nil, err
 	}
-
-	response.Signature = signedResponseEl.ChildElements()[len(signedResponseEl.ChildElements())-1]
 
 	if responseEl, err = response.Element(); err != nil {
 		return nil, err

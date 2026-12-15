@@ -85,10 +85,6 @@ func (r *ManageNameIDRequest) UnmarshalXML(d *xml.Decoder, start xml.StartElemen
 	return nil
 }
 
-func (r *ManageNameIDRequest) setSignature(signature *etree.Element) {
-	r.Signature = signature
-}
-
 // ManageNameIDResponse represents the SAML object of the same name, the answer to a ManageNameIDRequest
 // (SAMLCore §3.6.2).
 type ManageNameIDResponse struct {
@@ -102,10 +98,6 @@ func (r *ManageNameIDResponse) Element() *etree.Element {
 	el := r.element("samlp:ManageNameIDResponse", false)
 
 	return el
-}
-
-func (r *ManageNameIDResponse) setSignature(signature *etree.Element) {
-	r.Signature = signature
 }
 
 // NameIDMappingRequest represents the SAML object of the same name, a request for the identifier of a principal
@@ -148,10 +140,6 @@ func (r *NameIDMappingRequest) Element() *etree.Element {
 	return el
 }
 
-func (r *NameIDMappingRequest) setSignature(signature *etree.Element) {
-	r.Signature = signature
-}
-
 // NameIDMappingResponse represents the SAML object of the same name, the answer to a NameIDMappingRequest
 // (SAMLCore §3.8.2).
 type NameIDMappingResponse struct {
@@ -185,8 +173,4 @@ func (r *NameIDMappingResponse) Element() *etree.Element {
 	}
 
 	return el
-}
-
-func (r *NameIDMappingResponse) setSignature(signature *etree.Element) {
-	r.Signature = signature
 }

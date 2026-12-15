@@ -823,13 +823,9 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status S
 		return err
 	}
 
-	signedEl, err := signingContext.SignEnveloped(el)
-	if err != nil {
+	if response.Signature, err = signEnveloped(signingContext, el); err != nil {
 		return err
 	}
-
-	// SAMLCore requires the signature to follow the Issuer, rather than come last.
-	response.Signature = signedEl.ChildElements()[len(signedEl.ChildElements())-1]
 
 	if el, err = element(); err != nil {
 		return err
