@@ -64,9 +64,9 @@ func ecdsaRawToDER(public *ecdsa.PublicKey, raw []byte) ([]byte, error) {
 // that is trusted without a certificate, such as the key of a ds:KeyValue. The signature algorithm must be one for
 // the type of the key: RSASSA-PKCS1-v1_5 for an RSA key (XML Signature §6.4.2), and ECDSA for an elliptic curve
 // key, whose signature is r||s (XML Signature 1.1 §6.4.3).
-func checkSignature(public crypto.PublicKey, algorithm x509.SignatureAlgorithm, signed, signature []byte) error {
-	hash, ok := signatureHashes[algorithm]
-	if !ok || !hash.Available() {
+func checkSignature(public crypto.PublicKey, method SignatureMethod, signed, signature []byte) error {
+	algorithm, hash := method.Algorithm, method.Hash
+	if !hash.Available() {
 		return fmt.Errorf("cannot verify signature: algorithm %s is not supported", algorithm)
 	}
 
@@ -76,13 +76,13 @@ func checkSignature(public crypto.PublicKey, algorithm x509.SignatureAlgorithm, 
 
 	switch public := public.(type) {
 	case *rsa.PublicKey:
-		if isECDSAAlgorithm(algorithm) {
+		if method.PublicKeyAlgorithm != x509.RSA {
 			return fmt.Errorf("cannot verify signature: algorithm %s is not one for an RSA key", algorithm)
 		}
 
 		return rsa.VerifyPKCS1v15(public, hash, digest, signature)
 	case *ecdsa.PublicKey:
-		if !isECDSAAlgorithm(algorithm) {
+		if method.PublicKeyAlgorithm != x509.ECDSA {
 			return fmt.Errorf("cannot verify signature: algorithm %s is not one for an elliptic curve key", algorithm)
 		}
 
@@ -98,15 +98,6 @@ func checkSignature(public crypto.PublicKey, algorithm x509.SignatureAlgorithm, 
 		return nil
 	default:
 		return fmt.Errorf("cannot verify signature: unsupported public key type %T", public)
-	}
-}
-
-func isECDSAAlgorithm(algorithm x509.SignatureAlgorithm) bool {
-	switch algorithm {
-	case x509.ECDSAWithSHA1, x509.ECDSAWithSHA256, x509.ECDSAWithSHA384, x509.ECDSAWithSHA512:
-		return true
-	default:
-		return false
 	}
 }
 

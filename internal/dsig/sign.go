@@ -78,30 +78,23 @@ func NewSigningContext(signer crypto.Signer, certs [][]byte) (*SigningContext, e
 func (ctx *SigningContext) getPublicKeyAlgorithm() x509.PublicKeyAlgorithm {
 	if ctx.KeyStore != nil {
 		return x509.RSA
-	} else {
-		switch ctx.signer.Public().(type) {
-		case *ecdsa.PublicKey:
-			return x509.ECDSA
-		case *rsa.PublicKey:
-			return x509.RSA
-		}
 	}
 
-	return x509.UnknownPublicKeyAlgorithm
+	return PublicKeyAlgorithm(ctx.signer.Public())
 }
 
 func (ctx *SigningContext) SetSignatureMethod(algorithmID string) error {
-	info, ok := signatureMethodsByIdentifier[algorithmID]
+	method, ok := LookupSignatureMethod(algorithmID)
 	if !ok {
 		return fmt.Errorf("unknown SignatureMethod: %s", algorithmID)
 	}
 
 	algo := ctx.getPublicKeyAlgorithm()
-	if info.PublicKeyAlgorithm != algo {
+	if method.PublicKeyAlgorithm != algo {
 		return fmt.Errorf("SignatureMethod %s is incompatible with %s key", algorithmID, algo)
 	}
 
-	ctx.Hash = info.Hash
+	ctx.Hash = method.Hash
 
 	return nil
 }
@@ -351,10 +344,11 @@ func (ctx *SigningContext) SignEnveloped(el *etree.Element) (*etree.Element, err
 func (ctx *SigningContext) GetSignatureMethodIdentifier() string {
 	algo := ctx.getPublicKeyAlgorithm()
 
-	if ident, ok := signatureMethodIdentifiers[algo][ctx.Hash]; ok {
-		return ident
-	}
-	return ""
+	method, _ := lookupSignatureMethod(func(method SignatureMethod) bool {
+		return method.PublicKeyAlgorithm == algo && method.Hash == ctx.Hash
+	})
+
+	return method.Identifier
 }
 
 func (ctx *SigningContext) GetDigestAlgorithmIdentifier() string {

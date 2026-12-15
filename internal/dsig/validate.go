@@ -245,7 +245,7 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 		return nil, errors.New("Missing SignedInfo")
 	}
 
-	algo, ok := x509SignatureAlgorithmByIdentifier[signatureMethod]
+	method, ok := LookupSignatureMethod(signatureMethod)
 	if !ok {
 		return nil, errors.New("Unknown signature method: " + signatureMethod)
 	}
@@ -264,7 +264,7 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 		return nil, errors.New("Could not decode signature")
 	}
 
-	err = checkSignature(public, algo, canonicalSignedInfoBytes, decodedSignature)
+	err = checkSignature(public, method, canonicalSignedInfoBytes, decodedSignature)
 	if err != nil {
 		return nil, &keyError{err: err}
 	}
