@@ -29,7 +29,11 @@ type SigningContext struct {
 
 	// This field will be nil and unused if the SigningContext is created with
 	// NewSigningContext
-	KeyStore      X509KeyStore
+	KeyStore X509KeyStore
+
+	// KeyName is put in a KeyName in the KeyInfo of the signature, before the X509Data, unless it is empty.
+	KeyName string
+
 	IdAttribute   string
 	Prefix        string
 	Canonicalizer Canonicalizer
@@ -316,6 +320,10 @@ func (ctx *SigningContext) ConstructSignature(el *etree.Element, enveloped bool)
 	signatureValue.SetText(base64.StdEncoding.EncodeToString(rawSignature))
 
 	keyInfo := ctx.createNamespacedElement(sig, KeyInfoTag)
+	if ctx.KeyName != "" {
+		ctx.createNamespacedElement(keyInfo, KeyNameTag).SetText(ctx.KeyName)
+	}
+
 	x509Data := ctx.createNamespacedElement(keyInfo, X509DataTag)
 	for _, cert := range certs {
 		x509Certificate := ctx.createNamespacedElement(x509Data, X509CertificateTag)

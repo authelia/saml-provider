@@ -19,7 +19,8 @@ import (
 // that a key is never used with the certificate of another.
 type SigningKey struct {
 	// ID names the key in Issuance.SigningKeyID, ServiceProviderIssuance.SigningKeyID and Event.SigningKeyID. It is
-	// chosen by the application and is never sent. It must differ from that of every other key, and may be empty for a
+	// chosen by the application, and is only sent as the KeyName of a signature for a service provider whose
+	// Issuance.SignatureKeyName is SignatureKeyNameKeyID. It must differ from that of every other key, and may be empty for a
 	// key that nothing needs to name.
 	ID string
 
@@ -406,6 +407,10 @@ func (idp *IdentityProvider) issuanceSigningContext(ctx context.Context, issuanc
 		return nil, err
 	}
 
+	if signingContext.KeyName, err = signatureKeyName(issuance.SignatureKeyName, key); err != nil {
+		return nil, err
+	}
+
 	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(canonicalizerPrefixList)
 	if err := signingContext.SetSignatureMethod(issuance.SignatureMethod); err != nil {
 		return nil, err
@@ -446,4 +451,28 @@ func (idp *IdentityProvider) exchangeSigningContext(r *http.Request, metadata *E
 // returned, has it.
 func (req *IdpAuthnRequest) signingContext(issuance Issuance) (*dsig.SigningContext, error) {
 	return req.IDP.issuanceSigningContext(requestContext(req.HTTPRequest), issuance, exchangeOf(&req.signing))
+}
+
+// signatureKeyName returns the KeyName that a signature with key carries, or an error if what name says can't be
+// sent.
+func signatureKeyName(name SignatureKeyName, key SigningKey) (string, error) {
+	switch name {
+	case SignatureKeyNameKeyID:
+		if key.ID == "" {
+			return "", errors.New("cannot name the signing key by its ID: the key has no ID")
+		}
+
+		return key.ID, nil
+	case SignatureKeyNameCertificateSubject:
+		subject := key.Certificate.Subject.String()
+		if subject == "" {
+			return "", errors.New("cannot name the signing key by the subject of its certificate: the subject is empty")
+		}
+
+		return subject, nil
+	case NoSignatureKeyName:
+		return "", nil
+	default:
+		return "", fmt.Errorf("unknown SignatureKeyName %d", name)
+	}
 }

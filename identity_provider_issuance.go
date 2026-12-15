@@ -33,6 +33,26 @@ const (
 	SignResponse
 )
 
+// SignatureKeyName is what the KeyInfo of an XML signature that the identity provider makes for a service provider
+// names the key by, in a ds:KeyName beside the certificate (XML Signature §4.4.1), for a service provider that looks
+// the key up by its name rather than by its certificate. A signature in the query string of the HTTP-Redirect binding
+// has no KeyInfo, and so no KeyName. The KeyName is a hint: XML Signature leaves its meaning to the
+// application, and a verifier that follows MetaIOP §2.6.1 trusts only the keys in metadata, as this library does.
+type SignatureKeyName int
+
+const (
+	// NoSignatureKeyName sends no KeyName. It is the default.
+	NoSignatureKeyName SignatureKeyName = iota
+
+	// SignatureKeyNameKeyID sends the SigningKey.ID of the key, which must then not be empty.
+	SignatureKeyNameKeyID
+
+	// SignatureKeyNameCertificateSubject sends the subject of the certificate of the key, as the distinguished name
+	// that [pkix.Name.String] writes, which follows RFC 2253, for a service provider such as AD FS that identifies a key
+	// that way. The subject must then not be empty.
+	SignatureKeyNameCertificateSubject
+)
+
 // AssertionEncryption is whether the identity provider encrypts an assertion as a whole, as an EncryptedAssertion
 // (SAMLCore §2.3.4), for a service provider. It says nothing of the parts of an assertion that are encrypted on
 // their own: an EncryptedID or an EncryptedAttribute is sent when the request or the ElementEncryptionPolicy asks
@@ -94,6 +114,15 @@ type Issuance struct {
 	// IncludeSessionNotOnOrAfter is whether the assertion states when the session ends, as
 	// IdentityProviderConfig.IncludeSessionNotOnOrAfter describes.
 	IncludeSessionNotOnOrAfter bool
+
+	// IncludeOneTimeUse is whether the Conditions of the assertion have a OneTimeUse, which tells the service
+	// provider to use the assertion at once and not keep it for later (SAMLCore §2.5.1.5). It is for a service
+	// provider that asks for it, as one that receives a bearer assertion already has to refuse it a second time
+	// (SAMLProf §4.1.4.5). It is also added to an assertion that answers a query.
+	IncludeOneTimeUse bool
+
+	// SignatureKeyName is what the KeyInfo of each signature names the key by. See SignatureKeyName.
+	SignatureKeyName SignatureKeyName
 
 	// AdditionalAudiences are further audiences that the AudienceRestriction of the assertion names, after the
 	// entity ID of the service provider, for one that is known by a second name or passes the assertion on
@@ -216,7 +245,7 @@ type IssuancePolicy interface {
 	//
 	// It is also asked before any other message is signed for a service provider: a Response that reports an
 	// error, an ArtifactResponse, the Response to a query, a LogoutRequest or LogoutResponse, and the messages of
-	// name identifier management and mapping. Only the SigningKeyID, SignatureMethod and DigestMethod of the answer are then
+	// name identifier management and mapping. Only the SigningKeyID, SignatureMethod, DigestMethod and SignatureKeyName of the answer are then
 	// used, as those messages are always signed, and for all but the first req only has its HTTPRequest,
 	// ServiceProviderMetadata and Defaults. The metadata of the identity provider is not signed for any one
 	// service provider, and is always signed with the first of IdentityProviderConfig.SigningKeys.
@@ -262,6 +291,12 @@ type ServiceProviderIssuance struct {
 
 	// AdditionalAudiences are further audiences of the assertion. See Issuance.AdditionalAudiences.
 	AdditionalAudiences []string
+
+	// IncludeOneTimeUse gives the assertion a OneTimeUse condition. See Issuance.IncludeOneTimeUse.
+	IncludeOneTimeUse bool
+
+	// SignatureKeyName is what the KeyInfo of each signature names the key by. See SignatureKeyName.
+	SignatureKeyName SignatureKeyName
 
 	// ProxyRestriction limits the assertions that the service provider may issue on the basis of the one it is
 	// given. See Issuance.ProxyRestriction.
@@ -327,6 +362,8 @@ func (p DefaultIssuancePolicy) Issuance(_ context.Context, req IssuanceRequest) 
 
 	issuance.Sign = override.Sign
 	issuance.AdditionalAudiences = override.AdditionalAudiences
+	issuance.IncludeOneTimeUse = override.IncludeOneTimeUse
+	issuance.SignatureKeyName = override.SignatureKeyName
 	issuance.ProxyRestriction = override.ProxyRestriction
 	issuance.ResponseExtensions = override.ResponseExtensions
 
@@ -531,6 +568,12 @@ func (idp *IdentityProvider) completeIssuance(req IssuanceRequest, issuance Issu
 		return Issuance{}, fmt.Errorf("unknown ResponseSigning %d", issuance.Sign)
 	}
 
+	switch issuance.SignatureKeyName {
+	case NoSignatureKeyName, SignatureKeyNameKeyID, SignatureKeyNameCertificateSubject:
+	default:
+		return Issuance{}, fmt.Errorf("unknown SignatureKeyName %d", issuance.SignatureKeyName)
+	}
+
 	// The digest of the Defaults is one that was negotiated with the service provider, or empty.
 	if issuance.DigestMethod == "" {
 		issuance.DigestMethod = req.Defaults.DigestMethod
@@ -690,4 +733,13 @@ func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
 	}
 
 	return issuance, nil
+}
+
+// oneTimeUse returns the OneTimeUse condition that issuance gives the assertion, or nil.
+func oneTimeUse(issuance Issuance) *OneTimeUse {
+	if !issuance.IncludeOneTimeUse {
+		return nil
+	}
+
+	return &OneTimeUse{}
 }
