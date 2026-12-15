@@ -72,19 +72,13 @@ func signMetadata(metadata *EntityDescriptor, signingContext *dsig.SigningContex
 		return nil, err
 	}
 
-	signed, err := signingContext.SignEnveloped(doc.Root())
+	signature, err := signEnveloped(signingContext, doc.Root())
 	if err != nil {
 		return nil, err
 	}
 
-	// SignEnveloped appends the signature, but the schema puts it before every other child of the
-	// EntityDescriptor. The enveloped signature transform removes it wherever it is, so the digest is unchanged.
-	last := len(signed.Child) - 1
-	signature := signed.Child[last]
-	signed.RemoveChildAt(last)
-	signed.InsertChildAt(0, signature)
-
-	doc.SetRoot(signed)
+	// The schema puts the signature before every other child of the EntityDescriptor.
+	doc.Root().InsertChildAt(0, signature)
 
 	return doc.WriteToBytes()
 }

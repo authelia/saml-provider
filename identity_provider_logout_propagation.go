@@ -6,10 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-
-	"github.com/beevik/etree"
-
-	"authelia.com/provider/saml/internal/dsig"
 )
 
 // IdpLogoutRequestForm is the data of LogoutRequestFormTemplate.
@@ -331,7 +327,7 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 			return nil
 		}, nil
 	case HTTPPostBinding, HTTPPostSimpleSignBinding:
-		el, err := signLogoutRequestEnveloped(signingContext, request)
+		el, err := signMessageEnveloped(signingContext, request)
 		if err != nil {
 			return nil, err
 		}
@@ -369,20 +365,6 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 	default:
 		return nil, fmt.Errorf("unsupported binding %s", endpoint.Binding)
 	}
-}
-
-// signLogoutRequestEnveloped signs request with an enveloped signature and returns its element, for a binding which
-// carries the signature in the message.
-func signLogoutRequestEnveloped(signingContext *dsig.SigningContext, request *LogoutRequest) (*etree.Element, error) {
-	signedEl, err := signingContext.SignEnveloped(request.Element())
-	if err != nil {
-		return nil, err
-	}
-
-	// SAMLCore requires the signature to follow the Issuer, rather than come last.
-	request.Signature = signedEl.ChildElements()[len(signedEl.ChildElements())-1]
-
-	return request.Element(), nil
 }
 
 // StartLogout logs the user of session out of the identity provider and of every service provider it signed into,

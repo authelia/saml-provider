@@ -968,17 +968,9 @@ func (sp *ServiceProvider) SignArtifactResolve(req *ArtifactResolve) error {
 		return err
 	}
 
-	assertionEl := req.Element()
+	_, err = signMessageEnveloped(signingContext, req)
 
-	signedRequestEl, err := signingContext.SignEnveloped(assertionEl)
-	if err != nil {
-		return err
-	}
-
-	sigEl := signedRequestEl.Child[len(signedRequestEl.Child)-1]
-	req.Signature = sigEl.(*etree.Element)
-
-	return nil
+	return err
 }
 
 // SignAuthnRequest adds the `Signature` element to the `AuthnRequest`.
@@ -988,17 +980,9 @@ func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
 		return err
 	}
 
-	assertionEl := req.Element()
+	_, err = signMessageEnveloped(signingContext, req)
 
-	signedRequestEl, err := signingContext.SignEnveloped(assertionEl)
-	if err != nil {
-		return err
-	}
-
-	sigEl := signedRequestEl.Child[len(signedRequestEl.Child)-1]
-	req.Signature = sigEl.(*etree.Element)
-
-	return nil
+	return err
 }
 
 // MakePostAuthenticationRequest creates a SAML authentication request using
@@ -2235,18 +2219,9 @@ func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
 		return err
 	}
 
-	req.Signature = nil
-	assertionEl := req.Element()
+	_, err = signMessageEnveloped(signingContext, req)
 
-	signedRequestEl, err := signingContext.SignEnveloped(assertionEl)
-	if err != nil {
-		return err
-	}
-
-	sigEl := signedRequestEl.Child[len(signedRequestEl.Child)-1]
-	req.Signature = sigEl.(*etree.Element)
-
-	return nil
+	return err
 }
 
 // MakeLogoutRequest is MakeSessionLogoutRequest for a NameID with the value nameID, the format of AuthnNameIDFormat and
@@ -2480,18 +2455,9 @@ func (sp *ServiceProvider) SignLogoutResponse(resp *LogoutResponse) error {
 		return err
 	}
 
-	resp.Signature = nil
-	assertionEl := resp.Element()
+	_, err = signMessageEnveloped(signingContext, resp)
 
-	signedRequestEl, err := signingContext.SignEnveloped(assertionEl)
-	if err != nil {
-		return err
-	}
-
-	sigEl := signedRequestEl.Child[len(signedRequestEl.Child)-1]
-	resp.Signature = sigEl.(*etree.Element)
-
-	return nil
+	return err
 }
 
 func (sp *ServiceProvider) nameIDFormat() string {

@@ -131,17 +131,9 @@ func (sp *ServiceProvider) SignAttributeQuery(query *AttributeQuery) error {
 		return err
 	}
 
-	query.Signature = nil
+	_, err = signMessageEnveloped(signingContext, query)
 
-	signedEl, err := signingContext.SignEnveloped(query.Element())
-	if err != nil {
-		return err
-	}
-
-	children := signedEl.ChildElements()
-	query.Signature = children[len(children)-1]
-
-	return nil
+	return err
 }
 
 // ParseXMLAttributeQueryResponse validates soapResponseXML, the SOAP envelope that an attribute authority answered query

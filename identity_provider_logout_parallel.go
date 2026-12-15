@@ -178,7 +178,7 @@ func (idp *IdentityProvider) parallelLogoutRequest(r *http.Request, state *Logou
 
 		prepared.URL = u.String()
 	case HTTPPostBinding, HTTPPostSimpleSignBinding:
-		el, err := signLogoutRequestEnveloped(signingContext, request)
+		el, err := signMessageEnveloped(signingContext, request)
 		if err != nil {
 			return prepared, err
 		}
