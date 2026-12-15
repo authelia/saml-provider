@@ -108,7 +108,8 @@ func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
 	signedByNew := rolloverSignedResponse(t, newKey, newCert)
 	signedByOther := rolloverSignedResponse(t, otherKey, otherCert)
 
-	testNow = time.Now
+	setTestClock(t, time.Now)
+
 	metadata := test.IDP.Metadata(context.Background())
 
 	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: metadata}

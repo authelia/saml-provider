@@ -360,7 +360,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 
 			query := f.signed(t, "")
 			now := testNow()
-			testNow = func() time.Time { return now.Add(24 * time.Hour) }
+			setTestNow(t, now.Add(24*time.Hour))
 
 			return query
 		}, []*StatusError{ErrResponseExpired}},
@@ -471,7 +471,7 @@ func responseOfUnsignedAssertion(t *testing.T) (*IdentityProviderTest, *etree.El
 }
 
 func testInstant(offset time.Duration) string {
-	return time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC).Add(offset).Format(timeFormat)
+	return fixtureNow.Add(offset).Format(timeFormat)
 }
 
 func setResponse(path, attribute, value string) func(*ServiceProvider, *etree.Element) {

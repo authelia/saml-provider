@@ -1455,6 +1455,8 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 
 var testNow = func() time.Time { return time.Now().UTC() }
 
+var fixtureNow = time.Date(2015, time.December, 1, 1, 57, 9, 0, time.UTC)
+
 const messageTraceSSOURL = "https://idp.example.com/saml/sso"
 
 const (

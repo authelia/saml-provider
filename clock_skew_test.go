@@ -237,7 +237,7 @@ func TestSPAllowsClockSkewOnResponse(t *testing.T) {
 			test, body := signedResponseForSP(t)
 
 			now := testNow().Add(-tc.offset(defaultMaxClockSkew))
-			testNow = func() time.Time { return now }
+			setTestNow(t, now)
 
 			_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 			if tc.accepted {
@@ -256,11 +256,11 @@ func TestSPAllowsClockSkewOnLogoutResponse(t *testing.T) {
 			f := newLogoutResponseFixture(t)
 
 			issued := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-			testNow = func() time.Time { return issued }
+			setTestNow(t, issued)
 
 			form := signedLogoutResponseForm(t, f, "id-request")
 
-			testNow = func() time.Time { return issued.Add(-tc.offset(defaultMaxClockSkew)) }
+			setTestNow(t, issued.Add(-tc.offset(defaultMaxClockSkew)))
 
 			err := f.sp.ValidateLogoutResponseForm(form, []string{"id-request"})
 			if tc.accepted {
@@ -284,7 +284,7 @@ func TestSPAllowsClockSkewOnArtifactResponse(t *testing.T) {
 			require.NoError(t, doc.ReadFromString(`<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><samlp:ArtifactResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-response" InResponseTo="id-resolve" Version="2.0" IssueInstant="`+
 				now.Add(tc.offset(defaultMaxClockSkew)).Format(timeFormat)+`"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://other.example.com</saml:Issuer></samlp:ArtifactResponse></soapenv:Body></soapenv:Envelope>`))
 
-			testNow = func() time.Time { return now }
+			setTestNow(t, now)
 
 			_, err := sp.ParseXMLArtifactResponse(mustWriteDocument(t, doc), []string{"id-request"}, "id-resolve", sp.AcsURL)
 
@@ -406,6 +406,8 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 
 	for name, tc := range clockSkewSettings {
 		t.Run("verifier, "+name, func(t *testing.T) {
+			setTestNow(t, fixtureNow)
+
 			v := &MetadataVerifier{Clock: testClock{}, MaxValidity: time.Hour, MaxClockSkew: tc.setting}
 
 			check := func(offset time.Duration) error {

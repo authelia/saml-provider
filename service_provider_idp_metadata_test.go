@@ -387,10 +387,7 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
-	previous := testNow
-	testNow = func() time.Time { return now }
-
-	t.Cleanup(func() { testNow = previous })
+	setTestNow(t, now)
 
 	key, cert := negotiationKey()
 

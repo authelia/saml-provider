@@ -89,7 +89,7 @@ func TestValidateRejectsRedirectSignedWithExpiredCertificate(t *testing.T) {
 	u := signedRedirectURL(t, test)
 	require.NoError(t, validateURL(t, test, u.String()))
 
-	testNow = FixedClock(test.SPCertificate.NotAfter.Add(time.Hour)).Now
+	setTestNow(t, test.SPCertificate.NotAfter.Add(time.Hour))
 
 	assert.ErrorContains(t, validateURL(t, test, u.String()), "signature")
 }

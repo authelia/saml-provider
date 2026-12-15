@@ -59,7 +59,7 @@ func TestSPVerifiesIDPSignatureInRawECDSAEncoding(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, value, 96)
 
-	testNow = time.Now
+	setTestClock(t, time.Now)
 
 	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: test.IDP.Metadata(context.Background())}
 	assert.NoError(t, sp.validateSignature(parsed.Root()))
@@ -191,7 +191,7 @@ func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
 	require.NoError(t, err)
 	value.SetText(base64.StdEncoding.EncodeToString(der))
 
-	testNow = time.Now
+	setTestClock(t, time.Now)
 
 	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: test.IDP.Metadata(context.Background())}
 	assert.ErrorContains(t, sp.validateSignature(parsed.Root().Copy()), "invalid ECDSA signature length")

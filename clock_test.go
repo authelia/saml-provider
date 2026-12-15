@@ -1,6 +1,9 @@
 package saml
 
-import "time"
+import (
+	"testing"
+	"time"
+)
 
 type testClock struct{}
 
@@ -26,4 +29,20 @@ func holdCertificatesToValidity(test *IdentityProviderTest) {
 	testNow = FixedClock(test.Certificate.NotBefore.Add(time.Hour)).Now
 	test.Config().IgnoreSigningCertificateValidityPeriod = false
 	test.SP.IgnoreSigningCertificateValidityPeriod = false
+}
+
+func setTestNow(t testing.TB, now time.Time) {
+	t.Helper()
+
+	setTestClock(t, FixedClock(now).Now)
+}
+
+func setTestClock(t testing.TB, now func() time.Time) {
+	t.Helper()
+
+	previous := testNow
+
+	t.Cleanup(func() { testNow = previous })
+
+	testNow = now
 }

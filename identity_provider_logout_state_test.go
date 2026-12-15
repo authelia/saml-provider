@@ -81,9 +81,7 @@ func TestNewLogoutStateExcludesOrigin(t *testing.T) {
 
 func TestNewLogoutStateID(t *testing.T) {
 	now := time.Unix(2000, 0)
-	testNow = func() time.Time { return now }
-
-	defer func() { testNow = time.Now }()
+	setTestNow(t, now)
 
 	a := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, nil, "")
 	b := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}, nil, "")

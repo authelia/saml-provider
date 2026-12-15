@@ -40,7 +40,7 @@ func TestGetSessionTellsAnExpiredSessionApart(t *testing.T) {
 	assert.NotErrorIs(t, err, ErrSessionExpired)
 
 	now := testNow().Add(100 * 365 * 24 * time.Hour)
-	testNow = func() time.Time { return now }
+	setTestNow(t, now)
 
 	_, err = test.Middleware.Session.GetSession(requestWithSessionCookie(test.expectedSessionCookie))
 	require.ErrorIs(t, err, ErrNoSession)
@@ -63,7 +63,7 @@ func TestRequireAccountLogsWhyACookieIsNotASession(t *testing.T) {
 			if tc.later != 0 {
 				tc.cookie = test.expectedSessionCookie
 				now := testNow().Add(tc.later)
-				testNow = func() time.Time { return now }
+				setTestNow(t, now)
 			}
 
 			handler := test.Middleware.RequireAccount(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

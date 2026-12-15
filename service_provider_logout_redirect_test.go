@@ -289,11 +289,11 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 		f.sp.IgnoreSigningCertificateValidityPeriod = false
 		f.sp.MaxClockSkew = 100 * 365 * 24 * time.Hour
 
-		testNow = FixedClock(f.cert.NotAfter.Add(-time.Hour)).Now
+		setTestNow(t, f.cert.NotAfter.Add(-time.Hour))
 
 		require.NoError(t, f.validate(f.signed(t, "")))
 
-		testNow = FixedClock(f.cert.NotAfter.Add(time.Hour)).Now
+		setTestNow(t, f.cert.NotAfter.Add(time.Hour))
 
 		require.Error(t, f.validate(f.signed(t, "")))
 	})

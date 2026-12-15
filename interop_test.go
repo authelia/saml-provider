@@ -135,10 +135,7 @@ func TestInteropArtifactIsResolvedOnce(t *testing.T) {
 
 func TestInteropReplayIgnoresWallClock(t *testing.T) {
 	later := time.Date(2037, 1, 1, 0, 0, 0, 0, time.UTC)
-	previous := testNow
-	testNow = FixedClock(later).Now
-
-	t.Cleanup(func() { testNow = previous })
+	setTestNow(t, later)
 
 	t.Run("replay", func(t *testing.T) {
 		runInteropCase(t, interopManifestCase(t, "authn-request-post-rsa-sha256"))

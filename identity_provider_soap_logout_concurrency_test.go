@@ -70,11 +70,9 @@ func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
 		return true
 	})
 
-	now, previous := testNow(), testNow
+	now := testNow()
 
-	t.Cleanup(func() { testNow = previous })
-
-	testNow = func() time.Time { return now.Add(time.Duration(offset.Load())) }
+	setTestClock(t, func() time.Time { return now.Add(time.Duration(offset.Load())) })
 
 	f.test.Config().HTTPClient.Transport = &firstAnswer{RoundTripper: f.test.Config().HTTPClient.Transport, arrived: fast}
 
