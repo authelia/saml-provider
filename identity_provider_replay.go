@@ -89,7 +89,7 @@ func (sp *ServiceProvider) replayStore() ReplayStore {
 		return sp.ReplayStore
 	}
 
-	return defaultReplayStore{store: loadDefaultReplayStore(&sp.defaultReplayStore), clock: sp.Clock}
+	return defaultReplayStore{store: loadDefaultStore(&sp.defaultReplayStore, newDefaultMemoryReplayStore), clock: sp.Clock}
 }
 
 // defaultReplayStore is the MemoryReplayStore of a provider that has no ReplayStore, with the Clock of the provider. A
@@ -104,26 +104,31 @@ func (s defaultReplayStore) Consume(_ context.Context, key string, expires time.
 	return s.store.consume(key, expires, clockTime(s.clock))
 }
 
-// loadDefaultReplayStore returns the *MemoryReplayStore at p, the defaultReplayStore field of a provider, and makes
-// it if there is none. The field is written once and never again, so that a caller may copy the provider after this
-// returned, as withCurrentIDPMetadata does, while others call it. A compare-and-swap would not do: one that fails is
-// still a write that races with the copy.
-func loadDefaultReplayStore(p *unsafe.Pointer) *MemoryReplayStore {
-	if store := (*MemoryReplayStore)(atomic.LoadPointer(p)); store != nil {
+// loadDefaultStore returns the store at p, the field of a provider that holds the store it makes when none is set,
+// and makes it with newStore if there is none. The field is written once and never again, so that a caller may copy
+// the provider after this returned, as withCurrentIDPMetadata does, while others call it. A compare-and-swap would not
+// do: one that fails is still a write that races with the copy.
+func loadDefaultStore[T any](p *unsafe.Pointer, newStore func() *T) *T {
+	if store := (*T)(atomic.LoadPointer(p)); store != nil {
 		return store
 	}
 
-	defaultReplayStoreMu.Lock()
-	defer defaultReplayStoreMu.Unlock()
+	defaultStoreMu.Lock()
+	defer defaultStoreMu.Unlock()
 
-	if store := (*MemoryReplayStore)(atomic.LoadPointer(p)); store != nil {
+	if store := (*T)(atomic.LoadPointer(p)); store != nil {
 		return store
 	}
 
-	store := NewMemoryReplayStore(DefaultMemoryReplayStoreCapacity)
+	store := newStore()
 	atomic.StorePointer(p, unsafe.Pointer(store))
 
 	return store
+}
+
+// newDefaultMemoryReplayStore is the MemoryReplayStore that a provider makes when it has no ReplayStore.
+func newDefaultMemoryReplayStore() *MemoryReplayStore {
+	return NewMemoryReplayStore(DefaultMemoryReplayStoreCapacity)
 }
 
 // checkReplay consumes the ID of a message of the kind, which issuer sent to this identity provider, in the

@@ -14,9 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/beevik/etree"
 
@@ -266,13 +264,9 @@ func (noArtifactStore) DeleteArtifact(context.Context, string) error {
 // loadDefaultArtifactStore returns the *MemoryArtifactStore in the defaultArtifactStore field, and makes it if there is
 // none.
 func (s *IdentityProviderStore) loadDefaultArtifactStore() *MemoryArtifactStore {
-	if store := (*MemoryArtifactStore)(atomic.LoadPointer(&s.defaultArtifactStore)); store != nil {
-		return store
-	}
-
-	atomic.CompareAndSwapPointer(&s.defaultArtifactStore, nil, unsafe.Pointer(NewMemoryArtifactStore(DefaultMemoryArtifactStoreCapacity)))
-
-	return (*MemoryArtifactStore)(atomic.LoadPointer(&s.defaultArtifactStore))
+	return loadDefaultStore(&s.defaultArtifactStore, func() *MemoryArtifactStore {
+		return NewMemoryArtifactStore(DefaultMemoryArtifactStoreCapacity)
+	})
 }
 
 // defaultArtifactStore is the MemoryArtifactStore of an identity provider that has no ArtifactStore, with the Clock of

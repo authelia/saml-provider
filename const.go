@@ -612,8 +612,8 @@ const (
 	replayKindNameIDMappingRequest = "nameidmappingrequest"
 )
 
-// defaultReplayStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
-var defaultReplayStoreMu sync.Mutex
+// defaultStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
+var defaultStoreMu sync.Mutex
 
 // redirectSignatureHashes lists the signature algorithms that can be verified on the HTTP-Redirect binding, which
 // are those that can be verified in an XML signature.
