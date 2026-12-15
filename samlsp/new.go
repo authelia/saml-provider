@@ -1,4 +1,3 @@
-// Package samlsp provides helpers that can be used to protect web services using SAML.
 package samlsp
 
 import (
