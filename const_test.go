@@ -1470,3 +1470,8 @@ const (
 	settingsACS      = "https://sp.example.com/saml/acs"
 	settingsSLO      = "https://sp.example.com/saml/slo"
 )
+
+const (
+	auditTestUserName     = "alice.audit"
+	auditTestSessionIndex = "index-audit"
+)
