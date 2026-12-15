@@ -18,7 +18,7 @@ func TestIDPInitiatedFindsServiceProviderBeforeSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, "https://wrong.url/metadata", "ThisIsTheRelayState")
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: "https://wrong.url/metadata", RelayState: "ThisIsTheRelayState"})
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
@@ -29,7 +29,7 @@ func TestIDPInitiatedWrappedNotExistIsUnknownServiceProvider(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, "https://sp.example.com/saml2/metadata", "ThisIsTheRelayState")
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: "https://sp.example.com/saml2/metadata", RelayState: "ThisIsTheRelayState"})
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
@@ -74,7 +74,7 @@ func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, test.SP.MetadataURL.String(), "")
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
 
 	assert.Equal(t, http.StatusOK, w.Code)
 

@@ -528,7 +528,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		test.Config().Observer = logObserver(logs)
 
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), test.SP.MetadataURL.String(), "")
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
 		assert.Equal(t, w.Code, http.StatusInternalServerError)
 		assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 		assert.Contains(t, logs.String(), "has no encryption key")
@@ -689,7 +689,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), test.SP.MetadataURL.String(), "")
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
 		require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
 		doc, _ := postedResponse(t, w.Body.String())

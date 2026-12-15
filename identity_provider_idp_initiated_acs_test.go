@@ -1,0 +1,142 @@
+package saml
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestServeIDPInitiatedChoosesACS(t *testing.T) {
+	testCases := []struct {
+		name     string
+		request  IDPInitiatedRequest
+		location string
+		binding  string
+	}{
+		{"Default", IDPInitiatedRequest{}, tenantACSA, HTTPPostBinding},
+		{"Index", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(2)}, tenantACSB, HTTPPostBinding},
+		{"IndexOfSimpleSign", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(3)}, tenantACSC, HTTPPostSimpleSignBinding},
+		{"URL", IDPInitiatedRequest{AssertionConsumerServiceURL: tenantACSB}, tenantACSB, HTTPPostBinding},
+		{"URLAndBinding", IDPInitiatedRequest{AssertionConsumerServiceURL: tenantACSB, ProtocolBinding: HTTPPostSimpleSignBinding}, tenantACSB, HTTPPostSimpleSignBinding},
+		{"Binding", IDPInitiatedRequest{ProtocolBinding: HTTPPostSimpleSignBinding}, tenantACSC, HTTPPostSimpleSignBinding},
+		{"BindingOfDefault", IDPInitiatedRequest{ProtocolBinding: HTTPPostBinding}, tenantACSA, HTTPPostBinding},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, events := idpInitiatedACSTestIDP(t)
+
+			w := idpInitiatedACSServe(test, tc.request)
+			require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
+
+			assert.Contains(t, w.Body.String(), `action="`+tc.location+`"`)
+
+			doc, _ := postedResponse(t, w.Body.String())
+			assert.Equal(t, doc.Root().SelectAttrValue("Destination", ""), tc.location)
+			assert.Equal(t, doc.Root().SelectAttrValue("InResponseTo", ""), "")
+
+			require.Len(t, *events, 1)
+			assert.Equal(t, (*events)[0].Kind, EventIDPInitiatedSSO)
+			assert.Nil(t, (*events)[0].Err)
+
+			if tc.binding == HTTPPostSimpleSignBinding {
+				assert.Contains(t, w.Body.String(), `name="Signature"`)
+			} else {
+				assert.NotContains(t, w.Body.String(), `name="Signature"`)
+			}
+
+			responseXML, err := doc.WriteToBytes()
+			require.NoError(t, err)
+
+			acs, err := url.Parse(tc.location)
+			require.NoError(t, err)
+
+			test.SP.AcsURL, test.SP.AllowIDPInitiated = *acs, true
+
+			_, err = test.SP.ParseXMLResponse(responseXML, nil, *acs)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestServeIDPInitiatedRefusesACSThatCannotBeUsed(t *testing.T) {
+	testCases := []struct {
+		name    string
+		request IDPInitiatedRequest
+	}{
+		{"UnknownIndex", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(9)}},
+		{"NegativeIndex", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(-1)}},
+		{"IndexOutOfRange", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(65536 + 2)}},
+		{"IndexOfUnsupportedBinding", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(4)}},
+		{"IndexOfInsecureEndpoint", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(5)}},
+		{"IndexWithURL", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(2), AssertionConsumerServiceURL: tenantACSB}},
+		{"IndexWithBinding", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(2), ProtocolBinding: HTTPPostBinding}},
+		{"UnknownURL", IDPInitiatedRequest{AssertionConsumerServiceURL: "https://evil.example.com/acs"}},
+		{"URLOfUnsupportedBinding", IDPInitiatedRequest{AssertionConsumerServiceURL: tenantACSD}},
+		{"URLOfInsecureEndpoint", IDPInitiatedRequest{AssertionConsumerServiceURL: tenantACSInsecure}},
+		{"URLWithOtherBinding", IDPInitiatedRequest{AssertionConsumerServiceURL: tenantACSC, ProtocolBinding: HTTPPostBinding}},
+		{"UnsupportedBinding", IDPInitiatedRequest{ProtocolBinding: HTTPRedirectBinding}},
+		{"ArtifactBindingWithoutResolution", IDPInitiatedRequest{ProtocolBinding: HTTPArtifactBinding}},
+		{"UnknownBinding", IDPInitiatedRequest{ProtocolBinding: "urn:example:binding"}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, events := idpInitiatedACSTestIDP(t)
+			test.Config().AssertionMaker = refusingAssertionMaker{t}
+
+			w := idpInitiatedACSServe(test, tc.request)
+			assert.Equal(t, w.Code, http.StatusBadRequest)
+			assert.NotContains(t, w.Body.String(), "SAMLResponse")
+
+			require.Len(t, *events, 1)
+			require.NotNil(t, (*events)[0].Err)
+			assert.Equal(t, (*events)[0].Err.ErrorField, ErrNoResponseEndpoint.ErrorField)
+		})
+	}
+}
+
+func TestServeIDPInitiatedWithoutUsableDefaultACS(t *testing.T) {
+	test, _ := idpInitiatedACSTestIDP(t, tenantACS[3], tenantACS[4])
+	test.Config().AssertionMaker = refusingAssertionMaker{t}
+
+	w := idpInitiatedACSServe(test, IDPInitiatedRequest{})
+	assert.Equal(t, w.Code, http.StatusInternalServerError)
+	assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
+}
+
+func idpInitiatedACSTestIDP(t *testing.T, acs ...IndexedEndpoint) (*IdentityProviderTest, *[]Event) {
+	t.Helper()
+
+	if len(acs) == 0 {
+		acs = tenantACS
+	}
+
+	test := insecureEndpointTestIDP(t, acs...)
+	useSessionProvider(&test.IDP, &mockSessionProvider{
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+			return &Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice"}
+		},
+	})
+
+	var events []Event
+
+	test.Config().Observer = ObserverFunc(func(_ context.Context, event Event) { events = append(events, event) })
+
+	return test, &events
+}
+
+func idpInitiatedACSServe(test *IdentityProviderTest, request IDPInitiatedRequest) *httptest.ResponseRecorder {
+	request.ServiceProviderID, request.RelayState = test.SP.MetadataURL.String(), "tenant"
+
+	w := httptest.NewRecorder()
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), request)
+
+	return w
+}

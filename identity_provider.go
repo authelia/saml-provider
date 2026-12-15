@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -1281,11 +1282,37 @@ func (req *IdpAuthnRequest) writeError(w http.ResponseWriter, err error) error {
 	return writeErr
 }
 
-// ServeIDPInitiated handes an IDP-initiated authorization request. Requests of this
-// type require us to know a registered service provider and (optionally) the RelayState
-// that will be passed to the application. A RelayState that is longer than MaxRelayStateLength is
-// refused with 400 Bad Request, unless AllowLongRelayState is set.
-func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Request, serviceProviderID string, relayState string) {
+// IDPInitiatedRequest is what the identity provider is asked to send by ServeIDPInitiated: an assertion for the
+// service provider with ServiceProviderID, delivered to one of its assertion consumer services.
+type IDPInitiatedRequest struct {
+	// ServiceProviderID is the entity ID of the registered service provider.
+	ServiceProviderID string
+
+	// RelayState is passed to the service provider with the Response, and may be empty. One that is longer than
+	// MaxRelayStateLength is refused with 400 Bad Request, unless AllowLongRelayState is set.
+	RelayState string
+
+	// AssertionConsumerServiceIndex, AssertionConsumerServiceURL and ProtocolBinding choose the assertion consumer
+	// service of the metadata that the Response is sent to, as the attributes of the same names do in an
+	// AuthnRequest (SAMLCore §3.4.1), for a service provider with several endpoints, such as one for each tenant
+	// behind one entity ID. They are all optional, and with none the default endpoint is used (SAMLMeta §2.2.3).
+	//
+	// The index names the endpoint with that index, and can't be given with either of the others. The URL names the
+	// first endpoint at that location, and the binding limits the endpoints to those of that binding, which must be
+	// one that the identity provider can send the Response with: HTTP-POST, HTTP-POST-SimpleSign, or HTTP-Artifact
+	// if it has an ArtifactResolutionURL. A binding alone means the default endpoint among those of the binding. An
+	// endpoint that is chosen is still refused if it is insecure (see AllowInsecureServiceProviderEndpoints). If no
+	// endpoint matches, nothing is sent, and the request fails with 400 Bad Request.
+	AssertionConsumerServiceIndex *int
+	AssertionConsumerServiceURL   string
+	ProtocolBinding               string
+}
+
+// ServeIDPInitiated handles an IDP-initiated authorization request: it sends an assertion for the principal of the
+// session to the service provider and endpoint that request names, with its RelayState.
+func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Request, request IDPInitiatedRequest) {
+	serviceProviderID, relayState := request.ServiceProviderID, request.RelayState
+
 	req := &IdpAuthnRequest{
 		IDP:                   idp,
 		HTTPRequest:           r,
@@ -1328,9 +1355,16 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// Find an ACS endpoint that we can use. Insecure endpoints are skipped, and if there is no other
-	// the request fails here, before any assertion is made.
-	if err := req.useDefaultACSEndpoint(); err != nil {
+	// Find an ACS endpoint that we can use, before any assertion is made. An endpoint that the request names is
+	// refused if it is insecure, whereas insecure endpoints are skipped in choosing the default.
+	if request.choosesEndpoint() {
+		if err := req.useChosenACSEndpoint(request); err != nil {
+			fail(ErrNoResponseEndpoint.WithHTTPStatus(http.StatusBadRequest).
+				WithDebugf("cannot find the chosen assertion consumer service for %s: %v", serviceProviderID, err).WithWrap(err))
+
+			return
+		}
+	} else if err := req.useDefaultACSEndpoint(req.acsBindings()); err != nil {
 		fail(ErrNoResponseEndpoint.WithHTTPStatus(http.StatusInternalServerError).
 			WithDebugf("cannot find assertion consumer service for %s: %v", serviceProviderID, err).WithWrap(err))
 
@@ -1913,24 +1947,59 @@ func (req *IdpAuthnRequest) getACSEndpoint() error {
 			return os.ErrNotExist
 		}
 
-		return req.useDefaultACSEndpoint()
+		return req.useDefaultACSEndpoint(req.acsBindings())
 	}
 
 	if index != "" || location != "" {
-		return req.useRequestedACSEndpoint(index, location)
+		return req.useRequestedACSEndpoint(req.acsBindings(), index, location)
 	}
 
 	// Some service providers, like the Microsoft Azure AD service provider, issue
 	// assertion requests that don't specify an ACS url at all.
-	return req.useDefaultACSEndpoint()
+	return req.useDefaultACSEndpoint(req.acsBindings())
+}
+
+// choosesEndpoint reports whether the request names an assertion consumer service.
+func (request IDPInitiatedRequest) choosesEndpoint() bool {
+	return request.AssertionConsumerServiceIndex != nil || request.AssertionConsumerServiceURL != "" || request.ProtocolBinding != ""
+}
+
+// useChosenACSEndpoint selects the endpoint that the IDPInitiatedRequest names, as described there.
+func (req *IdpAuthnRequest) useChosenACSEndpoint(request IDPInitiatedRequest) error {
+	index, location, binding := request.AssertionConsumerServiceIndex, request.AssertionConsumerServiceURL, request.ProtocolBinding
+
+	if index != nil && (location != "" || binding != "") {
+		return errors.New("an AssertionConsumerServiceIndex can't be given with an AssertionConsumerServiceURL or ProtocolBinding")
+	}
+
+	bindings := req.responseBindings()
+
+	if binding != "" {
+		if !slices.Contains(bindings, binding) {
+			return fmt.Errorf("the identity provider can't send the response with the binding %q", binding)
+		}
+
+		bindings = []string{binding}
+	}
+
+	switch {
+	case index != nil:
+		if *index < 0 || *index > math.MaxUint16 {
+			return fmt.Errorf("the AssertionConsumerServiceIndex %d is not an unsigned short: %w", *index, os.ErrNotExist)
+		}
+
+		return req.useRequestedACSEndpoint(bindings, strconv.Itoa(*index), "")
+	case location != "":
+		return req.useRequestedACSEndpoint(bindings, "", location)
+	default:
+		return req.useDefaultACSEndpoint(bindings)
+	}
 }
 
 // useRequestedACSEndpoint selects the endpoint that the request names by index or location, among those
-// with one of acsBindings. Several endpoints may share a location with different bindings, in which case
+// with one of bindings. Several endpoints may share a location with different bindings, in which case
 // the first in the metadata is used.
-func (req *IdpAuthnRequest) useRequestedACSEndpoint(index, location string) error {
-	bindings := req.acsBindings()
-
+func (req *IdpAuthnRequest) useRequestedACSEndpoint(bindings []string, index, location string) error {
 	// The index is an xs:unsignedShort, so "01" and " 1 " name index 1.
 	var number int
 
@@ -1965,7 +2034,7 @@ func (req *IdpAuthnRequest) useRequestedACSEndpoint(index, location string) erro
 	return os.ErrNotExist
 }
 
-// useDefaultACSEndpoint selects the default endpoint among those with one of acsBindings, as defined by
+// useDefaultACSEndpoint selects the default endpoint among those with one of bindings, as defined by
 // SAMLMetadata §2.2.3: the first with isDefault set to true, otherwise the first without isDefault set to
 // false, otherwise the first.
 //
@@ -1974,9 +2043,7 @@ func (req *IdpAuthnRequest) useRequestedACSEndpoint(index, location string) erro
 // are. So a service provider which lists an http endpoint as the default, alongside an https one,
 // receives the response at the https endpoint. If every such endpoint is insecure it returns an
 // error which wraps ErrInsecureEndpoint.
-func (req *IdpAuthnRequest) useDefaultACSEndpoint() error {
-	bindings := req.acsBindings()
-
+func (req *IdpAuthnRequest) useDefaultACSEndpoint(bindings []string) error {
 	preference := func(endpoint IndexedEndpoint) int {
 		switch {
 		case endpoint.IsDefault == nil:

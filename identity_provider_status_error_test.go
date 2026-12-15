@@ -293,7 +293,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		useSession(test)
 
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), test.SP.MetadataURL.String(), "")
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
 		assert.Equal(t, w.Code, http.StatusOK)
 
 		event := lastEvent(t, test)
@@ -304,7 +304,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		test.Events.Reset()
 
 		w = httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), "https://unknown.example.com", "")
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: "https://unknown.example.com"})
 		assert.Equal(t, w.Code, http.StatusNotFound)
 
 		event = lastEvent(t, test)

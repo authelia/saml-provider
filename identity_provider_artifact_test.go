@@ -676,8 +676,7 @@ func TestServeIDPInitiatedDeliversResponseByArtifact(t *testing.T) {
 	artifactACSMetadata(test, IndexedEndpoint{Binding: HTTPArtifactBinding, Location: "https://sp.example.com/saml2/acs", Index: 1})
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil),
-		test.SP.MetadataURL.String(), "ThisIsTheRelayState")
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
 
 	form := postedArtifact(t, w)
 	assert.Equal(t, form.Get("RelayState"), "ThisIsTheRelayState")

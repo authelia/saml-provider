@@ -96,7 +96,7 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/idp-initiated", nil)
-		test.IDP.ServeIDPInitiated(w, r, test.SP.MetadataURL.String(), "")
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
 		assert.Equal(t, w.Code, http.StatusNotFound)
 	})
 
