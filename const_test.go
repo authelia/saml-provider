@@ -1445,3 +1445,9 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 var testNow = func() time.Time { return time.Now().UTC() }
 
 const messageTraceSSOURL = "https://idp.example.com/saml/sso"
+
+const (
+	settingsEntityID = "https://sp.example.com/saml"
+	settingsACS      = "https://sp.example.com/saml/acs"
+	settingsSLO      = "https://sp.example.com/saml/slo"
+)
