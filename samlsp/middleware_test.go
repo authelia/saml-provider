@@ -235,10 +235,7 @@ func TestMiddlewareRequireAccountBadCreds(t *testing.T) {
 
 func TestMiddlewareRequireAccountExpiredCreds(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	testNow = func() time.Time {
-		rv, _ := time.Parse("Mon Jan 2 15:04:05 UTC 2006", "Mon Dec 1 01:31:21 UTC 2115")
-		return rv
-	}
+	setTestNow(t, time.Date(2115, time.December, 1, 1, 31, 21, 0, time.UTC))
 
 	handler := test.Middleware.RequireAccount(
 		http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
@@ -571,10 +568,9 @@ func (tr *testRandomReader) Read(p []byte) (n int, err error) {
 
 func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
 	test := MiddlewareTest{}
-	testNow = func() time.Time {
-		rv, _ := time.Parse("Mon Jan 2 15:04:05.999999999 MST 2006", "Mon Dec 1 01:57:09.123456789 UTC 2015")
-		return rv
-	}
+
+	setTestNow(t, time.Date(2015, time.December, 1, 1, 57, 9, 123456789, time.UTC))
+
 	saml.RandReader = &testRandomReader{}
 
 	test.AuthnRequest = golden.Get(t, "authn_request.url")

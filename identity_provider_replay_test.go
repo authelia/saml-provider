@@ -696,14 +696,11 @@ func TestLogoutFailsClosedWhenStoreFails(t *testing.T) {
 func replayTestClock(t *testing.T) func(time.Duration) {
 	t.Helper()
 
-	previous := testNow
-
-	t.Cleanup(func() { testNow = previous })
-
 	var offset atomic.Int64
 
 	start := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
-	testNow = func() time.Time { return start.Add(time.Duration(offset.Load())) }
+
+	setTestClock(t, func() time.Time { return start.Add(time.Duration(offset.Load())) })
 
 	return func(d time.Duration) { offset.Add(int64(d)) }
 }

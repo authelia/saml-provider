@@ -23,7 +23,7 @@ func TestParseResponseRejectsExpiredResponseWithUnusedDeclarations(t *testing.T)
 	test, body := signedResponseForSP(t)
 	issued := testNow()
 	later := issued.Add(10 * time.Hour)
-	testNow = func() time.Time { return later }
+	setTestNow(t, later)
 
 	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 	require.True(t, err != nil, "the response must have expired for this test to mean anything")
@@ -69,7 +69,7 @@ func TestParseResponseAcceptsUnusedDeclarationsThatChangeNothing(t *testing.T) {
 
 func TestValidateLogoutResponseRejectsDestinationInUnusedDeclaration(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	testNow = time.Now
+	setTestClock(t, time.Now)
 
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
@@ -151,7 +151,8 @@ func TestParseResponseChecksAssertionOnlySignature(t *testing.T) {
 	unsigned, err = doc.WriteToString()
 	require.NoError(t, err)
 
-	testNow = func() time.Time { return later }
+	setTestNow(t, later)
+
 	_, err = test.SP.ParseXMLResponse([]byte(unsigned), []string{"id-request"}, test.SP.AcsURL)
 	require.True(t, err != nil, "the assertion must have expired for this test to mean anything")
 
@@ -176,7 +177,7 @@ func TestParseResponseKeepsAttributeValueTypes(t *testing.T) {
 
 func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	testNow = time.Now
+	setTestClock(t, time.Now)
 
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
@@ -207,7 +208,7 @@ func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *
 func TestParseResponseRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	later := testNow().Add(10 * time.Hour)
-	testNow = func() time.Time { return later }
+	setTestNow(t, later)
 
 	body = useInSignature(t, body, "IssueInstant")
 	body = addAttributes(t, body, "<samlp:Response ", `xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`)
@@ -432,7 +433,7 @@ func useInSignature(t *testing.T, body, prefix string) string {
 func logoutResponseWithDeclarationUsedInSignature(t *testing.T) (*IdentityProviderTest, string) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	testNow = time.Now
+	setTestClock(t, time.Now)
 
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")

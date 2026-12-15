@@ -116,7 +116,7 @@ func TestIDPEncryptionCertificateRejectionDoesNotFallBack(t *testing.T) {
 }
 
 func TestIDPEncryptionCertificateElliptic(t *testing.T) {
-	now := testNow()
+	now := fixtureNow
 
 	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	require.NoError(t, err)

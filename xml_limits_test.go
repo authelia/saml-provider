@@ -109,10 +109,7 @@ func TestSPArtifactResponseRefusedOverXMLLimits(t *testing.T) {
 	for _, m := range xmlLimitMutations {
 		t.Run(m.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			testNow = func() time.Time {
-				rv, _ := time.Parse(timeFormat, "2021-08-17T10:26:57Z")
-				return rv
-			}
+			setTestNow(t, time.Date(2021, time.August, 17, 10, 26, 57, 0, time.UTC))
 
 			sp := ServiceProvider{
 				Clock:       testClock{},

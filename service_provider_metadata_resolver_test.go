@@ -1063,10 +1063,7 @@ func newResolverTest(t *testing.T) *resolverTest {
 
 	clock := newFakeClockAt(time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC))
 
-	previous := testNow
-	testNow = clock.Now
-
-	t.Cleanup(func() { testNow = previous })
+	setTestClock(t, clock.Now)
 
 	_, cert := negotiationKey()
 

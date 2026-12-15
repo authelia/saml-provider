@@ -344,7 +344,7 @@ func TestMetadataExtensionsOfAnAggregate(t *testing.T) {
 }
 
 func TestSignedMetadataWithExtensionsFromAFederationIsVerified(t *testing.T) {
-	testNow = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	setTestNow(t, time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC))
 
 	_, cert := negotiationKey()
 	verifier := &MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{cert}}

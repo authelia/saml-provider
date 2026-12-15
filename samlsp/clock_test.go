@@ -1,9 +1,22 @@
 package samlsp
 
-import "time"
+import (
+	"testing"
+	"time"
+)
 
 type testClock struct{}
 
 func (testClock) Now() time.Time {
 	return testNow()
+}
+
+func setTestNow(t testing.TB, now time.Time) {
+	t.Helper()
+
+	previous := testNow
+
+	t.Cleanup(func() { testNow = previous })
+
+	testNow = func() time.Time { return now }
 }

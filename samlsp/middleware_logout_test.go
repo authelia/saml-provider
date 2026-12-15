@@ -108,7 +108,7 @@ func TestLateAssertionOfAnEndedSessionIsRefused(t *testing.T) {
 
 	logout := testNow().Truncate(time.Millisecond)
 
-	advanceTestNow(time.Minute)
+	advanceTestNow(t, time.Minute)
 
 	assert.ErrorIs(t, create(logout, "one"), ErrSessionEnded)
 	assert.ErrorIs(t, create(logout.Add(-time.Minute), "one"), ErrSessionEnded)
@@ -122,7 +122,7 @@ func TestLogoutEndsASessionWhoseAssertionHasALaterClock(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "https://15661444.ngrok.io/saml2/acs", nil)
 	require.NoError(t, f.Middleware.Session.CreateSession(w, r, f.assertion("alice", "one", testNow().Add(time.Minute))))
-	advanceTestNow(time.Second)
+	advanceTestNow(t, time.Second)
 	f.serve(f.send(t, saml.SOAPBinding, f.logoutRequest(t, "alice", "one")))
 
 	assert.False(t, f.loggedIn(t, w.Result().Cookies()[0]))
@@ -449,7 +449,7 @@ func TestHandleStartLogoutAllowsAnotherLogin(t *testing.T) {
 	f := newLogoutFixture(t)
 	f.startLogout(f.login(t, "alice", "one"))
 
-	advanceTestNow(time.Second)
+	advanceTestNow(t, time.Second)
 
 	later := testNow()
 	w := httptest.NewRecorder()
@@ -808,9 +808,10 @@ func hiddenFields(body string) map[string]string {
 	return fields
 }
 
-func advanceTestNow(by time.Duration) {
-	now := testNow().Add(by)
-	testNow = func() time.Time { return now }
+func advanceTestNow(t *testing.T, by time.Duration) {
+	t.Helper()
+
+	setTestNow(t, testNow().Add(by))
 }
 
 func newLogoutTestKey(t *testing.T) (*ecdsa.PrivateKey, *x509.Certificate) {

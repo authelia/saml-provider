@@ -59,7 +59,7 @@ func TestIDPAssertionLifetimeShorterThanItsPrecision(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().MaxClockSkew = -1
 	now := testNow().Add(600 * time.Microsecond)
-	testNow = func() time.Time { return now }
+	setTestNow(t, now)
 
 	test.Config().AssertionLifetime = 500 * time.Microsecond
 	_, err := lifetimeAssertion(t, test)
@@ -75,7 +75,7 @@ func TestIDPAssertionLifetimeOfItsPrecision(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().MaxClockSkew = tc.skew
 			now := testNow().Add(600 * time.Microsecond)
-			testNow = func() time.Time { return now }
+			setTestNow(t, now)
 
 			test.Config().AssertionLifetime = tc.lifetime
 			req, err := lifetimeAssertion(t, test)

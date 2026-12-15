@@ -30,7 +30,7 @@ func TestIdentityProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 				require.NoError(t, send(t, test, &test.SP))
 
-				testNow = FixedClock(outside(test.SPCertificate)).Now
+				setTestNow(t, outside(test.SPCertificate))
 
 				assert.Error(t, send(t, test, &test.SP))
 
@@ -98,7 +98,7 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 				configure(&test.SP, test.Certificate)
 				require.NoError(t, parseSignedResponse(&test.SP, body))
 
-				testNow = FixedClock(outside(test.Certificate)).Now
+				setTestNow(t, outside(test.Certificate))
 
 				assert.ErrorContains(t, parseSignedResponse(&test.SP, body), "Cert is not valid at this time")
 
@@ -109,14 +109,14 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 			t.Run("redirect/"+pin+"/"+name, func(t *testing.T) {
 				f := newLogoutResponseFixture(t)
-				testNow = FixedClock(f.cert.NotBefore.Add(time.Hour)).Now
+				setTestNow(t, f.cert.NotBefore.Add(time.Hour))
 				f.sp.IgnoreSigningCertificateValidityPeriod = false
 				f.sp.MaxClockSkew = 100 * 365 * 24 * time.Hour
 
 				configure(&f.sp, f.cert)
 				require.NoError(t, f.validate(f.signed(t, "")))
 
-				testNow = FixedClock(outside(f.cert)).Now
+				setTestNow(t, outside(f.cert))
 
 				assert.Error(t, f.validate(f.signed(t, "")))
 

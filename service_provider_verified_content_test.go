@@ -33,7 +33,7 @@ func TestParseResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testin
 		t.Run(prefix, func(t *testing.T) {
 			test, body := signedResponseForSP(t)
 			later := testNow().Add(10 * time.Hour)
-			testNow = func() time.Time { return later }
+			setTestNow(t, later)
 			altered := rebindSignaturePrefix(t, body, "<samlp:Response ",
 				`xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`, "IssueInstant", prefix)
 
@@ -61,7 +61,8 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 
 	altered := rebindSignaturePrefix(t, unsigned, "<saml:Assertion ", `xmlns:IssueInstant="`+now+`"`, "IssueInstant", "ds")
 
-	testNow = func() time.Time { return later }
+	setTestNow(t, later)
+
 	_, err = test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
 
 	invalid, ok := errors.AsType[*InvalidResponseError](err)
@@ -132,7 +133,7 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	require.NoError(t, parse(signedBody))
 
 	later := issued.Add(10 * time.Hour)
-	testNow = func() time.Time { return later }
+	setTestNow(t, later)
 	altered := addAttributes(t, signedBody, "<samlp:ArtifactResponse ", `xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`)
 
 	err = parse(altered)
@@ -234,7 +235,7 @@ func rebindSignaturePrefix(t *testing.T, body, rootPrefix, attributes, used, pre
 func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTest, string) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	testNow = time.Now
+	setTestClock(t, time.Now)
 
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
