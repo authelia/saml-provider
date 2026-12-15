@@ -810,7 +810,7 @@ func (req *artifactResolveRequest) checkRequestStage() error {
 
 	// SAMLBind §3.2 doesn't require a Destination on SOAP, but one that is present must be this endpoint.
 	if destination := urlString(req.IDP.Config.GetArtifactResolutionURL(requestContext(req.HTTPRequest))); req.Request.Destination != "" && req.Request.Destination != destination {
-		return artifactNotResolved("the request of %s has the destination %q, not %q", issuer, req.Request.Destination, destination)
+		return artifactNotResolved("the request of %s has the destination %q, not %q", issuer, untrustedValue(req.Request.Destination), destination)
 	}
 
 	return nil

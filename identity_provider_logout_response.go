@@ -142,7 +142,7 @@ func (resp *IdpLogoutResponse) checkResponse(state *LogoutState, entityID string
 	}
 
 	if resp.binding != SOAPBinding && resp.Response.Destination != "" && resp.Response.Destination != urlString(resp.IDP.Config.GetLogoutURL(requestContext(resp.HTTPRequest))) {
-		return fmt.Errorf("expected destination to be %q, not %q", urlString(resp.IDP.Config.GetLogoutURL(requestContext(resp.HTTPRequest))), resp.Response.Destination)
+		return fmt.Errorf("expected destination to be %q, not %q", urlString(resp.IDP.Config.GetLogoutURL(requestContext(resp.HTTPRequest))), untrustedValue(resp.Response.Destination))
 	}
 
 	return resp.IDP.clockSkew(requestContext(resp.HTTPRequest)).checkIssueInstant("response", resp.Response.IssueInstant, resp.Now, resp.IDP.maxIssueDelay(requestContext(resp.HTTPRequest)))

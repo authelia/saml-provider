@@ -353,6 +353,12 @@ func (s requestState) event(kind EventKind, err error) Event {
 		SigningKeyID:    s.signingKeyID,
 	}
 
+	// Until the requester is established its entity ID is the Issuer of the message, which anyone can make as long
+	// as the request allows.
+	if !s.verified {
+		event.ServiceProvider = untrustedValue(event.ServiceProvider)
+	}
+
 	if err != nil {
 		event.Outcome, event.Err = OutcomeFailure, ToStatusError(err)
 	}

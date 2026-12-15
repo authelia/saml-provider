@@ -1485,7 +1485,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 			// Historically, we checked against the SP's ACS URL instead of currentURL, which is usually the same but may differ in query params.
 			// To mitigate the risk of switching to comparing against currentURL, we still allow it if the ACS URL matches, even if the current URL doesn't.
 			if response.Destination != currentURL.String() && response.Destination != sp.AcsURL.String() {
-				return nil, responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", response.Destination, currentURL.String(), sp.AcsURL.String()))
+				return nil, responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", untrustedValue(response.Destination), currentURL.String(), sp.AcsURL.String()))
 			}
 		}
 

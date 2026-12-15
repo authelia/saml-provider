@@ -165,7 +165,9 @@ func canonicalPrep(el *etree.Element, strip bool, comments bool) (*etree.Element
 	// The prefixes that the ancestors of el declare, which its attributes may have.
 	outer, _ := getParentNamespaceAndXmlAttributes(el)
 
-	return canonicalPrepInner(el, make(map[string]string), outer, strip, comments)
+	// The element is copied once, and canonicalPrepInner changes the copy in place. A copy at each level would copy
+	// every subtree again, which takes time in the product of the number of elements and the depth.
+	return canonicalPrepInner(el.Copy(), make(map[string]string), outer, strip, comments)
 }
 
 // canonicalPrepSerialize serializes el in inclusive canonical form.
@@ -182,7 +184,7 @@ func canonicalPrepInner(el *etree.Element, seenSoFar, outer map[string]string, s
 	_seenSoFar := make(map[string]string)
 	maps.Copy(_seenSoFar, seenSoFar)
 
-	ne := el.Copy()
+	ne := el
 
 	if err := etreeutils.SortAttrs(ne.Attr, prefixNamespaces(ne, seenSoFar, outer)); err != nil {
 		return nil, err

@@ -91,7 +91,7 @@ func (h protocolRequestHeader) checkRequestStage(skew clockSkew, maxAge time.Dur
 	// the caller has checked is present. SAMLBind §3.2 has no such requirement on SOAP, but a Destination that
 	// is present must be this endpoint (SAMLCore §3.2.1).
 	if h.Destination != "" && h.Destination != endpoint {
-		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", endpoint, h.Destination)
+		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", endpoint, untrustedValue(h.Destination))
 	}
 
 	return nil
@@ -122,7 +122,7 @@ func readFrontChannelRequest(r *http.Request) (signature detachedSignature, bind
 func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *etree.Element, detached detachedSignature, issuer string) (*EntityDescriptor, *etree.Element, error) {
 	metadata, err := idp.serviceProvider(r, issuer)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", issuer)
+		return nil, nil, ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(issuer))
 	} else if err != nil {
 		return nil, nil, ErrServerError.WithDebugf("cannot find service provider: %s", err).WithWrap(err)
 	}
