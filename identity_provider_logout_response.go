@@ -28,6 +28,10 @@ type IdpLogoutResponse struct {
 	// SimpleSignature is the signature of a response on the HTTP-POST-SimpleSign binding, or nil.
 	SimpleSignature *SimpleSignature
 
+	// participant is the index of the participant of the state that the response answers, once Validate has
+	// correlated it.
+	participant int
+
 	// binding is the binding the response arrived on. On SOAP it is the answer on the connection the identity
 	// provider opened to the service provider, so it has no Destination to check.
 	binding string
@@ -85,12 +89,14 @@ func NewIdpLogoutResponse(idp *IdentityProvider, r *http.Request) (*IdpLogoutRes
 	return resp, nil
 }
 
-// Validate checks the response against the outstanding request of state and returns nil only if it is a valid,
-// signed answer from that participant. A response on the SOAP binding may be unsigned when it comes back over TLS
+// Validate checks the response against the outstanding requests of state and returns nil only if it is a valid,
+// signed answer from the participant whose outstanding request it answers, by its InResponseTo. A response on the SOAP binding may be unsigned when it comes back over TLS
 // on the connection to the service provider (see verifySignature). Its status is not checked here. On the front channel an
-// error that wraps ErrLogoutResponseUncorrelated is not attributable to the current participant.
+// error that wraps ErrLogoutResponseUncorrelated is not attributable to any participant.
 func (resp *IdpLogoutResponse) Validate(state *LogoutState) error {
-	if state.Current < 0 || state.Current >= len(state.Participants) {
+	resp.participant = -1
+
+	if !state.outstanding() {
 		return fmt.Errorf("%w: there is no outstanding logout request", ErrLogoutResponseUncorrelated)
 	}
 
@@ -109,7 +115,12 @@ func (resp *IdpLogoutResponse) Validate(state *LogoutState) error {
 		return fmt.Errorf("%w: %w", ErrLogoutResponseUncorrelated, err)
 	}
 
-	entityID := state.Participants[state.Current].ServiceProviderEntityID
+	resp.participant = state.awaiting(resp.Response.InResponseTo)
+	if resp.participant < 0 {
+		return ErrLogoutResponseUncorrelated
+	}
+
+	entityID := state.Participants[resp.participant].ServiceProviderEntityID
 
 	if err := resp.checkResponse(state, entityID); err != nil {
 		return err
@@ -127,8 +138,8 @@ func (resp *IdpLogoutResponse) Validate(state *LogoutState) error {
 // The response is correlated with the outstanding request first, so that no other check can fail a participant on
 // account of a response that is not its own.
 func (resp *IdpLogoutResponse) checkResponse(state *LogoutState, entityID string) error {
-	// An empty ID is never outstanding, and must not match a response that omits InResponseTo.
-	if state.PendingRequestID == "" || resp.Response.InResponseTo != state.PendingRequestID {
+	// The response that a signature covers must answer the same participant as the one that was read.
+	if i := state.awaiting(resp.Response.InResponseTo); i < 0 || i != resp.participant {
 		return ErrLogoutResponseUncorrelated
 	}
 
@@ -214,11 +225,10 @@ func (resp *IdpLogoutResponse) verifySignature(state *LogoutState, entityID stri
 	return nil
 }
 
-// outcome records the result of resp on the current participant of state: Success for a Success top-level status,
+// outcome records the result of resp on participant, which it answers: Success for a Success top-level status,
 // otherwise Failed with the status code as Reason. A Success with a PartialLogout second-level status is Failed with
 // StatusPartialLogout as Reason, as the participant reports that it left something logged in (SAMLCore §3.7.3.2).
-func (resp *IdpLogoutResponse) outcome(state *LogoutState) {
-	participant := &state.Participants[state.Current]
+func (resp *IdpLogoutResponse) outcome(participant *LogoutParticipant) {
 	code := resp.Response.Status.StatusCode
 
 	switch {
@@ -229,6 +239,8 @@ func (resp *IdpLogoutResponse) outcome(state *LogoutState) {
 	default:
 		participant.Outcome, participant.Reason = LogoutOutcomeSuccess, ""
 	}
+
+	participant.RequestID = ""
 }
 
 // statusError returns nil if the status of the response is a plain success, and otherwise the error for the status

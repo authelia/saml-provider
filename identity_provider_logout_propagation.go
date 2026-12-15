@@ -141,7 +141,7 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 		}
 
 		if current < 0 {
-			return idp.finishLogout(w, r, provider, state)
+			return idp.finishLogout(w, r, provider, state, false)
 		}
 
 		participant := &state.Participants[current]
@@ -182,8 +182,7 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 
-		state.Current = current
-		state.PendingRequestID = request.ID
+		participant.RequestID = request.ID
 
 		if err = saveLogoutState(r, provider, state); errors.Is(err, ErrLogoutStateConflict) {
 			return err
@@ -264,7 +263,7 @@ func (idp *IdentityProvider) abandonLogout(r *http.Request, state *LogoutState, 
 		}
 	}
 
-	state.Current, state.PendingRequestID = -1, ""
+	state.clearRequests()
 }
 
 // skipLogoutParticipant marks participant Skipped with err as Reason, which is reported as an
@@ -487,8 +486,15 @@ func (idp *IdentityProvider) beginLogout(w http.ResponseWriter, r *http.Request,
 
 	idp.terminateLogoutSessions(w, r, sessionProvider, sessions, state, state.requestState())
 
-	// continueLogout saves the state again, with the result of the termination, before it writes.
-	if err = idp.continueLogout(w, r, stateProvider, state); err != nil {
+	// continueLogout and startParallelLogout save the state again, with the result of the termination, before they
+	// write.
+	if handler := idp.Config.GetParallelLogoutHandler(requestContext(r)); handler != nil {
+		err = idp.startParallelLogout(w, r, stateProvider, state, handler)
+	} else {
+		err = idp.continueLogout(w, r, stateProvider, state)
+	}
+
+	if err != nil {
 		idp.writeContinueLogoutError(w, r, state, err)
 	}
 
@@ -541,16 +547,21 @@ func (idp *IdentityProvider) terminateLogoutSessions(w http.ResponseWriter, r *h
 // The state is first saved with no outstanding request, so that of two requests which loaded the same revision only
 // one finishes the logout, and a stale copy can't save it again once it is deleted. It is deleted only if that save
 // succeeds: when the save fails for another reason the logout is still finished, so the browser isn't stranded, but
-// the stored state is left to expire, as it may be a newer revision which another request saved.
+// the stored state is left to expire, as it may be a newer revision which another request saved. If mustSave is set,
+// as it is for FinishParallelLogout, which any later request can call again, that save failure is instead returned
+// before anything is written, so the logout is finished once.
 //
 // This is where a propagated logout is reported to the Observer as an EventLogout, with the outcome that
 // IdpLogoutRequest.answer describes.
-func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request, provider LogoutStateProvider, state *LogoutState) error {
-	state.Current, state.PendingRequestID = -1, ""
+func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request, provider LogoutStateProvider, state *LogoutState, mustSave bool) error {
+	state.clearRequests()
+	state.Finished = true
 
 	switch err := saveLogoutState(r, provider, state); {
 	case errors.Is(err, ErrLogoutStateConflict):
 		return err
+	case err != nil && mustSave:
+		return fmt.Errorf("cannot save the logout state as finished: %w", err)
 	case err != nil:
 		idp.observe(r, state.requestState().warning(EventStore,
 			ErrServerError.WithDebugf("failed to save logout state before finishing, leaving it to expire: %s", err).WithWrap(err)))

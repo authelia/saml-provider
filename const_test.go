@@ -252,6 +252,8 @@ const (
 
 const propagationReturnURL = "https://idp.example.com/logged-out"
 
+const parallelLogoutTestLifetime = 5 * time.Minute
+
 const logoutResponseTestRequestID = "id-pending"
 
 const logoutTestSLOURL = "https://idp.example.com/saml/slo"

@@ -92,7 +92,7 @@ func TestNewLogoutStateID(t *testing.T) {
 	require.True(t, regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(a.ID))
 	require.True(t, a.ID != b.ID)
 	require.True(t, a.ExpireTime.Equal(now.Add(5*time.Minute)))
-	require.Equal(t, a.Current, -1)
+	require.Equal(t, outstandingIndex(a), -1)
 
 	custom := newLogoutState(context.Background(), &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, LogoutStateLifetime: time.Hour}}, nil, "")
 	require.True(t, custom.ExpireTime.Equal(now.Add(time.Hour)))
@@ -165,4 +165,22 @@ func logoutTestParticipants(base time.Time) []SessionParticipant {
 		{ServiceProviderEntityID: "B", NameID: y, SessionIndex: "1", IssueInstant: base.Add(3 * time.Second)},
 		{ServiceProviderEntityID: "A", NameID: z, SessionIndex: "3", IssueInstant: base.Add(4 * time.Second)},
 	}
+}
+
+func outstandingIndex(state *LogoutState) int {
+	for i := range state.Participants {
+		if state.Participants[i].RequestID != "" {
+			return i
+		}
+	}
+
+	return -1
+}
+
+func outstandingRequestID(state *LogoutState) string {
+	if i := outstandingIndex(state); i >= 0 {
+		return state.Participants[i].RequestID
+	}
+
+	return ""
 }

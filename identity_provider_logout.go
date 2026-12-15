@@ -784,31 +784,38 @@ func (idp *IdentityProvider) serveLogoutResponse(w http.ResponseWriter, r *http.
 		refuse(ErrLogoutNotFound.WithDebugf("cannot handle logout response: the logout expired at %s", state.ExpireTime))
 
 		return
-	case state.Current < 0 || state.Current >= len(state.Participants):
+	case !state.outstanding():
 		refuse(ErrLogoutNotFound.WithDebug("cannot handle logout response: the logout has no outstanding request"))
 
 		return
 	}
 
-	participant := &state.Participants[state.Current]
-
-	if err = resp.Validate(state); errors.Is(err, ErrLogoutResponseUncorrelated) {
-		// A stale or replayed response, such as one from an earlier participant, says nothing of the current one,
-		// which is left outstanding.
+	// A stale or replayed response, such as one from an earlier participant, says nothing of any participant, which
+	// is left outstanding.
+	err = resp.Validate(state)
+	if errors.Is(err, ErrLogoutResponseUncorrelated) {
 		refuse(statusErrorOr(err, ErrLogoutResponseUncorrelated))
 
 		return
-	} else if err != nil {
-		participant.Outcome, participant.Reason = LogoutOutcomeFailed, err.Error()
+	}
+
+	if state.Parallel {
+		idp.serveParallelLogoutResponse(w, r, provider, state, resp, err)
+
+		return
+	}
+
+	participant := &state.Participants[resp.participant]
+
+	if err != nil {
+		participant.Outcome, participant.Reason, participant.RequestID = LogoutOutcomeFailed, err.Error(), ""
 
 		idp.observeLogoutParticipant(r, state, participant, false, ErrInvalidResponse.WithDebugf("failed to validate logout response: %s", err).WithWrap(err))
 	} else {
-		resp.outcome(state)
+		resp.outcome(participant)
 
 		idp.observeLogoutParticipant(r, state, participant, true, resp.statusError())
 	}
-
-	state.PendingRequestID = ""
 
 	if err = idp.continueLogout(w, r, provider, state); err != nil {
 		idp.writeContinueLogoutError(w, r, state, err)

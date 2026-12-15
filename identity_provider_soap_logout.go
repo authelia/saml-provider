@@ -62,7 +62,7 @@ type soapLogoutExchange struct {
 
 // sendSOAPLogoutRequests logs the participants of the exchanges, which have a participant, metadata and endpoint, out
 // over SOAP and records the Outcome and Reason of each. A participant whose NameID must be encrypted and can't be is
-// Skipped. It leaves state.Current at -1 and PendingRequestID empty.
+// Skipped. It leaves none of them with an outstanding request.
 //
 // The requests are sent at the same time, so that each participant is contacted whatever becomes of the others, as
 // SAMLCore §3.7.3.2 says the session authority should, and so that the timeout of HTTPClient bounds them together.
@@ -107,7 +107,9 @@ func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *Logo
 		idp.observeLogoutParticipant(r, state, &state.Participants[exchange.participant], true, resp.statusError())
 	}
 
-	state.Current, state.PendingRequestID = -1, ""
+	for _, exchange := range exchanges {
+		state.Participants[exchange.participant].RequestID = ""
+	}
 }
 
 // prepareSOAPLogoutRequest makes and signs the request of exchange, and reports whether it can be sent. If not, the
@@ -147,8 +149,8 @@ func (idp *IdentityProvider) finishSOAPLogoutRequest(r *http.Request, state *Log
 		return nil, exchange.err
 	}
 
-	// Validate and outcome are of the outstanding request of the state.
-	state.Current, state.PendingRequestID = exchange.participant, exchange.requestID
+	// Validate correlates the response with the outstanding request of the participant.
+	state.Participants[exchange.participant].RequestID = exchange.requestID
 
 	resp := newSOAPLogoutResponse(idp, r, exchange.message, exchange.overTLS)
 	// It may have waited for the answers of the participants before it.
@@ -158,7 +160,7 @@ func (idp *IdentityProvider) finishSOAPLogoutRequest(r *http.Request, state *Log
 		return nil, fmt.Errorf("invalid logout response: %w", err)
 	}
 
-	resp.outcome(state)
+	resp.outcome(&state.Participants[resp.participant])
 
 	return resp, nil
 }

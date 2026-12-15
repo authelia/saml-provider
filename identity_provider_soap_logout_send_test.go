@@ -268,8 +268,8 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 
 			assert.Equal(t, state.Participants[0].Outcome, LogoutOutcomeFailed)
 			assert.Contains(t, state.Participants[0].Reason, tc.reason)
-			assert.Equal(t, state.Current, -1)
-			assert.Equal(t, state.PendingRequestID, "")
+			assert.Equal(t, outstandingIndex(state), -1)
+			assert.Equal(t, outstandingRequestID(state), "")
 
 			if tc.check != nil {
 				tc.check(t, recorder.Received())
@@ -613,8 +613,8 @@ func (f *propagationFixture) sendToB(t *testing.T) *LogoutState {
 	f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
 		[]*soapLogoutExchange{{participant: 0, metadata: f.b.Metadata(), endpoint: endpoint}})
 
-	assert.Equal(t, state.Current, -1)
-	assert.Equal(t, state.PendingRequestID, "")
+	assert.Equal(t, outstandingIndex(state), -1)
+	assert.Equal(t, outstandingRequestID(state), "")
 
 	return state
 }

@@ -159,6 +159,9 @@ type LogoutConfigProvider interface {
 	// GetLogoutResultHandler returns the LogoutResultHandler, as IdentityProviderConfig describes.
 	GetLogoutResultHandler(ctx context.Context) LogoutResultHandler
 
+	// GetParallelLogoutHandler returns the ParallelLogoutHandler, as IdentityProviderConfig describes.
+	GetParallelLogoutHandler(ctx context.Context) ParallelLogoutHandler
+
 	// GetLogoutNameIDValueOnly returns the LogoutNameIDValueOnly, as IdentityProviderConfig describes.
 	GetLogoutNameIDValueOnly(ctx context.Context) bool
 
