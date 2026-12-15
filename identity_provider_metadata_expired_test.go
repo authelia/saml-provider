@@ -1,0 +1,134 @@
+package saml
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/beevik/etree"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestIDPServiceProviderMetadataExpired(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	test.Store().ServiceProviderProvider = expiredMetadataProvider(test)
+
+	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil)
+
+	_, err := test.IDP.serviceProvider(r, test.SP.MetadataURL.String())
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.ErrorIs(t, err, ErrServiceProviderMetadataExpired)
+	assert.ErrorContains(t, err, test.SP.MetadataURL.String())
+
+	_, err = test.IDP.serviceProvider(r, "https://unknown.example.com")
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.NotErrorIs(t, err, ErrServiceProviderMetadataExpired)
+
+	events := test.Events.Events()
+	require.Len(t, events, 1)
+	assert.Equal(t, EventMetadataExpired, events[0].Kind)
+	assert.ErrorIs(t, events[0].Err, ErrUnknownServiceProvider)
+	assert.ErrorIs(t, events[0].Err, ErrServiceProviderMetadataExpired)
+}
+
+func TestIDPExpiredMetadataIsTheCauseOfAnUnknownServiceProvider(t *testing.T) {
+	testCases := map[string]func(t *testing.T, test *IdentityProviderTest, entityID string) error{
+		"authn request": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+			_, err := interopValidate(test, "")
+
+			return err
+		},
+		"idp initiated": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+			var handled *StatusError
+
+			test.Config().HTTPErrorHandler = func(w http.ResponseWriter, _ *http.Request, err *StatusError) {
+				handled = err
+
+				http.Error(w, "our own page", err.HTTPStatus())
+			}
+
+			w := httptest.NewRecorder()
+			test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), IDPInitiatedRequest{ServiceProviderID: entityID})
+			assert.Equal(t, http.StatusNotFound, w.Code)
+			require.NotNil(t, handled)
+
+			return handled
+		},
+		"logout request": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+			test.Config().LogoutURL = mustParseURL(logoutTestSLOURL)
+
+			el := unsignedTestLogoutRequest(t, test, logoutTestSLOURL)
+			el.FindElement("./Issuer").SetText(entityID)
+
+			req, err := NewIdpLogoutRequest(&test.IDP, postLogoutBody(elementBytes(t, el)))
+			require.NoError(t, err)
+
+			return req.Validate()
+		},
+		"front channel": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+			_, _, err := test.IDP.verifyFrontChannelRequester(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/nameid", nil), etree.NewElement("Request"), detachedSignature{}, entityID)
+
+			return err
+		},
+		"soap": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+			_, _, err := test.IDP.verifySOAPRequester(httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/soap", nil), etree.NewElement("Request"), entityID)
+
+			return err
+		},
+	}
+
+	for name, call := range testCases {
+		t.Run(name, func(t *testing.T) {
+			test := signatureTestIDP(t)
+			test.Store().ServiceProviderProvider = expiredMetadataProvider(test)
+
+			err := call(t, test, test.SP.MetadataURL.String())
+			assert.ErrorIs(t, err, ErrUnknownServiceProvider)
+			assert.ErrorIs(t, err, ErrServiceProviderMetadataExpired)
+
+			test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
+				GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return nil, os.ErrNotExist },
+			}
+
+			err = call(t, test, test.SP.MetadataURL.String())
+			assert.ErrorIs(t, err, ErrUnknownServiceProvider)
+			assert.NotErrorIs(t, err, ErrServiceProviderMetadataExpired)
+		})
+	}
+}
+
+func TestIDPNameIDMappingTargetWithExpiredMetadata(t *testing.T) {
+	test := NewIdentityProviderTest(t, applyKey)
+	test.Store().ServiceProviderProvider = expiredMetadataProvider(test)
+
+	target := test.SP.MetadataURL.String()
+	req := &IdpNameIDMappingRequest{
+		IDP:                     &test.IDP,
+		HTTPRequest:             httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/nameid-mapping", nil),
+		Request:                 NameIDMappingRequest{NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target}},
+		ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://other.example.com"},
+	}
+
+	_, err := test.IDP.nameIDMappingTarget(req.HTTPRequest, req)
+	assert.ErrorIs(t, err, ErrInvalidNameIDPolicy)
+	assert.ErrorIs(t, err, ErrServiceProviderMetadataExpired)
+}
+
+func expiredMetadataProvider(test *IdentityProviderTest) *mockServiceProviderProvider {
+	return &mockServiceProviderProvider{
+		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
+			metadata := test.SP.Metadata()
+			if serviceProviderID != metadata.EntityID {
+				return nil, os.ErrNotExist
+			}
+
+			metadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+
+			return metadata, nil
+		},
+	}
+}

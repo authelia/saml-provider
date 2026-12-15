@@ -159,6 +159,8 @@ func TestServeAssertionURIExpiredMetadata(t *testing.T) {
 	assert.Equal(t, EventAssertionURI, events[1].Kind)
 	assert.Equal(t, OutcomeFailure, events[1].Outcome)
 	assert.False(t, events[1].Verified)
+	assert.ErrorIs(t, events[1].Err, ErrUnknownServiceProvider)
+	assert.ErrorIs(t, events[1].Err, ErrServiceProviderMetadataExpired)
 }
 
 func TestServeAssertionURIWriteFails(t *testing.T) {

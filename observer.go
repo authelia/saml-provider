@@ -82,6 +82,15 @@ type Event struct {
 	NameIDFormat string
 	SessionIndex string
 
+	// MetadataSource is the source of metadata that an EventMetadataRefresh is about, as MetadataSourceStatus.Source
+	// names it: the URL, without its password, or the file of a source of a ServiceProviderMetadataResolver or of an
+	// IdentityProviderMetadataResolver, or the base URL of the responder of a ServiceProviderMetadataQuery, so that
+	// failures can be counted per source. It is empty for every other kind of event. ServiceProvider is then the
+	// service provider whose metadata was asked for, which is untrusted text, for a ServiceProviderMetadataQuery, and
+	// for a ServiceProviderMetadataResolver the one service provider that the source had when it was last loaded, if
+	// it had exactly one, which is Verified as it came from metadata that was. It is empty otherwise.
+	MetadataSource string
+
 	// Time is when the event happened.
 	Time time.Time
 }
@@ -114,6 +123,10 @@ func (e Event) String() string {
 		s += " session_index=" + logToken(e.SessionIndex)
 	}
 
+	if e.MetadataSource != "" {
+		s += " metadata_source=" + logToken(e.MetadataSource)
+	}
+
 	if e.Err != nil {
 		s += " error=" + fmt.Sprintf("%+v", e.Err)
 	}
@@ -122,8 +135,8 @@ func (e Event) String() string {
 }
 
 // LogValue implements [slog.LogValuer]. The value is a group with the keys kind, outcome, service_provider,
-// verified, request_id, signing_key_id and error, of which all but kind and outcome are left out when
-// they have no value. The error is the group that StatusError.LogValue returns.
+// verified, request_id, signing_key_id, subject, name_id_format, session_index, metadata_source and error, of which
+// all but kind and outcome are left out when they have no value. The error is the group that StatusError.LogValue returns.
 func (e Event) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.String("kind", string(e.Kind)),
@@ -152,6 +165,10 @@ func (e Event) LogValue() slog.Value {
 
 	if e.SessionIndex != "" {
 		attrs = append(attrs, slog.String("session_index", e.SessionIndex))
+	}
+
+	if e.MetadataSource != "" {
+		attrs = append(attrs, slog.String("metadata_source", e.MetadataSource))
 	}
 
 	if e.Err != nil {
@@ -192,6 +209,10 @@ func (e Event) Fields() map[string]any {
 
 	if e.SessionIndex != "" {
 		fields["session_index"] = e.SessionIndex
+	}
+
+	if e.MetadataSource != "" {
+		fields["metadata_source"] = e.MetadataSource
 	}
 
 	if e.Err != nil {

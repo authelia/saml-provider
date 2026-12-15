@@ -281,6 +281,27 @@ func TestIdentityProviderMetadataResolverRefreshes(t *testing.T) {
 	assert.Equal(t, idp2+"/sso", sp.GetSSOBindingLocation(HTTPRedirectBinding))
 }
 
+func TestIdentityProviderMetadataResolverReportsTheSourceOfAFailedRefresh(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(48*time.Hour)+` cacheDuration="PT1H"`)))
+	observer := &RecordingObserver{}
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier, Observer: observer})
+
+	require.NoError(t, resolver.Start(t.Context()))
+	rt.waitTimers(1)
+
+	server.set(func(s *metadataServer) { s.status = http.StatusBadGateway })
+	rt.clock.Advance(time.Hour)
+	rt.waitTimers(1)
+
+	events := observer.Events()
+	require.Len(t, events, 1)
+	assert.Equal(t, EventMetadataRefresh, events[0].Kind)
+	assert.Equal(t, server.URL, events[0].MetadataSource)
+	assert.Empty(t, events[0].ServiceProvider)
+	assert.False(t, events[0].Verified)
+}
+
 func TestIdentityProviderMetadataResolverFailure(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(time.Hour))))

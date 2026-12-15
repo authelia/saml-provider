@@ -160,6 +160,10 @@ type metadataSource struct {
 	// keepExpired keeps a snapshot that has expired, for a caller that decides about that itself.
 	keepExpired bool
 
+	// identityProvider is whether the source has the metadata of an identity provider rather than of service
+	// providers.
+	identityProvider bool
+
 	// snapshot is what is served, or nil.
 	snapshot atomic.Pointer[metadataSnapshot]
 
@@ -171,6 +175,10 @@ type metadataSource struct {
 	lastSuccess time.Time
 	nextRefresh time.Time
 	err         error
+
+	// loadedServiceProvider is the entity ID of the service provider of the snapshot that was last loaded, if it had
+	// exactly one, which is kept when that snapshot expires and is dropped.
+	loadedServiceProvider string
 }
 
 // metadataSnapshot is a document that was loaded. It is never changed.
@@ -379,23 +387,33 @@ func checkMetadataSourceURL(source MetadataSource, name string) error {
 }
 
 // GetServiceProvider returns the metadata of the service provider from the first source that has it and has not
-// expired, which it has MaxClockSkew after its validUntil, or [os.ErrNotExist]. The metadata is shared with every
-// other caller and must not be changed.
+// expired, which it has MaxClockSkew after its validUntil, or [os.ErrNotExist]. If only a source whose metadata has
+// expired has it, which is invalid and must not be used (SAMLMeta §4.3.2, errata E94), the error also wraps
+// ErrServiceProviderMetadataExpired. The metadata is shared with every other caller and must not be changed.
 func (r *ServiceProviderMetadataResolver) GetServiceProvider(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 	now := r.clock.Now()
 
+	err := os.ErrNotExist
+
 	for _, s := range r.sources {
 		snapshot := s.snapshot.Load()
-		if snapshot == nil || r.skew.expiredAt(snapshot.validUntil, now) {
+		if snapshot == nil {
 			continue
 		}
 
-		if metadata, ok := snapshot.entities[serviceProviderID]; ok {
+		metadata, ok := snapshot.entities[serviceProviderID]
+
+		switch {
+		case !ok:
+			continue
+		case r.skew.expiredAt(snapshot.validUntil, now):
+			err = &expiredMetadataError{serviceProviderID: serviceProviderID}
+		default:
 			return metadata, nil
 		}
 	}
 
-	return nil, os.ErrNotExist
+	return nil, err
 }
 
 // Refresh loads every source now, whether or not it is due, and returns when all have answered. The error names
@@ -509,12 +527,41 @@ func (r *ServiceProviderMetadataResolver) run(ctx context.Context, s *metadataSo
 			continue
 		}
 
+		serviceProvider := s.serviceProvider()
+
 		if err := r.refresh(ctx, s); err != nil && ctx.Err() == nil {
 			// The text of the error has the URL or the file of the source, and what the source answered.
-			observe(ctx, r.observer, r.clock, requestState{}.event(EventMetadataRefresh,
-				ErrServerError.WithStatusMessage("the metadata of a source could not be refreshed").WithDebugError(err)))
+			event := requestState{serviceProvider: serviceProvider, verified: serviceProvider != ""}.event(EventMetadataRefresh,
+				ErrServerError.WithStatusMessage("the metadata of a source could not be refreshed").WithDebugError(err))
+			event.MetadataSource = s.name
+
+			observe(ctx, r.observer, r.clock, event)
 		}
 	}
+}
+
+// serviceProvider returns the entity ID of the service provider that the source had when it was last loaded, if it
+// had exactly one, as Event.MetadataSource describes, and otherwise an empty string. It is still that once what was
+// loaded has expired and is no longer served.
+func (s *metadataSource) serviceProvider() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.loadedServiceProvider
+}
+
+// onlyServiceProvider returns the entity ID of the only service provider of snapshot, or an empty string if it has
+// another number of them or the source has the metadata of an identity provider.
+func (s *metadataSource) onlyServiceProvider(snapshot *metadataSnapshot) string {
+	if s.identityProvider || snapshot == nil || len(snapshot.entities) != 1 {
+		return ""
+	}
+
+	for entityID := range snapshot.entities {
+		return entityID
+	}
+
+	return ""
 }
 
 // untilRefresh returns how long it is until the source is due, which is not positive if it is. A source that was
@@ -558,6 +605,7 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 	}
 
 	s.snapshot.Store(snapshot)
+	s.loadedServiceProvider = s.onlyServiceProvider(snapshot)
 	s.validators = validators
 	s.failures = 0
 	s.err = nil

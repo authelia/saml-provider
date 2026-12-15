@@ -13,6 +13,21 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
+// expiredMetadataError is the error of a service provider whose metadata has expired. It wraps
+// ErrServiceProviderMetadataExpired and [os.ErrNotExist], so that a caller which takes the service provider for unknown
+// still does.
+type expiredMetadataError struct {
+	serviceProviderID string
+}
+
+func (e *expiredMetadataError) Error() string {
+	return fmt.Sprintf("the metadata of service provider %q has expired", e.serviceProviderID)
+}
+
+func (e *expiredMetadataError) Unwrap() []error {
+	return []error{ErrServiceProviderMetadataExpired, os.ErrNotExist}
+}
+
 // CurrentMetadata returns metadata without the service provider descriptors whose validUntil has
 // passed, or nil if the metadata itself has expired or has no descriptor left, SAMLMeta §2.3.2 and
 // §2.4.1. A validUntil has passed once it is MaxClockSkew before now, as the clock of whoever published
@@ -38,10 +53,13 @@ func (idp *IdentityProvider) CurrentMetadata(ctx context.Context, metadata *Enti
 	return &current
 }
 
-// serviceProvider returns the current metadata of the service provider from the ServiceProviderProvider,
-// or [os.ErrNotExist] if it has expired, whatever the provider does about expiry, or if it is that of another
-// entity. A provider may find that by a lookup which ignores case, for example, but entity IDs are compared exactly
-// (SAMLCore §1.3.1), and the assertion would be for an entity that didn't ask for it.
+// serviceProvider returns the current metadata of the service provider from the ServiceProviderProvider, or an
+// error that wraps [os.ErrNotExist] if it has none, if it is that of another entity, or if it has expired, whatever
+// the provider does about expiry. A provider may find that of another entity by a lookup which ignores case, for
+// example, but entity IDs are compared exactly (SAMLCore §1.3.1), and the assertion would be for an entity that
+// didn't ask for it. The error of metadata that has expired also wraps ErrServiceProviderMetadataExpired, as invalid
+// metadata must not be used (SAMLMeta §4.3.2, errata E94). A caller that answers with ErrUnknownServiceProvider wraps
+// the error, so that the application can tell the two apart.
 func (idp *IdentityProvider) serviceProvider(r *http.Request, serviceProviderID string) (*EntityDescriptor, error) {
 	metadata, err := idp.registeredMetadata(requestContext(r), serviceProviderID)
 	if err != nil {
@@ -57,10 +75,12 @@ func (idp *IdentityProvider) serviceProvider(r *http.Request, serviceProviderID 
 
 	current := idp.CurrentMetadata(requestContext(r), metadata, idp.now(requestContext(r)))
 	if current == nil {
-		idp.observe(r, requestState{serviceProvider: serviceProviderID}.warning(EventMetadataExpired,
-			ErrUnknownServiceProvider.WithDebugf("the metadata of service provider %q has expired", serviceProviderID)))
+		err = &expiredMetadataError{serviceProviderID: serviceProviderID}
 
-		return nil, os.ErrNotExist
+		idp.observe(r, requestState{serviceProvider: serviceProviderID}.warning(EventMetadataExpired,
+			ErrUnknownServiceProvider.WithDebugError(err)))
+
+		return nil, err
 	}
 
 	return current, nil

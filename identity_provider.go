@@ -152,7 +152,9 @@ type ServiceProviderProvider interface {
 	// GetServiceProvider returns the Service Provider metadata for the
 	// service provider ID, which is typically the service provider's
 	// metadata URL. If an appropriate service provider cannot be found then
-	// the returned error must be os.ErrNotExist.
+	// the returned error must be or wrap os.ErrNotExist. If it is not found because the metadata that the provider
+	// has for it has expired, the error may also wrap ErrServiceProviderMetadataExpired, which the identity
+	// provider then wraps in the ErrUnknownServiceProvider that it fails with.
 	//
 	// The EntityID of the metadata must be exactly serviceProviderID. IdentityProvider takes the service provider
 	// for unknown otherwise.
@@ -1345,7 +1347,7 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 	req.ServiceProviderMetadata, err = idp.serviceProvider(r, serviceProviderID)
 	if errors.Is(err, os.ErrNotExist) {
 		fail(ErrUnknownServiceProvider.WithHTTPStatus(http.StatusNotFound).
-			WithDebugf("cannot find service provider: %s", serviceProviderID))
+			WithDebugf("cannot find service provider: %s", serviceProviderID).WithWrap(err))
 
 		return
 	} else if err != nil {
@@ -1668,7 +1670,7 @@ func (req *IdpAuthnRequest) Validate() error {
 
 	serviceProvider, err := req.IDP.serviceProvider(req.HTTPRequest, serviceProviderID)
 	if errors.Is(err, os.ErrNotExist) {
-		return ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(serviceProviderID))
+		return ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(serviceProviderID)).WithWrap(err)
 	} else if err != nil {
 		return ErrServerError.WithDebugf("cannot find service provider %s: %v", untrustedValue(serviceProviderID), err).WithWrap(err)
 	}

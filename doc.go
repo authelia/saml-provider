@@ -288,7 +288,9 @@
 // [IdentityProviderConfig.AllowInsecureServiceProviderEndpoints] to allow any http URL, only for testing.
 // [IdentityProvider.CheckServiceProviderMetadata] refuses the metadata of an SP whose HTTP-POST ACS endpoints are all
 // refused, for an application to call before it registers the SP, and the identity provider only uses metadata that
-// CurrentMetadata finds unexpired.
+// CurrentMetadata finds unexpired. An SP whose metadata has expired is refused as an unknown one is, with
+// [ErrUnknownServiceProvider], whose cause is then [ErrServiceProviderMetadataExpired], so that an
+// [IdentityProviderConfig.HTTPErrorHandler] can say the registration is stale rather than missing.
 //
 // # Identity Provider: Artifact Resolution and HTTP Artifact
 //
@@ -800,7 +802,7 @@
 // assertion_id_request, name_id_management, name_id_mapping, metadata, metadata_refresh, and the warnings
 // algorithm_fallback, session_termination, attribute_release, principal_unidentified, store, metadata_expired,
 // status_detail), [Outcome] (success, warning, failure), Err (a *StatusError), [ServiceProvider], Verified, RequestID,
-// SigningKeyID, Subject, NameIDFormat, SessionIndex and Time. The context is that of the HTTP request. Verified says
+// SigningKeyID, Subject, NameIDFormat, SessionIndex, MetadataSource and Time. The context is that of the HTTP request. Verified says
 // whether the message was authenticated as one of that SP: until it is, and for an [AuthnRequest] that isn't signed,
 // ServiceProvider is the [Issuer] that somebody sent.
 //
@@ -825,7 +827,8 @@
 // the formatter does that.
 //
 // [ServiceProviderMetadataResolverOptions.Observer] receives a metadata_refresh failure for each refresh in the
-// background that fails. [RecordingObserver] keeps the events, for tests. samlsp.DefaultOnError logs with
+// background that fails, with the URL or the file of the source as [Event.MetadataSource], and the SP as
+// ServiceProvider if the source had only that one. [RecordingObserver] keeps the events, for tests. samlsp.DefaultOnError logs with
 // [slog.Default].
 //
 // # Identity Provider: Message tracing

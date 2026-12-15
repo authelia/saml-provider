@@ -925,7 +925,7 @@ func (req *IdpLogoutRequest) Validate() error {
 
 	serviceProvider, err := req.IDP.serviceProvider(req.HTTPRequest, serviceProviderID)
 	if errors.Is(err, os.ErrNotExist) {
-		return ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(serviceProviderID))
+		return ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(serviceProviderID)).WithWrap(err)
 	} else if err != nil {
 		return ErrServerError.WithDebugf("cannot find service provider %s: %v", untrustedValue(serviceProviderID), err).WithWrap(err)
 	}
