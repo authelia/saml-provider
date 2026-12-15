@@ -2,7 +2,6 @@ package saml
 
 import (
 	"encoding/xml"
-	"time"
 
 	"github.com/beevik/etree"
 )
@@ -14,16 +13,7 @@ import (
 type AttributeQuery struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AttributeQuery"`
 
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
-
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
+	RequestAbstractType
 
 	Subject *Subject
 
@@ -34,7 +24,7 @@ type AttributeQuery struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *AttributeQuery) Element() *etree.Element {
-	el := newQueryElement("samlp:AttributeQuery", r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	el := r.element("samlp:AttributeQuery", false)
 
 	if r.Subject != nil {
 		el.AddChild(r.Subject.Element())
@@ -59,16 +49,7 @@ func (r *AttributeQuery) SoapRequest() *etree.Element {
 type AuthnQuery struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AuthnQuery"`
 
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
-
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
+	RequestAbstractType
 
 	Subject *Subject
 
@@ -81,7 +62,7 @@ type AuthnQuery struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *AuthnQuery) Element() *etree.Element {
-	el := newQueryElement("samlp:AuthnQuery", r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	el := r.element("samlp:AuthnQuery", false)
 
 	if r.SessionIndex != "" {
 		el.CreateAttr("SessionIndex", r.SessionIndex)
@@ -105,23 +86,14 @@ func (r *AuthnQuery) Element() *etree.Element {
 type AssertionIDRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AssertionIDRequest"`
 
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
-
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
+	RequestAbstractType
 
 	AssertionIDRefs []AssertionIDRef `xml:"urn:oasis:names:tc:SAML:2.0:assertion AssertionIDRef"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *AssertionIDRequest) Element() *etree.Element {
-	el := newQueryElement("samlp:AssertionIDRequest", r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
+	el := r.element("samlp:AssertionIDRequest", false)
 
 	for i := range r.AssertionIDRefs {
 		el.AddChild(r.AssertionIDRefs[i].Element())
@@ -141,39 +113,6 @@ type AssertionIDRef struct {
 func (a *AssertionIDRef) Element() *etree.Element {
 	el := etree.NewElement("saml:AssertionIDRef")
 	el.SetText(a.Value)
-
-	return el
-}
-
-// newQueryElement returns the element of a request of the assertion query and request protocol with the
-// content of RequestAbstractType (SAMLCore §3.2.1), which every such request begins with.
-func newQueryElement(tag, id, version string, issueInstant time.Time, destination, consent string, issuer *Issuer, signature *etree.Element, extensions *ProtocolExtensions) *etree.Element {
-	el := etree.NewElement(tag)
-	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
-	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
-	el.CreateAttr("ID", id)
-	el.CreateAttr("Version", version)
-	el.CreateAttr("IssueInstant", RelaxedTime{Time: issueInstant}.String())
-
-	if destination != "" {
-		el.CreateAttr("Destination", destination)
-	}
-
-	if consent != "" {
-		el.CreateAttr("Consent", consent)
-	}
-
-	if issuer != nil {
-		el.AddChild(issuer.Element())
-	}
-
-	if signature != nil {
-		el.AddChild(signature)
-	}
-
-	if extensions != nil {
-		el.AddChild(extensions.Element())
-	}
 
 	return el
 }

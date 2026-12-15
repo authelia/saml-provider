@@ -125,15 +125,6 @@ type IdpQueryRequest struct {
 	issued *Assertion
 }
 
-// queryHeader is the content of RequestAbstractType (SAMLCore §3.2.1) that is checked for every request.
-type queryHeader struct {
-	ID           string
-	Version      string
-	IssueInstant time.Time
-	Destination  string
-	Issuer       *Issuer
-}
-
 // ServeAttributeQuery handles a SAML AttributeQuery from a service provider on the SOAP binding, at
 // AttributeServiceURL, and answers on the same connection with a signed Response in a SOAP envelope (SAMLProfiles
 // §6, SAMLCore §3.3.2.3). The identity provider must have a QuerySessionProvider, which finds the
@@ -370,8 +361,6 @@ func (req *IdpQueryRequest) validate() error {
 // MaxIssueDelay and MaxClockSkew after its IssueInstant, and MaxClockSkew longer. The error is a StatusError: Requester with
 // RequestDenied for a replay, and Responder if the store failed.
 func (req *IdpQueryRequest) checkReplay() error {
-	header := req.header()
-
 	kind := replayKindAssertionIDRequest
 
 	switch req.message {
@@ -381,8 +370,7 @@ func (req *IdpQueryRequest) checkReplay() error {
 		kind = replayKindAuthnQuery
 	}
 
-	return req.IDP.checkReplay(requestContext(req.HTTPRequest), kind, header.Issuer.Value, header.ID,
-		header.IssueInstant.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))))
+	return req.header().checkReplay(req.IDP, req.HTTPRequest, kind)
 }
 
 // unmarshal replaces the request field of the message of the service with one that decode fills.
@@ -419,63 +407,32 @@ func (req *IdpQueryRequest) unmarshal(decode func(v any) error) error {
 }
 
 // header returns the common content of the request.
-func (req *IdpQueryRequest) header() queryHeader {
+func (req *IdpQueryRequest) header() *RequestAbstractType {
 	switch {
 	case req.AttributeQuery != nil:
-		r := req.AttributeQuery
-
-		return queryHeader{r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Issuer}
+		return &req.AttributeQuery.RequestAbstractType
 	case req.AuthnQuery != nil:
-		r := req.AuthnQuery
-
-		return queryHeader{r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Issuer}
+		return &req.AuthnQuery.RequestAbstractType
 	case req.AssertionIDRequest != nil:
-		r := req.AssertionIDRequest
-
-		return queryHeader{r.ID, r.Version, r.IssueInstant.Time, r.Destination, r.Issuer}
+		return &req.AssertionIDRequest.RequestAbstractType
 	default:
-		return queryHeader{}
+		return new(RequestAbstractType)
 	}
 }
 
 // checkTrust makes the checks on the identity of the request that are needed before the service provider can
-// be looked up. SAMLProfiles §6.4.1 requires the Issuer.
+// be looked up. SAMLProfiles §6.4.1 requires the Issuer, but not that it is of the entity format.
 func (req *IdpQueryRequest) checkTrust() error {
-	header := req.header()
-
-	if !isValidAuthnRequestID(header.ID) {
-		// The value is not included: it is arbitrary text of a request that is not authenticated.
-		return errors.New("invalid request ID")
-	}
-
-	if header.Issuer == nil || header.Issuer.Value == "" {
-		return errors.New("request has no issuer")
-	}
-
-	return nil
+	return req.header().checkIdentity()
 }
 
 // checkRequestStage makes the checks on the content of the request that are reported to the service provider
 // with a status of their own. It must only run once the requester is verified, on the content that the
 // signature covers. The error is a StatusError.
 func (req *IdpQueryRequest) checkRequestStage() error {
-	header := req.header()
+	ctx := requestContext(req.HTTPRequest)
 
-	if err := versionError(header.Version); err != nil {
-		return err
-	}
-
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", header.IssueInstant, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
-		return ErrRequestNotCurrent.WithDebugError(err)
-	}
-
-	// SAMLBind §3.2 doesn't require a Destination on SOAP, but SAMLCore §3.2.1 requires one that is present to
-	// be the location the message was received at.
-	if header.Destination != "" && header.Destination != req.endpoint {
-		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", req.endpoint, untrustedValue(header.Destination))
-	}
-
-	return nil
+	return req.header().checkRequestStage(req.IDP.clockSkew(ctx), req.IDP.maxIssueDelay(ctx), req.Now, req.endpoint)
 }
 
 // querySubject is the principal that the Subject of a query names.
