@@ -51,16 +51,7 @@ func (r *RequestedAuthnContext) Element() *etree.Element {
 type AuthnRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol AuthnRequest"`
 
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
-
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
+	RequestAbstractType
 
 	Subject               *Subject
 	NameIDPolicy          *NameIDPolicy `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDPolicy"`
@@ -87,17 +78,10 @@ type AuthnRequest struct {
 type LogoutRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol LogoutRequest"`
 
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	NotOnOrAfter *RelaxedTime   `xml:",attr,omitempty"`
-	Destination  string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	NameID       *NameID        `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
+	RequestAbstractType
 
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
+	NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
+	NameID       *NameID      `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
 	// EncryptedID is the EncryptedID element which identifies the principal in place of the NameID (SAMLCore
 	// §3.7.1). Element writes it and not the NameID when it is set. It isn't unmarshalled: the receiver decrypts
@@ -110,31 +94,10 @@ type LogoutRequest struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *LogoutRequest) Element() *etree.Element {
-	el := etree.NewElement("samlp:LogoutRequest")
-	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
-	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
-	el.CreateAttr("ID", r.ID)
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
+	el := r.element("samlp:LogoutRequest", false)
 
 	if r.NotOnOrAfter != nil {
 		el.CreateAttr("NotOnOrAfter", r.NotOnOrAfter.String())
-	}
-
-	if r.Destination != "" {
-		el.CreateAttr("Destination", r.Destination)
-	}
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
 	}
 
 	// The schema has one identifier, and a NameID must never be written beside its own ciphertext.
@@ -190,35 +153,8 @@ func (r *LogoutRequest) Deflate() ([]byte, error) {
 }
 
 // Element returns an etree.Element representing the object in XML form.
-//
-//nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (r *AuthnRequest) Element() *etree.Element {
-	el := etree.NewElement("samlp:AuthnRequest")
-	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
-	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
-	el.CreateAttr("ID", r.ID)
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
-
-	if r.Destination != "" {
-		el.CreateAttr("Destination", r.Destination)
-	}
-
-	if r.Consent != "" {
-		el.CreateAttr("Consent", r.Consent)
-	}
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
-	}
+	el := r.element("samlp:AuthnRequest", false)
 
 	if r.Subject != nil {
 		el.AddChild(r.Subject.Element())
@@ -337,57 +273,19 @@ func (a *NameIDPolicy) Element() *etree.Element {
 
 // ArtifactResolve represents the SAML object of the same name.
 type ArtifactResolve struct {
-	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResolve"`
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr,omitempty"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
+	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResolve"`
 
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
-	Artifact   string              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Artifact"`
+	RequestAbstractType
+
+	Artifact string `xml:"urn:oasis:names:tc:SAML:2.0:protocol Artifact"`
 }
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *ArtifactResolve) Element() *etree.Element {
-	el := etree.NewElement("samlp:ArtifactResolve")
-	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
-	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
+	el := r.element("samlp:ArtifactResolve", true)
 
-	// Note: This namespace is not used by any element or attribute name, but
-	// is required so that the AttributeValue type element can have a value like
-	// "xs:string". If we don't declare it here, then it will be stripped by the
-	// cannonicalizer. This could be avoided by providing a prefix list to the
-	// cannonicalizer, but prefix lists do not appear to be implemented correctly
-	// in some libraries, so the safest action is to always produce XML that is
-	// (a) in canonical form and (b) does not require prefix lists.
-	el.CreateAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema")
-
-	el.CreateAttr("ID", r.ID)
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
-
-	if r.Destination != "" {
-		el.CreateAttr("Destination", r.Destination)
-	}
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		// ADFS requires that <Signature> come before <Artifact>.
-		// ref: https://authelia.com/provider/saml/issues/535
-		// ref: https://www.wiktorzychla.com/2017/09/adfs-and-saml2-artifact-binding-woes.html
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
-	}
-
+	// ADFS requires that <Signature> come before <Artifact>, which the schema requires of every request.
+	// ref: https://www.wiktorzychla.com/2017/09/adfs-and-saml2-artifact-binding-woes.html
 	artifact := etree.NewElement("samlp:Artifact")
 	artifact.SetText(r.Artifact)
 	el.AddChild(artifact)
@@ -416,58 +314,17 @@ func soapRequestEnvelope(message *etree.Element) *etree.Element {
 // ArtifactResponse represents the SAML object of the same name. The message that it returns is optional (SAMLCore
 // §3.5.2): Response is nil for an empty response, or when the message is not a Response.
 type ArtifactResponse struct {
-	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResponse"`
-	ID           string         `xml:",attr"`
-	InResponseTo string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
+	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol ArtifactResponse"`
 
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
-	Status     Status              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
-	Response   *Response           `xml:"urn:oasis:names:tc:SAML:2.0:protocol Response"`
+	StatusResponseType
+
+	Response *Response `xml:"urn:oasis:names:tc:SAML:2.0:protocol Response"`
 }
 
 // Element returns an etree.Element representing the object in XML form. It returns the error of Assertion.Element
 // for the assertion of its Response.
 func (r *ArtifactResponse) Element() (*etree.Element, error) {
-	el := etree.NewElement("samlp:ArtifactResponse")
-	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
-	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
-
-	// Note: This namespace is not used by any element or attribute name, but
-	// is required so that the AttributeValue type element can have a value like
-	// "xs:string". If we don't declare it here, then it will be stripped by the
-	// cannonicalizer. This could be avoided by providing a prefix list to the
-	// cannonicalizer, but prefix lists do not appear to be implemented correctly
-	// in some libraries, so the safest action is to always produce XML that is
-	// (a) in canonical form and (b) does not require prefix lists.
-	el.CreateAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema")
-
-	el.CreateAttr("ID", r.ID)
-
-	if r.InResponseTo != "" {
-		el.CreateAttr("InResponseTo", r.InResponseTo)
-	}
-
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
-	}
-
-	el.AddChild(r.Status.Element())
+	el := r.element("samlp:ArtifactResponse", true)
 
 	if r.Response != nil {
 		responseEl, err := r.Response.Element()
@@ -485,19 +342,9 @@ func (r *ArtifactResponse) Element() (*etree.Element, error) {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf
 type Response struct {
-	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol Response"`
-	ID           string         `xml:",attr"`
-	InResponseTo string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
+	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol Response"`
 
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
-	Status     Status              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
+	StatusResponseType
 
 	// TODO(ross): more than one EncryptedAssertion is allowed.
 	EncryptedAssertion *etree.Element `xml:"urn:oasis:names:tc:SAML:2.0:assertion EncryptedAssertion"`
@@ -509,49 +356,7 @@ type Response struct {
 // Element returns an etree.Element representing the object in XML form. It returns the error of Assertion.Element
 // for its Assertion.
 func (r *Response) Element() (*etree.Element, error) {
-	el := etree.NewElement("samlp:Response")
-	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
-	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
-
-	// Note: This namespace is not used by any element or attribute name, but
-	// is required so that the AttributeValue type element can have a value like
-	// "xs:string". If we don't declare it here, then it will be stripped by the
-	// cannonicalizer. This could be avoided by providing a prefix list to the
-	// cannonicalizer, but prefix lists do not appear to be implemented correctly
-	// in some libraries, so the safest action is to always produce XML that is
-	// (a) in canonical form and (b) does not require prefix lists.
-	el.CreateAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema")
-
-	el.CreateAttr("ID", r.ID)
-
-	if r.InResponseTo != "" {
-		el.CreateAttr("InResponseTo", r.InResponseTo)
-	}
-
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
-
-	if r.Destination != "" {
-		el.CreateAttr("Destination", r.Destination)
-	}
-
-	if r.Consent != "" {
-		el.CreateAttr("Consent", r.Consent)
-	}
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
-	}
-
-	el.AddChild(r.Status.Element())
+	el := r.element("samlp:Response", true)
 
 	if r.EncryptedAssertion != nil {
 		el.AddChild(r.EncryptedAssertion)
@@ -1356,57 +1161,14 @@ func (a *AttributeValue) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf
 type LogoutResponse struct {
-	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol LogoutResponse"`
-	ID           string         `xml:",attr"`
-	InResponseTo string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
+	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol LogoutResponse"`
 
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
-	Status     Status              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
+	StatusResponseType
 }
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *LogoutResponse) Element() *etree.Element {
-	el := etree.NewElement("samlp:LogoutResponse")
-	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
-	el.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
-
-	el.CreateAttr("ID", r.ID)
-
-	if r.InResponseTo != "" {
-		el.CreateAttr("InResponseTo", r.InResponseTo)
-	}
-
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
-
-	if r.Destination != "" {
-		el.CreateAttr("Destination", r.Destination)
-	}
-
-	if r.Consent != "" {
-		el.CreateAttr("Consent", r.Consent)
-	}
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
-	}
-
-	el.AddChild(r.Status.Element())
+	el := r.element("samlp:LogoutResponse", false)
 
 	return el
 }

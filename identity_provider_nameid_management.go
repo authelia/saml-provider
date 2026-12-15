@@ -195,14 +195,8 @@ func (req *IdpManageNameIDRequest) state() requestState {
 	return state
 }
 
-func (req *IdpManageNameIDRequest) header() protocolRequestHeader {
-	return protocolRequestHeader{
-		ID:           req.Request.ID,
-		Version:      req.Request.Version,
-		IssueInstant: req.Request.IssueInstant.Time,
-		Destination:  req.Request.Destination,
-		Issuer:       req.Request.Issuer,
-	}
+func (req *IdpManageNameIDRequest) header() *RequestAbstractType {
+	return &req.Request.RequestAbstractType
 }
 
 // Validate checks that the request is valid and signed by its service provider, and assigns the Request,

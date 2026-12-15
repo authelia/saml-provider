@@ -35,19 +35,21 @@ func signMessageEnveloped(signingContext *dsig.SigningContext, message signableM
 	return message.Element(), nil
 }
 
-// protocolRequestHeader is the content of the RequestAbstractType of SAMLCore §3.2.1 that every request is
-// checked for.
-type protocolRequestHeader struct {
-	ID           string
-	Version      string
-	IssueInstant time.Time
-	Destination  string
-	Issuer       *Issuer
+// checkTrust makes the checks on the identity of a request that are needed before its issuer can be looked up,
+// which are those of checkIdentity and that its Issuer is of the entity format. Nothing in the request is acted on
+// before these pass.
+func (h *RequestAbstractType) checkTrust() error {
+	if err := h.checkIdentity(); err != nil {
+		return err
+	}
+
+	// SAMLProfiles §4.5.4.1.
+	return checkIssuerFormat("request", h.Issuer)
 }
 
-// checkTrust makes the checks on the identity of a request that are needed before its issuer can be looked up.
-// Nothing in the request is acted on before these pass.
-func (h protocolRequestHeader) checkTrust() error {
+// checkIdentity checks that a request has a valid ID and an Issuer, which every request needs before its issuer
+// can be looked up.
+func (h *RequestAbstractType) checkIdentity() error {
 	if !isValidAuthnRequestID(h.ID) {
 		// The value is not included: it is arbitrary text of a request that is not authenticated.
 		return errors.New("invalid request ID")
@@ -57,8 +59,7 @@ func (h protocolRequestHeader) checkTrust() error {
 		return errors.New("request has no issuer")
 	}
 
-	// SAMLProfiles §4.5.4.1.
-	return checkIssuerFormat("request", h.Issuer)
+	return nil
 }
 
 // checkIssuerFormat returns an error if the Issuer of a message, which what names in the error, has a Format other
@@ -78,12 +79,12 @@ func checkIssuerFormat(what string, issuer *Issuer) error {
 // checkRequestStage makes the checks on the content of a request that are reported to the requester as a SAML
 // status: its version, its age, and its Destination, which must be the endpoint when it is present. The request
 // must have been verified, and the error is a StatusError.
-func (h protocolRequestHeader) checkRequestStage(skew clockSkew, maxAge time.Duration, now time.Time, endpoint string) error {
+func (h *RequestAbstractType) checkRequestStage(skew clockSkew, maxAge time.Duration, now time.Time, endpoint string) error {
 	if err := versionError(h.Version); err != nil {
 		return err
 	}
 
-	if err := skew.checkIssueInstant("request", h.IssueInstant, now, maxAge); err != nil {
+	if err := skew.checkIssueInstant("request", h.IssueInstant.Time, now, maxAge); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -424,6 +425,6 @@ func isAuthenticatedEncryptionData(encryptedDataEl *etree.Element) bool {
 // store. The ID is recorded until the request would be refused for its age, which is MaxIssueDelay and
 // MaxClockSkew after its IssueInstant, and MaxClockSkew longer. The error is a StatusError, as
 // IdentityProvider.checkReplay describes.
-func (h protocolRequestHeader) checkReplay(idp *IdentityProvider, r *http.Request, kind string) error {
+func (h *RequestAbstractType) checkReplay(idp *IdentityProvider, r *http.Request, kind string) error {
 	return idp.checkReplay(requestContext(r), kind, h.Issuer.Value, h.ID, h.IssueInstant.Add(idp.maxIssueDelay(requestContext(r))))
 }

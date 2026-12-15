@@ -2,7 +2,6 @@ package saml
 
 import (
 	"encoding/xml"
-	"time"
 
 	"github.com/beevik/etree"
 )
@@ -13,16 +12,7 @@ import (
 type ManageNameIDRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol ManageNameIDRequest"`
 
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
-
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
+	RequestAbstractType
 
 	// NameID is the identifier of the principal, as the two providers know it before the request.
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
@@ -48,32 +38,7 @@ type ManageNameIDRequest struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *ManageNameIDRequest) Element() *etree.Element {
-	el := etree.NewElement("samlp:ManageNameIDRequest")
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
-	el.CreateAttr("ID", r.ID)
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
-
-	if r.Destination != "" {
-		el.CreateAttr("Destination", r.Destination)
-	}
-
-	if r.Consent != "" {
-		el.CreateAttr("Consent", r.Consent)
-	}
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
-	}
+	el := r.element("samlp:ManageNameIDRequest", false)
 
 	// The schema has one identifier, and a NameID must never be written beside its own ciphertext.
 	switch {
@@ -127,26 +92,14 @@ func (r *ManageNameIDRequest) setSignature(signature *etree.Element) {
 // ManageNameIDResponse represents the SAML object of the same name, the answer to a ManageNameIDRequest
 // (SAMLCore §3.6.2).
 type ManageNameIDResponse struct {
-	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol ManageNameIDResponse"`
-	ID           string         `xml:",attr"`
-	InResponseTo string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
+	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol ManageNameIDResponse"`
 
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
-	Status     Status              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
+	StatusResponseType
 }
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *ManageNameIDResponse) Element() *etree.Element {
-	el := etree.NewElement("samlp:ManageNameIDResponse")
-	statusResponseElement(el, r.ID, r.InResponseTo, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
-	el.AddChild(r.Status.Element())
+	el := r.element("samlp:ManageNameIDResponse", false)
 
 	return el
 }
@@ -161,16 +114,7 @@ func (r *ManageNameIDResponse) setSignature(signature *etree.Element) {
 type NameIDMappingRequest struct {
 	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDMappingRequest"`
 
-	ID           string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
-
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
+	RequestAbstractType
 
 	// NameID is the identifier of the principal, as the requester and the identity provider know it.
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
@@ -187,32 +131,7 @@ type NameIDMappingRequest struct {
 
 // Element returns an etree.Element representing the object in XML form.
 func (r *NameIDMappingRequest) Element() *etree.Element {
-	el := etree.NewElement("samlp:NameIDMappingRequest")
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
-	el.CreateAttr("ID", r.ID)
-	el.CreateAttr("Version", r.Version)
-	el.CreateAttr("IssueInstant", r.IssueInstant.String())
-
-	if r.Destination != "" {
-		el.CreateAttr("Destination", r.Destination)
-	}
-
-	if r.Consent != "" {
-		el.CreateAttr("Consent", r.Consent)
-	}
-
-	if r.Issuer != nil {
-		el.AddChild(r.Issuer.Element())
-	}
-
-	if r.Signature != nil {
-		el.AddChild(r.Signature)
-	}
-
-	if r.Extensions != nil {
-		el.AddChild(r.Extensions.Element())
-	}
+	el := r.element("samlp:NameIDMappingRequest", false)
 
 	// The schema has one identifier, and a NameID must never be written beside its own ciphertext.
 	switch {
@@ -236,19 +155,9 @@ func (r *NameIDMappingRequest) setSignature(signature *etree.Element) {
 // NameIDMappingResponse represents the SAML object of the same name, the answer to a NameIDMappingRequest
 // (SAMLCore §3.8.2).
 type NameIDMappingResponse struct {
-	XMLName      xml.Name       `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDMappingResponse"`
-	ID           string         `xml:",attr"`
-	InResponseTo string         `xml:",attr"`
-	Version      string         `xml:",attr"`
-	IssueInstant RelaxedTime    `xml:",attr"`
-	Destination  string         `xml:",attr"`
-	Consent      string         `xml:",attr"`
-	Issuer       *Issuer        `xml:"urn:oasis:names:tc:SAML:2.0:assertion Issuer"`
-	Signature    *etree.Element `xml:"http://www.w3.org/2000/09/xmldsig# Signature"`
+	XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:protocol NameIDMappingResponse"`
 
-	// Extensions are the protocol extensions of the message (SAMLCore §3.2.1, §3.2.2), or nil if there are none.
-	Extensions *ProtocolExtensions `xml:"urn:oasis:names:tc:SAML:2.0:protocol Extensions"`
-	Status     Status              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
+	StatusResponseType
 
 	// NameID is the mapped identifier in plaintext.
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
@@ -263,9 +172,7 @@ type NameIDMappingResponse struct {
 // an identifier whatever the status is, so a response with neither a NameID nor an EncryptedID, which is one
 // with an error status, is written with an empty NameID.
 func (r *NameIDMappingResponse) Element() *etree.Element {
-	el := etree.NewElement("samlp:NameIDMappingResponse")
-	statusResponseElement(el, r.ID, r.InResponseTo, r.Version, r.IssueInstant.Time, r.Destination, r.Consent, r.Issuer, r.Signature, r.Extensions)
-	el.AddChild(r.Status.Element())
+	el := r.element("samlp:NameIDMappingResponse", false)
 
 	// A NameID must never be written beside its own ciphertext.
 	switch {
@@ -282,39 +189,4 @@ func (r *NameIDMappingResponse) Element() *etree.Element {
 
 func (r *NameIDMappingResponse) setSignature(signature *etree.Element) {
 	r.Signature = signature
-}
-
-// statusResponseElement writes the attributes, Issuer and Signature of a StatusResponseType (SAMLCore §3.2.2)
-// to el.
-func statusResponseElement(el *etree.Element, id, inResponseTo, version string, issueInstant time.Time, destination, consent string, issuer *Issuer, signature *etree.Element, extensions *ProtocolExtensions) {
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
-	el.CreateAttr("ID", id)
-
-	if inResponseTo != "" {
-		el.CreateAttr("InResponseTo", inResponseTo)
-	}
-
-	el.CreateAttr("Version", version)
-	el.CreateAttr("IssueInstant", RelaxedTime{Time: issueInstant}.String())
-
-	if destination != "" {
-		el.CreateAttr("Destination", destination)
-	}
-
-	if consent != "" {
-		el.CreateAttr("Consent", consent)
-	}
-
-	if issuer != nil {
-		el.AddChild(issuer.Element())
-	}
-
-	if signature != nil {
-		el.AddChild(signature)
-	}
-
-	if extensions != nil {
-		el.AddChild(extensions.Element())
-	}
 }
