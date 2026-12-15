@@ -266,6 +266,41 @@ func TestSPConcurrentReplayIsAcceptedOnce(t *testing.T) {
 	assert.Equal(t, int32(1), accepted.Load())
 }
 
+func TestSPConcurrentFirstUseSharesDefaultReplayStore(t *testing.T) {
+	f := newSPReplayFixture(t)
+
+	for range 500 {
+		sp := &ServiceProvider{Clock: f.sp.Clock, IDPMetadata: f.sp.IDPMetadata}
+
+		var wg sync.WaitGroup
+
+		start := make(chan struct{})
+		stores := make([]ReplayStore, 16)
+
+		for i := range stores {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+
+				<-start
+
+				if current, err := sp.withCurrentIDPMetadata(); err == nil {
+					stores[i] = current.ReplayStore
+				}
+			}()
+		}
+
+		close(start)
+		wg.Wait()
+
+		for _, store := range stores {
+			require.NotNil(t, store)
+			require.True(t, stores[0] == store)
+		}
+	}
+}
+
 func TestSPParseResponseGivesReplayStoreContext(t *testing.T) {
 	f := newSPReplayFixture(t)
 	store := newRecordingReplayStore()
