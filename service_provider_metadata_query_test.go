@@ -109,6 +109,9 @@ func TestMetadataQueryAnswers(t *testing.T) {
 			assert.Equal(t, 1, s.count(), "a failure is remembered")
 			require.Len(t, events, 1)
 			assert.Equal(t, EventMetadataRefresh, events[0].Kind)
+			assert.Equal(t, s.URL+"/mdq/", events[0].MetadataSource)
+			assert.Equal(t, sp1, events[0].ServiceProvider)
+			assert.False(t, events[0].Verified)
 		})
 	}
 }

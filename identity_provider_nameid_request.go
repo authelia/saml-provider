@@ -101,7 +101,7 @@ func readFrontChannelRequest(r *http.Request) (signature detachedSignature, bind
 func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *etree.Element, detached detachedSignature, issuer string) (*EntityDescriptor, *etree.Element, error) {
 	metadata, err := idp.serviceProvider(r, issuer)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(issuer))
+		return nil, nil, ErrUnknownServiceProvider.WithDebugf("cannot handle request from unknown service provider %s", untrustedValue(issuer)).WithWrap(err)
 	} else if err != nil {
 		return nil, nil, ErrServerError.WithDebugf("cannot find service provider: %s", err).WithWrap(err)
 	}

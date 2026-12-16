@@ -234,6 +234,124 @@ func TestMetadataResolverRefreshesInTheBackground(t *testing.T) {
 	assert.Equal(t, 3, hits)
 }
 
+func TestMetadataResolverReportsTheSourceOfAFailedRefresh(t *testing.T) {
+	testCases := map[string]struct {
+		entities        []string
+		serviceProvider string
+	}{
+		"one service provider":   {entities: []string{sp1}, serviceProvider: sp1},
+		"many service providers": {entities: []string{sp1, sp2}},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			rt := newResolverTest(t)
+			server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(7*24*time.Hour)+` cacheDuration="PT1H"`, tc.entities...)))
+			observer := &RecordingObserver{}
+
+			resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+				Sources:  []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
+				Observer: observer,
+			})
+
+			require.NoError(t, resolver.Start(context.Background()))
+			rt.waitTimers(1)
+			assert.Empty(t, observer.Events())
+
+			server.set(func(s *metadataServer) { s.status = http.StatusBadGateway })
+
+			rt.clock.Advance(time.Hour)
+			rt.waitTimers(1)
+
+			events := observer.Events()
+			require.Len(t, events, 1)
+			assert.Equal(t, EventMetadataRefresh, events[0].Kind)
+			assert.Equal(t, OutcomeFailure, events[0].Outcome)
+			assert.Equal(t, server.URL, events[0].MetadataSource)
+			assert.Equal(t, tc.serviceProvider, events[0].ServiceProvider)
+			assert.Equal(t, tc.serviceProvider != "", events[0].Verified)
+		})
+	}
+}
+
+func TestMetadataResolverReportsTheServiceProviderOfAFailedRefreshAfterItsMetadataExpired(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(90*time.Minute)+` cacheDuration="PT1H"`, sp1)))
+	observer := &RecordingObserver{}
+
+	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources:  []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
+		Observer: observer,
+	})
+
+	require.NoError(t, resolver.Start(context.Background()))
+	rt.waitTimers(1)
+
+	server.set(func(s *metadataServer) { s.status = http.StatusBadGateway })
+
+	for _, step := range []time.Duration{time.Hour, 5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute} {
+		rt.clock.Advance(step)
+		rt.waitTimers(1)
+	}
+
+	_, err := resolver.GetServiceProvider(context.Background(), sp1)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	events := observer.Events()
+	require.Len(t, events, 5)
+
+	for _, event := range events {
+		assert.Equal(t, server.URL, event.MetadataSource)
+		assert.Equal(t, sp1, event.ServiceProvider)
+	}
+}
+
+func TestMetadataResolverReportsTheSourceOfAFailedFirstLoad(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, "")
+	server.set(func(s *metadataServer) { s.status = http.StatusBadGateway })
+
+	observer := &RecordingObserver{}
+	location := strings.Replace(server.URL, "://", "://user:secret@", 1)
+
+	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources:  []MetadataSource{{URL: location, Verifier: rt.verifier}},
+		Observer: observer,
+	})
+
+	require.NoError(t, resolver.Start(context.Background()))
+	rt.waitTimers(1)
+
+	events := observer.Events()
+	require.Len(t, events, 1)
+	assert.Equal(t, resolver.Status()[0].Source, events[0].MetadataSource)
+	assert.NotContains(t, events[0].MetadataSource, "secret")
+	assert.Empty(t, events[0].ServiceProvider)
+}
+
+func TestMetadataResolverExpiredMetadataIsNotExist(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(24*time.Hour), sp1)))
+
+	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources: []MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
+	})
+
+	require.NoError(t, resolver.Refresh(context.Background()))
+	isServed(t, resolver, sp1)
+
+	rt.clock.Advance(48 * time.Hour)
+
+	_, err := resolver.GetServiceProvider(context.Background(), sp1)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.ErrorIs(t, err, ErrServiceProviderMetadataExpired)
+	assert.ErrorContains(t, err, sp1)
+
+	_, err = resolver.GetServiceProvider(context.Background(), sp2)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.NotErrorIs(t, err, ErrServiceProviderMetadataExpired)
+}
+
 func TestMetadataResolverStartKeepsTheScheduleOfRefresh(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(7*24*time.Hour)+` cacheDuration="PT1H"`, sp1)))

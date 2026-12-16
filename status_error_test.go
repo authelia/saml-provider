@@ -427,6 +427,21 @@ func TestEventFormat(t *testing.T) {
 	assert.Len(t, slogGroup(t, success.LogValue()), 2)
 }
 
+func TestEventFormatsTheMetadataSource(t *testing.T) {
+	event := Event{
+		Kind:           EventMetadataRefresh,
+		Outcome:        OutcomeFailure,
+		MetadataSource: "https://mdq.example.org/\nforged line",
+	}
+
+	assert.Equal(t, event.String(), `metadata_refresh failure metadata_source="https://mdq.example.org/\nforged line"`)
+	assert.Equal(t, slogGroup(t, event.LogValue())["metadata_source"].String(), event.MetadataSource)
+	assert.Equal(t, event.Fields()["metadata_source"], event.MetadataSource)
+
+	_, ok := Event{Kind: EventMetadataRefresh, Outcome: OutcomeFailure}.Fields()["metadata_source"]
+	assert.False(t, ok)
+}
+
 func TestDefaultObserverLogs(t *testing.T) {
 	logged := captureDefaultLog(t)
 

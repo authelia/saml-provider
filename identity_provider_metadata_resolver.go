@@ -87,7 +87,7 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 	}
 
 	source := resolver.sources[0]
-	source.keepExpired = true
+	source.keepExpired, source.identityProvider = true, true
 	source.parseDocument = func(data []byte, now time.Time) (*metadataSnapshot, error) {
 		entity, err := options.parse(data, now)
 		if err != nil {

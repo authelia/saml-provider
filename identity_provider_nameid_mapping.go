@@ -406,7 +406,7 @@ func (idp *IdentityProvider) nameIDMappingTarget(r *http.Request, req *IdpNameID
 	if q := req.Request.NameIDPolicy.SPNameQualifier; q != nil && *q != "" && *q != req.ServiceProviderMetadata.EntityID {
 		target, err := idp.serviceProvider(r, *q)
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, refused(errors.New("the target service provider is unknown"))
+			return nil, ErrInvalidNameIDPolicy.WithDebug("the target service provider is unknown").WithWrap(err)
 		} else if err != nil {
 			return nil, fmt.Errorf("cannot find the target service provider: %w", err)
 		}

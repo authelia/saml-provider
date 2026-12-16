@@ -161,7 +161,7 @@ func writeSOAPFault(w http.ResponseWriter, fault *soapFault) {
 func (idp *IdentityProvider) verifySOAPRequester(r *http.Request, message *etree.Element, issuer string) (*EntityDescriptor, *etree.Element, error) {
 	metadata, err := idp.serviceProvider(r, issuer)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, ErrUnknownServiceProvider.WithDebug("the service provider is unknown")
+		return nil, nil, ErrUnknownServiceProvider.WithDebug("the service provider is unknown").WithWrap(err)
 	} else if err != nil {
 		return nil, nil, ErrServerError.WithDebugf("cannot find the service provider: %s", err).WithWrap(err)
 	}

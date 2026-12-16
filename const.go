@@ -533,6 +533,15 @@ var ErrLogoutStateConflict = errors.New("the logout state was changed by another
 // ServiceProvider.AllowExpiredIDPMetadata.
 var ErrIDPMetadataExpired = errors.New("the metadata of the identity provider has expired")
 
+// ErrServiceProviderMetadataExpired is the cause of the ErrUnknownServiceProvider of a message whose Issuer is a
+// service provider that the ServiceProviderProvider has metadata for, but whose validUntil, or that of every
+// SPSSODescriptor in it, has passed. That metadata is invalid and must not be used (SAMLMeta §4.3.2, errata E94),
+// so the service provider is unknown to the other party, which is answered as one that isn't registered is: Requester
+// with RequestDenied (SAMLCore §3.2.2.2). The cause is only for the application, such as its HTTPErrorHandler, which
+// can tell with [errors.Is] that the registration is stale rather than missing. An error that wraps it also wraps
+// [os.ErrNotExist], and a ServiceProviderProvider may return such an error for metadata that it knows has expired.
+var ErrServiceProviderMetadataExpired = errors.New("the metadata of the service provider has expired")
+
 // errNoIDPMetadata is returned for what can't be done without the metadata of the identity provider.
 var errNoIDPMetadata = errors.New("ServiceProvider.IDPMetadata is not set")
 

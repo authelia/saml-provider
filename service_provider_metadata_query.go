@@ -349,8 +349,12 @@ func (q *ServiceProviderMetadataQuery) load(ctx context.Context, entry *metadata
 	metadata, err := q.fetch(ctx, entry)
 
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		observe(ctx, q.resolver.observer, q.resolver.clock, requestState{}.event(EventMetadataRefresh,
-			ErrServerError.WithStatusMessage("the metadata of a service provider could not be loaded").WithDebugError(err)))
+		// The source is the responder, and not the URL of the entity, which anyone can choose.
+		event := requestState{serviceProvider: entry.entityID}.event(EventMetadataRefresh,
+			ErrServerError.WithStatusMessage("the metadata of a service provider could not be loaded").WithDebugError(err))
+		event.MetadataSource = redactedURL(q.base)
+
+		observe(ctx, q.resolver.observer, q.resolver.clock, event)
 	}
 
 	now := q.resolver.clock.Now()
