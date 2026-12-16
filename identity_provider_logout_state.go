@@ -32,6 +32,10 @@ type LogoutParticipant struct {
 	// most one participant has one; in a parallel logout every participant sent a request on the front channel has
 	// one until it answers or the logout is finished.
 	RequestID string
+
+	// IdentityProviderEntityID is that of the SessionParticipants of the participant, which is the Issuer of its
+	// LogoutRequest. Participants that were asserted to by different entity IDs are sent a LogoutRequest each.
+	IdentityProviderEntityID string
 }
 
 // LogoutOrigin is the service provider whose LogoutRequest started a logout.
@@ -40,6 +44,10 @@ type LogoutOrigin struct {
 	RequestID               string
 	SLOEndpoint             Endpoint
 	RelayState              string
+
+	// IdentityProviderEntityID is the entity ID that the identity provider had in the context of the LogoutRequest,
+	// which its LogoutResponse is issued by (SAMLProfiles §4.4.4.2).
+	IdentityProviderEntityID string
 }
 
 // LogoutState is the state of a logout that is spread over several browser requests.
@@ -145,14 +153,16 @@ func (idp *IdentityProvider) logoutStateLifetime(ctx context.Context) time.Durat
 
 type logoutGroupKey struct {
 	entityID        string
+	issuer          string
 	value           string
 	format          string
 	nameQualifier   string
 	spNameQualifier string
 }
 
-// newLogoutState groups the participants into one LogoutParticipant for each service provider and NameID, ordered by
-// the earliest IssueInstant of each group, leaving out the service provider with the excludeEntityID.
+// newLogoutState groups the participants into one LogoutParticipant for each service provider, NameID and entity ID of
+// the identity provider, ordered by the earliest IssueInstant of each group, leaving out the service provider with
+// the excludeEntityID.
 func newLogoutState(ctx context.Context, idp *IdentityProvider, participants []SessionParticipant, excludeEntityID string) *LogoutState {
 	sorted := make([]SessionParticipant, 0, len(participants))
 
@@ -182,6 +192,7 @@ func newLogoutState(ctx context.Context, idp *IdentityProvider, participants []S
 	for _, participant := range sorted {
 		key := logoutGroupKey{
 			entityID:        participant.ServiceProviderEntityID,
+			issuer:          participant.IdentityProviderEntityID,
 			value:           participant.NameID.Value,
 			format:          participant.NameID.Format,
 			nameQualifier:   participant.NameID.NameQualifier,
@@ -194,8 +205,9 @@ func newLogoutState(ctx context.Context, idp *IdentityProvider, participants []S
 			index[key] = i
 
 			state.Participants = append(state.Participants, LogoutParticipant{
-				ServiceProviderEntityID: participant.ServiceProviderEntityID,
-				NameID:                  participant.NameID,
+				ServiceProviderEntityID:  participant.ServiceProviderEntityID,
+				NameID:                   participant.NameID,
+				IdentityProviderEntityID: participant.IdentityProviderEntityID,
 			})
 		}
 

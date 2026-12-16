@@ -21,7 +21,7 @@ import (
 // held to one. Nothing is listed that would be refused (SAML2Int SDP-MD04), so nothing at all is when the lists
 // can't be used, as every signed message is then refused.
 func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *EntityDescriptor) {
-	policy, err := idp.signaturePolicy(ctx)
+	policy, err := idp.signaturePolicy(ctx, nil)
 	if err != nil {
 		return
 	}

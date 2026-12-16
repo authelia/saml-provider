@@ -263,8 +263,9 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 			state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
 			require.Len(t, state.Participants, 1)
 
-			f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
-				[]*soapLogoutExchange{{participant: 0, metadata: f.b.Metadata(), endpoint: endpoint}})
+			r := httptest.NewRequest(http.MethodGet, "/logout", nil)
+
+			f.test.IDP.sendSOAPLogoutRequests(r, state, []*soapLogoutExchange{{participant: 0, request: r, metadata: f.b.Metadata(), endpoint: endpoint}})
 
 			assert.Equal(t, state.Participants[0].Outcome, LogoutOutcomeFailed)
 			assert.Contains(t, state.Participants[0].Reason, tc.reason)
@@ -609,8 +610,9 @@ func (f *propagationFixture) sendToB(t *testing.T) *LogoutState {
 	endpoint, err := f.test.IDP.logoutRequestEndpoint(context.Background(), f.b.Metadata(), backChannelLogoutBindings...)
 	require.NoError(t, err)
 
-	f.test.IDP.sendSOAPLogoutRequests(httptest.NewRequest(http.MethodGet, "/logout", nil), state,
-		[]*soapLogoutExchange{{participant: 0, metadata: f.b.Metadata(), endpoint: endpoint}})
+	r := httptest.NewRequest(http.MethodGet, "/logout", nil)
+
+	f.test.IDP.sendSOAPLogoutRequests(r, state, []*soapLogoutExchange{{participant: 0, request: r, metadata: f.b.Metadata(), endpoint: endpoint}})
 
 	assert.Equal(t, outstandingIndex(state), -1)
 	assert.Equal(t, outstandingRequestID(state), "")

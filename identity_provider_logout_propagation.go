@@ -52,7 +52,64 @@ func (idp *IdentityProvider) logoutRequestEndpoint(ctx context.Context, metadata
 	return nil, errors.New("the service provider has no single logout service with a supported binding")
 }
 
-// makeLogoutRequest returns the unsigned LogoutRequest for p, whose metadata is given. A participant that was
+// logoutPeerRequest returns r with the context of the messages of a logout that are exchanged with the service
+// provider with serviceProviderEntityID, which knows the identity provider by identityProviderEntityID: the one that
+// LogoutContext derives from that of r, or that of r if there is no LogoutContext. A request that ownRequest made, as
+// for BackChannelLogout, is made again in that context instead, so that it is to the LogoutURL of the participant. It returns an error if
+// identityProviderEntityID is not empty and is not the entity ID of the identity provider in that context, as a
+// LogoutRequest made there would have another Issuer than the one that asserted to the service provider, which
+// SAMLProfiles §4.4.4.1 requires it to have, and would be refused by it.
+func (idp *IdentityProvider) logoutPeerRequest(r *http.Request, serviceProviderEntityID, identityProviderEntityID string) (*http.Request, error) {
+	ctx := requestContext(r)
+
+	// Whether ownRequest made r is read before LogoutContext derives the context, which need not keep its values.
+	own, _ := ctx.Value(ownRequestContextKey{}).(bool)
+
+	if derive := idp.Config.GetLogoutContext(ctx); derive != nil {
+		if ctx = derive(ctx, serviceProviderEntityID, identityProviderEntityID); ctx == nil {
+			return nil, errors.New("the logout context of the service provider is nil")
+		}
+	}
+
+	if entityID := idp.entityID(ctx); identityProviderEntityID != "" && entityID != identityProviderEntityID {
+		return nil, fmt.Errorf("the identity provider is %s in the logout context of the service provider, which it asserted to as %s", entityID, identityProviderEntityID)
+	}
+
+	if own {
+		return idp.ownRequest(ctx)
+	}
+
+	if r == nil {
+		r = new(http.Request)
+	}
+
+	return r.WithContext(ctx), nil
+}
+
+// logoutTarget returns r with the context of participant that logoutPeerRequest gives, the metadata of the
+// participant, and its SingleLogoutService on the first of the bindings that logoutRequestEndpoint finds, which are
+// all found in that context.
+func (idp *IdentityProvider) logoutTarget(r *http.Request, participant *LogoutParticipant, bindings ...string) (*http.Request, *EntityDescriptor, *Endpoint, error) {
+	peer, err := idp.logoutPeerRequest(r, participant.ServiceProviderEntityID, participant.IdentityProviderEntityID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	metadata, err := idp.serviceProvider(peer, participant.ServiceProviderEntityID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	endpoint, err := idp.logoutRequestEndpoint(requestContext(peer), metadata, bindings...)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	return peer, metadata, endpoint, nil
+}
+
+// makeLogoutRequest returns the unsigned LogoutRequest for p, whose metadata is given, in the context of r, which
+// must be the one that logoutTarget gives for p. A participant that was
 // asserted its NameID as an EncryptedID is identified with an EncryptedID again (SAMLCore §3.7.1), encrypted to
 // its encryption key before the request is signed (SAMLCore §6.2). If that fails an error is returned, rather than
 // a request which shows the NameID.
@@ -132,14 +189,7 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 
 		participant := &state.Participants[current]
 
-		metadata, err := idp.serviceProvider(r, participant.ServiceProviderEntityID)
-		if err != nil {
-			idp.skipLogoutParticipant(r, state, participant, err)
-
-			continue
-		}
-
-		endpoint, err := idp.logoutRequestEndpoint(requestContext(r), metadata, frontChannelLogoutBindings...)
+		peer, metadata, endpoint, err := idp.logoutTarget(r, participant, frontChannelLogoutBindings...)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
 
@@ -147,21 +197,21 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 		}
 
 		if endpoint.Binding == SOAPBinding {
-			exchange := &soapLogoutExchange{participant: current, metadata: metadata, endpoint: endpoint}
+			exchange := &soapLogoutExchange{participant: current, request: peer, metadata: metadata, endpoint: endpoint}
 
 			idp.sendSOAPLogoutRequests(r, state, append([]*soapLogoutExchange{exchange}, idp.laterSOAPLogoutExchanges(r, state, current)...))
 
 			continue
 		}
 
-		request, err := idp.makeLogoutRequest(r, state, participant, metadata, endpoint)
+		request, err := idp.makeLogoutRequest(peer, state, participant, metadata, endpoint)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
 
 			continue
 		}
 
-		write, err := idp.prepareLogoutRequest(w, r, state, request, metadata, endpoint)
+		write, err := idp.prepareLogoutRequest(w, peer, state, request, metadata, endpoint)
 		if err != nil {
 			idp.abandonLogout(r, state, fmt.Errorf("cannot make the logout request: %w", err))
 
@@ -206,17 +256,12 @@ func (idp *IdentityProvider) laterSOAPLogoutExchanges(r *http.Request, state *Lo
 			continue
 		}
 
-		metadata, err := idp.serviceProvider(r, state.Participants[i].ServiceProviderEntityID)
-		if err != nil {
-			continue
-		}
-
-		endpoint, err := idp.logoutRequestEndpoint(requestContext(r), metadata, frontChannelLogoutBindings...)
+		peer, metadata, endpoint, err := idp.logoutTarget(r, &state.Participants[i], frontChannelLogoutBindings...)
 		if err != nil || endpoint.Binding != SOAPBinding {
 			continue
 		}
 
-		exchanges = append(exchanges, &soapLogoutExchange{participant: i, metadata: metadata, endpoint: endpoint})
+		exchanges = append(exchanges, &soapLogoutExchange{participant: i, request: peer, metadata: metadata, endpoint: endpoint})
 	}
 
 	return exchanges
@@ -313,9 +358,10 @@ func (s *LogoutState) requestState() requestState {
 }
 
 // prepareLogoutRequest signs the request, with the algorithms that the IssuancePolicy gives for the service
-// provider with that metadata, and returns the function which writes it to w, so that nothing is written
-// before the state is saved. On the HTTP-POST and HTTP-POST-SimpleSign bindings the function writes the form with the
-// MessageFormWriter, and its error wraps ErrResponseNotBuilt if nothing was written.
+// provider with that metadata and the signing keys of the context of r, which is that of the participant, and
+// returns the function which writes it to w, so that nothing is written before the state is saved. On the HTTP-POST
+// and HTTP-POST-SimpleSign bindings the function writes the form with the MessageFormWriter, which is given r, and its
+// error wraps ErrResponseNotBuilt if nothing was written.
 func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http.Request, state *LogoutState, request *LogoutRequest, metadata *EntityDescriptor, endpoint *Endpoint) (func() error, error) {
 	signingContext, err := idp.signingContextFor(r, metadata)
 	if err != nil {
@@ -539,17 +585,28 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 	}
 
 	if origin := state.Origin; origin != nil {
+		// The response is made in the context of the service provider that asked, as the participants were, so
+		// that it is issued by the identity provider that it asked. If that context can't be had, it is still
+		// answered, in the context of r.
+		peer, err := idp.logoutPeerRequest(r, origin.ServiceProviderEntityID, origin.IdentityProviderEntityID)
+		if err != nil {
+			idp.observe(r, state.requestState().warning(EventLogoutContext,
+				ErrServerError.WithDebugf("cannot answer the service provider that started the logout in its context: %s", err).WithWrap(err)))
+
+			peer = r
+		}
+
 		// The response is signed with the algorithms for the service provider that asked. If it is no longer
 		// known it is still answered, at the endpoint that was checked when it asked, with those of the identity
 		// provider.
-		metadata, err := idp.serviceProvider(r, origin.ServiceProviderEntityID)
+		metadata, err := idp.serviceProvider(peer, origin.ServiceProviderEntityID)
 		if err != nil {
 			metadata = nil
 		}
 
 		req := &IdpLogoutRequest{
 			IDP:                     idp,
-			HTTPRequest:             r,
+			HTTPRequest:             peer,
 			RelayState:              origin.RelayState,
 			Request:                 LogoutRequest{ID: origin.RequestID},
 			ServiceProviderMetadata: metadata,

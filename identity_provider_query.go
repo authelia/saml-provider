@@ -705,7 +705,7 @@ func (req *IdpQueryRequest) answerAuthnQuery() ([]*etree.Element, error) {
 			continue
 		}
 
-		if query.RequestedAuthnContext != nil && enforcer.SatisfiesAuthnContext(requestContext(req.HTTPRequest), query.RequestedAuthnContext, session) != nil {
+		if query.RequestedAuthnContext != nil && enforcer.SatisfiesAuthnContext(requestContext(req.HTTPRequest), req.ServiceProviderMetadata, query.RequestedAuthnContext, session) != nil {
 			continue
 		}
 

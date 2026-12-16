@@ -93,7 +93,7 @@ func (idp *IdentityProvider) SendManageNameIDRequest(r *http.Request, servicePro
 	}
 
 	// Before the request is sent, so that the service provider doesn't act on one whose response can't be read.
-	policy, err := idp.signaturePolicy(requestContext(r))
+	policy, err := idp.signaturePolicy(requestContext(r), metadata)
 	if err != nil {
 		return err
 	}

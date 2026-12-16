@@ -89,7 +89,7 @@ func TestIDPMetadataPublishesNothingItWouldRefuse(t *testing.T) {
 			test := NewIdentityProviderTest(t)
 			configure(&test.IDP)
 
-			policy, err := test.IDP.signaturePolicy(context.Background())
+			policy, err := test.IDP.signaturePolicy(context.Background(), nil)
 			require.NoError(t, err)
 
 			metadata := test.IDP.Metadata(context.Background())

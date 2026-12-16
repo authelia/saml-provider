@@ -240,6 +240,8 @@ const hardeningIssuer = `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">h
 
 const interopEntityID = "https://sp.example.com/saml2/metadata"
 
+const testServiceProviderEntityID = "https://sp.example.com/saml2/metadata"
+
 const issuanceEncryptionSP = "https://sp.example.com/saml2/metadata"
 
 const (
@@ -254,6 +256,18 @@ const propagationReturnURL = "https://idp.example.com/logged-out"
 const parallelLogoutTestLifetime = 5 * time.Minute
 
 const logoutResponseTestRequestID = "id-pending"
+
+const (
+	logoutIdentityA = "urn:example:idp:a"
+	logoutIdentityB = "urn:example:idp:b"
+
+	logoutIdentityLogoutURLB = "https://idp-b.example.com/saml/slo"
+)
+
+var logoutIdentities = map[string]string{
+	testServiceProviderEntityID:               logoutIdentityA,
+	"https://sp-b.example.com/saml2/metadata": logoutIdentityB,
+}
 
 const logoutTestSLOURL = "https://idp.example.com/saml/slo"
 
@@ -1038,7 +1052,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 		response := &ManageNameIDResponse{ID: "id-response", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}}
 		el := signAsTestSP(t, test, response.Element(), signature, digest)
 
-		policy, err := test.IDP.signaturePolicy(context.Background())
+		policy, err := test.IDP.signaturePolicy(context.Background(), test.SP.Metadata())
 		require.NoError(t, err)
 
 		_, err = verifyManageNameIDResponseSignature(el, response, true, test.SP.Metadata(), policy)

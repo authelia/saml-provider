@@ -106,9 +106,16 @@ func (policy *signaturePolicy) acceptsSignatureAlgorithms(sigEl *etree.Element) 
 	return nil
 }
 
-// signaturePolicy returns the algorithms the identity provider accepts a signature with, or an error if it is
-// configured with an algorithm it can't verify.
-func (idp *IdentityProvider) signaturePolicy(ctx context.Context) (*signaturePolicy, error) {
+// signaturePolicy returns the algorithms that the identity provider accepts on a signature of the service provider
+// whose metadata is given, or an error if it is configured with an algorithm it can't verify. The methods of
+// SignatureVerificationConfigProvider are asked with a context which carries the metadata, which
+// ServiceProviderFromContext returns. A nil metadata is for what no service provider signed, such as the algorithms
+// that the metadata of the identity provider lists.
+func (idp *IdentityProvider) signaturePolicy(ctx context.Context, metadata *EntityDescriptor) (*signaturePolicy, error) {
+	if metadata != nil {
+		ctx = context.WithValue(ctx, serviceProviderContextKey{}, metadata)
+	}
+
 	policy, err := newSignaturePolicy("IdentityProviderConfig", idp.Config.GetSignatureMethods(ctx), idp.Config.GetDigestMethods(ctx), idp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
 		return nil, err
@@ -118,6 +125,29 @@ func (idp *IdentityProvider) signaturePolicy(ctx context.Context) (*signaturePol
 	policy.clock = idp.Config.GetClock(ctx)
 
 	return policy, nil
+}
+
+// serviceProviderContextKey is the key of the metadata of the service provider in the context that
+// SignatureVerificationConfigProvider is asked with.
+type serviceProviderContextKey struct{}
+
+// ServiceProviderFromContext returns the metadata of the service provider whose message the identity provider
+// verifies the signature of, or nil if there is none. It is set in the context that the methods of
+// SignatureVerificationConfigProvider are asked with for every message that a service provider signs: an
+// AuthnRequest on any binding, including that of the Enhanced Client or Proxy profile, a LogoutRequest or
+// LogoutResponse on the front or the back channel, a ManageNameIDRequest or ManageNameIDResponse, a
+// NameIDMappingRequest, an ArtifactResolve, and the requests of the assertion query and request protocol. It is
+// the metadata of the Issuer of the message, which the identity provider looked up to find the keys that the
+// signature is verified with (SAMLMeta §2.4.1.1), so that the algorithms that are accepted can differ for each
+// service provider, such as to accept RSA-SHA1 from one that can sign with nothing else.
+//
+// The metadata of the identity provider lists the algorithms that are given for a context without a service
+// provider (Metadata Profile for Algorithm Support §2.4), as it is the same for every service provider. One that
+// is accepted from some service providers only is therefore not listed unless it is in those lists too.
+func ServiceProviderFromContext(ctx context.Context) *EntityDescriptor {
+	metadata, _ := ctx.Value(serviceProviderContextKey{}).(*EntityDescriptor)
+
+	return metadata
 }
 
 // verifyAuthnRequestSignature verifies any signature on the request, and returns an error if there is
@@ -169,7 +199,7 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest))
+	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest), req.ServiceProviderMetadata)
 	if err != nil {
 		return ErrServerError.WithDebugError(err)
 	}

@@ -692,10 +692,11 @@ func withPartialLogout(status Status) Status {
 // request on the front channel: one on the SOAP binding has no SLOEndpoint, and is answered on its own connection.
 func (req *IdpLogoutRequest) logoutOrigin() *LogoutOrigin {
 	return &LogoutOrigin{
-		ServiceProviderEntityID: req.ServiceProviderMetadata.EntityID,
-		RequestID:               req.Request.ID,
-		SLOEndpoint:             *req.SLOEndpoint,
-		RelayState:              req.RelayState,
+		ServiceProviderEntityID:  req.ServiceProviderMetadata.EntityID,
+		RequestID:                req.Request.ID,
+		SLOEndpoint:              *req.SLOEndpoint,
+		RelayState:               req.RelayState,
+		IdentityProviderEntityID: req.IDP.entityID(requestContext(req.HTTPRequest)),
 	}
 }
 
@@ -1088,7 +1089,7 @@ func (req *IdpLogoutRequest) verifySignature() error {
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest))
+	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest), req.ServiceProviderMetadata)
 	if err != nil {
 		return ErrServerError.WithDebugError(err)
 	}

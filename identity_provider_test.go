@@ -1148,7 +1148,14 @@ func cloneIDP(idp *IdentityProvider) *IdentityProvider {
 }
 
 func idpConfig(idp *IdentityProvider) *IdentityProviderConfig {
-	return idp.Config.(*IdentityProviderConfig)
+	switch config := idp.Config.(type) {
+	case *serviceProviderSignatureConfig:
+		return config.IdentityProviderConfig
+	case *logoutIdentityConfig:
+		return config.IdentityProviderConfig
+	default:
+		return idp.Config.(*IdentityProviderConfig)
+	}
 }
 
 func (test *IdentityProviderTest) Config() *IdentityProviderConfig {

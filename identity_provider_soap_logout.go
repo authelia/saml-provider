@@ -34,8 +34,10 @@ func (idp *IdentityProvider) httpClient(ctx context.Context) *http.Client {
 
 // soapLogoutExchange is the LogoutRequest to one participant of a logout over SOAP, and its answer.
 type soapLogoutExchange struct {
-	// participant is the index of the participant in LogoutState.Participants.
+	// participant is the index of the participant in LogoutState.Participants, and request is the request of the
+	// logout with the context of the participant, which logoutTarget gave with metadata and endpoint.
 	participant int
+	request     *http.Request
 	metadata    *EntityDescriptor
 	endpoint    *Endpoint
 
@@ -52,8 +54,9 @@ type soapLogoutExchange struct {
 	done     chan struct{}
 }
 
-// sendSOAPLogoutRequests logs the participants of the exchanges, which have a participant, metadata and endpoint, out
-// over SOAP and records the Outcome and Reason of each. A participant whose NameID must be encrypted and can't be is
+// sendSOAPLogoutRequests logs the participants of the exchanges, which have a participant, request, metadata and
+// endpoint, out over SOAP and records the Outcome and Reason of each. Each request is made, signed and sent in the
+// context of the request of its exchange. A participant whose NameID must be encrypted and can't be is
 // Skipped. It leaves none of them with an outstanding request.
 //
 // The requests are sent at the same time, so that each participant is contacted whatever becomes of the others, as
@@ -70,6 +73,8 @@ func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *Logo
 	sent := make([]*soapLogoutExchange, 0, len(exchanges))
 
 	for _, exchange := range exchanges {
+		exchange.request = exchange.request.WithContext(context.WithoutCancel(exchange.request.Context()))
+
 		if idp.prepareSOAPLogoutRequest(r, state, exchange) {
 			sent = append(sent, exchange)
 		}
@@ -81,8 +86,8 @@ func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *Logo
 		go func() {
 			defer close(exchange.done)
 
-			exchange.message, exchange.overTLS, exchange.err = idp.postSOAPMessage(r, exchange.metadata.EntityID, exchange.endpoint.Location, exchange.el, "logout")
-			exchange.received = idp.now(requestContext(r))
+			exchange.message, exchange.overTLS, exchange.err = idp.postSOAPMessage(exchange.request, exchange.metadata.EntityID, exchange.endpoint.Location, exchange.el, "logout")
+			exchange.received = idp.now(requestContext(exchange.request))
 		}()
 	}
 
@@ -109,14 +114,14 @@ func (idp *IdentityProvider) sendSOAPLogoutRequests(r *http.Request, state *Logo
 func (idp *IdentityProvider) prepareSOAPLogoutRequest(r *http.Request, state *LogoutState, exchange *soapLogoutExchange) bool {
 	participant := &state.Participants[exchange.participant]
 
-	request, err := idp.makeLogoutRequest(r, state, participant, exchange.metadata, exchange.endpoint)
+	request, err := idp.makeLogoutRequest(exchange.request, state, participant, exchange.metadata, exchange.endpoint)
 	if err != nil {
 		idp.skipLogoutParticipant(r, state, participant, err)
 
 		return false
 	}
 
-	signingContext, err := idp.signingContextFor(r, exchange.metadata)
+	signingContext, err := idp.signingContextFor(exchange.request, exchange.metadata)
 	if err != nil {
 		idp.failSOAPLogoutRequest(r, state, exchange, fmt.Errorf("cannot sign the logout request: %w", err))
 
@@ -309,7 +314,9 @@ func (idp *IdentityProvider) soapLogoutStatus(r *http.Request, req *IdpLogoutReq
 // signed LogoutRequest at a SingleLogoutService of its metadata on the SOAP binding, as ServeSOAPLogout does, and the
 // LogoutResponse it answers with is verified. A participant that has no such service, whose metadata can't be found
 // or whose NameID can't be encrypted to it is Skipped, as it can't be reached without a browser. The requests are not
-// cancelled with ctx, as the participants are already closed, but HTTPClient bounds them.
+// cancelled with ctx, as the participants are already closed, but HTTPClient bounds them. Each participant is reached
+// in the context that IdentityProviderConfig.LogoutContext derives for it from ctx, in which the request that hooks
+// are given is made, and is Skipped as there if the identity provider has another entity ID in it.
 //
 // It ends no session and calls no LogoutSessionProvider, and saves no LogoutState: the state that it returns only
 // records the Outcome and Reason of each participant, and SessionTerminated is not set. A participant that was not
@@ -379,8 +386,9 @@ func (idp *IdentityProvider) reportedBackChannelLogout(r *http.Request, state *L
 	idp.observe(r, logoutStatusEvent(state.requestState(), status, nil))
 }
 
-// backChannelLogout logs every pending participant of state out over SOAP; one without a usable SOAP endpoint, or
-// whose metadata can't be found, is Skipped. It is not cancelled with r, for the reason given at
+// backChannelLogout logs every pending participant of state out over SOAP, each in the context that logoutTarget
+// gives for it; one without a usable SOAP endpoint, whose metadata can't be found, or whose context can't be had, is
+// Skipped. It is not cancelled with r, for the reason given at
 // sendSOAPLogoutRequests.
 func (idp *IdentityProvider) backChannelLogout(r *http.Request, state *LogoutState) {
 	r = r.WithContext(context.WithoutCancel(r.Context()))
@@ -394,21 +402,14 @@ func (idp *IdentityProvider) backChannelLogout(r *http.Request, state *LogoutSta
 			continue
 		}
 
-		metadata, err := idp.serviceProvider(r, participant.ServiceProviderEntityID)
+		peer, metadata, endpoint, err := idp.logoutTarget(r, participant, backChannelLogoutBindings...)
 		if err != nil {
 			idp.skipLogoutParticipant(r, state, participant, err)
 
 			continue
 		}
 
-		endpoint, err := idp.logoutRequestEndpoint(requestContext(r), metadata, backChannelLogoutBindings...)
-		if err != nil {
-			idp.skipLogoutParticipant(r, state, participant, err)
-
-			continue
-		}
-
-		exchanges = append(exchanges, &soapLogoutExchange{participant: i, metadata: metadata, endpoint: endpoint})
+		exchanges = append(exchanges, &soapLogoutExchange{participant: i, request: peer, metadata: metadata, endpoint: endpoint})
 	}
 
 	idp.sendSOAPLogoutRequests(r, state, exchanges)

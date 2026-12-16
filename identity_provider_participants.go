@@ -18,6 +18,12 @@ type SessionParticipant struct {
 	// provider then identifies the principal with an EncryptedID too, so that the identifier which was kept
 	// from intermediaries at login isn't shown to them at logout.
 	NameIDEncrypted bool
+
+	// IdentityProviderEntityID is the entity ID that the identity provider had when it asserted to the service
+	// provider, which is the Issuer of the response. A LogoutRequest to the service provider must have it as its
+	// Issuer (SAMLProfiles §4.4.4.1), so it is sent in the context that IdentityProviderConfig.LogoutContext derives
+	// with it. It may be empty, which is not checked.
+	IdentityProviderEntityID string
 }
 
 // SessionParticipantProvider is set in IdentityProviderStore.SessionParticipantProvider. With it the identity provider records
@@ -67,6 +73,8 @@ func (req *IdpAuthnRequest) sessionParticipant() (*SessionParticipant, error) {
 		SessionIndex:            req.Assertion.AuthnStatements[0].SessionIndex,
 		IssueInstant:            req.Now,
 		NameIDEncrypted:         req.nameIDEncrypted,
+
+		IdentityProviderEntityID: req.IDP.entityID(requestContext(req.HTTPRequest)),
 	}, nil
 }
 
