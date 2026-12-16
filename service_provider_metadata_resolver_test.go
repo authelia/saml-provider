@@ -899,6 +899,139 @@ func TestMetadataResolverFetchTimeout(t *testing.T) {
 	assert.ErrorContains(t, resolver.Refresh(ctx), "context canceled")
 }
 
+func TestMetadataResolverSourceOverridesTheIntervals(t *testing.T) {
+	rt := newResolverTest(t)
+	attrs := rt.in(7*24*time.Hour) + ` cacheDuration="P1D"`
+	single := newMetadataServer(t, signMetadataXML(t, testGroup(attrs, sp1)))
+	aggregate := newMetadataServer(t, signMetadataXML(t, testGroup(attrs, sp2, sp3)))
+
+	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources: []MetadataSource{
+			{URL: single.URL, Verifier: rt.verifier},
+			{URL: aggregate.URL, Verifier: rt.verifier, MinRefreshInterval: time.Hour, MaxRefreshInterval: 12 * time.Hour},
+			{URL: aggregate.URL + "/max", Verifier: rt.verifier, MaxRefreshInterval: 2 * time.Hour},
+		},
+		MinRefreshInterval: 10 * time.Minute,
+		MaxRefreshInterval: 4 * time.Hour,
+	})
+
+	require.NoError(t, resolver.Refresh(context.Background()))
+
+	status := resolver.Status()
+	assert.Equal(t, 4*time.Hour, status[0].NextRefresh.Sub(rt.clock.Now()))
+	assert.Equal(t, 12*time.Hour, status[1].NextRefresh.Sub(rt.clock.Now()))
+	assert.Equal(t, 2*time.Hour, status[2].NextRefresh.Sub(rt.clock.Now()))
+
+	single.set(func(s *metadataServer) { s.status = http.StatusBadGateway })
+	aggregate.set(func(s *metadataServer) { s.status = http.StatusBadGateway })
+
+	assert.Error(t, resolver.Refresh(context.Background()))
+	assert.Error(t, resolver.Refresh(context.Background()))
+
+	status = resolver.Status()
+	assert.Equal(t, 20*time.Minute, status[0].NextRefresh.Sub(rt.clock.Now()))
+	assert.Equal(t, 2*time.Hour, status[1].NextRefresh.Sub(rt.clock.Now()))
+	assert.Equal(t, 20*time.Minute, status[2].NextRefresh.Sub(rt.clock.Now()))
+}
+
+func TestMetadataResolverSourceOverridesTheScheduleFromValidUntil(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(10*time.Hour), sp1)))
+
+	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources: []MetadataSource{
+			{URL: server.URL, Verifier: rt.verifier},
+			{URL: server.URL + "/aggregate", Verifier: rt.verifier, MinRefreshInterval: 3 * time.Hour, MaxRefreshInterval: 12 * time.Hour},
+			{URL: server.URL + "/minimum", Verifier: rt.verifier, MinRefreshInterval: 8 * time.Hour, MaxRefreshInterval: 12 * time.Hour},
+		},
+		MinRefreshInterval: 5 * time.Minute,
+		MaxRefreshInterval: 4 * time.Hour,
+	})
+
+	require.NoError(t, resolver.Refresh(context.Background()))
+
+	status := resolver.Status()
+	assert.Equal(t, 4*time.Hour, status[0].NextRefresh.Sub(rt.clock.Now()))
+	assert.Equal(t, 450*time.Minute, status[1].NextRefresh.Sub(rt.clock.Now()))
+	assert.Equal(t, 8*time.Hour, status[2].NextRefresh.Sub(rt.clock.Now()))
+}
+
+func TestMetadataResolverSourceOverridesTheJitter(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(7*24*time.Hour)+` cacheDuration="PT1H"`, sp1)))
+
+	previous := RandReader
+	RandReader = strings.NewReader(strings.Repeat("\xff", 64))
+
+	t.Cleanup(func() { RandReader = previous })
+
+	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources: []MetadataSource{
+			{URL: server.URL, Verifier: rt.verifier},
+			{URL: server.URL + "/jitter", Verifier: rt.verifier, RefreshJitter: 0.5},
+		},
+	})
+
+	require.NoError(t, resolver.Refresh(context.Background()))
+
+	status := resolver.Status()
+	assert.Equal(t, time.Hour, status[0].NextRefresh.Sub(rt.clock.Now()))
+
+	interval := status[1].NextRefresh.Sub(rt.clock.Now())
+	assert.True(t, interval >= 30*time.Minute && interval < 31*time.Minute, "%s", interval)
+
+	RandReader = strings.NewReader(strings.Repeat("\xff", 64))
+
+	resolver = rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources:       []MetadataSource{{URL: server.URL, Verifier: rt.verifier, RefreshJitter: -1}},
+		RefreshJitter: 0.5,
+	})
+
+	require.NoError(t, resolver.Refresh(context.Background()))
+	assert.Equal(t, time.Hour, resolver.Status()[0].NextRefresh.Sub(rt.clock.Now()))
+}
+
+func TestMetadataResolverSourceOverridesTheSize(t *testing.T) {
+	rt := newResolverTest(t)
+
+	body := signMetadataXML(t, testGroup(rt.in(time.Hour), sp1))
+	server := newMetadataServer(t, body)
+	path := filepath.Join(t.TempDir(), "metadata.xml")
+
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+
+	for _, source := range []MetadataSource{{URL: server.URL, Verifier: rt.verifier}, {File: path}} {
+		larger, smaller := source, source
+		larger.MaxSize = int64(len(body))
+		smaller.MaxSize = int64(len(body)) - 1
+
+		resolver := rt.resolver(ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{larger}, MaxSize: int64(len(body)) - 1})
+
+		assert.NoError(t, resolver.Refresh(context.Background()))
+		isServed(t, resolver, sp1)
+
+		resolver = rt.resolver(ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{smaller}})
+
+		assert.ErrorContains(t, resolver.Refresh(context.Background()), fmt.Sprintf("larger than %d bytes", len(body)-1))
+		isNotExist(t, resolver, sp1)
+	}
+}
+
+func TestMetadataResolverSourceOverridesTheFetchTimeout(t *testing.T) {
+	rt := newResolverTest(t)
+
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	server.Start()
+
+	resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
+		Sources: []MetadataSource{{URL: server.URL, Verifier: rt.verifier, FetchTimeout: 50 * time.Millisecond}},
+	})
+
+	assert.ErrorContains(t, resolver.Refresh(context.Background()), "deadline exceeded")
+}
+
 func TestMetadataResolverConcurrentUse(t *testing.T) {
 	rt := newResolverTest(t)
 
@@ -1107,6 +1240,34 @@ func TestNewServiceProviderMetadataResolverRefuses(t *testing.T) {
 		"a jitter of one": {
 			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml"}}, RefreshJitter: 1},
 			err:  "RefreshJitter must be less than 1",
+		},
+		"a source with a negative interval": {
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml", MaxRefreshInterval: -time.Hour}}},
+			err:  "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
+		},
+		"a source with a negative timeout": {
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml", FetchTimeout: -time.Second}}},
+			err:  "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
+		},
+		"a source with a negative size": {
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml", MaxSize: -1}}},
+			err:  "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
+		},
+		"a source with a jitter of one": {
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml", RefreshJitter: 1}}},
+			err:  "metadata source md.xml has a RefreshJitter that is not less than 1",
+		},
+		"a source with a minimum above its maximum": {
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml", MinRefreshInterval: time.Hour, MaxRefreshInterval: time.Minute}}},
+			err:  "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
+		},
+		"a source with a maximum below the minimum of the resolver": {
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml", MaxRefreshInterval: time.Minute}}},
+			err:  "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
+		},
+		"a source with a minimum above the maximum of the resolver": {
+			opts: ServiceProviderMetadataResolverOptions{Sources: []MetadataSource{{File: "md.xml", MinRefreshInterval: 5 * time.Hour}}},
+			err:  "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
 		},
 	}
 
