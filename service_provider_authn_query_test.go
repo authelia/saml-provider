@@ -1,0 +1,407 @@
+package saml
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSPQueriesAuthentications(t *testing.T) {
+	for name, tc := range map[string]struct {
+		configure    func(f *attributeQueryFixture)
+		sessionIndex string
+		requested    *RequestedAuthnContext
+		indexes      []string
+	}{
+		"every session":        {indexes: []string{"index-one", "index-two"}},
+		"one session":          {sessionIndex: "index-two", indexes: []string{"index-two"}},
+		"a context":            {requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, indexes: []string{"index-two"}},
+		"no such session":      {sessionIndex: "index-none"},
+		"no such context":      {requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}},
+		"no signature method":  {configure: func(f *attributeQueryFixture) { f.sp.SignatureMethod = "" }, indexes: []string{"index-one", "index-two"}},
+		"encrypted identifier": {configure: func(f *attributeQueryFixture) { f.sp.EncryptNameID = true }, indexes: []string{"index-one", "index-two"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAuthnQueryFixture(t)
+			if tc.configure != nil {
+				tc.configure(f)
+			}
+
+			result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, tc.sessionIndex, tc.requested)
+			require.NoError(t, err)
+			assert.Equal(t, []NameID{f.nameID}, f.idp.provider.nameIDs)
+
+			var indexes []string
+			for _, statement := range result.AuthnStatements {
+				indexes = append(indexes, statement.SessionIndex)
+			}
+
+			assert.Equal(t, tc.indexes, indexes)
+
+			if len(tc.indexes) == 0 {
+				assert.Empty(t, result.Assertions)
+
+				return
+			}
+
+			require.Len(t, result.Assertions, 1)
+			assert.Equal(t, f.nameID, *result.Assertions[0].Subject.NameID)
+		})
+	}
+}
+
+func TestSPSendsAuthnQueryOnSOAP(t *testing.T) {
+	f := newAuthnQueryFixture(t)
+
+	_, err := f.sp.QueryAuthentications(context.Background(), f.nameID, "index-two", &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}})
+	require.NoError(t, err)
+	require.Len(t, f.requests, 1)
+
+	request := f.requests[0]
+	assert.Equal(t, http.MethodPost, request.Method)
+	assert.Equal(t, authnQueryServiceTestURL, request.URL.String())
+	assert.Equal(t, `"http://www.oasis-open.org/committees/security"`, request.Header.Get("SOAPAction"))
+
+	_, _, message, err := parseSOAPEnvelope(f.bodies[0])
+	require.NoError(t, err)
+	assert.Equal(t, samlProtocolNS, message.NamespaceURI())
+	assert.Equal(t, "AuthnQuery", message.Tag)
+	assert.Equal(t, authnQueryServiceTestURL, message.SelectAttrValue("Destination", ""))
+	assert.Equal(t, "index-two", message.SelectAttrValue("SessionIndex", ""))
+	assert.Equal(t, []string{"Issuer", "Signature", "Subject", "RequestedAuthnContext"}, childTags(message))
+}
+
+func TestSPMakesAuthnQuery(t *testing.T) {
+	f := newAuthnQueryFixture(t)
+	requested := &RequestedAuthnContext{Comparison: AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}}
+
+	query, err := f.sp.MakeAuthnQuery(NameID{Format: string(PersistentNameIDFormat), Value: "p"}, "index-one", requested)
+	require.NoError(t, err)
+
+	requested.AuthnContextClassRefs[0] = strongClass
+
+	assert.Equal(t, NameID{Format: string(PersistentNameIDFormat), Value: "p", NameQualifier: f.sp.IDPMetadata.EntityID, SPNameQualifier: f.sp.MetadataURL.String()}, *query.Subject.NameID)
+	assert.Equal(t, "index-one", query.SessionIndex)
+	assert.Equal(t, &RequestedAuthnContext{Comparison: AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}}, query.RequestedAuthnContext)
+	assert.Equal(t, authnQueryServiceTestURL, query.Destination)
+	assert.NotNil(t, query.Signature)
+
+	f.sp.Key, f.sp.SignatureMethod = nil, ""
+
+	query, err = f.sp.MakeAuthnQuery(f.nameID, "", nil)
+	require.NoError(t, err)
+	assert.Nil(t, query.Signature)
+	assert.Nil(t, query.RequestedAuthnContext)
+}
+
+func TestSPSignsAuthnQuery(t *testing.T) {
+	f := newAuthnQueryFixture(t)
+	key := f.sp.Key
+	f.sp.Key, f.sp.SignatureMethod = nil, ""
+
+	query, err := f.sp.MakeAuthnQuery(f.nameID, "", nil)
+	require.NoError(t, err)
+	require.Nil(t, query.Signature)
+
+	f.sp.Key = key
+	require.NoError(t, f.sp.SignAuthnQuery(query))
+	require.NoError(t, f.sp.SignAuthnQuery(query))
+	assert.Len(t, query.Element().FindElements("./Signature"), 1)
+
+	answer, err := f.sp.postSOAP(context.Background(), query.Destination, query.SoapRequest(), ErrAuthnQuery)
+	require.NoError(t, err)
+
+	result, err := f.sp.ParseXMLAuthnQueryResponse(answer, query, f.nameID)
+	require.NoError(t, err)
+	assert.Len(t, result.AuthnStatements, 2)
+}
+
+func TestSPRefusesToSendAuthnQuery(t *testing.T) {
+	for name, tc := range map[string]struct {
+		configure func(f *attributeQueryFixture)
+		requested *RequestedAuthnContext
+		err       error
+		reason    string
+	}{
+		"no NameID": {
+			configure: func(f *attributeQueryFixture) { f.nameID.Value = "" },
+			reason:    "NameID is empty",
+		},
+		"no authentication authority": {
+			configure: func(f *attributeQueryFixture) { f.sp.IDPMetadata.AuthnAuthorityDescriptors = nil },
+			err:       ErrAuthnQuery,
+			reason:    "no AuthnQueryService",
+		},
+		"no SOAP endpoint": {
+			configure: func(f *attributeQueryFixture) { f.authnAuthority().AuthnQueryServices[0].Binding = HTTPPostBinding },
+			err:       ErrAuthnQuery,
+			reason:    "no AuthnQueryService",
+		},
+		"plain http endpoint": {
+			configure: func(f *attributeQueryFixture) {
+				f.authnAuthority().AuthnQueryServices[0].Location = "http://idp.example.com/saml/authn-query"
+			},
+			err:    ErrInsecureEndpoint,
+			reason: "not https",
+		},
+		"expired authentication authority": {
+			configure: func(f *attributeQueryFixture) {
+				f.authnAuthority().ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+			},
+			err:    ErrAuthnQuery,
+			reason: "no AuthnQueryService",
+		},
+		"nothing to encrypt the NameID to": {
+			configure: func(f *attributeQueryFixture) {
+				f.sp.EncryptNameID = true
+				f.authnAuthority().KeyDescriptors = nil
+			},
+			reason: "no encryption key",
+		},
+		"a context of no reference": {
+			requested: &RequestedAuthnContext{},
+			reason:    "lists no AuthnContextClassRef or AuthnContextDeclRef",
+		},
+		"a context of both kinds of reference": {
+			requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}, AuthnContextDeclRefs: []string{"urn:decl"}},
+			reason:    "both",
+		},
+		"a context of an unknown comparison": {
+			requested: &RequestedAuthnContext{Comparison: "stronger", AuthnContextClassRefs: []string{strongClass}},
+			reason:    `comparison "stronger"`,
+		},
+		"a context of an empty reference": {
+			requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{" "}},
+			reason:    "empty",
+		},
+		"expired metadata": {
+			configure: func(f *attributeQueryFixture) {
+				f.sp.IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+			},
+			err:    ErrIDPMetadataExpired,
+			reason: "expired",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAuthnQueryFixture(t)
+			if tc.configure != nil {
+				tc.configure(f)
+			}
+
+			result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, "", tc.requested)
+			require.ErrorContains(t, err, tc.reason)
+			assert.Nil(t, result)
+			assert.Empty(t, f.requests)
+
+			if tc.err != nil {
+				assert.ErrorIs(t, err, tc.err)
+			}
+		})
+	}
+}
+
+func TestSPQueriesTheAuthenticationAuthorityThatHasNotExpired(t *testing.T) {
+	f := newAuthnQueryFixture(t)
+	expired := *f.authnAuthority()
+	expired.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+	expired.AuthnQueryServices = []Endpoint{{Binding: SOAPBinding, Location: "https://old.example.com/saml/authn-query"}}
+	f.sp.IDPMetadata.AuthnAuthorityDescriptors = []AuthnAuthorityDescriptor{expired, *f.authnAuthority()}
+
+	result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, "", nil)
+	require.NoError(t, err)
+	assert.Len(t, result.AuthnStatements, 2)
+	assert.Equal(t, authnQueryServiceTestURL, f.requests[0].URL.String())
+}
+
+func TestSPAuthnQueryTransport(t *testing.T) {
+	f := newAuthnQueryFixture(t)
+	f.answer = func(*http.Request) (*http.Response, error) {
+		return httpAnswer(http.StatusInternalServerError, "<fault/>"), nil
+	}
+
+	_, err := f.sp.QueryAuthentications(context.Background(), f.nameID, "", nil)
+	require.ErrorContains(t, err, "HTTP status 500")
+	assert.ErrorIs(t, err, ErrAuthnQuery)
+}
+
+func TestSPAcceptsAuthnQueryAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sessionIndex string
+		requested    *RequestedAuthnContext
+		change       func(f *attributeQueryFixture, a *attributeAnswer)
+	}{
+		"signed Response":  {change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = nil }},
+		"signed Assertion": {change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey = nil }},
+		"encrypted, signed Assertion": {change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+			a.responseKey, a.encrypt = nil, true
+		}},
+		"the session of the query": {sessionIndex: "index-two"},
+		"one statement of the session among others": {sessionIndex: "index-one", change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+			a.assertion.AuthnStatements = append(a.assertion.AuthnStatements, AuthnStatement{AuthnInstant: RelaxedTime{Time: testNow()}, SessionIndex: "index-one"})
+		}},
+		"the session of the query in the second assertion": {sessionIndex: "index-one", change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+			a.copies = 2
+			a.last = func(assertion *Assertion) { assertion.AuthnStatements[0].SessionIndex = "index-one" }
+		}},
+		"the class of the query": {requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass, strongClass}}},
+		"the declaration of the query": {requested: &RequestedAuthnContext{Comparison: AuthnContextComparisonExact, AuthnContextDeclRefs: []string{"urn:decl"}}, change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+			a.assertion.AuthnStatements[0].AuthnContext.AuthnContextDeclRef = &AuthnContextDeclRef{Value: "urn:decl"}
+		}},
+		"a comparison that the authority decides": {requested: &RequestedAuthnContext{Comparison: AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{"urn:other"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAuthnQueryFixture(t)
+			a := f.newAuthnAnswer(t)
+
+			if tc.change != nil {
+				tc.change(f, a)
+			}
+
+			result, err := f.parseAuthn(t, a.bytes(t, f), tc.sessionIndex, tc.requested)
+			require.NoError(t, err)
+			require.NotEmpty(t, result.Assertions)
+			assert.Equal(t, "index-two", result.AuthnStatements[0].SessionIndex)
+		})
+	}
+}
+
+func TestSPRefusesAuthnQueryAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sessionIndex string
+		requested    *RequestedAuthnContext
+		change       func(f *attributeQueryFixture, a *attributeAnswer)
+		err          error
+	}{
+		"nothing signed": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.assertionKey = nil, nil }, err: ErrSignatureRequired,
+		},
+		"answer to another query": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.InResponseTo = "id-other" }, err: ErrInResponseToMismatch,
+		},
+		"another Issuer": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+				a.response.Issuer.Value = "https://other.example.com"
+			}, err: ErrIssuerMismatch,
+		},
+		"Destination of another service provider": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+				a.response.Destination = "https://other.example.com/acs"
+			}, err: ErrDestinationMismatch,
+		},
+		"Response signed with a key of only another role": {
+			change: func(f *attributeQueryFixture, a *attributeAnswer) {
+				f.authnAuthority().KeyDescriptors, a.assertionKey = nil, nil
+			}, err: ErrServerError,
+		},
+		"Response signed with another key": {
+			change: func(f *attributeQueryFixture, a *attributeAnswer) { a.responseKey = f.otherKey }, err: ErrInvalidSignature,
+		},
+		"another principal": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject.NameID.Value = "mallory" }, err: ErrInvalidResponse,
+		},
+		"old Assertion": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+				a.assertion.IssueInstant = RelaxedTime{Time: testNow().Add(-time.Hour)}
+			}, err: ErrResponseExpired,
+		},
+		"another audience": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+				a.assertion.Conditions.AudienceRestrictions[0].Audiences[0].Value = "https://other.example.com"
+			}, err: ErrAudienceMismatch,
+		},
+		"Assertion without an AuthnStatement": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.AuthnStatements = nil }, err: ErrInvalidResponse,
+		},
+		"one Assertion of two without an AuthnStatement": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+				a.copies = 2
+				a.last = func(assertion *Assertion) { assertion.AuthnStatements = nil }
+			}, err: ErrInvalidResponse,
+		},
+		"another session": {
+			sessionIndex: "index-one", err: ErrInvalidResponse,
+		},
+		"another class": {
+			requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, err: ErrInvalidResponse,
+		},
+		"a class for a declaration": {
+			requested: &RequestedAuthnContext{AuthnContextDeclRefs: []string{strongClass}}, err: ErrInvalidResponse,
+		},
+		"error status": {
+			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+				a.response.Status.StatusCode = StatusCode{Value: StatusResponder, StatusCode: &StatusCode{Value: StatusNoAuthnContext}}
+			}, err: ErrReceivedStatus,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAuthnQueryFixture(t)
+			a := f.newAuthnAnswer(t)
+
+			if tc.change != nil {
+				tc.change(f, a)
+			}
+
+			result, err := f.parseAuthn(t, a.bytes(t, f), tc.sessionIndex, tc.requested)
+			require.ErrorIs(t, err, tc.err)
+			assert.Nil(t, result)
+			assert.NotContains(t, err.Error(), f.nameID.Value)
+		})
+	}
+}
+
+func TestSPRefusesAuthnQueryAnswerWithoutAQuery(t *testing.T) {
+	f := newAuthnQueryFixture(t)
+	a := f.newAuthnAnswer(t)
+	a.response.InResponseTo = ""
+	answer := a.bytes(t, f)
+
+	for _, query := range []*AuthnQuery{nil, {Destination: authnQueryServiceTestURL}} {
+		_, err := f.sp.ParseXMLAuthnQueryResponse(answer, query, f.nameID)
+		assert.ErrorIs(t, err, ErrInResponseToMismatch)
+	}
+}
+
+func newAuthnQueryFixture(t *testing.T) *attributeQueryFixture {
+	t.Helper()
+
+	f := newAttributeQueryFixture(t)
+	f.answer = func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		f.idp.test.IDP.ServeAuthnQuery(w, r)
+
+		return w.Result(), nil
+	}
+
+	return f
+}
+
+func (f *attributeQueryFixture) authnAuthority() *AuthnAuthorityDescriptor {
+	return &f.sp.IDPMetadata.AuthnAuthorityDescriptors[0]
+}
+
+func (f *attributeQueryFixture) newAuthnAnswer(t *testing.T) *attributeAnswer {
+	t.Helper()
+
+	a := f.newAnswer(t)
+	a.assertion.AttributeStatements = nil
+	a.assertion.AuthnStatements = []AuthnStatement{{
+		AuthnInstant: RelaxedTime{Time: testNow().Add(-time.Minute)},
+		SessionIndex: "index-two",
+		AuthnContext: AuthnContext{AuthnContextClassRef: &AuthnContextClassRef{Value: strongClass}},
+	}}
+
+	return a
+}
+
+func (f *attributeQueryFixture) parseAuthn(t *testing.T, answer []byte, sessionIndex string, requested *RequestedAuthnContext) (*AuthnQueryResult, error) {
+	t.Helper()
+
+	query := &AuthnQuery{ID: attributeQueryTestID, Destination: authnQueryServiceTestURL, SessionIndex: sessionIndex, RequestedAuthnContext: requested}
+
+	return f.sp.ParseXMLAuthnQueryResponse(answer, query, f.nameID)
+}

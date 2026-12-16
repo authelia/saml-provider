@@ -1522,31 +1522,39 @@
 //
 // # Service Provider: SOAP
 //
-// Used as a client to send [ArtifactResolve] and [AttributeQuery], and to receive a [LogoutRequest].
+// Used as a client to send [ArtifactResolve], [AttributeQuery], [AuthnQuery] and [AssertionIDRequest], and to receive a
+// [LogoutRequest].
 //
-// # Service Provider: Assertion Query/Request and Attribute Query
+// # Service Provider: Assertion Query/Request
 //
-// The SP can send an [AttributeQuery] (SAMLProf §6, SAMLCore §3.3.2.3) with [ServiceProvider.QueryAttributes], which
-// returns the attributes of the principal that a [NameID] names. It does not send the other queries. The answer says
-// nothing of whether the principal is logged in, so it must never start a session. MakeAttributeQuery and
-// ParseXMLAttributeQueryResponse are for an application that sends the query itself.
+// The SP can send each request of the assertion query and request protocol that the IdP serves (SAMLProf §6, SAMLCore
+// §3.3). [ServiceProvider.QueryAttributes] sends an [AttributeQuery] (§3.3.2.3) and returns the attributes of the
+// principal that a [NameID] names. [ServiceProvider.QueryAuthentications] sends an [AuthnQuery] (§3.3.2.2) and returns
+// the [AuthnStatement] elements of the authentications of the principal that happened before, optionally of one
+// SessionIndex and of a [RequestedAuthnContext]. [ServiceProvider.RequestAssertions] sends an [AssertionIDRequest]
+// (§3.3.1) and returns the assertions with the given IDs. No answer says whether the principal is logged in, so none
+// must ever start a session. The Make, Sign and ParseXML methods of each, such as MakeAuthnQuery, SignAuthnQuery and
+// ParseXMLAuthnQueryResponse, are for an application that sends the request itself.
 //
 // Pass the NameID of the assertion that the user logged in with, with all of its attributes, such as that of a
-// samlsp.SAMLSession. With EncryptNameID it is sent as an EncryptedID, encrypted to the key of the
-// [AttributeAuthorityDescriptor].
+// samlsp.SAMLSession. With EncryptNameID it is sent as an EncryptedID, encrypted to the key of the role it is sent to.
 //
-// It is sent to the AttributeService on the SOAP binding in the metadata of the IdP, which must be https, or http on a
-// loopback host, unless AllowInsecureAttributeQuery is set. It is signed whenever the SP has a Key. Without one,
-// HTTPClient must authenticate the SP.
+// Each is sent on the SOAP binding to an endpoint in the metadata of the IdP: an AttributeQuery to the AttributeService
+// of an [AttributeAuthorityDescriptor], an AuthnQuery to the AuthnQueryService of an [AuthnAuthorityDescriptor], and an
+// AssertionIDRequest to the first AssertionIDRequestService of the [IDPSSODescriptor], or else of either of those. The
+// endpoint must be https, or http on a loopback host, unless AllowInsecureQuery is set. The request is signed whenever
+// the SP has a Key. Without one, HTTPClient must authenticate the SP.
 //
-// The [Response], or every assertion in it, must be signed with a key of the AttributeAuthorityDescriptor. Those of the
-// [IDPSSODescriptor] don't count (SAMLMeta §2.4.1), so for an IdP that lists none for the attribute authority,
-// IDPCertificate must be set. If IDPCertificate or IDPCertificateFingerprint is set it is the only one that is trusted,
-// for this as for a login, so an answer signed with another key of the attribute authority is then refused.
+// The [Response], or every assertion in it, must be signed with a key of the role that the request was sent to. Those of
+// another role don't count (SAMLMeta §2.4.1), so for an IdP that lists none for the role, IDPCertificate must be set. If
+// IDPCertificate or IDPCertificateFingerprint is set it is the only one that is trusted, for this as for a login, so an
+// answer signed with another key of the role is then refused.
 //
-// Every assertion must be valid, or the answer is refused. Its NameID must be the one that was queried (SAMLCore
-// §3.3.4). An answer without an assertion is not an error if the Response is signed: the IdP had nothing to state, or
-// doesn't know the principal.
+// Every assertion must be valid, or the answer is refused. For a query its NameID must be the one that was queried
+// (SAMLCore §3.3.4), and for an AuthnQuery it must have an AuthnStatement, at least one of which has the SessionIndex of
+// the query. For an AssertionIDRequest it must be one that was requested, and it may be old, as long as its Conditions
+// still hold. An answer without an assertion is not an error if the Response is signed: the IdP had nothing to state, or
+// doesn't know the principal or the ID.
 //
 // # Service Provider: HTTP Artifact
 //

@@ -591,6 +591,33 @@ const (
 	assertionIDRequestMessage = "AssertionIDRequest"
 )
 
+// The kinds of request of the assertion query and request protocol (SAMLCore §3.3) that a service provider sends.
+var (
+	attributeQueryKind = &queryKind{
+		message:     attributeQueryMessage,
+		service:     "AttributeService",
+		description: "attribute query",
+		action:      "query attributes",
+		failure:     ErrAttributeQuery,
+	}
+
+	authnQueryKind = &queryKind{
+		message:     authnQueryMessage,
+		service:     "AuthnQueryService",
+		description: "authentication query",
+		action:      "query authentications",
+		failure:     ErrAuthnQuery,
+	}
+
+	assertionIDRequestKind = &queryKind{
+		message:     assertionIDRequestMessage,
+		service:     "AssertionIDRequestService",
+		description: "assertion ID request",
+		action:      "request assertions",
+		failure:     ErrAssertionIDRequest,
+	}
+)
+
 // maxAssertionIDRefs is the most assertions that one AssertionIDRequest may ask for. Each one is looked up and
 // encrypted, so this bounds the work of one request.
 const maxAssertionIDRefs = 32
@@ -1646,6 +1673,26 @@ var (
 		ErrorField:         "attribute_query_failed",
 		TopLevelField:      StatusResponder,
 		StatusMessageField: "the attributes could not be queried",
+		HTTPStatusField:    http.StatusBadGateway,
+	}
+
+	// ErrAuthnQuery is an authentication query that could not be sent or had no answer: the metadata of the identity
+	// provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with an HTTP status
+	// of 200.
+	ErrAuthnQuery = &StatusError{
+		ErrorField:         "authn_query_failed",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the authentications could not be queried",
+		HTTPStatusField:    http.StatusBadGateway,
+	}
+
+	// ErrAssertionIDRequest is an assertion ID request that could not be sent or had no answer: the metadata of the
+	// identity provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with an
+	// HTTP status of 200.
+	ErrAssertionIDRequest = &StatusError{
+		ErrorField:         "assertion_id_request_failed",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the assertions could not be requested",
 		HTTPStatusField:    http.StatusBadGateway,
 	}
 
