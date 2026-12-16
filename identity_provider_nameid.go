@@ -18,8 +18,10 @@ type NameIDRequest struct {
 	// ServiceProvider is the metadata of the service provider the assertion is for.
 	ServiceProvider *EntityDescriptor
 
-	// Format is the format of the NameID, which is resolved: never empty, unspecified or the encrypted
-	// format, which asks for an EncryptedID of a format that is resolved as if it were left open.
+	// Format is the format of the NameID, which is resolved: never empty or the encrypted format, which asks
+	// for an EncryptedID of a format that is resolved as if it were left open. It is the unspecified format of
+	// SAMLCore §8.3.1, as UnspecifiedNameIDFormat, only when the format is left open, the Subject of the
+	// request, the service provider or the session names it, and the NameIDProvider lists it.
 	Format string
 
 	// NameQualifier is the entity ID of the identity provider, which is the NameQualifier of the NameID
@@ -66,6 +68,10 @@ type NameIDProvider interface {
 // of the session, and a random transient NameID, which it doesn't store, for the transient format. It
 // refuses any other format. It doesn't check AllowCreate, because it creates no persistent identifiers.
 //
+// The unspecified format of SAMLCore §8.3.1, whose content is left to the implementation, is issued from the
+// session like any other when the session has it, also when it is written as the 2.0 URI that SAMLCore §3.4.1.1
+// gave before errata E84. It is only asked for when it is listed in Formats.
+//
 // It never issues the persistent format, even when the session has it, as a persistent NameID must be an
 // opaque pseudonym of the principal for one service provider or affiliation, which it can't derive
 // (SAMLCore §8.3.7): PersistentNameIDProvider and ManagedPersistentNameIDProvider issue them, and use
@@ -103,7 +109,7 @@ func (DefaultNameIDProvider) NameID(_ context.Context, _ *http.Request, req Name
 	case req.Format == string(TransientNameIDFormat):
 		// 128 bits from RandReader, which is crypto/rand unless a test replaces it.
 		value = base64.RawURLEncoding.EncodeToString(randomBytes(16))
-	case session.NameIDFormat != "" && session.NameIDFormat == req.Format:
+	case session.NameIDFormat != "" && canonicalNameIDFormat(session.NameIDFormat) == req.Format:
 		// Not ErrInvalidNameIDPolicy, which would fall back to another format: the session is incomplete.
 		if session.NameID == "" {
 			return nil, fmt.Errorf("the session has the NameIDFormat %q but no NameID", session.NameIDFormat)
@@ -137,7 +143,7 @@ func nameIDFormatHasQualifiers(format string) bool {
 }
 
 // isUnspecifiedNameIDFormat reports whether format leaves the format open, as SAMLCore §3.4.1.1
-// describes.
+// describes: the 1.1 URI of errata E84, the 2.0 URI it replaced, or none.
 func isUnspecifiedNameIDFormat(format string) bool {
 	switch format {
 	case "", string(UnspecifiedNameIDFormat), unspecifiedNameIDFormat:
@@ -147,14 +153,25 @@ func isUnspecifiedNameIDFormat(format string) bool {
 	}
 }
 
+// canonicalNameIDFormat returns format, or UnspecifiedNameIDFormat if it is the 2.0 URI of the unspecified format,
+// which errata E84 corrects to the 1.1 URI of SAMLCore §8.3.1 and which is the format of no identifier.
+func canonicalNameIDFormat(format string) string {
+	if format == unspecifiedNameIDFormat {
+		return string(UnspecifiedNameIDFormat)
+	}
+
+	return format
+}
+
 // resolveNameID returns the NameID of the assertion for session, following the NameIDPolicy of the
 // request (SAMLCore §3.4.1.1). A format the policy names is the only candidate. A format left open,
 // or the encrypted format, which asks for an EncryptedID of any format,
 // is chosen from the format of the NameID in the Subject of the request, then those in the metadata
 // of the service provider that the NameIDProvider supports, then the format of the session, then
-// transient. A transient NameID already asserted to the service provider in the session is asserted
-// again, rather than asking the NameIDProvider. The error wraps ErrInvalidNameIDPolicy when the
-// policy can't be satisfied.
+// transient. The unspecified format is only issued when the format is left open: a format the policy
+// names must be that of the NameID (errata E15). A transient NameID already asserted to the service
+// provider in the session is asserted again, rather than asking the NameIDProvider. The error wraps
+// ErrInvalidNameIDPolicy when the policy can't be satisfied.
 func (req *IdpAuthnRequest) resolveNameID(session *Session) (*NameID, error) {
 	policy := req.Request.NameIDPolicy
 	if policy == nil {
@@ -314,18 +331,30 @@ func (req *IdpAuthnRequest) completeNameID(nameID *NameID, format, spNameQualifi
 // openNameIDFormats returns the candidate formats when the request leaves the format open: the format
 // of the NameID in the Subject of the request, which the assertion must have (SAMLCore §3.4.1), then
 // those the service provider is registered with or its metadata lists that provider supports, in order, then the format
-// of the session, then transient. An unspecified format is never a candidate, and neither is the
-// encrypted format.
+// of the session, then transient. The encrypted format is never a candidate, and neither is an empty one. The
+// unspecified format of SAMLCore §8.3.1, in which an identifier can be issued like any other, is one only if
+// provider lists it, as it is otherwise only a way to leave the format open (SAMLCore §3.4.1.1, errata E84). It
+// is a candidate as the 1.1 URI when it is named by the 2.0 URI, which is the format of no identifier.
 func (req *IdpAuthnRequest) openNameIDFormats(provider NameIDProvider, session *Session) []string {
 	supported := provider.NameIDFormats(requestContext(req.HTTPRequest))
+	unspecified := slices.ContainsFunc(supported, func(format string) bool {
+		return format != "" && isUnspecifiedNameIDFormat(format)
+	})
 
 	var candidates []string
 
 	add := func(format string) {
-		// The encrypted format is a request for an EncryptedID, never the format of an identifier.
-		if !isUnspecifiedNameIDFormat(format) && format != encryptedNameIDFormat && !slices.Contains(candidates, format) {
-			candidates = append(candidates, format)
+		format = canonicalNameIDFormat(format)
+
+		switch {
+		case format == "", format == encryptedNameIDFormat, slices.Contains(candidates, format):
+			// The encrypted format is a request for an EncryptedID, never the format of an identifier.
+			return
+		case format == string(UnspecifiedNameIDFormat) && !unspecified:
+			return
 		}
+
+		candidates = append(candidates, format)
 	}
 
 	if subject := req.Request.Subject; subject != nil && subject.NameID != nil {
@@ -333,7 +362,7 @@ func (req *IdpAuthnRequest) openNameIDFormats(provider NameIDProvider, session *
 	}
 
 	for _, format := range serviceProviderNameIDFormats(req.ServiceProviderMetadata) {
-		if slices.Contains(supported, format) {
+		if slices.Contains(supported, format) || (unspecified && isUnspecifiedNameIDFormat(format)) {
 			add(format)
 		}
 	}

@@ -58,6 +58,8 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 		{name: "omitted format", nameID: with(full(transient), func(n *NameID) { n.Format = "" }), valueOnlyMatch: true},
 		{name: "unspecified 1.1 format", nameID: full(string(UnspecifiedNameIDFormat)), valueOnlyMatch: true},
 		{name: "unspecified 2.0 format", nameID: full(unspecifiedNameIDFormat), valueOnlyMatch: true},
+		{name: "unspecified 1.1 format with 2.0 session", nameID: full(string(UnspecifiedNameIDFormat)), sessionFormat: unspecifiedNameIDFormat, match: true, valueOnlyMatch: true},
+		{name: "unspecified 2.0 format with 1.1 session", nameID: full(unspecifiedNameIDFormat), sessionFormat: string(UnspecifiedNameIDFormat), match: true, valueOnlyMatch: true},
 		{name: "omitted name qualifier", nameID: with(full(transient), func(n *NameID) { n.NameQualifier = "" }), valueOnlyMatch: true},
 		{name: "other name qualifier", nameID: with(full(transient), func(n *NameID) { n.NameQualifier = "https://other.example.com" }), valueOnlyMatch: true},
 		{name: "omitted sp name qualifier", nameID: with(full(transient), func(n *NameID) { n.SPNameQualifier = "" }), valueOnlyMatch: true},

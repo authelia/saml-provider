@@ -123,8 +123,9 @@ const RedirectQueryFormField = "SAMLRedirectQuery"
 // bearerSubjectConfirmationMethod is the only confirmation method of the assertions made here.
 const bearerSubjectConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:bearer" //nolint:gosec // A SAML method identifier, not a credential.
 
-// unspecifiedNameIDFormat is the value that SAMLCore §3.4.1.1 gives for a format left open, which
-// differs from the identifier that UnspecifiedNameIDFormat holds, as defined by SAMLCore §8.3.1.
+// unspecifiedNameIDFormat is the value that SAMLCore §3.4.1.1 gave for a format left open, which errata
+// E84 corrects to the identifier that UnspecifiedNameIDFormat holds, as defined by SAMLCore §8.3.1. It is
+// still accepted where it is found, as the 1.1 URI.
 const unspecifiedNameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified"
 
 // encryptedNameIDFormat is the format that requests an EncryptedID, from SAMLCore §3.4.1.1.

@@ -433,7 +433,11 @@
 //
 // A format that the request names is the only one tried. If it leaves the format open (omitted or unspecified), the
 // format of the NameID in the request's [Subject] is tried first, if it has one, then the formats of the SP metadata
-// that the provider supports in order, then [Session.NameIDFormat], then transient.
+// that the provider supports in order, then [Session.NameIDFormat], then transient. The unspecified format of SAMLCore
+// §8.3.1 is one of them only if the provider lists it, and is then issued like any other, from Session.NameID by
+// DefaultNameIDProvider when Session.NameIDFormat is unspecified. A request that names a format other than unspecified
+// is never answered with an unspecified NameID (errata E15). The 2.0 URI of unspecified, which errata E84 corrects to
+// the 1.1 URI, is taken as the 1.1 URI in the policy, the SP metadata, the request Subject and the session.
 //
 // DefaultNameIDProvider issues [Session.NameID] for the format in Session.NameIDFormat, and a random transient value,
 // which it doesn't store, for the transient format, even when the session is transient, as the session's NameID would
@@ -449,8 +453,9 @@
 // the SPNameQualifier and a key of the principal, as 52 characters of lowercase base32, which survives an SP that
 // compares without case. It is the same in every session, differs for each SP, and is shared by the members of an
 // affiliation that name it in SPNameQualifier. NameQualifier is the IdP entity ID. The key of the principal is
-// [Session.SubjectID], or [Session.UserName] if that is empty, unless Principal returns another: it must never change
-// or be reused, so set Principal if users can be renamed. A session without a key is refused. This provider doesn't
+// [Session.PrincipalKey], or [Session.SubjectID] if that is empty, or [Session.UserName] if both are, unless Principal
+// returns another: it must never change or be reused, so set PrincipalKey or Principal if users can be renamed.
+// PrincipalKey, such as the ID of the user in a directory, doesn't change with the scope of the subject-id. A session without a key is refused. This provider doesn't
 // check AllowCreate, as a derived identifier is not created by being issued and nothing records whether the SP has seen
 // it. Secret can't be changed without changing every identifier at every SP, so keep it as long as the user directory.
 // Call Validate at startup.
@@ -466,6 +471,8 @@
 // A save is conditional on [PersistentNameIDRecord.Revision], so that requests which change an identifier at once can't
 // undo each other. It implements [NameIDMappingProvider] from one persistent identifier to another. Identifiers issued
 // before the store was added are recorded at the principal's next login, and can't be managed or mapped before.
+// LookupNameID reads the identifier of a principal for an SP, or the one that would be created, without creating
+// anything, such as to show it to an administrator.
 //
 // Unless the session sets a NameIDFormat other than transient or persistent, the default configuration asserts a random
 // transient NameID rather than Session.NameID, as earlier versions did. If there is a [SessionParticipantProvider], the

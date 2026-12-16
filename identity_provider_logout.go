@@ -305,7 +305,7 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 		// An omitted Format is unspecified (SAMLCore §2.2.2), which is not the format that was asserted, and the
 		// qualifiers may only be omitted where they can be derived from the message, which they can't be in a
 		// request the service provider sends to the identity provider (SAMLCore §8.3.7).
-		if nameID.Format != session.NameIDFormat {
+		if canonicalNameIDFormat(nameID.Format) != canonicalNameIDFormat(session.NameIDFormat) {
 			return fmt.Errorf("the NameID format is %q and the session has %q", nameID.Format, session.NameIDFormat)
 		}
 

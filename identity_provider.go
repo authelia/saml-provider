@@ -49,8 +49,15 @@ type Session struct {
 
 	// SubjectID is the value of the subject-id attribute of the principal, of the form uniqueID@scope,
 	// which must never change or be given to another principal. One that ValidateSubjectIdentifier
-	// refuses is not stated. PersistentNameIDProvider derives its identifiers from it when it is set.
+	// refuses is not stated. PersistentNameIDProvider derives its identifiers from it when it is set and
+	// PrincipalKey is not.
 	SubjectID string
+
+	// PrincipalKey is an opaque key of the principal of the application's own, such as the ID of the user in a
+	// directory, which is never stated. It must never change for a principal and never be given to another.
+	// PersistentNameIDProvider derives its identifiers from it when it is set, before SubjectID, so that the scope
+	// of the subject-id can change without changing a persistent NameID (SAMLCore §8.3.7).
+	PrincipalKey string
 
 	Groups                []string
 	UserName              string

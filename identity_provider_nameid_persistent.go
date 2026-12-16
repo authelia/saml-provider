@@ -40,10 +40,13 @@ type PersistentNameIDProvider struct {
 
 	// Principal returns the key of the principal of the session, which the identifiers are derived from. It must
 	// never change for a principal and never be given to another, so it can't be an email address or the NameID
-	// of the session. If it is nil the key is Session.SubjectID, or Session.UserName if that is empty, which is
-	// only suitable if a user is never renamed and a name is never used again. A session with no key is refused
-	// a persistent identifier. Changing what this returns for a principal, which includes starting to set
-	// Session.SubjectID, changes every identifier of that principal that isn't stored.
+	// of the session. If it is nil the key is Session.PrincipalKey, or Session.SubjectID if that is empty, or
+	// Session.UserName if both are, which is only suitable if a user is never renamed and a name is never used
+	// again. A session with no key is refused a persistent identifier. Changing what this returns for a principal,
+	// which includes starting to set Session.PrincipalKey or Session.SubjectID, changes every identifier of that
+	// principal: one derived is derived anew, and one that a ManagedPersistentNameIDProvider stored is stored under
+	// the old key, so it is no longer found and is issued again only if a new one may be created. An application
+	// must keep the key of a principal, or move its stored records to the new key, before it changes what is used.
 	Principal func(session *Session) string
 
 	// Fallback issues every format but persistent. Defaults to DefaultNameIDProvider, which issues random
@@ -150,6 +153,8 @@ func (p PersistentNameIDProvider) principal(session *Session) string {
 		return ""
 	case p.Principal != nil:
 		return p.Principal(session)
+	case session.PrincipalKey != "":
+		return session.PrincipalKey
 	case session.SubjectID != "":
 		return session.SubjectID
 	default:
@@ -321,6 +326,54 @@ func (p ManagedPersistentNameIDProvider) NameID(ctx context.Context, r *http.Req
 	}
 
 	return p.issue(ctx, req.IDP, req.NameQualifier, req.SPNameQualifier, principal, serviceProvider, req.AllowCreate)
+}
+
+// LookupNameID returns the persistent NameID of the principal of session for the service provider or affiliation
+// spNameQualifier, in the namespace of the identity provider nameQualifier, without creating or changing anything.
+// It is the one stored in store, with the SPProvidedID that the service provider serviceProvider registered, and
+// stored is true. serviceProvider is a member of the affiliation when spNameQualifier names one, as the alias is
+// that of the member which set it; it defaults to spNameQualifier. When none is stored, or the one stored was terminated, it is the one that NameID would create,
+// and stored is false.
+//
+// An identifier that is not stored is not established for the service provider (SAMLCore §3.4.1.1): NameID only
+// issues it to a request whose NameIDPolicy has AllowCreate set, or when IgnoreAllowCreate is set. The lookup is
+// for an application to show a principal its identifiers, and is never a reason to issue one. The identifier must
+// not be shown to another provider or logged without controls (SAMLCore §8.3.7).
+func (p ManagedPersistentNameIDProvider) LookupNameID(ctx context.Context, store PersistentNameIDStore, nameQualifier, spNameQualifier, serviceProvider string, session *Session) (nameID *NameID, stored bool, err error) {
+	if store == nil {
+		return nil, false, errors.New("cannot look up a persistent NameID without a PersistentNameIDStore")
+	}
+
+	if serviceProvider == "" {
+		serviceProvider = spNameQualifier
+	}
+
+	principal, err := p.requestPrincipal(NameIDRequest{NameQualifier: nameQualifier, SPNameQualifier: spNameQualifier}, session)
+	if err != nil {
+		return nil, false, err
+	}
+
+	record, err := store.GetPersistentNameID(ctx, nameQualifier, spNameQualifier, principal)
+
+	var generation uint32
+
+	switch {
+	case errors.Is(err, os.ErrNotExist) || (err == nil && record == nil):
+	case err != nil:
+		return nil, false, fmt.Errorf("cannot load the persistent NameID: %w", err)
+	case !record.Terminated:
+		return persistentNameID(nameQualifier, spNameQualifier, record.Value, record.SPProvidedIDs[serviceProvider]), true, nil
+	default:
+		// Errata E12: the identifier which replaces a terminated one is another.
+		generation = record.Generation + 1
+	}
+
+	value, err := p.derive(nameQualifier, spNameQualifier, principal, generation)
+	if err != nil {
+		return nil, false, err
+	}
+
+	return persistentNameID(nameQualifier, spNameQualifier, value, ""), false, nil
 }
 
 // issue returns the persistent NameID of the principal in the namespace of nameQualifier and spNameQualifier for
