@@ -149,15 +149,20 @@ func writeSOAPFault(w http.ResponseWriter, fault *soapFault) {
 	}
 }
 
-// verifySOAPRequester looks up the service provider issuer and verifies message's enveloped signature against
-// its signing keys. It returns the metadata and the element the signature covers. Every error is a StatusError:
+// verifySOAPRequester looks up the service provider issuer and authenticates it as the sender of message. It
+// returns the metadata and the element that is authenticated. Every error is a StatusError:
 // ErrUnknownServiceProvider, ErrSignatureRequired or ErrInvalidSignature, which are all Requester with
 // RequestDenied, and ErrServerError, which is Responder, for any other failure.
 //
-// A message on the SOAP binding must be signed, as SAMLProfiles §4.4.4.1 requires a LogoutRequest to be
-// authenticated and the binding offers nothing else. The requester is not established when one of these errors is
-// returned, so the answer has its status codes and nothing else, as requestState describes: the three errors of
-// the requester are then the same answer, and nothing tells whether an entity ID is that of a service provider.
+// The profiles on the SOAP binding have the requester authenticate itself and protect the integrity of the message
+// either by signing it or by a mechanism of the binding (SAMLProf §4.4.4.1, §4.5.4.1, §5.4.1, §6.4.1 and §7.4.1),
+// such as TLS (SAMLBind §3.1.2.2, §3.1.2.3). A message with an enveloped signature is verified against the signing
+// keys of the service provider, and the element is the one the signature covers; the SOAPRequesterAuthenticator is
+// not asked about it, so a signature that fails is never made up for by the transport. A message without one is
+// refused as one that must be signed, unless the SOAPRequesterAuthenticator authenticates its transport, and the
+// element is then the whole message. The requester is not established when one of these errors is returned, so the
+// answer has its status codes and nothing else, as requestState describes: the three errors of the requester are
+// then the same answer, and nothing tells whether an entity ID is that of a service provider.
 func (idp *IdentityProvider) verifySOAPRequester(r *http.Request, message *etree.Element, issuer string) (*EntityDescriptor, *etree.Element, error) {
 	metadata, err := idp.serviceProvider(r, issuer)
 	if errors.Is(err, os.ErrNotExist) {
@@ -172,7 +177,11 @@ func (idp *IdentityProvider) verifySOAPRequester(r *http.Request, message *etree
 	}
 
 	if signatureEl == nil {
-		return nil, nil, ErrSignatureRequired.WithDebug("the message is not signed")
+		if err = idp.authenticateSOAPTransport(r, metadata); err != nil {
+			return nil, nil, err
+		}
+
+		return metadata, message, nil
 	}
 
 	keys, err := serviceProviderSigningKeys(metadata)
@@ -196,4 +205,26 @@ func (idp *IdentityProvider) verifySOAPRequester(r *http.Request, message *etree
 	}
 
 	return metadata, verified, nil
+}
+
+// authenticateSOAPTransport authenticates the service provider of metadata as the sender of r, a request whose
+// message is not signed, with the SOAPRequesterAuthenticator. The errors are those of verifySOAPRequester.
+func (idp *IdentityProvider) authenticateSOAPTransport(r *http.Request, metadata *EntityDescriptor) error {
+	ctx := requestContext(r)
+
+	authenticator := idp.Config.GetSOAPRequesterAuthenticator(ctx)
+	if authenticator == nil {
+		return ErrSignatureRequired.WithDebug("the message is not signed")
+	}
+
+	authenticated, err := authenticator.AuthenticateSOAPRequester(ctx, r, metadata)
+	if err != nil {
+		return ErrServerError.WithDebugf("cannot authenticate the requester: %s", err).WithWrap(err)
+	}
+
+	if !authenticated {
+		return ErrSignatureRequired.WithDebug("the message is not signed, and its transport doesn't authenticate the requester")
+	}
+
+	return nil
 }

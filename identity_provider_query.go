@@ -146,8 +146,8 @@ type IdpQueryRequest struct {
 // provider, is answered as a principal that is not found, and the reason is only reported to the Observer as
 // EventPrincipalUnidentified.
 //
-// The request must carry an enveloped signature by its issuer, as there is nothing else on the binding to
-// authenticate it with. Every SAML message gets a Response: one that is not an AttributeQuery gets
+// The request must carry an enveloped signature by its issuer, or have none and be authenticated by the
+// SOAPRequesterAuthenticator, such as with a TLS client certificate (SAMLProfiles §6.4.1). Every SAML message gets a Response: one that is not an AttributeQuery gets
 // Requester/RequestUnsupported, one that can't be verified gets Requester/RequestDenied, and one that is verified
 // but expired, for another destination or of another version gets the matching error status. A Subject that is a
 // BaseID, or that has a SubjectConfirmation, gets Requester/RequestUnsupported; one with more than one identifier,
@@ -298,8 +298,8 @@ func (req *IdpQueryRequest) answer() ([]*etree.Element, error) {
 	}
 }
 
-// validate checks that the request is valid and signed by its service provider, and assigns
-// ServiceProviderMetadata and the request field from the content that the signature covers. An error that is
+// validate checks that the request is valid and authenticated as from its service provider, by its signature or
+// the transport, and assigns ServiceProviderMetadata and the request field from the content that is authenticated. An error that is
 // not a StatusError is of a request that could not be read, which is ErrMalformedRequest to the caller.
 func (req *IdpQueryRequest) validate() error {
 	// This code runs before any authentication. The size of the request is limited by soapMaxMessageSize.

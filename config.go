@@ -235,7 +235,8 @@ type EncryptionConfigProvider interface {
 	GetKeyWrapMethods(ctx context.Context) []string
 }
 
-// SignatureVerificationConfigProvider configures the signatures of service providers that are accepted.
+// SignatureVerificationConfigProvider configures the signatures of service providers that are accepted, and how a
+// service provider that doesn't sign a request on the SOAP binding is authenticated.
 type SignatureVerificationConfigProvider interface {
 	// GetSignatureMethods returns the SignatureMethods, as IdentityProviderConfig describes.
 	GetSignatureMethods(ctx context.Context) []string
@@ -248,6 +249,9 @@ type SignatureVerificationConfigProvider interface {
 
 	// GetIgnoreSigningCertificateValidityPeriod returns the IgnoreSigningCertificateValidityPeriod, as IdentityProviderConfig describes.
 	GetIgnoreSigningCertificateValidityPeriod(ctx context.Context) bool
+
+	// GetSOAPRequesterAuthenticator returns the SOAPRequesterAuthenticator, as IdentityProviderConfig describes.
+	GetSOAPRequesterAuthenticator(ctx context.Context) SOAPRequesterAuthenticator
 }
 
 // ResponseConfigProvider configures how a message is sent through the browser.

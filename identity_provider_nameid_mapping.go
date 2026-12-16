@@ -119,8 +119,9 @@ func (req *IdpNameIDMappingRequest) header() *RequestAbstractType {
 	return &req.Request.RequestAbstractType
 }
 
-// Validate checks that the request is valid and carries an enveloped signature by its issuer, which is how the
-// requester authenticates itself on the SOAP binding (SAMLProfiles §7.3.1), and assigns the Request and
+// Validate checks that the request is valid and carries an enveloped signature by its issuer, or that the
+// SOAPRequesterAuthenticator authenticates its issuer by the binding, which is how the requester authenticates
+// itself on the SOAP binding (SAMLProfiles §7.4.1), and assigns the Request and
 // ServiceProviderMetadata properties. An error which carries a status, as RequestStatus reports, is answered
 // with it, and any other with Requester and RequestDenied. It doesn't decide whether the mapping is allowed, or
 // identify the principal.
@@ -168,9 +169,9 @@ func (req *IdpNameIDMappingRequest) Validate() error {
 	return req.header().checkReplay(req.IDP, req.HTTPRequest, replayKindNameIDMappingRequest)
 }
 
-// verifyRequester verifies the enveloped signature of the request, whose root element is given, against the
-// service provider of its Issuer, and assigns ServiceProviderMetadata, and Request from the content that the
-// signature covers, with the trust checks repeated on it.
+// verifyRequester authenticates the service provider of the Issuer of the request, whose root element is given, by
+// its enveloped signature or the transport, and assigns ServiceProviderMetadata, and Request from the content that
+// is authenticated, with the trust checks repeated on it.
 func (req *IdpNameIDMappingRequest) verifyRequester(root *etree.Element) error {
 	serviceProviderID := req.Request.Issuer.Value
 
@@ -236,7 +237,8 @@ func (req *IdpNameIDMappingRequest) MakeResponse(status Status) *NameIDMappingRe
 
 // ServeNameIDMapping handles a SAML NameIDMappingRequest on the SOAP binding, at NameIDMappingURL, and answers
 // on the same connection with a signed NameIDMappingResponse in a SOAP envelope (SAMLCore §3.8, SAMLProfiles
-// §7). The request must carry an enveloped signature by its issuer, which must be a service provider that the
+// §7). The request must carry an enveloped signature by its issuer, or have none and be authenticated by the
+// SOAPRequesterAuthenticator (SAMLProfiles §7.4.1), and the issuer must be a service provider that the
 // ServiceProviderProvider knows.
 //
 // The requester asks for the identifier that the principal it names has in the namespace of the service

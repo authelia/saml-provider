@@ -227,8 +227,10 @@
 // [IdentityProvider.ServeSOAPLogout] handles a LogoutRequest on the SOAP binding at
 // [IdentityProviderConfig.SOAPLogoutURL], which the metadata lists when it is set and there is a LogoutSessionProvider.
 // It may share its path with LogoutURL: Handler then sends a POST with a text/xml body to ServeSOAPLogout and anything
-// else to ServeSLO. The request must carry an enveloped signature by its issuer; one that is unsigned or can't be
-// verified is answered Requester/RequestDenied, a message that isn't a LogoutRequest Requester/RequestUnsupported, and
+// else to ServeSLO. The request must carry an enveloped signature by its issuer, or have none and come from an issuer
+// that [IdentityProviderConfig.SOAPRequesterAuthenticator] authenticates by the binding, such as by the client
+// certificate of mutual TLS with [TLSClientCertificateAuthenticator] (SAMLProfiles §4.4.4.1, SAMLBind §3.1.2.2). One
+// that is unsigned and not so authenticated, or whose signature can't be verified, is answered Requester/RequestDenied, a message that isn't a LogoutRequest Requester/RequestUnsupported, and
 // a request that isn't a SOAP 1.1 envelope gets a SOAP fault. The signed LogoutResponse is answered on the same
 // connection. TerminateSession is called without the browser's cookies, and headers it sets are discarded.
 //
@@ -303,8 +305,9 @@
 //
 // An [IdentityProviderStorage] of your own that returns no [ArtifactStore] leaves the binding off, whatever the URL is.
 //
-// The [ArtifactResolve] must be signed by the SP the response was issued for. Any other request that is understood gets
-// a Success response with no message, as SAMLCore §3.5.3 requires: unsigned or unverifiable, expired, or for an
+// The [ArtifactResolve] must be signed by the SP the response was issued for, or come from it over a transport that
+// [IdentityProviderConfig.SOAPRequesterAuthenticator] authenticates (SAMLProf §4.1.4.4). Any other request that is
+// understood gets a Success response with no message, as SAMLCore §3.5.3 requires: unauthenticated, expired, or for an
 // artifact that is unknown, expired, already resolved or issued for another SP. An artifact that another SP presents is
 // used up. The [ArtifactResponse] is always signed. The endpoint must be served over TLS.
 //
@@ -323,8 +326,9 @@
 // ServeAuthnQuery at AuthnQueryServiceURL, ServeAssertionIDRequest at AssertionIDRequestServiceURL and
 // ServeAssertionURI at AssertionURIURL, and Handler serves those that are set.
 //
-// The request must carry an enveloped signature by its issuer, as for a [LogoutRequest] over SOAP, and is answered on
-// the same connection with a signed [Response]. One that is unsigned or can't be verified is answered
+// The request must carry an enveloped signature by its issuer, or be authenticated by the binding, as for a
+// [LogoutRequest] over SOAP, and is answered on the same connection with a signed [Response]. One that is not
+// authenticated is answered
 // Requester/RequestDenied, another message Requester/RequestUnsupported, and a wrong version, age or Destination the
 // status single sign-on uses. A request that isn't a SOAP 1.1 envelope gets a SOAP fault. A request that was already
 // answered is a replay, and is answered Requester/RequestDenied.
@@ -930,7 +934,8 @@
 // [IdentityProvider.ServeManageNameID] handles a [ManageNameIDRequest] from an SP on the HTTP Redirect or HTTP POST
 // binding at [IdentityProviderConfig.ManageNameIDURL], and ServeSOAPManageNameID on the SOAP binding at
 // SOAPManageNameIDURL, and answer with a signed [ManageNameIDResponse] (SAMLProfiles §4.5). The request must be signed
-// on every binding. The metadata lists the services, and they are served, only when
+// on every binding, except that on SOAP it may instead be authenticated by the binding, as for a [LogoutRequest] over
+// SOAP. The metadata lists the services, and they are served, only when
 // [IdentityProviderConfig.NameIDProvider] implements [NameIDManagementProvider], which stores the SPProvidedID of a
 // NewID or NewEncryptedID and ends the use of an identifier on Terminate; otherwise a request is answered
 // Responder/RequestUnsupported. No session is ended (errata E8). A request that was already answered is a replay, and
@@ -957,7 +962,8 @@
 //
 // # Identity Provider: Name Identifier Mapping
 //
-// [IdentityProvider.ServeNameIDMapping] handles a signed [NameIDMappingRequest] on the SOAP binding at
+// [IdentityProvider.ServeNameIDMapping] handles a [NameIDMappingRequest], signed or authenticated by the binding as for
+// a [LogoutRequest] over SOAP, on the SOAP binding at
 // [IdentityProviderConfig.NameIDMappingURL] (SAMLProfiles §7). The request may name the principal with a [NameID] or an
 // EncryptedID. The metadata lists it when [IdentityProviderConfig.NameIDProvider] implements [NameIDMappingProvider]
 // and [IdentityProviderConfig.NameIDMappingPolicy] is set. Without a policy every request is refused:
