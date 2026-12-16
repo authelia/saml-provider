@@ -554,6 +554,11 @@
 // AllowInsecureServiceProviderEndpoints is set; otherwise nothing is sent and the request fails with 400 Bad Request.
 // If it names none and the metadata has no default endpoint that can be used, it fails with 500 Internal Server Error.
 //
+// [IdentityProvider.MakeIDPInitiatedResponse] makes the same Response without an HTTP request, for a session that the
+// caller already has, such as for a token exchange, and returns the [IdpAuthnRequestForm] that delivers it, with the
+// same checks, events and session participant. It never chooses an endpoint with the HTTP-Artifact binding, as only a
+// browser delivers an artifact, and the assertion states the ClientAddress of the session or no client address.
+//
 // # Identity Provider: ForceAuthn / IsPassive
 //
 // A [SessionProvider] must also implement [ForceAuthnSessionProvider] or [PassiveSessionProvider] to serve these

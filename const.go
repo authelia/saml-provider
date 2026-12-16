@@ -176,6 +176,10 @@ var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-r
 // error of WriteResponse may have happened after the body started.
 var ErrResponseNotBuilt = errors.New("the response could not be built")
 
+// ErrNoSession is returned by IdentityProvider.MakeIDPInitiatedResponse when it is given no session, as there is then no
+// principal to make an assertion about.
+var ErrNoSession = errors.New("there is no session to make an assertion for")
+
 // oidExtensionKeyUsage is the identifier of the KeyUsage extension, from RFC 5280 §4.2.1.3.
 var oidExtensionKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
 

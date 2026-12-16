@@ -1328,73 +1328,19 @@ type IDPInitiatedRequest struct {
 }
 
 // ServeIDPInitiated handles an IDP-initiated authorization request: it sends an assertion for the principal of the
-// session to the service provider and endpoint that request names, with its RelayState.
+// session to the service provider and endpoint that request names, with its RelayState. The session is that of the
+// SessionProvider, which is asked for it only once the service provider and its endpoint are found. The Response is
+// made as MakeIDPInitiatedResponse makes it, and written with WriteResponse, so it is delivered by the
+// ResponseFormWriter or the ResponseFormTemplate, or by an artifact if the endpoint has the HTTP-Artifact binding.
 func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Request, request IDPInitiatedRequest) {
-	serviceProviderID, relayState := request.ServiceProviderID, request.RelayState
-
-	req := &IdpAuthnRequest{
-		IDP:                   idp,
-		HTTPRequest:           r,
-		RelayState:            relayState,
-		Now:                   idp.now(requestContext(r)),
-		serviceProviderChosen: true,
-	}
-
-	// There is no request to answer, so every failure here is an HTTP error and nothing is sent to the service
-	// provider, unless the SessionProvider refuses the principal with WriteErrorResponse. The service provider is
-	// the choice of the identity provider, so it is established once its metadata is found.
-	state := func() requestState {
-		s := requestState{serviceProvider: serviceProviderID, verified: req.ServiceProviderMetadata != nil}
-
-		if req.Session != nil {
-			s.subject = req.Session.UserName
-		}
-
-		return s
-	}
-
-	fail := func(err *StatusError) {
-		idp.observe(r, state().event(EventIDPInitiatedSSO, err))
+	issue, err := idp.startIDPInitiated(r, request, false)
+	if err != nil {
 		idp.writeHTTPError(w, r, err)
-	}
-
-	var err error
-
-	if !idp.Config.GetAllowLongRelayState(requestContext(r)) {
-		if err = checkRelayStateLength(relayState); err != nil {
-			fail(ErrMalformedRequest.WithDebugError(err).WithWrap(err))
-
-			return
-		}
-	}
-
-	req.ServiceProviderMetadata, err = idp.serviceProvider(r, serviceProviderID)
-	if errors.Is(err, os.ErrNotExist) {
-		fail(ErrUnknownServiceProvider.WithHTTPStatus(http.StatusNotFound).
-			WithDebugf("cannot find service provider: %s", serviceProviderID).WithWrap(err))
-
-		return
-	} else if err != nil {
-		fail(ErrServerError.WithDebugf("cannot find service provider %s: %v", serviceProviderID, err).WithWrap(err))
 
 		return
 	}
 
-	// Find an ACS endpoint that we can use, before any assertion is made. An endpoint that the request names is
-	// refused if it is insecure, whereas insecure endpoints are skipped in choosing the default.
-	if request.choosesEndpoint() {
-		if err := req.useChosenACSEndpoint(request); err != nil {
-			fail(ErrNoResponseEndpoint.WithHTTPStatus(http.StatusBadRequest).
-				WithDebugf("cannot find the chosen assertion consumer service for %s: %v", serviceProviderID, err).WithWrap(err))
-
-			return
-		}
-	} else if err := req.useDefaultACSEndpoint(req.acsBindings()); err != nil {
-		fail(ErrNoResponseEndpoint.WithHTTPStatus(http.StatusInternalServerError).
-			WithDebugf("cannot find assertion consumer service for %s: %v", serviceProviderID, err).WithWrap(err))
-
-		return
-	}
+	req := issue.req
 
 	// The session is looked up only for a service provider that can be answered, so that no one is asked to
 	// log in for a login that would then fail.
@@ -1405,36 +1351,183 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	req.Session = session
-
-	assertionMaker := idp.Config.GetAssertionMaker(requestContext(r))
-	if assertionMaker == nil {
-		assertionMaker = DefaultAssertionMaker{}
-	}
-
-	if err := assertionMaker.MakeAssertion(requestContext(r), req, session); err != nil {
-		fail(ToStatusError(err).
-			WithHTTPStatus(http.StatusInternalServerError))
+	if err = issue.makeAssertion(session); err != nil {
+		idp.writeHTTPError(w, r, err)
 
 		return
 	}
 
-	if err := req.WriteResponse(w); err != nil {
-		e := ErrServerError.WithDebugf("failed to write response: %s", err).WithWrap(err)
+	if err = req.WriteResponse(w); err != nil {
+		e := issue.fail(ErrServerError.WithDebugf("failed to write response: %s", err).WithWrap(err))
 
 		// Once the body has started there is nothing sensible left to send.
-		if !errors.Is(err, ErrResponseNotBuilt) {
-			idp.observe(r, state().event(EventIDPInitiatedSSO, e))
-
-			return
+		if errors.Is(err, ErrResponseNotBuilt) {
+			idp.writeHTTPError(w, r, e)
 		}
-
-		fail(e)
 
 		return
 	}
 
-	idp.observe(r, req.issued(state()).event(EventIDPInitiatedSSO, nil))
+	issue.issued()
+}
+
+// MakeIDPInitiatedResponse makes the unsolicited Response of IDP-initiated single sign-on (SAMLProf §4.1.5) for the
+// principal of session, and returns the form that delivers it to the service provider, for an application that issues
+// a Response without a browser, such as one that exchanges a token for an assertion. It is ServeIDPInitiated without
+// the HTTP request: request is checked in the same way, the endpoint is chosen in the same way, and the assertion is
+// made by the AssertionMaker, with the same NameID, attribute release, signing and encryption. The Response has no
+// InResponseTo, and neither does the SubjectConfirmationData of its assertion (SAMLProf §4.1.5, SAMLCore §3.2.2),
+// whose Recipient is the location of the endpoint and whose NotOnOrAfter is the end of the lifetime of the assertion
+// (SAMLProf §4.1.4.2). The form has the RelayState of request (SAMLBind §3.5.3), and the signature of the
+// HTTP-POST-SimpleSign binding if the endpoint has it.
+//
+// The service provider is recorded as a participant of the session before the form is returned, as PublishResponse
+// does, so the caller must deliver the form and nothing else: if a logout of the session has begun, no form is
+// returned and the error wraps the error of the SessionParticipantProvider. The MessageObserver is shown the Response,
+// and the Observer is told of the outcome as one event of EventIDPInitiatedSSO, as for ServeIDPInitiated. An error
+// other than ErrNoSession or one of making the HTTP request is a *StatusError, with the HTTP status that
+// ServeIDPInitiated would answer it with.
+//
+// The SessionProvider is not asked for a session, so session must not be nil, or ErrNoSession is returned and nothing
+// is observed. The ResponseFormWriter and ResponseFormTemplate are not used.
+//
+// A Response that is sent by an artifact must be kept until the service provider resolves it (SAMLBind §3.6), which
+// only happens through a browser, so it is never sent by one: the HTTP-Artifact binding is left out of the bindings
+// that the endpoint is chosen among, as if the identity provider had no ArtifactResolutionURL. A request that names an
+// endpoint with that binding is refused as one that names an endpoint of a binding which is not supported, and the
+// default endpoint (SAMLMeta §2.2.3) is the one among those with HTTP-POST or HTTP-POST-SimpleSign.
+//
+// The hooks that take an HTTP request, such as the NameIDProvider, the AttributeReleasePolicy and the IssuancePolicy,
+// are given a GET request to the SSOURL that the identity provider makes itself, whose context is ctx, and which has
+// no client address, headers or cookies. Everything the configuration and the hooks are asked is asked with ctx. The
+// Address of the SubjectConfirmationData is the ClientAddress of session, and is left out if it has none, as SAMLProf
+// §4.1.4.2 allows.
+func (idp *IdentityProvider) MakeIDPInitiatedResponse(ctx context.Context, request IDPInitiatedRequest, session *Session) (IdpAuthnRequestForm, error) {
+	if session == nil {
+		return IdpAuthnRequestForm{}, ErrNoSession
+	}
+
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, urlString(idp.Config.GetSSOURL(ctx)), nil)
+	if err != nil {
+		return IdpAuthnRequestForm{}, err
+	}
+
+	issue, err := idp.startIDPInitiated(r, request, true)
+	if err != nil {
+		return IdpAuthnRequestForm{}, err
+	}
+
+	if err = issue.makeAssertion(session); err != nil {
+		return IdpAuthnRequestForm{}, err
+	}
+
+	form, err := issue.req.PostBinding()
+	if err == nil {
+		err = issue.req.PublishResponse(func() error { return nil })
+	}
+
+	if err != nil {
+		return IdpAuthnRequestForm{}, issue.fail(ErrServerError.WithDebugf("failed to make response: %s", err).WithWrap(err))
+	}
+
+	issue.issued()
+
+	return form, nil
+}
+
+// idpInitiated is a Response of IDP-initiated single sign-on that is being made, by ServeIDPInitiated or
+// MakeIDPInitiatedResponse, which share every step but how the session is found and how the Response is delivered.
+// There is no request to answer, so every failure is an HTTP error and nothing is sent to the service provider. The
+// service provider is the choice of the identity provider, so it is established once its metadata is found.
+type idpInitiated struct {
+	req               *IdpAuthnRequest
+	serviceProviderID string
+}
+
+// startIDPInitiated checks request and finds the metadata of its service provider and the endpoint that the Response is
+// for, before any assertion is made. An error is a *StatusError, which the Observer has been told of. If returnsForm is
+// set, the Response is for MakeIDPInitiatedResponse, and the endpoint is not one with the HTTP-Artifact binding.
+func (idp *IdentityProvider) startIDPInitiated(r *http.Request, request IDPInitiatedRequest, returnsForm bool) (*idpInitiated, error) {
+	serviceProviderID := request.ServiceProviderID
+
+	issue := &idpInitiated{
+		req: &IdpAuthnRequest{
+			IDP:                   idp,
+			HTTPRequest:           r,
+			RelayState:            request.RelayState,
+			Now:                   idp.now(requestContext(r)),
+			serviceProviderChosen: true,
+			returnsForm:           returnsForm,
+		},
+		serviceProviderID: serviceProviderID,
+	}
+
+	req := issue.req
+
+	var err error
+
+	if !idp.Config.GetAllowLongRelayState(requestContext(r)) {
+		if err = checkRelayStateLength(request.RelayState); err != nil {
+			return nil, issue.fail(ErrMalformedRequest.WithDebugError(err).WithWrap(err))
+		}
+	}
+
+	req.ServiceProviderMetadata, err = idp.serviceProvider(r, serviceProviderID)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, issue.fail(ErrUnknownServiceProvider.WithHTTPStatus(http.StatusNotFound).
+			WithDebugf("cannot find service provider: %s", serviceProviderID).WithWrap(err))
+	} else if err != nil {
+		return nil, issue.fail(ErrServerError.WithDebugf("cannot find service provider %s: %v", serviceProviderID, err).WithWrap(err))
+	}
+
+	// An endpoint that the request names is refused if it is insecure, whereas insecure endpoints are skipped in
+	// choosing the default.
+	if request.choosesEndpoint() {
+		if err = req.useChosenACSEndpoint(request); err != nil {
+			return nil, issue.fail(ErrNoResponseEndpoint.WithHTTPStatus(http.StatusBadRequest).
+				WithDebugf("cannot find the chosen assertion consumer service for %s: %v", serviceProviderID, err).WithWrap(err))
+		}
+	} else if err = req.useDefaultACSEndpoint(req.acsBindings()); err != nil {
+		return nil, issue.fail(ErrNoResponseEndpoint.WithHTTPStatus(http.StatusInternalServerError).
+			WithDebugf("cannot find assertion consumer service for %s: %v", serviceProviderID, err).WithWrap(err))
+	}
+
+	return issue, nil
+}
+
+// makeAssertion has the AssertionMaker make the assertion for session. An error is a *StatusError, which the Observer
+// has been told of.
+func (issue *idpInitiated) makeAssertion(session *Session) error {
+	issue.req.Session = session
+
+	if err := issue.req.makeAssertion(session); err != nil {
+		return issue.fail(ToStatusError(err).WithHTTPStatus(http.StatusInternalServerError))
+	}
+
+	return nil
+}
+
+// state returns what is established of the Response.
+func (issue *idpInitiated) state() requestState {
+	state := requestState{serviceProvider: issue.serviceProviderID, verified: issue.req.ServiceProviderMetadata != nil}
+
+	if issue.req.Session != nil {
+		state.subject = issue.req.Session.UserName
+	}
+
+	return state
+}
+
+// fail tells the Observer that the Response failed with err, and returns err.
+func (issue *idpInitiated) fail(err *StatusError) error {
+	issue.req.IDP.observe(issue.req.HTTPRequest, issue.state().event(EventIDPInitiatedSSO, err))
+
+	return err
+}
+
+// issued tells the Observer that the Response was issued.
+func (issue *idpInitiated) issued() {
+	issue.req.IDP.observe(issue.req.HTTPRequest, issue.req.issued(issue.state()).event(EventIDPInitiatedSSO, nil))
 }
 
 // IdpAuthnRequest is used by IdentityProvider to handle a single authentication request.
@@ -1502,6 +1595,10 @@ type IdpAuthnRequest struct {
 
 	// requestAuthenticated is set by Validate if the request has a signature, which was verified.
 	requestAuthenticated bool
+
+	// returnsForm is set when the Response is returned by MakeIDPInitiatedResponse rather than sent through a browser,
+	// so it can't be sent by an artifact, which only a browser delivers.
+	returnsForm bool
 
 	// serviceProviderChosen is set when there is no AuthnRequest and the service provider was not chosen by
 	// the sender of one: by the identity provider for ServeIDPInitiated, or by the authenticated requester of a
@@ -1882,7 +1979,7 @@ func (req *IdpAuthnRequest) responseBindings() []string {
 	switch {
 	case req.binding == SOAPBinding:
 		return []string{PAOSBinding}
-	case req.IDP.artifactEnabled(requestContext(req.HTTPRequest)):
+	case !req.returnsForm && req.IDP.artifactEnabled(requestContext(req.HTTPRequest)):
 		return []string{HTTPPostBinding, HTTPPostSimpleSignBinding, HTTPArtifactBinding}
 	default:
 		return []string{HTTPPostBinding, HTTPPostSimpleSignBinding}
