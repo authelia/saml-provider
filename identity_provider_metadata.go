@@ -49,7 +49,8 @@ func (sp *ServiceProvider) CurrentIDPMetadata() (*EntityDescriptor, error) {
 // withCurrentIDPMetadata returns a copy of the service provider whose IDPMetadata is what CurrentIDPMetadata returns
 // now, and stays that. An operation that uses the metadata more than once uses the copy throughout, so that a refresh
 // in between can't have it verify a signature with the key of one identity provider and then compare the Issuer with
-// another (the Issuer says who issued the message, SAMLCore §2.2.5).
+// another (the Issuer says who issued the message, SAMLCore §2.2.5). The copy still checks the expiry of the metadata
+// at each use, so that an answer received after the metadata expired is refused (SAMLMeta §4.3.2).
 func (sp *ServiceProvider) withCurrentIDPMetadata() (*ServiceProvider, error) {
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
@@ -63,7 +64,6 @@ func (sp *ServiceProvider) withCurrentIDPMetadata() (*ServiceProvider, error) {
 	current.ReplayStore = store
 	current.IDPMetadata = metadata
 	current.IDPMetadataProvider = nil
-	current.AllowExpiredIDPMetadata = true
 
 	return &current, nil
 }
