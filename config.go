@@ -162,6 +162,9 @@ type LogoutConfigProvider interface {
 	// GetParallelLogoutHandler returns the ParallelLogoutHandler, as IdentityProviderConfig describes.
 	GetParallelLogoutHandler(ctx context.Context) ParallelLogoutHandler
 
+	// GetParallelLogoutPolicy returns the ParallelLogoutPolicy, as IdentityProviderConfig describes.
+	GetParallelLogoutPolicy(ctx context.Context) ParallelLogoutPolicy
+
 	// GetLogoutNameIDValueOnly returns the LogoutNameIDValueOnly, as IdentityProviderConfig describes.
 	GetLogoutNameIDValueOnly(ctx context.Context) bool
 
@@ -261,6 +264,9 @@ type ResponseConfigProvider interface {
 
 	// GetResponseFormWriter returns the ResponseFormWriter, as IdentityProviderConfig describes.
 	GetResponseFormWriter(ctx context.Context) func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error
+
+	// GetMessageFormWriter returns the MessageFormWriter, as IdentityProviderConfig describes.
+	GetMessageFormWriter(ctx context.Context) func(w http.ResponseWriter, r *http.Request, form MessageForm) error
 
 	// GetLogoutRequestFormTemplate returns the LogoutRequestFormTemplate, as IdentityProviderConfig describes.
 	GetLogoutRequestFormTemplate(ctx context.Context) *template.Template

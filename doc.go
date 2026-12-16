@@ -184,7 +184,10 @@
 // answered or after a timeout, which fails every participant that didn't answer and finishes the logout as above. A
 // frame is a third-party context for the SP, where browsers that block third-party cookies, and a SameSite=Lax or
 // Strict cookie, keep its session cookie from it, and many SPs refuse to be framed. Use it only for SPs that end their
-// session by the [NameID] and SessionIndex of the request and allow framing. The sequential mode is the default.
+// session by the [NameID] and SessionIndex of the request and allow framing. The sequential mode is the default. An
+// [IdentityProviderConfig.ParallelLogoutPolicy] chooses the participants that are sent their request from the page:
+// FinishParallelLogout then visits the others in turn through the browser, as the sequential mode does, before the
+// logout finishes.
 //
 // A logout begins with [SessionParticipantProvider.CloseSessionParticipants], which must atomically return the
 // participants and stop AddSessionParticipant from recording more. A response is only sent once its participant is
@@ -238,6 +241,11 @@
 // participant out over SOAP before it is answered. LogoutStateProvider is not needed, as nothing is saved. A
 // participant with no SOAP SingleLogoutService can't be reached without the browser, so it is skipped, and the answer
 // is Success with a PartialLogout second-level status. The status is otherwise as for the front channel.
+//
+// [IdentityProvider.BackChannelLogout] logs the participants of sessions out over SOAP in the same way without any
+// request, for a session that has expired or that an administrator ended. It closes and reads the participants, but
+// ends no session and saves nothing, and returns the outcome of each participant. One that wasn't logged out can be
+// tried again with [IdentityProvider.BackChannelLogoutParticipant].
 //
 // A LogoutRequest over SOAP is sent with [IdentityProviderConfig.HTTPClient], which defaults to a client with a 10
 // second timeout. A client that is set is copied, and the copy never follows a redirect and has the 10 second timeout
@@ -407,6 +415,12 @@
 // one of the application with headers of its own, in place of ResponseFormTemplate. It is given the fields of the form.
 // It isn't called with an assertion once a logout of the session has begun, or for an artifact, an ECP response or a
 // logout message.
+//
+// [IdentityProviderConfig.MessageFormWriter] writes the page that posts any other message on the HTTP POST binding or
+// its "SimpleSign", in place of ResponseFormTemplate and LogoutRequestFormTemplate: a propagated LogoutRequest, a
+// LogoutResponse and a ManageNameIDResponse. It is given the browser's request and a [MessageForm], which names the
+// control of the message, so that the page can carry a value of its own such as the nonce of a Content-Security-Policy.
+// Both writers return an error that wraps [ErrResponseNotBuilt] when they have written nothing.
 //
 // # Identity Provider: Verify signed AuthnRequest
 //

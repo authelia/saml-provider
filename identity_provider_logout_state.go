@@ -52,8 +52,9 @@ type LogoutState struct {
 	// it replaces the previous revision, so that two requests which loaded the same revision can't both advance it.
 	Revision uint64
 
-	// Parallel is set for a logout whose participants were all sent their LogoutRequest at once, through a
-	// ParallelLogoutHandler, and which FinishParallelLogout finishes.
+	// Parallel is set for a logout whose participants were sent their LogoutRequest at once, through a
+	// ParallelLogoutHandler, and which FinishParallelLogout finishes. It is cleared when FinishParallelLogout goes on
+	// to visit the participants that the ParallelLogoutPolicy refused in turn, as in a sequential logout.
 	Parallel bool
 
 	// Finished is set when the logout is finished, before the state is deleted, so that a copy that is left because
@@ -225,6 +226,17 @@ func (s *LogoutState) result() *LogoutResult {
 		SessionPartialLogout: s.PartialLogout,
 		Participants:         s.Participants,
 	}
+}
+
+// propagated reports whether every participant was logged out.
+func (s *LogoutState) propagated() bool {
+	for _, participant := range s.Participants {
+		if participant.Outcome != LogoutOutcomeSuccess {
+			return false
+		}
+	}
+
+	return true
 }
 
 // status returns the status of the LogoutResponse to the service provider that started the logout: Responder if the

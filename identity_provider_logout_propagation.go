@@ -1,7 +1,6 @@
 package saml
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -111,10 +110,10 @@ func (idp *IdentityProvider) makeLogoutRequest(r *http.Request, state *LogoutSta
 // continueLogout sends the browser to the next pending participant. A participant reached only on the SOAP binding
 // is logged out during this request instead, together with every later one, without saving state. It saves state before writing. When no
 // participant is pending it calls finishLogout. If the LogoutRequest to the next participant can't be signed or
-// rendered, or the state can't be saved, that participant and every other pending one are marked Failed with the
-// error as Reason, and the logout is finished at once, so that the origin is still answered. It returns an error only
-// if nothing has been written to w: when the state was changed by another request, which wraps ErrLogoutStateConflict,
-// or when finishLogout fails.
+// rendered, the state can't be saved, or the MessageFormWriter writes nothing, that participant and every other
+// pending one are marked Failed with the error as Reason, and the logout is finished at once, so that the origin is
+// still answered. It returns an error only if nothing has been written to w: when the state was changed by another
+// request, which wraps ErrLogoutStateConflict, or when finishLogout fails.
 func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Request, provider LogoutStateProvider, state *LogoutState) error {
 	for {
 		current := -1
@@ -179,7 +178,20 @@ func (idp *IdentityProvider) continueLogout(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 
-		return write()
+		switch err = write(); {
+		case errors.Is(err, ErrResponseNotBuilt):
+			idp.abandonLogout(r, state, fmt.Errorf("cannot write the logout request: %w", err))
+
+			continue
+		case err != nil:
+			event := state.requestState().warning(EventLogoutPropagation,
+				ErrServerError.WithDebugf("failed to write the logout request: %s", err).WithWrap(err))
+			event.ServiceProvider, event.Verified = participant.ServiceProviderEntityID, true
+
+			idp.observe(r, event)
+		}
+
+		return nil
 	}
 }
 
@@ -302,7 +314,8 @@ func (s *LogoutState) requestState() requestState {
 
 // prepareLogoutRequest signs the request, with the algorithms that the IssuancePolicy gives for the service
 // provider with that metadata, and returns the function which writes it to w, so that nothing is written
-// before the state is saved.
+// before the state is saved. On the HTTP-POST and HTTP-POST-SimpleSign bindings the function writes the form with the
+// MessageFormWriter, and its error wraps ErrResponseNotBuilt if nothing was written.
 func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http.Request, state *LogoutState, request *LogoutRequest, metadata *EntityDescriptor, endpoint *Endpoint) (func() error, error) {
 	signingContext, err := idp.signingContextFor(r, metadata)
 	if err != nil {
@@ -332,35 +345,18 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 			return nil, err
 		}
 
-		message, signature, err := postBindingForm(signingContext, endpoint.Binding, "SAMLRequest", el, state.ID)
+		form, err := newMessageForm(signingContext, metadata.EntityID, endpoint.Binding, "SAMLRequest", endpoint.Location, state.ID, el)
 		if err != nil {
 			return nil, err
 		}
 
-		tmpl := idp.Config.GetLogoutRequestFormTemplate(requestContext(r))
-		if tmpl == nil {
-			tmpl = defaultLogoutRequestFormTemplate
-		}
-
-		var body bytes.Buffer
-		if err = tmpl.Execute(&body, IdpLogoutRequestForm{
-			URL:         endpoint.Location,
-			SAMLRequest: message,
-			RelayState:  state.ID,
-			SigAlg:      signature.SigAlg,
-			Signature:   signature.Signature,
-		}); err != nil {
+		write, err := idp.messageFormWriter(r, form)
+		if err != nil {
 			return nil, err
 		}
 
 		return func() error {
-			idp.traceSent(r, endpoint.Binding, metadata.EntityID, el, nil)
-
-			setNoCacheHeaders(w)
-
-			_, err := w.Write(body.Bytes())
-
-			return err
+			return idp.sendMessageForm(w, r, form, el, write)
 		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported binding %s", endpoint.Binding)
@@ -470,14 +466,16 @@ func (idp *IdentityProvider) beginLogout(w http.ResponseWriter, r *http.Request,
 }
 
 // closeSessionParticipants closes the participants of every one of the sessions and returns them, so that no service
-// provider is sent an assertion for them that the logout won't reach.
+// provider is sent an assertion for them that the logout won't reach. If the participants of a session can't be
+// closed it returns an error with the participants of the sessions before it, which are closed and which no later
+// call returns, so that a caller which can still reach them does.
 func closeSessionParticipants(r *http.Request, provider SessionParticipantProvider, sessions []*Session) ([]SessionParticipant, error) {
 	var participants []SessionParticipant
 
 	for _, session := range sessions {
 		found, err := provider.CloseSessionParticipants(requestContext(r), session)
 		if err != nil {
-			return nil, fmt.Errorf("cannot find the service providers of the session: %w", err)
+			return participants, fmt.Errorf("cannot find the service providers of the session: %w", err)
 		}
 
 		participants = append(participants, found...)
@@ -561,12 +559,18 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 
 		status := state.status()
 
-		if err = req.WriteResponse(w, status); err != nil {
+		err = req.WriteResponse(w, status)
+		if errors.Is(err, ErrResponseNotBuilt) {
 			return err
 		}
 
 		event := logoutStatusEvent(state.requestState(), status, nil)
 		event.SigningKeyID = req.signing.signedWith()
+
+		if err != nil {
+			event.Outcome = OutcomeFailure
+			event.Err = ErrServerError.WithDebugf("failed to write logout response: %s", err).WithWrap(err)
+		}
 
 		idp.observe(r, event)
 

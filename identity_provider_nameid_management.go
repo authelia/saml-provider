@@ -52,7 +52,8 @@ type NameIDManagementProvider interface {
 	// It only reads, and is called while a single logout is handled: for the identifier of a LogoutRequest
 	// that the service provider signed and which carries an SPProvidedID that was not recorded when the session
 	// was established, and for the identifier of each service provider that a logout is propagated to. r is
-	// then the request of that logout, which may come from another service provider or from the browser.
+	// then the request of that logout, which may come from another service provider or from the browser, or for
+	// BackChannelLogout, which has none, one of the identity provider's own making with the context it was given.
 	// Another error fails the match with the session, which sends a Responder status, and leaves a propagated
 	// LogoutRequest with the identifier that was recorded.
 	SPProvidedID(ctx context.Context, r *http.Request, idp *IdentityProvider, serviceProviderEntityID string, nameID *NameID) (string, error)
@@ -434,6 +435,7 @@ func (req *IdpManageNameIDRequest) MakeResponse(status Status) *ManageNameIDResp
 // WriteResponse writes a signed ManageNameIDResponse with the given status: to the ResponseEndpoint, which
 // Validate assigns, through the browser, or on the SOAP binding to w in a SOAP envelope. The response is always
 // signed, which is how the identity provider authenticates itself (SAMLProfiles §4.5.3.2).
+// On the front channel an error wraps ErrResponseNotBuilt if nothing was written.
 func (req *IdpManageNameIDRequest) WriteResponse(w http.ResponseWriter, status Status) error {
 	response := req.MakeResponse(status)
 
@@ -442,7 +444,7 @@ func (req *IdpManageNameIDRequest) WriteResponse(w http.ResponseWriter, status S
 	}
 
 	if req.ResponseEndpoint == nil {
-		return errors.New("the request has no response endpoint")
+		return fmt.Errorf("%w: the request has no response endpoint", ErrResponseNotBuilt)
 	}
 
 	return req.IDP.writeFrontChannelResponse(w, req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing), req.ResponseEndpoint.Binding, response.Destination, req.RelayState, response)
@@ -509,9 +511,10 @@ func (req *IdpManageNameIDRequest) answer(w http.ResponseWriter, err error) {
 	if writeErr := req.WriteResponse(w, status); writeErr != nil {
 		err = ErrServerError.WithDebugf("failed to write name identifier management response: %s", writeErr).WithWrap(writeErr)
 
-		if req.binding == SOAPBinding {
+		switch {
+		case req.binding == SOAPBinding:
 			writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
-		} else {
+		case errors.Is(writeErr, ErrResponseNotBuilt):
 			idp.writeHTTPError(w, req.HTTPRequest, err)
 		}
 	}
