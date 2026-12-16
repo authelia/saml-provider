@@ -258,6 +258,26 @@ func TestSPQueriesTheAttributeAuthorityThatHasNotExpired(t *testing.T) {
 	assert.Equal(t, attributeServiceTestURL, f.requests[0].URL.String())
 }
 
+func TestSPRefusesAnAttributeQueryAnswerReceivedAfterTheMetadataExpired(t *testing.T) {
+	f := newAttributeQueryFixture(t)
+	clock := newFakeClockAt(testNow())
+	f.sp.Clock = clock
+	f.sp.MaxClockSkew = time.Second
+	f.sp.IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(time.Second)}
+
+	answer := f.answer
+	f.answer = func(r *http.Request) (*http.Response, error) {
+		clock.Advance(3 * time.Second)
+
+		return answer(r)
+	}
+
+	result, err := f.sp.QueryAttributes(context.Background(), f.nameID)
+	assert.ErrorIs(t, err, ErrIDPMetadataExpired)
+	assert.Nil(t, result)
+	assert.Len(t, f.requests, 1)
+}
+
 func TestSPAllowsInsecureAttributeQuery(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	f.authority().AttributeServices[0].Location = "http://idp.example.com/saml/attributes"
