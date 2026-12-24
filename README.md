@@ -113,6 +113,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | ECDSA signatures (SHA-1/256/384/512)[^ecdsa][^sha1] | ✅  | ✅  |
 | ML-DSA signatures, experimental[^mldsa]      | ✅  | ✅  |
 | Encrypt `Assertion`                          | ✅  | N/A |
+| Encrypt to an ML-KEM key, experimental[^mlkem] | ✅  | N/A |
 | Decrypt `EncryptedAssertion`[^spdecrypt]     | N/A | ✅  |
 | `EncryptedID` and `EncryptedAttribute`       | ✅  | ✅  |
 
@@ -125,6 +126,11 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
     accepts them from an SP that registered an ML-DSA key, and signs with them for an SP whose metadata lists them. The SP
     accepts them if its `SignatureMethods` lists them. See **Identity Provider: ML-DSA signatures** in the package
     documentation.
+
+[^mlkem]: The post-quantum key encapsulation of FIPS 203, with ML-KEM-768 and ML-KEM-1024. The IdP encrypts with it to an
+    SP that registered such a key, and only to that SP. The identifiers are from an Internet-Draft that doesn't define the
+    whole message, so it interoperates with `github.com/crewjam/saml` and probably nothing else. The SP of this library
+    does not decrypt it. See **Identity Provider: ML-KEM encryption** in the package documentation.
 
 [^spdecrypt]: The SP decrypts an `EncryptedAssertion`, `EncryptedID` or `EncryptedAttribute` only with the
     algorithms of `ServiceProvider.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,

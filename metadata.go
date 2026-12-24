@@ -357,6 +357,10 @@ type KeyInfo struct {
 	// to support.
 	KeyValues []KeyValue `xml:"http://www.w3.org/2000/09/xmldsig# KeyValue"`
 
+	// DEREncodedKeyValues are the bare public keys that are given as the base64 of a DER SubjectPublicKeyInfo (XML
+	// Signature 1.1 §4.5.9). Only an ML-KEM key that is encrypted to is read from one.
+	DEREncodedKeyValues []string `xml:"http://www.w3.org/2009/xmldsig11# DEREncodedKeyValue"`
+
 	// X509Data holds the certificates of the key. It is not written when it has none, as a ds:X509Data must not be
 	// empty (XML Signature §4.4.4).
 	X509Data X509Data `xml:"X509Data"`
@@ -368,12 +372,13 @@ type KeyInfo struct {
 func (k KeyInfo) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 	type keyInfo struct {
 		XMLName   xml.Name   `xml:"http://www.w3.org/2000/09/xmldsig# KeyInfo"`
+		DER       []string   `xml:"http://www.w3.org/2009/xmldsig11# DEREncodedKeyValue"`
 		KeyNames  []string   `xml:"http://www.w3.org/2000/09/xmldsig# KeyName"`
 		KeyValues []KeyValue `xml:"http://www.w3.org/2000/09/xmldsig# KeyValue"`
 		X509Data  *X509Data  `xml:"X509Data,omitempty"`
 	}
 
-	out := keyInfo{KeyNames: k.KeyNames}
+	out := keyInfo{KeyNames: k.KeyNames, DER: k.DEREncodedKeyValues}
 
 	for _, keyValue := range k.KeyValues {
 		if keyValue.RSAKeyValue != nil {

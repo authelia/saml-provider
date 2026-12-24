@@ -461,6 +461,10 @@ type IdentityProviderConfig struct {
 	// are RSA-OAEP-MGF1P (XML Encryption §5.4.2) and the RSA-OAEP of XML Encryption 1.1 (§5.5.2), and empty
 	// means both in that order, so that a service provider which lists none receives RSA-OAEP-MGF1P, the key
 	// transport algorithm that SAML2Int SDP-ALG01 requires.
+	//
+	// ML-KEM, which only encrypts to a service provider that registered such a key, is allowed when this is empty.
+	// A list allows it only with xmlenc.MLKEM768Algorithm or xmlenc.MLKEM1024Algorithm, beside at least one of
+	// the RSA algorithms, and ContentEncryptionMethods must allow AES-256-GCM.
 	KeyTransportMethods []string
 
 	// KeyTransportDigestMethods lists the identifiers of the digests the identity provider may use for RSA-OAEP,

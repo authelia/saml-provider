@@ -126,7 +126,7 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 				ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
 			}
 
-			key, err := req.spEncryptionKey()
+			key, err := req.spEncryptionKey(Issuance{})
 			if tc.err == "" {
 				require.NoError(t, err)
 				assert.Nil(t, key.Certificate)
@@ -147,8 +147,8 @@ func TestDefaultEncryptionKeyEnforcerRequiresKey(t *testing.T) {
 	req := &IdpAuthnRequest{Now: ecdsaCert.NotBefore}
 	enforcer := DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}
 
-	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{}), "neither an RSA nor an elliptic curve")
-	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{PublicKey: ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))}), "neither an RSA nor an elliptic curve")
+	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{}), "not an RSA, elliptic curve or ML-KEM")
+	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{PublicKey: ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))}), "not an RSA, elliptic curve or ML-KEM")
 	assert.NoError(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{Certificate: ecdsaCert}))
 	assert.ErrorContains(t, enforcer.EnforceEncryptionKey(context.Background(), req, ServiceProviderEncryptionKey{PublicKey: (*ecdsa.PublicKey)(nil)}), "not an elliptic curve public key")
 }
@@ -265,7 +265,7 @@ func TestIDPEncryptionKeySelection(t *testing.T) {
 				ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
 			}
 
-			key, err := req.spEncryptionKey()
+			key, err := req.spEncryptionKey(Issuance{})
 
 			switch tc.want {
 			case toCert:

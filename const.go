@@ -323,6 +323,16 @@ const (
 	algorithmECDHES       = "http://www.w3.org/2009/xmlenc11#ECDH-ES"
 )
 
+// mlkemAlgorithms are the identifiers of the key encapsulation of ML-KEM, which the identity provider encrypts to a
+// service provider with that registered such a key.
+var mlkemAlgorithms = []string{xmlenc.MLKEM768Algorithm, xmlenc.MLKEM1024Algorithm}
+
+// oidMLKEM768 and oidMLKEM1024 identify an ML-KEM key in a SubjectPublicKeyInfo (RFC 9935 §3).
+var (
+	oidMLKEM768  = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}
+	oidMLKEM1024 = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 3}
+)
+
 // keyWrapAlgorithms are the symmetric key wrap algorithms this identity provider can wrap the key of an assertion
 // with when it agrees the key with ECDH-ES, in the default order of IdentityProviderConfig.KeyWrapMethods. XML
 // Encryption 1.1 §5.1 requires every implementation to support AES Key Wrap with a 128-bit and a 256-bit key, and
@@ -413,7 +423,8 @@ var contentEncryptionIdentifiers = []string{
 
 // keyTransportIdentifiers are the identifiers of the key transport and key agreement algorithms of XML
 // Encryption §5.4 and §5.5 and XML Encryption 1.1 §5.5 and §5.6, which the Metadata Profile for Algorithm Support
-// §2.3 treats as one type, including those this identity provider can't use.
+// §2.3 treats as one type, and the key encapsulation of draft-eastlake-rfc9231bis-xmlsec-uris-12 §3.6.9, including those
+// this identity provider can't use.
 var keyTransportIdentifiers = []string{
 	"http://www.w3.org/2001/04/xmlenc#rsa-1_5",
 	algorithmRSAOAEPMGF1P,
@@ -421,6 +432,9 @@ var keyTransportIdentifiers = []string{
 	"http://www.w3.org/2001/04/xmlenc#dh",
 	"http://www.w3.org/2009/xmlenc11#dh-es",
 	"http://www.w3.org/2009/xmlenc11#ECDH-ES",
+	"http://www.w3.org/2026/08/xmldsig-more#ml-kem-512",
+	xmlenc.MLKEM768Algorithm,
+	xmlenc.MLKEM1024Algorithm,
 }
 
 const (

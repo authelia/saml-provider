@@ -108,6 +108,10 @@ type Issuance struct {
 	// It may also be http://www.w3.org/2009/xmlenc11#ECDH-ES, the key agreement that is used for an elliptic curve
 	// key, which the Metadata Profile for Algorithm Support §2.3 takes as the same type of algorithm. Each can only
 	// be used with its type of key, so a service provider whose key is of the other type is issued nothing.
+	//
+	// It may be xmlenc.MLKEM768Algorithm or xmlenc.MLKEM1024Algorithm too, which need an ML-KEM key of that size. To
+	// name another algorithm is to not use the ML-KEM key of a service provider that has a key of another type as well,
+	// and so is a ContentEncryptionMethod other than AES-256-GCM.
 	KeyTransportMethod string
 
 	// KeyWrapMethod is the identifier of the symmetric key wrap algorithm that wraps the key of what is encrypted

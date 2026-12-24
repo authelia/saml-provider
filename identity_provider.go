@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mlkem"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -33,6 +34,7 @@ import (
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/xmlenc"
 )
 
 // Session represents a user session. It is returned by the
@@ -279,13 +281,14 @@ type SubjectEnforcer interface {
 // to support each (MetaIOP §2.6.1).
 type ServiceProviderEncryptionKey struct {
 	// Certificate is the certificate that the KeyDescriptor holds, or nil when it gives the key only as a
-	// ds:KeyValue. There is then no validity period and no key usage to check.
+	// ds:KeyValue or a dsig11:DEREncodedKeyValue. There is then no validity period and no key usage to check.
 	Certificate *x509.Certificate
 
 	// PublicKey is the key that is encrypted to: that of Certificate, or else of the ds:RSAKeyValue. It is an
 	// *rsa.PublicKey, whose key is transported with RSA-OAEP, or an *ecdsa.PublicKey on P-256, P-384 or P-521, with
-	// which a key is agreed by ECDH-ES (XML Encryption 1.1 §5.6.4). It is never nil when an EncryptionKeyEnforcer
-	// is asked.
+	// which a key is agreed by ECDH-ES (XML Encryption 1.1 §5.6.4), or an *mlkem.EncapsulationKey768 or
+	// *mlkem.EncapsulationKey1024, which a key is encapsulated to with ML-KEM. It is never nil when an
+	// EncryptionKeyEnforcer is asked.
 	PublicKey crypto.PublicKey
 }
 
@@ -2948,14 +2951,26 @@ func (e *elementEncrypter) encryptAssertion(signedAssertionEl *etree.Element) (*
 // are encrypted on their own, with the algorithms negotiated from its metadata. The error is [os.ErrNotExist] if
 // the service provider has no encryption key and doesn't ask for encryption.
 func (req *IdpAuthnRequest) elementEncrypter() (*elementEncrypter, error) {
-	key, err := req.spEncryptionKey()
+	issuance, err := req.Issuance(req.Session)
+	if err != nil {
+		// The error isn't wrapped, as one of the IssuancePolicy that is os.ErrNotExist would be taken for there being
+		// no key.
+		return nil, fmt.Errorf("cannot choose the encryption key: %v", err)
+	}
+
+	key, err := req.spEncryptionKey(issuance)
 	if err != nil {
 		return nil, err
 	}
 
-	encrypter, err := req.assertionEncrypter(key.PublicKey)
+	encrypter, err := req.assertionEncrypter(issuance, key.PublicKey)
 	if err != nil {
 		return nil, err
+	}
+
+	// The PublicKey of a certificate with an ML-KEM key is nil, as crypto/x509 doesn't read it.
+	if _, ok := xmlenc.MLKEMAlgorithm(key.PublicKey); ok {
+		key.Certificate = nil
 	}
 
 	return &elementEncrypter{
@@ -3241,7 +3256,7 @@ func setNoCacheHeaders(w http.ResponseWriter) {
 // too, so that a service provider is not taken to have no encryption key when it has one that can't be read,
 // which spEncryptionKey then reports.
 func (req *IdpAuthnRequest) spEncryptionKeyDescriptor() *KeyDescriptor {
-	keyDescriptor, _, _ := req.selectSPEncryptionKey()
+	keyDescriptor, _, _ := req.selectSPEncryptionKey(Issuance{})
 
 	return keyDescriptor
 }
@@ -3251,8 +3266,18 @@ func (req *IdpAuthnRequest) spEncryptionKeyDescriptor() *KeyDescriptor {
 // first one with no use which has one, as a key with no use is for both signing and encryption (SAMLMeta
 // §2.4.1.1). The descriptor is nil if there is none. A descriptor with a key that is malformed is not passed over
 // for the next: it is returned with the error. See keyDescriptorEncryptionKey for the keys that can be used.
-func (req *IdpAuthnRequest) selectSPEncryptionKey() (*KeyDescriptor, ServiceProviderEncryptionKey, error) {
+//
+// Of the keys of one use an ML-KEM key that the identity provider allows comes first, whatever its place: a service
+// provider that registers one beside another key does so to be encrypted to with it, and MetaIOP §2.6.1 lets a consumer
+// use any of them. One that isn't allowed is passed over, as a key that can't be encrypted to is, and so is one when
+// issuance chooses algorithms that it isn't encrypted to with, as those are used whatever the service provider lists.
+func (req *IdpAuthnRequest) selectSPEncryptionKey(issuance Issuance) (*KeyDescriptor, ServiceProviderEncryptionKey, error) {
 	for _, use := range []string{"encryption", ""} {
+		var (
+			first    *KeyDescriptor
+			firstKey ServiceProviderEncryptionKey
+		)
+
 		for i := range req.SPSSODescriptor.KeyDescriptors {
 			keyDescriptor := &req.SPSSODescriptor.KeyDescriptors[i]
 			if keyDescriptor.Use != use {
@@ -3260,17 +3285,45 @@ func (req *IdpAuthnRequest) selectSPEncryptionKey() (*KeyDescriptor, ServiceProv
 			}
 
 			key, ok, err := keyDescriptorEncryptionKey(keyDescriptor)
-			if err != nil {
+			if err != nil && (first == nil || errors.Is(err, errUnreadableKey)) {
 				return keyDescriptor, ServiceProviderEncryptionKey{}, err
 			}
 
-			if ok {
-				return keyDescriptor, key, nil
+			if err != nil || !ok {
+				continue
 			}
+
+			if algorithm, encapsulates := xmlenc.MLKEMAlgorithm(key.PublicKey); encapsulates {
+				if issuance.allowsKeyEncapsulation(algorithm) && req.allowsKeyEncapsulation(algorithm) {
+					return keyDescriptor, key, nil
+				}
+
+				continue
+			}
+
+			if first == nil {
+				first, firstKey = keyDescriptor, key
+			}
+		}
+
+		if first != nil {
+			return first, firstKey, nil
 		}
 	}
 
 	return nil, ServiceProviderEncryptionKey{}, nil
+}
+
+// allowsKeyEncapsulation returns whether the identity provider allows encrypting to an ML-KEM key of the algorithm.
+func (req *IdpAuthnRequest) allowsKeyEncapsulation(algorithm string) bool {
+	if req.IDP == nil {
+		return false
+	}
+
+	// Algorithms that are misconfigured are reported when the encrypter is made.
+	policy, err := req.IDP.encryptionPolicy(requestContext(req.HTTPRequest))
+
+	return err != nil || policy.allowsKeyEncapsulation(algorithm)
 }
 
 // keyDescriptorEncryptionKey returns the key of keyDescriptor that can be encrypted to, and whether it has one.
@@ -3282,11 +3335,13 @@ func (req *IdpAuthnRequest) selectSPEncryptionKey() (*KeyDescriptor, ServiceProv
 // A certificate may hold an RSA key, whose key is transported with RSA-OAEP, or an elliptic curve key on P-256,
 // P-384 or P-521, with which a key is agreed by ECDH-ES. A descriptor has no key that can be used when its
 // certificate holds a key of another type, when its KeyValue holds anything but an RSAKeyValue, such as a
-// DSAKeyValue or an ECKeyValue, and when it only names its key with a KeyName, which is a reference that nothing
+// DSAKeyValue or an ECKeyValue, when its DEREncodedKeyValue holds anything but an ML-KEM key, and when it only names its key with a KeyName, which is a reference that nothing
 // here can resolve. Nor has one whose X509Certificate
 // elements are all empty or hold only whitespace. Such a descriptor is passed over for the next.
 //
-// A certificate or an RSAKeyValue which is present and can't be parsed is an error instead. The metadata is then
+// An ML-KEM key is read from a certificate or from a dsig11:DEREncodedKeyValue, which comes after the other two.
+//
+// A certificate, an RSAKeyValue or a DEREncodedKeyValue which is present and can't be parsed is an error instead. The metadata is then
 // broken rather than merely of no use, and to pass over it could encrypt to another key than the one its author
 // meant, or send in plaintext what a readable key would have had encrypted.
 func keyDescriptorEncryptionKey(keyDescriptor *KeyDescriptor) (key ServiceProviderEncryptionKey, ok bool, err error) {
@@ -3299,6 +3354,12 @@ func keyDescriptorEncryptionKey(keyDescriptor *KeyDescriptor) (key ServiceProvid
 		cert, err := x509.ParseCertificate(der)
 		if err != nil {
 			return key, false, fmt.Errorf("cannot parse certificate: %v", err)
+		}
+
+		if cert.PublicKey == nil {
+			public, err := parseMLKEMPublicKey(cert.RawSubjectPublicKeyInfo)
+
+			return ServiceProviderEncryptionKey{Certificate: cert, PublicKey: public}, public != nil, err
 		}
 
 		if !isEncryptableKey(cert.PublicKey) {
@@ -3321,15 +3382,17 @@ func keyDescriptorEncryptionKey(keyDescriptor *KeyDescriptor) (key ServiceProvid
 		return ServiceProviderEncryptionKey{PublicKey: public}, true, nil
 	}
 
-	return key, false, nil
+	public, err := keyDescriptor.KeyInfo.mlkemKeyValue()
+
+	return ServiceProviderEncryptionKey{PublicKey: public}, public != nil, err
 }
 
-// spEncryptionKey returns the key which things are encrypted to the service provider with, once the
+// spEncryptionKey returns the key which things that issuance describes are encrypted to the service provider with, once the
 // EncryptionKeyEnforcer has accepted it. The error is [os.ErrNotExist] if the service provider has no encryption
 // key and its metadata doesn't say that it accepts encryption, which is the only case in which an assertion may
 // be sent to it in plaintext.
-func (req *IdpAuthnRequest) spEncryptionKey() (*ServiceProviderEncryptionKey, error) {
-	keyDescriptor, key, err := req.selectSPEncryptionKey()
+func (req *IdpAuthnRequest) spEncryptionKey(issuance Issuance) (*ServiceProviderEncryptionKey, error) {
+	keyDescriptor, key, err := req.selectSPEncryptionKey(issuance)
 	if err != nil {
 		return nil, err
 	}
@@ -3339,7 +3402,7 @@ func (req *IdpAuthnRequest) spEncryptionKey() (*ServiceProviderEncryptionKey, er
 		// if the service provider asked for encryption with a key we are unable to use.
 		if req.serviceProviderAcceptsEncryption() {
 			return nil, errors.New("service provider metadata allows encryption but has no usable key in the selected descriptor: " +
-				"none of its keys is a certificate with an RSA public key or an elliptic curve key on P-256, P-384 or P-521, or an RSAKeyValue")
+				"none of its keys is a certificate with an RSA public key or an elliptic curve key on P-256, P-384 or P-521, an RSAKeyValue, or an ML-KEM key that the identity provider allows")
 		}
 
 		return nil, os.ErrNotExist
@@ -3372,7 +3435,7 @@ func hasKeyUsageExtension(cert *x509.Certificate) bool {
 // shorter than DefaultMinimumRSAKeySize, an elliptic curve key on a curve of fewer than DefaultMinimumECKeySize
 // bits, and a certificate which is expired or not yet valid at the time of the request, allowing the MaxClockSkew
 // of the identity provider either way, or which has a KeyUsage extension that doesn't assert keyEncipherment for an
-// RSA key or keyAgreement for an elliptic curve key. A certificate without a KeyUsage extension is not restricted, as RFC 5280
+// RSA or ML-KEM key or keyAgreement for an elliptic curve key. A certificate without a KeyUsage extension is not restricted, as RFC 5280
 // §4.2.1.3 describes. A key that the metadata gives only as a ds:KeyValue has no certificate, so only its size is
 // checked, which is all that MetaIOP §2.6.1 would have a consumer look at in a certificate too.
 //
@@ -3390,7 +3453,7 @@ type DefaultEncryptionKeyEnforcer struct {
 	// key rather than by certificate.
 	IgnoreValidityPeriod bool
 
-	// IgnoreKeyUsage accepts a certificate whose KeyUsage extension doesn't assert keyEncipherment for an RSA key,
+	// IgnoreKeyUsage accepts a certificate whose KeyUsage extension doesn't assert keyEncipherment for an RSA or ML-KEM key,
 	// or keyAgreement for an elliptic curve key.
 	IgnoreKeyUsage bool
 
@@ -3431,8 +3494,15 @@ func (e DefaultEncryptionKeyEnforcer) EnforceEncryptionKey(ctx context.Context, 
 		return e.enforceRSAKey(public, cert)
 	case *ecdsa.PublicKey:
 		return e.enforceECKey(public, cert)
+	case *mlkem.EncapsulationKey768, *mlkem.EncapsulationKey1024:
+		// Either parameter set is strong enough. RFC 9935 §5 has keyEncipherment be the only usage of the key.
+		if cert != nil && !e.IgnoreKeyUsage && hasKeyUsageExtension(cert) && cert.KeyUsage&x509.KeyUsageKeyEncipherment == 0 {
+			return errors.New("the certificate has a KeyUsage extension which does not assert keyEncipherment")
+		}
+
+		return nil
 	default:
-		return errors.New("the key is neither an RSA nor an elliptic curve public key")
+		return errors.New("the key is not an RSA, elliptic curve or ML-KEM public key")
 	}
 }
 
