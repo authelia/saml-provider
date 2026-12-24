@@ -346,7 +346,7 @@ func (r *Response) Element() (*etree.Element, error) {
 	el := r.element("samlp:Response", true)
 
 	if r.EncryptedAssertion != nil {
-		el.AddChild(r.EncryptedAssertion)
+		el.AddChild(r.EncryptedAssertion.Copy())
 	}
 
 	if r.Assertion != nil {
@@ -431,11 +431,12 @@ type StatusDetail struct {
 	Children []*etree.Element
 }
 
-// Element returns an etree.Element representing the object in XML form.
+// Element returns an etree.Element representing the object in XML form. It has copies of the Children, which can so be
+// used again, by any number of calls at the same time.
 func (sm StatusDetail) Element() *etree.Element {
 	el := etree.NewElement("samlp:StatusDetail")
 	for _, child := range sm.Children {
-		el.AddChild(child)
+		el.AddChild(child.Copy())
 	}
 
 	return el
@@ -531,7 +532,7 @@ func (a *Assertion) Element() (*etree.Element, error) {
 	el.AddChild(a.Issuer.Element())
 
 	if a.Signature != nil {
-		el.AddChild(a.Signature)
+		el.AddChild(a.Signature.Copy())
 	}
 
 	if a.Subject != nil {

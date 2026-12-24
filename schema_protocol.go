@@ -122,7 +122,7 @@ func appendProtocolHeader(el *etree.Element, issuer *Issuer, signature *etree.El
 	}
 
 	if signature != nil {
-		el.AddChild(signature)
+		el.AddChild(signature.Copy())
 	}
 
 	if extensions != nil {
