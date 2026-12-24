@@ -319,7 +319,13 @@ func (a Attribute) marshalXML(e *xml.Encoder, start xml.StartElement, extra []xm
 func (a *Attribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type alias Attribute
 
-	if err := d.DecodeElement((*alias)(a), &xml.StartElement{Name: start.Name}); err != nil {
+	return a.unmarshalXML(d, start, (*alias)(a))
+}
+
+// unmarshalXML decodes the content of the element into content, whose fields are those of a, and then the attributes of
+// the element into a.
+func (a *Attribute) unmarshalXML(d *xml.Decoder, start xml.StartElement, content any) error {
+	if err := d.DecodeElement(content, &xml.StartElement{Name: start.Name}); err != nil {
 		return err
 	}
 
@@ -372,6 +378,10 @@ func (m RequestedAttribute) MarshalXML(e *xml.Encoder, start xml.StartElement) e
 }
 
 // UnmarshalXML implements [xml.Unmarshaler]. It is needed as Attribute, which is embedded, has its own.
+//
+// The AttributeValue elements limit which values are requested (SAMLMeta §2.4.4.2), and the element may hold nothing else
+// (SAMLCore §2.7.3.1), so any other element is refused. One that was only skipped, such as an AttributeValue in the
+// namespace of the metadata, would leave a request for every value.
 func (m *RequestedAttribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	m.IsRequired = nil
 
@@ -394,5 +404,27 @@ func (m *RequestedAttribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 
 	start.Attr = attrs
 
-	return m.Attribute.UnmarshalXML(d, start)
+	type alias Attribute
+
+	content := struct {
+		*alias
+		Unknown []struct {
+			XMLName xml.Name
+		} `xml:",any"`
+	}{
+		alias: (*alias)(&m.Attribute),
+	}
+
+	if err := m.unmarshalXML(d, start, &content); err != nil {
+		return err
+	}
+
+	if len(content.Unknown) != 0 {
+		name := content.Unknown[0].XMLName
+
+		return fmt.Errorf("the RequestedAttribute %q has an element %s of the namespace %q, and may only have an AttributeValue of the namespace %q",
+			m.Name, name.Local, name.Space, samlAssertionNamespace)
+	}
+
+	return nil
 }
