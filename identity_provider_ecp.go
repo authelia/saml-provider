@@ -42,6 +42,10 @@ import (
 // that can't be signed gets a Server fault, and so does a request for which the service provider could not be
 // looked up. Each request that is answered is reported to the Observer as one EventECP.
 func (idp *IdentityProvider) ServeECP(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventECP, idp.serveECP)
+}
+
+func (idp *IdentityProvider) serveECP(w http.ResponseWriter, r *http.Request) {
 	soap, ok := idp.receiveSOAPRequest(w, r, EventECP, ecpUnderstoodHeaders...)
 	if !ok {
 		return

@@ -347,6 +347,10 @@ func (s *LogoutState) unanswered() int {
 // another request changed it at the same moment, which wraps ErrLogoutStateConflict, or if it can't be saved as
 // finished or as no longer parallel, so that it can't be finished twice.
 func (idp *IdentityProvider) FinishParallelLogout(w http.ResponseWriter, r *http.Request, stateID string) error {
+	return idp.operate(r, EventLogout, func(r *http.Request) error { return idp.finishParallelLogout(w, r, stateID) })
+}
+
+func (idp *IdentityProvider) finishParallelLogout(w http.ResponseWriter, r *http.Request, stateID string) error {
 	provider := idp.Store.GetLogoutStateProvider(requestContext(r))
 	if provider == nil {
 		return errors.New("the identity provider has no LogoutStateProvider")

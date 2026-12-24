@@ -56,8 +56,9 @@ type IdentityProviderConfig struct {
 	// See CheckSigningKeys for what is required of them. They are never used for encryption, see EncryptionCertificate.
 	SigningKeys []SigningKey
 
-	// Observer is told of each operation that completes and of each warning, as Observer describes. If it is
-	// nil the events are logged with [slog.Default], so that a failure is never silent.
+	// Observer is told of each operation, when it starts and when it ends, and of each warning, as Observer describes. If
+	// it is nil the events are logged with [slog.Default], so that a failure is never silent. One that is set replaces that,
+	// so use Observers with a SlogObserver to keep the log.
 	Observer Observer
 
 	// MessageObserver, if it is not nil, is shown each SAML message that is received from or sent to a service

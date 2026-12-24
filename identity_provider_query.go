@@ -162,7 +162,7 @@ type IdpQueryRequest struct {
 // StatusMethodNotAllowed, one that is not a SOAP 1.1 envelope gets a Client fault, and a failure to sign or write
 // the response gets a Server fault.
 func (idp *IdentityProvider) ServeAttributeQuery(w http.ResponseWriter, r *http.Request) {
-	idp.serveQuery(w, r, attributeQueryMessage, idp.Config.GetAttributeServiceURL(requestContext(r)))
+	idp.serveQuery(w, r, attributeQueryMessage, idp.Config.GetAttributeServiceURL)
 }
 
 // ServeAuthnQuery handles a SAML AuthnQuery from a service provider on the SOAP binding, at AuthnQueryServiceURL,
@@ -177,7 +177,7 @@ func (idp *IdentityProvider) ServeAttributeQuery(w http.ResponseWriter, r *http.
 //
 // Requests are authenticated and refused as ServeAttributeQuery describes.
 func (idp *IdentityProvider) ServeAuthnQuery(w http.ResponseWriter, r *http.Request) {
-	idp.serveQuery(w, r, authnQueryMessage, idp.Config.GetAuthnQueryServiceURL(requestContext(r)))
+	idp.serveQuery(w, r, authnQueryMessage, idp.Config.GetAuthnQueryServiceURL)
 }
 
 // ServeAssertionIDRequest handles a SAML AssertionIDRequest from a service provider on the SOAP binding, at
@@ -196,16 +196,16 @@ func (idp *IdentityProvider) ServeAuthnQuery(w http.ResponseWriter, r *http.Requ
 //
 // Requests are authenticated and refused as ServeAttributeQuery describes.
 func (idp *IdentityProvider) ServeAssertionIDRequest(w http.ResponseWriter, r *http.Request) {
-	idp.serveQuery(w, r, assertionIDRequestMessage, idp.Config.GetAssertionIDRequestServiceURL(requestContext(r)))
+	idp.serveQuery(w, r, assertionIDRequestMessage, idp.Config.GetAssertionIDRequestServiceURL)
 }
 
 // serveQuery handles a request of the assertion query and request protocol whose local name must be message, at
-// the service with the URL endpoint.
+// the service whose URL endpoint returns.
 //
 // Each request is reported to the Observer as one event of the kind of its service. A request whose sender is not
 // verified gets the status codes of its error and nothing else, as SAMLBind §3.2.3.3 has a SAML processing error
 // on the SOAP binding answered with a status, and there is nobody yet to say more to.
-func (idp *IdentityProvider) serveQuery(w http.ResponseWriter, r *http.Request, message string, endpoint url.URL) {
+func (idp *IdentityProvider) serveQuery(w http.ResponseWriter, r *http.Request, message string, endpoint func(ctx context.Context) url.URL) {
 	kind := EventAssertionIDRequest
 
 	switch message {
@@ -215,6 +215,11 @@ func (idp *IdentityProvider) serveQuery(w http.ResponseWriter, r *http.Request, 
 		kind = EventAuthnQuery
 	}
 
+	idp.serve(w, r, kind, func(w http.ResponseWriter, r *http.Request) { idp.answerQuery(w, r, kind, message, endpoint) })
+}
+
+// answerQuery does what serveQuery describes, for the kind of the event of the service.
+func (idp *IdentityProvider) answerQuery(w http.ResponseWriter, r *http.Request, kind EventKind, message string, endpoint func(ctx context.Context) url.URL) {
 	soap, ok := idp.receiveSOAPRequest(w, r, kind)
 	if !ok {
 		return
@@ -226,7 +231,7 @@ func (idp *IdentityProvider) serveQuery(w http.ResponseWriter, r *http.Request, 
 		RequestBuffer: soap.Body,
 		Now:           idp.now(requestContext(r)),
 		message:       message,
-		endpoint:      endpoint.String(),
+		endpoint:      urlString(endpoint(requestContext(r))),
 	}
 
 	var (

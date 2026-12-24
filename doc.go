@@ -858,7 +858,14 @@
 //
 // The package logs nothing. [IdentityProviderConfig.Observer] receives an [Event] for each operation that completes,
 // whether it succeeds or fails, which makes it the audit trail, and for each thing that goes wrong without failing one.
-// If it is nil the events are logged with [slog.Default], so a failure is never silent.
+// If it is nil the events are logged with [slog.Default], so a failure is never silent. An Observer that is set replaces
+// that one: [Observers] combines several, such as a [SlogObserver] for the log and one for telemetry.
+//
+// Operations: [Observer.StartOperation] is called when an [Operation] starts, which is each request at a Serve handler,
+// StartLogout, FinishParallelLogout, MakeIDPInitiatedResponse and each refresh of a source of metadata. Everything within
+// it is done with the context that it returns, the calls of the storage and of the hooks of the application included, and
+// the function that it returns is given the [OperationResult] at the end, also if the operation panics. That is enough for
+// spans and durations, which package [authelia.com/provider/saml/otel], a module of its own, makes with OpenTelemetry.
 //
 // Event: Kind (sso, idp_initiated_sso, ecp, logout, logout_propagation, artifact_resolve, attribute_query, authn_query,
 // assertion_id_request, name_id_management, name_id_mapping, metadata, metadata_refresh, and the warnings

@@ -278,6 +278,10 @@ func (req *IdpNameIDMappingRequest) MakeResponse(status Status) *NameIDMappingRe
 //
 // Each request is reported to the Observer as one EventNameIDMapping.
 func (idp *IdentityProvider) ServeNameIDMapping(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventNameIDMapping, idp.serveNameIDMapping)
+}
+
+func (idp *IdentityProvider) serveNameIDMapping(w http.ResponseWriter, r *http.Request) {
 	soap, ok := idp.receiveSOAPRequest(w, r, EventNameIDMapping)
 	if !ok {
 		return

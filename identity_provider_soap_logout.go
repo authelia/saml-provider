@@ -244,6 +244,10 @@ func soapResponseMessage(body []byte, kind string) ([]byte, error) {
 //
 // Each request is reported to the Observer as one EventLogout, as for ServeSLO.
 func (idp *IdentityProvider) ServeSOAPLogout(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventLogout, idp.serveSOAPLogout)
+}
+
+func (idp *IdentityProvider) serveSOAPLogout(w http.ResponseWriter, r *http.Request) {
 	soap, ok := idp.receiveSOAPRequest(w, r, EventLogout)
 	if !ok {
 		return

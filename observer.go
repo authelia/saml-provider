@@ -9,30 +9,115 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 )
 
-// Observer is told of everything that this package does for a request and would otherwise have logged. It is
-// the audit trail of an identity provider, as it receives one Event for each operation that completes, whether
-// it succeeds or fails, and it receives the warnings: what went wrong without failing the operation.
+// Observer follows everything that this package does for a request and would otherwise have logged. It is told when an
+// operation starts and ends, for a trace of it and its duration, and of what came of it. It is the audit trail of an
+// identity provider, as it receives one Event for each operation that completes, whether it succeeds or fails, and it
+// receives the warnings: what went wrong without failing the operation.
 //
-// Observe is called on the goroutine that serves the request, before the handler returns, so it must not
-// block for long. It may be called concurrently.
+// The methods are called on the goroutine that does the work, before a handler returns, so they must not block for long.
+// They may be called concurrently. Use Observers for more than one Observer, and ObserverFunc for one that only needs the
+// events. Package [authelia.com/provider/saml/otel] has one for OpenTelemetry.
 type Observer interface {
-	// Observe receives the event. The ctx is that of the HTTP request which the event belongs to, so that it
-	// can be related to what the application knows of the request. It is the background context for an event
-	// that belongs to no request, such as a refresh of metadata.
+	// StartOperation is called when an operation starts, with the context of its HTTP request, or that of the refresh of
+	// metadata. Everything that is done for the operation is then done with the context it returns, which must be derived
+	// from ctx: it is the one that Observe, the storage, the configuration and every provider and hook of the application are
+	// given, and that messages are sent to other parties with.
+	//
+	// The function it returns is called exactly once, with the result, when the operation ends, and must not be nil. The
+	// Event that the operation completes with, if there is one, is observed before that.
+	//
+	// An operation that the application puts together itself, from functions such as NewIdpAuthnRequest, is not started,
+	// but its events are still observed.
+	StartOperation(ctx context.Context, operation Operation) (context.Context, func(OperationResult))
+
+	// Observe receives the event. The ctx is the one that StartOperation returned for the operation that the event
+	// belongs to, or one derived from it, so that it can be related to the operation and to what the application knows of
+	// the request. It is the background context for an event that belongs to neither.
 	Observe(ctx context.Context, event Event)
 }
 
-// ObserverFunc is a function that is an Observer.
+// Operation is what an Observer is told of an operation when it starts, which is before anything of the request is read.
+type Operation struct {
+	// Kind is the kind of the Event that the operation completes with. It is EventLogout for every request at ServeSLO,
+	// including one with the LogoutResponse of a session participant, as OperationResult.Event describes.
+	Kind EventKind
+
+	// MetadataSource is Event.MetadataSource, for an EventMetadataRefresh, and is otherwise empty.
+	MetadataSource string
+}
+
+// OperationResult is what an Observer is told of an operation when it ends.
+type OperationResult struct {
+	// Event is the event that the operation completed with, which Observe has been given, or nil if there is none. That is
+	// so for an operation that leaves the answer to the application, such as with a login form of the SessionProvider, for
+	// one whose Kind is only reported when it fails, and for a logout that goes on with the next session participant.
+	//
+	// It has the Kind of the Operation, but for a request at ServeSLO with the LogoutResponse of a session participant. That
+	// completes with the EventLogoutPropagation of the response, unless it completes the logout as well.
+	Event *Event
+
+	// Outcome is that of the Event. Without one it is OutcomeFailure if there is an Err, and otherwise empty.
+	Outcome Outcome
+
+	// Err is the reason for an OutcomeFailure or an OutcomeWarning: the Err of the Event, or without one the error that a
+	// function such as StartLogout or Refresh returned to the application. It is ErrOperationPanicked if the operation
+	// panicked, whatever the Event. It may hold untrusted text and personal data.
+	Err error
+}
+
+// ObserverFunc is a function that is an Observer, which is only called with the events.
 type ObserverFunc func(ctx context.Context, event Event)
+
+// StartOperation implements Observer. It does nothing.
+func (f ObserverFunc) StartOperation(ctx context.Context, _ Operation) (context.Context, func(OperationResult)) {
+	return ctx, func(OperationResult) {}
+}
 
 // Observe implements Observer.
 func (f ObserverFunc) Observe(ctx context.Context, event Event) {
 	f(ctx, event)
+}
+
+// Observers is an Observer that tells each of its elements, such as one that writes the audit trail and one for
+// telemetry. A nil element is skipped.
+type Observers []Observer
+
+// StartOperation implements Observer. Each is given the context that the one before it returned, and they are told of the
+// end in the opposite order.
+func (o Observers) StartOperation(ctx context.Context, operation Operation) (context.Context, func(OperationResult)) {
+	ends := make([]func(OperationResult), 0, len(o))
+
+	for _, observer := range o {
+		if observer == nil {
+			continue
+		}
+
+		var end func(OperationResult)
+
+		ctx, end = observer.StartOperation(ctx, operation)
+		ends = append(ends, end)
+	}
+
+	return ctx, func(result OperationResult) {
+		for _, end := range slices.Backward(ends) {
+			end(result)
+		}
+	}
+}
+
+// Observe implements Observer.
+func (o Observers) Observe(ctx context.Context, event Event) {
+	for _, observer := range o {
+		if observer != nil {
+			observer.Observe(ctx, event)
+		}
+	}
 }
 
 // EventKind is what an Event is about: an operation of a profile, or something that went wrong within one.
@@ -226,13 +311,26 @@ func (e Event) Fields() map[string]any {
 	return fields
 }
 
-// slogObserver is the Observer that is used when none is set. It logs each event with [slog.Default]: a
-// success at the level of information, a warning as a warning, and a failure as a warning if it is the fault
-// of the other party and as an error if it is the fault of this one.
-type slogObserver struct{}
+// SlogObserver is an Observer that logs each event: a success at the level of information, a warning as a warning, and a
+// failure as a warning if it is the fault of the other party and as an error if it is the fault of this one. The zero
+// value is the Observer that is used when none is set.
+type SlogObserver struct {
+	// Logger is what the events are logged with. If it is nil that is [slog.Default], as it is at the time.
+	Logger *slog.Logger
+}
+
+// StartOperation implements Observer. It does nothing.
+func (o SlogObserver) StartOperation(ctx context.Context, _ Operation) (context.Context, func(OperationResult)) {
+	return ctx, func(OperationResult) {}
+}
 
 // Observe implements Observer.
-func (slogObserver) Observe(ctx context.Context, event Event) {
+func (o SlogObserver) Observe(ctx context.Context, event Event) {
+	logger := o.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	level := slog.LevelInfo
 
 	switch {
@@ -242,13 +340,96 @@ func (slogObserver) Observe(ctx context.Context, event Event) {
 		level = slog.LevelWarn
 	}
 
-	slog.Default().LogAttrs(ctx, level, "saml "+string(event.Kind)+" "+string(event.Outcome), slog.Any("saml", event))
+	logger.LogAttrs(ctx, level, "saml "+string(event.Kind)+" "+string(event.Outcome), slog.Any("saml", event))
+}
+
+// operationContextKey is the key of the operationState in the context of an operation.
+type operationContextKey struct{}
+
+// operationState keeps the event that an operation completes with for its OperationResult.
+type operationState struct {
+	kind EventKind
+
+	mu    sync.Mutex
+	event *Event
+
+	// otherwise is the kind of event that the operation completes with if there is none of kind, or empty.
+	otherwise EventKind
+}
+
+// completesOtherwise makes the first event of the kind the one that the operation of ctx completes with, if there is one and
+// it has no event of its own kind.
+func completesOtherwise(ctx context.Context, kind EventKind) {
+	if state, ok := ctx.Value(operationContextKey{}).(*operationState); ok {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+
+		state.otherwise = kind
+	}
+}
+
+// observed keeps event if it is one that the operation completes with. A later one of the kind of the operation replaces it.
+func (s *operationState) observed(event Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if event.Kind == s.kind || (event.Kind == s.otherwise && s.event == nil) {
+		s.event = &event
+	}
+}
+
+// result returns the result of the operation, whose function returned err, or panicked.
+func (s *operationState) result(err error, panicked bool) OperationResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	result := OperationResult{Event: s.event, Err: err}
+
+	if s.event != nil {
+		result.Outcome, result.Err = s.event.Outcome, nil
+
+		if s.event.Err != nil {
+			result.Err = s.event.Err
+		}
+	} else if err != nil {
+		result.Outcome = OutcomeFailure
+	}
+
+	if panicked {
+		result.Outcome, result.Err = OutcomeFailure, ErrOperationPanicked
+	}
+
+	return result
+}
+
+// operate does the operation with the function do, and tells observer, or the default one if it is nil, that it starts and
+// how it ends. The error is that of do, which is only reported if there is no event that says how the operation ended. A
+// panic is reported and not recovered.
+func operate(ctx context.Context, observer Observer, operation Operation, do func(ctx context.Context) error) error {
+	if observer == nil {
+		observer = SlogObserver{}
+	}
+
+	state := &operationState{kind: operation.Kind}
+
+	ctx, end := observer.StartOperation(context.WithValue(ctx, operationContextKey{}, state), operation)
+
+	var err error
+
+	panicked := true
+
+	defer func() { end(state.result(err, panicked)) }()
+
+	err = do(ctx)
+	panicked = false
+
+	return err
 }
 
 // observe gives event to observer, or to the default one if it is nil, with the time of clock if it has none.
 func observe(ctx context.Context, observer Observer, clock Clock, event Event) {
 	if observer == nil {
-		observer = slogObserver{}
+		observer = SlogObserver{}
 	}
 
 	if ctx == nil {
@@ -259,6 +440,10 @@ func observe(ctx context.Context, observer Observer, clock Clock, event Event) {
 		event.Time = clockTime(clock)
 	}
 
+	if state, ok := ctx.Value(operationContextKey{}).(*operationState); ok {
+		state.observed(event)
+	}
+
 	observer.Observe(ctx, event)
 }
 
@@ -267,6 +452,11 @@ func observe(ctx context.Context, observer Observer, clock Clock, event Event) {
 type RecordingObserver struct {
 	mu     sync.Mutex
 	events []Event
+}
+
+// StartOperation implements Observer. It does nothing.
+func (o *RecordingObserver) StartOperation(ctx context.Context, _ Operation) (context.Context, func(OperationResult)) {
+	return ctx, func(OperationResult) {}
 }
 
 // Observe implements Observer.
@@ -363,6 +553,23 @@ func (s requestState) warning(kind EventKind, err error) Event {
 	event.Outcome = OutcomeWarning
 
 	return event
+}
+
+// operate does an operation of the kind with the function do, as the function operate does, which is given r with the context
+// to do it with.
+func (idp *IdentityProvider) operate(r *http.Request, kind EventKind, do func(r *http.Request) error) error {
+	return operate(r.Context(), idp.Config.GetObserver(r.Context()), Operation{Kind: kind}, func(ctx context.Context) error {
+		return do(r.WithContext(ctx))
+	})
+}
+
+// serve is operate for a handler, which has no error to return.
+func (idp *IdentityProvider) serve(w http.ResponseWriter, r *http.Request, kind EventKind, handler http.HandlerFunc) {
+	_ = idp.operate(r, kind, func(r *http.Request) error {
+		handler(w, r)
+
+		return nil
+	})
 }
 
 // observe gives event to the Observer of the identity provider.

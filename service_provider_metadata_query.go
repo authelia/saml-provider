@@ -348,18 +348,36 @@ func (q *ServiceProviderMetadataQuery) use(entry *metadataQueryEntry) {
 	}
 }
 
-// load asks for the entity, and then lets those go on that wait for it.
-func (q *ServiceProviderMetadataQuery) load(ctx context.Context, entry *metadataQueryEntry) {
-	metadata, err := q.fetch(ctx, entry)
+// request asks for the entity as an operation. A responder that doesn't know the entity has not failed.
+func (q *ServiceProviderMetadataQuery) request(ctx context.Context, entry *metadataQueryEntry) (*EntityDescriptor, error) {
+	var (
+		metadata *EntityDescriptor
+		err      error
+	)
 
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		// The source is the responder, and not the URL of the entity, which anyone can choose.
+	// The source is the responder, and not the URL of the entity, which anyone can choose.
+	responder := redactedURL(q.base)
+
+	_ = operate(ctx, q.resolver.observer, Operation{Kind: EventMetadataRefresh, MetadataSource: responder}, func(ctx context.Context) error {
+		if metadata, err = q.fetch(ctx, entry); err == nil || errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
 		event := requestState{serviceProvider: entry.entityID}.event(EventMetadataRefresh,
 			ErrServerError.WithStatusMessage("the metadata of a service provider could not be loaded").WithDebugError(err))
-		event.MetadataSource = redactedURL(q.base)
+		event.MetadataSource = responder
 
 		observe(ctx, q.resolver.observer, q.resolver.clock, event)
-	}
+
+		return err
+	})
+
+	return metadata, err
+}
+
+// load asks for the entity, and then lets those go on that wait for it.
+func (q *ServiceProviderMetadataQuery) load(ctx context.Context, entry *metadataQueryEntry) {
+	metadata, err := q.request(ctx, entry)
 
 	now := q.resolver.clock.Now()
 

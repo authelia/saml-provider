@@ -488,6 +488,10 @@ func (req *IdpManageNameIDRequest) WriteResponse(w http.ResponseWriter, status S
 // The identity provider doesn't send a ManageNameIDRequest on the front channel, so a ManageNameIDResponse
 // here is refused like any other invalid request.
 func (idp *IdentityProvider) ServeManageNameID(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventNameIDManagement, idp.serveManageNameID)
+}
+
+func (idp *IdentityProvider) serveManageNameID(w http.ResponseWriter, r *http.Request) {
 	req, err := NewIdpManageNameIDRequest(idp, r)
 	if err != nil {
 		idp.observe(r, requestState{}.event(EventNameIDManagement, err))
@@ -549,6 +553,10 @@ func (req *IdpManageNameIDRequest) answer(w http.ResponseWriter, err error) {
 // gets StatusMethodNotAllowed, one that is not a SOAP 1.1 envelope gets a Client fault, and a failure to sign or
 // write the response gets a Server fault, which is the rule of SAMLBind §3.2.3.3.
 func (idp *IdentityProvider) ServeSOAPManageNameID(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventNameIDManagement, idp.serveSOAPManageNameID)
+}
+
+func (idp *IdentityProvider) serveSOAPManageNameID(w http.ResponseWriter, r *http.Request) {
 	soap, ok := idp.receiveSOAPRequest(w, r, EventNameIDManagement)
 	if !ok {
 		return

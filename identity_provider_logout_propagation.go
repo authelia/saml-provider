@@ -432,6 +432,10 @@ func (idp *IdentityProvider) prepareLogoutRequest(w http.ResponseWriter, r *http
 //   - When the session also can't be ended, the error doesn't wrap ErrLogoutNotPropagated, and the session at the
 //     identity provider may still be alive.
 func (idp *IdentityProvider) StartLogout(w http.ResponseWriter, r *http.Request, session *Session, returnURL string) error {
+	return idp.operate(r, EventLogout, func(r *http.Request) error { return idp.startLogout(w, r, session, returnURL) })
+}
+
+func (idp *IdentityProvider) startLogout(w http.ResponseWriter, r *http.Request, session *Session, returnURL string) error {
 	if session == nil {
 		return errors.New("cannot start a logout without a session")
 	}

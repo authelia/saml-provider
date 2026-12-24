@@ -1463,7 +1463,7 @@ func (s *metadataServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, _ = w.Write([]byte(s.body))
+	_, _ = w.Write([]byte(s.body)) //nolint:gosec // G705: the body is that of the test.
 }
 
 func (s *metadataServer) set(f func(s *metadataServer)) {

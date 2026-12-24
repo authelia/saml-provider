@@ -366,6 +366,10 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 // OutcomeFailure if the session was not ended, OutcomeWarning if the answer is a partial logout, and
 // OutcomeSuccess otherwise. Each participant of a propagated logout is reported as an EventLogoutPropagation.
 func (idp *IdentityProvider) ServeSLO(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventLogout, idp.serveSLO)
+}
+
+func (idp *IdentityProvider) serveSLO(w http.ResponseWriter, r *http.Request) {
 	isResponse, err := isLogoutResponse(r)
 	if err != nil {
 		e := ErrMalformedRequest.WithDebugf("failed to parse logout message: %s", err).WithWrap(err)
@@ -739,6 +743,9 @@ func isLogoutResponse(r *http.Request) (bool, error) {
 // is itself a response. Each response is reported to the Observer as one EventLogoutPropagation, with the
 // participant as its ServiceProvider once the response is correlated with it.
 func (idp *IdentityProvider) serveLogoutResponse(w http.ResponseWriter, r *http.Request) {
+	// The first is that of the response. Those of the participants that are logged out next come after it.
+	completesOtherwise(requestContext(r), EventLogoutPropagation)
+
 	refuse := func(err *StatusError) {
 		idp.observe(r, requestState{}.event(EventLogoutPropagation, err))
 		idp.writeHTTPError(w, r, err)
