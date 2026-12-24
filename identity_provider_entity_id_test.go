@@ -93,7 +93,7 @@ func TestIDPEntityIDInArtifactSourceID(t *testing.T) {
 
 	message := etree.NewElement("samlp:Response")
 
-	artifact, _, err := test.IDP.issueArtifact(t.Context(), test.SP.EntityID, message)
+	artifact, _, err := test.IDP.issueArtifact(t.Context(), test.SP.EntityID, "", message)
 	require.NoError(t, err)
 	assert.Equal(t, artifact.SourceID, ArtifactSourceID(test.IDP.Metadata(context.Background()).EntityID))
 	assert.Equal(t, artifact.SourceID, ArtifactSourceID(entityIDTestValue))

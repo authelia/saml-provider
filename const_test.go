@@ -1378,7 +1378,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		store := newTestArtifactStore(0)
 		test.Store().ArtifactStore = store
 
-		_, key, err := test.IDP.issueArtifact(context.Background(), "https://sp.example.com", lineBreakAuthnRequest(t, test, false).ResponseEl)
+		_, key, err := test.IDP.issueArtifact(context.Background(), "https://sp.example.com", "", lineBreakAuthnRequest(t, test, false).ResponseEl)
 		require.NoError(t, err)
 
 		entry, err := store.GetArtifact(context.Background(), key)
