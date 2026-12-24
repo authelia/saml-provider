@@ -485,6 +485,12 @@
 // falls back to transient. A session only needs a NameID if its own is asserted, and one with a [NameIDFormat] but no
 // NameID is refused; no NameID is asserted without a value.
 //
+// Characters: XML can't hold every string. The IdP doesn't send a message with a NameID, an attribute or anything else
+// that is not valid UTF-8 or has a control character other than a tab, a line feed or a carriage return, U+FFFE or
+// U+FFFF, signed or not, encrypted or not. Writing one replaces the character with U+FFFD, and two users whose names
+// differ only there would be the same user to the SP. The application is responsible for what is in its [Session], and
+// should refuse such a name when the user is registered, as that user can't sign in to an SP that is sent the name.
+//
 // PersistentNameIDProvider issues persistent NameIDs and leaves every other format to its Fallback, which is
 // DefaultNameIDProvider unless set, so it is the one provider to configure, and the metadata then advertises persistent
 // first. It stores nothing: the identifier is the HMAC-SHA256, under Secret (32 bytes or more), of the IdP entity ID,

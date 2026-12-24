@@ -590,6 +590,10 @@ func redirectURL(destination string, message *etree.Element, relayState string, 
 // redirectURLWithContext returns a URL for the HTTP-Redirect binding which delivers the message, signed in
 // the query with signingContext unless it is nil.
 func redirectURLWithContext(destination, parameter string, message *etree.Element, relayState string, signingContext *dsig.SigningContext) (*url.URL, error) {
+	if err := checkXMLCharacters(message); err != nil {
+		return nil, err
+	}
+
 	var encoded strings.Builder
 
 	base64Writer := base64.NewEncoder(base64.StdEncoding, &encoded)
@@ -907,6 +911,8 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 		if err := sp.SignAuthnRequest(&req); err != nil {
 			return nil, err
 		}
+	} else if err := checkXMLCharacters(req.Element()); err != nil {
+		return nil, err
 	}
 
 	return &req, nil
@@ -2391,6 +2397,8 @@ func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID
 		if err := sp.SignLogoutRequest(&req); err != nil {
 			return nil, err
 		}
+	} else if err := checkXMLCharacters(req.Element()); err != nil {
+		return nil, err
 	}
 
 	return &req, nil
@@ -2479,6 +2487,8 @@ func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*
 		if err := sp.SignLogoutResponse(response); err != nil {
 			return nil, err
 		}
+	} else if err := checkXMLCharacters(response.Element()); err != nil {
+		return nil, err
 	}
 
 	return response, nil

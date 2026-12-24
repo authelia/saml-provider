@@ -11,6 +11,10 @@ import (
 // postSOAP sends envelope to location on the SOAP binding (SAMLBind §3.2) with HTTPClient, and returns the body of the
 // answer. A failure of the exchange is one of the given kind.
 func (sp *ServiceProvider) postSOAP(ctx context.Context, location string, envelope *etree.Element, kind *StatusError) ([]byte, error) {
+	if err := checkXMLCharacters(envelope); err != nil {
+		return nil, responseFailure(kind, err)
+	}
+
 	requestBody, err := elementToBytes(envelope)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, err)

@@ -43,8 +43,12 @@ type elementEncrypter struct {
 // encrypt returns a SAML element named tag, of the EncryptedElementType of SAMLCore §2.2.4, which holds
 // plaintext. Each call uses a new content encryption key and a new IV or nonce, so the ciphertext is unique to
 // it, as §2.2.4 requires. The plaintext must declare the namespaces it uses, because it stands alone once
-// decrypted.
+// decrypted, and may not have a character that XML can't have, as checkXMLCharacters describes.
 func (e *elementEncrypter) encrypt(tag string, plaintext *etree.Element) (*etree.Element, error) {
+	if err := checkXMLCharacters(plaintext); err != nil {
+		return nil, err
+	}
+
 	doc := etreeutils.NewDocumentWithRoot(plaintext)
 
 	buf, err := doc.WriteToBytes()
