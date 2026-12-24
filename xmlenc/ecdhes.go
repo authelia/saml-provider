@@ -247,13 +247,15 @@ func encodeKDFParam(octets []byte) string {
 }
 
 // decodeKDFParam returns the bit string that XML Encryption 1.1 §5.4.1 writes as value. An empty value is an empty
-// bit string. One with padding bits is not supported, as it isn't a whole number of octets.
+// bit string, and so is a blank one, as hexBinary collapses its whitespace. One with padding bits is not supported, as it
+// isn't a whole number of octets.
 func decodeKDFParam(name, value string) ([]byte, error) {
+	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil, nil
 	}
 
-	octets, err := hex.DecodeString(strings.TrimSpace(value))
+	octets, err := hex.DecodeString(value)
 	if err != nil {
 		return nil, fmt.Errorf("the %s of ConcatKDF is not hexBinary: %w", name, err)
 	}

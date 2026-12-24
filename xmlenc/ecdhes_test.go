@@ -72,7 +72,7 @@ func TestKDFParamEncoding(t *testing.T) {
 	assert.Equal(t, encodeKDFParam(nil), "00")
 	assert.Equal(t, encodeKDFParam([]byte{0xD8}), "00D8")
 
-	for value, want := range map[string][]byte{"": nil, "00": {}, "00d8": {0xD8}} {
+	for value, want := range map[string][]byte{"": nil, " ": nil, "\t\r\n ": nil, "00": {}, "00d8": {0xD8}, " 00d8\n": {0xD8}} {
 		got, err := decodeKDFParam("AlgorithmID", value)
 		require.NoError(t, err)
 		assert.Equal(t, got, want, value)
@@ -266,4 +266,24 @@ func ecdhesEncrypted(t *testing.T, key *ecdsa.PrivateKey) (*etree.Element, *etre
 	require.NoError(t, err)
 
 	return el, el.FindElement("./KeyInfo/EncryptedKey")
+}
+
+func TestECDHESDecryptsBlankPartyInfoAsEmpty(t *testing.T) {
+	RandReader = rand.Reader
+
+	key, cert := ecTestCertificate(t, elliptic.P256())
+
+	for _, name := range []string{"PartyUInfo", "PartyVInfo"} {
+		t.Run(name, func(t *testing.T) {
+			el, err := ECDH_ES().Encrypt(cert, []byte("<a/>"), nil)
+			require.NoError(t, err)
+
+			params := el.FindElement(".//ConcatKDFParams")
+			params.CreateAttr(name, " ")
+
+			plaintext, err := Decrypt(key, el)
+			require.NoError(t, err)
+			assert.Equal(t, plaintext, []byte("<a/>"))
+		})
+	}
 }
