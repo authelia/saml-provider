@@ -326,7 +326,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		}
 
 		setNoCacheHeaders(w)
-		http.Redirect(w, r, u.String(), http.StatusFound)
+		http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the identity provider metadata, not the request.
 
 		return nil
 	}
@@ -347,7 +347,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 	w.Header().Set("Content-Security-Policy", logoutResponseFormPolicy)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
-	_, err = w.Write(xhtml.Page(form))
+	_, err = w.Write(xhtml.Page(form)) //nolint:gosec // G705: the form is from a template that escapes its values.
 
 	return err
 }

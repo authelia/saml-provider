@@ -951,6 +951,10 @@ func checkSigningKeySize(public crypto.PublicKey) error {
 // (see SignedMetadata). It responds with StatusInternalServerError if the entity ID is not valid, or if the
 // encryption keys are not (see CheckEncryptionKeys), which is reported to the Observer as an EventMetadata.
 func (idp *IdentityProvider) ServeMetadata(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventMetadata, idp.serveMetadata)
+}
+
+func (idp *IdentityProvider) serveMetadata(w http.ResponseWriter, r *http.Request) {
 	fail := func(err error) {
 		idp.observe(r, requestState{}.event(EventMetadata, err))
 		idp.writeHTTPError(w, r, err)
@@ -1031,6 +1035,10 @@ func (idp *IdentityProvider) ServeMetadata(w http.ResponseWriter, r *http.Reques
 // which is reported with the error that it was answered with. A request for which the SessionProvider
 // completes the HTTP request in any other way, such as with a login form, reports nothing.
 func (idp *IdentityProvider) ServeSSO(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventSSO, idp.serveSSO)
+}
+
+func (idp *IdentityProvider) serveSSO(w http.ResponseWriter, r *http.Request) {
 	req, err := NewIdpAuthnRequest(idp, r)
 	if err != nil {
 		idp.observe(r, requestState{}.event(EventSSO, err))
@@ -1357,6 +1365,10 @@ type IDPInitiatedRequest struct {
 // made as MakeIDPInitiatedResponse makes it, and written with WriteResponse, so it is delivered by the
 // ResponseFormWriter or the ResponseFormTemplate, or by an artifact if the endpoint has the HTTP-Artifact binding.
 func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Request, request IDPInitiatedRequest) {
+	idp.serve(w, r, EventIDPInitiatedSSO, func(w http.ResponseWriter, r *http.Request) { idp.serveIDPInitiated(w, r, request) })
+}
+
+func (idp *IdentityProvider) serveIDPInitiated(w http.ResponseWriter, r *http.Request, request IDPInitiatedRequest) {
 	issue, err := idp.startIDPInitiated(r, request, false)
 	if err != nil {
 		idp.writeHTTPError(w, r, err)
@@ -1412,8 +1424,8 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 // other than ErrNoSession or one of making the HTTP request is a *StatusError, with the HTTP status that
 // ServeIDPInitiated would answer it with.
 //
-// The SessionProvider is not asked for a session, so session must not be nil, or ErrNoSession is returned and nothing
-// is observed. The ResponseFormWriter and ResponseFormTemplate are not used.
+// The SessionProvider is not asked for a session, so session must not be nil, or ErrNoSession is returned and no
+// event is observed. The ResponseFormWriter and ResponseFormTemplate are not used.
 //
 // A Response that is sent by an artifact must be kept until the service provider resolves it (SAMLBind §3.6), which
 // only happens through a browser, so it is never sent by one: the HTTP-Artifact binding is left out of the bindings
@@ -1427,6 +1439,20 @@ func (idp *IdentityProvider) ServeIDPInitiated(w http.ResponseWriter, r *http.Re
 // Address of the SubjectConfirmationData is the ClientAddress of session, and is left out if it has none, as SAMLProf
 // §4.1.4.2 allows.
 func (idp *IdentityProvider) MakeIDPInitiatedResponse(ctx context.Context, request IDPInitiatedRequest, session *Session) (IdpAuthnRequestForm, error) {
+	var form IdpAuthnRequestForm
+
+	err := operate(ctx, idp.Config.GetObserver(ctx), Operation{Kind: EventIDPInitiatedSSO}, func(ctx context.Context) error {
+		var err error
+
+		form, err = idp.makeIDPInitiatedResponse(ctx, request, session)
+
+		return err
+	})
+
+	return form, err
+}
+
+func (idp *IdentityProvider) makeIDPInitiatedResponse(ctx context.Context, request IDPInitiatedRequest, session *Session) (IdpAuthnRequestForm, error) {
 	if session == nil {
 		return IdpAuthnRequestForm{}, ErrNoSession
 	}

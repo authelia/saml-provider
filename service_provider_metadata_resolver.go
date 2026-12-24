@@ -484,7 +484,8 @@ func (r *ServiceProviderMetadataResolver) GetServiceProvider(ctx context.Context
 // Refresh loads every source now, whether or not it is due, and returns when all have answered. The error names
 // each source that failed; the others were loaded, and what a failed source had before is still served until it
 // expires. It can be used before Start to wait for the first load and to decide what to do if it fails, and
-// without Start by an application that has a schedule of its own.
+// without Start by an application that has a schedule of its own. The Observer is told of each as an operation, whose result
+// has the error, and is given no event.
 func (r *ServiceProviderMetadataResolver) Refresh(ctx context.Context) error {
 	errs := make([]error, len(r.sources))
 
@@ -492,7 +493,7 @@ func (r *ServiceProviderMetadataResolver) Refresh(ctx context.Context) error {
 
 	for i, s := range r.sources {
 		wg.Go(func() {
-			errs[i] = r.refresh(ctx, s)
+			errs[i] = r.operate(ctx, s, func(ctx context.Context) error { return r.refresh(ctx, s) })
 		})
 	}
 
@@ -592,9 +593,17 @@ func (r *ServiceProviderMetadataResolver) run(ctx context.Context, s *metadataSo
 			continue
 		}
 
-		serviceProvider := s.serviceProvider()
+		r.refreshInBackground(ctx, s)
+	}
+}
 
-		if err := r.refresh(ctx, s); err != nil && ctx.Err() == nil {
+// refreshInBackground refreshes the source, and gives a failure to the Observer, as there is nobody to return it to.
+func (r *ServiceProviderMetadataResolver) refreshInBackground(ctx context.Context, s *metadataSource) {
+	serviceProvider := s.serviceProvider()
+
+	_ = r.operate(ctx, s, func(ctx context.Context) error {
+		err := r.refresh(ctx, s)
+		if err != nil && ctx.Err() == nil {
 			// The text of the error has the URL or the file of the source, and what the source answered.
 			event := requestState{serviceProvider: serviceProvider, verified: serviceProvider != ""}.event(EventMetadataRefresh,
 				ErrServerError.WithStatusMessage("the metadata of a source could not be refreshed").WithDebugError(err))
@@ -602,7 +611,14 @@ func (r *ServiceProviderMetadataResolver) run(ctx context.Context, s *metadataSo
 
 			observe(ctx, r.observer, r.clock, event)
 		}
-	}
+
+		return err
+	})
+}
+
+// operate does the refresh of the source with the function do, as an operation.
+func (r *ServiceProviderMetadataResolver) operate(ctx context.Context, s *metadataSource, do func(ctx context.Context) error) error {
+	return operate(ctx, r.observer, Operation{Kind: EventMetadataRefresh, MetadataSource: s.name}, do)
 }
 
 // serviceProvider returns the entity ID of the service provider that the source had when it was last loaded, if it
@@ -785,7 +801,7 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 func readMetadataFile(path string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
-	file, err := os.Open(path) //nolint:gosec // G703: the path is configured.
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, none, err
 	}

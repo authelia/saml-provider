@@ -39,6 +39,28 @@ The [package documentation](https://pkg.go.dev/authelia.com/provider/saml) descr
 and a service provider, every setting, the limitations of each role in detail, and the specifications that it cites, and
 has examples of each.
 
+## Observability
+
+Tracing and metrics with [OpenTelemetry](https://opentelemetry.io) are provided by `authelia.com/provider/saml/otel`. It is
+a separate module, so an application only depends on OpenTelemetry when it imports it.
+
+```go
+import samlotel "authelia.com/provider/saml/otel"
+
+instrumentation, err := samlotel.New()
+if err != nil {
+	return err
+}
+
+config.Observer = saml.Observers{saml.SlogObserver{}, instrumentation.Observer()}
+config.HTTPClient = instrumentation.HTTPClient(config.HTTPClient)
+```
+
+This adds a span and a duration for each operation of the identity provider and each refresh of metadata, a counter of the
+events that they report, and a span and a duration for each outbound request. See the
+[package documentation](https://pkg.go.dev/authelia.com/provider/saml/otel) for what is and is not recorded. Another
+implementation can be used by setting `Observer` to one of your own.
+
 ## Support
 
 The SAML standard is huge and complex with many dark corners and strange, unused features. This package implements the 

@@ -56,6 +56,10 @@ func (idp *IdentityProvider) assertionURIEnabled(ctx context.Context) bool {
 // Without an AssertionStore or a URIRequesterAuthenticator every request is answered 404 Not Found. Each request
 // is reported to the Observer as an EventAssertionURI once the answer is sent, as a failure if it couldn't be.
 func (idp *IdentityProvider) ServeAssertionURI(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventAssertionURI, idp.serveAssertionURI)
+}
+
+func (idp *IdentityProvider) serveAssertionURI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Pragma", "no-cache")
 

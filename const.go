@@ -966,6 +966,10 @@ const (
 	EventMetadataRefresh EventKind = "metadata_refresh"
 )
 
+// ErrOperationPanicked is the Err of the OperationResult of an operation that panicked. The panic is not recovered, so it is
+// never returned.
+var ErrOperationPanicked = errors.New("the operation panicked")
+
 // The things that go wrong within an operation without failing it. They are reported with OutcomeWarning.
 const (
 	// EventAlgorithmFallback is a signature or an encryption for which no algorithm was negotiated with the

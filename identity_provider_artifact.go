@@ -609,6 +609,10 @@ type artifactResolveRequest struct {
 // message, OutcomeWarning with the reason if it was answered with success and no message, and OutcomeFailure if
 // it was answered with an error status.
 func (idp *IdentityProvider) ServeArtifactResolution(w http.ResponseWriter, r *http.Request) {
+	idp.serve(w, r, EventArtifactResolve, idp.serveArtifactResolution)
+}
+
+func (idp *IdentityProvider) serveArtifactResolution(w http.ResponseWriter, r *http.Request) {
 	if !idp.artifactEnabled(requestContext(r)) {
 		http.NotFound(w, r)
 
