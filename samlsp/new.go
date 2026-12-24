@@ -36,6 +36,15 @@ type Options struct {
 	CookieName            string
 	RelayStateFunc        func(w http.ResponseWriter, r *http.Request) string
 
+	// MaxAuthnAge sets saml.ServiceProvider.MaxAuthnAge, how long ago the user may have authenticated at the identity
+	// provider. Zero means MaxIssueDelay when ForceAuthn is set, and otherwise no limit.
+	MaxAuthnAge time.Duration
+
+	// AuthnContextEnforcer sets saml.ServiceProvider.AuthnContextEnforcer, which decides whether an assertion satisfies
+	// RequestedAuthnContext. Defaults to a saml.DefaultAuthnContextEnforcer, which needs a Strength for the minimum and
+	// better comparisons to accept a stronger context than those listed.
+	AuthnContextEnforcer saml.AuthnContextEnforcer
+
 	// LogoutBindings sets saml.ServiceProvider.LogoutBindings, the bindings that the metadata lists the single logout
 	// endpoint for. Defaults to saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding and
 	// saml.SOAPBinding. An empty slice that isn't nil lists none, and the endpoint is then not served. Set it without
@@ -314,7 +323,9 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		IDPMetadataProvider:     opts.IDPMetadataProvider,
 		AllowExpiredIDPMetadata: opts.AllowExpiredIDPMetadata,
 		ForceAuthn:              forceAuthn,
+		MaxAuthnAge:             opts.MaxAuthnAge,
 		RequestedAuthnContext:   opts.RequestedAuthnContext,
+		AuthnContextEnforcer:    opts.AuthnContextEnforcer,
 		SignatureMethod:         signatureMethod,
 		AllowIDPInitiated:       opts.AllowIDPInitiated,
 		DefaultRedirectURI:      opts.DefaultRedirectURI,

@@ -3,6 +3,7 @@ package samlsp
 import (
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,4 +50,13 @@ func TestDefaultServiceProviderRequestsEncryptedNameID(t *testing.T) {
 func TestDefaultServiceProviderIgnoresSigningCertificateValidityPeriod(t *testing.T) {
 	assert.True(t, DefaultServiceProvider(Options{IgnoreSigningCertificateValidityPeriod: true}).IgnoreSigningCertificateValidityPeriod)
 	assert.False(t, DefaultServiceProvider(Options{}).IgnoreSigningCertificateValidityPeriod)
+}
+
+func TestDefaultServiceProviderAuthentication(t *testing.T) {
+	enforcer := saml.DefaultAuthnContextEnforcer{Strength: map[string]int{"weak": 1, "strong": 2}}
+	sp := DefaultServiceProvider(Options{MaxAuthnAge: time.Hour, AuthnContextEnforcer: enforcer})
+
+	assert.Equal(t, sp.MaxAuthnAge, time.Hour)
+	assert.Equal(t, sp.AuthnContextEnforcer, saml.AuthnContextEnforcer(enforcer))
+	assert.Nil(t, DefaultServiceProvider(Options{}).AuthnContextEnforcer)
 }

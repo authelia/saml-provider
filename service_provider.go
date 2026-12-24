@@ -245,12 +245,30 @@ type ServiceProvider struct {
 	MetadataValidDuration time.Duration
 
 	// ForceAuthn allows you to force re-authentication of users even if the user
-	// has a SSO session at the IdP.
+	// has a SSO session at the IdP. Whoever delivers the request can take it out unless the identity provider requires a
+	// signature, so the assertion is held to it too: one that states an older authentication than MaxAuthnAge allows is
+	// refused with ErrAuthnTooOld.
 	ForceAuthn *bool
 
+	// MaxAuthnAge is the longest time between the AuthnInstant of an assertion, which is when the user authenticated at the
+	// identity provider, and the time at which the assertion is received. MaxClockSkew is allowed on top of it. An
+	// assertion with no AuthnStatement that is recent enough is refused with ErrAuthnTooOld, whether or not the
+	// response is solicited. Zero means MaxIssueDelay when ForceAuthn is true, and otherwise no limit. Set it if a user
+	// may take longer than that to complete a login. It must not be negative, as every assertion would be refused.
+	MaxAuthnAge time.Duration
+
 	// RequestedAuthnContext allow you to specify the requested authentication
-	// context in authentication requests.
+	// context in authentication requests. Whoever delivers the request can take it out unless the identity provider
+	// requires a signature, so the assertion is held to it too: one with no AuthnStatement that satisfies it, by
+	// AuthnContextEnforcer, is refused with ErrAuthnContextMismatch, whether or not the response is solicited.
 	RequestedAuthnContext *RequestedAuthnContext
+
+	// AuthnContextEnforcer decides whether an assertion satisfies RequestedAuthnContext, and isn't used without one. If it
+	// is nil, a DefaultAuthnContextEnforcer without a ranking is used, which needs the context to be one of those that
+	// are requested, and which nothing satisfies with the better comparison. Set one with a Strength to accept a stronger
+	// context with the minimum or better comparison, or one of your own for an identity provider that states another
+	// context than it was asked for.
+	AuthnContextEnforcer AuthnContextEnforcer
 
 	// Scoping is sent with every AuthnRequest if it is set: the identity providers that are accepted, how far the
 	// request may be proxied, and on whose behalf it is made (SAMLCore §3.4.1.2).
@@ -1075,6 +1093,8 @@ type AssertionAttribute struct {
 //   - ErrInResponseToMismatch: it is not the response to one of the requests that are possible.
 //   - ErrResponseExpired and ErrResponseNotYetValid: it is too old, or from the future.
 //   - ErrAudienceMismatch: the assertion is for another service provider.
+//   - ErrAuthnContextMismatch: the user did not authenticate in the way that RequestedAuthnContext asks for.
+//   - ErrAuthnTooOld: the user authenticated longer ago than MaxAuthnAge or ForceAuthn allows.
 //   - ErrReplayed: the assertion was accepted before, or the artifact was received before.
 //   - ErrArtifactResolution: the artifact can't be exchanged for the message.
 //   - ErrInvalidResponse: it is not valid in another way, such as without an assertion.
@@ -1483,6 +1503,10 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 
 	for _, encryptedAssertionEl := range encryptedAssertionEls {
 		assertion, err := sp.parseEncryptedAssertion(encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement, covered)
+		if err == nil {
+			err = sp.validateAuthentication(ctx, assertion, now)
+		}
+
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1493,6 +1517,10 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 
 	for i, assertionEl := range assertionEls {
 		assertion, err := sp.parseAssertion(assertionEl, receivedAssertionEls[i], possibleRequestIDs, now, signatureRequirement)
+		if err == nil {
+			err = sp.validateAuthentication(ctx, assertion, now)
+		}
+
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1936,6 +1964,74 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 	}
 
 	return sp.validateConditions(assertion, now)
+}
+
+// validateAuthentication checks that the user authenticated in the way that RequestedAuthnContext asks for, and as recently
+// as MaxAuthnAge or ForceAuthn does. An AuthnRequest need not be signed, and an unsolicited response has none, so the
+// identity provider may never have been asked for either. One AuthnStatement must meet both, as an old authentication with
+// a strong context and a recent one with a weak context are not a recent one with a strong context.
+func (sp *ServiceProvider) validateAuthentication(ctx context.Context, assertion *Assertion, now time.Time) error {
+	maxAge, limited := sp.maxAuthnAge()
+	if !limited && sp.RequestedAuthnContext == nil {
+		return nil
+	}
+
+	if len(assertion.AuthnStatements) == 0 {
+		return responseFailure(ErrInvalidResponse, errors.New("the assertion has no AuthnStatement"))
+	}
+
+	var errs []error
+
+	for _, statement := range assertion.AuthnStatements {
+		err := sp.validateAuthnStatement(ctx, statement, maxAge, limited, now)
+		if err == nil {
+			return nil
+		}
+
+		errs = append(errs, err)
+	}
+
+	return errs[0]
+}
+
+// validateAuthnStatement is validateAuthentication for one AuthnStatement, whose age is only checked if limited is set.
+func (sp *ServiceProvider) validateAuthnStatement(ctx context.Context, statement AuthnStatement, maxAge time.Duration, limited bool, now time.Time) error {
+	if limited && sp.clockSkew().pastValidity(statement.AuthnInstant.Add(maxAge), now) {
+		return responseFailure(ErrAuthnTooOld, fmt.Errorf("the user authenticated at %s, which is longer than %s ago", statement.AuthnInstant.Time, maxAge))
+	}
+
+	if sp.RequestedAuthnContext == nil {
+		return nil
+	}
+
+	session, err := assertedSession(Session{CreateTime: statement.AuthnInstant.Time, Index: statement.SessionIndex}, statement.AuthnContext)
+	if err != nil {
+		return responseFailure(ErrAuthnContextMismatch, err)
+	}
+
+	enforcer := sp.AuthnContextEnforcer
+	if enforcer == nil {
+		enforcer = DefaultAuthnContextEnforcer{}
+	}
+
+	if err := enforcer.SatisfiesAuthnContext(ctx, sp.Metadata(), sp.RequestedAuthnContext, session); err != nil {
+		return responseFailure(ErrAuthnContextMismatch, err)
+	}
+
+	return nil
+}
+
+// maxAuthnAge returns the longest time since the user authenticated that an assertion is accepted for, and whether there
+// is any limit.
+func (sp *ServiceProvider) maxAuthnAge() (maxAge time.Duration, limited bool) {
+	switch {
+	case sp.MaxAuthnAge != 0:
+		return sp.MaxAuthnAge, true
+	case sp.ForceAuthn != nil && *sp.ForceAuthn:
+		return sp.maxIssueDelay(), true
+	default:
+		return 0, false
+	}
 }
 
 // validateAssertionIssue checks that the identity provider issued the assertion, and did so recently.
