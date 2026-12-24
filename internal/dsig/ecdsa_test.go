@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -231,4 +232,52 @@ func validateXmlsec1Fixture(t *testing.T, name, certName string, modify func(str
 	vc.Clock = NewFakeClockAt(cert.NotBefore)
 	_, err = vc.Validate(doc.Root())
 	return err
+}
+
+func TestValidateECDSAAcceptsDEROnlyWhenAsked(t *testing.T) {
+	sign := func(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, []byte, []byte) {
+		t.Helper()
+
+		key, err := ecdsa.GenerateKey(curve, rand.Reader)
+		require.NoError(t, err)
+
+		digest := make([]byte, 32)
+		_, err = rand.Read(digest)
+		require.NoError(t, err)
+
+		der, err := ecdsa.SignASN1(rand.Reader, key, digest)
+		require.NoError(t, err)
+
+		return key, digest, der
+	}
+
+	for _, curve := range []elliptic.Curve{elliptic.P224(), elliptic.P256(), elliptic.P384(), elliptic.P521()} {
+		t.Run(curve.Params().Name, func(t *testing.T) {
+			key, digest, der := sign(t, curve)
+			other, _, _ := sign(t, curve)
+
+			raw, err := ecdsaDERToRaw(&key.PublicKey, der)
+			require.NoError(t, err)
+
+			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, raw, false))
+			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, raw, true))
+			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, der, true))
+			assert.ErrorContains(t, VerifyECDSA(&key.PublicKey, digest, der, false), "invalid ECDSA signature length")
+
+			for name, signature := range map[string][]byte{
+				"nothing":             nil,
+				"trailing data":       append(slices.Clone(der), 0),
+				"truncated DER":       der[:len(der)-1],
+				"truncated r||s":      raw[:len(raw)-1],
+				"zero r and s":        make([]byte, len(raw)),
+				"DER of zeros":        mustDER(t, new(big.Int), new(big.Int)),
+				"DER of a negative r": mustDER(t, big.NewInt(-1), big.NewInt(1)),
+			} {
+				assert.Error(t, VerifyECDSA(&key.PublicKey, digest, signature, true), name)
+			}
+
+			assert.Error(t, VerifyECDSA(&other.PublicKey, digest, der, true))
+			assert.Error(t, VerifyECDSA(&key.PublicKey, append([]byte{digest[0] ^ 1}, digest[1:]...), der, true))
+		})
+	}
 }

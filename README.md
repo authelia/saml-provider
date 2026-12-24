@@ -135,7 +135,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
     negotiated from the `EncryptionMethod` elements of a key, see **Identity Provider: Encrypt Assertion** in the package documentation.
 
 [^ecdsa]: Signatures use the `r||s` encoding XML Signature requires, and DER signatures are rejected unless
-    `SignatureVerifier` is set. The IdP encrypts to the elliptic curve key of an SP by ECDH-ES (see **Identity Provider: Encrypt
+    `IdentityProviderConfig.AcceptDERSignatures`, or the `SignatureVerifier` of the SP, is set. The IdP encrypts to the elliptic curve key of an SP by ECDH-ES (see **Identity Provider: Encrypt
     Assertion** in the package documentation), and decrypts with an elliptic curve `EncryptionKey` (see **Identity Provider: Encryption key and its rollover** in the package documentation),
     but never with a signing key, so its metadata does not advertise encryption for its signing certificate. The SP
     only decrypts with an RSA key, so its metadata does not advertise encryption for an ECDSA certificate. An IdP that

@@ -42,6 +42,10 @@ type ValidationContext struct {
 	// IgnoreCertificateValidityPeriod, when it is set, has Validate use the key of a certificate of the
 	// CertificateStore that is expired or not yet valid, which it otherwise doesn't.
 	IgnoreCertificateValidityPeriod bool
+
+	// AcceptDERSignatures, when it is set, accepts an ECDSA signature in DER as well as the r||s that XML Signature
+	// 1.1 §6.4.3 requires. See VerifyECDSA.
+	AcceptDERSignatures bool
 }
 
 func NewDefaultValidationContext(certificateStore X509CertificateStore) *ValidationContext {
@@ -264,7 +268,7 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 		return nil, errors.New("Could not decode signature")
 	}
 
-	err = checkSignature(public, method, canonicalSignedInfoBytes, decodedSignature)
+	err = checkSignature(public, method, canonicalSignedInfoBytes, decodedSignature, ctx.AcceptDERSignatures)
 	if err != nil {
 		return nil, &keyError{err: err}
 	}

@@ -538,6 +538,19 @@ type IdentityProviderConfig struct {
 	// their own setting, DefaultEncryptionKeyEnforcer.IgnoreValidityPeriod.
 	IgnoreSigningCertificateValidityPeriod bool
 
+	// AcceptDERSignatures, when it is set, accepts an ECDSA signature of a service provider that is encoded in DER, as
+	// well as one that is r||s. It applies to every signature the identity provider verifies: an XML signature, and
+	// one of the HTTP-Redirect and HTTP-POST-SimpleSign bindings.
+	//
+	// XML Signature 1.1 §6.4.3 requires r||s, so unset, a signature in DER is refused. Some implementations write DER
+	// all the same, among them those that sign with goxmldsig, and OpenSAML on the HTTP-Redirect and
+	// HTTP-POST-SimpleSign bindings. The encoding doesn't change which keys and algorithms are accepted. What the
+	// identity provider signs is always r||s.
+	//
+	// It is for every service provider. An IdentityProviderConfigurator of the application can accept DER from some only,
+	// as GetAcceptDERSignatures is asked with a context that ServiceProviderFromContext returns the service provider of.
+	AcceptDERSignatures bool
+
 	// SigningKeyEnforcer decides whether a signature may be verified with a signing key of a service provider, whether
 	// its metadata gives the key as a certificate or as a ds:KeyValue. Defaults to a DefaultSigningKeyEnforcer with no
 	// options set, which refuses an RSA key shorter than 2048 bits and an elliptic curve key on a curve of fewer than 256
@@ -915,6 +928,11 @@ func (c *IdentityProviderConfig) GetRequireExclusiveCanonicalization(_ context.C
 // GetIgnoreSigningCertificateValidityPeriod implements SignatureVerificationConfigProvider.
 func (c *IdentityProviderConfig) GetIgnoreSigningCertificateValidityPeriod(_ context.Context) bool {
 	return c.IgnoreSigningCertificateValidityPeriod
+}
+
+// GetAcceptDERSignatures implements SignatureVerificationConfigProvider.
+func (c *IdentityProviderConfig) GetAcceptDERSignatures(_ context.Context) bool {
+	return c.AcceptDERSignatures
 }
 
 // GetSigningKeyEnforcer implements SignatureVerificationConfigProvider.

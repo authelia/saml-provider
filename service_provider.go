@@ -2280,6 +2280,7 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 	validationContext.DigestMethods = policy.digestMethods
 	validationContext.RequireExclusiveCanonicalization = policy.requireExclusiveCanonicalization
 	validationContext.IgnoreCertificateValidityPeriod = policy.ignoreCertificateValidityPeriod
+	validationContext.AcceptDERSignatures = policy.acceptDERSignatures
 	validationContext.Clock = dsig.NewFakeClockAt(clockTime(policy.clock))
 
 	// Some messages have a KeyInfo with no certificate, such as one with an RSAKeyValue. Validate doesn't use the

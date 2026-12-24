@@ -262,6 +262,9 @@ type SignatureVerificationConfigProvider interface {
 	// GetIgnoreSigningCertificateValidityPeriod returns the IgnoreSigningCertificateValidityPeriod, as IdentityProviderConfig describes.
 	GetIgnoreSigningCertificateValidityPeriod(ctx context.Context) bool
 
+	// GetAcceptDERSignatures returns the AcceptDERSignatures, as IdentityProviderConfig describes.
+	GetAcceptDERSignatures(ctx context.Context) bool
+
 	// GetSigningKeyEnforcer returns the SigningKeyEnforcer, as IdentityProviderConfig describes.
 	GetSigningKeyEnforcer(ctx context.Context) SigningKeyEnforcer
 

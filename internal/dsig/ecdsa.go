@@ -60,11 +60,32 @@ func ecdsaRawToDER(public *ecdsa.PublicKey, raw []byte) ([]byte, error) {
 	})
 }
 
+// VerifyECDSA verifies a signature over digest, which is r||s with each value of the size of the curve (XML Signature
+// 1.1 §6.4.3). With acceptDER it may instead be the DER of an Ecdsa-Sig-Value (RFC 3279 §2.2.3), which XML Signature
+// doesn't allow and some implementations write. A signature of the length of r||s is read as that first, as a DER
+// signature with small values can have the same length. Either way it is only valid if the key made it.
+func VerifyECDSA(public *ecdsa.PublicKey, digest, signature []byte, acceptDER bool) error {
+	der, err := ecdsaRawToDER(public, signature)
+	if err == nil && ecdsa.VerifyASN1(public, digest, der) {
+		return nil
+	}
+
+	if acceptDER && ecdsa.VerifyASN1(public, digest, signature) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return errors.New("ECDSA verification failure")
+}
+
 // checkSignature verifies a decoded SignatureValue against the public key, which is that of a certificate or one
 // that is trusted without a certificate, such as the key of a ds:KeyValue. The signature algorithm must be one for
 // the type of the key: RSASSA-PKCS1-v1_5 for an RSA key (XML Signature §6.4.2), and ECDSA for an elliptic curve
-// key, whose signature is r||s (XML Signature 1.1 §6.4.3).
-func checkSignature(public crypto.PublicKey, method SignatureMethod, signed, signature []byte) error {
+// key, whose signature is r||s (XML Signature 1.1 §6.4.3), or as well in DER if acceptDER is set.
+func checkSignature(public crypto.PublicKey, method SignatureMethod, signed, signature []byte, acceptDER bool) error {
 	algorithm, hash := method.Algorithm, method.Hash
 	if !hash.Available() {
 		return fmt.Errorf("cannot verify signature: algorithm %s is not supported", algorithm)
@@ -86,16 +107,7 @@ func checkSignature(public crypto.PublicKey, method SignatureMethod, signed, sig
 			return fmt.Errorf("cannot verify signature: algorithm %s is not one for an elliptic curve key", algorithm)
 		}
 
-		der, err := ecdsaRawToDER(public, signature)
-		if err != nil {
-			return err
-		}
-
-		if !ecdsa.VerifyASN1(public, digest, der) {
-			return errors.New("ECDSA verification failure")
-		}
-
-		return nil
+		return VerifyECDSA(public, digest, signature, acceptDER)
 	default:
 		return fmt.Errorf("cannot verify signature: unsupported public key type %T", public)
 	}
