@@ -17,8 +17,8 @@ import (
 //
 // They are on the entity and not on a role because the two lists are held to for every signature that is
 // verified, whichever role the message is for, and what an entity lists applies to each role that lists nothing
-// (Metadata Profile for Algorithm Support §2.5). No key size is stated, as the key of a service provider is not
-// held to one. Nothing is listed that would be refused (SAML2Int SDP-MD04), so nothing at all is when the lists
+// (Metadata Profile for Algorithm Support §2.5). The smallest key size is stated with a DefaultSigningKeyEnforcer, as
+// leaving it out says there is none (§2.4). What another SigningKeyEnforcer refuses isn't known. Nothing is listed that would be refused (SAML2Int SDP-MD04), so nothing at all is when the lists
 // can't be used, as every signed message is then refused.
 func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *EntityDescriptor) {
 	policy, err := idp.signaturePolicy(ctx, nil)
@@ -34,8 +34,20 @@ func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *E
 	}
 
 	extensions.SigningMethods = make([]SigningMethod, 0, len(policy.signatureMethods))
+
+	enforcer, sized := idp.signingKeyEnforcer(ctx).(DefaultSigningKeyEnforcer)
+	if pointer, ok := idp.signingKeyEnforcer(ctx).(*DefaultSigningKeyEnforcer); ok && pointer != nil {
+		enforcer, sized = *pointer, true
+	}
+
 	for _, algorithm := range policy.signatureMethods {
-		extensions.SigningMethods = append(extensions.SigningMethods, SigningMethod{Algorithm: algorithm})
+		signingMethod := SigningMethod{Algorithm: algorithm}
+
+		if method, ok := dsig.LookupSignatureMethod(algorithm); ok && sized {
+			signingMethod.MinKeySize = enforcer.minimumKeySize(method.PublicKeyAlgorithm)
+		}
+
+		extensions.SigningMethods = append(extensions.SigningMethods, signingMethod)
 	}
 }
 

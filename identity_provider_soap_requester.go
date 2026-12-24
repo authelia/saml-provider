@@ -45,10 +45,16 @@ type TLSClientCertificateAuthenticator struct {
 	// expired or not yet valid, as IdentityProviderConfig.IgnoreSigningCertificateValidityPeriod does for a
 	// signature.
 	IgnoreCertificateValidityPeriod bool
+
+	// SigningKeyEnforcer decides whether a key in the metadata may authenticate the service provider, as
+	// IdentityProviderConfig.SigningKeyEnforcer does whether it may verify a signature. Defaults to a
+	// DefaultSigningKeyEnforcer with no options set, which refuses an RSA key shorter than 2048 bits and an elliptic
+	// curve key on a curve of fewer than 256 bits.
+	SigningKeyEnforcer SigningKeyEnforcer
 }
 
 // AuthenticateSOAPRequester implements SOAPRequesterAuthenticator. An error is metadata whose keys can't be read.
-func (a TLSClientCertificateAuthenticator) AuthenticateSOAPRequester(_ context.Context, r *http.Request, serviceProvider *EntityDescriptor) (bool, error) {
+func (a TLSClientCertificateAuthenticator) AuthenticateSOAPRequester(ctx context.Context, r *http.Request, serviceProvider *EntityDescriptor) (bool, error) {
 	if serviceProvider == nil || r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return false, nil
 	}
@@ -63,10 +69,19 @@ func (a TLSClientCertificateAuthenticator) AuthenticateSOAPRequester(_ context.C
 		return false, err
 	}
 
+	var enforcer SigningKeyEnforcer = DefaultSigningKeyEnforcer{}
+	if a.SigningKeyEnforcer != nil {
+		enforcer = a.SigningKeyEnforcer
+	}
+
 	now := clockTime(a.Clock)
 
 	for _, key := range keys {
-		if (a.IgnoreCertificateValidityPeriod || key.validAt(now)) && presented.Equal(key.publicKey) {
+		if (!a.IgnoreCertificateValidityPeriod && !key.validAt(now)) || !presented.Equal(key.publicKey) {
+			continue
+		}
+
+		if enforcer.EnforceSigningKey(ctx, serviceProvider, key.serviceProviderKey()) == nil {
 			return true, nil
 		}
 	}

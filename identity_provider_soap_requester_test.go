@@ -88,7 +88,7 @@ func TestServeArtifactResolutionTransportAuthentication(t *testing.T) {
 
 	artifact, _ := issueTestArtifact(t, test, &test.SP)
 
-	test.Config().SOAPRequesterAuthenticator = &TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true}
+	test.Config().SOAPRequesterAuthenticator = &TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer}
 
 	unsigned := test.SP
 	unsigned.SignatureMethod, unsigned.Key = "", nil
@@ -131,43 +131,47 @@ func TestTLSClientCertificateAuthenticator(t *testing.T) {
 		err           bool
 	}{
 		"no TLS": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 		},
 		"no client certificate": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{},
 		},
 		"matching certificate": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			expected:      true,
 		},
+		"matching certificate whose key is weak": {
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
+		},
 		"matching certificate in its validity period": {
-			authenticator: TLSClientCertificateAuthenticator{Clock: FixedClock(test.SPCertificate.NotBefore.Add(time.Hour))},
+			authenticator: TLSClientCertificateAuthenticator{Clock: FixedClock(test.SPCertificate.NotBefore.Add(time.Hour)), SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			expected:      true,
 		},
 		"matching certificate that has expired": {
-			authenticator: TLSClientCertificateAuthenticator{Clock: FixedClock(test.SPCertificate.NotAfter.Add(time.Hour))},
+			authenticator: TLSClientCertificateAuthenticator{Clock: FixedClock(test.SPCertificate.NotAfter.Add(time.Hour)), SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 		},
 		"another certificate": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{otherCertificate}},
 		},
 		"only the leaf is matched": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{otherCertificate, test.SPCertificate}},
 		},
 		"encryption key": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata: func() *EntityDescriptor {
 				return soapRequesterTestMetadata(KeyDescriptor{Use: "encryption", KeyInfo: soapRequesterTestKeyInfo(test.SPCertificate.Raw)})
 			},
 		},
 		"key without a use": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata: func() *EntityDescriptor {
 				return soapRequesterTestMetadata(KeyDescriptor{KeyInfo: soapRequesterTestKeyInfo(test.SPCertificate.Raw)})
@@ -175,7 +179,7 @@ func TestTLSClientCertificateAuthenticator(t *testing.T) {
 			expected: true,
 		},
 		"malformed certificate in metadata": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata: func() *EntityDescriptor {
 				return soapRequesterTestMetadata(KeyDescriptor{Use: "signing", KeyInfo: soapRequesterTestKeyInfo([]byte("not a certificate"))})
@@ -183,7 +187,7 @@ func TestTLSClientCertificateAuthenticator(t *testing.T) {
 			err: true,
 		},
 		"no metadata": {
-			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
+			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata:      func() *EntityDescriptor { return nil },
 		},

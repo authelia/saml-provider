@@ -45,12 +45,12 @@ func TestIDPCanProduceMetadata(t *testing.T) {
 				{Algorithm: "http://www.w3.org/2001/04/xmlenc#sha512"},
 			},
 			SigningMethods: []SigningMethod{
-				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"},
-				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384"},
-				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"},
-				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"},
-				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384"},
-				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512"},
+				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", MinKeySize: 1024},
+				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384", MinKeySize: 1024},
+				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512", MinKeySize: 1024},
+				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256", MinKeySize: 256},
+				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384", MinKeySize: 256},
+				{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512", MinKeySize: 256},
 			},
 		},
 		IDPSSODescriptors: []IDPSSODescriptor{
@@ -1058,6 +1058,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		EncryptionCertificate: test.Encryption.Certificate,
 		EncryptionKey:         test.Encryption.Key,
 		EncryptionKeyEnforcer: legacyFixtureEncryptionKeyEnforcer,
+		SigningKeyEnforcer:    legacyFixtureSigningKeyEnforcer,
 
 		IgnoreSigningCertificateValidityPeriod: true,
 	}}

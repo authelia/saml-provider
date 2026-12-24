@@ -538,6 +538,13 @@ type IdentityProviderConfig struct {
 	// their own setting, DefaultEncryptionKeyEnforcer.IgnoreValidityPeriod.
 	IgnoreSigningCertificateValidityPeriod bool
 
+	// SigningKeyEnforcer decides whether a signature may be verified with a signing key of a service provider, whether
+	// its metadata gives the key as a certificate or as a ds:KeyValue. Defaults to a DefaultSigningKeyEnforcer with no
+	// options set, which refuses an RSA key shorter than 2048 bits and an elliptic curve key on a curve of fewer than 256
+	// bits. It doesn't apply to SigningKeys, or to a MetadataVerifier or a TLSClientCertificateAuthenticator, the last of
+	// which has a field of its own.
+	SigningKeyEnforcer SigningKeyEnforcer
+
 	// SOAPRequesterAuthenticator authenticates the service provider that sent a request on the SOAP binding which
 	// is not signed: an ArtifactResolve, a LogoutRequest, a ManageNameIDRequest, a NameIDMappingRequest, an
 	// AttributeQuery, an AuthnQuery or an AssertionIDRequest. The profiles let the requester authenticate itself by
@@ -908,6 +915,11 @@ func (c *IdentityProviderConfig) GetRequireExclusiveCanonicalization(_ context.C
 // GetIgnoreSigningCertificateValidityPeriod implements SignatureVerificationConfigProvider.
 func (c *IdentityProviderConfig) GetIgnoreSigningCertificateValidityPeriod(_ context.Context) bool {
 	return c.IgnoreSigningCertificateValidityPeriod
+}
+
+// GetSigningKeyEnforcer implements SignatureVerificationConfigProvider.
+func (c *IdentityProviderConfig) GetSigningKeyEnforcer(_ context.Context) SigningKeyEnforcer {
+	return c.SigningKeyEnforcer
 }
 
 // GetSOAPRequesterAuthenticator implements SignatureVerificationConfigProvider.

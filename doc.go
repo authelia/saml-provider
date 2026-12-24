@@ -113,8 +113,8 @@
 //   - SDP-MD04, SDP-MD05, SDP-MD08 (enforced): The metadata lists only the endpoints that are served, and keys as X.509
 //     certificates.
 //   - SDP-MD06 RSA 2048 bits (default): Enforced for the keys of the IdP that are decrypted with, and by default for
-//     the key of an SP that is encrypted to. Not checked for the signing key of the IdP or of an SP.
-//   - SDP-MD07 EC 256 bits (enforced): For every one of SigningKeys. Not checked for the signing key of an SP.
+//     the key of an SP that is encrypted to and for its signing keys. Not checked for the signing key of the IdP.
+//   - SDP-MD07 EC 256 bits (enforced): For every one of SigningKeys, and by default for the keys of an SP.
 //   - SDP-MD09 to SDP-MD12 (deployment): [MetadataInfo]; what is set is validated, nothing is required.
 //   - SDP-ALG01 algorithms (default): RSA-SHA256 or ECDSA-SHA256 with the SHA-256 digest (an ECDSA key on a larger
 //     curve needs ECDSA-SHA256 first in its SignatureMethods), AES-128-GCM, RSA-OAEP-MGF1P with SHA-1. An SP gets
@@ -461,7 +461,8 @@
 // Each key is tried, whatever the [KeyInfo] of the signature holds, so an SP may renew its certificate for the same key
 // before its metadata is updated. A key in a certificate only verifies while that certificate is valid, unless
 // IgnoreSigningCertificateValidityPeriod is set (see Identity Provider: Expired signing certificates). A key given as a
-// ds:KeyValue has no certificate, so it has no validity period. The size of neither is checked.
+// ds:KeyValue has no certificate, so it has no validity period. The size of either is checked (see Identity Provider:
+// SP signing key policy).
 //
 // # Identity Provider: NameIDPolicy
 //
@@ -1258,9 +1259,10 @@
 // lists applies to each role that lists nothing of its own (§2.5). The order of the two settings is the order
 // published, which an SP takes as the order of preference, so list SHA-1 last if it must be accepted; it is never
 // published unless it is listed. The lists are those for a context without an SP, so an algorithm that is accepted only
-// from some SPs is not published. Nothing is published that the IdP would refuse (SAML2Int SDP-MD04), and nothing at all
-// while a list names an algorithm that isn't supported. No MinKeySize is stated, as the IdP doesn't hold the signing
-// key of an SP to a size. There is no setting to turn it off: remove the elements in MetadataHook
+// from some SPs is not published. Nothing is published that the IdP would refuse (SAML2Int SDP-MD04), and nothing at
+// all while a list names an algorithm that isn't supported. The MinKeySize is that of the [DefaultSigningKeyEnforcer],
+// 2048 for RSA and 256 for ECDSA by default, and is left out with a [SigningKeyEnforcer] of the application, as what
+// that refuses isn't known. There is no setting to turn it off: remove the elements in MetadataHook
 // (metadata.Extensions.SigningMethods, metadata.Extensions.DigestMethods = nil, nil), and a hook that added them
 // through [Extensions.Other] should stop, as they would be listed twice.
 //
@@ -1418,9 +1420,24 @@
 // IgnoreKeyUsage or a lower MinimumRSAKeySize, each of which relaxes only its own check, or to a custom enforcer to
 // decide differently for each SP: it is given a [ServiceProviderEncryptionKey] with the PublicKey and the Certificate,
 // which is nil for a ds:KeyValue, and is asked before anything is encrypted to any key. This policy doesn't apply to
-// the signing keys of SPs. Their certificates have only the validity check of Identity Provider: Expired signing
-// certificates, unless IgnoreSigningCertificateValidityPeriod is set, and a signing key that an SP gives only as a
-// ds:KeyValue has no certificate to check.
+// the signing keys of SPs, which have their own, described below.
+//
+// # Identity Provider: SP signing key policy
+//
+// By default the IdP doesn't trust an RSA signing key of an SP shorter than 2048 bits (SAML2Int SDP-MD06) or an elliptic
+// curve key on a curve of fewer than 256 bits (SDP-MD07), whether the metadata gives it as a certificate or as a
+// ds:KeyValue. Such a key verifies nothing, on any binding and for any message, and a message that is signed with it is
+// refused as one whose signature is invalid, with the reason in the debug message. The other signing keys of the SP are
+// still tried, and a message that need not be signed and isn't is not affected.
+//
+// To trust a shorter key, set [IdentityProviderConfig.SigningKeyEnforcer] to a [DefaultSigningKeyEnforcer] with a lower
+// MinimumRSAKeySize or MinimumECKeySize. That is for every SP, so prefer a [SigningKeyEnforcer] that does so only for
+// the entity ID of the SP that can't replace its key, and gives every other to DefaultSigningKeyEnforcer{}. A
+// [TLSClientCertificateAuthenticator] has a SigningKeyEnforcer of its own, as it trusts the same keys.
+//
+// What this doesn't cover is up to the application: the size of the RSA keys in SigningKeys, which the IdP signs with,
+// and the [MetadataVerifier.Certificates] that metadata is trusted by. A [ServiceProvider] doesn't check the size of the
+// key of its IdP.
 //
 // # Identity Provider: Signing key rollover
 //

@@ -23,11 +23,12 @@ import (
 
 func TestIDPMetadataPublishesTheAlgorithmsItAccepts(t *testing.T) {
 	test := NewIdentityProviderTest(t)
+	test.Config().SigningKeyEnforcer = nil
 
 	metadata := test.IDP.Metadata(context.Background())
 
 	require.NotNil(t, metadata.Extensions)
-	assert.Equal(t, signingMethods(
+	assert.Equal(t, sizedSigningMethods(
 		dsig.RSASHA256SignatureMethod, dsig.RSASHA384SignatureMethod, dsig.RSASHA512SignatureMethod,
 		dsig.ECDSASHA256SignatureMethod, dsig.ECDSASHA384SignatureMethod, dsig.ECDSASHA512SignatureMethod,
 	), metadata.Extensions.SigningMethods)
@@ -38,7 +39,8 @@ func TestIDPMetadataPublishesTheAlgorithmsItAccepts(t *testing.T) {
 	buf, err := xml.Marshal(metadata)
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(string(buf), "sha1"))
-	assert.False(t, strings.Contains(string(buf), "KeySize"))
+	assert.Equal(t, 3, strings.Count(string(buf), `MinKeySize="2048"`))
+	assert.Equal(t, 3, strings.Count(string(buf), `MinKeySize="256"`))
 
 	assert.Nil(t, metadata.IDPSSODescriptors[0].Extensions)
 	assert.Equal(t, metadata.Extensions.SigningMethods, metadata.SigningMethods(&metadata.IDPSSODescriptors[0].RoleDescriptor))
@@ -51,12 +53,13 @@ func TestIDPMetadataPublishesTheAlgorithmsItAccepts(t *testing.T) {
 
 func TestIDPMetadataPublishesTheConfiguredAlgorithmsInOrder(t *testing.T) {
 	test := NewIdentityProviderTest(t)
+	test.Config().SigningKeyEnforcer = nil
 	test.Config().SignatureMethods = []string{dsig.ECDSASHA384SignatureMethod, dsig.RSASHA256SignatureMethod}
 	test.Config().DigestMethods = []string{dsig.SHA512DigestMethod, dsig.SHA256DigestMethod}
 
 	metadata := test.IDP.Metadata(context.Background())
 
-	assert.Equal(t, signingMethods(dsig.ECDSASHA384SignatureMethod, dsig.RSASHA256SignatureMethod), metadata.Extensions.SigningMethods)
+	assert.Equal(t, sizedSigningMethods(dsig.ECDSASHA384SignatureMethod, dsig.RSASHA256SignatureMethod), metadata.Extensions.SigningMethods)
 	assert.Equal(t, digestMethods(dsig.SHA512DigestMethod, dsig.SHA256DigestMethod), metadata.Extensions.DigestMethods)
 
 	test.Config().SignatureMethods = nil
@@ -68,13 +71,35 @@ func TestIDPMetadataPublishesTheConfiguredAlgorithmsInOrder(t *testing.T) {
 
 func TestIDPMetadataPublishesSHA1OnlyWhenItIsAccepted(t *testing.T) {
 	test := NewIdentityProviderTest(t)
+	test.Config().SigningKeyEnforcer = nil
 	test.Config().SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod}
 	test.Config().DigestMethods = []string{dsig.SHA256DigestMethod, dsig.SHA1DigestMethod}
 
 	metadata := test.IDP.Metadata(context.Background())
 
-	assert.Equal(t, signingMethods(dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod), metadata.Extensions.SigningMethods)
+	assert.Equal(t, sizedSigningMethods(dsig.RSASHA256SignatureMethod, dsig.RSASHA1SignatureMethod), metadata.Extensions.SigningMethods)
 	assert.Equal(t, digestMethods(dsig.SHA256DigestMethod, dsig.SHA1DigestMethod), metadata.Extensions.DigestMethods)
+}
+
+// Leaving the smallest key size out would say that there is none.
+func TestIDPMetadataPublishesTheSmallestKeySize(t *testing.T) {
+	test := NewIdentityProviderTest(t)
+	test.Config().SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.ECDSASHA256SignatureMethod}
+
+	sizes := func(enforcer SigningKeyEnforcer) (sizes []int) {
+		test.Config().SigningKeyEnforcer = enforcer
+
+		for _, method := range test.IDP.Metadata(context.Background()).Extensions.SigningMethods {
+			sizes = append(sizes, method.MinKeySize)
+		}
+
+		return sizes
+	}
+
+	assert.Equal(t, []int{2048, 256}, sizes(nil))
+	assert.Equal(t, []int{3072, 384}, sizes(DefaultSigningKeyEnforcer{MinimumRSAKeySize: 3072, MinimumECKeySize: 384}))
+	assert.Equal(t, []int{3072, 384}, sizes(&DefaultSigningKeyEnforcer{MinimumRSAKeySize: 3072, MinimumECKeySize: 384}))
+	assert.Equal(t, []int{0, 0}, sizes(signingKeyEnforcerFunc(func(*EntityDescriptor, ServiceProviderSigningKey) error { return nil })))
 }
 
 func TestIDPMetadataPublishesNothingItWouldRefuse(t *testing.T) {
@@ -524,6 +549,19 @@ func signingMethods(algorithms ...string) []SigningMethod {
 	methods := make([]SigningMethod, 0, len(algorithms))
 	for _, algorithm := range algorithms {
 		methods = append(methods, SigningMethod{Algorithm: algorithm})
+	}
+
+	return methods
+}
+
+// sizedSigningMethods returns the methods with the smallest size of key that a DefaultSigningKeyEnforcer trusts.
+func sizedSigningMethods(algorithms ...string) []SigningMethod {
+	methods := signingMethods(algorithms...)
+	for i := range methods {
+		methods[i].MinKeySize = DefaultMinimumRSAKeySize
+		if strings.Contains(methods[i].Algorithm, "#ecdsa-") {
+			methods[i].MinKeySize = DefaultMinimumECKeySize
+		}
 	}
 
 	return methods
