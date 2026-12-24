@@ -580,7 +580,8 @@
 // receives NoAuthnContext. minimum, maximum and better need [DefaultAuthnContextEnforcer.Strength] to rank classes or
 // declaration references, or [DefaultAuthnContextEnforcer.ServiceProviderStrength] to rank them differently for one
 // service provider, as the enforcer is told which service provider asked. Without either, minimum and maximum only
-// match a listed value, and better never matches. The service provider parses these elements and does not act on them.
+// match a listed value, and better never matches. The service provider holds an assertion to what it asked for in the same
+// way, see Service Provider: ForceAuthn and RequestedAuthnContext.
 // Set [IdentityProviderConfig.AuthnContextEnforcer] to decide differently.
 //
 // # Identity Provider: Scoping and ProxyRestriction
@@ -817,7 +818,8 @@
 // Why the SP refuses a response can be told with [errors.Is] too. InvalidResponseError, which ParseResponse and the
 // validation of a [LogoutResponse] return, wraps a [StatusError] for every failure: ErrInvalidSignature,
 // ErrSignatureRequired, [ErrIssuerMismatch], ErrDestinationMismatch, [ErrInResponseToMismatch], [ErrResponseExpired],
-// [ErrResponseNotYetValid], [ErrAudienceMismatch], [ErrDecryptionFailed], ErrReplayed, [ErrArtifactResolution],
+// [ErrResponseNotYetValid], [ErrAudienceMismatch], [ErrAuthnContextMismatch], [ErrAuthnTooOld], [ErrDecryptionFailed],
+// ErrReplayed, [ErrArtifactResolution],
 // ErrMalformedRequest, [ErrInvalidResponse], and ErrServerError for the configuration of the SP. The codes of these are
 // not those of the IdP, so check for ErrReceivedStatus first, as above. Error() still says nothing of the reason, and
 // neither should the page that the user gets.
@@ -1574,6 +1576,26 @@
 // again. Without a Key, HTTPClient must authenticate the SP, such as with a TLS client certificate.
 //
 // A SOAP header in the answer that must be understood makes it invalid, as none is supported.
+//
+// # Service Provider: ForceAuthn and RequestedAuthnContext
+//
+// [ServiceProvider.ForceAuthn] and [ServiceProvider.RequestedAuthnContext] are sent with every [AuthnRequest], and every
+// assertion is held to them, also an unsolicited one. The user delivers the request, and can take them out of it unless
+// the IdP requires it to be signed, so that the IdP was asked is no reason to rely on the answer.
+//
+// At least one [AuthnStatement] of the assertion must satisfy RequestedAuthnContext, or it is refused with
+// ErrAuthnContextMismatch. [ServiceProvider.AuthnContextEnforcer] decides, and defaults to a
+// [DefaultAuthnContextEnforcer], which compares as that of an IdP does: the minimum and better comparisons need its
+// Strength to accept a stronger context than those listed, and better accepts nothing without it. An IdP that states
+// another context than the one it was asked for needs an enforcer that accepts it.
+//
+// The AuthnInstant of the same statement must be no older than [ServiceProvider.MaxAuthnAge], or the assertion is refused
+// with ErrAuthnTooOld. With ForceAuthn it defaults to MaxIssueDelay, and otherwise to no limit. MaxClockSkew is allowed on
+// top of it, so a login that is only minutes old may still be accepted with ForceAuthn.
+//
+// They are settings of the [ServiceProvider]: what an application changes in a single AuthnRequest is not checked, and it
+// must check the AuthnStatements of the assertion itself, or parse the response with a ServiceProvider that has the same
+// settings. samlsp.Options has all four.
 //
 // # Service Provider: Scoping and ProxyRestriction
 //

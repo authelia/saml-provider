@@ -1647,6 +1647,24 @@ var (
 		HTTPStatusField:    http.StatusBadRequest,
 	}
 
+	// ErrAuthnContextMismatch is an assertion that has no AuthnStatement which satisfies the RequestedAuthnContext of the
+	// service provider, such as one for a password when it asks for a second factor.
+	ErrAuthnContextMismatch = &StatusError{
+		ErrorField:         "authn_context_mismatch",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the user did not authenticate in the way that the service provider requires",
+		HTTPStatusField:    http.StatusForbidden,
+	}
+
+	// ErrAuthnTooOld is an assertion of a user who authenticated longer ago than ServiceProvider.MaxAuthnAge allows, or
+	// MaxIssueDelay when ServiceProvider.ForceAuthn is set without it, with MaxClockSkew allowed for.
+	ErrAuthnTooOld = &StatusError{
+		ErrorField:         "authn_too_old",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the user authenticated too long ago",
+		HTTPStatusField:    http.StatusForbidden,
+	}
+
 	// ErrDecryptionFailed is an encrypted assertion, or an encrypted part of one, that the service provider did not
 	// decrypt: none of its keys can, or the algorithm is not one that it accepts.
 	ErrDecryptionFailed = &StatusError{

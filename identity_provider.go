@@ -227,8 +227,9 @@ type NameIDPolicyEnforcer interface {
 
 // AuthnContextEnforcer is an interface used by IdentityProvider to decide whether the authentication of
 // a session satisfies a RequestedAuthnContext, for single sign-on and for an AuthnQuery alike, which allows the
-// decision to differ for each service provider. The default implementation is DefaultAuthnContextEnforcer, which
-// is used if no AuthnContextEnforcer is specified.
+// decision to differ for each service provider. ServiceProvider uses it to decide whether an assertion satisfies its own
+// RequestedAuthnContext. The default implementation is DefaultAuthnContextEnforcer, which is used if no
+// AuthnContextEnforcer is specified.
 type AuthnContextEnforcer interface {
 	// SatisfiesAuthnContext returns an error if the authentication of session, whose class is
 	// session.AuthnContextClassRef or PasswordProtectedTransport when it sets neither a class nor a
@@ -243,6 +244,10 @@ type AuthnContextEnforcer interface {
 	// asserts. The service provider receives a NoAuthnContext status, not the error.
 	// ServeAuthnQuery calls it for each session of the principal, and leaves out those that return an
 	// error.
+	//
+	// ServiceProvider calls it for the AuthnStatements of an assertion that it received, with its own metadata and a
+	// Session that has nothing but what the statement asserts: those three fields, its AuthnInstant as CreateTime and
+	// its SessionIndex as Index. The assertion is refused if it returns an error for each of them.
 	SatisfiesAuthnContext(ctx context.Context, serviceProvider *EntityDescriptor, requested *RequestedAuthnContext, session *Session) error
 }
 
@@ -519,31 +524,39 @@ func (idp *IdentityProvider) satisfiesAuthnContext(ctx context.Context, serviceP
 	enforcer := idp.authnContextEnforcer(ctx)
 
 	for _, statement := range assertion.AuthnStatements {
-		authn := statement.AuthnContext
-
-		// The default class belongs to sessions, not statements, so a blank reference is absent.
-		asserted := *session
-		asserted.AuthnContextClassRef, asserted.AuthnContextDeclRef = "", ""
-		asserted.AuthenticatingAuthorities = slices.Clone(authn.AuthenticatingAuthorities)
-
-		if authn.AuthnContextClassRef != nil && strings.TrimSpace(authn.AuthnContextClassRef.Value) != "" {
-			asserted.AuthnContextClassRef = authn.AuthnContextClassRef.Value
+		asserted, err := assertedSession(*session, statement.AuthnContext)
+		if err != nil {
+			return err
 		}
 
-		if authn.AuthnContextDeclRef != nil && strings.TrimSpace(authn.AuthnContextDeclRef.Value) != "" {
-			asserted.AuthnContextDeclRef = authn.AuthnContextDeclRef.Value
-		}
-
-		if asserted.AuthnContextClassRef == "" && asserted.AuthnContextDeclRef == "" {
-			return fmt.Errorf("an AuthnStatement has neither an AuthnContextClassRef nor an AuthnContextDeclRef")
-		}
-
-		if err := enforcer.SatisfiesAuthnContext(ctx, serviceProvider, requested, &asserted); err != nil {
+		if err := enforcer.SatisfiesAuthnContext(ctx, serviceProvider, requested, asserted); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// assertedSession returns session with the class, declaration reference and authorities that authn, the AuthnContext of
+// an AuthnStatement, asserts in place of its own. It returns an error if authn has neither reference: the default class
+// belongs to sessions, not statements, so a blank reference is absent.
+func assertedSession(session Session, authn AuthnContext) (*Session, error) {
+	session.AuthnContextClassRef, session.AuthnContextDeclRef = "", ""
+	session.AuthenticatingAuthorities = slices.Clone(authn.AuthenticatingAuthorities)
+
+	if authn.AuthnContextClassRef != nil && strings.TrimSpace(authn.AuthnContextClassRef.Value) != "" {
+		session.AuthnContextClassRef = authn.AuthnContextClassRef.Value
+	}
+
+	if authn.AuthnContextDeclRef != nil && strings.TrimSpace(authn.AuthnContextDeclRef.Value) != "" {
+		session.AuthnContextDeclRef = authn.AuthnContextDeclRef.Value
+	}
+
+	if session.AuthnContextClassRef == "" && session.AuthnContextDeclRef == "" {
+		return nil, errors.New("an AuthnStatement has neither an AuthnContextClassRef nor an AuthnContextDeclRef")
+	}
+
+	return &session, nil
 }
 
 // authnContextEnforcer returns the AuthnContextEnforcer of idp, or DefaultAuthnContextEnforcer if there

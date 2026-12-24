@@ -1298,6 +1298,8 @@ var packageStatusErrors = map[string]*StatusError{
 	"ErrIssuerMismatch":               ErrIssuerMismatch,
 	"ErrInResponseToMismatch":         ErrInResponseToMismatch,
 	"ErrAudienceMismatch":             ErrAudienceMismatch,
+	"ErrAuthnContextMismatch":         ErrAuthnContextMismatch,
+	"ErrAuthnTooOld":                  ErrAuthnTooOld,
 	"ErrDecryptionFailed":             ErrDecryptionFailed,
 	"ErrArtifactResolution":           ErrArtifactResolution,
 	"ErrAttributeQuery":               ErrAttributeQuery,
