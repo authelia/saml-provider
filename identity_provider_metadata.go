@@ -294,15 +294,18 @@ func identityProvidersOf(group *EntitiesDescriptor, validUntil RelaxedTime, cach
 	return entities
 }
 
-// shortestCacheDuration returns the shorter of a and b, where one that isn't positive counts as no cacheDuration.
+// shortestCacheDuration returns the shorter of a and b, where one that isn't there, or isn't an xsd:duration, counts as
+// no cacheDuration.
 func shortestCacheDuration(a, b XSDDuration) XSDDuration {
-	if shortest, other := a.Duration(), b.Duration(); shortest <= 0 || (other > 0 && other < shortest) {
-		if other > 0 {
-			return b
-		}
+	limitA, okA := a.cacheLimit()
+	limitB, okB := b.cacheLimit()
 
+	switch {
+	case okA && (!okB || limitA <= limitB):
+		return a
+	case okB:
+		return b
+	default:
 		return ""
 	}
-
-	return a
 }

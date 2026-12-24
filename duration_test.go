@@ -65,8 +65,14 @@ func TestShortestCacheDuration(t *testing.T) {
 		{"PT60M", "PT1H", "PT60M"},
 		{"P1M", "PT2H", "PT2H"},
 		{"PT2H", "P1M", "PT2H"},
-		{"PT0S", "PT2H", "PT2H"},
-		{"PT0S", "", ""},
+		{"PT0S", "PT2H", "PT0S"},
+		{"PT2H", "PT0S", "PT0S"},
+		{"PT0S", "", "PT0S"},
+		{"", "PT0S", "PT0S"},
+		{"-PT1H", "PT2H", "-PT1H"},
+		{"invalid", "PT2H", "PT2H"},
+		{"PT2H", "invalid", "PT2H"},
+		{"invalid", "", ""},
 	}
 
 	for _, tc := range testCases {

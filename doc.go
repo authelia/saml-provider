@@ -1169,10 +1169,10 @@
 //
 // Schedule: a source is asked again after the cacheDuration of the root element (SAMLMeta §4.3.1), and after no more
 // than three quarters of the time until its validUntil, within MinRefreshInterval (5 minutes) and MaxRefreshInterval (4
-// hours), less a random part of up to RefreshJitter (a tenth). The minimum wins over a shorter cacheDuration. After a
-// failure it is asked again after the minimum, doubled for each failure in a row up to the maximum. Requests are
-// conditional (If-None-Match, If-Modified-Since), and a 304 keeps the copy and its validUntil. A file is read again
-// when its modification time or size has changed.
+// hours), less a random part of up to RefreshJitter (a tenth). The minimum wins over a shorter cacheDuration, such as
+// one of zero, which asks for no caching at all. After a failure it is asked again after the minimum, doubled for each
+// failure in a row up to the maximum. Requests are conditional (If-None-Match, If-Modified-Since), and a 304 keeps the
+// copy and its validUntil. A file is read again when its modification time or size has changed.
 //
 // Failure: when a refresh fails, for the network, the signature, the validity or the content, the last copy that was
 // accepted is served until MaxClockSkew after its validUntil, and then nothing is. A document with no service provider
