@@ -48,7 +48,7 @@ func TestIDPEncryptionFailsClosed(t *testing.T) {
 				SPSSODescriptor:         &selected,
 				ServiceProviderMetadata: &EntityDescriptor{SPSSODescriptors: append([]SPSSODescriptor{selected}, tc.others...)},
 			}
-			cert, err := req.spEncryptionKey()
+			cert, err := req.spEncryptionKey(Issuance{})
 
 			switch tc.want {
 			case "encrypted":

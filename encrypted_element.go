@@ -31,13 +31,14 @@ type elementEncrypter struct {
 	// gives the key only as a ds:KeyValue (MetaIOP §2.5.1).
 	certificate *x509.Certificate
 
-	// publicKey is the key of the entity, which is encrypted to when there is no certificate: an *rsa.PublicKey,
-	// or an *ecdsa.PublicKey for ECDH-ES. The EncryptedKey then identifies it by its ds:KeyValue, as the metadata
-	// does.
+	// publicKey is the key of the entity, which is encrypted to when there is no certificate: an *rsa.PublicKey or
+	// an *ecdsa.PublicKey for ECDH-ES, which the EncryptedKey then identifies by its ds:KeyValue, as the metadata
+	// does, or a key of crypto/mlkem, which the EncryptedKey doesn't identify.
 	publicKey crypto.PublicKey
 
 	// encrypter has the key transport or key agreement and content encryption algorithms negotiated with the
-	// entity: an xmlenc.RSA for an RSA key, and an xmlenc.ECDHES for an elliptic curve key.
+	// entity: an xmlenc.RSA for an RSA key, an xmlenc.ECDHES for an elliptic curve key, and an xmlenc.MLKEM for
+	// an ML-KEM key.
 	encrypter xmlenc.Encrypter
 
 	// recipient is the identifier of the entity, written as the Recipient of the EncryptedKey (SAMLCore §2.2.4).

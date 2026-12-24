@@ -130,7 +130,7 @@ func TestIDPSendsPlaintextAssertionToSPWithECDSACertificate(t *testing.T) {
 
 	test := NewIdentityProviderTest(t, applyKey)
 	req := IdpAuthnRequest{IDP: &test.IDP, ServiceProviderMetadata: metadata, SPSSODescriptor: &metadata.SPSSODescriptors[0]}
-	_, err := req.spEncryptionKey()
+	_, err := req.spEncryptionKey(Issuance{})
 	assert.True(t, err == os.ErrNotExist, "expected os.ErrNotExist, got %v", err)
 }
 

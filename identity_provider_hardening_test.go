@@ -203,7 +203,7 @@ func TestIDPGetSPEncryptionCert(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := &IdpAuthnRequest{IDP: &test.IDP, Now: testNow(), SPSSODescriptor: &SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: tc.descriptors}}}}
-			cert, err := req.spEncryptionKey()
+			cert, err := req.spEncryptionKey(Issuance{})
 
 			switch {
 			case tc.found:

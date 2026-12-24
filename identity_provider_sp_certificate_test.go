@@ -87,7 +87,7 @@ func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 			idpConfig(&idp).EncryptionKeyEnforcer = tc.enforcer
 			req := spCertRequest(&idp, makeSPCert(t, tc.cert))
 
-			cert, err := req.spEncryptionKey()
+			cert, err := req.spEncryptionKey(Issuance{})
 			if tc.err == "" {
 				assert.NoError(t, err)
 				assert.NotNil(t, cert)
@@ -113,7 +113,7 @@ func TestIDPEncryptionCertificateRejectionDoesNotFallBack(t *testing.T) {
 
 	for _, use := range []string{"encryption", ""} {
 		req := spCertRequest(&test.IDP, expired, KeyDescriptor{Use: use, KeyInfo: KeyInfo{X509Data: X509Data{X509Certificates: []X509Certificate{{Data: validData}}}}})
-		cert, err := req.spEncryptionKey()
+		cert, err := req.spEncryptionKey(Issuance{})
 		assert.ErrorContains(t, err, "expired", "use=%q", use)
 		assert.Nil(t, cert)
 	}
@@ -164,7 +164,7 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 	test.Config().EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{MinimumECKeySize: 384}
 
 	req := spCertRequest(&test.IDP, makeSPCert(t, spCertTemplate{key: p256, notBefore: now.Add(-time.Hour), notAfter: now.Add(time.Hour)}))
-	_, err = req.spEncryptionKey()
+	_, err = req.spEncryptionKey(Issuance{})
 	assert.ErrorContains(t, err, "256-bit curve, smaller than the minimum of 384 bits")
 }
 
@@ -175,11 +175,11 @@ func TestIDPEncryptionKeyEnforcerPerServiceProvider(t *testing.T) {
 
 	legacy := spCertRequest(&test.IDP, test.SPCertificate)
 	legacy.ServiceProviderMetadata.EntityID = enforcer.legacy
-	_, err := legacy.spEncryptionKey()
+	_, err := legacy.spEncryptionKey(Issuance{})
 	assert.NoError(t, err)
 
 	other := spCertRequest(&test.IDP, test.SPCertificate)
-	_, err = other.spEncryptionKey()
+	_, err = other.spEncryptionKey(Issuance{})
 	assert.ErrorContains(t, err, "expired")
 
 	assert.Equal(t, []string{enforcer.legacy, "https://sp.example.com/saml2/metadata"}, enforcer.seen)

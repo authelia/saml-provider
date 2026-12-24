@@ -963,6 +963,34 @@
 // wrap, and it decrypts what xmlsec1 encrypts. xmlenc.ECDHES is the encrypter, and the xmlenc.AESKeyWrap decrypters
 // accept the private key of the recipient.
 //
+// # Identity Provider: ML-KEM encryption
+//
+// The IdP encrypts to an SP that registered an ML-KEM-768 or ML-KEM-1024 key (FIPS 203) with that key. There is no
+// option to turn on: the key in the metadata of the SP is what asks for it, and nothing changes for any other SP whose
+// keys can be read. The KeyDescriptor gives the key as a dsig11:DEREncodedKeyValue or a certificate (RFC 9935). Of several keys with the same
+// use the first ML-KEM key is chosen, before an RSA or elliptic curve key wherever that is, and an ML-KEM key that
+// can't be read fails the login rather than being passed over for another. So does any DEREncodedKeyValue that is not
+// base64 or not a public key in DER, as it may have been one, unless it is beside a certificate or an RSAKeyValue in the
+// same KeyDescriptor, which is then what is read. It is up to the SP to register keys that can be read. An RSA or elliptic curve key beside it is
+// only of use to an IdP that doesn't support ML-KEM. ML-KEM-512 isn't supported, and is passed over like any other key
+// that can't be encrypted to: if the SP has no other key it is sent nothing, and never plaintext.
+//
+// This is experimental, and interoperates with github.com/crewjam/saml and probably nothing else. The identifiers are
+// from an Internet-Draft, draft-eastlake-rfc9231bis-xmlsec-uris-12 (§3.6.9), which doesn't say how a message describes
+// the way that the content encryption key is made. xmlenc.MLKEM documents what is written here. It will follow the
+// draft if that comes to define this, without support for what it does now. Unlike with RSA and ECDH-ES, no random
+// content encryption key is wrapped: the draft has the key be derived from the shared secret of ML-KEM, which is new
+// for each message. Nor does the EncryptedKey identify the key of the SP, so an SP with several has to try each. The
+// key exchange is ML-KEM alone and not a hybrid with an elliptic curve, so it is up to the SP to register such a key
+// only if that is acceptable to it. It protects the content of the assertion only: whether the TLS connections of the
+// IdP and the SP use a post-quantum key exchange is up to the application.
+//
+// The content is always encrypted with AES-256-GCM. If the EncryptionMethod elements of the ML-KEM key list algorithms
+// of either type but not those used, the assertion is not sent. [IdentityProviderConfig.KeyTransportMethods] and
+// ContentEncryptionMethods restrict ML-KEM too: with a list that lacks it or AES-256-GCM, an ML-KEM key is passed over
+// for another key of the SP. So it is when the [Issuance] names other algorithms. Only the IdP encrypts with ML-KEM.
+// Neither it nor a [ServiceProvider] decrypts it, so neither publishes such a key.
+//
 // # Identity Provider: EncryptedID and EncryptedAttribute
 //
 // The [NameID] of an assertion is sent as an EncryptedID when the [NameIDPolicy] has the encrypted format, or when
