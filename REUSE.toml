@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Authelia
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+version = 1
+
+# The last annotation that matches a file is the one that applies to it.
+
+# This is a fork of github.com/crewjam/saml, and keeps its license. LICENSE is that of Authelia, and
+# LICENSES/BSD-2-Clause.txt is the original, with the notice of Ross Kinder.
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 Authelia"
+SPDX-License-Identifier = "BSD-2-Clause"
+
+# A modified copy of github.com/russellhaering/goxmldsig. See internal/dsig/README.md.
+[[annotations]]
+path = "internal/dsig/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["The goxmldsig authors", "2026 Authelia"]
+SPDX-License-Identifier = "Apache-2.0"
+
+# The specifications are the work of others, and are included under the notice that each of them has.
+[[annotations]]
+path = "spec/**"
+precedence = "override"
+SPDX-FileCopyrightText = "OASIS Open"
+SPDX-License-Identifier = "LicenseRef-OASIS"
+
+[[annotations]]
+path = "spec/kantara-saml2int-v2.0.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2019 The contributors to the SAML V2.0 Deployment Profile for Federation Interoperability"
+SPDX-License-Identifier = "CC-BY-SA-4.0"

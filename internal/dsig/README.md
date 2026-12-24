@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Authelia
+
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # dsig
 
 This package is a copy of [github.com/russellhaering/goxmldsig](https://github.com/russellhaering/goxmldsig) taken from

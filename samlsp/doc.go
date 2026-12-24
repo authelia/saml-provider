@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
 // Package samlsp provides helpers that can be used to protect web services using SAML.
 //
 // [New] returns a [Middleware] for the [Options] of a service provider. The middleware serves the metadata, the

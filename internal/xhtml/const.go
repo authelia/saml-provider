@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
 package xhtml
 
 // Head and Foot are what a page has before and after the content of its body. SAMLBind §3.5.4 requires the page to adhere
