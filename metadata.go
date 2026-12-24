@@ -14,6 +14,26 @@ import (
 	"authelia.com/provider/saml/internal/base64binary"
 )
 
+// unqualified returns start with only the attributes that are in no namespace, which are all of those that SAML and
+// its extensions define on their own elements. The schema of SAML metadata lets most elements have attributes of any
+// other namespace as well, and has an attribute such as x:entityID be one of those (SAMLMeta §2), but encoding/xml
+// sets a field whose tag has no namespace from an attribute of that local name in any namespace, and even from a
+// declaration such as xmlns:entityID. The type of each element of metadata with attributes is decoded from this, so
+// that nothing else on the element can state what they do.
+func unqualified(start xml.StartElement) *xml.StartElement {
+	attrs := make([]xml.Attr, 0, len(start.Attr))
+
+	for _, attr := range start.Attr {
+		if attr.Name.Space == "" {
+			attrs = append(attrs, attr)
+		}
+	}
+
+	start.Attr = attrs
+
+	return &start
+}
+
 // EntitiesDescriptor represents the SAML object of the same name. Its signature is not kept, nor is that of any
 // descriptor in it, as it would not verify once the metadata is marshalled again. MetadataVerifier verifies the
 // signature of a document before it is parsed.
@@ -34,7 +54,7 @@ type EntitiesDescriptor struct {
 func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias EntitiesDescriptor
 
-	if err := d.DecodeElement((*Alias)(m), &start); err != nil {
+	if err := d.DecodeElement((*Alias)(m), unqualified(start)); err != nil {
 		return err
 	}
 
@@ -104,7 +124,7 @@ type AdditionalMetadataLocation struct {
 func (m *AdditionalMetadataLocation) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type alias AdditionalMetadataLocation
 
-	if err := d.DecodeElement((*alias)(m), &start); err != nil {
+	if err := d.DecodeElement((*alias)(m), unqualified(start)); err != nil {
 		return err
 	}
 
@@ -117,7 +137,7 @@ func (m *AdditionalMetadataLocation) UnmarshalXML(d *xml.Decoder, start xml.Star
 func (m *EntityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type Alias EntityDescriptor
 
-	if err := d.DecodeElement((*Alias)(m), &start); err != nil {
+	if err := d.DecodeElement((*Alias)(m), unqualified(start)); err != nil {
 		return err
 	}
 
@@ -178,15 +198,15 @@ type ContactPerson struct {
 func (m *ContactPerson) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type alias ContactPerson
 
-	if err := d.DecodeElement((*alias)(m), &start); err != nil {
+	if err := d.DecodeElement((*alias)(m), unqualified(start)); err != nil {
 		return err
 	}
 
-	m.ContactType = ""
+	m.REFEDSContactType = ""
 
 	for _, attr := range start.Attr {
-		if attr.Name.Space == "" && attr.Name.Local == "contactType" {
-			m.ContactType = attr.Value
+		if attr.Name.Space == refedsNamespace && attr.Name.Local == "contactType" {
+			m.REFEDSContactType = attr.Value
 		}
 	}
 
@@ -238,7 +258,7 @@ func (m ExtensionRoleDescriptor) MarshalXML(e *xml.Encoder, start xml.StartEleme
 
 // UnmarshalXML implements [xml.Unmarshaler].
 func (m *ExtensionRoleDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	if err := d.DecodeElement(&m.RoleDescriptor, &start); err != nil {
+	if err := d.DecodeElement(&m.RoleDescriptor, unqualified(start)); err != nil {
 		return err
 	}
 
@@ -303,6 +323,13 @@ type KeyDescriptor struct {
 	EncryptionMethods []EncryptionMethod `xml:"EncryptionMethod"`
 }
 
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *KeyDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias KeyDescriptor
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
+}
+
 // EncryptionMethod represents the md:EncryptionMethod element, of the xenc:EncryptionMethodType of XML
 // Encryption §3.2.1, which a KeyDescriptor lists for each algorithm its entity supports (SAMLMeta §2.4.1.1).
 // The Metadata Profile for Algorithm Support §2.3 allows the KeySize and any parameters an algorithm defines,
@@ -325,6 +352,13 @@ type EncryptionMethod struct {
 	MGF *MGF `xml:"http://www.w3.org/2009/xmlenc11# MGF,omitempty"`
 }
 
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *EncryptionMethod) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias EncryptionMethod
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
+}
+
 // DigestMethod represents a ds:DigestMethod element, which identifies a digest algorithm of XML Signature, and the
 // alg:DigestMethod element of Extensions, which says that an entity can verify a signature whose digest is made
 // with the algorithm (Metadata Profile for Algorithm Support §2.4). The schema allows an alg:DigestMethod to hold
@@ -333,10 +367,24 @@ type DigestMethod struct {
 	Algorithm string `xml:"Algorithm,attr"`
 }
 
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *DigestMethod) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias DigestMethod
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
+}
+
 // MGF represents the xenc11:MGF element, which identifies the mask generation function of XML Encryption 1.1
 // RSA-OAEP (§5.5.2).
 type MGF struct {
 	Algorithm string `xml:"Algorithm,attr"`
+}
+
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *MGF) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias MGF
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
 }
 
 // KeyInfo represents the ds:KeyInfo element of XML Signature §4.4 as a KeyDescriptor holds it. The Metadata
@@ -519,7 +567,7 @@ func (m *Endpoint) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	}{
 		Alias: (*Alias)(m),
 	}
-	if err := d.DecodeElement(aux, &start); err != nil {
+	if err := d.DecodeElement(aux, unqualified(start)); err != nil {
 		return err
 	}
 
@@ -566,7 +614,7 @@ func (m *IndexedEndpoint) UnmarshalXML(d *xml.Decoder, start xml.StartElement) e
 	}{
 		Alias: (*Alias)(m),
 	}
-	if err := d.DecodeElement(aux, &start); err != nil {
+	if err := d.DecodeElement(aux, unqualified(start)); err != nil {
 		return err
 	}
 
@@ -621,6 +669,13 @@ type IDPSSODescriptor struct {
 	Attributes                 []Attribute `xml:"urn:oasis:names:tc:SAML:2.0:assertion Attribute"`
 }
 
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *IDPSSODescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias IDPSSODescriptor
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
+}
+
 // SPSSODescriptor represents the SAML SPSSODescriptorType object.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.4.2.
@@ -631,6 +686,13 @@ type SPSSODescriptor struct {
 	WantAssertionsSigned       *bool                       `xml:",attr"`
 	AssertionConsumerServices  []IndexedEndpoint           `xml:"AssertionConsumerService"`
 	AttributeConsumingServices []AttributeConsumingService `xml:"AttributeConsumingService"`
+}
+
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *SPSSODescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias SPSSODescriptor
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
 }
 
 // checkIndex returns an error if the element has no index, or one that is not an xs:unsignedShort, as an indexed
@@ -678,7 +740,7 @@ func (m *AttributeConsumingService) UnmarshalXML(d *xml.Decoder, start xml.Start
 		return err
 	}
 
-	return d.DecodeElement((*alias)(m), &start)
+	return d.DecodeElement((*alias)(m), unqualified(start))
 }
 
 // RequestedAttribute represents the SAML RequestedAttribute object.
@@ -699,6 +761,13 @@ type AuthnAuthorityDescriptor struct {
 	NameIDFormats              []NameIDFormat `xml:"NameIDFormat"`
 }
 
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *AuthnAuthorityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias AuthnAuthorityDescriptor
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
+}
+
 // PDPDescriptor represents the SAML PDPDescriptor object.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.4.6.
@@ -707,6 +776,13 @@ type PDPDescriptor struct {
 	AuthzServices              []Endpoint     `xml:"AuthzService"`
 	AssertionIDRequestServices []Endpoint     `xml:"AssertionIDRequestService"`
 	NameIDFormats              []NameIDFormat `xml:"NameIDFormat"`
+}
+
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *PDPDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias PDPDescriptor
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
 }
 
 // AttributeAuthorityDescriptor represents the SAML AttributeAuthorityDescriptor object.
@@ -721,6 +797,13 @@ type AttributeAuthorityDescriptor struct {
 	Attributes                 []Attribute    `xml:"urn:oasis:names:tc:SAML:2.0:assertion Attribute"`
 }
 
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *AttributeAuthorityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias AttributeAuthorityDescriptor
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
+}
+
 // AffiliationDescriptor represents the SAML AffiliationDescriptor object.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.5.
@@ -732,4 +815,11 @@ type AffiliationDescriptor struct {
 	Extensions         *Extensions     `xml:"Extensions,omitempty"`
 	AffiliateMembers   []string        `xml:"AffiliateMember"`
 	KeyDescriptors     []KeyDescriptor `xml:"KeyDescriptor"`
+}
+
+// UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
+func (m *AffiliationDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type alias AffiliationDescriptor
+
+	return d.DecodeElement((*alias)(m), unqualified(start))
 }

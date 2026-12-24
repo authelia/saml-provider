@@ -112,17 +112,22 @@ func (m *Logo) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		URL    string `xml:",chardata"`
 		Height string `xml:"height,attr"`
 		Width  string `xml:"width,attr"`
-		Lang   string `xml:"http://www.w3.org/XML/1998/namespace lang,attr"`
 	}
 
-	if err := d.DecodeElement(&aux, &start); err != nil {
+	if err := d.DecodeElement(&aux, unqualified(start)); err != nil {
 		return err
 	}
 
 	m.URL = strings.TrimSpace(aux.URL)
 	m.Height, _ = strconv.Atoi(strings.TrimSpace(aux.Height))
 	m.Width, _ = strconv.Atoi(strings.TrimSpace(aux.Width))
-	m.Lang = aux.Lang
+	m.Lang = ""
+
+	for _, attr := range start.Attr {
+		if attr.Name.Space == xmlNamespace && attr.Name.Local == "lang" {
+			m.Lang = attr.Value
+		}
+	}
 
 	return nil
 }
@@ -171,7 +176,7 @@ func (m *Scope) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		Regexp string `xml:"regexp,attr"`
 	}
 
-	if err := d.DecodeElement(&aux, &start); err != nil {
+	if err := d.DecodeElement(&aux, unqualified(start)); err != nil {
 		return err
 	}
 
@@ -206,7 +211,7 @@ func (m *RegistrationInfo) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 		RegistrationPolicies  []LocalizedURI `xml:"urn:oasis:names:tc:SAML:metadata:rpi RegistrationPolicy"`
 	}
 
-	if err := d.DecodeElement(&aux, &start); err != nil {
+	if err := d.DecodeElement(&aux, unqualified(start)); err != nil {
 		return err
 	}
 
@@ -244,7 +249,7 @@ func (m *PublicationInfo) UnmarshalXML(d *xml.Decoder, start xml.StartElement) e
 		UsagePolicies   []LocalizedURI `xml:"urn:oasis:names:tc:SAML:metadata:rpi UsagePolicy"`
 	}
 
-	if err := d.DecodeElement(&aux, &start); err != nil {
+	if err := d.DecodeElement(&aux, unqualified(start)); err != nil {
 		return err
 	}
 

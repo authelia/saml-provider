@@ -313,37 +313,50 @@ func (a Attribute) marshalXML(e *xml.Encoder, start xml.StartElement, extra []xm
 	return e.EncodeElement(aux, start)
 }
 
-// UnmarshalXML implements [xml.Unmarshaler]. A LastModified that isn't a time is kept in Attrs, as it is in an
-// extension which is not critical, and an aggregate of metadata is not refused for it.
+// UnmarshalXML implements [xml.Unmarshaler]. Only an attribute in no namespace is a Name, NameFormat or FriendlyName:
+// one of the same local name in another namespace is kept in Attrs. A LastModified that isn't a time is kept in Attrs
+// too, as it is in an extension which is not critical, and an aggregate of metadata is not refused for it.
 func (a *Attribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	type alias Attribute
 
-	aux := struct {
-		*alias
-		OriginalIssuer string `xml:"urn:oasis:names:tc:SAML:attribute:ext OriginalIssuer,attr"`
-		LastModified   string `xml:"urn:oasis:names:tc:SAML:attribute:ext LastModified,attr"`
-	}{
-		alias: (*alias)(a),
-	}
-
-	if err := d.DecodeElement(&aux, &start); err != nil {
+	if err := d.DecodeElement((*alias)(a), &xml.StartElement{Name: start.Name}); err != nil {
 		return err
 	}
 
-	a.OriginalIssuer = aux.OriginalIssuer
-	a.Attrs = withoutNamespaceDeclarations(a.Attrs)
+	a.OriginalIssuer = ""
 
-	if lastModified := strings.TrimSpace(aux.LastModified); lastModified != "" {
-		var t RelaxedTime
-		if err := t.UnmarshalText([]byte(lastModified)); err == nil {
+	var invalid []xml.Attr
+
+	for _, attr := range withoutNamespaceDeclarations(start.Attr) {
+		switch attr.Name {
+		case xml.Name{Local: "FriendlyName"}:
+			a.FriendlyName = attr.Value
+		case xml.Name{Local: "Name"}:
+			a.Name = attr.Value
+		case xml.Name{Local: "NameFormat"}:
+			a.NameFormat = attr.Value
+		case xml.Name{Space: attributeExtNamespace, Local: "OriginalIssuer"}:
+			a.OriginalIssuer = attr.Value
+		case xml.Name{Space: attributeExtNamespace, Local: "LastModified"}:
+			lastModified := strings.TrimSpace(attr.Value)
+			if lastModified == "" {
+				continue
+			}
+
+			var t RelaxedTime
+			if err := t.UnmarshalText([]byte(lastModified)); err != nil {
+				invalid = append(invalid, attr)
+
+				continue
+			}
+
 			a.LastModified = t.Time
-		} else {
-			a.Attrs = append(a.Attrs, xml.Attr{
-				Name:  xml.Name{Space: attributeExtNamespace, Local: "LastModified"},
-				Value: aux.LastModified,
-			})
+		default:
+			a.Attrs = append(a.Attrs, attr)
 		}
 	}
+
+	a.Attrs = append(a.Attrs, invalid...)
 
 	return nil
 }

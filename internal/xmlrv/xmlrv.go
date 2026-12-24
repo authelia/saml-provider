@@ -46,7 +46,8 @@ func (err ValidationError) Unwrap() error {
 // ValidationError for the first token that doesn't, or the error of encoding/xml if data can't be read. A start
 // tag deeper than MaxDepth, or with more than MaxNamespacesInScope declarations in scope, is a ValidationError
 // that wraps ErrTooDeep or ErrTooManyNamespaces. So is a markup declaration, with ErrDirective, and a second root
-// element, with ErrSecondRoot. A document with no root element is left to the caller.
+// element, with ErrSecondRoot, and a declaration that Namespaces in XML 1.0 forbids, with ErrNamespaceDeclaration. A
+// document with no root element is left to the caller.
 //
 // It runs on documents before their signature is verified, so what it allocates is a small multiple of the size
 // of data: the encoder and the decoder that check each token share their buffers with the tokens before.
@@ -117,6 +118,10 @@ func (s *scope) update(token xml.Token) error {
 		// RawToken doesn't resolve prefixes, so a declaration is an attribute named xmlns or with the prefix xmlns.
 		for _, attr := range t.Attr {
 			if attr.Name.Space == "xmlns" || (attr.Name.Space == "" && attr.Name.Local == "xmlns") {
+				if err := checkDeclaration(attr); err != nil {
+					return err
+				}
+
 				n++
 			}
 		}
@@ -136,6 +141,22 @@ func (s *scope) update(token xml.Token) error {
 			s.inScope -= s.declared[last]
 			s.declared = s.declared[:last]
 		}
+	}
+
+	return nil
+}
+
+// checkDeclaration returns ErrNamespaceDeclaration if the attribute, which declares a namespace, is a declaration that
+// Namespaces in XML 1.0 doesn't allow.
+func checkDeclaration(attr xml.Attr) error {
+	prefix := attr.Name.Local
+	if attr.Name.Space == "" {
+		prefix = ""
+	}
+
+	switch {
+	case prefix != "" && attr.Value == "", prefix == "xmlns", attr.Value == xmlnsNamespace, (prefix == "xml") != (attr.Value == xmlNamespace):
+		return ErrNamespaceDeclaration
 	}
 
 	return nil
