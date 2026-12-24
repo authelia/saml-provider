@@ -156,6 +156,21 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 
 			return el
 		},
+		"holds a NewID with a processing instruction": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
+			plaintext := etree.NewElement("samlp:NewID")
+			plaintext.CreateAttr("xmlns:samlp", samlProtocolNS)
+			plaintext.CreateText("sp-alias")
+			plaintext.CreateProcInst("x", "y")
+			plaintext.CreateText("-other")
+
+			el, err := idpEncrypter(t, test).encrypt("NewEncryptedID", plaintext)
+			require.NoError(t, err)
+
+			el.Space = "samlp"
+			el.CreateAttr("xmlns:samlp", samlProtocolNS)
+
+			return el
+		},
 		"holds an empty NewID": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			el, err := idpEncrypter(t, test).encryptNewID("")
 			require.NoError(t, err)
