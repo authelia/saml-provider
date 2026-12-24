@@ -631,8 +631,21 @@ const assertionURIContentType = "application/samlassertion+xml"
 var ErrReplayStoreFull = errors.New("the replay store is full")
 
 // DefaultMemoryReplayStoreCapacity is the capacity of the MemoryReplayStore that an IdentityProvider or a
-// ServiceProvider uses when it has no ReplayStore. Each key takes roughly 150 bytes, so a full store takes roughly 10 MB.
+// ServiceProvider uses when it has no ReplayStore. Each key takes roughly 250 bytes, so a full store takes roughly 16 MB.
 const DefaultMemoryReplayStoreCapacity = 65536
+
+// ErrReplayPrincipalLimit is returned by MemoryReplayStore.ConsumeForPrincipal when the store holds as many keys that have
+// not yet expired as it allows for the principal. The identity provider treats it like any other failure of the store, and
+// refuses the message.
+var ErrReplayPrincipalLimit = errors.New("the replay store holds as many keys as it allows for the principal")
+
+// DefaultMemoryReplayStorePrincipalLimit is the PrincipalLimit of a MemoryReplayStore that doesn't set one. A key of an
+// AuthnRequest is held for up to ten and a half minutes with the default MaxIssueDelay and MaxClockSkew, in which no user
+// logs in to nearly as many service providers, and it takes hundreds of users to fill a store of the default capacity.
+const DefaultMemoryReplayStorePrincipalLimit = 256
+
+// replayPrincipalPrefix is the prefix of what a PrincipalReplayStore knows a principal by.
+const replayPrincipalPrefix = "principal"
 
 // The kinds of value which a provider records in its ReplayStore, each the prefix of a key. The service provider
 // only records an assertion and an artifact, whose kind is replayKindArtifact.

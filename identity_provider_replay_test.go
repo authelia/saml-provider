@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,6 +96,126 @@ func TestMemoryReplayStoreIsBounded(t *testing.T) {
 	advance(time.Minute)
 	require.NoError(t, store.Consume(context.Background(), "kind:new", testNow().Add(time.Minute)))
 	assert.Equal(t, store.Len(), 1)
+}
+
+func TestMemoryReplayStorePrincipalLimit(t *testing.T) {
+	advance := replayTestClock(t)
+	ctx := context.Background()
+
+	store := newTestReplayStore(8)
+	store.PrincipalLimit = 2
+
+	short, long := testNow().Add(time.Minute), testNow().Add(time.Hour)
+
+	require.NoError(t, store.ConsumeForPrincipal(ctx, "a", "kind:1", short))
+	require.NoError(t, store.ConsumeForPrincipal(ctx, "a", "kind:2", long))
+	assert.ErrorIs(t, store.ConsumeForPrincipal(ctx, "a", "kind:3", long), ErrReplayPrincipalLimit)
+	assert.ErrorIs(t, store.ConsumeForPrincipal(ctx, "a", "kind:1", long), ErrReplayed)
+	assert.ErrorIs(t, store.ConsumeForPrincipal(ctx, "b", "kind:1", long), ErrReplayed)
+	assert.ErrorIs(t, store.Consume(ctx, "kind:1", long), ErrReplayed)
+	assert.Equal(t, store.Len(), 2)
+
+	require.NoError(t, store.ConsumeForPrincipal(ctx, "b", "kind:3", short))
+	require.NoError(t, store.Consume(ctx, "kind:4", short))
+
+	advance(time.Minute)
+	require.NoError(t, store.ConsumeForPrincipal(ctx, "a", "kind:5", long))
+	assert.ErrorIs(t, store.ConsumeForPrincipal(ctx, "a", "kind:6", long), ErrReplayPrincipalLimit)
+	assert.Len(t, store.principals, 1)
+
+	advance(time.Hour)
+	require.NoError(t, store.Consume(ctx, "kind:7", testNow().Add(time.Minute)))
+	assert.Empty(t, store.principals)
+}
+
+func TestMemoryReplayStorePrincipalLimitDefaultAndOff(t *testing.T) {
+	replayTestClock(t)
+
+	for limit, accepted := range map[int]int{0: DefaultMemoryReplayStorePrincipalLimit, -1: 1000} {
+		store := newTestReplayStore(1000)
+		store.PrincipalLimit = limit
+
+		for i := range 1000 {
+			err := store.ConsumeForPrincipal(context.Background(), "a", fmt.Sprintf("kind:%d", i), testNow().Add(time.Minute))
+			if i < accepted {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrReplayPrincipalLimit)
+			}
+		}
+	}
+}
+
+func TestServeSSOLimitsTheReplayStoreOfOnePrincipal(t *testing.T) {
+	for name, custom := range map[string]bool{"default store": false, "custom store": true} {
+		t.Run(name, func(t *testing.T) {
+			test := NewIdentityProviderTest(t, applyKey)
+			store := newTestReplayStore(8)
+			store.PrincipalLimit = 3
+
+			if custom {
+				test.Store().ReplayStore = store
+			} else {
+				test.Store().defaultReplayStore = unsafe.Pointer(store)
+			}
+
+			var logins int
+
+			serve := func(user, id string) (*httptest.ResponseRecorder, string) {
+				useSessionProvider(&test.IDP, &mockSessionProvider{GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+					logins++
+
+					return &Session{ID: fmt.Sprintf("session-%d", logins), UserName: user, NameID: user}
+				}})
+
+				return serveSSOModified(t, test, func(request *AuthnRequest) { request.ID = id })
+			}
+
+			for i := range 3 {
+				w, id := serve("mallory", fmt.Sprintf("id-mallory-%d", i))
+				assertAssertionResponse(t, w, id)
+			}
+
+			for i := 3; i < 20; i++ {
+				w, id := serve("mallory", fmt.Sprintf("id-mallory-%d", i))
+				assertRequestStatus(t, w, id, StatusResponder, "")
+			}
+
+			assert.Equal(t, store.Len(), 3)
+
+			w, id := serve("alice", "id-alice")
+			assertAssertionResponse(t, w, id)
+
+			w, id = serve("alice", "id-mallory-0")
+			assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
+		})
+	}
+}
+
+func TestReplayPrincipal(t *testing.T) {
+	idp := &NewIdentityProviderTest(t, applyKey).IDP
+	ctx := context.Background()
+
+	assert.Empty(t, idp.replayPrincipal(ctx, nil))
+	assert.Empty(t, idp.replayPrincipal(ctx, &Session{}))
+
+	seen := map[string]bool{}
+	session := &Session{}
+
+	for _, set := range []func(){
+		func() { session.ID = "x" },
+		func() { session.NameID = "x" },
+		func() { session.UserName = "x" },
+		func() { session.SubjectID = "x" },
+		func() { session.PrincipalKey = "x" },
+	} {
+		set()
+
+		seen[idp.replayPrincipal(ctx, session)] = true
+	}
+
+	assert.Len(t, seen, 5)
+	assert.Equal(t, idp.replayPrincipal(ctx, session), idp.replayPrincipal(ctx, &Session{ID: "other", PrincipalKey: "x"}))
 }
 
 func TestNewMemoryReplayStoreDefaultCapacity(t *testing.T) {

@@ -42,6 +42,25 @@ type ReplayStore interface {
 	Consume(ctx context.Context, key string, expires time.Time) error
 }
 
+// PrincipalReplayStore is an optional interface of a ReplayStore, for one that limits how many keys it holds for one
+// principal. An AuthnRequest need not be signed, so a user who is logged in can make any number of them, each of which
+// is recorded. A store with a fixed capacity that refuses every message once it is full, as MemoryReplayStore does,
+// would otherwise let one user stop everyone from logging in.
+//
+// IdentityProvider calls ConsumeForPrincipal in place of Consume for an AuthnRequest that it answers for a session that
+// identifies its principal. A store that has no such limit doesn't need it.
+type PrincipalReplayStore interface {
+	ReplayStore
+
+	// ConsumeForPrincipal is Consume for a key that is recorded for principal. It returns ErrReplayPrincipalLimit,
+	// which may be wrapped, if key was not recorded because the store holds as many keys as it allows for principal.
+	// The key alone decides whether it is a replay: one that was recorded for another principal, or by Consume, is
+	// ErrReplayed.
+	//
+	// The principal is never empty, and has the form of a key: it is a digest, which holds nothing personal.
+	ConsumeForPrincipal(ctx context.Context, principal, key string, expires time.Time) error
+}
+
 // replayKey returns the key of a ReplayStore for a value of the kind, which parts identify. The parts are
 // digested with their lengths, so that no two lists of parts share a key, and the key has a fixed size whatever
 // the size of the parts, which come from the message.
@@ -101,7 +120,12 @@ type defaultReplayStore struct {
 
 // Consume implements ReplayStore.
 func (s defaultReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.store.consume(key, expires, clockTime(s.clock))
+	return s.store.consume("", key, expires, clockTime(s.clock))
+}
+
+// ConsumeForPrincipal implements PrincipalReplayStore.
+func (s defaultReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
+	return s.store.consume(principal, key, expires, clockTime(s.clock))
 }
 
 // loadDefaultStore returns the store at p, the field of a provider that holds the store it makes when none is set,
@@ -148,7 +172,53 @@ func newDefaultMemoryReplayStore() *MemoryReplayStore {
 // ErrRequestNotCurrent, for a message that expired before the store was asked. A failure of the store is
 // ErrServerError, which is Responder, as the message is refused although nothing is known to be wrong with it.
 func (idp *IdentityProvider) checkReplay(ctx context.Context, kind, issuer, id string, expires time.Time) error {
-	return consumeMessage(ctx, idp.replayStore(ctx), idp.Config.GetClock(ctx), idp.clockSkew(ctx), kind, idp.entityID(ctx), issuer, id, expires)
+	return idp.checkPrincipalReplay(ctx, "", kind, issuer, id, expires)
+}
+
+// checkPrincipalReplay is checkReplay for a message that is answered for the principal, which is that of
+// replayPrincipal, or empty if it isn't known. A PrincipalReplayStore limits how many IDs it records for one.
+func (idp *IdentityProvider) checkPrincipalReplay(ctx context.Context, principal, kind, issuer, id string, expires time.Time) error {
+	store := idp.replayStore(ctx)
+
+	if limited, ok := store.(PrincipalReplayStore); ok && principal != "" {
+		store = principalReplayStore{store: limited, principal: principal}
+	}
+
+	return consumeMessage(ctx, store, idp.Config.GetClock(ctx), idp.clockSkew(ctx), kind, idp.entityID(ctx), issuer, id, expires)
+}
+
+// principalReplayStore is a ReplayStore that records every key in store for principal.
+type principalReplayStore struct {
+	store     PrincipalReplayStore
+	principal string
+}
+
+// Consume implements ReplayStore.
+func (s principalReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {
+	return s.store.ConsumeForPrincipal(ctx, s.principal, key, expires)
+}
+
+// replayPrincipal returns what a PrincipalReplayStore knows the principal of session by, or an empty string if the
+// session doesn't identify one. It is taken from what stays the same for a user who logs in again, as far as the session
+// has it, so that another session is not another allowance.
+func (idp *IdentityProvider) replayPrincipal(ctx context.Context, session *Session) string {
+	if session == nil {
+		return ""
+	}
+
+	for _, identifier := range []struct{ name, value string }{
+		{"PrincipalKey", session.PrincipalKey},
+		{"SubjectID", session.SubjectID},
+		{"UserName", session.UserName},
+		{"NameID", session.NameID},
+		{"ID", session.ID},
+	} {
+		if identifier.value != "" {
+			return replayKey(replayPrincipalPrefix, idp.entityID(ctx), identifier.name, identifier.value)
+		}
+	}
+
+	return ""
 }
 
 // consumeMessage consumes the ID of a message of the kind, which issuer sent to the provider with the entity ID
@@ -189,6 +259,9 @@ func requestContext(r *http.Request) context.Context {
 // returns ErrReplayStoreFull until one does: it never forgets a key early to make room, which would let that
 // message be replayed.
 //
+// It is a PrincipalReplayStore, which holds at most PrincipalLimit keys for one principal, so that a single user can't
+// fill it.
+//
 // It is not shared between processes, and is emptied by a restart, so it only detects a replay at the instance
 // that saw the message first, while that instance runs.
 type MemoryReplayStore struct {
@@ -197,10 +270,18 @@ type MemoryReplayStore struct {
 	// theirs, it forgets the key of a message that they still accept, which can then be replayed.
 	Clock Clock
 
+	// PrincipalLimit is the most keys that have not expired that ConsumeForPrincipal records for one principal, which
+	// must be well below the capacity to be of use. Zero is DefaultMemoryReplayStorePrincipalLimit, and a negative
+	// number is no limit. It must be set before the store is used.
+	PrincipalLimit int
+
 	mu       sync.Mutex
 	capacity int
 	expiries map[memoryReplayKey]time.Time
 	queue    memoryReplayQueue
+
+	// principals is the number of keys held for each principal that has any.
+	principals map[memoryReplayKey]int
 }
 
 // memoryReplayKey is the digest of a key, which bounds the memory that a key of any length takes.
@@ -210,6 +291,10 @@ type memoryReplayKey [sha256.Size]byte
 type memoryReplayEntry struct {
 	key     memoryReplayKey
 	expires time.Time
+
+	// principal is the digest of the principal that the key is recorded for, if limited is set.
+	principal memoryReplayKey
+	limited   bool
 }
 
 // NewMemoryReplayStore returns a MemoryReplayStore which holds at most capacity keys, or
@@ -220,20 +305,41 @@ func NewMemoryReplayStore(capacity int) *MemoryReplayStore {
 	}
 
 	return &MemoryReplayStore{
-		capacity: capacity,
-		expiries: map[memoryReplayKey]time.Time{},
+		capacity:   capacity,
+		expiries:   map[memoryReplayKey]time.Time{},
+		principals: map[memoryReplayKey]int{},
 	}
 }
 
 // Consume implements ReplayStore. The context is not used, as nothing here blocks. A key which has already
 // expired is not recorded.
 func (s *MemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.consume(key, expires, clockTime(s.Clock))
+	return s.consume("", key, expires, clockTime(s.Clock))
 }
 
-// consume is Consume at now.
-func (s *MemoryReplayStore) consume(key string, expires, now time.Time) error {
-	digest := memoryReplayKey(sha256.Sum256([]byte(key)))
+// ConsumeForPrincipal implements PrincipalReplayStore. It is Consume, but returns ErrReplayPrincipalLimit once the store
+// holds PrincipalLimit keys for principal, until one of them expires.
+func (s *MemoryReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
+	return s.consume(principal, key, expires, clockTime(s.Clock))
+}
+
+// principalLimit returns PrincipalLimit, or DefaultMemoryReplayStorePrincipalLimit if it is not set.
+func (s *MemoryReplayStore) principalLimit() int {
+	if s.PrincipalLimit == 0 {
+		return DefaultMemoryReplayStorePrincipalLimit
+	}
+
+	return s.PrincipalLimit
+}
+
+// consume is ConsumeForPrincipal at now, or Consume if principal is empty.
+func (s *MemoryReplayStore) consume(principal, key string, expires, now time.Time) error {
+	added := memoryReplayEntry{key: sha256.Sum256([]byte(key)), expires: expires}
+
+	limit := s.principalLimit()
+	if principal != "" && limit > 0 {
+		added.principal, added.limited = sha256.Sum256([]byte(principal)), true
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -243,9 +349,10 @@ func (s *MemoryReplayStore) consume(key string, expires, now time.Time) error {
 	for len(s.queue) > 0 && !s.queue[0].expires.After(now) {
 		entry := heap.Pop(&s.queue).(memoryReplayEntry)
 		delete(s.expiries, entry.key)
+		s.release(entry)
 	}
 
-	if _, ok := s.expiries[digest]; ok {
+	if _, ok := s.expiries[added.key]; ok {
 		return ErrReplayed
 	}
 
@@ -253,14 +360,33 @@ func (s *MemoryReplayStore) consume(key string, expires, now time.Time) error {
 		return nil
 	}
 
+	if added.limited && s.principals[added.principal] >= limit {
+		return ErrReplayPrincipalLimit
+	}
+
 	if len(s.expiries) >= s.capacity {
 		return ErrReplayStoreFull
 	}
 
-	s.expiries[digest] = expires
-	heap.Push(&s.queue, memoryReplayEntry{key: digest, expires: expires})
+	if added.limited {
+		s.principals[added.principal]++
+	}
+
+	s.expiries[added.key] = expires
+	heap.Push(&s.queue, added)
 
 	return nil
+}
+
+// release takes entry, which has left the store, off the number of keys of its principal.
+func (s *MemoryReplayStore) release(entry memoryReplayEntry) {
+	if !entry.limited {
+		return
+	}
+
+	if s.principals[entry.principal]--; s.principals[entry.principal] == 0 {
+		delete(s.principals, entry.principal)
+	}
 }
 
 // Len returns the number of keys that the store holds, which may include keys that have expired since the last
@@ -308,6 +434,10 @@ func (q *memoryReplayQueue) Pop() any {
 // AuthnRequest need not be signed. The ID is recorded for the issuer until the request would be refused for its
 // age, which is MaxAuthnRequestAge and MaxClockSkew after its IssueInstant, and MaxClockSkew longer.
 //
+// If the store is a PrincipalReplayStore, as the default is, the ID is recorded for the principal of Session, which an
+// application with its own handler must set first. A user who has reached the limit of the store is refused, and nobody
+// else is.
+//
 // It must only be called after Validate has returned nil. The error is a StatusError: ErrReplayed for a replay,
 // which is Requester with RequestDenied, and ErrServerError if the store failed, which is Responder, in which
 // case the request must not be answered with an assertion either.
@@ -316,8 +446,10 @@ func (req *IdpAuthnRequest) CheckReplay() error {
 		return errors.New("the request has no issuer: call Validate first")
 	}
 
-	return req.IDP.checkReplay(requestContext(req.HTTPRequest), replayKindAuthnRequest, req.Request.Issuer.Value,
-		req.Request.ID, req.Request.IssueInstant.Add(req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))))
+	ctx := requestContext(req.HTTPRequest)
+
+	return req.IDP.checkPrincipalReplay(ctx, req.IDP.replayPrincipal(ctx, req.Session), replayKindAuthnRequest, req.Request.Issuer.Value,
+		req.Request.ID, req.Request.IssueInstant.Add(req.IDP.maxAuthnRequestAge(ctx)))
 }
 
 // checkReplay consumes the ID of the request in the ReplayStore of the identity provider. It is the last check of

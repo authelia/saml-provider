@@ -898,7 +898,9 @@
 // presented again is answered with Requester and RequestDenied. A request that a login form re-presents is not a
 // replay. The default store is a bounded [MemoryReplayStore] that is private to the process, so an IdP which runs as
 // several instances must set a [ReplayStore] they share, and the same MaxClockSkew on each. If the store fails or is
-// full the request is refused.
+// full the request is refused. An [AuthnRequest] need not be signed, so a user can make any number of them: the default
+// store holds at most [MemoryReplayStore.PrincipalLimit] for one user, whose requests alone are refused past it. A store
+// of your own that has a fixed capacity should implement [PrincipalReplayStore] to do the same.
 //
 // # Identity Provider: Encrypt Assertion
 //
