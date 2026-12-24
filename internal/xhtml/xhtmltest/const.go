@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
 package xhtmltest
 
 const namespace = "http://www.w3.org/1999/xhtml"

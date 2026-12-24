@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // Modified by the Authelia authors from github.com/russellhaering/goxmldsig. See README.md.
 
 package dsig

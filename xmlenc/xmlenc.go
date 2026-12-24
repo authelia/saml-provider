@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
 // Package xmlenc is a partial implementation of XML Encryption, as described in
 // https://www.w3.org/TR/2002/REC-xmlenc-core-20021210/Overview.html and in XML Encryption 1.1,
 // https://www.w3.org/TR/xmlenc-core1/. The purpose of this implementation is to support encrypted SAML assertions,

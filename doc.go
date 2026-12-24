@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
 // Package saml implements SAML 2.0 for identity providers and service providers.
 //
 // SAML is a standard for identity federation, that is either allowing a third party to authenticate your users or
