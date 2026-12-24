@@ -644,8 +644,18 @@ var ErrReplayPrincipalLimit = errors.New("the replay store holds as many keys as
 // logs in to nearly as many service providers, and it takes hundreds of users to fill a store of the default capacity.
 const DefaultMemoryReplayStorePrincipalLimit = 256
 
-// replayPrincipalPrefix is the prefix of what a PrincipalReplayStore knows a principal by.
-const replayPrincipalPrefix = "principal"
+// ErrReplayServiceProviderLimit is returned by MemoryReplayStore.ConsumeForServiceProvider when the store holds as many
+// keys that have not yet expired as it allows for the service provider. The identity provider treats it like any other
+// failure of the store, and refuses the message.
+var ErrReplayServiceProviderLimit = errors.New("the replay store holds as many keys as it allows for the service provider")
+
+const (
+	// replayPrincipalPrefix is the prefix of what a PrincipalReplayStore knows a principal by.
+	replayPrincipalPrefix = "principal"
+
+	// replayServiceProviderPrefix is the prefix of what a ServiceProviderReplayStore knows a service provider by.
+	replayServiceProviderPrefix = "serviceprovider"
+)
 
 // The kinds of value which a provider records in its ReplayStore, each the prefix of a key. The service provider
 // only records an assertion and an artifact, whose kind is replayKindArtifact.
