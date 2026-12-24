@@ -405,6 +405,15 @@ func (req *IdpManageNameIDRequest) decryptNewID() (string, error) {
 		return "", errors.New("it does not hold a NewID")
 	}
 
+	// Text stops at a processing instruction, so the text after one would be left out of the identifier.
+	for _, child := range el.Child {
+		switch child.(type) {
+		case *etree.CharData, *etree.Comment:
+		default:
+			return "", errors.New("it holds a NewID with content that is not text")
+		}
+	}
+
 	return el.Text(), nil
 }
 
