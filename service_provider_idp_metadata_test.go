@@ -507,3 +507,13 @@ func (rt *resolverTest) idpResolver(opts IdentityProviderMetadataResolverOptions
 
 	return resolver
 }
+
+// A cacheDuration of zero asks for no caching, which the minimum interval limits.
+func TestIdentityProviderMetadataResolverCacheDurationOfZero(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(48*time.Hour)+` cacheDuration="PT0S"`)))
+
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
+	require.NoError(t, resolver.Refresh(t.Context()))
+	assert.Equal(t, DefaultMetadataMinRefreshInterval, resolver.Status().NextRefresh.Sub(rt.clock.Now()))
+}

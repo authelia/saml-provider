@@ -474,3 +474,21 @@ func queryNotExist(t *testing.T, q *ServiceProviderMetadataQuery, entityID strin
 	assert.Nil(t, metadata)
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
+
+// A cacheDuration of zero asks for no caching, which the minimum interval limits.
+func TestMetadataQueryCacheDurationOfZero(t *testing.T) {
+	rt := newResolverTest(t)
+	s := newMetadataResponder(t, false)
+	s.answers[sp1Path] = signMetadataXML(t, testSPRoot(sp1, rt.in(24*time.Hour)+` cacheDuration="PT0S"`))
+
+	q := rt.query(s, ServiceProviderMetadataQueryOptions{})
+	queryServes(t, q, sp1)
+
+	rt.clock.Advance(DefaultMetadataMinRefreshInterval - time.Second)
+	queryServes(t, q, sp1)
+	assert.Equal(t, 1, s.count())
+
+	rt.clock.Advance(time.Second)
+	queryServes(t, q, sp1)
+	assert.Equal(t, 2, s.count())
+}

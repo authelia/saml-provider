@@ -189,6 +189,19 @@ func (d XSDDuration) Duration() time.Duration {
 	return time.Duration(duration)
 }
 
+// cacheLimit returns how long metadata with the cacheDuration d may be cached before it is asked for again, and false if d
+// states no limit, as it is absent or isn't an xsd:duration. A cacheDuration of zero is one, and means that the metadata
+// is always due to be asked for again (SAMLMeta §4.3.1). SAML has no meaning for one that is negative, which is taken as
+// zero, as no time is within it either.
+func (d XSDDuration) cacheLimit() (time.Duration, bool) {
+	var duration Duration
+	if d == "" || duration.UnmarshalText([]byte(d)) != nil {
+		return 0, false
+	}
+
+	return max(time.Duration(duration), 0), true
+}
+
 // newXSDDuration returns d as an xsd:duration, or the empty duration, which is absent, if d is zero.
 func newXSDDuration(d time.Duration) XSDDuration {
 	if d == 0 {

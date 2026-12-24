@@ -101,7 +101,7 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 		return &metadataSnapshot{
 			entities:      map[string]*EntityDescriptor{entity.EntityID: entity},
 			validUntil:    identityProviderValidUntil(entity, source.skew, now),
-			cacheDuration: entity.CacheDuration.Duration(),
+			cacheDuration: entity.CacheDuration,
 		}, nil
 	}
 

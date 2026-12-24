@@ -204,7 +204,7 @@ type metadataSource struct {
 type metadataSnapshot struct {
 	entities      map[string]*EntityDescriptor
 	validUntil    time.Time
-	cacheDuration time.Duration
+	cacheDuration XSDDuration
 }
 
 // metadataValidators identify the document that was loaded, to ask for it only if it has changed.
@@ -885,15 +885,15 @@ func (s *metadataSource) checkValidUntil(validUntil, now time.Time) error {
 }
 
 // metadataRootValidity returns the validUntil and the cacheDuration of the root element of data, each zero if the
-// element doesn't have it. Only an attribute in no namespace counts. A cacheDuration that can't be parsed, or
-// isn't positive, counts as none, as it only decides when to ask again.
-func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration time.Duration, err error) {
+// element doesn't have it. Only an attribute in no namespace counts. A cacheDuration that can't be parsed counts as
+// none, as it only decides when to ask again.
+func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration XSDDuration, err error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data)) //nolint:gosec // G709: limited in size, and only the attributes of the root are read.
 
 	for {
 		token, err := decoder.Token()
 		if err != nil {
-			return time.Time{}, 0, err
+			return time.Time{}, "", err
 		}
 
 		root, ok := token.(xml.StartElement)
@@ -910,14 +910,13 @@ func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration time
 			case "validUntil":
 				var value RelaxedTime
 				if err = value.UnmarshalText([]byte(attr.Value)); err != nil || value.IsZero() {
-					return time.Time{}, 0, fmt.Errorf("metadata has an invalid validUntil %q", attr.Value)
+					return time.Time{}, "", fmt.Errorf("metadata has an invalid validUntil %q", attr.Value)
 				}
 
 				validUntil = value.Time
 			case "cacheDuration":
-				var value Duration
-				if value.UnmarshalText([]byte(attr.Value)) == nil && value > 0 {
-					cacheDuration = time.Duration(value)
+				if value := XSDDuration(attr.Value); value.UnmarshalText([]byte(attr.Value)) == nil {
+					cacheDuration = value
 				}
 			}
 		}
@@ -933,8 +932,8 @@ func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration time
 func (s *metadataSource) refreshInterval(snapshot *metadataSnapshot, now time.Time) time.Duration {
 	interval := s.MaxRefreshInterval
 
-	if snapshot.cacheDuration > 0 && snapshot.cacheDuration < interval {
-		interval = snapshot.cacheDuration
+	if limit, ok := snapshot.cacheDuration.cacheLimit(); ok {
+		interval = min(interval, limit)
 	}
 
 	if !snapshot.validUntil.IsZero() {
