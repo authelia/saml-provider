@@ -31,6 +31,12 @@ const (
 	MaxNamespacesInScope = 64
 )
 
+// The namespaces of the prefixes xml and xmlns, which are bound to them without being declared.
+const (
+	xmlNamespace   = "http://www.w3.org/XML/1998/namespace"
+	xmlnsNamespace = "http://www.w3.org/2000/xmlns/"
+)
+
 var (
 	// ErrTooDeep is an element nested deeper than MaxDepth.
 	ErrTooDeep = fmt.Errorf("elements nested more than %d deep", MaxDepth)
@@ -46,6 +52,12 @@ var (
 	// ErrSecondRoot is an element after the root element, which a well-formed document can't have (XML 1.0
 	// production 1). The parsers here read one of the elements and ignore the other.
 	ErrSecondRoot = errors.New("more than one root element")
+
+	// ErrNamespaceDeclaration is a namespace declaration that Namespaces in XML 1.0 doesn't allow: one that gives a
+	// prefix no namespace (section 2.2), or that declares the prefix xmlns, or gives the prefix xml another
+	// namespace, or gives the namespace of either to anything else (section 3). encoding/xml accepts them all, and
+	// after xmlns:x="" reads x:ID as the unqualified ID, which another parser refuses or reads as something else.
+	ErrNamespaceDeclaration = errors.New("a namespace declaration that Namespaces in XML does not allow")
 )
 
 // sentinel follows the encoding of CharData. The decoder reads CharData up to the next '<', and without one it would

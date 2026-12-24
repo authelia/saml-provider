@@ -42,7 +42,7 @@ func (m *SigningMethod) UnmarshalXML(d *xml.Decoder, start xml.StartElement) err
 		Parameters []ExtensionElement `xml:",any"`
 	}
 
-	if err := d.DecodeElement(&aux, &start); err != nil {
+	if err := d.DecodeElement(&aux, unqualified(start)); err != nil {
 		return err
 	}
 
