@@ -1121,6 +1121,8 @@ var applySigner = idpTestOpts{
 
 var legacyFixtureEncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}
 
+var legacyFixtureSigningKeyEnforcer = DefaultSigningKeyEnforcer{MinimumRSAKeySize: 1024}
+
 var interopSeed = [32]byte([]byte("authelia saml-provider interop!!"))
 
 var interopInstant = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

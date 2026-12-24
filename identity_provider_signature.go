@@ -38,6 +38,36 @@ type signaturePolicy struct {
 
 	// clock gives the time that a certificate must be valid at, which is that of the system if it is nil.
 	clock Clock
+
+	// enforceKey returns an error for a key that must not verify a signature. Nil allows every key.
+	enforceKey func(key signatureVerificationKey) error
+}
+
+// allowedKeys returns the keys that may verify a signature, and the error for the first that may not, if there is one.
+func (policy *signaturePolicy) allowedKeys(keys []signatureVerificationKey) (allowed []signatureVerificationKey, refused error) {
+	if policy.enforceKey == nil {
+		return keys, nil
+	}
+
+	for _, key := range keys {
+		if err := policy.enforceKey(key); err == nil {
+			allowed = append(allowed, key)
+		} else if refused == nil {
+			refused = fmt.Errorf("refusing a signing key in the metadata: %w", err)
+		}
+	}
+
+	return allowed, refused
+}
+
+// withRefusedKey returns err, the error of a signature that no key verified, with refused, the error of allowedKeys, which
+// is nil if there is none.
+func withRefusedKey(err, refused error) error {
+	if refused == nil {
+		return err
+	}
+
+	return fmt.Errorf("%w (%w)", err, refused)
 }
 
 // newSignaturePolicy returns the policy of the lists of signature and digest methods, and of
@@ -127,6 +157,14 @@ func (idp *IdentityProvider) signaturePolicy(ctx context.Context, metadata *Enti
 
 	policy.ignoreCertificateValidityPeriod = idp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
 	policy.clock = idp.Config.GetClock(ctx)
+
+	if metadata != nil {
+		enforcer := idp.signingKeyEnforcer(ctx)
+
+		policy.enforceKey = func(key signatureVerificationKey) error {
+			return enforcer.EnforceSigningKey(ctx, metadata, key.serviceProviderKey())
+		}
+	}
 
 	return policy, nil
 }
@@ -291,6 +329,11 @@ func (k signatureVerificationKey) validAt(now time.Time) bool {
 	return k.certificate == nil || (!now.Before(k.certificate.NotBefore) && !now.After(k.certificate.NotAfter))
 }
 
+// serviceProviderKey returns the key as a SigningKeyEnforcer is asked about it.
+func (k signatureVerificationKey) serviceProviderKey() ServiceProviderSigningKey {
+	return ServiceProviderSigningKey{Certificate: k.certificate, PublicKey: k.publicKey}
+}
+
 // certificateVerificationKeys returns the keys of the certificates, for those who only trust certificates.
 func certificateVerificationKeys(certificates []*x509.Certificate) []signatureVerificationKey {
 	keys := make([]signatureVerificationKey, 0, len(certificates))
@@ -320,7 +363,7 @@ func (req *IdpAuthnRequest) serviceProviderSigningKeys() ([]signatureVerificatio
 //
 // A certificate or an RSAKeyValue which is present and can't be parsed is an error instead, as the metadata is
 // then broken rather than merely of no use. A ds:KeyValue has no validity period and no key usage that could be
-// checked, and the size of its key is not checked either, as that of a certificate is not.
+// checked. The size of a key is not checked here, but by the SigningKeyEnforcer when the key is used.
 func serviceProviderSigningKeys(metadata *EntityDescriptor) ([]signatureVerificationKey, error) {
 	var keys []signatureVerificationKey
 
@@ -405,11 +448,15 @@ func keyDescriptorSigningKeyValue(keyDescriptor *KeyDescriptor) (*rsa.PublicKey,
 //
 // A key verifies a signature whatever the KeyInfo of the signature holds: MetaIOP §2.6.1 has the key be what is
 // trusted, and a certificate that the signer put in its signature says nothing that the metadata didn't. A key that
-// has a certificate only does so while that certificate is valid, unless the policy ignores its validity period.
+// has a certificate only does so while that certificate is valid, unless the policy ignores its validity period. A key
+// that the policy doesn't allow is not tried.
 func verifyEnvelopedSignature(el *etree.Element, keys []signatureVerificationKey, policy *signaturePolicy) (*etree.Element, error) {
-	var err error
+	allowed, refused := policy.allowedKeys(keys)
 
-	for _, key := range keys {
+	// Without a key nothing is verified, which must never be taken for a signature that is valid.
+	err := errors.New("no key is allowed to verify the signature")
+
+	for _, key := range allowed {
 		var certificates []*x509.Certificate
 		if key.certificate != nil {
 			certificates = []*x509.Certificate{key.certificate}
@@ -433,7 +480,7 @@ func verifyEnvelopedSignature(el *etree.Element, keys []signatureVerificationKey
 		}
 	}
 
-	return nil, err
+	return nil, withRefusedKey(err, refused)
 }
 
 // redirectParameters returns the undecoded values of the parameters which take part in a signature.
@@ -523,8 +570,9 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 	digest := h.Sum(nil)
 
 	now := clockTime(policy.clock)
+	allowed, refused := policy.allowedKeys(keys)
 
-	for _, key := range keys {
+	for _, key := range allowed {
 		if !policy.ignoreCertificateValidityPeriod && !key.validAt(now) {
 			continue
 		}
@@ -534,7 +582,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 		}
 	}
 
-	return errors.New("no currently valid key verifies the signature")
+	return withRefusedKey(errors.New("no currently valid key verifies the signature"), refused)
 }
 
 // verifyDigest returns true if signature is valid for digest under the signature method, which must be one for the
