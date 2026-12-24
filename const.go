@@ -241,6 +241,14 @@ const DefaultMemoryArtifactStoreCapacity = 4096
 // messages that have not expired. The response that was to be delivered by artifact is then not sent.
 var ErrArtifactStoreFull = errors.New("the artifact store is full")
 
+// DefaultMemoryArtifactStorePrincipalLimit is the PrincipalLimit of a MemoryArtifactStore that doesn't set one. A service
+// provider resolves an artifact as soon as it is delivered, so no user has nearly as many waiting.
+const DefaultMemoryArtifactStorePrincipalLimit = 64
+
+// ErrArtifactPrincipalLimit is returned by MemoryArtifactStore.SaveArtifact when the store holds as many messages that have
+// not expired as it allows for the principal, or without one. The response that was to be delivered by artifact is then not sent.
+var ErrArtifactPrincipalLimit = errors.New("the artifact store holds as many messages as it allows for the principal")
+
 // errNoArtifactStore is the error of a noArtifactStore.
 var errNoArtifactStore = errors.New("the storage has no ArtifactStore")
 

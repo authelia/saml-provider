@@ -332,6 +332,16 @@
 // stores that are private to the process, so an IdP which runs as several instances must set stores they share. The
 // stored response holds the assertion, which is only encrypted if the SP publishes an encryption key.
 //
+// The default store has a fixed capacity, and a response that finds it full is not sent. So it holds at most
+// [MemoryArtifactStore.PrincipalLimit] for one user, and [MemoryArtifactStore.AnonymousLimit] of the error responses that
+// anybody can cause without logging in, and only the responses beyond those are refused. A store of your own that has a
+// fixed capacity should do the same with [ArtifactEntry.Principal].
+//
+// As for replay detection, the library is responsible for counting and the application for a [Session] that identifies the
+// user by a value that is the same each time they log in, for which there is [Session.PrincipalKey] (see Identity
+// Provider: Replay detection). Without one every login has a limit of its own. The responses for a Session that sets none
+// of the fields the library counts by share AnonymousLimit.
+//
 // Only the SSO Response is sent by artifact. Logout messages are not, and the IdP does not receive artifacts.
 //
 // # Identity Provider: Assertion Query/Request and Attribute Query

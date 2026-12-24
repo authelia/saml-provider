@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"net/http"
@@ -90,6 +91,7 @@ func TestMemoryArtifactStore(t *testing.T) {
 	advance := replayTestClock(t)
 	ctx := context.Background()
 	store := newTestArtifactStore(2)
+	store.AnonymousLimit = -1
 
 	entry, err := store.GetArtifact(ctx, "a")
 	require.ErrorIs(t, err, os.ErrNotExist)
@@ -132,6 +134,126 @@ func TestMemoryArtifactStore(t *testing.T) {
 	assert.Equal(t, store.Len(), 1)
 
 	assert.Equal(t, newTestArtifactStore(0).capacity, DefaultMemoryArtifactStoreCapacity)
+}
+
+func TestMemoryArtifactStoreLimits(t *testing.T) {
+	advance := replayTestClock(t)
+	ctx := context.Background()
+
+	store := newTestArtifactStore(12)
+	store.PrincipalLimit = 2
+
+	save := func(principal, key string, lifetime time.Duration) error {
+		return store.SaveArtifact(ctx, key, ArtifactEntry{Principal: principal, Expires: testNow().Add(lifetime)})
+	}
+
+	require.NoError(t, save("a", "a1", time.Minute))
+	require.NoError(t, save("a", "a2", time.Hour))
+	require.ErrorIs(t, save("a", "a3", time.Hour), ErrArtifactPrincipalLimit)
+	require.NoError(t, save("a", "a2", time.Hour), "an entry that is replaced doesn't count twice")
+	require.NoError(t, save("b", "b1", time.Hour))
+
+	for i := range 3 {
+		require.NoError(t, save("", fmt.Sprintf("anonymous%d", i), time.Hour))
+	}
+
+	require.ErrorIs(t, save("", "anonymous3", time.Hour), ErrArtifactPrincipalLimit)
+	require.NoError(t, save("c", "c1", time.Hour))
+
+	require.NoError(t, store.DeleteArtifact(ctx, "a2"))
+	require.NoError(t, save("a", "a3", time.Hour))
+	require.ErrorIs(t, save("a", "a4", time.Hour), ErrArtifactPrincipalLimit)
+
+	advance(time.Minute)
+	require.NoError(t, save("a", "a4", time.Hour))
+}
+
+func TestMemoryArtifactStoreLimitDefaultsAndOff(t *testing.T) {
+	replayTestClock(t)
+
+	for name, tc := range map[string]struct {
+		principal                 string
+		principalLimit, anonymous int
+		accepted                  int
+	}{
+		"principal default": {"a", 0, -1, DefaultMemoryArtifactStorePrincipalLimit},
+		"principal off":     {"a", -1, 1, 400},
+		"anonymous default": {"", -1, 0, 100},
+		"anonymous set":     {"", 1, 7, 7},
+		"anonymous off":     {"", 1, -1, 400},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newTestArtifactStore(400)
+			store.PrincipalLimit, store.AnonymousLimit = tc.principalLimit, tc.anonymous
+
+			for i := range 450 {
+				_ = store.SaveArtifact(context.Background(), fmt.Sprintf("key%d", i), ArtifactEntry{Principal: tc.principal, Expires: testNow().Add(time.Minute)})
+			}
+
+			assert.Equal(t, store.Len(), tc.accepted)
+		})
+	}
+}
+
+func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
+	session := func(user string) *mockSessionProvider {
+		return &mockSessionProvider{GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+			if user == "" {
+				return nil
+			}
+
+			return &Session{ID: fmt.Sprintf("session-%x", randomBytes(8)), NameID: user, UserName: user}
+		}}
+	}
+
+	for name, fill := range map[string]func(t *testing.T, test *IdentityProviderTest) int{
+		"one user": func(_ *testing.T, test *IdentityProviderTest) int {
+			useSessionProvider(&test.IDP, session("mallory"))
+
+			w := httptest.NewRecorder()
+			test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/launch", nil), IDPInitiatedRequest{
+				ServiceProviderID: test.SP.MetadataURL.String(), ProtocolBinding: HTTPArtifactBinding,
+			})
+
+			return w.Code
+		},
+		"nobody logged in": func(t *testing.T, test *IdentityProviderTest) int {
+			useSessionProvider(&test.IDP, session(""))
+
+			test.SP.SignatureMethod = ""
+
+			w, _ := serveSSOModified(t, test, func(request *AuthnRequest) {
+				request.ProtocolBinding = HTTPArtifactBinding
+				request.IsPassive = new(true)
+			})
+
+			return w.Code
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test, _ := artifactTestIDP(t)
+			signatureMethod := test.SP.SignatureMethod
+
+			store := newTestArtifactStore(8)
+			store.PrincipalLimit = 2
+			test.Store().ArtifactStore = store
+
+			codes := map[int]int{}
+			for range 20 {
+				codes[fill(t, test)]++
+			}
+
+			assert.Equal(t, codes, map[int]int{http.StatusOK: 2, http.StatusInternalServerError: 18})
+			assert.Equal(t, store.Len(), 2)
+
+			test.SP.SignatureMethod = signatureMethod
+
+			useSessionProvider(&test.IDP, session("alice"))
+
+			w, _ := artifactSSO(t, test, &test.SP, nil)
+			postedArtifact(t, w)
+		})
+	}
 }
 
 func TestMemoryArtifactStoreConcurrentUse(t *testing.T) {

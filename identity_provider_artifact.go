@@ -92,6 +92,15 @@ type ArtifactEntry struct {
 
 	// Expires is when the artifact can no longer be resolved.
 	Expires time.Time
+
+	// Principal is who the message is for, or empty if that isn't known: there is no session, as in an error response to
+	// a request that nobody logged in for, or the session doesn't identify its principal. It is a digest, which holds
+	// nothing personal, and has the form of the principal that a PrincipalReplayStore is given.
+	//
+	// It is for a store with a fixed capacity, which should limit how many messages it holds for one principal, and how
+	// many without one, as anybody can make requests that are refused, and a user can log in any number of times. The
+	// identity provider doesn't use it when the artifact is resolved.
+	Principal string
 }
 
 // ArtifactStore keeps the messages that the identity provider has issued an artifact for with the HTTP-Artifact
@@ -105,8 +114,8 @@ type ArtifactEntry struct {
 // store needs no atomic operation and may return an entry that has expired.
 //
 // A message carries an assertion, so the store holds the name and attributes of a user for as long as the
-// artifact lives, which are only encrypted if the service provider publishes an encryption key. A message is
-// only ever saved for the response to an authenticated user.
+// artifact lives, which are only encrypted if the service provider publishes an encryption key. An error response is
+// saved too, also when nobody has logged in.
 type ArtifactStore interface {
 	// SaveArtifact stores entry under key until entry.Expires, after which it may be forgotten. An error fails
 	// the response that was to be delivered by artifact.
@@ -128,13 +137,28 @@ type ArtifactStore interface {
 
 // MemoryArtifactStore is an ArtifactStore that keeps its messages in the memory of the process, which is safe
 // for concurrent use. It holds at most its capacity of messages that have not expired, and SaveArtifact returns
-// ErrArtifactStoreFull rather than forget one to make room.
+// ErrArtifactStoreFull rather than forget one to make room. It holds at most PrincipalLimit of them for one principal, and
+// AnonymousLimit without one, so that neither a single user nor somebody who isn't logged in can fill it.
+//
+// The store only counts by the Principal it is given, which IdentityProvider takes from the Session. The application is
+// responsible for a Session that identifies the user by a value that is the same each time they log in, for which there is
+// Session.PrincipalKey. Without one the store can't limit the user: every login has a PrincipalLimit of its own, or shares
+// AnonymousLimit.
 //
 // It is not shared between processes, so an artifact can only be resolved at the instance that issued it.
 type MemoryArtifactStore struct {
 	// Clock gives the time that messages expire at. If it is nil, it is that of the system. It must be set before the
 	// store is used, to the Clock of the identity providers that use the store if they have one.
 	Clock Clock
+
+	// PrincipalLimit is the most messages that have not expired that the store holds for one principal, which must be well
+	// below the capacity to be of use. One that was resolved is no longer held. Zero is
+	// DefaultMemoryArtifactStorePrincipalLimit, and a negative number is no limit. It must be set before the store is used.
+	PrincipalLimit int
+
+	// AnonymousLimit is the most messages that have not expired that the store holds without a Principal, together. Zero is
+	// a quarter of the capacity, and a negative number is no limit. It must be set before the store is used.
+	AnonymousLimit int
 
 	mu       sync.Mutex
 	capacity int
@@ -151,7 +175,23 @@ func NewMemoryArtifactStore(capacity int) *MemoryArtifactStore {
 	return &MemoryArtifactStore{capacity: capacity, entries: map[string]ArtifactEntry{}}
 }
 
-// SaveArtifact implements ArtifactStore. Every call first forgets the entries that have expired.
+// limit returns the most messages that the store holds with principal, which is not positive if there is no limit.
+func (s *MemoryArtifactStore) limit(principal string) int {
+	switch {
+	case principal == "" && s.AnonymousLimit == 0:
+		return max(s.capacity/4, 1)
+	case principal == "":
+		return s.AnonymousLimit
+	case s.PrincipalLimit == 0:
+		return DefaultMemoryArtifactStorePrincipalLimit
+	default:
+		return s.PrincipalLimit
+	}
+}
+
+// SaveArtifact implements ArtifactStore. Every call first forgets the entries that have expired. It returns
+// ErrArtifactPrincipalLimit once the store holds as many messages as it allows with the Principal of entry, until one of
+// them is resolved or expires.
 func (s *MemoryArtifactStore) SaveArtifact(_ context.Context, key string, entry ArtifactEntry) error {
 	return s.save(key, entry, clockTime(s.Clock))
 }
@@ -161,10 +201,19 @@ func (s *MemoryArtifactStore) save(key string, entry ArtifactEntry, now time.Tim
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	held := 0
+
 	for k, e := range s.entries {
-		if !e.Expires.After(now) {
+		switch {
+		case !e.Expires.After(now):
 			delete(s.entries, k)
+		case k != key && e.Principal == entry.Principal:
+			held++
 		}
+	}
+
+	if limit := s.limit(entry.Principal); limit > 0 && held >= limit {
+		return ErrArtifactPrincipalLimit
 	}
 
 	if _, ok := s.entries[key]; !ok && len(s.entries) >= s.capacity {
@@ -318,8 +367,9 @@ func (idp *IdentityProvider) artifactKey(ctx context.Context, artifact Artifact)
 
 // issueArtifact saves message in the ArtifactStore for the service provider, which is the only one that can
 // resolve it (SAMLCore §3.5.3), and returns the new artifact that stands for it and its key in the store. The
-// MessageHandle is random, so it has no relationship to the message and can't be guessed (SAMLBind §3.6.4.2).
-func (idp *IdentityProvider) issueArtifact(ctx context.Context, serviceProviderEntityID string, message *etree.Element) (artifact Artifact, key string, err error) {
+// MessageHandle is random, so it has no relationship to the message and can't be guessed (SAMLBind §3.6.4.2). The principal
+// is that of replayPrincipal.
+func (idp *IdentityProvider) issueArtifact(ctx context.Context, serviceProviderEntityID, principal string, message *etree.Element) (artifact Artifact, key string, err error) {
 	doc := etreeutils.NewDocumentWithRoot(message.Copy())
 
 	buf, err := doc.WriteToBytes()
@@ -339,6 +389,7 @@ func (idp *IdentityProvider) issueArtifact(ctx context.Context, serviceProviderE
 		ServiceProviderEntityID: serviceProviderEntityID,
 		Message:                 buf,
 		Expires:                 idp.now(ctx).Add(idp.artifactLifetime(ctx)),
+		Principal:               principal,
 	}
 
 	if err = idp.artifactStore(ctx).SaveArtifact(ctx, key, entry); err != nil {
@@ -409,7 +460,9 @@ func (req *IdpAuthnRequest) ArtifactBinding() (IdpAuthnRequestArtifact, error) {
 		}
 	}
 
-	artifact, key, err := req.IDP.issueArtifact(requestContext(req.HTTPRequest), req.ServiceProviderMetadata.EntityID, req.ResponseEl)
+	ctx := requestContext(req.HTTPRequest)
+
+	artifact, key, err := req.IDP.issueArtifact(ctx, req.ServiceProviderMetadata.EntityID, req.IDP.replayPrincipal(ctx, req.Session), req.ResponseEl)
 	if err != nil {
 		return delivery, err
 	}
