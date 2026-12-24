@@ -193,6 +193,10 @@ func (s detachedSignature) verify(parameter string, keys []signatureVerification
 // postBindingForm returns the fields of a form that sends the message el to a service provider: its XML in base64, and
 // its SimpleSignature, whose fields are empty unless binding is HTTP-POST-SimpleSign.
 func postBindingForm(signingContext *dsig.SigningContext, binding, parameter string, el *etree.Element, relayState string) (string, SimpleSignature, error) {
+	if err := checkXMLCharacters(el); err != nil {
+		return "", SimpleSignature{}, err
+	}
+
 	doc := etreeutils.NewDocumentWithRoot(el)
 
 	var buf bytes.Buffer

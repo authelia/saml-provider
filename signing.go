@@ -36,8 +36,12 @@ func signMessageEnveloped(signingContext *dsig.SigningContext, message signableM
 // signEnveloped returns an enveloped signature of el made with signingContext, which is not added to el. SignEnveloped
 // appends it to a copy of el, but SAMLCore puts the signature of a message or an assertion after its Issuer, so the
 // caller writes el again with the signature there, which the enveloped signature transform leaves the digest the same
-// for.
+// for. An element with a character that XML can't have is refused, as checkXMLCharacters describes.
 func signEnveloped(signingContext *dsig.SigningContext, el *etree.Element) (*etree.Element, error) {
+	if err := checkXMLCharacters(el); err != nil {
+		return nil, err
+	}
+
 	signed, err := signingContext.SignEnveloped(el)
 	if err != nil {
 		return nil, err

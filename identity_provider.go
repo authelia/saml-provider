@@ -2874,7 +2874,9 @@ func (req *IdpAuthnRequest) MakeAssertionEl() error {
 // signAssertion returns the element of sent, the assertion as it is sent, signed unless issuance only has the
 // Response signed, and sets the Signature of sent and of Assertion to that signature. A signature that an
 // AssertionMaker left is never sent. It returns an error if the assertion can't be canonicalized, as can happen
-// when an AssertionMaker leaves an element in it that uses a namespace prefix it doesn't declare.
+// when an AssertionMaker leaves an element in it that uses a namespace prefix it doesn't declare, or if it has a
+// character that XML can't have, which nothing else would refuse before the assertion is saved if only the Response is
+// signed.
 func (req *IdpAuthnRequest) signAssertion(issuance Issuance, sent *Assertion) (*etree.Element, error) {
 	req.Assertion.Signature, sent.Signature = nil, nil
 
@@ -2897,7 +2899,16 @@ func (req *IdpAuthnRequest) signAssertion(issuance Issuance, sent *Assertion) (*
 		req.Assertion.Signature, sent.Signature = signature, signature
 	}
 
-	return sent.Element()
+	sentEl, err := sent.Element()
+	if err != nil {
+		return nil, err
+	}
+
+	if err = checkXMLCharacters(sentEl); err != nil {
+		return nil, err
+	}
+
+	return sentEl, nil
 }
 
 // wholeAssertionEncrypter returns the encrypter that the assertion is encrypted with as a whole, or nil if it is sent
