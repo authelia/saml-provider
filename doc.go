@@ -901,8 +901,10 @@
 // replay. The default store is a bounded [MemoryReplayStore] that is private to the process, so an IdP which runs as
 // several instances must set a [ReplayStore] they share, and the same MaxClockSkew on each. If the store fails or is
 // full the request is refused. An [AuthnRequest] need not be signed, so a user can make any number of them: the default
-// store holds at most [MemoryReplayStore.PrincipalLimit] for one user, whose requests alone are refused past it. A store
-// of your own that has a fixed capacity should implement [PrincipalReplayStore] to do the same.
+// store holds at most [MemoryReplayStore.PrincipalLimit] for one user, whose requests alone are refused past it. Of the
+// other requests, which a service provider signs, and the artifacts that it resolves, it holds at most
+// [MemoryReplayStore.ServiceProviderLimit] for one service provider, a quarter of its capacity by default. A store of your
+// own that has a fixed capacity should implement [PrincipalReplayStore] and [ServiceProviderReplayStore] to do the same.
 //
 // This library is responsible for counting the requests of each user and refusing those past the limit. The application is
 // responsible for saying who the user is, in the [Session] that its [SessionProvider] returns. The library counts by the

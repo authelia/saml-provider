@@ -121,11 +121,11 @@ func TestMemoryReplayStorePrincipalLimit(t *testing.T) {
 	advance(time.Minute)
 	require.NoError(t, store.ConsumeForPrincipal(ctx, "a", "kind:5", long))
 	assert.ErrorIs(t, store.ConsumeForPrincipal(ctx, "a", "kind:6", long), ErrReplayPrincipalLimit)
-	assert.Len(t, store.principals, 1)
+	assert.Len(t, store.shares, 1)
 
 	advance(time.Hour)
 	require.NoError(t, store.Consume(ctx, "kind:7", testNow().Add(time.Minute)))
-	assert.Empty(t, store.principals)
+	assert.Empty(t, store.shares)
 }
 
 func TestMemoryReplayStorePrincipalLimitDefaultAndOff(t *testing.T) {
@@ -144,6 +144,126 @@ func TestMemoryReplayStorePrincipalLimitDefaultAndOff(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestMemoryReplayStoreServiceProviderLimit(t *testing.T) {
+	advance := replayTestClock(t)
+	ctx := context.Background()
+
+	store := newTestReplayStore(8)
+	store.PrincipalLimit = 1
+
+	short, long := testNow().Add(time.Minute), testNow().Add(time.Hour)
+
+	require.NoError(t, store.ConsumeForServiceProvider(ctx, "a", "kind:1", short))
+	require.NoError(t, store.ConsumeForServiceProvider(ctx, "a", "kind:2", long))
+	assert.ErrorIs(t, store.ConsumeForServiceProvider(ctx, "a", "kind:3", long), ErrReplayServiceProviderLimit)
+	assert.ErrorIs(t, store.ConsumeForServiceProvider(ctx, "a", "kind:1", long), ErrReplayed)
+	assert.ErrorIs(t, store.ConsumeForServiceProvider(ctx, "b", "kind:1", long), ErrReplayed)
+
+	require.NoError(t, store.ConsumeForServiceProvider(ctx, "b", "kind:3", short))
+	require.NoError(t, store.ConsumeForPrincipal(ctx, "a", "kind:4", short), "a principal has a share of its own")
+	assert.ErrorIs(t, store.ConsumeForPrincipal(ctx, "a", "kind:5", short), ErrReplayPrincipalLimit)
+
+	advance(time.Minute)
+	require.NoError(t, store.ConsumeForServiceProvider(ctx, "a", "kind:6", long))
+	assert.ErrorIs(t, store.ConsumeForServiceProvider(ctx, "a", "kind:7", long), ErrReplayServiceProviderLimit)
+	assert.Len(t, store.shares, 1)
+
+	advance(time.Hour)
+	require.NoError(t, store.Consume(ctx, "kind:8", testNow().Add(time.Minute)))
+	assert.Empty(t, store.shares)
+}
+
+func TestMemoryReplayStoreServiceProviderLimitDefaultAndOff(t *testing.T) {
+	replayTestClock(t)
+
+	for name, tc := range map[string]struct{ capacity, limit, accepted int }{
+		"default":            {100, 0, 25},
+		"default of a small": {2, 0, 1},
+		"set":                {100, 40, 40},
+		"off":                {100, -1, 100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newTestReplayStore(tc.capacity)
+			store.ServiceProviderLimit = tc.limit
+
+			accepted := 0
+
+			for i := range 200 {
+				if store.ConsumeForServiceProvider(context.Background(), "a", fmt.Sprintf("kind:%d", i), testNow().Add(time.Minute)) == nil {
+					accepted++
+				}
+			}
+
+			assert.Equal(t, accepted, tc.accepted)
+		})
+	}
+}
+
+func TestIDPLimitsTheReplayStoreOfOneServiceProvider(t *testing.T) {
+	for binding, send := range manageNameIDBindings {
+		for name, custom := range map[string]bool{"default store": false, "custom store": true} {
+			t.Run(binding+"/"+name, func(t *testing.T) {
+				test, _ := manageNameIDTestIDP(t)
+				store := newTestReplayStore(20)
+				store.ServiceProviderLimit = 3
+
+				if custom {
+					test.Store().ReplayStore = store
+				} else {
+					test.Store().defaultReplayStore = unsafe.Pointer(store)
+				}
+
+				manage := func(id string) Status {
+					result := send(t, test, manageNameIDOptions{mutate: func(request *ManageNameIDRequest) { request.ID = id }})
+					require.NotNil(t, result.Response)
+
+					return result.Response.Status
+				}
+
+				for i := range 3 {
+					assert.Equal(t, manage(fmt.Sprintf("id-%d", i)).StatusCode.Value, StatusSuccess)
+				}
+
+				for i := 3; i < 30; i++ {
+					assert.Equal(t, manage(fmt.Sprintf("id-%d", i)).StatusCode.Value, StatusResponder)
+				}
+
+				checkStatus(t, manage("id-0"), StatusRequester, StatusRequestDenied)
+				assert.Equal(t, store.Len(), 3)
+
+				test.Config().NameIDProvider = nil
+				test.SP.SignatureMethod = ""
+				useSession(test)
+
+				w, id := serveSSOModified(t, test, func(request *AuthnRequest) { request.ID = "id-login" })
+				assertAssertionResponse(t, w, id)
+
+				require.NoError(t, test.IDP.checkReplay(context.Background(), replayKindLogoutRequest, "https://other.example.com", "id-0", testNow().Add(time.Minute)))
+			})
+		}
+	}
+}
+
+func TestArtifactResolutionCountsForTheServiceProvider(t *testing.T) {
+	test, _ := artifactTestIDP(t)
+	store := NewMemoryReplayStore(0)
+	store.Clock, store.ServiceProviderLimit = testClock{}, 1
+	test.Store().ReplayStore = store
+
+	first, _ := issueTestArtifact(t, test, &test.SP)
+	second, _ := issueTestArtifact(t, test, &test.SP)
+
+	resolve := func(artifact string) *ArtifactResponse {
+		r, _ := artifactResolvePost(t, &test.SP, artifact, nil)
+		response, _ := artifactResponse(t, serveArtifactResolution(test, r))
+
+		return response
+	}
+
+	assert.Equal(t, resolve(first).Status.StatusCode.Value, StatusSuccess)
+	assert.Equal(t, resolve(second).Status.StatusCode.Value, StatusResponder)
 }
 
 func TestServeSSOLimitsTheReplayStoreOfOnePrincipal(t *testing.T) {
