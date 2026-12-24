@@ -74,6 +74,18 @@ const (
 	ECDSASHA512SignatureMethod = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512"
 )
 
+// The signature methods of ML-DSA (FIPS 204), each for keys of one parameter set, and the namespace of the
+// SignatureContext that may accompany them. They are those of draft-eastlake-rfc9231bis-xmlsec-uris-12 §3.3.15 and
+// §3.3.17, an individual Internet-Draft, and may change.
+const (
+	MLDSA44SignatureMethod = signatureContextNamespace + "ml-dsa-44"
+	MLDSA65SignatureMethod = signatureContextNamespace + "ml-dsa-65"
+	MLDSA87SignatureMethod = signatureContextNamespace + "ml-dsa-87"
+
+	signatureContextNamespace = "http://www.w3.org/2026/08/xmldsig-more#"
+	signatureContextTag       = "SignatureContext"
+)
+
 const (
 	SHA1DigestMethod   = "http://www.w3.org/2000/09/xmldsig#sha1"
 	SHA256DigestMethod = "http://www.w3.org/2001/04/xmlenc#sha256"

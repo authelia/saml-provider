@@ -272,7 +272,7 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 		return nil, errors.New("Could not decode signature")
 	}
 
-	err = checkSignature(public, method, canonicalSignedInfoBytes, decodedSignature, ctx.AcceptDERSignatures)
+	err = Verify(public, method, canonicalSignedInfoBytes, decodedSignature, ctx.AcceptDERSignatures)
 	if err != nil {
 		return nil, &keyError{err: err}
 	}

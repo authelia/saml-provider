@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"errors"
@@ -28,8 +29,12 @@ type SigningKey struct {
 	// key that nothing needs to name.
 	ID string
 
-	// Signer is the private key, which is an RSA or ECDSA key that may be in memory or in a hardware security module.
-	// It may only be nil if PublishOnly is set.
+	// Signer is the private key, which is an RSA, ECDSA or ML-DSA key that may be in memory or in a hardware security
+	// module. It may only be nil if PublishOnly is set.
+	//
+	// An ML-DSA key is only used for a service provider whose metadata lists its algorithm in an alg:SigningMethod, or
+	// which an IssuancePolicy chooses it for, so the first key that signs can't be one. Its Sign is given the message
+	// itself, with options whose HashFunc is zero, as that of an *mldsa.PrivateKey takes it.
 	Signer crypto.Signer
 
 	// Certificate is the certificate of the key, which the metadata publishes and every XML signature carries.
@@ -44,7 +49,7 @@ type SigningKey struct {
 	// whatever the metadata of a service provider lists or an IssuancePolicy chooses.
 	//
 	// Empty means RSA with SHA-256, SHA-384 or SHA-512, or ECDSA with the hash matching the curve of the key or else
-	// any of those three. An IssuancePolicy may then also choose the one with SHA-1, which is otherwise only used if
+	// any of those three, or ML-DSA with the parameter set of the key, which has no other. An IssuancePolicy may then also choose the one with SHA-1, which is otherwise only used if
 	// it is listed here.
 	SignatureMethods []string
 
@@ -56,11 +61,13 @@ type SigningKey struct {
 
 // supportedMethods returns every signature method that the type of the key can sign with.
 func (k SigningKey) supportedMethods() []string {
-	switch k.Certificate.PublicKey.(type) {
+	switch public := k.Certificate.PublicKey.(type) {
 	case *rsa.PublicKey:
 		return rsaSignatureMethods
 	case *ecdsa.PublicKey:
 		return ecdsaSignatureMethods
+	case *mldsa.PublicKey:
+		return []string{dsig.MLDSASignatureMethod(public)}
 	default:
 		return nil
 	}
@@ -70,6 +77,10 @@ func (k SigningKey) supportedMethods() []string {
 func (k SigningKey) methods() []string {
 	if len(k.SignatureMethods) != 0 {
 		return k.SignatureMethods
+	}
+
+	if k.isMLDSA() {
+		return k.supportedMethods()
 	}
 
 	public, ok := k.Certificate.PublicKey.(*ecdsa.PublicKey)
@@ -84,6 +95,13 @@ func (k SigningKey) methods() []string {
 	})...)
 }
 
+// isMLDSA returns whether the key is an ML-DSA key.
+func (k SigningKey) isMLDSA() bool {
+	_, ok := k.Certificate.PublicKey.(*mldsa.PublicKey)
+
+	return ok
+}
+
 // allows returns whether the key may be used with the signature method when it was chosen, and not negotiated.
 func (k SigningKey) allows(method string) bool {
 	if len(k.SignatureMethods) != 0 {
@@ -93,14 +111,16 @@ func (k SigningKey) allows(method string) bool {
 	return slices.Contains(k.supportedMethods(), method)
 }
 
-// bits returns the size of the key as an alg:SigningMethod bounds it: the modulus of an RSA key and the size of the
-// curve of an ECDSA key.
+// bits returns the size of the key as an alg:SigningMethod bounds it: the modulus of an RSA key, the size of the
+// curve of an ECDSA key, and that of the public key of an ML-DSA key, which its algorithm fixes.
 func (k SigningKey) bits() int {
 	switch public := k.Certificate.PublicKey.(type) {
 	case *rsa.PublicKey:
 		return public.N.BitLen()
 	case *ecdsa.PublicKey:
 		return public.Curve.Params().BitSize
+	case *mldsa.PublicKey:
+		return public.Parameters().PublicKeySize() * 8
 	default:
 		return 0
 	}
@@ -114,7 +134,7 @@ func (k SigningKey) check(field string) error {
 
 	supported := k.supportedMethods()
 	if supported == nil {
-		return fmt.Errorf("%s.Certificate: the certificate has neither an RSA nor an ECDSA key", field)
+		return fmt.Errorf("%s.Certificate: the certificate has no RSA, ECDSA or ML-DSA key", field)
 	}
 
 	if err := checkSigningKeySize(k.Certificate.PublicKey); err != nil {
@@ -150,7 +170,7 @@ func (k SigningKey) check(field string) error {
 }
 
 // CheckSigningKeys returns an error unless SigningKeys are valid: at least one of them signs, no two have the same ID,
-// and each has a certificate with an RSA or ECDSA key, the private key of that certificate unless it is PublishOnly,
+// the first that signs is not an ML-DSA key, and each has a certificate with an RSA, ECDSA or ML-DSA key, the private key of that certificate unless it is PublishOnly,
 // and only SignatureMethods for its type of key. The validity period of a certificate is not checked.
 //
 // An identity provider with keys that are not valid signs nothing and serves no metadata, so an application should call
@@ -182,9 +202,16 @@ func activeSigningKeys(configured []SigningKey) ([]SigningKey, error) {
 			ids[key.ID] = struct{}{}
 		}
 
-		if !key.PublishOnly {
-			active = append(active, key)
+		if key.PublishOnly {
+			continue
 		}
+
+		// The first key signs for every service provider that lists no algorithm, and few support this one.
+		if len(active) == 0 && key.isMLDSA() {
+			return nil, fmt.Errorf("%s: the first key that signs can't be an ML-DSA key, as it signs for service providers that don't list the algorithm", field)
+		}
+
+		active = append(active, key)
 	}
 
 	if len(active) == 0 {

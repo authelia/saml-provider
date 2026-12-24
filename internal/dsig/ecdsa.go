@@ -7,8 +7,8 @@ package dsig
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
-	"crypto/x509"
 	"encoding/asn1"
 	"errors"
 	"fmt"
@@ -85,12 +85,26 @@ func VerifyECDSA(public *ecdsa.PublicKey, digest, signature []byte, acceptDER bo
 	return errors.New("ECDSA verification failure")
 }
 
-// checkSignature verifies a decoded SignatureValue against the public key, which is that of a certificate or one
+// Verify verifies a decoded SignatureValue, or a signature of a binding, over signed against the public key, which is that of a certificate or one
 // that is trusted without a certificate, such as the key of a ds:KeyValue. The signature algorithm must be one for
 // the type of the key: RSASSA-PKCS1-v1_5 for an RSA key (XML Signature §6.4.2), and ECDSA for an elliptic curve
-// key, whose signature is r||s (XML Signature 1.1 §6.4.3), or as well in DER if acceptDER is set.
-func checkSignature(public crypto.PublicKey, method SignatureMethod, signed, signature []byte, acceptDER bool) error {
+// key, whose signature is r||s (XML Signature 1.1 §6.4.3), or as well in DER if acceptDER is set. An ML-DSA key must be of
+// the parameter set of the algorithm, and its signature is over signed itself with an empty context string.
+func Verify(public crypto.PublicKey, method SignatureMethod, signed, signature []byte, acceptDER bool) error {
 	algorithm, hash := method.Algorithm, method.Hash
+
+	if key, ok := public.(*mldsa.PublicKey); ok {
+		if !method.IsFor(key) {
+			return fmt.Errorf("cannot verify signature: algorithm %s is not the one for an %s key", algorithm, key.Parameters())
+		}
+
+		return mldsa.Verify(key, signed, signature, nil)
+	}
+
+	if !method.IsFor(public) {
+		return fmt.Errorf("cannot verify signature: algorithm %s is not one for a key of type %T", algorithm, public)
+	}
+
 	if !hash.Available() {
 		return fmt.Errorf("cannot verify signature: algorithm %s is not supported", algorithm)
 	}
@@ -101,16 +115,8 @@ func checkSignature(public crypto.PublicKey, method SignatureMethod, signed, sig
 
 	switch public := public.(type) {
 	case *rsa.PublicKey:
-		if method.PublicKeyAlgorithm != x509.RSA {
-			return fmt.Errorf("cannot verify signature: algorithm %s is not one for an RSA key", algorithm)
-		}
-
 		return rsa.VerifyPKCS1v15(public, hash, digest, signature)
 	case *ecdsa.PublicKey:
-		if method.PublicKeyAlgorithm != x509.ECDSA {
-			return fmt.Errorf("cannot verify signature: algorithm %s is not one for an elliptic curve key", algorithm)
-		}
-
 		return VerifyECDSA(public, digest, signature, acceptDER)
 	default:
 		return fmt.Errorf("cannot verify signature: unsupported public key type %T", public)

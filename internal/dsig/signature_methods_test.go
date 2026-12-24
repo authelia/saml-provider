@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -33,7 +34,12 @@ func TestSignatureMethodsAreConsistent(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, method, looked)
 
-			ctx, err := NewSigningContext(signers[method.PublicKeyAlgorithm], nil)
+			signer := signers[method.PublicKeyAlgorithm]
+			if parameters, ok := mldsaParameters[method.Identifier]; ok {
+				signer, _ = mldsaKey(t, parameters)
+			}
+
+			ctx, err := NewSigningContext(signer, nil)
 			require.NoError(t, err)
 			require.NoError(t, ctx.SetSignatureMethod(method.Identifier))
 			assert.Equal(t, method.Identifier, ctx.GetSignatureMethodIdentifier())
@@ -67,5 +73,8 @@ func TestDefaultSignatureMethod(t *testing.T) {
 	assert.Equal(t, RSASHA256SignatureMethod, DefaultSignatureMethod(rsaKey.Public()))
 	assert.Equal(t, ECDSASHA384SignatureMethod, DefaultSignatureMethod(ecdsaKey.Public()))
 	assert.Empty(t, DefaultSignatureMethod(edKey))
+
+	mldsaPrivate, _ := mldsaKey(t, mldsa.MLDSA65())
+	assert.Empty(t, DefaultSignatureMethod(mldsaPrivate.Public()))
 	assert.Equal(t, x509.UnknownPublicKeyAlgorithm, PublicKeyAlgorithm(edKey))
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig/types"
 )
 
@@ -83,6 +84,10 @@ func (ctx *ValidationContext) parseCanonicalSignedInfo(sig *types.Signature) (*e
 func checkReferenceProfile(signedInfo *etree.Element, id string, strict bool) error {
 	if id == "" {
 		return profileError("the signed element has no ID for the signature to reference")
+	}
+
+	if err := checkSignatureContext(signedInfo); err != nil {
+		return err
 	}
 
 	if err := checkCanonicalizationMethod(signedInfo, strict); err != nil {
@@ -235,6 +240,43 @@ func checkInclusiveNamespaces(el *etree.Element) error {
 // isExclusive returns whether algorithm is exclusive canonicalization, with or without comments.
 func isExclusive(algorithm AlgorithmID) bool {
 	return algorithm == CanonicalXML10ExclusiveAlgorithmId || algorithm == CanonicalXML10ExclusiveWithCommentsAlgorithmId
+}
+
+// checkSignatureContext returns an error if the SignatureMethod of signedInfo has a SignatureContext which says that the
+// signature isn't one with the empty context string, the only one that is verified with. SAML gives no other, and a
+// verifier must not take the one that a signature carries (draft-eastlake-rfc9231bis-xmlsec-uris-12 §3.3.17). There may
+// be only one, and none with an algorithm that has no context string.
+func checkSignatureContext(signedInfo *etree.Element) error {
+	for _, method := range dsigChildren(signedInfo, SignatureMethodTag) {
+		contexts := 0
+
+		for _, child := range method.ChildElements() {
+			if child.Tag != signatureContextTag || child.NamespaceURI() != signatureContextNamespace {
+				continue
+			}
+
+			if contexts++; contexts > 1 {
+				return profileError("the SignatureMethod has more than one SignatureContext")
+			}
+
+			if algorithm, _ := singleAttr(method, AlgorithmAttr); !isMLDSASignatureMethod(algorithm) {
+				return profileError("the SignatureMethod has a SignatureContext, which the algorithm %s doesn't allow", algorithm)
+			}
+
+			if context, err := base64binary.Decode(child.Text()); err != nil || len(context) != 0 || len(child.ChildElements()) != 0 {
+				return profileError("the SignatureContext of the SignatureMethod is not empty")
+			}
+		}
+	}
+
+	return nil
+}
+
+// isMLDSASignatureMethod returns whether identifier is that of a signature method of ML-DSA.
+func isMLDSASignatureMethod(identifier string) bool {
+	_, ok := mldsaParameters[identifier]
+
+	return ok
 }
 
 // dsigChildren returns the children of el which are the XML Signature elements named tag.

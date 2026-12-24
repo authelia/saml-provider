@@ -621,7 +621,7 @@
 //
 // A Scoping that the schema doesn't allow (a ProxyCount that is not a non-negative integer, a second or an empty
 // IDPList, an [IDPEntry] without a ProviderID, an empty RequesterID or GetComplete) fails the request with an HTTP 400,
-// like any request that doesn't parse. There is no limit on the number of entries other than the 16 KiB limit on the
+// like any request that doesn't parse. There is no limit on the number of entries other than the 24 KiB limit on the
 // request, which allows a few hundred.
 //
 // A [ProxyRestriction] (SAMLCore §2.5.1.6) limits what an SP that is itself a proxy may issue on the basis of the
@@ -1223,13 +1223,44 @@
 // algorithm to accept, including http://www.w3.org/2000/09/xmldsig#rsa-sha1 or
 // http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1, and http://www.w3.org/2000/09/xmldsig#sha1 in DigestMethods. An
 // identifier that isn't supported is a configuration error, which refuses every signed message. [MetadataVerifier] has
-// the same two fields, with the same default, for the signature of metadata. The lists don't restrict the
+// the same two fields, with the same default, for the signature of metadata. An empty SignatureMethods also means
+// ML-DSA for an SP that registered such a key (see Identity Provider: ML-DSA signatures). The lists don't restrict the
 // SignatureMethods of a [SigningKey], which are what the IdP signs with. A [ServiceProvider] has SignatureMethods and
 // DigestMethods of its own, with the same default, so it accepts SHA-1 from an IdP only when both list it.
 //
 // To accept SHA-1 from one SP only, replace GetSignatureMethods and GetDigestMethods of the
 // [SignatureVerificationConfigProvider]: they are asked with a context from which [ServiceProviderFromContext] returns
 // the metadata of the SP whose message is verified, the Issuer whose keys verify it.
+//
+// # Identity Provider: ML-DSA signatures
+//
+// ML-DSA (FIPS 204) is a signature algorithm that is expected to withstand a quantum computer. The identifiers of
+// ML-DSA-44, ML-DSA-65 and ML-DSA-87 that are implemented are those of an individual Internet-Draft,
+// draft-eastlake-rfc9231bis-xmlsec-uris-12 (§3.3.15), such as http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65. No SAML
+// specification or profile mentions them. If the draft changes this package follows it, without the old identifiers, so
+// treat it as experimental and agree on it with the SP.
+//
+// Verification: an SP opts in by its registration. If [IdentityProviderConfig.SignatureMethods] is empty, the IdP
+// accepts ML-DSA from an SP whose metadata has a certificate with an ML-DSA key as a signing key, for the parameter set
+// of that key, and from no other. If the list isn't empty, it is held to and must name the identifier. An SP with keys
+// of several types may sign with any of them, so for signatures of an SP that only a post-quantum key can make,
+// register no other key. A ds:KeyValue can't hold an ML-DSA key.
+//
+// Signing: SigningKeys may hold an ML-DSA key, which the metadata then publishes to every SP, as it does the others. It
+// is only signed with for an SP whose metadata lists its identifier in an alg:SigningMethod, or that the
+// [IssuancePolicy] chooses it for. The first key that signs must be an RSA or ECDSA key, as it signs the metadata and
+// for every SP that lists nothing.
+//
+// Context string: ML-DSA has one, which is always empty here, as SAML gives none. A SignatureContext that isn't empty,
+// that is repeated, or that comes with another algorithm is refused (§3.3.17).
+//
+// Size: a signature with its certificate takes about 12 KB with ML-DSA-65 and 16 KB with ML-DSA-87, and the signature
+// alone 4 KB and 6 KB in the URL of the HTTP-Redirect binding, which some browsers, proxies and servers don't accept.
+// Use the HTTP-POST binding.
+//
+// A [ServiceProvider] signs with an ML-DSA key if its SignatureMethod names the identifier, and accepts ML-DSA from its
+// IdP if its SignatureMethods lists it, as does a [MetadataVerifier]. The sessions of samlsp can't be signed with such a
+// key.
 //
 // # Identity Provider: Expired signing certificates
 //
@@ -1295,10 +1326,11 @@
 // SHA-256 for P-256, SHA-384 for P-384 and SHA-512 for P-521. SHA-1 is only used if it is listed there or named by the
 // policy. A key that has SignatureMethods is used with no other, whatever the policy names.
 //
-// Validation: [IdentityProvider.CheckSigningKeys] requires a key that signs, IDs that differ, the private key of each
-// certificate, and methods for its type of key. An ECDSA key on a curve of fewer than 256 bits, such as P-224, is
-// refused (SAML2Int SDP-MD07). The size of an RSA signing key and the validity period of a certificate are not checked.
-// Call it at startup. If it fails, nothing is signed and ServeMetadata answers 500.
+// Validation: [IdentityProvider.CheckSigningKeys] requires a key that signs, the first of which is not an ML-DSA key,
+// IDs that differ, the private key of each certificate, and methods for its type of key. An ECDSA key on a curve of
+// fewer than 256 bits, such as P-224, is refused (SAML2Int SDP-MD07). The size of an RSA signing key and the validity
+// period of a certificate are not checked. Call it at startup. If it fails, nothing is signed and ServeMetadata answers
+// 500.
 //
 // Events: [Event.SigningKeyID] is the ID of the key that the answer to a request was signed with, which shows whether
 // an old key is still used. A key that fails to sign is not named.

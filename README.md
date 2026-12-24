@@ -117,6 +117,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | Verify signed `AuthnRequest`                 | ✅  | N/A |
 | RSA signatures (SHA-1/256/384/512)[^sha1]           | ✅  | ✅  |
 | ECDSA signatures (SHA-1/256/384/512)[^ecdsa][^sha1] | ✅  | ✅  |
+| ML-DSA signatures, experimental[^mldsa]      | ✅  | ✅  |
 | Encrypt `Assertion`                          | ✅  | N/A |
 | Decrypt `EncryptedAssertion`[^spdecrypt]     | N/A | ✅  |
 | `EncryptedID` and `EncryptedAttribute`       | ✅  | ✅  |
@@ -125,6 +126,11 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
     unless `SignatureMethods` and `DigestMethods` of the `IdentityProviderConfig` or the `ServiceProvider` list it. The SP
     holds every signature it verifies to them: of a `Response`, an `Assertion`, an `ArtifactResponse` and a
     `LogoutResponse`, the `SigAlg` of the HTTP-Redirect binding, and a signature that a `SignatureVerifier` verifies.
+
+[^mldsa]: The post-quantum signatures of FIPS 204, with identifiers from an Internet-Draft that may change. The IdP
+    accepts them from an SP that registered an ML-DSA key, and signs with them for an SP whose metadata lists them. The SP
+    accepts them if its `SignatureMethods` lists them. See **Identity Provider: ML-DSA signatures** in the package
+    documentation.
 
 [^spdecrypt]: The SP decrypts an `EncryptedAssertion`, `EncryptedID` or `EncryptedAttribute` only with the
     algorithms of `ServiceProvider.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,
