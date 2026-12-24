@@ -22,10 +22,11 @@ import (
 )
 
 type SigningContext struct {
+	// Hash is the hash of the SignatureMethod. It is zero for ML-DSA, which signs the message itself.
 	Hash crypto.Hash
 
-	// DigestHash is the hash of the DigestMethod of the Reference, when it differs from Hash, which is that of
-	// the SignatureMethod. Zero means Hash.
+	// DigestHash is the hash of the DigestMethod of the Reference, when it differs from that of the
+	// SignatureMethod. Zero means Hash, or for ML-DSA the hash that is as strong as the parameter set of the key.
 	DigestHash crypto.Hash
 
 	// This field will be nil and unused if the SigningContext is created with
@@ -83,15 +84,30 @@ func (ctx *SigningContext) getPublicKeyAlgorithm() x509.PublicKeyAlgorithm {
 	return PublicKeyAlgorithm(ctx.signer.Public())
 }
 
+// signsWith returns whether the key of the context is one for method.
+func (ctx *SigningContext) signsWith(method SignatureMethod) bool {
+	if ctx.KeyStore != nil {
+		return method.PublicKeyAlgorithm == x509.RSA
+	}
+
+	return method.IsFor(ctx.signer.Public())
+}
+
+// signatureMethod returns the method that the context signs with, which is the zero value if there is none.
+func (ctx *SigningContext) signatureMethod() SignatureMethod {
+	method, _ := lookupSignatureMethod(func(method SignatureMethod) bool { return method.Hash == ctx.Hash && ctx.signsWith(method) })
+
+	return method
+}
+
 func (ctx *SigningContext) SetSignatureMethod(algorithmID string) error {
 	method, ok := LookupSignatureMethod(algorithmID)
 	if !ok {
 		return fmt.Errorf("unknown SignatureMethod: %s", algorithmID)
 	}
 
-	algo := ctx.getPublicKeyAlgorithm()
-	if method.PublicKeyAlgorithm != algo {
-		return fmt.Errorf("SignatureMethod %s is incompatible with %s key", algorithmID, algo)
+	if !ctx.signsWith(method) {
+		return fmt.Errorf("SignatureMethod %s is incompatible with %s key", algorithmID, ctx.getPublicKeyAlgorithm())
 	}
 
 	ctx.Hash = method.Hash
@@ -114,28 +130,33 @@ func (ctx *SigningContext) SetDigestMethod(algorithmID string) error {
 
 // digestHash returns the hash of the DigestMethod.
 func (ctx *SigningContext) digestHash() crypto.Hash {
-	return cmp.Or(ctx.DigestHash, ctx.Hash)
+	return cmp.Or(ctx.DigestHash, ctx.signatureMethod().digestHash(), ctx.Hash)
 }
 
 // digest returns the digest of el for its Reference, with the hash of the DigestMethod.
 func (ctx *SigningContext) digest(el *etree.Element) ([]byte, error) {
-	return ctx.hashElement(el, ctx.digestHash())
-}
-
-// hashElement returns the hash of the canonical form of el.
-func (ctx *SigningContext) hashElement(el *etree.Element, algorithm crypto.Hash) ([]byte, error) {
 	canonical, err := ctx.Canonicalizer.Canonicalize(el)
 	if err != nil {
 		return nil, err
 	}
 
-	hash := algorithm.New()
-	_, err = hash.Write(canonical)
-	if err != nil {
-		return nil, err
-	}
+	hash := ctx.digestHash().New()
+	hash.Write(canonical)
 
 	return hash.Sum(nil), nil
+}
+
+// sign returns the signature of message with the SignatureMethod: of its hash, or for ML-DSA of message itself, with an
+// empty context string.
+func (ctx *SigningContext) sign(message []byte) ([]byte, error) {
+	if ctx.signatureMethod().PublicKeyAlgorithm == x509.MLDSA {
+		return ctx.signer.Sign(rand.Reader, message, crypto.Hash(0))
+	}
+
+	hash := ctx.Hash.New()
+	hash.Write(message)
+
+	return ctx.signDigest(hash.Sum(nil))
 }
 
 func (ctx *SigningContext) signDigest(digest []byte) ([]byte, error) {
@@ -291,12 +312,12 @@ func (ctx *SigningContext) ConstructSignature(el *etree.Element, enveloped bool)
 	}
 
 	// The SignedInfo is hashed with the hash of the SignatureMethod, not that of the DigestMethod.
-	digest, err := ctx.hashElement(detatchedSignedInfo, ctx.Hash)
+	canonicalSignedInfo, err := ctx.Canonicalizer.Canonicalize(detatchedSignedInfo)
 	if err != nil {
 		return nil, err
 	}
 
-	rawSignature, err := ctx.signDigest(digest)
+	rawSignature, err := ctx.sign(canonicalSignedInfo)
 	if err != nil {
 		return nil, err
 	}
@@ -342,13 +363,7 @@ func (ctx *SigningContext) SignEnveloped(el *etree.Element) (*etree.Element, err
 }
 
 func (ctx *SigningContext) GetSignatureMethodIdentifier() string {
-	algo := ctx.getPublicKeyAlgorithm()
-
-	method, _ := lookupSignatureMethod(func(method SignatureMethod) bool {
-		return method.PublicKeyAlgorithm == algo && method.Hash == ctx.Hash
-	})
-
-	return method.Identifier
+	return ctx.signatureMethod().Identifier
 }
 
 func (ctx *SigningContext) GetDigestAlgorithmIdentifier() string {
@@ -362,13 +377,9 @@ func (ctx *SigningContext) GetDigestAlgorithmIdentifier() string {
 // using HTTP-Redirect to make a signed request.
 // See 3.4.4.1 DEFLATE Encoding of https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf
 func (ctx *SigningContext) SignString(content string) ([]byte, error) {
-	hash := ctx.Hash.New()
-	if ln, err := hash.Write([]byte(content)); err != nil {
-		return nil, fmt.Errorf("error calculating hash: %v", err)
-	} else if ln < 1 {
-		return nil, fmt.Errorf("zero length hash")
+	if content == "" {
+		return nil, errors.New("there is nothing to sign")
 	}
-	digest := hash.Sum(nil)
 
-	return ctx.signDigest(digest)
+	return ctx.sign([]byte(content))
 }

@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"context"
 	"crypto"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -313,6 +314,9 @@ type ServiceProvider struct {
 	// An identifier that isn't supported is an error, which refuses every signed message. They are the
 	// IdentityProvider fields of the same name, and have no effect on SignatureMethod, which is what the service
 	// provider signs with, or on the MetadataVerifier of a MetadataResolver, which has lists of its own.
+	//
+	// ML-DSA is supported too, and only accepted if it is listed: "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44",
+	// "#ml-dsa-65" or "#ml-dsa-87" of the same namespace, which are the identifiers of an Internet-Draft and may change.
 	SignatureMethods []string
 
 	// DigestMethods lists the identifiers of the digest algorithms that the service provider accepts in the XML
@@ -929,6 +933,11 @@ func (sp *ServiceProvider) defaultSigningContext() (*dsig.SigningContext, error)
 		return sp.signingContextWith(method)
 	}
 
+	// The identifiers of ML-DSA are experimental, so it is not a default, but the key has only one.
+	if public, ok := sp.Key.Public().(*mldsa.PublicKey); ok {
+		return nil, fmt.Errorf("cannot sign: ServiceProvider.SignatureMethod must be set to %q to sign with the ML-DSA key of ServiceProvider.Key", dsig.MLDSASignatureMethod(public))
+	}
+
 	return nil, fmt.Errorf("cannot sign: ServiceProvider.Key is a %T, which is neither an RSA nor an ECDSA key", sp.Key)
 }
 
@@ -963,7 +972,7 @@ func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.Sig
 		return nil, fmt.Errorf("invalid signing method %s", signatureMethod)
 	}
 
-	if dsig.PublicKeyAlgorithm(public) != method.PublicKeyAlgorithm {
+	if !method.IsFor(public) {
 		return nil, fmt.Errorf("signature method %s requires an %s key, not %T", signatureMethod, method.PublicKeyAlgorithm, sp.Key)
 	}
 

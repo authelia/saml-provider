@@ -502,10 +502,10 @@ func signForProfileTest(t *testing.T, mutate func(signedInfo *etree.Element)) (*
 	}[AlgorithmID(method)]
 	require.NotNil(t, signingContext.Canonicalizer, method)
 
-	digest, err := signingContext.hashElement(detached, signingContext.Hash)
+	canonical, err := signingContext.Canonicalizer.Canonicalize(detached)
 	require.NoError(t, err)
 
-	raw, err := signingContext.signDigest(digest)
+	raw, err := signingContext.sign(canonical)
 	require.NoError(t, err)
 
 	sig.FindElement("./ds:SignatureValue").SetText(base64.StdEncoding.EncodeToString(raw))

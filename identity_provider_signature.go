@@ -3,7 +3,7 @@ package saml
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"errors"
@@ -158,6 +158,10 @@ func (idp *IdentityProvider) signaturePolicy(ctx context.Context, metadata *Enti
 	policy.clock = idp.Config.GetClock(ctx)
 
 	if metadata != nil {
+		if len(idp.Config.GetSignatureMethods(ctx)) == 0 {
+			policy.signatureMethods = slices.Concat(policy.signatureMethods, registeredMLDSAMethods(metadata))
+		}
+
 		enforcer := idp.signingKeyEnforcer(ctx)
 
 		policy.enforceKey = func(key signatureVerificationKey) error {
@@ -166,6 +170,28 @@ func (idp *IdentityProvider) signaturePolicy(ctx context.Context, metadata *Enti
 	}
 
 	return policy, nil
+}
+
+// registeredMLDSAMethods returns the signature method of each ML-DSA signing key in the metadata of a service provider.
+// Registering such a key is what opts in to ML-DSA, for that service provider alone.
+func registeredMLDSAMethods(metadata *EntityDescriptor) []string {
+	// Whoever verifies a signature reads the keys too, and reports the error.
+	keys, err := serviceProviderSigningKeys(metadata)
+	if err != nil {
+		return nil
+	}
+
+	var methods []string
+
+	for _, key := range keys {
+		if public, ok := key.publicKey.(*mldsa.PublicKey); ok {
+			if method := dsig.MLDSASignatureMethod(public); !slices.Contains(methods, method) {
+				methods = append(methods, method)
+			}
+		}
+	}
+
+	return methods
 }
 
 // serviceProviderContextKey is the key of the metadata of the service provider in the context that
@@ -564,10 +590,6 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 		return errors.New("malformed Signature parameter")
 	}
 
-	h := method.Hash.New()
-	h.Write([]byte(signed))
-	digest := h.Sum(nil)
-
 	now := clockTime(policy.clock)
 	allowed, refused := policy.allowedKeys(keys)
 
@@ -576,27 +598,10 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 			continue
 		}
 
-		if verifyDigest(key.publicKey, method, digest, signature, policy.acceptDERSignatures) {
+		if dsig.Verify(key.publicKey, method, []byte(signed), signature, policy.acceptDERSignatures) == nil {
 			return nil
 		}
 	}
 
 	return withRefusedKey(errors.New("no currently valid key verifies the signature"), refused)
-}
-
-// verifyDigest returns true if signature is valid for digest under the signature method, which must be one for the
-// type of the key. An ECDSA signature is r||s, or as well in DER if acceptDER is set.
-func verifyDigest(public crypto.PublicKey, method dsig.SignatureMethod, digest, signature []byte, acceptDER bool) bool {
-	if dsig.PublicKeyAlgorithm(public) != method.PublicKeyAlgorithm {
-		return false
-	}
-
-	switch key := public.(type) {
-	case *rsa.PublicKey:
-		return rsa.VerifyPKCS1v15(key, method.Hash, digest, signature) == nil
-	case *ecdsa.PublicKey:
-		return dsig.VerifyECDSA(key, digest, signature, acceptDER) == nil
-	default:
-		return false
-	}
 }

@@ -50,7 +50,7 @@ func TestDefaultSigningKeyEnforcer(t *testing.T) {
 		{"ShouldNotAllowRSA1024WithECOptIn", DefaultSigningKeyEnforcer{MinimumECKeySize: 224}, rsaKey(1024), "1024-bit"},
 		{"ShouldRefuseRSA2048WhenStricter", DefaultSigningKeyEnforcer{MinimumRSAKeySize: 3072}, rsaKey(2048), "minimum of 3072 bits"},
 		{"ShouldRefuseP256WhenStricter", DefaultSigningKeyEnforcer{MinimumECKeySize: 384}, ecKey(elliptic.P256()), "minimum of 384 bits"},
-		{"ShouldRefuseAnotherType", DefaultSigningKeyEnforcer{}, ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)), "neither an RSA nor an elliptic curve public key"},
+		{"ShouldRefuseAnotherType", DefaultSigningKeyEnforcer{}, ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)), "not an RSA, elliptic curve or ML-DSA public key"},
 	}
 
 	for _, tc := range testCases {

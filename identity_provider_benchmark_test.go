@@ -228,7 +228,7 @@ func BenchmarkIdpAuthnRequestValidateUnauthenticated(b *testing.B) {
 		}
 	}
 
-	b.Run("namespaces and elements, replayed, redirect binding/16KiB", func(b *testing.B) {
+	b.Run(fmt.Sprintf("namespaces and elements, replayed, redirect binding/%dKiB", maxAuthnRequestSize>>10), func(b *testing.B) {
 		shape := benchmarkShapes[len(benchmarkShapes)-1]
 		request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, maxAuthnRequestSize)
 

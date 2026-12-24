@@ -497,6 +497,10 @@ type IdentityProviderConfig struct {
 	// refuses every signed message. It has no effect on SignatureMethod, which is what the identity provider signs
 	// with, or on a MetadataVerifier, which has lists of its own.
 	//
+	// Empty also means ML-DSA from a service provider whose metadata has an ML-DSA signing key, with the parameter set of
+	// that key. A list that isn't empty must name "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44", "#ml-dsa-65" or
+	// "#ml-dsa-87" of the same namespace for that. These identifiers are those of an Internet-Draft and may change.
+	//
 	// The metadata lists them, or the default, as alg:SigningMethod in the Extensions of the EntityDescriptor, in
 	// this order, which a service provider reads as the order of preference (Metadata Profile for Algorithm
 	// Support §2.4). So list SHA-1 last if it must be accepted.

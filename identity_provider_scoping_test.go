@@ -281,15 +281,15 @@ func TestScopingIsBoundedByRequestSize(t *testing.T) {
 
 	req, err := hardeningValidate(test, fill(`<Scoping>`, `<RequesterID>a</RequesterID>`, `</Scoping>`))
 	require.NoError(t, err)
-	assert.True(t, len(req.Request.Scoping.RequesterIDs) > 500)
-	assert.True(t, len(req.Request.Scoping.RequesterIDs) < 600)
+	assert.True(t, len(req.Request.Scoping.RequesterIDs) > 750)
+	assert.True(t, len(req.Request.Scoping.RequesterIDs) < 900)
 
 	req, err = hardeningValidate(test, fill(`<Scoping><IDPList>`, `<IDPEntry ProviderID="a"/>`, `</IDPList></Scoping>`))
 	require.NoError(t, err)
-	assert.True(t, len(req.Request.Scoping.IDPList.IDPEntries) > 500)
-	assert.True(t, len(req.Request.Scoping.IDPList.IDPEntries) < 640)
+	assert.True(t, len(req.Request.Scoping.IDPList.IDPEntries) > 750)
+	assert.True(t, len(req.Request.Scoping.IDPList.IDPEntries) < 960)
 
-	oversized := hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+`<Scoping>`+strings.Repeat(`<RequesterID>a</RequesterID>`, 600)+`</Scoping>`)
+	oversized := hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+`<Scoping>`+strings.Repeat(`<RequesterID>a</RequesterID>`, 900)+`</Scoping>`)
 
 	_, err = hardeningValidate(test, oversized)
 	assert.Contains(t, errorText(err), "exceeds")

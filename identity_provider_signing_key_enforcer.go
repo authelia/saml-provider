@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"errors"
@@ -68,8 +69,11 @@ func (e DefaultSigningKeyEnforcer) EnforceSigningKey(_ context.Context, _ *Entit
 		if size, minimum := public.Curve.Params().BitSize, e.minimumKeySize(x509.ECDSA); size < minimum {
 			return fmt.Errorf("the elliptic curve key is on a %d-bit curve, smaller than the minimum of %d bits", size, minimum)
 		}
+	case *mldsa.PublicKey:
+		// Every parameter set of FIPS 204 is stronger than the smallest RSA key that is trusted.
+		return nil
 	default:
-		return errors.New("the key is neither an RSA nor an elliptic curve public key")
+		return errors.New("the key is not an RSA, elliptic curve or ML-DSA public key")
 	}
 
 	return nil

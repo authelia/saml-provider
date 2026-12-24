@@ -93,9 +93,10 @@ var keyAgreementDigests = []string{
 const flateUncompressLimit = 1024 * 1024
 
 // maxAuthnRequestSize is the largest decoded AuthnRequest that the identity provider will process.
-// Real requests are a few kilobytes, including any signature and certificate. Requests are parsed
-// before any authentication, so this limit bounds the work an anonymous client can cause.
-const maxAuthnRequestSize = 16 * 1024
+// Real requests are a few kilobytes, including any signature and certificate, except that those of ML-DSA-87
+// take about 18 KiB. Requests are parsed before any authentication, so this limit bounds the work an anonymous client
+// can cause.
+const maxAuthnRequestSize = 24 * 1024
 
 // maxAuthnRequestBodySize is the largest HTTP POST body that the identity provider will read. It
 // allows for a request of maxAuthnRequestSize whose base64 is entirely percent-encoded, with room
@@ -701,10 +702,14 @@ var (
 	sha1DigestMethods    = []string{dsig.SHA1DigestMethod}
 )
 
+// mldsaSignatureMethods can be verified, and are only accepted when they are listed or from a service provider whose
+// metadata has such a key.
+var mldsaSignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool { return method.PublicKeyAlgorithm == x509.MLDSA })
+
 // supportedSignatureMethods and supportedDigestMethods are every algorithm that can be verified, which a list
 // that is configured may name.
 var (
-	supportedSignatureMethods = slices.Concat(defaultSignatureMethods, sha1SignatureMethods)
+	supportedSignatureMethods = slices.Concat(defaultSignatureMethods, sha1SignatureMethods, mldsaSignatureMethods)
 	supportedDigestMethods    = slices.Concat(defaultDigestMethods, sha1DigestMethods)
 )
 
@@ -1788,7 +1793,7 @@ const maxReceivedDebugLength = 1024
 
 // maxUntrustedValueLength is how much of a value that the other party chose freely, such as the Destination or the
 // Issuer of a message that is not yet authenticated, is kept in a debug message or an Event. A request on the
-// HTTP-Redirect binding is compressed, so without a limit a short query would put the whole of a 16 KiB request into
+// HTTP-Redirect binding is compressed, so without a limit a short query would put the whole of a 24 KiB request into
 // the log, once for each place that names the value. It is the longest entity ID (SAMLMeta §2.2.1), so that the
 // Issuer of a service provider is never cut.
 const maxUntrustedValueLength = 1024

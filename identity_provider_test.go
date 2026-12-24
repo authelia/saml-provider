@@ -908,7 +908,7 @@ func TestIDPRejectDecompressionBomb(t *testing.T) {
 		"SAMLRequest": {encoded},
 	}.Encode(), nil)
 	_, err = NewIdpAuthnRequest(&test.IDP, r)
-	assert.Equal(t, errorDebug(err), "request exceeds the limit of 16384 bytes")
+	assert.Equal(t, errorDebug(err), "request exceeds the limit of 24576 bytes")
 }
 
 func TestIDPHTTPCanHandleSSORequest(t *testing.T) {
