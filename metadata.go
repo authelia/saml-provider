@@ -56,9 +56,7 @@ type EntitiesDescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler].
 func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias EntitiesDescriptor
-
-	if err := d.DecodeElement((*Alias)(m), unqualified(start)); err != nil {
+	if err := d.DecodeElement((*entitiesDescriptorElement)(m), unqualified(start)); err != nil {
 		return err
 	}
 
@@ -139,9 +137,7 @@ func (m *AdditionalMetadataLocation) UnmarshalXML(d *xml.Decoder, start xml.Star
 
 // UnmarshalXML implements [xml.Unmarshaler].
 func (m *EntityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type Alias EntityDescriptor
-
-	if err := d.DecodeElement((*Alias)(m), unqualified(start)); err != nil {
+	if err := d.DecodeElement((*entityDescriptorElement)(m), unqualified(start)); err != nil {
 		return err
 	}
 
@@ -158,6 +154,11 @@ type Organization struct {
 	OrganizationNames        []LocalizedName `xml:"OrganizationName"`
 	OrganizationDisplayNames []LocalizedName `xml:"OrganizationDisplayName"`
 	OrganizationURLs         []LocalizedURI  `xml:"OrganizationURL"`
+}
+
+// UnmarshalXML implements [xml.Unmarshaler].
+func (m *Organization) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	return d.DecodeElement((*organizationElement)(m), unqualified(start))
 }
 
 // LocalizedName represents the SAML type localizedNameType.
@@ -200,9 +201,7 @@ type ContactPerson struct {
 // UnmarshalXML implements [xml.Unmarshaler]. The contactType and the remd:contactType attributes have the same
 // local name, and each is only read from its own namespace.
 func (m *ContactPerson) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias ContactPerson
-
-	if err := d.DecodeElement((*alias)(m), unqualified(start)); err != nil {
+	if err := d.DecodeElement((*contactPersonElement)(m), unqualified(start)); err != nil {
 		return err
 	}
 
@@ -262,7 +261,7 @@ func (m ExtensionRoleDescriptor) MarshalXML(e *xml.Encoder, start xml.StartEleme
 
 // UnmarshalXML implements [xml.Unmarshaler].
 func (m *ExtensionRoleDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	if err := d.DecodeElement(&m.RoleDescriptor, unqualified(start)); err != nil {
+	if err := d.DecodeElement((*roleDescriptorElement)(&m.RoleDescriptor), unqualified(start)); err != nil {
 		return err
 	}
 
@@ -329,9 +328,7 @@ type KeyDescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
 func (m *KeyDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias KeyDescriptor
-
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	return d.DecodeElement((*keyDescriptorElement)(m), unqualified(start))
 }
 
 // EncryptionMethod represents the md:EncryptionMethod element, of the xenc:EncryptionMethodType of XML
@@ -411,7 +408,7 @@ type KeyInfo struct {
 
 	// X509Data holds the certificates of the key. It is not written when it has none, as a ds:X509Data must not be
 	// empty (XML Signature §4.4.4).
-	X509Data X509Data `xml:"X509Data"`
+	X509Data X509Data `xml:"http://www.w3.org/2000/09/xmldsig# X509Data"`
 }
 
 // MarshalXML implements [xml.Marshaler]. It leaves out what the schema of XML Signature doesn't allow to be empty:
@@ -422,7 +419,7 @@ func (k KeyInfo) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 		XMLName   xml.Name   `xml:"http://www.w3.org/2000/09/xmldsig# KeyInfo"`
 		KeyNames  []string   `xml:"http://www.w3.org/2000/09/xmldsig# KeyName"`
 		KeyValues []KeyValue `xml:"http://www.w3.org/2000/09/xmldsig# KeyValue"`
-		X509Data  *X509Data  `xml:"X509Data,omitempty"`
+		X509Data  *X509Data  `xml:"http://www.w3.org/2000/09/xmldsig# X509Data,omitempty"`
 	}
 
 	out := keyInfo{KeyNames: k.KeyNames}
@@ -494,7 +491,7 @@ func (v RSAKeyValue) PublicKey() (*rsa.PublicKey, error) {
 // X509Data represents the ds:X509Data element of XML Signature §4.4.4. Only its certificates are kept.
 type X509Data struct {
 	XMLName          xml.Name          `xml:"http://www.w3.org/2000/09/xmldsig# X509Data"`
-	X509Certificates []X509Certificate `xml:"X509Certificate"`
+	X509Certificates []X509Certificate `xml:"http://www.w3.org/2000/09/xmldsig# X509Certificate"`
 }
 
 // X509Certificate represents the XMLSEC object of the same name.
@@ -675,9 +672,25 @@ type IDPSSODescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
 func (m *IDPSSODescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias IDPSSODescriptor
+	// encoding/xml can't set the XMLName of an embedded struct, so it is read here.
+	aux := struct {
+		XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:metadata IDPSSODescriptor"`
+		*idpSSODescriptorElement
+		*ssoDescriptorElement
+		*roleDescriptorElement
+	}{
+		idpSSODescriptorElement: (*idpSSODescriptorElement)(m),
+		ssoDescriptorElement:    (*ssoDescriptorElement)(&m.SSODescriptor),
+		roleDescriptorElement:   (*roleDescriptorElement)(&m.RoleDescriptor),
+	}
 
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	if err := d.DecodeElement(&aux, unqualified(start)); err != nil {
+		return err
+	}
+
+	m.XMLName = aux.XMLName
+
+	return nil
 }
 
 // SPSSODescriptor represents the SAML SPSSODescriptorType object.
@@ -694,9 +707,25 @@ type SPSSODescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
 func (m *SPSSODescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias SPSSODescriptor
+	// encoding/xml can't set the XMLName of an embedded struct, so it is read here.
+	aux := struct {
+		XMLName xml.Name `xml:"urn:oasis:names:tc:SAML:2.0:metadata SPSSODescriptor"`
+		*spSSODescriptorElement
+		*ssoDescriptorElement
+		*roleDescriptorElement
+	}{
+		spSSODescriptorElement: (*spSSODescriptorElement)(m),
+		ssoDescriptorElement:   (*ssoDescriptorElement)(&m.SSODescriptor),
+		roleDescriptorElement:  (*roleDescriptorElement)(&m.RoleDescriptor),
+	}
 
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	if err := d.DecodeElement(&aux, unqualified(start)); err != nil {
+		return err
+	}
+
+	m.XMLName = aux.XMLName
+
+	return nil
 }
 
 // checkIndex returns an error if the element has no index, or one that is not an xs:unsignedShort, as an indexed
@@ -738,13 +767,11 @@ type AttributeConsumingService struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. A service without a valid index is refused.
 func (m *AttributeConsumingService) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias AttributeConsumingService
-
 	if err := checkIndex(start); err != nil {
 		return err
 	}
 
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	return d.DecodeElement((*attributeConsumingServiceElement)(m), unqualified(start))
 }
 
 // RequestedAttribute represents the SAML RequestedAttribute object.
@@ -767,9 +794,13 @@ type AuthnAuthorityDescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
 func (m *AuthnAuthorityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias AuthnAuthorityDescriptor
-
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	return d.DecodeElement(&struct {
+		*authnAuthorityDescriptorElement
+		*roleDescriptorElement
+	}{
+		authnAuthorityDescriptorElement: (*authnAuthorityDescriptorElement)(m),
+		roleDescriptorElement:           (*roleDescriptorElement)(&m.RoleDescriptor),
+	}, unqualified(start))
 }
 
 // PDPDescriptor represents the SAML PDPDescriptor object.
@@ -784,9 +815,13 @@ type PDPDescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
 func (m *PDPDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias PDPDescriptor
-
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	return d.DecodeElement(&struct {
+		*pdpDescriptorElement
+		*roleDescriptorElement
+	}{
+		pdpDescriptorElement:  (*pdpDescriptorElement)(m),
+		roleDescriptorElement: (*roleDescriptorElement)(&m.RoleDescriptor),
+	}, unqualified(start))
 }
 
 // AttributeAuthorityDescriptor represents the SAML AttributeAuthorityDescriptor object.
@@ -803,9 +838,13 @@ type AttributeAuthorityDescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
 func (m *AttributeAuthorityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias AttributeAuthorityDescriptor
-
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	return d.DecodeElement(&struct {
+		*attributeAuthorityDescriptorElement
+		*roleDescriptorElement
+	}{
+		attributeAuthorityDescriptorElement: (*attributeAuthorityDescriptorElement)(m),
+		roleDescriptorElement:               (*roleDescriptorElement)(&m.RoleDescriptor),
+	}, unqualified(start))
 }
 
 // AffiliationDescriptor represents the SAML AffiliationDescriptor object.
@@ -823,7 +862,5 @@ type AffiliationDescriptor struct {
 
 // UnmarshalXML implements [xml.Unmarshaler]. Only the attributes that are in no namespace are those of SAML.
 func (m *AffiliationDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type alias AffiliationDescriptor
-
-	return d.DecodeElement((*alias)(m), unqualified(start))
+	return d.DecodeElement((*affiliationDescriptorElement)(m), unqualified(start))
 }
