@@ -12,7 +12,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/url"
 	"slices"
 	"strings"
@@ -35,6 +34,9 @@ type signaturePolicy struct {
 	// ignoreCertificateValidityPeriod is whether the key of a certificate that is expired or not yet valid
 	// verifies a signature.
 	ignoreCertificateValidityPeriod bool
+
+	// acceptDERSignatures is whether an ECDSA signature may be in DER, as well as the r||s of XML Signature.
+	acceptDERSignatures bool
 
 	// clock gives the time that a certificate must be valid at, which is that of the system if it is nil.
 	clock Clock
@@ -156,6 +158,7 @@ func (idp *IdentityProvider) signaturePolicy(ctx context.Context, metadata *Enti
 	}
 
 	policy.ignoreCertificateValidityPeriod = idp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
+	policy.acceptDERSignatures = idp.Config.GetAcceptDERSignatures(ctx)
 	policy.clock = idp.Config.GetClock(ctx)
 
 	if metadata != nil {
@@ -577,7 +580,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 			continue
 		}
 
-		if verifyDigest(key.publicKey, method, digest, signature) {
+		if verifyDigest(key.publicKey, method, digest, signature, policy.acceptDERSignatures) {
 			return nil
 		}
 	}
@@ -586,8 +589,8 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 }
 
 // verifyDigest returns true if signature is valid for digest under the signature method, which must be one for the
-// type of the key.
-func verifyDigest(public crypto.PublicKey, method dsig.SignatureMethod, digest, signature []byte) bool {
+// type of the key. An ECDSA signature is r||s, or as well in DER if acceptDER is set.
+func verifyDigest(public crypto.PublicKey, method dsig.SignatureMethod, digest, signature []byte, acceptDER bool) bool {
 	if dsig.PublicKeyAlgorithm(public) != method.PublicKeyAlgorithm {
 		return false
 	}
@@ -596,15 +599,8 @@ func verifyDigest(public crypto.PublicKey, method dsig.SignatureMethod, digest, 
 	case *rsa.PublicKey:
 		return rsa.VerifyPKCS1v15(key, method.Hash, digest, signature) == nil
 	case *ecdsa.PublicKey:
-		// XML Signature §6.4.3 specifies r||s, so any other length is rejected.
-		size := (key.Curve.Params().BitSize + 7) / 8
-		if len(signature) == 2*size {
-			r := new(big.Int).SetBytes(signature[:size])
-			s := new(big.Int).SetBytes(signature[size:])
-
-			return ecdsa.Verify(key, digest, r, s)
-		}
+		return dsig.VerifyECDSA(key, digest, signature, acceptDER) == nil
+	default:
+		return false
 	}
-
-	return false
 }

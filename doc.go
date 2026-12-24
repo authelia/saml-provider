@@ -1426,6 +1426,15 @@
 // which is nil for a ds:KeyValue, and is asked before anything is encrypted to any key. This policy doesn't apply to
 // the signing keys of SPs, which have their own, described below.
 //
+// # Identity Provider: ECDSA signatures in DER
+//
+// XML Signature 1.1 §6.4.3 has an ECDSA signature be r||s, and the IdP signs with that and by default accepts nothing
+// else. Some SPs write DER instead: those that sign with goxmldsig, and OpenSAML on the HTTP-Redirect and
+// HTTP-POST-SimpleSign bindings. To accept both from every SP, set [IdentityProviderConfig.AcceptDERSignatures]. To
+// accept DER from one SP only, wrap the [IdentityProviderConfig] in a type of your own whose GetAcceptDERSignatures
+// returns true if [ServiceProviderFromContext] is that SP. It applies to an XML signature and to one of either of those
+// bindings, but not to a [MetadataVerifier], or to a [ServiceProvider], which only accepts r||s.
+//
 // # Identity Provider: SP signing key policy
 //
 // By default the IdP doesn't trust an RSA signing key of an SP shorter than 2048 bits (SAML2Int SDP-MD06) or an elliptic
