@@ -900,7 +900,18 @@
 // presented again is answered with Requester and RequestDenied. A request that a login form re-presents is not a
 // replay. The default store is a bounded [MemoryReplayStore] that is private to the process, so an IdP which runs as
 // several instances must set a [ReplayStore] they share, and the same MaxClockSkew on each. If the store fails or is
-// full the request is refused.
+// full the request is refused. An [AuthnRequest] need not be signed, so a user can make any number of them: the default
+// store holds at most [MemoryReplayStore.PrincipalLimit] for one user, whose requests alone are refused past it. A store
+// of your own that has a fixed capacity should implement [PrincipalReplayStore] to do the same.
+//
+// This library is responsible for counting the requests of each user and refusing those past the limit. The application is
+// responsible for saying who the user is, in the [Session] that its [SessionProvider] returns. The library counts by the
+// first of [Session.PrincipalKey], [Session.SubjectID], [Session.UserName], [Session.NameID] and [Session.ID] that is
+// set, so the application must make sure that this one is the same each time the user logs in, and is not shared with
+// another user. PrincipalKey is the one to set for this. The library can't tell whether the value is stable, and doesn't
+// report one that isn't: with only an ID or a transient NameID every login has a limit of its own, and a Session that
+// sets none of them has no limit. The library doesn't limit how often a user logs in or how many requests an endpoint
+// receives, which is also left to the application.
 //
 // # Identity Provider: Encrypt Assertion
 //
