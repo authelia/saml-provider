@@ -57,6 +57,9 @@ type Session struct {
 	// directory, which is never stated. It must never change for a principal and never be given to another.
 	// PersistentNameIDProvider derives its identifiers from it when it is set, before SubjectID, so that the scope
 	// of the subject-id can change without changing a persistent NameID (SAMLCore §8.3.7).
+	//
+	// It is also what the limit of a PrincipalReplayStore is counted by. If it is empty that is the first of SubjectID,
+	// UserName, NameID and ID that is set, and the application is responsible for that being the same at every login.
 	PrincipalKey string
 
 	Groups                []string
