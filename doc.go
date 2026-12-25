@@ -656,7 +656,8 @@
 // service is the one named by the AttributeConsumingServiceIndex of the request, or else the default by SAMLMeta §2.4.4
 // as changed by errata E87. An index that names no service releases nothing. A requested attribute matches by Name,
 // compared exactly, and a compatible NameFormat, where a missing format is unspecified (errata E89) and unspecified
-// matches any format. FriendlyName is ignored. If the RequestedAttribute lists values, only those values are released.
+// matches any format. FriendlyName is ignored, unless DefaultAttributeReleasePolicy{MatchFriendlyName: true} matches one
+// that has no Name by it. If the RequestedAttribute lists values, only those values are released.
 // An SP may also request the email, common name, given name, surname or user name of the user under a name of its own,
 // such as email or first_name, in the basic or unspecified format, and these are omitted when the session has no value.
 // Set [IdentityProviderConfig.AttributeReleasePolicy] to decide differently for each SP, for example to release
