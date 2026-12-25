@@ -361,8 +361,9 @@ func (idp *IdentityProvider) BackChannelLogout(ctx context.Context, sessions []*
 // BackChannelLogoutParticipant sends participant, such as one that BackChannelLogout did not log out, a new
 // LogoutRequest over SOAP, as BackChannelLogout does, and returns it with the Outcome and Reason of that request. Its
 // NameID, NameIDEncrypted and SessionIndexes are sent as they are, whatever its Outcome, Reason and RequestID were. The
-// request expires after LogoutStateLifetime, as the requests of a logout do. Nothing is closed, ended or saved, and
-// the logout is reported to the Observer as BackChannelLogout reports one.
+// request expires after LogoutStateLifetime, or at the NotOnOrAfter of the participant if that is later, as the requests
+// of a logout do. Nothing is closed, ended or saved, and the logout is reported to the Observer as BackChannelLogout
+// reports one.
 func (idp *IdentityProvider) BackChannelLogoutParticipant(ctx context.Context, participant LogoutParticipant) LogoutParticipant {
 	participant.Outcome, participant.Reason, participant.RequestID = LogoutOutcomePending, "", ""
 

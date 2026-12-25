@@ -133,11 +133,18 @@ func (idp *IdentityProvider) makeLogoutRequest(r *http.Request, state *LogoutSta
 		nameID.SPProvidedID = alias
 	}
 
+	// SAMLCore §3.7.3.2: a service provider may forget the request once it has expired, and must then no longer accept
+	// an assertion for the session.
+	expires := state.ExpireTime
+	if p.NotOnOrAfter.After(expires) {
+		expires = p.NotOnOrAfter
+	}
+
 	request := &LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: idp.now(requestContext(r))},
-		NotOnOrAfter: &RelaxedTime{Time: state.ExpireTime},
+		NotOnOrAfter: &RelaxedTime{Time: expires},
 		Destination:  endpoint.Location,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",

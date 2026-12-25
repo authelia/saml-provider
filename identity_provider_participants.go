@@ -18,6 +18,10 @@ type SessionParticipant struct {
 	SessionIndex            string
 	IssueInstant            time.Time
 
+	// NotOnOrAfter is the latest NotOnOrAfter of the assertion. A LogoutRequest to the service provider doesn't expire
+	// before it (SAMLCore §3.7.3.2). If it is zero, the request expires after LogoutStateLifetime.
+	NotOnOrAfter time.Time
+
 	// NameIDEncrypted is whether the NameID was asserted as an EncryptedID. A LogoutRequest to the service
 	// provider then identifies the principal with an EncryptedID too, so that the identifier which was kept
 	// from intermediaries at login isn't shown to them at logout.
@@ -76,10 +80,31 @@ func (req *IdpAuthnRequest) sessionParticipant() (*SessionParticipant, error) {
 		NameID:                  *req.Assertion.Subject.NameID,
 		SessionIndex:            req.Assertion.AuthnStatements[0].SessionIndex,
 		IssueInstant:            req.Now,
+		NotOnOrAfter:            assertionNotOnOrAfter(req.Assertion),
 		NameIDEncrypted:         req.nameIDEncrypted,
 
 		IdentityProviderEntityID: req.IDP.entityID(requestContext(req.HTTPRequest)),
 	}, nil
+}
+
+// assertionNotOnOrAfter returns the latest NotOnOrAfter of the Conditions and the subject confirmations of assertion, or
+// zero if it has none.
+func assertionNotOnOrAfter(assertion *Assertion) time.Time {
+	var latest time.Time
+
+	if assertion.Conditions != nil {
+		latest = assertion.Conditions.NotOnOrAfter.Time
+	}
+
+	if assertion.Subject != nil {
+		for _, confirmation := range assertion.Subject.SubjectConfirmations {
+			if data := confirmation.SubjectConfirmationData; data != nil && data.NotOnOrAfter.After(latest) {
+				latest = data.NotOnOrAfter.Time
+			}
+		}
+	}
+
+	return latest
 }
 
 // PublishResponse calls publish, which must send ResponseEl to the browser. If ResponseEl carries an assertion made
