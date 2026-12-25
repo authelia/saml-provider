@@ -312,8 +312,16 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return writeSOAPResponse(w, nil, el)
 	}
 
-	binding, location := req.sp.logoutResponseEndpoint(req.binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding)
+	bindings := []string{req.binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding}
+
+	binding, location := req.sp.logoutResponseEndpoint(bindings...)
 	if location == "" {
+		for _, binding = range bindings {
+			if err = req.sp.noIDPEndpoint("SingleLogoutService", binding); errors.Is(err, ErrInsecureEndpoint) {
+				return err
+			}
+		}
+
 		return errors.New("the metadata of the identity provider has no SingleLogoutService that a LogoutResponse can be sent to")
 	}
 
@@ -354,7 +362,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 
 // logoutResponseEndpoint returns the first of bindings that the identity provider has a SingleLogoutService for, and the
 // location there that receives responses, which is the ResponseLocation if there is one (SAMLMeta §2.2.2). They are
-// empty if there is none.
+// empty if there is none that AllowInsecureIdentityProviderEndpoints allows.
 func (sp *ServiceProvider) logoutResponseEndpoint(bindings ...string) (binding, location string) {
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
@@ -364,8 +372,9 @@ func (sp *ServiceProvider) logoutResponseEndpoint(bindings ...string) (binding, 
 	for _, binding = range bindings {
 		for _, descriptor := range metadata.IDPSSODescriptors {
 			for _, endpoint := range descriptor.SingleLogoutServices {
-				if endpoint.Binding == binding {
-					return binding, endpointResponseLocation(endpoint)
+				location = endpointResponseLocation(endpoint)
+				if endpoint.Binding == binding && sp.checkIDPEndpoint(location) == nil {
+					return binding, location
 				}
 			}
 		}

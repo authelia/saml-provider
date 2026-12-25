@@ -78,6 +78,44 @@ func errNoIDPEndpoint(service, binding string) error {
 	return fmt.Errorf("the metadata of the identity provider has no %s for the binding %s", service, binding)
 }
 
+// noIDPEndpoint is errNoIDPEndpoint for an endpoint that a user is sent to, or an error that wraps ErrInsecureEndpoint
+// if there is one that is only not used because it is insecure.
+func (sp *ServiceProvider) noIDPEndpoint(service, binding string) error {
+	for _, descriptor := range sp.IDPMetadata.IDPSSODescriptors {
+		endpoints := descriptor.SingleSignOnServices
+		if service == "SingleLogoutService" {
+			endpoints = descriptor.SingleLogoutServices
+		}
+
+		for _, endpoint := range endpoints {
+			if endpoint.Binding != binding {
+				continue
+			}
+
+			if err := sp.checkIDPEndpoint(endpoint.Location); err != nil {
+				return err
+			}
+
+			if err := sp.checkIDPEndpoint(endpointResponseLocation(endpoint)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return errNoIDPEndpoint(service, binding)
+}
+
+// checkIDPEndpoint returns an error that wraps ErrInsecureEndpoint unless location, which a user is sent to, is an
+// absolute https URL, an http URL that is on a loopback host or that AllowInsecureIdentityProviderEndpoints allows, or
+// empty, as it is for a message that is not sent to an endpoint of the metadata.
+func (sp *ServiceProvider) checkIDPEndpoint(location string) error {
+	if location == "" || isSecureEndpointLocation(location) || sp.AllowInsecureIdentityProviderEndpoints && endpointScheme(location) == "http" {
+		return nil
+	}
+
+	return fmt.Errorf("cannot send the user to %q: %w", location, ErrInsecureEndpoint)
+}
+
 // currentIdentityProvider returns metadata without the identity provider, authentication authority and attribute
 // authority descriptors that have expired at now, or ErrIDPMetadataExpired if the metadata has, or no identity provider
 // descriptor is left. Metadata that never had one of those is not refused for it.

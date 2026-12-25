@@ -196,7 +196,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 			return
 		}
 
-		internalServerError(w, r, cannotStartAuthFlow, errors.New("the identity provider has no single sign-on service for the binding"))
+		internalServerError(w, r, cannotStartAuthFlow, errors.New("the identity provider has no single sign-on service for the binding that is https"))
 
 		return
 	}

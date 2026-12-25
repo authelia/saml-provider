@@ -1859,6 +1859,10 @@
 // validUntil of two days by default, so an SP that loads that once stops working after two days.
 // AllowExpiredIDPMetadata is the opt-out: keys that the IdP has withdrawn then stay trusted.
 //
+// Endpoints: SAMLProfiles §4.1.3.3 and §4.4.3 recommend TLS where a user is sent to the IdP, so a SingleSignOnService or
+// SingleLogoutService that is neither https nor http on a loopback host is passed over for the next one. If there is no
+// other the error wraps [ErrInsecureEndpoint]. AllowInsecureIdentityProviderEndpoints allows any http URL, only for testing.
+//
 // Metadata that refreshes itself: [IdentityProviderMetadataResolver] loads the metadata from a URL or a File and keeps
 // it fresh, for [ServiceProvider.IDPMetadataProvider] or the field of the same name of samlsp.Options, as the example
 // of [NewIdentityProviderMetadataResolver] shows.

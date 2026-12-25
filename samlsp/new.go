@@ -113,6 +113,10 @@ type Options struct {
 	// resolved over plain http.
 	AllowInsecureArtifactResolution bool
 
+	// AllowInsecureIdentityProviderEndpoints sets the saml.ServiceProvider field of the same name, which allows a user to
+	// be sent to the identity provider over plain http.
+	AllowInsecureIdentityProviderEndpoints bool
+
 	// AllowLongRelayState sets the saml.ServiceProvider field of the same name, which allows RelayStateFunc to return more
 	// than saml.MaxRelayStateLength bytes.
 	AllowLongRelayState bool
@@ -359,6 +363,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 
 		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
 		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
+		AllowInsecureIdentityProviderEndpoints: opts.AllowInsecureIdentityProviderEndpoints,
 		AllowLongRelayState:                    opts.AllowLongRelayState,
 		SendUnsignedAuthnRequests:              opts.SendUnsignedAuthnRequests,
 		AllowUnsignedLogoutResponse:            opts.AllowUnsignedLogoutResponse,
