@@ -1,19 +1,19 @@
-<samlp:Response xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:xs="http://www.w3.org/2001/XMLSchema" ID="id-484a4c4e50525456585a5c5e60626466686a6c6e" InResponseTo="id-00020406080a0c0e10121416181a1c1e" Version="2.0" IssueInstant="2015-12-01T01:57:09Z" Destination="https://gitlab.example.com/users/auth/saml/callback">
+<samlp:Response xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:xs="http://www.w3.org/2001/XMLSchema" ID="id-50525456585a5c5e60626466686a6c6e70727476" InResponseTo="id-00020406080a0c0e10121416181a1c1e" Version="2.0" IssueInstant="2015-12-01T01:57:09Z" Destination="https://gitlab.example.com/users/auth/saml/callback">
   <saml:Issuer Format="urn:oasis:names:tc:SAML:2.0:nameid-format:entity">https://idp.example.com/saml/metadata</saml:Issuer>
   <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
     <ds:SignedInfo>
       <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
       <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
-      <ds:Reference URI="#id-484a4c4e50525456585a5c5e60626466686a6c6e">
+      <ds:Reference URI="#id-50525456585a5c5e60626466686a6c6e70727476">
         <ds:Transforms>
           <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
           <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
         </ds:Transforms>
         <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-        <ds:DigestValue>YS4IqbhZdq98pZ7gocwm60EPCAZK0VsQc4vBC0A8iKk=</ds:DigestValue>
+        <ds:DigestValue>sBuPWLMSQzHPQqMboyvRPY4xDaXtYZNYr7Mf2wlwaLU=</ds:DigestValue>
       </ds:Reference>
     </ds:SignedInfo>
-    <ds:SignatureValue>BMvr1sP7lqdf67mUXfQ7PuGUMp968zS6HIndwKz4DHIZ9uSdxj0mHpOYclTFunRHHVC3+MLmavJTgoaSUc0lussiVWfZBTmKRkqjv1F1geL6a2fOPAfThMn7maKI7S9UtQ70PNytpOuPF6Py7MvGubtVeqx02mDJ7oPqQT4kT5I=</ds:SignatureValue>
+    <ds:SignatureValue>mHcY8l1NBcTc0kHINcwDRwXtyNEGWHECKpDBf38m1fxNNQD6GBKT/G9W7tsuu/AyAgbiT/ZKs23/6URwxNm5BEjZqI3c5ddCqAo+ZavoH9lPi/f6LW3JBIgYZZ3phZRcMt/S9W1/RScjUqm6hAvVU3cU//ngshlgZpwLAEJ5gDQ=</ds:SignatureValue>
     <ds:KeyInfo>
       <ds:X509Data>
         <ds:X509Certificate>MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UECAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoXDTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28xEjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTvSPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gfnqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90DvTLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ==</ds:X509Certificate>
@@ -35,10 +35,10 @@
             <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
           </ds:Transforms>
           <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-          <ds:DigestValue>QN9+88pYyeCaS0AnOGT/xcyDHVoA68NxpmKtKYT6mbk=</ds:DigestValue>
+          <ds:DigestValue>4z39pB11UigMHPfUGWx0D3JBjh2Xcj1DcIVBe1jI4QA=</ds:DigestValue>
         </ds:Reference>
       </ds:SignedInfo>
-      <ds:SignatureValue>goGEruebKIzTttwdspyJ17yKHUbBightcQ2qQOINILLqEYXJX+LvP2Hkdf9U1/9s7Dsrx9TqnzEMxpPHKt3IkeZ39jsLkNHVenvDFZl2ru/XSQcMqjm5hcJ+bjPbiN8KpdQaaHKO64De8YV30bIIfqnIvtGifJEbwI3Oc5i6g2o=</ds:SignatureValue>
+      <ds:SignatureValue>Xwd6PaX8OJ8vrMOWUlcYu5tZt+hsZNlEAFNQGKnieYlY0fSrUX9RM9SvJKByVNoAp54rLkRahEjn+piA5xA13f1JvmhpqCsu1Iw8mgG10bWnJcLZWpCKcLUuiv/7sR7CRxK73M3J0/O2rhQgtdmaB0FvcmMePJUYAEC4s/Jl6Bo=</ds:SignatureValue>
       <ds:KeyInfo>
         <ds:X509Data>
           <ds:X509Certificate>MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UECAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoXDTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28xEjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTvSPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gfnqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90DvTLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ==</ds:X509Certificate>
@@ -46,7 +46,7 @@
       </ds:KeyInfo>
     </ds:Signature>
     <saml:Subject>
-      <saml:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:transient" NameQualifier="https://idp.example.com/saml/metadata" SPNameQualifier="https://gitlab.example.com/users/auth/saml/metadata">KCosLjAyNDY4Ojw-QEJERg</saml:NameID>
+      <saml:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:transient" NameQualifier="https://idp.example.com/saml/metadata" SPNameQualifier="https://gitlab.example.com/users/auth/saml/metadata">KCosLjAyNDY4Ojw-QEJERkhKTE4</saml:NameID>
       <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
         <saml:SubjectConfirmationData InResponseTo="id-00020406080a0c0e10121416181a1c1e" NotOnOrAfter="2015-12-01T01:58:39Z" Recipient="https://gitlab.example.com/users/auth/saml/callback"/>
       </saml:SubjectConfirmation>

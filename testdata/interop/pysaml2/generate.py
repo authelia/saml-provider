@@ -200,17 +200,17 @@ SUBJECT_TEMPLATES = {
 
 
 def _encryption_certificate(metadata_path):
-    """Returns, in PEM, the certificate of the encryption key that identity provider metadata publishes."""
+    """Returns, in PEM, the certificate of the encryption key that every role of identity provider metadata publishes."""
     root = ElementTree.parse(metadata_path).getroot()
-    certificates = [
-        kd.find(f".//{{{DS}}}X509Certificate").text
+    certificates = {
+        "".join(kd.find(f".//{{{DS}}}X509Certificate").text.split())
         for kd in root.iter(f"{{{MD}}}KeyDescriptor")
         if kd.get("use") == "encryption"
-    ]
+    }
     if len(certificates) != 1:
         raise RuntimeError(f"{metadata_path}: expected one encryption certificate, found {len(certificates)}")
 
-    body = "".join(certificates[0].split())
+    body = certificates.pop()
     lines = [body[i : i + 64] for i in range(0, len(body), 64)]
     return "-----BEGIN CERTIFICATE-----\n" + "\n".join(lines) + "\n-----END CERTIFICATE-----\n"
 

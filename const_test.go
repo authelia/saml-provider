@@ -336,7 +336,7 @@ const hostileMarker = "HOSTILE-MARKER"
 
 const holderOfKeyMethod = "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key"
 
-const testTransientNameID = "KCosLjAyNDY4Ojw-QEJERg"
+const testTransientNameID = "KCosLjAyNDY4Ojw-QEJERkhKTE4"
 
 const interopRequesterHeader = "X-Interop-Requester"
 
