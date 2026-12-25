@@ -79,6 +79,7 @@ func TestSPAnswersLogoutOverSOAP(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, _, _ := newSOAPLogoutFixture(t, nil)
 			f.b.SignatureMethod = ""
+			f.b.SendUnsignedAuthnRequests = true
 
 			var ended []*LogoutRequest
 
@@ -487,6 +488,7 @@ func logoutReceiver(t *testing.T) (*IdentityProviderTest, *ServiceProvider) {
 
 	test, _ := logoutTestIDP(t)
 	test.SP.SignatureMethod = ""
+	test.SP.SendUnsignedAuthnRequests = true
 
 	return test, &ServiceProvider{
 		Clock:           testClock{},
@@ -525,6 +527,7 @@ func sendLogoutRequest(t *testing.T, peer *ServiceProvider, binding string, requ
 		sent := *peer
 		if sent.Key == nil {
 			sent.SignatureMethod = ""
+			sent.SendUnsignedAuthnRequests = true
 		}
 
 		u, err := request.Redirect("relay", &sent)

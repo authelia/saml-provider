@@ -88,14 +88,16 @@ func TestOptionsAllowLongRelayState(t *testing.T) {
 
 func TestOptionsCompatibility(t *testing.T) {
 	testCases := []struct {
-		name        string
-		have        Options
-		unsigned    bool
-		acceptedDER bool
+		name         string
+		have         Options
+		unsigned     bool
+		acceptedDER  bool
+		sentUnsigned bool
 	}{
 		{name: "ShouldBeStrictByDefault"},
 		{name: "ShouldAllowUnsignedLogoutResponse", have: Options{AllowUnsignedLogoutResponse: true}, unsigned: true},
 		{name: "ShouldAcceptDERSignatures", have: Options{AcceptDERSignatures: true}, acceptedDER: true},
+		{name: "ShouldSendUnsignedAuthnRequests", have: Options{SendUnsignedAuthnRequests: true}, sentUnsigned: true},
 	}
 
 	for _, tc := range testCases {
@@ -104,6 +106,7 @@ func TestOptionsCompatibility(t *testing.T) {
 
 			assert.Equal(t, tc.unsigned, actual.AllowUnsignedLogoutResponse)
 			assert.Equal(t, tc.acceptedDER, actual.AcceptDERSignatures)
+			assert.Equal(t, tc.sentUnsigned, actual.SendUnsignedAuthnRequests)
 		})
 	}
 }

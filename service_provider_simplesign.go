@@ -39,8 +39,8 @@ func (sp *ServiceProvider) MakePostSimpleSignAuthenticationRequest(relayState st
 }
 
 // PostSimpleSign returns an HTML form for the HTTP-POST-SimpleSign binding with the request, as PostWithNonce does for
-// the HTTP-POST binding. If the service provider has a SignatureMethod the message is signed in the form together with
-// relayState (SimpleSign §2.5), and otherwise it isn't, as it is optional (SimpleSign §2.4). A signature that the request
+// the HTTP-POST binding. The message is signed in the form together with relayState (SimpleSign §2.5), unless the
+// service provider has no Key or sets SendUnsignedAuthnRequests, as it is optional (SimpleSign §2.4). A signature that the request
 // has is kept, so that a receiver which takes the form for one of the HTTP-POST binding can verify that.
 // It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
 func (r *AuthnRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
@@ -50,9 +50,9 @@ func (r *AuthnRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProvi
 
 	var signingContext *dsig.SigningContext
 
-	if sp != nil && sp.SignatureMethod != "" {
+	if sp != nil && sp.signsAuthnRequests() {
 		var err error
-		if signingContext, err = GetSigningContext(sp); err != nil {
+		if signingContext, err = sp.defaultSigningContext(); err != nil {
 			return nil, err
 		}
 	}

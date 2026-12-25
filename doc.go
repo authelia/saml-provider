@@ -1649,8 +1649,9 @@
 // fields. samlsp uses it for an IdP that has neither HTTP Redirect nor HTTP POST, or for an [AuthnRequest] if
 // Middleware.Binding is set to it.
 //
-// An AuthnRequest is only signed if SignatureMethod is set. Otherwise it is still sent to the endpoint of this binding,
-// with no SigAlg or Signature field. Logout messages are signed whenever the SP has a Key.
+// An AuthnRequest is signed whenever the SP has a Key, unless [ServiceProvider.SendUnsignedAuthnRequests] is set (see
+// "Signed requests" below). Otherwise it is still sent to the endpoint of this binding, with no SigAlg or Signature field.
+// Logout messages are signed whenever the SP has a Key.
 //
 // # Service Provider: SOAP
 //
@@ -1755,6 +1756,12 @@
 // so an SP which runs as several instances, or which makes a ServiceProvider for each request, must set a [ReplayStore]
 // they share, with samlsp.Options.ReplayStore for the middleware, and the same MaxClockSkew on each. If the store fails
 // or is full the assertion is refused. Artifacts are recorded too, see Service Provider: HTTP Artifact.
+//
+// # Service Provider: Signed requests
+//
+// An AuthnRequest is signed whenever [ServiceProvider] has a Key, as SAMLCore §3.4.1 recommends, with the default
+// algorithm for the key or the SignatureMethod that is set. The IdP must have the certificate, which the metadata lists.
+// [ServiceProvider.SendUnsignedAuthnRequests] sends requests without one.
 //
 // # Service Provider: ECDSA signatures
 //

@@ -244,6 +244,7 @@ func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTes
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	test.SP.MetadataURL = test.Config().MetadataURL
 
 	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")

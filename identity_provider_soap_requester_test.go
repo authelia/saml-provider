@@ -47,6 +47,7 @@ func TestVerifySOAPRequesterTransportAuthentication(t *testing.T) {
 			sp := test.SP
 			if !tc.signed {
 				sp.SignatureMethod = ""
+				sp.SendUnsignedAuthnRequests = true
 			}
 
 			if tc.forged {

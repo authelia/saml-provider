@@ -153,6 +153,7 @@ func TestServiceProviderMLDSAKeyNeedsSignatureMethod(t *testing.T) {
 		require.ErrorContains(t, err, "ServiceProvider.SignatureMethod must be set to \""+dsig.MLDSASignatureMethod(key.PublicKey())+"\"")
 
 		sp.SignatureMethod = dsig.MLDSASignatureMethod(key.PublicKey())
+		sp.SendUnsignedAuthnRequests = false
 		_, err = sp.defaultSigningContext()
 		require.NoError(t, err)
 	}

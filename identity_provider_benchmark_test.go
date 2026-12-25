@@ -131,6 +131,7 @@ func benchmarkSignedRequest(b *testing.B, sp *ServiceProvider) string {
 
 	unsigned := *sp
 	unsigned.SignatureMethod = ""
+	unsigned.SendUnsignedAuthnRequests = true
 
 	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(b, err)

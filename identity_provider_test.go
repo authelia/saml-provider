@@ -1029,6 +1029,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
 		IDPMetadata: &EntityDescriptor{},
 
+		SendUnsignedAuthnRequests:              true,
 		IgnoreSigningCertificateValidityPeriod: true,
 	}
 

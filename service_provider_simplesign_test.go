@@ -248,6 +248,7 @@ func TestSPSendsUnsignedSimpleSignAuthnRequest(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SignatureMethod = ""
+	test.SP.SendUnsignedAuthnRequests = true
 
 	form, err := test.SP.MakePostSimpleSignAuthenticationRequest("relay")
 	require.NoError(t, err)

@@ -156,6 +156,7 @@ func TestSPAttributeQueryHidesAnEncryptedNameID(t *testing.T) {
 func TestSPWithoutAKeySendsAnUnsignedAttributeQuery(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	f.sp.Key, f.sp.SignatureMethod = nil, ""
+	f.sp.SendUnsignedAuthnRequests = true
 
 	query, err := f.sp.MakeAttributeQuery(f.nameID)
 	require.NoError(t, err)

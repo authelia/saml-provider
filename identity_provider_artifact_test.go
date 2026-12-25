@@ -225,6 +225,7 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 			useSessionProvider(&test.IDP, session(""))
 
 			test.SP.SignatureMethod = ""
+			test.SP.SendUnsignedAuthnRequests = true
 
 			w, _ := serveSSOModified(t, test, func(request *AuthnRequest) {
 				request.ProtocolBinding = HTTPArtifactBinding
@@ -251,6 +252,7 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 			assert.Equal(t, store.Len(), 2)
 
 			test.SP.SignatureMethod = signatureMethod
+			test.SP.SendUnsignedAuthnRequests = false
 
 			useSessionProvider(&test.IDP, session("alice"))
 
@@ -1033,6 +1035,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				unsigned := f.test.SP
 				unsigned.SignatureMethod = ""
+				unsigned.SendUnsignedAuthnRequests = true
 
 				return artifactResolvePost(t, &unsigned, f.artifact, nil)
 			},

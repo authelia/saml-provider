@@ -18,7 +18,7 @@ import (
 )
 
 func TestServeMetadataIsSigned(t *testing.T) {
-	for name, signRequest := range map[string]bool{"signed requests": true, "unsigned requests": false} {
+	for name, unsigned := range map[string]bool{"signed requests": false, "unsigned requests": true} {
 		t.Run(name, func(t *testing.T) {
 			pair := newEncryptionPair(t)
 
@@ -26,7 +26,8 @@ func TestServeMetadataIsSigned(t *testing.T) {
 				URL:         mustParseURL("https://sp.example.com/"),
 				Key:         pair.Key.(crypto.Signer),
 				Certificate: pair.Certificate,
-				SignRequest: signRequest,
+
+				SendUnsignedAuthnRequests: unsigned,
 			})
 			require.NoError(t, err)
 

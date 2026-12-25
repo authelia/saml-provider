@@ -121,6 +121,7 @@ func TestIDPAcceptsUnsignedRequestFromServiceProviderWithWeakKey(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.Config().SigningKeyEnforcer = nil
 	test.SP.SignatureMethod = ""
+	test.SP.SendUnsignedAuthnRequests = true
 
 	assert.NoError(t, validateURL(t, test, signedRedirectURL(t, test).String()))
 }

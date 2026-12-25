@@ -23,16 +23,16 @@ import (
 
 // Options represents the parameters for creating a new middleware.
 type Options struct {
-	EntityID              string
-	URL                   url.URL
-	Key                   crypto.Signer
-	Certificate           *x509.Certificate
-	Intermediates         []*x509.Certificate
-	HTTPClient            *http.Client
-	AllowIDPInitiated     bool
-	DefaultRedirectURI    string
-	IDPMetadata           *saml.EntityDescriptor
-	SignRequest           bool
+	EntityID           string
+	URL                url.URL
+	Key                crypto.Signer
+	Certificate        *x509.Certificate
+	Intermediates      []*x509.Certificate
+	HTTPClient         *http.Client
+	AllowIDPInitiated  bool
+	DefaultRedirectURI string
+	IDPMetadata        *saml.EntityDescriptor
+
 	UseArtifactResponse   bool
 	ForceAuthn            bool // TODO(ross): this should be *bool.
 	RequestedAuthnContext *saml.RequestedAuthnContext
@@ -116,6 +116,10 @@ type Options struct {
 	// AllowLongRelayState sets the saml.ServiceProvider field of the same name, which allows RelayStateFunc to return more
 	// than saml.MaxRelayStateLength bytes.
 	AllowLongRelayState bool
+
+	// SendUnsignedAuthnRequests is [saml.ServiceProvider.SendUnsignedAuthnRequests]. It departs from SAMLCore §3.4.1, which
+	// recommends a signature.
+	SendUnsignedAuthnRequests bool
 
 	// AllowUnsignedLogoutResponse sets the saml.ServiceProvider field of the same name, which accepts a LogoutResponse that
 	// isn't signed, against the profile.
@@ -306,11 +310,6 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		forceAuthn = &opts.ForceAuthn
 	}
 
-	signatureMethod := defaultSigningMethodForKey(opts.Key)
-	if !opts.SignRequest {
-		signatureMethod = ""
-	}
-
 	if opts.DefaultRedirectURI == "" {
 		opts.DefaultRedirectURI = "/"
 	}
@@ -337,7 +336,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		MaxAuthnAge:             opts.MaxAuthnAge,
 		RequestedAuthnContext:   opts.RequestedAuthnContext,
 		AuthnContextEnforcer:    opts.AuthnContextEnforcer,
-		SignatureMethod:         signatureMethod,
+		SignatureMethod:         defaultSigningMethodForKey(opts.Key),
 		AllowIDPInitiated:       opts.AllowIDPInitiated,
 		DefaultRedirectURI:      opts.DefaultRedirectURI,
 		LogoutBindings:          opts.LogoutBindings,
@@ -355,6 +354,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
 		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
 		AllowLongRelayState:                    opts.AllowLongRelayState,
+		SendUnsignedAuthnRequests:              opts.SendUnsignedAuthnRequests,
 		AllowUnsignedLogoutResponse:            opts.AllowUnsignedLogoutResponse,
 		AcceptDERSignatures:                    opts.AcceptDERSignatures,
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,

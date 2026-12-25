@@ -64,6 +64,7 @@ func TestSPWithECDSASigningKeyDecrypts(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 	pair := encryptionTestPair(t, 0, "encryption")
 	test.SP.Key, test.SP.Certificate, test.SP.SignatureMethod = key, cert, dsig.ECDSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	test.SP.EncryptionCertificate, test.SP.EncryptionKey = pair.Certificate, pair.Key
 
 	requestEncryptedID(req)

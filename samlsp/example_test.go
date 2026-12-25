@@ -53,7 +53,6 @@ func ExampleNew() {
 		Key:                 keyPair.PrivateKey.(crypto.Signer),
 		Certificate:         keyPair.Leaf,
 		IDPMetadataProvider: idpMetadata,
-		SignRequest:         true,
 	})
 	if err != nil {
 		panic(err)

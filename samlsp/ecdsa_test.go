@@ -50,7 +50,7 @@ func TestDefaultServiceProviderSigningMethodWithECDSA(t *testing.T) {
 				u, err := url.Parse("https://sp.example.com/")
 				require.NoError(t, err)
 
-				sp := DefaultServiceProvider(Options{URL: *u, Key: signer, SignRequest: true})
+				sp := DefaultServiceProvider(Options{URL: *u, Key: signer})
 				assert.Equal(t, tc.method, sp.SignatureMethod)
 			})
 		}

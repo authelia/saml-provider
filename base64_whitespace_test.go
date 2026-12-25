@@ -31,6 +31,7 @@ func TestSPAcceptsIndentedSignatureAndCipherValues(t *testing.T) {
 func TestIDPAcceptsIndentedSignatureValue(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.SP.SignatureMethod = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+	test.SP.SendUnsignedAuthnRequests = false
 
 	request, err := test.SP.MakeAuthenticationRequest(test.Config().SSOURL.String(), HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)

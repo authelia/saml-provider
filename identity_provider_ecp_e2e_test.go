@@ -188,6 +188,7 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 	sp := test.SP
 	sp.AcsURL = mustParseURL(ecpTestPAOSURL)
 	sp.SignatureMethod = dsig.RSASHA256SignatureMethod
+	sp.SendUnsignedAuthnRequests = false
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
