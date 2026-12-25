@@ -63,6 +63,13 @@ with PHP files and has no API for them, so `simplesamlphp/interop.php` adds one 
 it can change the configuration, so the image is for these tests only, and they need it: another installation doesn't do. Each test replaces
 the whole configuration, so run one at a time.
 
+### WSO2 Identity Server
+
+`wso2.sh` starts WSO2 Identity Server 7.3.0 on port 19443, with a certificate that it signed itself, which takes about 20 seconds. The
+variable is `SAML_INTEROP_WSO2`, and has to be the URL that the server has in its own metadata, such as `https://localhost:9443`. The
+administrator must be `admin` with the password `admin`. The tests make a user `alice`, and applications and a connection whose names
+start with `wso2-`, and replace any that have those names.
+
 ## Adding a product
 
 Write `<product>.sh` in the same way as `keycloak.sh`: it names the product and the image, starts the containers with
