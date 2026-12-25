@@ -55,3 +55,18 @@ const (
 )
 
 var shibbolethFrame = regexp.MustCompile(`(?is)<iframe\b[^>]*\bsrc="([^"]*)"`)
+
+const (
+	authentikAES256GCM    = "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+	authentikRSASHA1      = "http://www.w3.org/2000/09/xmldsig#rsa-sha1"
+	authentikRSASHA512    = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"
+	authentikECDSASHA256  = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"
+	authentikSHA512       = "http://www.w3.org/2001/04/xmlenc#sha512"
+	authentikUsername     = "http://schemas.goauthentik.io/2021/02/saml/username"
+	authentikURI          = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+	authentikKerberos     = "urn:oasis:names:tc:SAML:2.0:nameid-format:kerberos"
+	authentikWindows      = "urn:oasis:names:tc:SAML:1.1:nameid-format:WindowsDomainQualifiedName"
+	authentikWrongWindows = "urn:oasis:names:tc:SAML:2.0:nameid-format:WindowsDomainQualifiedName"
+	authentikPairwise     = "import hashlib\nreturn hashlib.sha256(f\"{provider.pk}-{request.user.uid}\".encode()).hexdigest()"
+	authentikMapping      = `return {"email": properties.get("urn:oid:0.9.2342.19200300.100.1.3"), "name": properties.get("urn:oid:2.5.4.42")}`
+)
