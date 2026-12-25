@@ -33,3 +33,9 @@ The cases are in `cases.json`, with the fields that the parent directory describ
 node-saml compresses a request on the HTTP-POST binding unless it is told not to with `skipRequestCompression`, which
 `common.mjs` sets for the cases of that binding. SAMLBind §3.5.4 has the message in base64 and nothing else there, and the
 identity provider refuses one that is compressed.
+
+`logout-request.form` is the LogoutRequest of the identity provider, on the HTTP-POST binding, which
+`TestInteropNodeSAMLLogoutRequest` records. node-saml checks it and answers it on the HTTP-Redirect binding.
+
+`verify.mjs` also checks the other things that [docs/interop/node-saml.md](../../../docs/interop/node-saml.md) says of
+node-saml, so that a new version which changes one of them fails.

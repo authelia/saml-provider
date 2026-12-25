@@ -342,6 +342,8 @@ const interopRequesterHeader = "X-Interop-Requester"
 
 const interopNodeSAMLLogoutBinding = "logout-redirect-signed"
 
+const interopMessageRequestID = "id-request"
+
 const testNSAlg = "urn:oasis:names:tc:SAML:metadata:algsupport"
 
 const algorithmSupportExample = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
@@ -1146,7 +1148,7 @@ var interopProfiles = map[string]interopProfile{
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 			idpConfig(idp).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
-				NameIDServiceProviders: []string{interopServiceProviders["sp-rsa-mail"]},
+				NameIDServiceProviders: []string{interopServiceProviders["sp-rsa-mail"], interopServiceProviders["node-saml-encryption"]},
 			}
 		},
 	},
@@ -1155,7 +1157,7 @@ var interopProfiles = map[string]interopProfile{
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
 			idpConfig(idp).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
-				AttributeServiceProviders: []string{interopServiceProviders["sp-rsa-mail"]},
+				AttributeServiceProviders: []string{interopServiceProviders["sp-rsa-mail"], interopServiceProviders["node-saml-encryption"]},
 			}
 		},
 	},
@@ -1164,6 +1166,15 @@ var interopProfiles = map[string]interopProfile{
 		Session: interopEmailSession,
 		Configure: func(_ testing.TB, idp *IdentityProvider) {
 			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+		},
+	},
+	"rsa-logout": {
+		IDPKey:      "idp-signing-rsa",
+		IDPMetadata: "idp-rsa-logout.xml",
+		Session:     interopEmailSession,
+		Configure: func(_ testing.TB, idp *IdentityProvider) {
+			idpConfig(idp).IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: NoAssertionEncryption}
+			idpConfig(idp).LogoutURL = mustParseURL("https://idp.example.com/saml/slo")
 		},
 	},
 	"rsa-query-encrypt-assertion": {
@@ -1207,6 +1218,7 @@ var interopServiceProviders = map[string]string{
 	"sp-ecdh":          "https://sp-ecdh.example.com/saml2/metadata",
 	"sp-rsa-mail":      "https://sp-rsa-mail.example.com/saml2/metadata",
 	"sp-rsa-artifact":  "https://sp-rsa-artifact.example.com/saml2/metadata",
+	"sp-rsa-logout":    "https://sp-rsa-logout.example.com/saml2/metadata",
 
 	"node-saml":            "https://node-saml.example.com/saml2/metadata",
 	"node-saml-encryption": "https://node-saml-encryption.example.com/saml2/metadata",
@@ -1219,6 +1231,7 @@ var interopEncryptionKeys = map[string]string{
 	"sp-ecdh":          "sp-ec",
 	"sp-rsa-mail":      "sp-rsa",
 	"sp-rsa-artifact":  "sp-rsa",
+	"sp-rsa-logout":    "sp-rsa",
 
 	"node-saml":            "sp-rsa",
 	"node-saml-encryption": "sp-rsa",
@@ -1227,6 +1240,7 @@ var interopEncryptionKeys = map[string]string{
 var (
 	interopResponseInput   = regexp.MustCompile(`name="SAMLResponse" value="([^"]*)"`)
 	interopRelayStateInput = regexp.MustCompile(`name="RelayState" value="([^"]*)"`)
+	interopMessageInput    = regexp.MustCompile(`name="(SAMLRequest|SAMLResponse)" value="([^"]*)"`)
 	interopArtifactInput   = regexp.MustCompile(`name="SAMLart" value="([^"]*)"`)
 )
 

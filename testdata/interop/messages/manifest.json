@@ -1,0 +1,129 @@
+[
+  {
+    "file": "idp-response-signed.form",
+    "id": "idp-response-signed",
+    "message": "response",
+    "role": "idp",
+    "sign_response": true
+  },
+  {
+    "file": "idp-assertion-signed.form",
+    "id": "idp-assertion-signed",
+    "message": "response",
+    "role": "idp",
+    "sign_assertion": true
+  },
+  {
+    "file": "idp-both-signed.form",
+    "id": "idp-both-signed",
+    "message": "response",
+    "role": "idp",
+    "sign_assertion": true,
+    "sign_response": true
+  },
+  {
+    "file": "idp-rsa-sha512.form",
+    "id": "idp-rsa-sha512",
+    "message": "response",
+    "role": "idp",
+    "sha512": true,
+    "sign_response": true
+  },
+  {
+    "file": "idp-email.form",
+    "format": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+    "id": "idp-email",
+    "message": "response",
+    "role": "idp",
+    "sign_response": true
+  },
+  {
+    "file": "idp-persistent.form",
+    "format": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+    "id": "idp-persistent",
+    "message": "response",
+    "role": "idp",
+    "sign_response": true
+  },
+  {
+    "file": "idp-initiated.form",
+    "id": "idp-initiated",
+    "message": "response",
+    "role": "idp",
+    "sign_response": true,
+    "unsolicited": true
+  },
+  {
+    "error": "signature element not present",
+    "file": "idp-unsigned.form",
+    "id": "idp-unsigned",
+    "message": "response",
+    "role": "idp"
+  },
+  {
+    "encrypt": true,
+    "error": "http://www.w3.org/2001/04/xmlenc#tripledes-cbc",
+    "file": "idp-encrypted.form",
+    "id": "idp-encrypted",
+    "message": "response",
+    "role": "idp",
+    "sign_response": true,
+    "source": "d52d291f0a0966ee6182b7780db2efc9c4830b9ef7934a211d4267483cdcf0ae"
+  },
+  {
+    "file": "idp-no-passive.form",
+    "id": "idp-no-passive",
+    "message": "error",
+    "role": "idp",
+    "sign_response": true
+  },
+  {
+    "binding": "redirect",
+    "file": "idp-logout-request-redirect.query",
+    "id": "idp-logout-request-redirect",
+    "message": "logout-request",
+    "role": "idp"
+  },
+  {
+    "binding": "post",
+    "file": "idp-logout-request-post.form",
+    "id": "idp-logout-request-post",
+    "message": "logout-request",
+    "role": "idp"
+  },
+  {
+    "binding": "redirect",
+    "file": "idp-logout-response-redirect.query",
+    "id": "idp-logout-response-redirect",
+    "message": "logout-response",
+    "role": "idp"
+  },
+  {
+    "binding": "post",
+    "file": "idp-logout-response-post.form",
+    "id": "idp-logout-response-post",
+    "message": "logout-response",
+    "role": "idp"
+  },
+  {
+    "binding": "redirect",
+    "file": "sp-logout-request-redirect.query",
+    "id": "sp-logout-request-redirect",
+    "message": "logout-request",
+    "role": "sp"
+  },
+  {
+    "binding": "post",
+    "file": "sp-logout-request-post.form",
+    "id": "sp-logout-request-post",
+    "message": "logout-request",
+    "role": "sp"
+  },
+  {
+    "binding": "redirect",
+    "file": "sp-logout-response-redirect.query",
+    "id": "sp-logout-response-redirect",
+    "message": "logout-response",
+    "role": "sp"
+  }
+]

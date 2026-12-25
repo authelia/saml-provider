@@ -1,6 +1,6 @@
 // Writes the metadata and the requests that node-saml makes for each case. See README.md.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { cases, cert, here, serviceProvider } from "./common.mjs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { LOGOUT_REQUEST, cases, cert, here, readLogoutRequest, serviceProvider } from "./common.mjs";
 
 const files = new Map();
 
@@ -32,6 +32,15 @@ for (const c of cases) {
     default:
       throw new Error(`${c.id}: unknown binding ${c.binding}`);
   }
+}
+
+// The answer to the LogoutRequest of the identity provider, once there is one.
+if (existsSync(new URL(LOGOUT_REQUEST, here))) {
+  const sp = serviceProvider({ id: "node-saml-logout-response", sp: "node-saml", options: { signatureAlgorithm: "sha256", digestAlgorithm: "sha256" } });
+  const request = readLogoutRequest();
+  const { profile } = await sp.validatePostRequestAsync(request);
+  const url = await sp.getLogoutResponseUrlAsync(profile, request.RelayState, {}, true);
+  files.set("requests/node-saml-logout-response.query", new URL(url).search.slice(1));
 }
 
 for (const dir of ["metadata", "requests"]) {

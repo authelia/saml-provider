@@ -38,5 +38,10 @@ SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropIDPMetadata$' .
 run python pysaml2/generate.py --first-pass
 SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropIssued$' .
 run python pysaml2/generate.py
-SAML_INTEROP_EMIT="$emit" gotest -run '^TestInterop$' .
+# messages.py makes and checks the messages of single logout, and those of pysaml2 as an identity provider.
+run python pysaml2/messages.py metadata
+SAML_INTEROP_UPDATE=1 gotest -run '^(TestInteropMessagesMetadata|TestInteropLogoutRequest)$' .
+run python pysaml2/messages.py generate
+SAML_INTEROP_EMIT="$emit" gotest -run '^(TestInterop|TestInteropMessages|TestInteropMessagesSent)$' .
 run python pysaml2/verify.py /emit
+run python pysaml2/messages.py verify /emit
