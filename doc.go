@@ -227,7 +227,8 @@
 // the session at the IdP.
 //
 // [IdpLogoutRequest.MatchesSession] tells a LogoutSessionProvider whether the request names a session: the whole NameID
-// (value, Format and qualifiers, none of them omitted) and any session indexes must match. [Session.NameID] is only
+// (value, Format and qualifiers) and any session indexes must match. The qualifiers may only be omitted from an identifier
+// whose format does not define them, which is asserted without them. [Session.NameID] is only
 // compared when [Session.NameIDFormat] is set. It also matches the NameID that was recorded for the requesting SP in a
 // [SessionParticipant], which is how a transient NameID or one with an affiliation is found. Set
 // [IdentityProviderConfig.LogoutNameIDValueOnly] to compare only the value, with Session.NameID and with the NameID of
@@ -543,6 +544,11 @@
 //
 // A NameID of the entity format is asserted without NameQualifier, SPNameQualifier or SPProvidedID, which SAMLCore
 // §8.3.6 requires to be omitted, even if the provider sets them. Logout matches it without them.
+//
+// The qualifiers are only filled in for the persistent and transient formats, which say what they mean. SAMLCore §2.2.2
+// recommends to omit them with any other, such as emailAddress. An SPNameQualifier that the NameIDPolicy names is still
+// asserted. For an SP that needs them anyway, set them in the [NameID] that a [NameIDProvider] returns, which is asserted
+// as it is.
 //
 // # Identity Provider: Error statuses
 //

@@ -2372,21 +2372,22 @@ func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
 }
 
 // MakeLogoutRequest is MakeSessionLogoutRequest for a NameID with the value nameID, the format of AuthnNameIDFormat and
-// the entity IDs of both providers as its qualifiers, and for no session index. Such a request only ends the session if
-// that is the NameID that the identity provider asserted, and if it doesn't need the index, which SAMLProf §4.4.4.1
-// requires. Use MakeSessionLogoutRequest if the assertion is at hand.
+// the entity IDs of both providers as its qualifiers if the format defines them, and for no session index. Such a
+// request only ends the session if that is the NameID that the identity provider asserted, and if it doesn't need the
+// index, which SAMLProf §4.4.4.1 requires. Use MakeSessionLogoutRequest if the assertion is at hand.
 func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequest, error) {
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
 		return nil, err
 	}
 
-	return sp.MakeSessionLogoutRequest(idpURL, NameID{
-		Format:          sp.nameIDFormat(),
-		Value:           nameID,
-		NameQualifier:   metadata.EntityID,
-		SPNameQualifier: firstSet(sp.EntityID, sp.MetadataURL.String()),
-	})
+	identifier := NameID{Format: sp.nameIDFormat(), Value: nameID}
+	if nameIDFormatDefinesQualifiers(identifier.Format) {
+		identifier.NameQualifier = metadata.EntityID
+		identifier.SPNameQualifier = firstSet(sp.EntityID, sp.MetadataURL.String())
+	}
+
+	return sp.MakeSessionLogoutRequest(idpURL, identifier)
 }
 
 // MakeSessionLogoutRequest produces a new LogoutRequest object for idpURL, the Location of a SingleLogoutService of the

@@ -102,8 +102,8 @@ func (p DefaultNameIDProvider) NameIDFormats(_ context.Context) []string {
 	return p.Formats
 }
 
-// NameID implements NameIDProvider. The NameQualifier is left empty, and is set to the entity ID of
-// the identity provider when the NameID is resolved.
+// NameID implements NameIDProvider. The qualifiers are left empty, and are set when the NameID is resolved if the format
+// has them.
 func (DefaultNameIDProvider) NameID(_ context.Context, _ *http.Request, req NameIDRequest, session *Session) (*NameID, error) {
 	var value string
 
@@ -126,9 +126,8 @@ func (DefaultNameIDProvider) NameID(_ context.Context, _ *http.Request, req Name
 	}
 
 	return &NameID{
-		Format:          req.Format,
-		SPNameQualifier: req.SPNameQualifier,
-		Value:           value,
+		Format: req.Format,
+		Value:  value,
 	}, nil
 }
 
@@ -145,6 +144,31 @@ func (idp *IdentityProvider) nameIDProvider(ctx context.Context) NameIDProvider 
 // and SPProvidedID. SAMLCore §8.3.6 requires them to be omitted from one of the entity format.
 func nameIDFormatHasQualifiers(format string) bool {
 	return format != string(EntityNameIDFormat)
+}
+
+// nameIDFormatDefinesQualifiers reports whether format says what NameQualifier and SPNameQualifier mean, which only the
+// persistent and transient formats do (SAMLCore §8.3.7, §8.3.8). They SHOULD be omitted with any other (SAMLCore §2.2.2).
+func nameIDFormatDefinesQualifiers(format string) bool {
+	return format == string(PersistentNameIDFormat) || format == string(TransientNameIDFormat)
+}
+
+// withoutImpliedQualifiers returns nameID, between an identity provider and a service provider with these entity IDs,
+// without the qualifiers that only name them, if its format does not define any. An identifier then has the same meaning
+// with them and without them, so one that has them matches one that omits them.
+func (nameID NameID) withoutImpliedQualifiers(identityProvider, serviceProvider string) NameID {
+	if nameIDFormatDefinesQualifiers(nameID.Format) || !nameIDFormatHasQualifiers(nameID.Format) {
+		return nameID
+	}
+
+	if nameID.NameQualifier == identityProvider {
+		nameID.NameQualifier = ""
+	}
+
+	if nameID.SPNameQualifier == serviceProvider {
+		nameID.SPNameQualifier = ""
+	}
+
+	return nameID
 }
 
 // isUnspecifiedNameIDFormat reports whether format leaves the format open, as SAMLCore §3.4.1.1
@@ -307,7 +331,8 @@ func (req *IdpAuthnRequest) participantTransientNameID(session *Session, spNameQ
 
 // completeNameID returns a copy of the NameID a provider issued, with an empty Format,
 // SPNameQualifier or NameQualifier filled with format, spNameQualifier or the entity ID of the
-// identity provider. A NameID of the entity format has no qualifiers or SPProvidedID, which SAMLCore
+// identity provider. The qualifiers are only filled for a format that defines them, or if the NameIDPolicy of the
+// request names an SPNameQualifier, but are kept if the provider set them. A NameID of the entity format has no qualifiers or SPProvidedID, which SAMLCore
 // §8.3.6 requires to be omitted.
 func (req *IdpAuthnRequest) completeNameID(nameID *NameID, format, spNameQualifier string) *NameID {
 	issued := *nameID
@@ -322,11 +347,14 @@ func (req *IdpAuthnRequest) completeNameID(nameID *NameID, format, spNameQualifi
 		return &issued
 	}
 
-	if issued.SPNameQualifier == "" {
+	defined := nameIDFormatDefinesQualifiers(issued.Format)
+	requested := req.Request.NameIDPolicy != nil && req.Request.NameIDPolicy.SPNameQualifier != nil
+
+	if issued.SPNameQualifier == "" && (defined || requested) {
 		issued.SPNameQualifier = spNameQualifier
 	}
 
-	if issued.NameQualifier == "" {
+	if issued.NameQualifier == "" && defined {
 		issued.NameQualifier = req.IDP.entityID(requestContext(req.HTTPRequest))
 	}
 

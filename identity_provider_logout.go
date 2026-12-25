@@ -252,6 +252,8 @@ func (req *IdpLogoutRequest) matchesSessionNameID(r *http.Request, session *Sess
 // requesting service provider: exactly, or only its value with LogoutNameIDValueOnly. The SPProvidedID may also
 // be the one that the service provider has registered since the participant was recorded.
 func (req *IdpLogoutRequest) matchesParticipantNameID(r *http.Request, participants []SessionParticipant, nameID *NameID) (bool, error) {
+	identityProvider := req.IDP.entityID(requestContext(r))
+
 	for _, p := range participants {
 		if p.ServiceProviderEntityID != req.ServiceProviderMetadata.EntityID || p.NameID.Value != nameID.Value {
 			continue
@@ -261,7 +263,10 @@ func (req *IdpLogoutRequest) matchesParticipantNameID(r *http.Request, participa
 			return true, nil
 		}
 
-		if p.NameID.Format != nameID.Format || p.NameID.NameQualifier != nameID.NameQualifier || p.NameID.SPNameQualifier != nameID.SPNameQualifier {
+		recorded := p.NameID.withoutImpliedQualifiers(identityProvider, p.ServiceProviderEntityID)
+		received := nameID.withoutImpliedQualifiers(identityProvider, p.ServiceProviderEntityID)
+
+		if recorded.Format != received.Format || recorded.NameQualifier != received.NameQualifier || recorded.SPNameQualifier != received.SPNameQualifier {
 			continue
 		}
 
@@ -313,17 +318,20 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 			return fmt.Errorf("the NameID format is %q and the session has %q", nameID.Format, session.NameIDFormat)
 		}
 
-		// A NameID of the entity format is asserted without qualifiers (SAMLCore §8.3.6).
+		// Only a NameID of a format that defines the qualifiers is asserted with them, and one of the entity format never is
+		// (SAMLCore §2.2.2, §8.3.6).
 		nameQualifier, spNameQualifier := req.IDP.entityID(requestContext(r)), req.ServiceProviderMetadata.EntityID
-		if !nameIDFormatHasQualifiers(nameID.Format) {
+		received := nameID.withoutImpliedQualifiers(nameQualifier, spNameQualifier)
+
+		if !nameIDFormatDefinesQualifiers(nameID.Format) {
 			nameQualifier, spNameQualifier = "", ""
 		}
 
-		if nameID.NameQualifier != nameQualifier {
+		if received.NameQualifier != nameQualifier {
 			return fmt.Errorf("the NameID NameQualifier %q is not that of the identity provider", nameID.NameQualifier)
 		}
 
-		if nameID.SPNameQualifier != spNameQualifier {
+		if received.SPNameQualifier != spNameQualifier {
 			return fmt.Errorf("the NameID SPNameQualifier %q is not that of the service provider", nameID.SPNameQualifier)
 		}
 
