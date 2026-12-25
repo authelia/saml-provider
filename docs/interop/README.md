@@ -15,6 +15,7 @@ server that someone else has set up in another way, or built with one of these l
 | Identity provider                                                        | Version   | Login             | Logout                          | Encrypted assertions            |
 | ------------------------------------------------------------------------ | --------- | ----------------- | ------------------------------- | ------------------------------- |
 | [authentik](authentik.md#as-the-identity-provider)                       | 2026.11.1 | Yes               | With settings in authentik      | Yes                             |
+| [crewjam/saml](crewjam-saml.md#as-the-identity-provider)                 | 2361eaa   | Yes               | Yes                             | Yes                             |
 | [Keycloak](keycloak.md#as-the-identity-provider)                         | 26.8.4    | Yes               | Yes                             | Yes                             |
 | [pysaml2](pysaml2.md#as-the-identity-provider)                           | 7.5.5     | With its settings | With its settings               | With `ContentEncryptionMethods` |
 | [Shibboleth](shibboleth.md#as-the-identity-provider)                     | 5.3.0     | Yes               | Yes                             | Yes                             |
@@ -26,6 +27,7 @@ server that someone else has set up in another way, or built with one of these l
 | Service provider                                                        | Version   | Login             | Logout                          | Encrypted assertions |
 | ----------------------------------------------------------------------- | --------- | ----------------- | ------------------------------- | -------------------- |
 | [authentik](authentik.md#as-the-service-provider)                       | 2026.11.1 | With its settings | No                              | Yes                  |
+| [crewjam/saml](crewjam-saml.md#as-the-service-provider)                 | 2361eaa   | Yes               | Yes                             | Yes                  |
 | [Keycloak](keycloak.md#as-the-service-provider)                         | 26.8.4    | Yes               | With a setting in Keycloak      | Yes                  |
 | [node-saml](node-saml.md#as-the-service-provider)                       | 5.2.0     | With its settings | With its settings               | Yes                  |
 | [pysaml2](pysaml2.md#as-the-service-provider)                           | 7.5.5     | With its settings | With its settings               | Yes                  |
@@ -37,7 +39,7 @@ server that someone else has set up in another way, or built with one of these l
 library is named where one is needed.
 
 pysaml2 and node-saml are libraries, and were tried by exchanging messages, without a browser. The tests log in to and out of the others,
-which run as servers. See [testdata/interop](../../testdata/interop/README.md) and
+which run as servers. For crewjam/saml, which is a library too, that is the test server in its repository, and the version is a commit. See [testdata/interop](../../testdata/interop/README.md) and
 [testdata/interop/live](../../testdata/interop/live/README.md) to run them again.
 
 ## Settings
@@ -72,4 +74,5 @@ For `IdentityProviderConfig`:
 ## Not tried yet
 
 - Microsoft Entra ID, Active Directory Federation Services, Okta and Google Workspace, which can't be run in a test.
+- ML-DSA signatures and ML-KEM encryption with crewjam/saml, whose test server doesn't turn them on.
 - pysaml2 with HTTP-Artifact as the identity provider, and either library with HTTP-POST-SimpleSign or ECP.
