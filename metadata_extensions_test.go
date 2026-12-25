@@ -602,6 +602,18 @@ func TestMetadataInfoValidate(t *testing.T) {
 			expected: `MetadataInfo.UIInfo.PrivacyStatementURLs[0]: "privacy.html" is not an absolute URL`,
 		},
 		{
+			// MetaUI §2.3.
+			name:     "ShouldRefuseInsecurePrivacyStatement",
+			change:   func(info *MetadataInfo) { info.UIInfo.PrivacyStatementURLs[0].Value = "http://example.com/privacy" },
+			expected: `MetadataInfo.UIInfo.PrivacyStatementURLs[0]: "http://example.com/privacy" is not an https URL`,
+		},
+		{
+			// SAMLMeta §2.3.2.2 (errata E82).
+			name:     "ShouldRefuseEmptyContact",
+			change:   func(info *MetadataInfo) { info.ContactPeople[0] = ContactPerson{ContactType: "technical"} },
+			expected: "MetadataInfo.ContactPeople[0]: no name, company, email address or telephone number",
+		},
+		{
 			name:     "keyword with a plus",
 			change:   func(info *MetadataInfo) { info.UIInfo.Keywords = []Keywords{{Lang: "en", Values: []string{"c++"}}} },
 			expected: `MetadataInfo.UIInfo.Keywords[0]: the keyword "c++" contains a plus`,
@@ -649,6 +661,34 @@ func TestMetadataInfoValidate(t *testing.T) {
 			tc.change(&info)
 
 			assert.EqualError(t, info.Validate(), tc.expected)
+		})
+	}
+}
+
+func TestMetadataInfoAllowInsecureURLs(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(info *MetadataInfo)
+		err  string
+	}{
+		{name: "ShouldAllowPrivacyStatement", have: func(info *MetadataInfo) { info.UIInfo.PrivacyStatementURLs[0].Value = "http://example.com/privacy" }},
+		{name: "ShouldStillRefuseOtherScheme", have: func(info *MetadataInfo) { info.UIInfo.PrivacyStatementURLs[0].Value = "ftp://example.com/privacy" }, err: `MetadataInfo.UIInfo.PrivacyStatementURLs[0]: "ftp://example.com/privacy" is not an absolute URL`},
+		{name: "ShouldStillRefuseErrorURL", have: func(info *MetadataInfo) { info.ErrorURL = "http://example.com/error" }, err: `MetadataInfo.ErrorURL: "http://example.com/error" is not an https URL`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			info := federationMetadataInfo()
+			info.AllowInsecureURLs = true
+			tc.have(&info)
+
+			if tc.err != "" {
+				assert.EqualError(t, info.Validate(), tc.err)
+
+				return
+			}
+
+			assert.NoError(t, info.Validate())
 		})
 	}
 }

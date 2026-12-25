@@ -35,6 +35,11 @@ type MetadataInfo struct {
 	// REFEDSSecurityContactType.
 	ContactPeople []ContactPerson
 
+	// AllowInsecureURLs allows the InformationURLs and PrivacyStatementURLs of UIInfo to be http URLs, although MetaUI
+	// §2.3 recommends https. Anybody on the way to such a page can change what a user reads there. It doesn't apply to a
+	// logo or to ErrorURL, which SAML2Int requires to be https.
+	AllowInsecureURLs bool
+
 	// ErrorURL is the errorURL of the IDPSSODescriptor, a page that a service provider sends a user to when it
 	// didn't receive what it needs, which explains who to ask. SAML2Int requires it, as an https URL (SDP-MD12).
 	ErrorURL string
@@ -78,7 +83,7 @@ func (m MetadataInfo) Validate() error {
 		return fmt.Errorf("MetadataInfo.ErrorURL: %q is not an https URL", m.ErrorURL)
 	}
 
-	if err := m.UIInfo.validate("MetadataInfo.UIInfo"); err != nil {
+	if err := m.UIInfo.validate("MetadataInfo.UIInfo", m.AllowInsecureURLs); err != nil {
 		return err
 	}
 
@@ -89,6 +94,10 @@ func (m MetadataInfo) Validate() error {
 	for i, contact := range m.ContactPeople {
 		if !slices.Contains(contactTypes, contact.ContactType) {
 			return fmt.Errorf("MetadataInfo.ContactPeople[%d]: unknown contact type %q", i, contact.ContactType)
+		}
+
+		if contact.empty() {
+			return fmt.Errorf("MetadataInfo.ContactPeople[%d]: no name, company, email address or telephone number", i)
 		}
 	}
 
@@ -111,16 +120,22 @@ func (m MetadataInfo) Validate() error {
 	return nil
 }
 
-func (m *UIInfo) validate(field string) error {
+// empty returns whether there is nothing in the contact, which SHOULD have at least one element (SAMLMeta §2.3.2.2,
+// errata E82).
+func (c ContactPerson) empty() bool {
+	return c.Extensions == nil && c.Company == "" && c.GivenName == "" && c.SurName == "" && len(c.EmailAddresses) == 0 && len(c.TelephoneNumbers) == 0
+}
+
+func (m *UIInfo) validate(field string, allowInsecureURLs bool) error {
 	if m == nil {
 		return nil
 	}
 
 	if err := errors.Join(
-		validateLocalized(field+".DisplayNames", m.DisplayNames, false),
-		validateLocalized(field+".Descriptions", m.Descriptions, false),
-		validateLocalized(field+".InformationURLs", m.InformationURLs, true),
-		validateLocalized(field+".PrivacyStatementURLs", m.PrivacyStatementURLs, true),
+		validateLocalized(field+".DisplayNames", m.DisplayNames),
+		validateLocalized(field+".Descriptions", m.Descriptions),
+		validateLocalizedURLs(field+".InformationURLs", m.InformationURLs, allowInsecureURLs),
+		validateLocalizedURLs(field+".PrivacyStatementURLs", m.PrivacyStatementURLs, allowInsecureURLs),
 	); err != nil {
 		return unwrapFirst(err)
 	}
@@ -173,9 +188,9 @@ func (m *Organization) validate(field string) error {
 	}
 
 	return unwrapFirst(errors.Join(
-		validateLocalized(field+".OrganizationNames", m.OrganizationNames, false),
-		validateLocalized(field+".OrganizationDisplayNames", m.OrganizationDisplayNames, false),
-		validateLocalized(field+".OrganizationURLs", m.OrganizationURLs, true),
+		validateLocalized(field+".OrganizationNames", m.OrganizationNames),
+		validateLocalized(field+".OrganizationDisplayNames", m.OrganizationDisplayNames),
+		validateLocalizedURLs(field+".OrganizationURLs", m.OrganizationURLs, true),
 	))
 }
 
@@ -188,9 +203,26 @@ func unwrapFirst(err error) error {
 	return err
 }
 
-// validateLocalized returns an error unless each of values has a language that no other has, and a value, which is
-// an absolute http or https URL if isURL.
-func validateLocalized[T LocalizedName | LocalizedURI](field string, values []T, isURL bool) error {
+// validateLocalizedURLs is validateLocalized for absolute URLs, which are https ones unless allowInsecure is set.
+func validateLocalizedURLs(field string, values []LocalizedURI, allowInsecure bool) error {
+	if err := validateLocalized(field, values); err != nil {
+		return err
+	}
+
+	for i, value := range values {
+		switch {
+		case !isWebURL(value.Value):
+			return fmt.Errorf("%s[%d]: %q is not an absolute URL", field, i, value.Value)
+		case !allowInsecure && !isHTTPSURL(value.Value):
+			return fmt.Errorf("%s[%d]: %q is not an https URL", field, i, value.Value)
+		}
+	}
+
+	return nil
+}
+
+// validateLocalized returns an error unless each of values has a language that no other has, and a value.
+func validateLocalized[T LocalizedName | LocalizedURI](field string, values []T) error {
 	var langs []string
 
 	for i, value := range values {
@@ -203,8 +235,6 @@ func validateLocalized[T LocalizedName | LocalizedURI](field string, values []T,
 			return fmt.Errorf("%s[%d]: more than one for the language %q", field, i, localized.Lang)
 		case strings.TrimSpace(localized.Value) == "":
 			return fmt.Errorf("%s[%d]: no value", field, i)
-		case isURL && !isWebURL(localized.Value):
-			return fmt.Errorf("%s[%d]: %q is not an absolute URL", field, i, localized.Value)
 		}
 
 		langs = append(langs, localized.Lang)
