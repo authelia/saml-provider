@@ -117,6 +117,10 @@ type Options struct {
 	// than saml.MaxRelayStateLength bytes.
 	AllowLongRelayState bool
 
+	// IgnoreSessionNotOnOrAfter is [JWTSessionCodec.IgnoreSessionNotOnOrAfter] of the default session provider. It departs
+	// from SAMLProf §4.1.4.3, which recommends that a session ends when the identity provider says that it does.
+	IgnoreSessionNotOnOrAfter bool
+
 	// SendUnsignedAuthnRequests is [saml.ServiceProvider.SendUnsignedAuthnRequests]. It departs from SAMLCore §3.4.1, which
 	// recommends a signature.
 	SendUnsignedAuthnRequests bool
@@ -206,6 +210,8 @@ func DefaultSessionCodec(opts Options) JWTSessionCodec {
 		MaxAge:        defaultSessionMaxAge,
 		Key:           cookieKey(opts),
 		Clock:         opts.Clock,
+
+		IgnoreSessionNotOnOrAfter: opts.IgnoreSessionNotOnOrAfter,
 	}
 }
 

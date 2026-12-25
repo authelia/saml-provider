@@ -781,7 +781,8 @@
 //
 // Only stated when [IdentityProviderConfig.IncludeSessionNotOnOrAfter] is set, as [Session.ExpireTime], and omitted if
 // that is zero. An SP that honours it ends its session when the IdP's ends. With it set, [DefaultAssertionMaker]
-// refuses a session that has already expired. samlsp does not honour it.
+// refuses a session that has already expired. samlsp honours it by default, and ends its session no later, unless
+// IgnoreSessionNotOnOrAfter of samlsp.Options or samlsp.JWTSessionCodec is set.
 //
 // # Identity Provider: Errors
 //
@@ -1756,6 +1757,12 @@
 // so an SP which runs as several instances, or which makes a ServiceProvider for each request, must set a [ReplayStore]
 // they share, with samlsp.Options.ReplayStore for the middleware, and the same MaxClockSkew on each. If the store fails
 // or is full the assertion is refused. Artifacts are recorded too, see Service Provider: HTTP Artifact.
+//
+// # Service Provider: When a session ends
+//
+// The session of an application SHOULD end at the earliest SessionNotOnOrAfter of the AuthnStatements of the assertion,
+// if one has it (SAMLProf §4.1.4.3). [ServiceProvider] has no sessions and leaves that to its caller. The package samlsp
+// does it.
 //
 // # Service Provider: Signed requests
 //

@@ -23,24 +23,43 @@ type JWTSessionCodec struct {
 	SigningMethod jose.SignatureAlgorithm
 	Audience      string
 	Issuer        string
-	MaxAge        time.Duration
 	Key           crypto.Signer
+
+	// MaxAge is how long a session lasts, unless the identity provider ends it sooner. See IgnoreSessionNotOnOrAfter.
+	MaxAge time.Duration
+
+	// IgnoreSessionNotOnOrAfter keeps a session for MaxAge whatever the SessionNotOnOrAfter of the assertion says, although
+	// SAMLProf §4.1.4.3 (errata E26) says that a session SHOULD be discarded once that time is reached. The user then stays
+	// logged in after the identity provider has said that the session is over. Only set it for one that states a time
+	// which is of no use, such as that at which the assertion expires.
+	IgnoreSessionNotOnOrAfter bool
 
 	// Clock gives the time that a token is issued at and must be valid at. If it is nil, it is that of the system.
 	Clock saml.Clock
 }
 
-// New creates a Session from the SAML assertion.
+// New creates a Session from the SAML assertion. It lasts for MaxAge, or until the earliest SessionNotOnOrAfter of the
+// AuthnStatements if that is sooner (SAMLProf §4.1.4.3). The error if that has passed matches ErrSessionExpired.
 //
 // The returned Session is a JWTSessionClaims.
 func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
 	now := clockTime(c.Clock)
+
+	expires := now.Add(c.MaxAge)
+	if end := earliestSessionEnd(assertion); end != nil && end.Before(expires) && !c.IgnoreSessionNotOnOrAfter {
+		if !end.After(now) {
+			return nil, fmt.Errorf("%w: the assertion has the SessionNotOnOrAfter %s", ErrSessionExpired, end.Format(time.RFC3339))
+		}
+
+		expires = end.Time
+	}
+
 	claims := JWTSessionClaims{}
 	claims.SAMLSession = true
 	claims.Audience = jwt.Audience{c.Audience}
 	claims.Issuer = c.Issuer
 	claims.IssuedAt = jwt.NewNumericDate(now)
-	claims.Expiry = jwt.NewNumericDate(now.Add(c.MaxAge))
+	claims.Expiry = jwt.NewNumericDate(expires)
 	claims.NotBefore = jwt.NewNumericDate(now)
 
 	if sub := assertion.Subject; sub != nil {
@@ -73,6 +92,19 @@ func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
 	}
 
 	return claims, nil
+}
+
+// earliestSessionEnd returns the earliest SessionNotOnOrAfter of assertion, or nil if it has none.
+func earliestSessionEnd(assertion *saml.Assertion) *saml.RelaxedTime {
+	var earliest *saml.RelaxedTime
+
+	for _, statement := range assertion.AuthnStatements {
+		if end := statement.SessionNotOnOrAfter; end != nil && (earliest == nil || end.Before(earliest.Time)) {
+			earliest = end
+		}
+	}
+
+	return earliest
 }
 
 // Encode returns a serialized version of the Session.

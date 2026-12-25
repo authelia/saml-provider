@@ -5,6 +5,7 @@
 package samlsp
 
 import (
+	"crypto"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -84,6 +85,13 @@ func TestStartAuthFlowRelayStateLimit(t *testing.T) {
 func TestOptionsAllowLongRelayState(t *testing.T) {
 	assert.False(t, DefaultServiceProvider(Options{}).AllowLongRelayState)
 	assert.True(t, DefaultServiceProvider(Options{AllowLongRelayState: true}).AllowLongRelayState)
+}
+
+func TestOptionsIgnoreSessionNotOnOrAfter(t *testing.T) {
+	key := newEncryptionPair(t).Key.(crypto.Signer)
+
+	assert.False(t, DefaultSessionCodec(Options{Key: key}).IgnoreSessionNotOnOrAfter)
+	assert.True(t, DefaultSessionCodec(Options{Key: key, IgnoreSessionNotOnOrAfter: true}).IgnoreSessionNotOnOrAfter)
 }
 
 func TestOptionsCompatibility(t *testing.T) {

@@ -53,6 +53,9 @@
 // such a session is refused with [ErrSessionCookieTooLarge]. An assertion with many attributes needs a [SessionCodec]
 // that leaves some out, or a [SessionProvider] that keeps the sessions elsewhere.
 //
+// A session lasts for an hour, or until the SessionNotOnOrAfter of the assertion if that is sooner, as SAMLProf §4.1.4.3
+// recommends. An assertion for which that has passed is refused. [Options].IgnoreSessionNotOnOrAfter ignores it.
+//
 // # Endpoints, Keys and Pages
 //
 // [Options] has MetadataPath, AcsPath and SloPath for the paths of the endpoints, and [Options.SessionKey] for a key
