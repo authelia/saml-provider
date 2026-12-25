@@ -16,14 +16,15 @@ func TestAssertionAddressIsClientIP(t *testing.T) {
 	for name, tc := range map[string]struct {
 		remoteAddr, sessionAddress, asserted string
 	}{
-		"ipv4":                 {remoteAddr: "192.0.2.1:1234", asserted: "192.0.2.1"},
-		"ipv6":                 {remoteAddr: "[2001:db8::1]:1234", asserted: "2001:db8::1"},
-		"ipv6 zone":            {remoteAddr: "[fe80::1%eth0]:1234", asserted: "fe80::1"},
-		"no port":              {remoteAddr: "192.0.2.1", asserted: "192.0.2.1"},
-		"not an address":       {remoteAddr: "@", asserted: ""},
-		"empty":                {remoteAddr: "", asserted: ""},
-		"from the session":     {remoteAddr: "198.51.100.7:1234", sessionAddress: "192.0.2.1", asserted: "192.0.2.1"},
-		"invalid from session": {remoteAddr: "198.51.100.7:1234", sessionAddress: "192.0.2.1:1234", asserted: ""},
+		"ipv4":                        {remoteAddr: "192.0.2.1:1234", asserted: "192.0.2.1"},
+		"ipv6":                        {remoteAddr: "[2001:db8::1]:1234", asserted: "2001:db8::1"},
+		"ipv6 zone":                   {remoteAddr: "[fe80::1%eth0]:1234", asserted: "fe80::1"},
+		"ShouldWriteMappedIPv4AsIPv4": {remoteAddr: "[::ffff:192.0.2.1]:1234", asserted: "192.0.2.1"},
+		"no port":                     {remoteAddr: "192.0.2.1", asserted: "192.0.2.1"},
+		"not an address":              {remoteAddr: "@", asserted: ""},
+		"empty":                       {remoteAddr: "", asserted: ""},
+		"from the session":            {remoteAddr: "198.51.100.7:1234", sessionAddress: "192.0.2.1", asserted: "192.0.2.1"},
+		"invalid from session":        {remoteAddr: "198.51.100.7:1234", sessionAddress: "192.0.2.1:1234", asserted: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			confirmation, locality := assertedAddresses(t, tc.remoteAddr, &Session{ID: "s", NameID: "alice", ClientAddress: tc.sessionAddress})
