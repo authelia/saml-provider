@@ -14,8 +14,8 @@
 // the algorithm of an element, with an RSA private key, or with the private key of the recipient of a key agreement,
 // which is an *[ecdsa.PrivateKey], an *[ecdh.PrivateKey] or a [KeyAgreer] for a key in an HSM.
 //
-// Package [authelia.com/provider/saml] only encrypts and decrypts with the algorithms that its settings allow, and never
-// with 3DES or RSA PKCS#1 v1.5, whatever is registered here.
+// Package [authelia.com/provider/saml] only encrypts and decrypts with the algorithms that its settings allow, whatever is
+// registered here. It never encrypts with 3DES or RSA PKCS#1 v1.5, and only decrypts with them if a service provider lists them.
 package xmlenc
 
 import (

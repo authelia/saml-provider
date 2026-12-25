@@ -167,7 +167,8 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
     ciphertext, whether it is listed or not (errata E93): the signature of the `Response`, or of the
     `ArtifactResponse` that holds it, for an `EncryptedAssertion`, and for an `EncryptedID` or `EncryptedAttribute`
     also the signature of its assertion. Anything else is refused before any key is decrypted, so an IdP that signs
-    only an assertion that it encrypts must encrypt with GCM.
+    only an assertion that it encrypts must encrypt with GCM. 3DES and RSA PKCS#1 v1.5, which SAML Conformance §4.2 requires,
+    are weak and only decrypted if the lists name them, and only when a signature that verified covers the ciphertext.
 
 [^algsupport]: The Metadata Profile for Algorithm Support. The IdP publishes the algorithms it accepts as
     `alg:SigningMethod` and `alg:DigestMethod`, and signs for each SP with the first algorithms its metadata lists

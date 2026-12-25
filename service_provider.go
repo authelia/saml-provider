@@ -263,7 +263,14 @@ type ServiceProvider struct {
 	// ContentEncryptionMethods lists the identifiers of the block ciphers that the service provider decrypts an
 	// EncryptedAssertion, an EncryptedID or an EncryptedAttribute with, and anything encrypted with one that isn't
 	// listed is refused before any key is decrypted. The supported algorithms are AES-128, AES-192 and AES-256,
-	// each in GCM and in CBC mode, and empty means all of them. Triple DES is not supported.
+	// each in GCM and in CBC mode, and empty means all of them.
+	//
+	// Triple DES, "http://www.w3.org/2001/04/xmlenc#tripledes-cbc", is only decrypted if it is listed, together with every
+	// other algorithm that is to be. SAMLConformance §4.2 requires implementations to have it. It is for an identity
+	// provider that can't encrypt with anything else.
+	//
+	// Warning: Triple DES is disallowed for encryption since 2024 (NIST SP 800-131A). Its block of 64 bits leaks plaintext
+	// when much is encrypted with one key, and as the metadata lists it, an identity provider may choose it over AES.
 	//
 	// A block cipher in CBC mode doesn't protect the integrity of what it encrypts, so a tampered ciphertext is a
 	// chosen-ciphertext oracle (errata E93). Whether it is listed or not, CBC is therefore only decrypted when a
@@ -281,9 +288,17 @@ type ServiceProvider struct {
 	// KeyTransportMethods lists the identifiers of the key transport algorithms that the service provider decrypts
 	// the key of an encrypted element with, and is used like ContentEncryptionMethods. The supported algorithms are
 	// RSA-OAEP-MGF1P, "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p", and the RSA-OAEP of XML Encryption 1.1,
-	// "http://www.w3.org/2009/xmlenc11#rsa-oaep", and empty means both. RSA PKCS #1 v1.5 is not supported, as it
-	// is a padding oracle (Bleichenbacher), whether or not xmlenc.PKCS1v15 is registered. The key must be an RSA
-	// key, as the service provider doesn't agree keys with ECDH-ES.
+	// "http://www.w3.org/2009/xmlenc11#rsa-oaep", and empty means both. The key must be an RSA key, as the
+	// service provider doesn't agree keys with ECDH-ES.
+	//
+	// RSA PKCS #1 v1.5, "http://www.w3.org/2001/04/xmlenc#rsa-1_5", is only decrypted if it is listed, together with every
+	// other algorithm that is to be, whether or not xmlenc.PKCS1v15 is registered. SAMLConformance §4.2 requires
+	// implementations to have it. It is for an identity provider that can't use RSA-OAEP.
+	//
+	// Warning: whoever can have many ciphertexts decrypted, and can tell which of them had valid padding, such as by the
+	// time it takes, can decrypt any message to the key (Bleichenbacher). It is therefore only decrypted when a signature
+	// that verified covers it, as for CBC above, also with content in GCM mode. That leaves whoever can sign as the
+	// identity provider. Use an EncryptionKey for this service provider alone, that signs nothing and is used nowhere else.
 	KeyTransportMethods []string
 
 	// KeyTransportDigestMethods lists the identifiers of the digests that the service provider accepts for
@@ -1749,7 +1764,7 @@ func (sp *ServiceProvider) decryptAssertion(encryptedAssertionEl *etree.Element,
 // an algorithm that is not supported. No key wrap is allowed, as the service provider decrypts with an RSA key and
 // doesn't agree keys with ECDH-ES.
 func (sp *ServiceProvider) encryptionPolicy() (*encryptionPolicy, error) {
-	policy, err := newEncryptionPolicy("ServiceProvider", sp.ContentEncryptionMethods, sp.KeyTransportMethods, sp.KeyTransportDigestMethods, nil)
+	policy, err := newEncryptionPolicy("ServiceProvider", true, sp.ContentEncryptionMethods, sp.KeyTransportMethods, sp.KeyTransportDigestMethods, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2111,7 +2126,7 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 
 // encrypterTo is idpElementEncrypter for the keyDescriptors of a role of the identity provider with that entity ID.
 func encrypterTo(entityID string, keyDescriptors []KeyDescriptor) (*elementEncrypter, error) {
-	policy, err := newEncryptionPolicy("ServiceProvider", nil, nil, nil, nil)
+	policy, err := newEncryptionPolicy("ServiceProvider", false, nil, nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}

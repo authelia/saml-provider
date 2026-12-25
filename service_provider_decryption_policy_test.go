@@ -124,9 +124,9 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 		assert.Equal(t, 0, key.decryptions)
 	})
 
-	t.Run("triple des is not supported", func(t *testing.T) {
+	t.Run("unsupported content encryption", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignResponseAndAssertion, aes128GCM, false, false)
-		test.SP.ContentEncryptionMethods = []string{tripleDES}
+		test.SP.ContentEncryptionMethods = []string{camellia128CBC}
 
 		_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 		require.Error(t, err)
@@ -148,7 +148,7 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 
 	t.Run("unsupported key transport", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignResponseAndAssertion, aes128GCM, false, false)
-		test.SP.KeyTransportMethods = []string{"http://www.w3.org/2001/04/xmlenc#rsa-1_5"}
+		test.SP.KeyTransportMethods = []string{"http://www.w3.org/2009/xmlenc11#dh-es"}
 
 		_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
 		require.Error(t, err)
@@ -272,7 +272,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 }
 
 func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
-	const unsupported = "http://www.w3.org/2001/04/xmlenc#tripledes-cbc"
+	const unsupported = camellia128CBC
 
 	t.Run("plaintext", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128GCM, false, true)

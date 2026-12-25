@@ -1795,8 +1795,12 @@
 // Encryption 1.1 RSA-OAEP for key transport, with SHA-1, SHA-256, SHA-384 or SHA-512 as the digest and the MGF1 hash.
 // SHA-384 is accepted with the identifier of RFC 9231 §2.1.3, xmldsig-more#sha384, and that of XML Encryption 1.1
 // §5.8.3, xmlenc#sha384. An OAEP label (OAEPparams) is not supported. The SP's metadata advertises the block ciphers,
-// GCM first, and both key transport algorithms. 3DES and RSA PKCS#1 v1.5 key transport are refused, whether or not
-// xmlenc.PKCS1v15 is registered.
+// GCM first, and both key transport algorithms.
+//
+// 3DES and RSA PKCS#1 v1.5 key transport, which SAMLConformance §4.2 requires implementations to have, are refused unless
+// [ServiceProvider.ContentEncryptionMethods] and [ServiceProvider.KeyTransportMethods] list them, as both are weak. They
+// are then last in the metadata, and are only decrypted when a signature that verified covers the ciphertext. Read the
+// warnings of the fields first. The IdP never encrypts with either.
 //
 // # Service Provider: Encryption key and its rollover
 //

@@ -68,7 +68,7 @@ func (idp *IdentityProvider) encryptionPolicy(ctx context.Context) (*encryptionP
 		return nil, errors.New("IdentityProviderConfig.KeyTransportMethods: lists ML-KEM and no algorithm for an RSA key")
 	}
 
-	policy, err := newEncryptionPolicy("IdentityProviderConfig", idp.Config.GetContentEncryptionMethods(ctx), keyTransports, idp.Config.GetKeyTransportDigestMethods(ctx), idp.Config.GetKeyWrapMethods(ctx))
+	policy, err := newEncryptionPolicy("IdentityProviderConfig", false, idp.Config.GetContentEncryptionMethods(ctx), keyTransports, idp.Config.GetKeyTransportDigestMethods(ctx), idp.Config.GetKeyWrapMethods(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -105,8 +105,9 @@ func isMLKEMContentEncryption(cipher xmlenc.BlockCipher) bool {
 // newEncryptionPolicy returns the policy of the lists of content encryption, key transport, key transport digest
 // and key wrap algorithms, which are the fields of the type named owner. An empty list means every supported
 // algorithm of its kind, in the order of contentEncryptionCiphers, keyTransportAlgorithms, keyTransportDigests and
-// keyWrapAlgorithms, and an algorithm that is not supported is an error.
-func newEncryptionPolicy(owner string, content, keyTransports, digests, keyWraps []string) (*encryptionPolicy, error) {
+// keyWrapAlgorithms, and an algorithm that is not supported is an error. With legacy, those of
+// legacyContentEncryptionCiphers and legacyKeyTransportAlgorithms may be listed too, which are only for decryption.
+func newEncryptionPolicy(owner string, legacy bool, content, keyTransports, digests, keyWraps []string) (*encryptionPolicy, error) {
 	policy := &encryptionPolicy{
 		content:       contentEncryptionCiphers,
 		keyTransports: keyTransportAlgorithms,
@@ -114,16 +115,21 @@ func newEncryptionPolicy(owner string, content, keyTransports, digests, keyWraps
 		keyWraps:      keyWrapAlgorithms,
 	}
 
+	ciphers, transports := contentEncryptionCiphers, keyTransportAlgorithms
+	if legacy {
+		ciphers, transports = slices.Concat(ciphers, legacyContentEncryptionCiphers), slices.Concat(transports, legacyKeyTransportAlgorithms)
+	}
+
 	if len(content) != 0 {
 		policy.content = nil
 
 		for _, algorithm := range content {
-			i := slices.IndexFunc(contentEncryptionCiphers, func(c xmlenc.BlockCipher) bool { return c.Algorithm() == algorithm })
+			i := slices.IndexFunc(ciphers, func(c xmlenc.BlockCipher) bool { return c.Algorithm() == algorithm })
 			if i < 0 {
 				return nil, fmt.Errorf("%s.ContentEncryptionMethods: unsupported algorithm %q", owner, algorithm)
 			}
 
-			policy.content = append(policy.content, contentEncryptionCiphers[i])
+			policy.content = append(policy.content, ciphers[i])
 		}
 	}
 
@@ -131,7 +137,7 @@ func newEncryptionPolicy(owner string, content, keyTransports, digests, keyWraps
 		policy.keyTransports = nil
 
 		for _, algorithm := range keyTransports {
-			if !slices.Contains(keyTransportAlgorithms, algorithm) {
+			if !slices.Contains(transports, algorithm) {
 				return nil, fmt.Errorf("%s.KeyTransportMethods: unsupported algorithm %q", owner, algorithm)
 			}
 
@@ -973,21 +979,25 @@ func (idp *IdentityProvider) encryptionMethods(ctx context.Context) []Encryption
 // the algorithms that the policy accepts: for an elliptic curve key, which agreesKeys, ECDH-ES and the key wraps,
 // and for an RSA key the key transports. A peer that follows the Metadata Profile for Algorithm Support §2.5 uses
 // the first of each type that it supports, so the block ciphers in GCM mode, which protect the integrity of what
-// they encrypt, come before those in CBC mode, which don't (errata E93). A key transport algorithm states its
+// they encrypt, come before those in CBC mode, which don't (errata E93), and the legacy algorithms are the last. A key transport algorithm states its
 // digest and mask generation function only when the default of SHA-1 isn't accepted.
 func (policy *encryptionPolicy) encryptionMethods(agreesKeys bool) []EncryptionMethod {
-	var gcm, cbc []EncryptionMethod
+	var gcm, cbc, legacy []EncryptionMethod
 
 	for _, cipher := range policy.content {
 		method := EncryptionMethod{Algorithm: cipher.Algorithm()}
-		if strings.HasSuffix(method.Algorithm, "-gcm") {
+
+		switch {
+		case strings.HasSuffix(method.Algorithm, "-gcm"):
 			gcm = append(gcm, method)
-		} else {
+		case slices.ContainsFunc(legacyContentEncryptionCiphers, func(c xmlenc.BlockCipher) bool { return c.Algorithm() == method.Algorithm }):
+			legacy = append(legacy, method)
+		default:
 			cbc = append(cbc, method)
 		}
 	}
 
-	methods := slices.Concat(gcm, cbc)
+	methods := slices.Concat(gcm, cbc, legacy)
 
 	// An elliptic curve key agrees a key by ECDH-ES, with ConcatKDF and the key wraps that are accepted, and no
 	// key is transported to it.
@@ -1003,10 +1013,24 @@ func (policy *encryptionPolicy) encryptionMethods(agreesKeys bool) []EncryptionM
 
 	_, sha1 := lookupKeyTransportDigest(policy.digests, keyTransportDigests[0].method.Algorithm())
 
-	for _, algorithm := range policy.keyTransports {
+	isLegacy := func(algorithm string) bool { return slices.Contains(legacyKeyTransportAlgorithms, algorithm) }
+	keyTransports := slices.Clone(policy.keyTransports)
+	slices.SortStableFunc(keyTransports, func(a, b string) int {
+		switch {
+		case isLegacy(a) == isLegacy(b):
+			return 0
+		case isLegacy(a):
+			return 1
+		default:
+			return -1
+		}
+	})
+
+	for _, algorithm := range keyTransports {
 		method := EncryptionMethod{Algorithm: algorithm}
 
-		if !sha1 {
+		// RSA PKCS #1 v1.5 has no digest.
+		if !sha1 && !isLegacy(algorithm) {
 			method.DigestMethod = &DigestMethod{Algorithm: policy.digests[0].method.Algorithm()}
 
 			if algorithm == algorithmRSAOAEP2009 {

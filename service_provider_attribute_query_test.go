@@ -875,7 +875,7 @@ func (f *attributeQueryFixture) encryptAssertion(t *testing.T, assertionEl *etre
 		method = "http://www.w3.org/2001/04/xmlenc#aes128-cbc"
 	}
 
-	policy, err := newEncryptionPolicy("IdentityProviderConfig", nil, nil, nil, nil)
+	policy, err := newEncryptionPolicy("IdentityProviderConfig", false, nil, nil, nil, nil)
 	require.NoError(t, err)
 
 	encrypter, err := policy.encrypterFor([]EncryptionMethod{{Algorithm: method}}, Issuance{}, f.sp.Certificate.PublicKey)

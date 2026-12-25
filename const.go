@@ -325,6 +325,7 @@ var ecpUnderstoodHeaders = []xml.Name{{Space: channelBindingNS, Local: "ChannelB
 const (
 	algorithmRSAOAEPMGF1P = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
 	algorithmRSAOAEP2009  = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
+	algorithmRSAPKCS1v15  = "http://www.w3.org/2001/04/xmlenc#rsa-1_5"
 	algorithmECDHES       = "http://www.w3.org/2009/xmlenc11#ECDH-ES"
 )
 
@@ -389,6 +390,18 @@ var keyTransportAlgorithms = []string{
 	algorithmRSAOAEP2009,
 }
 
+// legacyContentEncryptionCiphers are the block ciphers that a service provider only decrypts with if
+// ServiceProvider.ContentEncryptionMethods lists them, and that nothing is encrypted with.
+var legacyContentEncryptionCiphers = []xmlenc.BlockCipher{
+	xmlenc.TripleDES,
+}
+
+// legacyKeyTransportAlgorithms are the key transport algorithms that a service provider only decrypts with if
+// ServiceProvider.KeyTransportMethods lists them, and that nothing is encrypted with.
+var legacyKeyTransportAlgorithms = []string{
+	algorithmRSAPKCS1v15,
+}
+
 // keyTransportDigests are the digests this identity provider can use for RSA-OAEP, in the default order of
 // IdentityProviderConfig.KeyTransportDigestMethods. SHA-1 is first because it is the default of XML Encryption §5.4.2,
 // and so the digest a service provider which names none is certain to support, and the key transport digest of
@@ -431,7 +444,7 @@ var contentEncryptionIdentifiers = []string{
 // §2.3 treats as one type, and the key encapsulation of draft-eastlake-rfc9231bis-xmlsec-uris-12 §3.6.9, including those
 // this identity provider can't use.
 var keyTransportIdentifiers = []string{
-	"http://www.w3.org/2001/04/xmlenc#rsa-1_5",
+	algorithmRSAPKCS1v15,
 	algorithmRSAOAEPMGF1P,
 	algorithmRSAOAEP2009,
 	"http://www.w3.org/2001/04/xmlenc#dh",
