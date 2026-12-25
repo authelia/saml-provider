@@ -359,8 +359,11 @@ type ServiceProvider struct {
 	DigestMethods []string
 
 	// SignatureMethod is the signature algorithm for what the service provider signs: its authentication requests, logout
-	// messages, artifact resolution requests, queries and metadata. If it is empty the default for Key is used, which is
-	// RSA-SHA256, or ECDSA with the hash that matches the curve. An ML-DSA key has no default.
+	// messages, artifact resolution requests, queries and metadata. If it is empty, a message is signed with the first
+	// alg:SigningMethod in the metadata of the identity provider that Key can be used with, and the first alg:DigestMethod,
+	// but never with SHA-1 (Metadata Profile for Algorithm Support §2.5). For metadata, and an identity provider that lists
+	// none of them, the default for Key is used, which is RSA-SHA256, or ECDSA with the hash that matches the curve. An
+	// ML-DSA key has no default.
 	//
 	// The method specified here must be consistent with the type of Key.
 	//
@@ -463,7 +466,8 @@ func (sp *ServiceProvider) maxIssueDelay() time.Duration {
 	return sp.MaxIssueDelay
 }
 
-// Metadata returns the service provider metadata.
+// Metadata returns the service provider metadata. It lists SignatureMethods and DigestMethods, or their defaults, as the
+// algorithms that the service provider accepts.
 func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 	validDuration := DefaultValidDuration
 	if sp.MetadataValidDuration > 0 {
@@ -510,7 +514,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 		nameIDFormats = append(nameIDFormats, sp.AuthnNameIDFormat)
 	}
 
-	return &EntityDescriptor{
+	metadata := &EntityDescriptor{
 		EntityID:   firstSet(sp.EntityID, sp.MetadataURL.String()),
 		ValidUntil: validUntil,
 
@@ -531,6 +535,14 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 			},
 		},
 	}
+
+	// Metadata Profile for Algorithm Support §2.4. Nothing is listed when the lists can't be used, as every signed message
+	// is then refused.
+	if policy, err := sp.signaturePolicy(); err == nil {
+		metadata.describeSignaturePolicy(policy)
+	}
+
+	return metadata
 }
 
 // assertionConsumerServices returns the endpoints that the metadata lists for responses.
@@ -627,7 +639,7 @@ func redirectURL(destination string, message *etree.Element, relayState string, 
 
 	if sp != nil && sp.signsAuthnRequests() {
 		var err error
-		if signingContext, err = sp.defaultSigningContext(); err != nil {
+		if signingContext, err = sp.messageSigningContext(destination); err != nil {
 			return nil, err
 		}
 	}
@@ -961,9 +973,55 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 	return &req, nil
 }
 
-// GetSigningContext returns a dsig.SigningContext initialized based on the Service Provider's configuration.
+// GetSigningContext returns the dsig.SigningContext that the service provider signs a message to the identity provider
+// with, which has the algorithms that SignatureMethod describes.
 func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
-	return sp.signingContextWith(sp.SignatureMethod)
+	return sp.messageSigningContext("")
+}
+
+// messageSigningContext returns a context which signs a message to the identity provider with SignatureMethod. If that is
+// empty it signs with the first alg:SigningMethod and alg:DigestMethod in the metadata of the identity provider that Key
+// can be used with, as the Metadata Profile for Algorithm Support §2.5 requires, or the default for the key if there is
+// none. SHA-1 is not chosen this way, as §2.6 warns of metadata that has a peer step down to a weaker algorithm. The
+// algorithms are those of the role that has an endpoint at destination, which a message is sent to, or of the first
+// IDPSSODescriptor if none has.
+func (sp *ServiceProvider) messageSigningContext(destination string) (*dsig.SigningContext, error) {
+	return sp.signingContextOf(destination, "")
+}
+
+// signingContextOf is messageSigningContext for a message with the element name message, which says which role it is
+// for if more than one kind of role has an endpoint at destination. See identityProviderRole.
+func (sp *ServiceProvider) signingContextOf(destination, message string) (*dsig.SigningContext, error) {
+	signingContext, err := sp.defaultSigningContext()
+	if err != nil || sp.SignatureMethod != "" {
+		return signingContext, err
+	}
+
+	metadata, err := sp.CurrentIDPMetadata()
+	if err != nil {
+		return signingContext, nil
+	}
+
+	role := identityProviderRole(metadata, destination, message)
+	if role == nil {
+		return signingContext, nil
+	}
+
+	keys := []SigningKey{{Certificate: sp.Certificate}}
+
+	if _, method, ok := negotiateSigningKey(metadata.SigningMethods(role), keys); ok {
+		if err = signingContext.SetSignatureMethod(method); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, listed := range metadata.DigestMethods(role) {
+		if slices.Contains(negotiatedDigestMethods, listed.Algorithm) {
+			return signingContext, signingContext.SetDigestMethod(listed.Algorithm)
+		}
+	}
+
+	return signingContext, nil
 }
 
 // signsAuthnRequests returns whether the service provider signs an AuthnRequest, which it does whenever it can, as SAMLCore
@@ -1041,7 +1099,7 @@ func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.Sig
 // SignArtifactResolve adds the `Signature` element to the `ArtifactResolve`. It signs with SignatureMethod, or the default
 // for the type of Key if that is empty.
 func (sp *ServiceProvider) SignArtifactResolve(req *ArtifactResolve) error {
-	signingContext, err := sp.defaultSigningContext()
+	signingContext, err := sp.messageSigningContext(req.Destination)
 	if err != nil {
 		return err
 	}
@@ -1053,7 +1111,7 @@ func (sp *ServiceProvider) SignArtifactResolve(req *ArtifactResolve) error {
 
 // SignAuthnRequest adds the `Signature` element to the `AuthnRequest`.
 func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
-	signingContext, err := sp.defaultSigningContext()
+	signingContext, err := sp.messageSigningContext(req.Destination)
 	if err != nil {
 		return err
 	}
@@ -2377,7 +2435,7 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 // SignLogoutRequest adds the `Signature` element to the `LogoutRequest`. It replaces the one that is there, and signs
 // with SignatureMethod, or the default for the type of Key if that is empty.
 func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
-	signingContext, err := sp.defaultSigningContext()
+	signingContext, err := sp.messageSigningContext(req.Destination)
 	if err != nil {
 		return err
 	}
@@ -2628,7 +2686,7 @@ func (r *LogoutResponse) PostWithNonce(relayState, nonce string) []byte {
 // SignLogoutResponse adds the `Signature` element to the `LogoutResponse`. It replaces the one that is there, and signs
 // with SignatureMethod, or the default for the type of Key if that is empty.
 func (sp *ServiceProvider) SignLogoutResponse(resp *LogoutResponse) error {
-	signingContext, err := sp.defaultSigningContext()
+	signingContext, err := sp.messageSigningContext(resp.Destination)
 	if err != nil {
 		return err
 	}

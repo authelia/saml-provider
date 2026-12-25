@@ -121,7 +121,7 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 			assertRedirectParameterOrder(t, u.RawQuery, tc.parameter, "RelayState", "SigAlg", "Signature")
 
 			signed, signature := signedRedirectQuery(t, u.RawQuery)
-			assert.NoError(t, test.Certificate.CheckSignature(x509.SHA256WithRSA, []byte(signed), signature))
+			assert.NoError(t, test.Certificate.CheckSignature(x509.SHA512WithRSA, []byte(signed), signature))
 		})
 	}
 }

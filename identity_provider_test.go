@@ -1043,7 +1043,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		ServiceProviderProvider: &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 				if serviceProviderID == test.SP.MetadataURL.String() {
-					return test.SP.Metadata(), nil
+					return withoutAlgorithms(test.SP.Metadata()), nil
 				}
 
 				return nil, os.ErrNotExist
@@ -1075,6 +1075,12 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return &test
+}
+
+func withoutAlgorithms(metadata *EntityDescriptor) *EntityDescriptor {
+	metadata.Extensions = nil
+
+	return metadata
 }
 
 type mockSessionProvider struct {

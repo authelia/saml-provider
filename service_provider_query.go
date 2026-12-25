@@ -188,7 +188,9 @@ func (sp *ServiceProvider) signNewQuery(message signableMessage) error {
 // signQuery adds the Signature element to message, in place of any that it has. It signs with SignatureMethod, or the
 // default for the type of Key if that is empty.
 func (sp *ServiceProvider) signQuery(message signableMessage) error {
-	signingContext, err := sp.defaultSigningContext()
+	el := message.Element()
+
+	signingContext, err := sp.signingContextOf(el.SelectAttrValue("Destination", ""), el.Tag)
 	if err != nil {
 		return err
 	}

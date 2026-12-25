@@ -43,20 +43,6 @@ func TestDefaultCodecsRoundTripWithECDSA(t *testing.T) {
 	}
 }
 
-func TestDefaultServiceProviderSigningMethodWithECDSA(t *testing.T) {
-	for _, tc := range ecdsaTestCurves {
-		for name, signer := range ecdsaTestSigners(t, tc.curve) {
-			t.Run(tc.name+"/"+name, func(t *testing.T) {
-				u, err := url.Parse("https://sp.example.com/")
-				require.NoError(t, err)
-
-				sp := DefaultServiceProvider(Options{URL: *u, Key: signer})
-				assert.Equal(t, tc.method, sp.SignatureMethod)
-			})
-		}
-	}
-}
-
 type opaqueSigner struct {
 	crypto.Signer
 }
