@@ -1,0 +1,62 @@
+# Live interop tests
+
+The tests in `internal/interop` whose name starts with `TestInteropLive` log in to and out of real servers of other
+implementations, with this library in both roles. The browser is part of the test, and so is the other side: the service
+providers and the identity provider of the tests are at `example.com`, and exist only inside the test. The tests set up
+everything they need through the API of the server, and replace what an earlier run left, so they can be run again.
+
+They need a server, so `go test ./...` skips them. What they found is in `docs/interop`, on a page for each product.
+
+## With a script
+
+Each product has a script. It needs Docker, curl and Go, and nothing else.
+
+```sh
+testdata/interop/live/keycloak.sh start
+testdata/interop/live/keycloak.sh test
+testdata/interop/live/keycloak.sh stop
+```
+
+- `start` starts the version that the page in `docs/interop` is about, and waits until it is ready.
+- `test` runs the tests of the product. What follows is for `go test`, such as `test -v`.
+- `stop` removes the containers that `start` made, with their data.
+
+Everything listens on 127.0.0.1. The passwords are in the scripts, so don't use these servers for anything else.
+
+To run two at a time, give each a name and a port, the same for all three commands:
+
+```sh
+export SAML_INTEROP_NAME=saml-interop-second SAML_INTEROP_PORT=18090
+```
+
+## By hand
+
+Name the server in the variable of its product, and run the tests:
+
+```sh
+SAML_INTEROP_KEYCLOAK=http://127.0.0.1:18080 go test -count=1 -v -run '^TestInteropLiveKeycloak' ./internal/interop
+```
+
+**Only use a server that is for testing.** The tests sign in as its administrator, and create and delete things on it.
+
+## Variables
+
+| Variable | What it is |
+|:--|:--|
+| `SAML_INTEROP_<PRODUCT>` | The base URL of the server, such as `SAML_INTEROP_KEYCLOAK`. The tests of a product without one are skipped. |
+| `SAML_INTEROP_HOST` | An address of this machine that the server can reach, for the messages it sends without the browser: artifacts and logout over SOAP. The tests listen on it, on a free port. The default is `172.17.0.1`, the bridge of Docker on Linux. A firewall must let the containers in. |
+| `SAML_INTEROP_CAPTURE` | The absolute path of a directory in which to keep the messages and metadata that the other side sent, in a directory for each test. |
+
+## Products
+
+### Keycloak
+
+`keycloak.sh` starts Keycloak 26.8.4 in development mode on port 18080, which takes a few seconds. The variable is
+`SAML_INTEROP_KEYCLOAK`. The administrator must be `admin` with the password `admin`. The tests make realms whose names
+start with `interop-`, and replace any that have those names.
+
+## Adding a product
+
+Write `<product>.sh` in the same way as `keycloak.sh`: it names the product and the image, starts the containers with
+the name `$NAME` or one that starts with it, and the label `$LABEL`, and leaves the rest to `common.sh`. Name the tests
+`TestInteropLive<Product>`, and start them with `liveServer`, which skips them if there is no server.

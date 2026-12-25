@@ -179,3 +179,8 @@ provider metadata, and `manifest.json`.
 
 `node-saml/` has fixtures of a second implementation, node-saml, with its own cases and scripts. See its
 [README](node-saml/README.md).
+
+## Live servers
+
+`live/` has the scripts that run the tests of `internal/interop` against real servers, such as Keycloak. See its
+[README](live/README.md).
