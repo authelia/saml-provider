@@ -86,6 +86,15 @@ token of an administrator, by default `interop-token`. The tests make providers,
 start with `ak-`, certificates and mappings whose names start with `interop ` or `ak-`, and a user `alice`, and replace any that
 have those names. The worker sends the logout of the back channel, so the containers have to reach `SAML_INTEROP_HOST`.
 
+### crewjam/saml
+
+`crewjam.sh` builds an image of gosamldev, the test server in the repository of crewjam/saml, at a fixed commit, and
+starts it on port 18084. The build downloads the source and its dependencies, and takes about a minute the first time.
+The variable is `SAML_INTEROP_CREWJAM`. The server only connects to public addresses, which the tests aren't at, so the
+image has that check taken out. Another server has to have that as well for the tests with HTTP-Artifact and SOAP, so
+don't use <https://gosaml.dev>. Each test makes an identity provider or a service provider of its own through the API,
+and deletes it afterwards.
+
 ## Adding a product
 
 Write `<product>.sh` in the same way as `keycloak.sh`: it names the product and the image, starts the containers with

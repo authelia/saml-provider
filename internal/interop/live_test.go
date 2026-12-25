@@ -92,9 +92,10 @@ func liveNetwork() http.RoundTripper {
 }
 
 type liveBrowser struct {
-	client *http.Client
-	last   *http.Response
-	body   string
+	client   *http.Client
+	last     *http.Response
+	body     string
+	response string
 }
 
 func newLiveBrowser(handler http.Handler) *liveBrowser {
@@ -187,6 +188,10 @@ func (b *liveBrowser) settle(t *testing.T, authenticate func(b *liveBrowser) boo
 	for range 20 {
 		action, values := liveFormFields(b.body)
 		if values.Has("SAMLRequest") || values.Has("SAMLResponse") || values.Has("SAMLart") {
+			if values.Has("SAMLResponse") {
+				b.response = values.Get("SAMLResponse")
+			}
+
 			b.submit(t, action, values)
 
 			continue
