@@ -67,6 +67,11 @@ The SAML standard is huge and complex with many dark corners and strange, unused
 most commonly used subset of these features required to provide a single sign on experience. The package supports at 
 least the subset of SAML known as [interoperable SAML](https://kantarainitiative.github.io/SAMLprofiles/saml2int.html).
 
+### Interoperability
+
+[docs/interop](docs/interop/README.md) lists the identity providers and service providers that this library has been tried
+with, and says how to set up each, where it departs from the specifications, and which setting helps with that.
+
 ### Support Matrix
 
 | Symbol | Meaning                                                                                |
