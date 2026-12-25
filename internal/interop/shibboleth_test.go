@@ -7,6 +7,7 @@ package interop
 import (
 	"bytes"
 	"cmp"
+	"compress/flate"
 	"context"
 	"crypto/sha1" //nolint:gosec // Shibboleth names the file of an entity after its SHA-1 digest.
 	"encoding/base64"
@@ -413,11 +414,13 @@ func TestInteropLiveShibbolethSP(t *testing.T) {
 		metadata func(metadata *saml.EntityDescriptor)
 		params   url.Values
 		format   saml.NameIDFormat
+		binding  string
+		forced   bool
 		expected string
 	}{
-		{name: "ShouldLogInWithRedirect"},
-		{name: "ShouldLogInWithPost", metadata: shibbolethOnly(saml.HTTPPostBinding)},
-		{name: "ShouldLogInWithSimpleSignRequest", metadata: shibbolethOnly(saml.HTTPPostSimpleSignBinding)},
+		{name: "ShouldLogInWithRedirect", binding: saml.HTTPRedirectBinding},
+		{name: "ShouldLogInWithPost", metadata: shibbolethOnly(saml.HTTPPostBinding), binding: saml.HTTPPostBinding},
+		{name: "ShouldLogInWithSimpleSignRequest", metadata: shibbolethOnly(saml.HTTPPostSimpleSignBinding), binding: saml.HTTPPostSimpleSignBinding},
 		{name: "ShouldLogInWithSimpleSignResponse", params: url.Values{"acsIndex": {"2"}}},
 		{name: "ShouldLogInWithArtifact", params: url.Values{"acsIndex": {"3"}}, have: func(idp *liveIDP) {
 			idp.config.ArtifactResolutionURL = mustParseURL(liveBackChannel(t, idp) + "/saml/artifact")
@@ -432,10 +435,10 @@ func TestInteropLiveShibbolethSP(t *testing.T) {
 		{name: "ShouldLogInWithAES256CBC", have: func(idp *liveIDP) {
 			idp.config.ContentEncryptionMethods = []string{shibbolethAES256CBC}
 		}},
-		{name: "ShouldLogInWithECDSA", entity: "ecdsa", metadata: shibbolethOnly(saml.HTTPPostBinding), have: shibbolethSignECDSA, expected: shibbolethECDSASHA256},
-		{name: "ShouldLogInWithECDSARedirect", entity: "ecdsa", have: shibbolethSignECDSA, expected: shibbolethECDSASHA256},
-		{name: "ShouldLogInWithECDSASimpleSign", entity: "ecdsa", have: shibbolethSignECDSA, metadata: shibbolethOnly(saml.HTTPPostSimpleSignBinding), params: url.Values{"acsIndex": {"2"}}, expected: shibbolethECDSASHA256},
-		{name: "ShouldLogInWithForceAuthn", params: url.Values{"forceAuthn": {"true"}}},
+		{name: "ShouldLogInWithECDSA", entity: "ecdsa", metadata: shibbolethOnly(saml.HTTPPostBinding), have: shibbolethSignECDSA, expected: shibbolethECDSASHA256, binding: saml.HTTPPostBinding},
+		{name: "ShouldLogInWithECDSARedirect", entity: "ecdsa-redirect", have: shibbolethSignECDSA, expected: shibbolethECDSASHA256, binding: saml.HTTPRedirectBinding},
+		{name: "ShouldLogInWithECDSASimpleSign", entity: "ecdsa-simple-sign", have: shibbolethSignECDSA, metadata: shibbolethOnly(saml.HTTPPostSimpleSignBinding), params: url.Values{"acsIndex": {"2"}}, expected: shibbolethECDSASHA256, binding: saml.HTTPPostSimpleSignBinding},
+		{name: "ShouldLogInWithForceAuthn", params: url.Values{"forceAuthn": {"true"}}, forced: true},
 		{name: "ShouldLogInWithAuthnContext", params: url.Values{
 			"authnContextClassRef": {"urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"}, "authnContextComparison": {"exact"},
 		}},
@@ -452,6 +455,13 @@ func TestInteropLiveShibbolethSP(t *testing.T) {
 
 			s.login(t, b, idp, tc.params)
 			s.requireLogin(t, b, idp)
+
+			require.Len(t, s.bindings, 1)
+			assert.Equal(t, tc.forced, s.forced[0])
+
+			if tc.binding != "" {
+				assert.Equal(t, tc.binding, s.bindings[0])
+			}
 
 			if tc.format != "" {
 				require.Len(t, idp.sessions.participants, 1)
@@ -707,8 +717,10 @@ func TestInteropLiveShibbolethSPECP(t *testing.T) {
 }
 
 type shibbolethSP struct {
-	base   string
-	signed []string
+	base     string
+	signed   []string
+	bindings []string
+	forced   []bool
 }
 
 func newShibbolethSP(t *testing.T) *shibbolethSP {
@@ -746,11 +758,13 @@ func (s *shibbolethSP) newIDP(t *testing.T, entity string, change func(idp *live
 
 	shibbolethRegister(t, s.base, own)
 
-	s.signed = nil
+	s.signed, s.bindings, s.forced = nil, nil, nil
 	handler := idp.Handler(t.Context())
 	idp.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if message := r.Form.Get("SAMLRequest"); message != "" {
 			s.signed = append(s.signed, shibbolethSignature(t, r.Form, r.Method))
+			s.bindings = append(s.bindings, shibbolethBinding(r.Form, r.Method))
+			s.forced = append(s.forced, slices.Contains([]string{"true", "1"}, shibbolethRequest(t, message, r.Method).SelectAttrValue("ForceAuthn", "")))
 		}
 
 		handler.ServeHTTP(w, r)
@@ -1040,18 +1054,40 @@ func shibbolethSignature(t *testing.T, form url.Values, method string) string {
 		return algorithm
 	}
 
-	message, err := base64.StdEncoding.DecodeString(form.Get("SAMLRequest"))
-	require.NoError(t, err)
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromBytes(message))
-
-	signature := doc.FindElement("/*/Signature/SignedInfo/SignatureMethod")
+	signature := shibbolethRequest(t, form.Get("SAMLRequest"), method).FindElement("./Signature/SignedInfo/SignatureMethod")
 	if signature == nil {
 		return ""
 	}
 
 	return signature.SelectAttrValue("Algorithm", "")
+}
+
+func shibbolethBinding(form url.Values, method string) string {
+	switch {
+	case method == http.MethodGet:
+		return saml.HTTPRedirectBinding
+	case form.Has("SigAlg"):
+		return saml.HTTPPostSimpleSignBinding
+	default:
+		return saml.HTTPPostBinding
+	}
+}
+
+func shibbolethRequest(t *testing.T, encoded, method string) *etree.Element {
+	t.Helper()
+
+	message, err := base64.StdEncoding.DecodeString(encoded)
+	require.NoError(t, err)
+
+	if method == http.MethodGet {
+		message, err = io.ReadAll(flate.NewReader(bytes.NewReader(message)))
+		require.NoError(t, err)
+	}
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromBytes(message))
+
+	return doc.Root()
 }
 
 type shibbolethPolicy saml.Issuance

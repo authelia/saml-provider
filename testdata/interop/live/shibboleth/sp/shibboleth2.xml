@@ -33,6 +33,8 @@ SPDX-License-Identifier: BSD-2-Clause
 
         <!-- The settings that the metadata of an identity provider doesn't have, by its entity ID. -->
         <RelyingParty Name="https://ecdsa.example.com/metadata" keyName="ec" signing="true" />
+        <RelyingParty Name="https://ecdsa-redirect.example.com/metadata" keyName="ec" signing="true" />
+        <RelyingParty Name="https://ecdsa-simple-sign.example.com/metadata" keyName="ec" signing="true" />
         <RelyingParty Name="https://unsigned.example.com/metadata" signing="false" />
         <RelyingParty Name="https://encrypted-id.example.com/metadata" signing="true" encryption="true" />
         <RelyingParty Name="https://assertions-signed.example.com/metadata" signing="true" requireSignedAssertions="true" />
