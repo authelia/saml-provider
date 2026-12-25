@@ -1,0 +1,15 @@
+<SOAP-ENV:Envelope
+    xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+    <SOAP-ENV:Body>
+        <samlp:ArtifactResolve
+             xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+             xmlns="urn:oasis:names:tc:SAML:2.0:assertion"
+             ID="_ec36fa7c39" Version="2.0"
+             IssueInstant="2004-01-21T19:05:49Z">
+             <Issuer>https://IdentityProvider.com/SAML</Issuer>
+             <Artifact>
+             AAQAAFGIZXv5+QaBaE5qYurHWJO1nAgLAsqfnyiDHIggbFU0mlSGFTyQiPc=
+             </Artifact>
+        </samlp:ArtifactResolve>
+    </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

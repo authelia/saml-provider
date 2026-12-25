@@ -1,0 +1,20 @@
+<md:EntityDescriptor
+  xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
+  entityID="https://idp.example.org/saml">
+   <md:AttributeAuthorityDescriptor
+     protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+     <md:AttributeService
+       x509qry:supportsX509Query="true"
+       x509qry:supportsX509SelfQuery="true"
+       xmlns:x509qry="urn:oasis:names:tc:SAML:metadata:X509:query"
+       Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP"
+       Location="https://idp.example.org:8443/saml-idp/AA"/>
+     <md:NameIDFormat>
+       urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName
+     </md:NameIDFormat>
+     <!-- see [MACEAttr] -->
+     <md:AttributeProfile>
+       urn:mace:dir:profiles:attribute:samlv2
+     </md:AttributeProfile>
+   </md:AttributeAuthorityDescriptor>
+</md:EntityDescriptor>

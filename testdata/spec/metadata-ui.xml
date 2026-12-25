@@ -1,0 +1,38 @@
+<EntityDescriptor entityID="https://idp.switch.ch/idp/shibboleth"
+                          xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
+                          xmlns:mdui="urn:oasis:names:tc:SAML:metadata:ui">
+          <IDPSSODescriptor
+              protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+            <Extensions>
+              <mdui:UIInfo>
+                  <mdui:DisplayName xml:lang="en">SWITCH</mdui:DisplayName>
+                  <mdui:DisplayName xml:lang="de">SWITCH</mdui:DisplayName>
+                  <mdui:Description xml:lang="en">
+                     Switzerland's national research and eduction network.
+                  </mdui:Description>
+                  <mdui:Description xml:lang="de">
+                     Das schweizerische Hochschul- und Forschungsnetzwerk.
+                  </mdui:Description>
+                  <mdui:Logo height="16" width="16">
+                      https://switch.ch/resources/images/smalllogo.png
+                  </mdui:Logo>
+                  <mdui:Logo height="97" width="172">
+                      https://switch.ch/resources/images/logo.png
+                  </mdui:Logo>
+                  <mdui:InformationURL xml:lang="en">
+                     http://switch.ch
+             </mdui:InformationURL>
+             <mdui:InformationURL xml:lang="de">
+                http://switch.ch/de
+             </mdui:InformationURL>
+         </mdui:UIInfo>
+         <mdui:DiscoHints>
+             <mdui:IPHint>130.59.0.0/16</mdui:IPHint>
+             <mdui:IPHint>2001:620::0/96</mdui:IPHint>
+             <mdui:DomainHint>switch.ch</mdui:DomainHint>
+             <mdui:GeolocationHint>geo:47.37328,8.531126</mdui:GeolocationHint>
+        </mdui:DiscoHints>
+      </Extensions>
+    <!-- other role-level elements -->
+  </IDPSSODescriptor>
+</EntityDescriptor>
