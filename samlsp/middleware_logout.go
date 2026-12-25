@@ -25,7 +25,7 @@ import (
 // then that of the identity provider.
 //
 // After a LogoutResponse with a Success the user is redirected to LogoutRedirectURI. One that is invalid, or which isn't a
-// Success, goes to OnError. The session at this service provider ended before the request was sent.
+// Success, goes to OnError. If it is a Success with PartialLogout, OnPartialLogout answers instead. The session at this service provider ended before the request was sent.
 func (m *Middleware) ServeSLO(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLogoutBodySize)
 
@@ -71,7 +71,10 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 	}
 
 	// The request stays tracked if the response is refused, as anyone can send one, and the valid one may still arrive.
-	if err := m.ServiceProvider.ValidateLogoutResponseRequest(r, possibleRequestIDs); err != nil {
+	err := m.ServiceProvider.ValidateLogoutResponseRequest(r, possibleRequestIDs)
+
+	partial := errors.Is(err, saml.ErrPartialLogout)
+	if err != nil && !partial {
 		m.OnError(w, r, err)
 		return
 	}
@@ -83,6 +86,15 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 				return
 			}
 		}
+	}
+
+	if partial {
+		if m.OnPartialLogout != nil {
+			m.OnPartialLogout(w, r, err)
+			return
+		}
+
+		slog.Default().WarnContext(r.Context(), "saml: partial logout", slog.String("error", err.Error()))
 	}
 
 	http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound) //nolint:gosec // The location is configured by the caller.

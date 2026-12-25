@@ -62,6 +62,12 @@ type Middleware struct {
 	// LogoutRedirectURI is where the user is redirected to after a logout that HandleStartLogout started. If it is empty,
 	// it is the DefaultRedirectURI of ServiceProvider.
 	LogoutRedirectURI string
+
+	// OnPartialLogout answers the browser in place of the redirect to LogoutRedirectURI if the identity provider logged
+	// the user out, but not of every other service provider (SAMLCore §3.7.3.2), such as with a page that tells the user to
+	// close the browser. The error is saml.ErrPartialLogout. If OnPartialLogout is nil, a warning is logged with
+	// [slog.Default] and the user is redirected all the same.
+	OnPartialLogout func(w http.ResponseWriter, r *http.Request, err error)
 }
 
 // ServeHTTP implements [http.Handler] and serves the SAML-specific HTTP endpoints

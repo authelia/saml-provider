@@ -372,7 +372,7 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 		assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 		require.NotNil(t, response.Status.StatusCode.StatusCode)
 		assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusPartialLogout)
-		assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(location, []string{id}))
+		assert.ErrorIs(t, test.SP.ValidateLogoutResponseRedirect(location, []string{id}), ErrPartialLogout)
 	})
 }
 

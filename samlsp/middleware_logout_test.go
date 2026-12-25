@@ -326,6 +326,48 @@ func TestHandleStartLogout(t *testing.T) {
 	}
 }
 
+func TestServeSLOReportsPartialLogout(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     func(w http.ResponseWriter, r *http.Request, err error)
+		code     int
+		location string
+	}{
+		// SAMLCore §3.7.3.2.
+		{name: "ShouldRedirectByDefault", code: http.StatusFound, location: "/bye"},
+		{name: "ShouldLetTheApplicationAnswer", have: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusAccepted) }, code: http.StatusAccepted},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLogoutFixture(t)
+			f.Middleware.LogoutRedirectURI = "/bye"
+			f.Middleware.OnPartialLogout = tc.have
+
+			started := f.startLogout(f.login(t, "alice", "one"))
+			request, relayState := sentLogoutRequest(t, started)
+
+			response, err := f.idp.MakeLogoutResponse(f.Middleware.ServiceProvider.SloURL.String(), request.ID)
+			require.NoError(t, err)
+
+			response.Status.StatusCode.StatusCode = &saml.StatusCode{Value: saml.StatusPartialLogout}
+
+			u, err := response.Redirect(relayState, f.idp)
+			require.NoError(t, err)
+
+			r := httptest.NewRequest(http.MethodGet, u.String(), nil)
+			r.AddCookie(started.Result().Cookies()[1])
+
+			w := f.serve(r)
+			assert.Empty(t, f.errs)
+			assert.Equal(t, tc.code, w.Code)
+			assert.Equal(t, tc.location, w.Header().Get("Location"))
+			require.Len(t, w.Result().Cookies(), 1)
+			assert.Empty(t, w.Result().Cookies()[0].Value)
+		})
+	}
+}
+
 func TestSessionThatALogoutCannotNameIsRefused(t *testing.T) {
 	f := newLogoutFixture(t)
 	codec, ok := f.provider.Codec.(JWTSessionCodec)

@@ -38,7 +38,8 @@
 // with Responder.
 //
 // Starting: [Middleware.HandleStartLogout] ends the local session, sends the browser to the identity provider, and
-// returns it to [Options.LogoutRedirectURI]. The application must protect it against cross-site request forgery.
+// returns it to [Options.LogoutRedirectURI]. The application must protect it against cross-site request forgery. Set
+// [Middleware.OnPartialLogout] to tell the user if the identity provider could not log them out everywhere.
 //
 // Cookies: a browser doesn't send a SameSite=Lax session cookie with a cross-site POST. The session still ends, but its
 // cookie is not removed, and an HTTP POST LogoutResponse can't be matched to its request. HTTP Redirect is listed first
