@@ -1617,6 +1617,9 @@
 // A caller that uses [ServiceProvider] alone must track the IDs of the requests it sends, and pass them when validating
 // a LogoutResponse.
 //
+// A LogoutResponse on the front channel must be signed (SAMLProf §4.4.3.4). [ServiceProvider.AllowUnsignedLogoutResponse]
+// accepts one that isn't, for an IdP that can't be made to sign it.
+//
 // Logout messages are signed whenever the SP has a Key, also if SignatureMethod is empty.
 //
 // A received HTTP Redirect logout message may also use an embedded XML signature instead of the SigAlg and Signature
@@ -1754,8 +1757,8 @@
 //
 // # Service Provider: ECDSA signatures
 //
-// Only the r||s form XML Signature requires is accepted, so an IdP which signs in DER fails verification unless
-// [SignatureVerifier] is set.
+// Only the r||s form that XML Signature 1.1 §6.4.3 requires is accepted. For an IdP that writes DER instead, set
+// [ServiceProvider.AcceptDERSignatures], which accepts both.
 //
 // # Service Provider: Decrypt EncryptedAssertion
 //
