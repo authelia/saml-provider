@@ -22,3 +22,5 @@ var (
 	liveAttr  = regexp.MustCompile(`(?is)\b(name|value)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 	liveTags  = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<[^>]*>`)
 )
+
+const simpleSAMLphpEntityID = "urn:x-simplesamlphp:interop"
