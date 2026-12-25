@@ -76,6 +76,10 @@ type Options struct {
 	// name identifier as an EncryptedID, and sends it as one in a LogoutRequest.
 	EncryptNameID bool
 
+	// AllowPlaintextNameID sets saml.ServiceProvider.AllowPlaintextNameID, which accepts a name identifier that is not
+	// encrypted although EncryptNameID is set. See the warning there.
+	AllowPlaintextNameID bool
+
 	// EncryptionCertificate and EncryptionKey set the saml.ServiceProvider fields of the same name, the key pair that
 	// the identity provider encrypts to. If they are nil, Certificate and Key are used. Key is always what requests
 	// are signed with, and the session and tracked request cookies too unless there is a SessionKey.
@@ -349,6 +353,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		DefaultRedirectURI:      opts.DefaultRedirectURI,
 		LogoutBindings:          opts.LogoutBindings,
 		EncryptNameID:           opts.EncryptNameID,
+		AllowPlaintextNameID:    opts.AllowPlaintextNameID,
 		EncryptionCertificate:   opts.EncryptionCertificate,
 		EncryptionKey:           opts.EncryptionKey,
 		DecryptionKeys:          opts.DecryptionKeys,

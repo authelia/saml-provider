@@ -42,6 +42,7 @@ func TestNewCanAcceptCookieName(t *testing.T) {
 func TestDefaultServiceProviderRequestsEncryptedNameID(t *testing.T) {
 	sp := DefaultServiceProvider(Options{URL: url.URL{Scheme: "https", Host: "sp.example.com"}, EncryptNameID: true})
 	assert.True(t, sp.EncryptNameID)
+	assert.False(t, sp.AllowPlaintextNameID)
 
 	request, err := sp.MakeAuthenticationRequest("https://idp.example.com/sso", saml.HTTPRedirectBinding, saml.HTTPPostBinding)
 	require.NoError(t, err)
@@ -49,6 +50,9 @@ func TestDefaultServiceProviderRequestsEncryptedNameID(t *testing.T) {
 
 	sp = DefaultServiceProvider(Options{URL: url.URL{Scheme: "https", Host: "sp.example.com"}})
 	assert.False(t, sp.EncryptNameID)
+
+	sp = DefaultServiceProvider(Options{URL: url.URL{Scheme: "https", Host: "sp.example.com"}, EncryptNameID: true, AllowPlaintextNameID: true})
+	assert.True(t, sp.AllowPlaintextNameID)
 }
 
 func TestDefaultServiceProviderIgnoresSigningCertificateValidityPeriod(t *testing.T) {
