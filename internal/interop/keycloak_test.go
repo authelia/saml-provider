@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -615,19 +616,36 @@ func newKeycloak(t *testing.T, realm string) *keycloak {
 
 	base := liveServer(t, "SAML_INTEROP_KEYCLOAK")
 
-	var token struct {
-		AccessToken string `json:"access_token"`
-	}
-
-	data := (&liveAPI{base: base}).call(t, http.MethodPost, "/realms/master/protocol/openid-connect/token",
-		"application/x-www-form-urlencoded", []byte(url.Values{
-			"client_id": {"admin-cli"}, "username": {"admin"}, "password": {"admin"}, "grant_type": {"password"},
-		}.Encode()))
-	require.NoError(t, json.Unmarshal(data, &token))
+	var (
+		header  http.Header
+		expires time.Time
+	)
 
 	k := &keycloak{realm: base + "/realms/" + realm, liveAPI: &liveAPI{
-		base:   base + "/admin/realms",
-		header: http.Header{"Authorization": {"Bearer " + token.AccessToken}},
+		base: base + "/admin/realms",
+		authorize: func(t *testing.T) http.Header {
+			t.Helper()
+
+			if time.Now().Before(expires) {
+				return header
+			}
+
+			var token struct {
+				AccessToken string `json:"access_token"`
+				ExpiresIn   int    `json:"expires_in"`
+			}
+
+			data := (&liveAPI{base: base}).call(t, http.MethodPost, "/realms/master/protocol/openid-connect/token",
+				"application/x-www-form-urlencoded", []byte(url.Values{
+					"client_id": {"admin-cli"}, "username": {"admin"}, "password": {"admin"}, "grant_type": {"password"},
+				}.Encode()))
+			require.NoError(t, json.Unmarshal(data, &token))
+
+			header = http.Header{"Authorization": {"Bearer " + token.AccessToken}}
+			expires = time.Now().Add(time.Duration(token.ExpiresIn) * time.Second / 2)
+
+			return header
+		},
 	}}
 
 	provider := func(id, algorithm, name string) map[string]any {

@@ -584,6 +584,8 @@ func (idp *liveIDP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type liveAPI struct {
 	base   string
 	header http.Header
+
+	authorize func(t *testing.T) http.Header
 }
 
 func (a *liveAPI) call(t *testing.T, method, path, contentType string, body []byte, allowed ...int) []byte {
@@ -593,6 +595,11 @@ func (a *liveAPI) call(t *testing.T, method, path, contentType string, body []by
 	require.NoError(t, err)
 
 	maps.Copy(r.Header, a.header)
+
+	if a.authorize != nil {
+		maps.Copy(r.Header, a.authorize(t))
+	}
+
 	r.Header.Set("Content-Type", contentType)
 
 	resp, err := (&http.Client{Transport: liveNetwork(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(r)
