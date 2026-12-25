@@ -219,7 +219,7 @@ func (e RSA) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*et
 		return nil, err
 	}
 
-	encryptedDataEl.InsertChildAt(encryptedDataEl.FindElement("./CipherData").Index(), keyInfoEl)
+	embedEncryptedKey(encryptedDataEl, keyInfoEl)
 
 	return encryptedDataEl, nil
 }
