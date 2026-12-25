@@ -214,8 +214,8 @@ type ServiceProvider struct {
 	// IDPCertificateFingerprintAlgorithm must not be specified.
 	IDPCertificate *string
 
-	// AuthnNameIDFormat is the format used in the NameIDPolicy for
-	// authentication requests.
+	// AuthnNameIDFormat is the Format in the NameIDPolicy of authentication requests, and the NameIDFormat in the metadata.
+	// If it is empty, neither has one and the identity provider chooses, as SAML2Int SDP-SP04 recommends.
 	AuthnNameIDFormat NameIDFormat
 
 	// EncryptNameID keeps the name identifier from intermediaries, such as the browser. Authentication
@@ -497,6 +497,11 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 		}
 	}
 
+	var nameIDFormats []NameIDFormat
+	if sp.AuthnNameIDFormat != "" {
+		nameIDFormats = append(nameIDFormats, sp.AuthnNameIDFormat)
+	}
+
 	return &EntityDescriptor{
 		EntityID:   firstSet(sp.EntityID, sp.MetadataURL.String()),
 		ValidUntil: validUntil,
@@ -510,7 +515,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 						ValidUntil:                 validUntil,
 					},
 					SingleLogoutServices: sloEndpoints,
-					NameIDFormats:        []NameIDFormat{sp.AuthnNameIDFormat},
+					NameIDFormats:        nameIDFormats,
 				},
 				AuthnRequestsSigned:  &authnRequestsSigned,
 				WantAssertionsSigned: &wantAssertionsSigned,
@@ -910,13 +915,6 @@ func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string)
 // MakeAuthenticationRequest produces a new AuthnRequest object to send to the idpURL
 // that uses the specified binding (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding). The response is requested on resultBinding.
 func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding string, resultBinding string) (*AuthnRequest, error) {
-	allowCreate := true
-
-	nameIDFormat := sp.nameIDFormat()
-	if sp.EncryptNameID {
-		nameIDFormat = string(EncryptedNameIDFormat)
-	}
-
 	req := AuthnRequest{
 		Destination:  idpURL,
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
@@ -926,13 +924,7 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
 			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
 		},
-		NameIDPolicy: &NameIDPolicy{
-			AllowCreate: &allowCreate,
-			// TODO(ross): figure out exactly policy we need
-			// urn:mace:shibboleth:1.0:nameIdentifier
-			// urn:oasis:names:tc:SAML:2.0:nameid-format:transient
-			Format: &nameIDFormat,
-		},
+		NameIDPolicy:          sp.nameIDPolicy(),
 		ForceAuthn:            sp.ForceAuthn,
 		RequestedAuthnContext: sp.RequestedAuthnContext,
 		Scoping:               sp.Scoping,
@@ -2620,20 +2612,34 @@ func (sp *ServiceProvider) SignLogoutResponse(resp *LogoutResponse) error {
 	return err
 }
 
-func (sp *ServiceProvider) nameIDFormat() string {
-	var nameIDFormat string
-
-	switch sp.AuthnNameIDFormat {
-	case "":
-		// To maintain library back-compat, use "transient" if unset.
-		nameIDFormat = string(TransientNameIDFormat)
-	case UnspecifiedNameIDFormat:
-		// Spec defines an empty value as "unspecified" so don't set one.
-	default:
-		nameIDFormat = string(sp.AuthnNameIDFormat)
+// nameIDPolicy returns the NameIDPolicy of an authentication request. AllowCreate SHOULD be true unless it means something
+// to the service provider, and MUST NOT be used with the transient format (SAMLCore §3.4.1.1, errata E14).
+func (sp *ServiceProvider) nameIDPolicy() *NameIDPolicy {
+	format := sp.nameIDFormat()
+	if sp.EncryptNameID {
+		format = string(EncryptedNameIDFormat)
 	}
 
-	return nameIDFormat
+	policy := &NameIDPolicy{}
+	if format != "" {
+		policy.Format = &format
+	}
+
+	if format != string(TransientNameIDFormat) {
+		allowCreate := true
+		policy.AllowCreate = &allowCreate
+	}
+
+	return policy
+}
+
+// nameIDFormat returns AuthnNameIDFormat, or "" for the unspecified format, which is what leaving out the Format means.
+func (sp *ServiceProvider) nameIDFormat() string {
+	if sp.AuthnNameIDFormat == UnspecifiedNameIDFormat {
+		return ""
+	}
+
+	return string(sp.AuthnNameIDFormat)
 }
 
 // ValidateLogoutResponseRequest validates the LogoutResponse content from the request. See
