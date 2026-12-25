@@ -460,7 +460,8 @@ const (
 
 	// SignAssertion signs the Assertion and leaves the Response unsigned, for a service provider that can't
 	// process a signed Response. A Response without an assertion, which reports an error, is still signed, and so
-	// is one that carries ResponseExtensions, which the signature of the assertion doesn't cover.
+	// is one that carries ResponseExtensions, which the signature of the assertion doesn't cover, and one whose
+	// assertion is encrypted with a block cipher in CBC mode, unless Issuance.AllowUnsignedCBC is set.
 	SignAssertion
 
 	// SignResponse signs the Response, and the Assertion only if the metadata of the service provider sets

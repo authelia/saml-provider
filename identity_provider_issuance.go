@@ -39,6 +39,15 @@ type Issuance struct {
 	// Sign is which of the Response and the Assertion are signed.
 	Sign ResponseSigning
 
+	// AllowUnsignedCBC leaves the Response unsigned with SignAssertion also if its assertion is encrypted with a block
+	// cipher in CBC mode. SAMLProf §4.1.3.5, as errata E93 has it, says that the Response SHOULD then be signed, which it
+	// is by default.
+	//
+	// Enabling this is a risk. Nothing protects the integrity of the ciphertext then, so an attacker who has it can send
+	// altered copies to the service provider, and read the assertion by how it answers to each. A service provider that
+	// follows the erratum refuses such a response. Have it list a cipher in GCM mode instead, if it can decrypt one.
+	AllowUnsignedCBC bool
+
 	// SigningKeyID is the ID of the one of IdentityProviderConfig.SigningKeys that the message is signed with. It must
 	// be one that signs. Empty, as it is in IssuanceRequest.Defaults, means the one that can be used with the
 	// SignatureMethod, as IdentityProviderConfig.SigningKeys describes.
@@ -231,6 +240,9 @@ type ServiceProviderIssuance struct {
 	// Sign is which of the Response and the Assertion are signed. See Issuance.Sign.
 	Sign ResponseSigning
 
+	// AllowUnsignedCBC leaves a Response with an assertion encrypted in CBC mode unsigned. See Issuance.AllowUnsignedCBC.
+	AllowUnsignedCBC bool
+
 	// SigningKeyID is the ID of the signing key. See Issuance.SigningKeyID. Without a SignatureMethod, the one that the
 	// key is used with is negotiated from the metadata of the service provider.
 	SigningKeyID string
@@ -321,6 +333,7 @@ func (p DefaultIssuancePolicy) Issuance(_ context.Context, req IssuanceRequest) 
 	}
 
 	issuance.Sign = override.Sign
+	issuance.AllowUnsignedCBC = override.AllowUnsignedCBC
 	issuance.AdditionalAudiences = override.AdditionalAudiences
 	issuance.IncludeOneTimeUse = override.IncludeOneTimeUse
 	issuance.SignatureKeyName = override.SignatureKeyName

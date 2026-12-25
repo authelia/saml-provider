@@ -1467,8 +1467,9 @@
 // ServiceProviders, which is a pointer, for one. It applies to single sign-on on every binding, to the answer to a
 // query, and to an assertion returned for an AssertionIDRequest.
 //
-// With SignAssertion and an encrypted assertion, nothing the IdP signs covers the ciphertext, so prefer a GCM cipher in
-// ContentEncryptionMethods for such an SP (errata E93). With SignResponse the assertion that [AssertionStore] keeps,
+// With SignAssertion and an assertion encrypted in CBC mode the [Response] is signed too, as SAMLProfiles §4.1.3.5
+// recommends since errata E93, because nothing else covers the ciphertext. [Issuance.AllowUnsignedCBC] leaves it unsigned,
+// for an SP that can do neither GCM nor a signed Response. With SignResponse the assertion that [AssertionStore] keeps,
 // and an AssertionIDRequest returns in a signed Response, is not signed itself.
 //
 // # Identity Provider: SP encryption keys
