@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Authelia
+
+SPDX-License-Identifier: BSD-2-Clause
+-->
+<MetadataProvider id="ShibbolethMetadata" xsi:type="ChainingMetadataProvider"
+    xmlns="urn:mace:shibboleth:2.0:metadata"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="urn:mace:shibboleth:2.0:metadata http://shibboleth.net/schema/idp/shibboleth-metadata.xsd">
+
+    <!-- A file is named after the SHA-1 digest of the entity ID, in hexadecimal. -->
+    <MetadataProvider id="LocalDynamic" xsi:type="LocalDynamicMetadataProvider"
+        sourceDirectory="%{idp.home}/metadata/local"
+        minCacheDuration="PT1S" maxCacheDuration="PT1S" negativeLookupCacheDuration="PT1S" />
+
+</MetadataProvider>

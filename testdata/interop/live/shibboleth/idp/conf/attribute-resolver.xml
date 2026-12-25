@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Authelia
+
+SPDX-License-Identifier: BSD-2-Clause
+-->
+<AttributeResolver
+        xmlns="urn:mace:shibboleth:2.0:resolver"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="urn:mace:shibboleth:2.0:resolver http://shibboleth.net/schema/idp/shibboleth-attribute-resolver.xsd">
+
+    <AttributeDefinition id="uid" xsi:type="PrincipalName" />
+
+    <AttributeDefinition id="eduPersonPrincipalName" xsi:type="Scoped" scope="%{idp.scope}">
+        <InputAttributeDefinition ref="uid" />
+    </AttributeDefinition>
+
+    <AttributeDefinition id="mail" xsi:type="Template">
+        <InputAttributeDefinition ref="uid" />
+        <Template>${uid}@example.com</Template>
+    </AttributeDefinition>
+
+    <AttributeDefinition id="eduPersonScopedAffiliation" xsi:type="Scoped" scope="%{idp.scope}">
+        <InputDataConnector ref="static" attributeNames="affiliation" />
+    </AttributeDefinition>
+
+    <DataConnector id="static" xsi:type="Static" exportAttributes="givenName sn">
+        <Attribute id="givenName">
+            <Value>Alice</Value>
+        </Attribute>
+        <Attribute id="sn">
+            <Value>Example</Value>
+        </Attribute>
+        <Attribute id="affiliation">
+            <Value>member</Value>
+            <Value>staff</Value>
+        </Attribute>
+    </DataConnector>
+
+</AttributeResolver>
