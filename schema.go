@@ -536,7 +536,7 @@ func (a *Assertion) Element() (*etree.Element, error) {
 	el.CreateAttr("IssueInstant", a.IssueInstant.String())
 	el.AddChild(a.Issuer.Element())
 
-	if a.Signature != nil {
+	if canWriteSignature(a.Signature) {
 		el.AddChild(a.Signature.Copy())
 	}
 

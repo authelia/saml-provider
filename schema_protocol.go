@@ -125,11 +125,18 @@ func appendProtocolHeader(el *etree.Element, issuer *Issuer, signature *etree.El
 		el.AddChild(issuer.Element())
 	}
 
-	if signature != nil {
+	if canWriteSignature(signature) {
 		el.AddChild(signature.Copy())
 	}
 
 	if extensions != nil {
 		el.AddChild(extensions.Element())
 	}
+}
+
+// canWriteSignature reports whether there is a signature to write. A message that [xml.Unmarshal] decoded only says that it
+// was signed: its Signature isn't nil, but has no name or content, as an etree.Element isn't something that [xml.Unmarshal]
+// can decode. The signature wouldn't be valid for what the message is written as anyway.
+func canWriteSignature(signature *etree.Element) bool {
+	return signature != nil && signature.Tag != ""
 }
