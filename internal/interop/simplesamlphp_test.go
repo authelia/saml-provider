@@ -271,7 +271,7 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 
 		sp.requestIDs = []string{request.ID}
 
-		b.get(t, simpleSAMLphpUnsigned(target))
+		b.get(t, liveUnsigned(target))
 		b.settle(t, nil)
 		sp.requireLogout(b)
 	})
@@ -581,6 +581,7 @@ func TestInteropLiveSimpleSAMLphpSPLogout(t *testing.T) {
 			// SAMLCore §3.7.3.1.
 			name: "ShouldAcceptUnsignedByDefault", source: map[string]any{"validate.logout": nil}, unsigned: true, expected: saml.LogoutOutcomeSuccess,
 		},
+		{name: "ShouldRefuseUnsignedWithSetting", unsigned: true},
 	}
 
 	for _, tc := range testCases {
@@ -589,19 +590,28 @@ func TestInteropLiveSimpleSAMLphpSPLogout(t *testing.T) {
 			idp := newLiveIDP(t, "alice")
 			s.addIDP(t, idp, tc.source, nil)
 
-			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				idp.ServeHTTP(w, r)
+			var handler http.Handler = idp
+			if tc.unsigned {
+				handler = liveUnsign(idp)
+			}
 
-				if target, err := url.Parse(w.Header().Get("Location")); err == nil && tc.unsigned && target.Query().Has("SAMLRequest") {
-					w.Header().Set("Location", simpleSAMLphpUnsigned(target))
-				}
-			}))
+			b := newLiveBrowser(handler)
 			b.get(t, s.base+"/interop.php?login=sp")
 			b.settle(t, nil)
 			require.Contains(t, b.body, `"authenticated":true`)
 
 			b.get(t, "https://idp.example.com/start-logout")
 			b.settle(t, nil)
+
+			if tc.expected == "" {
+				assert.Contains(t, b.last.Request.URL.String(), s.base+"/module.php/saml/sp/saml2-logout.php/sp?")
+				assert.Contains(t, b.body, "no signature found on message")
+				assert.Nil(t, idp.sessions.result)
+				b.get(t, s.base+"/interop.php?show=sp")
+				assert.Contains(t, b.body, `"authenticated":true`)
+
+				return
+			}
 
 			require.NotNil(t, idp.sessions.result, b.where())
 			require.Len(t, idp.sessions.result.Participants, 1)
@@ -670,15 +680,6 @@ func simpleSAMLphpBackChannelTLS(t *testing.T, handler http.Handler, host string
 	t.Cleanup(server.Close)
 
 	return server.URL, keys
-}
-
-func simpleSAMLphpUnsigned(target *url.URL) string {
-	query := target.Query()
-	query.Del("SigAlg")
-	query.Del("Signature")
-	target.RawQuery = query.Encode()
-
-	return target.String()
 }
 
 func simpleSAMLphpLogoutStatus(t *testing.T, b *liveBrowser) saml.Status {

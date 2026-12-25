@@ -216,6 +216,30 @@ func liveSigned(t *testing.T, message []byte) []string {
 	return signed
 }
 
+func liveUnsigned(target *url.URL) string {
+	query := target.Query()
+	query.Del("SigAlg")
+	query.Del("Signature")
+	target.RawQuery = query.Encode()
+
+	return target.String()
+}
+
+func liveUnsign(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		signed := httptest.NewRecorder()
+		handler.ServeHTTP(signed, r)
+		maps.Copy(w.Header(), signed.Header())
+
+		if target, err := url.Parse(w.Header().Get("Location")); err == nil && target.Query().Has("SAMLRequest") {
+			w.Header().Set("Location", liveUnsigned(target))
+		}
+
+		w.WriteHeader(signed.Code)
+		_, _ = w.Write(signed.Body.Bytes())
+	})
+}
+
 func liveError(err error) string {
 	var (
 		invalid *saml.InvalidResponseError
