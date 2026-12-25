@@ -82,7 +82,7 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		useKeyValueMetadata(t, req)
 
-		req.SPSSODescriptor.KeyDescriptors = append(req.SPSSODescriptor.KeyDescriptors, test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors[0])
+		req.SPSSODescriptor.KeyDescriptors = append(req.SPSSODescriptor.KeyDescriptors, test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors[1])
 
 		enforcer := &recordingEnforcer{err: refusal}
 		test.Config().EncryptionKeyEnforcer = enforcer
