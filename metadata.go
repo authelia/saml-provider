@@ -535,7 +535,8 @@ func checkEndpointLocation(binding string, location string) (string, error) {
 		HTTPArtifactBinding,
 		SOAPBinding,
 		PAOSBinding,
-		SOAPBindingV1:
+		SOAPBindingV1,
+		URIBinding:
 		locationURL, err := url.Parse(location)
 		if err != nil {
 			return "", fmt.Errorf("invalid url %q: %w", location, err)
