@@ -37,15 +37,19 @@ jobs:
           go get -v -t ./...
       - name: 'Test'
         run: |
-          go test -coverprofile=coverage.txt -v ./...
+          go test -coverpkg=./... -coverprofile=coverage.txt -v ./...
       - name: 'Test (otel)'
         working-directory: 'otel'
         run: |
-          go test -coverprofile=coverage.txt -v ./...
+          go test -coverpkg=./... -coverprofile=coverage.txt -v ./...
       - name: 'Coverage'
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          files: './coverage.txt,./otel/coverage.txt'
+          disable_search: true
+          # A failed upload doesn't keep a pull request from being merged, but is seen on master.
+          fail_ci_if_error: ${{ github.event_name == 'push' }}
   build:
     name: 'Build and Test'
     runs-on: 'ubuntu-latest'
