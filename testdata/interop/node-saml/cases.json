@@ -50,6 +50,22 @@
     "expect": {"outcome": "success", "signature_method": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "encrypted_assertion": true, "key_transport_method": "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p", "name_id_format": "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"}
   },
   {
+    "id": "node-saml-encrypted-name-id",
+    "sp": "node-saml-encryption",
+    "idp_profile": "rsa-encrypt-name-id",
+    "binding": "post-signed",
+    "options": {"signatureAlgorithm": "sha256", "digestAlgorithm": "sha256"},
+    "expect": {"outcome": "success", "signature_method": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "encrypted_name_id": true, "name_id_format": "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"}
+  },
+  {
+    "id": "node-saml-encrypted-attribute",
+    "sp": "node-saml-encryption",
+    "idp_profile": "rsa-encrypt-attribute",
+    "binding": "post-signed",
+    "options": {"signatureAlgorithm": "sha256", "digestAlgorithm": "sha256"},
+    "expect": {"outcome": "success", "signature_method": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "encrypted_attributes": {"urn:oid:0.9.2342.19200300.100.1.3": "alice@example.com"}, "name_id_format": "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"}
+  },
+  {
     "id": "node-saml-logout-redirect",
     "sp": "node-saml",
     "idp_profile": "rsa-query",

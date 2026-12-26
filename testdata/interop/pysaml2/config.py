@@ -114,6 +114,7 @@ SERVICE_PROVIDERS = {
         "required_attributes": ["mail"],
     },
     "sp-rsa-artifact": {"sign_key": "sp-rsa", "encryption_key": "sp-rsa", "sigalg": SIG_RSA_SHA256, "artifact_acs": True},
+    "sp-rsa-logout": {"sign_key": "sp-rsa", "encryption_key": "sp-rsa", "sigalg": SIG_RSA_SHA256, "idp_metadata": "idp/idp-rsa-logout.xml", "logout": True},
 }
 
 # The file in which TestInteropIssued records what the identity provider issues on a replay, by case id: the
@@ -574,6 +575,14 @@ def client(sp, allow_unsolicited=False):
             (f"https://{sp}.example.com/saml2/acs-artifact", BINDING_HTTP_ARTIFACT)
         )
 
+    if entry.get("logout"):
+        service["endpoints"]["single_logout_service"] = [
+            (f"https://{sp}.example.com/saml2/slo", binding) for binding in (BINDING_HTTP_REDIRECT, BINDING_HTTP_POST)
+        ]
+        # pysaml2 signs neither unless it is told to, where SAMLProf §4.4.3.1 and §4.4.3.4 require it.
+        service["logout_requests_signed"] = True
+        service["logout_responses_signed"] = True
+
     config = SPConfig()
     config.load(
         {
@@ -582,7 +591,7 @@ def client(sp, allow_unsolicited=False):
             "cert_file": cert,
             "encryption_keypairs": [{"key_file": enc_key, "cert_file": enc_cert}],
             "xmlsec_binary": shutil.which("xmlsec1"),
-            "metadata": {"local": [IDP_METADATA]},
+            "metadata": {"local": [entry.get("idp_metadata", IDP_METADATA)]},
             "accepted_time_diff": 180,
             "service": {"sp": service},
         }

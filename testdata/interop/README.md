@@ -169,6 +169,23 @@ can't make one for the SOAP binding, and takes the answer for a bare Assertion. 
 query only as unsolicited, as its query responses take no outstanding request IDs, so `verify.py` checks their
 `InResponseTo` itself.
 
+## pysaml2 as the identity provider, and single logout
+
+`pysaml2/messages.py` makes what `generate.py` doesn't: the responses of pysaml2 as the identity provider of the service
+provider of this module, and the messages of single logout with pysaml2 in either role. They are in `messages/`, with
+`manifest.json` that lists them, the metadata of both sides (`sp.xml` and `idp.xml`), and `our-logout-request.query`, the
+LogoutRequest of the identity provider of this module that pysaml2 answers. `TestInteropMessages` and
+`TestInteropLogoutRequest` replay them, and need nothing but Go. A case with an `error` must be refused with it. The one
+that is encrypted with Triple DES must be refused by default, and accepted once `ContentEncryptionMethods` lists it.
+
+`generate.sh` also has `messages.py` check what this module sends: its AuthnRequests, LogoutRequests and
+LogoutResponses, and that pysaml2 refuses them once they are changed. It doesn't do that for a LogoutResponse on the
+HTTP-Redirect binding, as pysaml2 never looks at that signature.
+
+The IDs that pysaml2 draws are made the same on every run. The encrypted response differs, and is kept until
+`messages.py` or `sp.xml` changes. pysaml2 encrypts with xmlsec1 1.2 but not with the 1.3.13 of the image, which doesn't
+find the key for the certificate in the template, so `messages.py` puts a `ds:KeyName` in its place for that case.
+
 ## Adding a case
 
 Add it to `CASES` in `pysaml2/config.py`, add a profile to `interopProfiles` if none fits, and run `generate.sh`.

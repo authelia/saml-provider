@@ -87,6 +87,18 @@ func TestInteropNodeSAMLLogout(t *testing.T) {
 	}
 }
 
+func TestInteropNodeSAMLLogoutRequest(t *testing.T) {
+	idp, provider := newInteropLogoutIDP(t, "rsa-logout", interopServiceProviders["node-saml"])
+
+	requireInteropRecorded(t, filepath.Join("node-saml", "logout-request.form"), startInteropLogout(t, idp, provider))
+
+	if os.Getenv("SAML_INTEROP_UPDATE") == "1" {
+		return
+	}
+
+	requireInteropLoggedOut(t, idp, provider, readInteropFile(t, filepath.Join("node-saml", "requests", "node-saml-logout-response.query")))
+}
+
 func readInteropNodeSAMLCases(t *testing.T) []interopCase {
 	t.Helper()
 

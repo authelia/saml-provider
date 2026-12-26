@@ -1,0 +1,42 @@
+<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com/saml2/metadata" validUntil="2026-01-03T00:00:00Z">
+  <Extensions>
+    <alg:DigestMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></alg:DigestMethod>
+    <alg:DigestMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#sha384"></alg:DigestMethod>
+    <alg:DigestMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></alg:DigestMethod>
+    <alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"></alg:SigningMethod>
+    <alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha384"></alg:SigningMethod>
+    <alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"></alg:SigningMethod>
+    <alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"></alg:SigningMethod>
+    <alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384"></alg:SigningMethod>
+    <alg:SigningMethod xmlns:alg="urn:oasis:names:tc:SAML:metadata:algsupport" Algorithm="http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512"></alg:SigningMethod>
+  </Extensions>
+  <SPSSODescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" AuthnRequestsSigned="true" WantAssertionsSigned="true">
+    <KeyDescriptor use="signing">
+      <KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">
+        <X509Data xmlns="http://www.w3.org/2000/09/xmldsig#">
+          <X509Certificate xmlns="http://www.w3.org/2000/09/xmldsig#">MIIDEzCCAfugAwIBAgIUFTR/FsDNM0V5jN53wr6fg/1avv4wDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtcnNhMB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowETEPMA0GA1UEAwwGc3AtcnNhMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnkCbphKIz8c/2jvWkPMTw8pto6i7dqTdxuUEfltmlsaB3SwDwFOMkzgO0zE7LkLLI6n0+QS/iec13jo9wj5UFsazbw4O0BfREWegs1tpO6YRbjnBviBGlpxpELxNpRPk+5IPNSnwHp+HRuzXdu4LbVwJ51lrZgRFDURAbx7Jk8zuKCM5as3ngbh/gs8BiKDrNSM7UVMiIu0jcpJYuh9FHHDHiUn5dJ5/MAnLvDj8nn9OLO0QQBGbC0dzD2XDliw7qT1aDZGaQJFSXKOwUqyT6c/XawXIA606vqyhZH53nJXg8swZLOYAObQbAaM6rbS8VPGDFYWue/HmFLMpTwD8dQIDAQABo2MwYTAdBgNVHQ4EFgQUGcNNGGhA7UMMI757TO35GO/Kx6QwHwYDVR0jBBgwFoAUGcNNGGhA7UMMI757TO35GO/Kx6QwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCBaAwDQYJKoZIhvcNAQELBQADggEBAAZNRwzsON1QLUJybSTy0Ag9gZhUHyM6PXJ65dtHxOan/JX9/Y4oNNEAYLfuY0PUDLI8sppNeAuvrIMtvo1L8Auu/IP0KRio48JkxzYrIg9OhLc9ayM/v4/t9+smEH0qaJBdCOkweIphsIunC0CZI61+0Dglf3kPtFhbn8HmJQHCEDtB4NtAZUVmdwmLmHGQU1zPiUiRoA3+RnHpTjc0xpPRRTVO3PDwy3+Aq6KEfVeUBIxAoXROwOjCqGlj3NzGN1nkSq9zurboXpc2YzPWsuwlN9VLQhCYQY5aK3Cfy2xXHKwy++JgRdUqzbwfhl1dATRFHwwtWXWLNlEbuAxMEos=</X509Certificate>
+        </X509Data>
+      </KeyInfo>
+    </KeyDescriptor>
+    <KeyDescriptor use="encryption">
+      <KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">
+        <X509Data xmlns="http://www.w3.org/2000/09/xmldsig#">
+          <X509Certificate xmlns="http://www.w3.org/2000/09/xmldsig#">MIIDEzCCAfugAwIBAgIUFTR/FsDNM0V5jN53wr6fg/1avv4wDQYJKoZIhvcNAQELBQAwETEPMA0GA1UEAwwGc3AtcnNhMB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowETEPMA0GA1UEAwwGc3AtcnNhMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnkCbphKIz8c/2jvWkPMTw8pto6i7dqTdxuUEfltmlsaB3SwDwFOMkzgO0zE7LkLLI6n0+QS/iec13jo9wj5UFsazbw4O0BfREWegs1tpO6YRbjnBviBGlpxpELxNpRPk+5IPNSnwHp+HRuzXdu4LbVwJ51lrZgRFDURAbx7Jk8zuKCM5as3ngbh/gs8BiKDrNSM7UVMiIu0jcpJYuh9FHHDHiUn5dJ5/MAnLvDj8nn9OLO0QQBGbC0dzD2XDliw7qT1aDZGaQJFSXKOwUqyT6c/XawXIA606vqyhZH53nJXg8swZLOYAObQbAaM6rbS8VPGDFYWue/HmFLMpTwD8dQIDAQABo2MwYTAdBgNVHQ4EFgQUGcNNGGhA7UMMI757TO35GO/Kx6QwHwYDVR0jBBgwFoAUGcNNGGhA7UMMI757TO35GO/Kx6QwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCBaAwDQYJKoZIhvcNAQELBQADggEBAAZNRwzsON1QLUJybSTy0Ag9gZhUHyM6PXJ65dtHxOan/JX9/Y4oNNEAYLfuY0PUDLI8sppNeAuvrIMtvo1L8Auu/IP0KRio48JkxzYrIg9OhLc9ayM/v4/t9+smEH0qaJBdCOkweIphsIunC0CZI61+0Dglf3kPtFhbn8HmJQHCEDtB4NtAZUVmdwmLmHGQU1zPiUiRoA3+RnHpTjc0xpPRRTVO3PDwy3+Aq6KEfVeUBIxAoXROwOjCqGlj3NzGN1nkSq9zurboXpc2YzPWsuwlN9VLQhCYQY5aK3Cfy2xXHKwy++JgRdUqzbwfhl1dATRFHwwtWXWLNlEbuAxMEos=</X509Certificate>
+        </X509Data>
+      </KeyInfo>
+      <EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes128-gcm"></EncryptionMethod>
+      <EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes192-gcm"></EncryptionMethod>
+      <EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"></EncryptionMethod>
+      <EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"></EncryptionMethod>
+      <EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes192-cbc"></EncryptionMethod>
+      <EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"></EncryptionMethod>
+      <EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"></EncryptionMethod>
+      <EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#rsa-oaep"></EncryptionMethod>
+    </KeyDescriptor>
+    <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://sp.example.com/saml2/slo" ResponseLocation="https://sp.example.com/saml2/slo"></SingleLogoutService>
+    <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml2/slo" ResponseLocation="https://sp.example.com/saml2/slo"></SingleLogoutService>
+    <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/saml2/acs" index="1"></AssertionConsumerService>
+    <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact" Location="https://sp.example.com/saml2/acs" index="2"></AssertionConsumerService>
+    <AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign" Location="https://sp.example.com/saml2/acs" index="3"></AssertionConsumerService>
+  </SPSSODescriptor>
+</EntityDescriptor>
