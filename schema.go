@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/beevik/etree"
@@ -1083,6 +1084,7 @@ func (a *Attribute) Element() *etree.Element {
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf §2.7.3.1.1.
 type AttributeValue struct {
+	// Type is the xsi:type, such as xs:string. Only a type of XML Schema is written, which has the prefix xs or xsd.
 	Type string `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
 
 	// Nil is whether the value is null, which isn't the same as an empty one. A null value is written as an empty element
@@ -1093,18 +1095,32 @@ type AttributeValue struct {
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 }
 
-// MarshalXML implements [xml.Marshaler]. It leaves out an xsi:type which is empty, as that isn't a valid QName, and
-// declares the prefix xs, as Element does.
+// xsType returns the Type as it is written, which is with the prefix xs that is declared for XML Schema. The Type of a
+// value that was read may have the prefix xsd instead, by which most implementations mean the same. One with any other
+// prefix is left out, as the namespace of the prefix isn't known, and the QName would be invalid without it.
+func (a *AttributeValue) xsType() string {
+	prefix, local, _ := strings.Cut(a.Type, ":")
+	if local == "" || (prefix != "xs" && prefix != "xsd") {
+		return ""
+	}
+
+	return "xs:" + local
+}
+
+// MarshalXML implements [xml.Marshaler]. It leaves out an xsi:type which isn't a type of XML Schema, and declares the
+// prefix xs, as Element does.
 func (a AttributeValue) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-	if a.Type != "" {
+	xsType := a.xsType()
+
+	if xsType != "" {
 		start.Attr = append(start.Attr,
 			extAttr("xmlns:xsi", xsiNamespace),
 			extAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema"),
-			extAttr("xsi:type", a.Type))
+			extAttr("xsi:type", xsType))
 	}
 
 	if a.Nil {
-		if a.Type == "" {
+		if xsType == "" {
 			start.Attr = append(start.Attr, extAttr("xmlns:xsi", xsiNamespace))
 		}
 
@@ -1130,8 +1146,8 @@ func (a *AttributeValue) Element() *etree.Element {
 	el.CreateAttr("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
 	el.CreateAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema")
 
-	if a.Type != "" {
-		el.CreateAttr("xsi:type", a.Type)
+	if xsType := a.xsType(); xsType != "" {
+		el.CreateAttr("xsi:type", xsType)
 	}
 
 	if a.Nil {
