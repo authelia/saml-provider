@@ -751,7 +751,7 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 	none := metadataValidators{}
 
 	// The location is configured, but for the entity ID of a metadata query, which is escaped as one segment of its path.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil) //nolint:gosec // G704: see above.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
 	if err != nil {
 		return nil, none, err
 	}
@@ -768,7 +768,7 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 		req.Header.Set("If-Modified-Since", previous.lastModified)
 	}
 
-	resp, err := r.client.Do(req) //nolint:gosec // G704: see above.
+	resp, err := r.client.Do(req)
 	if err != nil {
 		return nil, none, err
 	}
@@ -801,6 +801,7 @@ func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location
 func readMetadataFile(path string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
+	// The path is the File of a source, which is configured.
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, none, err
