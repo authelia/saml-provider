@@ -52,7 +52,7 @@ func (r *AuthnRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProvi
 
 	if sp != nil && sp.signsAuthnRequests() {
 		var err error
-		if signingContext, err = sp.defaultSigningContext(); err != nil {
+		if signingContext, err = sp.messageSigningContext(r.Destination); err != nil {
 			return nil, err
 		}
 	}
@@ -91,7 +91,7 @@ func (r *LogoutRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProv
 		return nil, err
 	}
 
-	signingContext, err := sp.logoutSigningContext()
+	signingContext, err := sp.logoutSigningContext(r.Destination)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (sp *ServiceProvider) MakePostSimpleSignLogoutResponse(logoutRequestID, rel
 
 // PostSimpleSign is like LogoutRequest.PostSimpleSign. The relayState is that of the request, whatever its length.
 func (r *LogoutResponse) PostSimpleSign(relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
-	signingContext, err := sp.logoutSigningContext()
+	signingContext, err := sp.logoutSigningContext(r.Destination)
 	if err != nil {
 		return nil, err
 	}

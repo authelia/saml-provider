@@ -5,28 +5,45 @@
 package samlsp
 
 import (
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
-	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
 )
 
-func TestDefaultServiceProviderSigningMethodWithRSA(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	u, err := url.Parse("https://sp.example.com/")
-	require.NoError(t, err)
+func TestDefaultServiceProviderSignatureMethod(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     []saml.SigningMethod
+		expected string
+	}{
+		// Metadata Profile for Algorithm Support §2.5.
+		{name: "ShouldUseDefaultWithoutListedMethods", expected: dsig.RSASHA256SignatureMethod},
+		{name: "ShouldUseFirstListedMethod", have: []saml.SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod}, {Algorithm: dsig.RSASHA256SignatureMethod}}, expected: dsig.RSASHA512SignatureMethod},
+	}
 
-	for name, signer := range map[string]crypto.Signer{"key": key, "opaque signer": opaqueSigner{key}} {
-		t.Run(name, func(t *testing.T) {
-			sp := DefaultServiceProvider(Options{URL: *u, Key: signer})
-			assert.Equal(t, dsig.RSASHA256SignatureMethod, sp.SignatureMethod)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := NewMiddlewareTest(t)
+
+			sp := DefaultServiceProvider(Options{
+				URL:         mustParseURL("https://sp.example.com/"),
+				Key:         test.Key,
+				Certificate: test.Certificate,
+				IDPMetadata: &saml.EntityDescriptor{
+					EntityID:          "https://idp.example.com/metadata",
+					Extensions:        &saml.Extensions{SigningMethods: tc.have},
+					IDPSSODescriptors: []saml.IDPSSODescriptor{{}},
+				},
+			})
+
+			request, err := sp.MakeAuthenticationRequest("https://idp.example.com/sso", saml.HTTPPostBinding, saml.HTTPPostBinding)
+			require.NoError(t, err)
+			require.NotNil(t, request.Signature)
+			assert.Equal(t, tc.expected, request.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
 		})
 	}
 }

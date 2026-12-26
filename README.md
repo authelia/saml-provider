@@ -133,7 +133,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 | Sign `Response` and `Assertion`              | ✅  | N/A |
 | Sign only the `Response` or the `Assertion`, for each SP | ✅  | N/A |
 | Signing key, signature and digest algorithm for each SP | ✅  | N/A |
-| Negotiate signature and digest algorithms from metadata[^algsupport] | ✅  | ❌  |
+| Negotiate signature and digest algorithms from metadata[^algsupport] | ✅  | ✅  |
 | Verify signed `Response` and `Assertion`     | N/A | ✅  |
 | Sign `AuthnRequest`                          | N/A | ✅  |
 | Verify signed `AuthnRequest`                 | ✅  | N/A |
@@ -171,7 +171,7 @@ least the subset of SAML known as [interoperable SAML](https://kantarainitiative
 
 [^algsupport]: The Metadata Profile for Algorithm Support. The IdP publishes the algorithms it accepts as
     `alg:SigningMethod` and `alg:DigestMethod`, and signs for each SP with the first algorithms its metadata lists
-    that the IdP can use. The SP publishes none and signs with its `SignatureMethod`. Encryption algorithms are
+    that the IdP can use. The SP does the same with the metadata of its IdP, unless its `SignatureMethod` is set. Encryption algorithms are
     negotiated from the `EncryptionMethod` elements of a key, see **Identity Provider: Encrypt Assertion** in the package documentation.
 
 [^ecdsa]: Signatures use the `r||s` encoding XML Signature requires, and DER signatures are rejected unless
@@ -231,7 +231,8 @@ without acting on it. See **Identity Provider: Scoping and ProxyRestriction** in
 
 [^mdext]: `mdui:UIInfo` and `mdui:DiscoHints`, `mdattr:EntityAttributes`, `shibmd:Scope`, `mdrpi:RegistrationInfo`
     and `mdrpi:PublicationInfo`, `alg:DigestMethod` and `alg:SigningMethod` are typed, and every other extension is kept as it was parsed. The SP parses them
-    with the metadata of an IdP but doesn't act on them, see the package documentation.
+    with the metadata of an IdP but doesn't act on them, except for `alg:SigningMethod` and `alg:DigestMethod`, which
+    it signs by, see the package documentation.
 
 [^mdrefresh]: `ServiceProviderMetadataResolver` for the IdP and `IdentityProviderMetadataResolver` for the SP, see the
     package documentation. The SP always refuses metadata that has expired, and refuses metadata with no `validUntil`, or one too

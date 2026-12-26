@@ -195,8 +195,8 @@ func TestSPSignsAnArtifactResolve(t *testing.T) {
 		keyed  bool
 		signed string
 	}{
-		"without a signature method": {"", true, dsig.RSASHA256SignatureMethod},
-		"with a signature method":    {dsig.RSASHA512SignatureMethod, true, dsig.RSASHA512SignatureMethod},
+		"without a signature method": {"", true, dsig.RSASHA512SignatureMethod},
+		"with a signature method":    {dsig.RSASHA384SignatureMethod, true, dsig.RSASHA384SignatureMethod},
 		"without a key":              {"", false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

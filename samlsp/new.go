@@ -18,7 +18,6 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/saml"
-	"authelia.com/provider/saml/internal/dsig"
 )
 
 // Options represents the parameters for creating a new middleware.
@@ -346,7 +345,6 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		MaxAuthnAge:             opts.MaxAuthnAge,
 		RequestedAuthnContext:   opts.RequestedAuthnContext,
 		AuthnContextEnforcer:    opts.AuthnContextEnforcer,
-		SignatureMethod:         defaultSigningMethodForKey(opts.Key),
 		AllowIDPInitiated:       opts.AllowIDPInitiated,
 		DefaultRedirectURI:      opts.DefaultRedirectURI,
 		LogoutBindings:          opts.LogoutBindings,
@@ -370,19 +368,6 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		AcceptDERSignatures:                    opts.AcceptDERSignatures,
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,
 	}
-}
-
-func defaultSigningMethodForKey(key crypto.Signer) string {
-	if key == nil {
-		return ""
-	}
-
-	method := dsig.DefaultSignatureMethod(key.Public())
-	if method == "" {
-		panic(fmt.Sprintf("programming error: unsupported key type %T", key))
-	}
-
-	return method
 }
 
 // DefaultAssertionHandler returns the default AssertionHandler for the provided options,

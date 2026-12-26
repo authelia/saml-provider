@@ -293,17 +293,17 @@ func (req *receivedLogoutRequest) checkReplay(ctx context.Context) error {
 
 // writeResponse answers the request with status. The LogoutResponse must be signed (SAMLProf §4.4.3.4).
 func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.Request, status Status) error {
-	signingContext, err := req.sp.defaultSigningContext()
-	if err != nil {
-		return err
-	}
-
 	var requestID string
 	if isValidAuthnRequestID(req.request.ID) {
 		requestID = req.request.ID
 	}
 
 	if req.binding == SOAPBinding {
+		signingContext, err := req.sp.messageSigningContext("")
+		if err != nil {
+			return err
+		}
+
 		el, err := signMessageEnveloped(signingContext, req.sp.newLogoutResponse("", requestID, status))
 		if err != nil {
 			return err
@@ -317,12 +317,17 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 	binding, location := req.sp.logoutResponseEndpoint(bindings...)
 	if location == "" {
 		for _, binding = range bindings {
-			if err = req.sp.noIDPEndpoint("SingleLogoutService", binding); errors.Is(err, ErrInsecureEndpoint) {
+			if err := req.sp.noIDPEndpoint("SingleLogoutService", binding); errors.Is(err, ErrInsecureEndpoint) {
 				return err
 			}
 		}
 
 		return errors.New("the metadata of the identity provider has no SingleLogoutService that a LogoutResponse can be sent to")
+	}
+
+	signingContext, err := req.sp.messageSigningContext(location)
+	if err != nil {
+		return err
 	}
 
 	response := req.sp.newLogoutResponse(location, requestID, status)
@@ -407,7 +412,7 @@ func (sp *ServiceProvider) signsLogoutMessages() bool {
 
 // logoutRedirectURL is redirectURL for a logout message, which is signed as signsLogoutMessages describes.
 func logoutRedirectURL(destination, parameter string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	signingContext, err := sp.logoutSigningContext()
+	signingContext, err := sp.logoutSigningContext(destination)
 	if err != nil {
 		return nil, err
 	}
@@ -416,11 +421,11 @@ func logoutRedirectURL(destination, parameter string, message *etree.Element, re
 }
 
 // logoutSigningContext returns the context that signs logout messages outside of their XML, or nil if the service provider
-// doesn't sign them, as signsLogoutMessages describes.
-func (sp *ServiceProvider) logoutSigningContext() (*dsig.SigningContext, error) {
+// doesn't sign them, as signsLogoutMessages describes. The message is sent to destination.
+func (sp *ServiceProvider) logoutSigningContext(destination string) (*dsig.SigningContext, error) {
 	if sp == nil || !sp.signsLogoutMessages() {
 		return nil, nil
 	}
 
-	return sp.defaultSigningContext()
+	return sp.messageSigningContext(destination)
 }

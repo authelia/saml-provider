@@ -484,7 +484,7 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	f, sp := e.f, &e.f.test.SP
 
 	issuanceMetadata(f.test, issuanceWantAssertionsSigned(nil))
-	issuanceFor(f.test, ServiceProviderIssuance{Sign: SignResponse, SignatureMethod: dsig.RSASHA1SignatureMethod})
+	issuanceFor(f.test, ServiceProviderIssuance{Sign: SignResponse, SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: dsig.SHA1DigestMethod})
 
 	sp.SignatureMethods, sp.DigestMethods = supportedSignatureMethods, supportedDigestMethods
 

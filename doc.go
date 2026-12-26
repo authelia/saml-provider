@@ -1774,6 +1774,13 @@
 //
 // An AuthnRequest is signed whenever [ServiceProvider] has a Key, as SAMLCore §3.4.1 recommends, with the default
 // algorithm for the key or the SignatureMethod that is set. The IdP must have the certificate, which the metadata lists.
+//
+// Without a SignatureMethod every message is signed with the first alg:SigningMethod in the metadata of the IdP that Key
+// can be used with, and the first alg:DigestMethod, as the Metadata Profile for Algorithm Support §2.5 requires; those of
+// the role that has the endpoint the message is sent to, or of the first [IDPSSODescriptor] if no role has it, go before
+// those of the entity. If the IdP lists none that can be used the default for the key is. SHA-1 is only used if it is the
+// SignatureMethod.
+//
 // [ServiceProvider.SendUnsignedAuthnRequests] sends requests without one.
 //
 // # Service Provider: ECDSA signatures
@@ -1832,6 +1839,10 @@
 //
 // SAML2Int SDP-MD02 requires that the keys in metadata can change without the key it is trusted by changing too, which
 // a signature by Key doesn't give. For that, sign what Metadata returns with another key, and publish the result.
+//
+// Algorithms: the entity lists the SignatureMethods and DigestMethods that the SP accepts, or their defaults, as
+// alg:SigningMethod and alg:DigestMethod (Metadata Profile for Algorithm Support §2.4), in their order, which is the order
+// of preference. An IdP that reads them then signs with the first that it can.
 //
 // Certificates: each [KeyDescriptor] holds a single certificate (Metadata Interoperability Profile §2.5.1).
 // Intermediates are not published, and are sent after Certificate in the [KeyInfo] of every XML signature.
