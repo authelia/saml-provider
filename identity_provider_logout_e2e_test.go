@@ -234,7 +234,7 @@ func TestServeSLOPartialWhenParticipantFails(t *testing.T) {
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	require.NotNil(t, response.Status.StatusCode.StatusCode)
 	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusPartialLogout)
-	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.ErrorIs(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}), ErrPartialLogout)
 }
 
 func TestServeSLOPartialWhenParticipantPartiallyLogsOut(t *testing.T) {
@@ -251,7 +251,7 @@ func TestServeSLOPartialWhenParticipantPartiallyLogsOut(t *testing.T) {
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	require.NotNil(t, response.Status.StatusCode.StatusCode)
 	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusPartialLogout)
-	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.ErrorIs(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}), ErrPartialLogout)
 }
 
 func TestStartLogoutParticipantPartialLogoutIsFailed(t *testing.T) {
@@ -284,7 +284,7 @@ func TestServeSLOPartialWhenSaveFailsDuringSequence(t *testing.T) {
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	require.NotNil(t, response.Status.StatusCode.StatusCode)
 	assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusPartialLogout)
-	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.ErrorIs(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}), ErrPartialLogout)
 	assert.Equal(t, f.provider.terminated, []*Session{f.session})
 
 	assert.Len(t, f.provider.deleted, 0)
@@ -451,7 +451,7 @@ func TestServeSLOEndsSessionWhenPropagationCannotBegin(t *testing.T) {
 			assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 			require.NotNil(t, response.Status.StatusCode.StatusCode)
 			assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusPartialLogout)
-			assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}))
+			assert.ErrorIs(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}), ErrPartialLogout)
 			assert.Equal(t, f.provider.terminated, []*Session{f.session})
 		})
 	}

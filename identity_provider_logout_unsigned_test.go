@@ -274,7 +274,7 @@ func unsignedLogoutAnswer(t *testing.T, sp *ServiceProvider, w *httptest.Respons
 	assert.Equal(t, response.InResponseTo, id)
 
 	if response.Status.StatusCode.Value == StatusSuccess {
-		assert.NoError(t, sp.ValidateLogoutResponseRedirect(location, []string{id}))
+		assert.Equal(t, partialLogout(&response), sp.ValidateLogoutResponseRedirect(location, []string{id}))
 	}
 
 	return response

@@ -2804,7 +2804,7 @@ func (sp *ServiceProvider) nameIDFormat() string {
 }
 
 // ValidateLogoutResponseRequest validates the LogoutResponse content from the request. See
-// ValidateLogoutResponseForm for possibleRequestIDs.
+// ValidateLogoutResponseForm for possibleRequestIDs, and for ErrPartialLogout, which a valid response may return.
 func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, possibleRequestIDs []string) error {
 	parameters, err := redirectParameters(req.URL.RawQuery)
 	if err != nil {
@@ -2822,7 +2822,10 @@ func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, poss
 	return sp.validateLogoutResponseForm(req.PostForm, possibleRequestIDs)
 }
 
-// ValidateLogoutResponseForm returns a nil error if the logout response is valid. It is for the HTTP-POST binding. Use
+// ValidateLogoutResponseForm returns a nil error if the logout response is valid and everything was logged out. It returns
+// ErrPartialLogout, which is not an InvalidResponseError, if the response is valid but the identity provider could not log
+// the user out of every other service provider (SAMLCore §3.7.3.2). The request has then been answered, so stop accepting its
+// ID, and tell the user that they may still be logged in elsewhere. It is for the HTTP-POST binding. Use
 // ValidateLogoutResponseRequest for one that may be on the HTTP-POST-SimpleSign binding, whose signature is in other
 // fields of the form.
 //
@@ -2898,12 +2901,12 @@ func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleR
 		return retErr
 	}
 
-	return nil
+	return partialLogout(&resp)
 }
 
 // ValidateLogoutResponseRedirect returns a nil error if the logout response in the query of the URL
 // is valid. The URL must be as it was received, because the signature covers the query as it was sent.
-// See ValidateLogoutResponseForm for possibleRequestIDs.
+// See ValidateLogoutResponseForm for possibleRequestIDs, and for ErrPartialLogout, which a valid response may return.
 //
 // The signature must be in the SigAlg and Signature parameters as SAMLBind §3.4.4.1 requires, or else
 // embedded in the message, which that section does not allow but some identity providers send.
@@ -2988,7 +2991,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 		return retErr
 	}
 
-	return nil
+	return partialLogout(&resp)
 }
 
 // verifyLogoutResponseSignature returns the content that the signature embedded in a LogoutResponse covers, or all of el
@@ -3065,6 +3068,16 @@ func (sp *ServiceProvider) detachedSigningCertificates() ([]*x509.Certificate, e
 	default:
 		return nil, errors.New("cannot validate signature: saml config not set up properly, specify either idp metadata url, fingerprints or actual certificate")
 	}
+}
+
+// partialLogout returns ErrPartialLogout if resp, which is valid, says that another session participant may still be logged
+// in (SAMLCore §3.7.3.2), and otherwise nil.
+func partialLogout(resp *LogoutResponse) error {
+	if code := resp.Status.StatusCode.StatusCode; code != nil && code.Value == StatusPartialLogout {
+		return ErrPartialLogout
+	}
+
+	return nil
 }
 
 // validateLogoutResponse validates the LogoutResponse fields. Returns a nil error if the LogoutResponse is valid.

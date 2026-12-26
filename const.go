@@ -514,6 +514,9 @@ var issuanceDigestMethods = []string{
 // ErrPartialLogout is returned by LogoutSessionProvider.TerminateSession when the session at the
 // identity provider has ended, but other session participants are known to remain logged in. The
 // service provider receives a Success status with a PartialLogout second-level status.
+//
+// It is also returned by ServiceProvider.ValidateLogoutResponseRequest, ValidateLogoutResponseForm and
+// ValidateLogoutResponseRedirect for a valid response that has this status (SAMLCore §3.7.3.2).
 var ErrPartialLogout = errors.New("other session participants were not logged out")
 
 // ErrNotSessionParticipant is returned by IdpLogoutRequest.MatchesSession, wrapped, when the requesting service
