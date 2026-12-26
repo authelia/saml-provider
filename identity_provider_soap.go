@@ -126,7 +126,9 @@ func writeSOAPDocument(w http.ResponseWriter, status int, doc *etree.Document) e
 
 // writeSOAPBytes writes a serialized SOAP envelope.
 func writeSOAPBytes(w http.ResponseWriter, status int, buf []byte) error {
+	// SAMLBind §3.2.3.2 recommends more of a responder over SOAP than §3.4.5.1 and §3.5.5.1 do of the other bindings.
 	setNoCacheHeaders(w)
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate, private")
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 	w.WriteHeader(status)
 

@@ -29,7 +29,7 @@ func TestServeSOAPLogoutSuccess(t *testing.T) {
 	w := serveSOAPLogout(test, r)
 
 	assert.Equal(t, w.Header().Get("Content-Type"), "text/xml; charset=utf-8")
-	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
+	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store, must-revalidate, private")
 	assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
 
 	response := soapLogoutResponse(t, w)

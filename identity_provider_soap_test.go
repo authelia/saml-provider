@@ -281,7 +281,7 @@ func soapTestParseResponse(t *testing.T, w *httptest.ResponseRecorder) *etree.El
 	mt, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	require.NoError(t, err)
 	require.Equal(t, mt, "text/xml")
-	require.Equal(t, res.Header.Get("Cache-Control"), "no-cache, no-store")
+	require.Equal(t, res.Header.Get("Cache-Control"), "no-cache, no-store, must-revalidate, private")
 	require.Equal(t, res.Header.Get("Pragma"), "no-cache")
 
 	buf, err := io.ReadAll(res.Body)

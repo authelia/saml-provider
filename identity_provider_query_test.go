@@ -1572,7 +1572,8 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 
 	require.Equal(t, code, http.StatusOK, "body: %s", body)
 	assert.Equal(t, header.Get("Content-Type"), "text/xml; charset=utf-8")
-	assert.Equal(t, header.Get("Cache-Control"), "no-cache, no-store")
+	// SAMLBind §3.2.3.2.
+	assert.Equal(t, "no-cache, no-store, must-revalidate, private", header.Get("Cache-Control"))
 	assert.Equal(t, header.Get("Pragma"), "no-cache")
 
 	_, headers, message, err := parseSOAPEnvelope(body)
