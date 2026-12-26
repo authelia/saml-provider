@@ -70,3 +70,13 @@ const (
 	authentikPairwise     = "import hashlib\nreturn hashlib.sha256(f\"{provider.pk}-{request.user.uid}\".encode()).hexdigest()"
 	authentikMapping      = `return {"email": properties.get("urn:oid:0.9.2342.19200300.100.1.3"), "name": properties.get("urn:oid:2.5.4.42")}`
 )
+
+const (
+	crewjamEntraMail  = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
+	crewjamCommonName = "urn:oid:2.5.4.3"
+	crewjamX509       = "urn:oasis:names:tc:SAML:2.0:ac:classes:X509"
+	crewjamKerberos   = "urn:oasis:names:tc:SAML:2.0:ac:classes:Kerberos"
+	crewjamProtected  = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"
+	crewjamAES256GCM  = "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+	crewjamAES256CBC  = "http://www.w3.org/2001/04/xmlenc#aes256-cbc"
+)
