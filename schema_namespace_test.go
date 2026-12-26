@@ -383,13 +383,13 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
-			require.NotNil(t, assertion.Subject)
+			require.NotNil(t, assertion.Assertion().Subject)
 
 			if tc.expected == nil {
-				assert.Nil(t, assertion.Subject.NameID)
+				assert.Nil(t, assertion.Assertion().Subject.NameID)
 			} else {
-				require.NotNil(t, assertion.Subject.NameID)
-				assert.Equal(t, *tc.expected, assertion.Subject.NameID.Value)
+				require.NotNil(t, assertion.Assertion().Subject.NameID)
+				assert.Equal(t, *tc.expected, assertion.Assertion().Subject.NameID.Value)
 			}
 		})
 	}

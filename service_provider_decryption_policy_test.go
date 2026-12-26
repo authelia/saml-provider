@@ -51,7 +51,7 @@ func TestSPAcceptsCBCEncryptedAssertionInSignedResponse(t *testing.T) {
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
-			assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+			assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 			assert.NotZero(t, key.decryptions)
 		})
 	}
@@ -65,7 +65,7 @@ func TestSPAcceptsGCMEncryptedAssertionInUnsignedResponse(t *testing.T) {
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
-			assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+			assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 		})
 	}
 }
@@ -81,7 +81,7 @@ func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
-		assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+		assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 		assert.NotZero(t, key.decryptions)
 	})
 
@@ -92,7 +92,7 @@ func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
-		assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+		assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 		assert.NotZero(t, key.decryptions)
 	})
 
@@ -178,7 +178,7 @@ func TestSPDecryptsKeyTransportedWithSHA384(t *testing.T) {
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, privateError(err))
-			assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+			assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 
 			spConfig(&test.SP).KeyTransportDigestMethods = []string{digestSHA256}
 
@@ -280,7 +280,7 @@ func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, privateError(err))
-		assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+		assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 		assert.Equal(t, 0, key.decryptions)
 	})
 

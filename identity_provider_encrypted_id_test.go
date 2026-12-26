@@ -45,12 +45,12 @@ func TestIDPIssuesEncryptedIDWhenRequested(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
-	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
+	require.True(t, assertion.Assertion().Subject != nil && assertion.Assertion().Subject.NameID != nil)
 
-	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
-	assert.Equal(t, assertion.Subject.NameID.Format, string(EmailAddressNameIDFormat))
-	assert.Equal(t, assertion.Subject.NameID.Value, "alice@example.com")
-	assert.Len(t, assertion.Subject.SubjectConfirmations, 1)
+	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
+	assert.Equal(t, assertion.Assertion().Subject.NameID.Format, string(EmailAddressNameIDFormat))
+	assert.Equal(t, assertion.Assertion().Subject.NameID.Value, "alice@example.com")
+	assert.Len(t, assertion.Assertion().Subject.SubjectConfirmations, 1)
 }
 
 func TestIDPDoesNotEncryptPartsUnasked(t *testing.T) {
@@ -85,7 +85,7 @@ func TestIDPEncryptsNameIDByPolicy(t *testing.T) {
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
-			assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
+			assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
 		})
 	}
 }
@@ -106,8 +106,8 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
-		assert.Equal(t, req.Assertion.AttributeStatements, assertion.AttributeStatements)
-		assert.Equal(t, []string{"uid", "mail", "eduPersonPrincipalName", "eduPersonAffiliation"}, friendlyNames(assertion.AttributeStatements))
+		assert.Equal(t, req.Assertion.AttributeStatements, assertion.Assertion().AttributeStatements)
+		assert.Equal(t, []string{"uid", "mail", "eduPersonPrincipalName", "eduPersonAffiliation"}, friendlyNames(assertion.Assertion().AttributeStatements))
 	})
 
 	t.Run("chosen attributes", func(t *testing.T) {
@@ -140,9 +140,9 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"uid", "eduPersonPrincipalName", "mail", "eduPersonAffiliation"}, friendlyNames(assertion.AttributeStatements))
+		assert.Equal(t, []string{"uid", "eduPersonPrincipalName", "mail", "eduPersonAffiliation"}, friendlyNames(assertion.Assertion().AttributeStatements))
 
-		groups := assertion.AttributeStatements[0].Attributes[3]
+		groups := assertion.Assertion().AttributeStatements[0].Attributes[3]
 		assert.Equal(t, []AttributeValue{{Type: "xs:string", Value: "admins"}, {Type: "xs:string", Value: "users"}}, groups.Values)
 
 		assert.Equal(t, []string{"uid", "mail", "eduPersonPrincipalName", "eduPersonAffiliation"}, friendlyNames(req.Assertion.AttributeStatements))
@@ -161,8 +161,8 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
-		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
-		assert.Equal(t, req.Assertion.AttributeStatements, assertion.AttributeStatements)
+		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
+		assert.Equal(t, req.Assertion.AttributeStatements, assertion.Assertion().AttributeStatements)
 	})
 }
 
@@ -277,9 +277,9 @@ func TestSPDecryptsPartsOfPlaintextAssertion(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
-	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
-	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.SubjectConfirmations[0].NameID)
-	assert.Equal(t, req.Assertion.AttributeStatements, assertion.AttributeStatements)
+	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
+	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.SubjectConfirmations[0].NameID)
+	assert.Equal(t, req.Assertion.AttributeStatements, assertion.Assertion().AttributeStatements)
 }
 
 func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
@@ -445,8 +445,8 @@ func TestEncryptedAttributeKeepsX500Encoding(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
-	require.Len(t, assertion.AttributeStatements, 1)
-	assertX500Encoded(t, assertion.AttributeStatements[0].Attributes, 4)
+	require.Len(t, assertion.Assertion().AttributeStatements, 1)
+	assertX500Encoded(t, assertion.Assertion().AttributeStatements[0].Attributes, 4)
 }
 
 type elementEncryptionPolicyFunc struct {

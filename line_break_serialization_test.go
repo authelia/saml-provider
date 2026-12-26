@@ -83,8 +83,8 @@ func TestServiceProviderReadsLineBreaksOfAnAttribute(t *testing.T) {
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), message, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, privateError(err))
 
-			require.Len(t, assertion.AttributeStatements, 1)
-			attribute := assertion.AttributeStatements[0].Attributes[0]
+			require.Len(t, assertion.Assertion().AttributeStatements, 1)
+			attribute := assertion.Assertion().AttributeStatements[0].Attributes[0]
 			assert.Equal(t, lineBreakText, attribute.FriendlyName)
 			assert.Equal(t, lineBreakText, attribute.Values[0].Value)
 		})

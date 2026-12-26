@@ -757,7 +757,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
-		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
+		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
 	})
 
 	t.Run("an EncryptedID and EncryptedAttribute elements that the ElementEncryptionPolicy asks for", func(t *testing.T) {
@@ -790,8 +790,8 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
-		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
-		assert.Equal(t, friendlyNames(req.Assertion.AttributeStatements), friendlyNames(assertion.AttributeStatements))
+		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
+		assert.Equal(t, friendlyNames(req.Assertion.AttributeStatements), friendlyNames(assertion.Assertion().AttributeStatements))
 	})
 
 	t.Run("the parts are encrypted with what the policy chose", func(t *testing.T) {

@@ -43,14 +43,14 @@ func TestECPEndToEnd(t *testing.T) {
 
 	require.NoError(t, err)
 
-	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, spConfig(sp).MetadataURL.String())
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, ecpTestPAOSURL)
-	assert.Equal(t, assertion.AuthnStatements[0].SessionIndex, "index-one")
+	assert.Equal(t, assertion.Assertion().Subject.NameID.SPNameQualifier, spConfig(sp).MetadataURL.String())
+	assert.Equal(t, assertion.Assertion().Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, ecpTestPAOSURL)
+	assert.Equal(t, assertion.Assertion().AuthnStatements[0].SessionIndex, "index-one")
 
 	assert.Len(t, provider.requests, 2, "once for the challenge and once with credentials")
 	require.Len(t, provider.participants, 1)
 	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, spConfig(sp).MetadataURL.String())
-	assert.Equal(t, provider.participants[0].NameID, *assertion.Subject.NameID)
+	assert.Equal(t, provider.participants[0].NameID, *assertion.Assertion().Subject.NameID)
 }
 
 func TestECPEndToEndWrongCredentials(t *testing.T) {

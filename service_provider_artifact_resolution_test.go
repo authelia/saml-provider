@@ -314,7 +314,9 @@ func resolveArtifact(t *testing.T, sp *ServiceProvider, artifact string, request
 	r := httptest.NewRequest(http.MethodGet, spConfig(sp).AcsURL.String()+"?"+url.Values{"SAMLart": {artifact}}.Encode(), nil)
 	require.NoError(t, r.ParseForm())
 
-	return sp.ParseResponse(r, requestIDs)
+	assertion, err := sp.ParseResponse(r, requestIDs)
+
+	return assertion.Assertion(), err
 }
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)

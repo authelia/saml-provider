@@ -399,7 +399,7 @@ func TestInteropLiveShibbolethIDPECP(t *testing.T) {
 			}
 
 			require.NoError(t, err, liveError(err))
-			assertLiveAttribute(t, assertion, saml.MailAttributeName, "alice@example.com")
+			assertLiveAttribute(t, assertion.Assertion(), saml.MailAttributeName, "alice@example.com")
 		})
 	}
 }

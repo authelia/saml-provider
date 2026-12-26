@@ -897,12 +897,12 @@ func (ivr *InvalidResponseError) Error() string {
 // is refused if that signature isn't valid, whatever else is signed. As the signature covers the whole message, with the
 // RelayState, the assertions need not be signed themselves, but an XML signature that is present must be valid too. The
 // keys are those for the HTTP-Redirect binding, and a KeyInfo field is ignored. SignatureVerifier does not apply to it.
-func (sp *ServiceProvider) ParseResponse(req *http.Request, possibleRequestIDs []string) (*Assertion, error) {
+func (sp *ServiceProvider) ParseResponse(req *http.Request, possibleRequestIDs []string) (*VerifiedAssertion, error) {
 	if artifactID := req.Form.Get("SAMLart"); artifactID != "" {
-		return sp.handleArtifactRequest(req.Context(), artifactID, possibleRequestIDs)
+		return verifiedAssertion(sp.handleArtifactRequest(req.Context(), artifactID, possibleRequestIDs))
 	}
 
-	return sp.parseResponseHTTP(req, possibleRequestIDs)
+	return verifiedAssertion(sp.parseResponseHTTP(req, possibleRequestIDs))
 }
 
 func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*Assertion, error) {
@@ -990,8 +990,8 @@ func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestI
 //
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
 // ErrReplayed, as ServiceProviderStore.ReplayStore describes. The store is given ctx.
-func (sp *ServiceProvider) ParseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
-	return sp.parseXMLArtifactResponse(ctx, soapResponseXML, possibleRequestIDs, artifactRequestID, currentURL)
+func (sp *ServiceProvider) ParseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*VerifiedAssertion, error) {
+	return verifiedAssertion(sp.parseXMLArtifactResponse(ctx, soapResponseXML, possibleRequestIDs, artifactRequestID, currentURL))
 }
 
 func (sp *ServiceProvider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
@@ -1101,8 +1101,8 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 //
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
 // ErrReplayed, as ServiceProviderStore.ReplayStore describes. The store is given ctx.
-func (sp *ServiceProvider) ParseXMLResponse(ctx context.Context, decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
-	return sp.parseXMLResponse(ctx, decodedResponseXML, detachedSignature{}, possibleRequestIDs, currentURL)
+func (sp *ServiceProvider) ParseXMLResponse(ctx context.Context, decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*VerifiedAssertion, error) {
+	return verifiedAssertion(sp.parseXMLResponse(ctx, decodedResponseXML, detachedSignature{}, possibleRequestIDs, currentURL))
 }
 
 // parseXMLResponse is ParseXMLResponse for a response that detached is the signature of, if it is present.

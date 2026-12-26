@@ -141,5 +141,7 @@ func parseAssertionChangedBeforeSigning(t *testing.T, test *IdentityProviderTest
 	body, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
-	return test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
+
+	return assertion.Assertion(), err
 }

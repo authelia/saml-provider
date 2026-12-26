@@ -699,7 +699,7 @@ func issuanceAccept(t *testing.T, sp *ServiceProvider, responseXML []byte, possi
 
 	require.NoError(t, err)
 
-	return assertion
+	return assertion.Assertion()
 }
 
 func issuanceAssertion(t *testing.T, test *IdentityProviderTest, session *Session) *IdpAuthnRequest {

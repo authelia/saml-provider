@@ -54,10 +54,10 @@ func TestParseResponseAcceptsAnyNumberOfAttributeValues(t *testing.T) {
 			assertion, err := sp.ParseXMLResponse(context.Background(), []byte(tc.body), []string{"id-request"}, spConfig(&sp).AcsURL)
 			require.NoError(t, privateError(err))
 
-			require.Len(t, assertion.AttributeStatements, 1)
-			require.Len(t, assertion.AttributeStatements[0].Attributes, 1)
+			require.Len(t, assertion.Assertion().AttributeStatements, 1)
+			require.Len(t, assertion.Assertion().AttributeStatements[0].Attributes, 1)
 
-			values := assertion.AttributeStatements[0].Attributes[0].Values
+			values := assertion.Assertion().AttributeStatements[0].Attributes[0].Values
 			require.Len(t, values, manyElements)
 			assert.Equal(t, "group-0", values[0].Value)
 			assert.Equal(t, fmt.Sprintf("group-%d", manyElements-1), values[manyElements-1].Value)

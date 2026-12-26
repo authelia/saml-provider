@@ -319,7 +319,7 @@ func TestSPCanHandleOneloginResponse(t *testing.T) {
 	assertion, err := s.ParseResponse(&req, []string{"id-d40c15c104b52691eccf0a2a5c8a15595be75423"})
 	assert.NoError(t, err)
 
-	assert.Equal(t, "ross@kndr.org", assertion.Subject.NameID.Value)
+	assert.Equal(t, "ross@kndr.org", assertion.Assertion().Subject.NameID.Value)
 	assert.Equal(t, []Attribute{
 		{
 			Name:       "User.email",
@@ -372,7 +372,7 @@ func TestSPCanHandleOneloginResponse(t *testing.T) {
 			},
 		},
 	},
-		assertion.AttributeStatements[0].Attributes)
+		assertion.Assertion().AttributeStatements[0].Attributes)
 }
 
 func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
@@ -387,7 +387,7 @@ func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 	assertion, err := s.ParseResponse(&req, []string{"id-a7364d1e4432aa9085a7a8bd824ea2fa8fa8f684"})
 	assert.NoError(t, err)
 
-	assert.Equal(t, "testuser@testrsc.com", assertion.Subject.NameID.Value)
+	assert.Equal(t, "testuser@testrsc.com", assertion.Assertion().Subject.NameID.Value)
 	assert.Equal(t, []Attribute{
 		{
 			Name:       "Username",
@@ -399,7 +399,7 @@ func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 				},
 			},
 		},
-	}, assertion.AttributeStatements[0].Attributes)
+	}, assertion.Assertion().AttributeStatements[0].Attributes)
 }
 
 func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
@@ -435,7 +435,7 @@ func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
 	assertion, err := s.ParseResponse(&req, []string{"id-953d4cab69ff475c5901d12e585b0bb15a7b85fe"})
 	assert.NoError(t, err)
 
-	assert.Equal(t, "testuser@testrsc.com", assertion.Subject.NameID.Value)
+	assert.Equal(t, "testuser@testrsc.com", assertion.Assertion().Subject.NameID.Value)
 	assert.Equal(t, []Attribute{
 		{
 			Name:       "Username",
@@ -447,7 +447,7 @@ func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
 				},
 			},
 		},
-	}, assertion.AttributeStatements[0].Attributes)
+	}, assertion.Assertion().AttributeStatements[0].Attributes)
 }
 
 func TestSPCanHandlePlaintextResponse(t *testing.T) {
@@ -463,7 +463,7 @@ func TestSPCanHandlePlaintextResponse(t *testing.T) {
 	assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 	assert.NoError(t, err)
 
-	assert.Equal(t, "ross@octolabs.io", assertion.Subject.NameID.Value)
+	assert.Equal(t, "ross@octolabs.io", assertion.Assertion().Subject.NameID.Value)
 	assert.Equal(t, []Attribute{
 		{
 			Name:   "phone",
@@ -495,7 +495,7 @@ func TestSPCanHandlePlaintextResponse(t *testing.T) {
 				},
 			},
 		},
-	}, assertion.AttributeStatements[0].Attributes)
+	}, assertion.Assertion().AttributeStatements[0].Attributes)
 }
 
 func TestSPRejectsInjectedComment(t *testing.T) {
@@ -513,7 +513,7 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 		assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		assert.NoError(t, err)
-		assert.Equal(t, "ross@octolabs.io", assertion.Subject.NameID.Value)
+		assert.Equal(t, "ross@octolabs.io", assertion.Assertion().Subject.NameID.Value)
 	}
 
 	{
@@ -527,7 +527,7 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 		assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		if err == nil {
 			assert.Equal(t, "ross@octolabs.io",
-				assertion.Subject.NameID.Value)
+				assertion.Assertion().Subject.NameID.Value)
 		}
 	}
 
@@ -680,7 +680,7 @@ func TestSPCanParseResponse(t *testing.T) {
 				},
 			},
 		},
-	}, assertion.AttributeStatements[0].Attributes)
+	}, assertion.Assertion().AttributeStatements[0].Attributes)
 }
 
 func TestSPCanProcessResponseWithoutDestination(t *testing.T) {
@@ -723,7 +723,7 @@ func TestDestinationMatchesCurrentUrlButNotAcsUrlWithSignaturePresent(t *testing
 	}
 
 	assert.NoError(t, err)
-	assert.Equal(t, "_41bd295976dadd70e1480f318e772841", assertion.Subject.NameID.Value)
+	assert.Equal(t, "_41bd295976dadd70e1480f318e772841", assertion.Assertion().Subject.NameID.Value)
 }
 
 func TestDestinationMatchesAcsUrlButNotCurrentUrlWithSignaturePresent(t *testing.T) {
@@ -741,7 +741,7 @@ func TestDestinationMatchesAcsUrlButNotCurrentUrlWithSignaturePresent(t *testing
 	}
 
 	assert.NoError(t, err)
-	assert.Equal(t, "_41bd295976dadd70e1480f318e772841", assertion.Subject.NameID.Value)
+	assert.Equal(t, "_41bd295976dadd70e1480f318e772841", assertion.Assertion().Subject.NameID.Value)
 }
 
 func TestServiceProviderMissingDestinationWithSignaturePresent(t *testing.T) {
@@ -1476,7 +1476,7 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 
 	assert.NoError(t, err)
 
-	assert.Equal(t, "_ce3d2948b4cf20146dee0a0b3dd6f69b6cf86f62d7", assertion.Subject.NameID.Value)
+	assert.Equal(t, "_ce3d2948b4cf20146dee0a0b3dd6f69b6cf86f62d7", assertion.Assertion().Subject.NameID.Value)
 	assert.Equal(t, []Attribute{
 		{
 			Name:       "uid",
@@ -1512,7 +1512,7 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 				},
 			},
 		},
-	}, assertion.AttributeStatements[0].Attributes)
+	}, assertion.Assertion().AttributeStatements[0].Attributes)
 }
 
 func TestSPResponseWithNoIssuer(t *testing.T) {
@@ -1639,7 +1639,7 @@ func TestParseXMLArtifactResponse(t *testing.T) {
 	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.NoError(t, err)
 
-	x, err := xml.Marshal(assertion)
+	x, err := xml.Marshal(assertion.Assertion())
 	assert.NoError(t, err)
 
 	golden.Assert(t, string(x), t.Name()+"_assertion")
@@ -1786,7 +1786,7 @@ func TestSPRejectsMalformedResponse(t *testing.T) {
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 		assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		assert.NoError(t, err)
-		assert.Equal(t, "ross@octolabs.io", assertion.Subject.NameID.Value)
+		assert.Equal(t, "ross@octolabs.io", assertion.Assertion().Subject.NameID.Value)
 	}
 
 	{

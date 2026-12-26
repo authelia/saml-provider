@@ -74,7 +74,7 @@ func TestSPWithECDSASigningKeyDecrypts(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
-	assert.NotEmpty(t, assertion.Subject.NameID.Value)
+	assert.NotEmpty(t, assertion.Assertion().Subject.NameID.Value)
 
 	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)

@@ -1795,6 +1795,13 @@
 //
 // Only the first valid assertion is returned.
 //
+// # Service Provider: Verified assertions
+//
+// [ServiceProvider.ParseResponse], ParseXMLResponse and ParseXMLArtifactResponse return a [VerifiedAssertion], which
+// only they can make, and whose Assertion method returns the [Assertion]. What must only be done for an assertion that
+// was accepted takes one: samlsp creates a session from a VerifiedAssertion, so it can't be given an assertion that an
+// application only read from a message. The package testsaml/verified makes one for the test of such code.
+//
 // # Service Provider: Replay detection
 //
 // The ID of every assertion that is accepted is recorded in [ServiceProviderStore.ReplayStore] until the assertion expires,

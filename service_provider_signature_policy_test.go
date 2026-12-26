@@ -43,7 +43,7 @@ func TestSPRefusesSHA1SignaturesUnlessListed(t *testing.T) {
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
-			assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+			assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 		})
 	}
 }

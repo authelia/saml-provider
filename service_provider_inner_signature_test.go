@@ -25,7 +25,7 @@ func TestSignedResponseVerifiesTheSignatureOfItsAssertion(t *testing.T) {
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			if tc.err == "" {
 				require.NoError(t, privateError(err))
-				assert.Equal(t, response.FindElement("./Assertion").SelectAttrValue("ID", ""), assertion.ID)
+				assert.Equal(t, response.FindElement("./Assertion").SelectAttrValue("ID", ""), assertion.Assertion().ID)
 
 				return
 			}
@@ -94,7 +94,7 @@ func TestSignedResponseSkipsAnAssertionWithAnInvalidSignature(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
-	assert.Equal(t, valid.SelectAttrValue("ID", ""), assertion.ID)
+	assert.Equal(t, valid.SelectAttrValue("ID", ""), assertion.Assertion().ID)
 }
 
 func TestInnerSignaturesAreVerifiedInTheNamespacesTheyWereReceivedWith(t *testing.T) {

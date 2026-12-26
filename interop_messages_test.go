@@ -78,7 +78,7 @@ func TestInteropDecryptsTripleDESOnRequest(t *testing.T) {
 
 	assertion, err := sp.ParseResponse(r, []string{interopMessageRequestID})
 	require.NoError(t, err, "%s", interopPrivateError(err))
-	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+	assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 }
 
 func TestInteropMessagesSent(t *testing.T) {
@@ -187,14 +187,14 @@ func parseInteropResponse(t *testing.T, tc interopMessage) {
 	}
 
 	require.NoError(t, err, "%s", interopPrivateError(err))
-	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+	assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 
 	if tc.Format != "" {
-		assert.Equal(t, tc.Format, assertion.Subject.NameID.Format)
+		assert.Equal(t, tc.Format, assertion.Assertion().Subject.NameID.Format)
 	}
 
-	require.NotEmpty(t, assertion.AttributeStatements)
-	assert.Len(t, assertion.AttributeStatements[0].Attributes, 2)
+	require.NotEmpty(t, assertion.Assertion().AttributeStatements)
+	assert.Len(t, assertion.Assertion().AttributeStatements[0].Attributes, 2)
 }
 
 func handleInteropLogoutRequest(t *testing.T, tc interopMessage) {

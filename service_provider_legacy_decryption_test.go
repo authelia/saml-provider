@@ -70,7 +70,7 @@ func TestSPDecryptsLegacyAlgorithmsOnRequest(t *testing.T) {
 			}
 
 			require.NoError(t, privateError(err))
-			assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+			assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 		})
 	}
 }

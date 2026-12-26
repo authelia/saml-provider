@@ -54,8 +54,8 @@ func TestIDPEncryptsFormatOfSPMetadataForSPOfThisLibrary(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(respond(t, req)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
-	assert.Equal(t, string(EmailAddressNameIDFormat), assertion.Subject.NameID.Format)
-	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+	assert.Equal(t, string(EmailAddressNameIDFormat), assertion.Assertion().Subject.NameID.Format)
+	assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 	assert.True(t, req.nameIDEncrypted)
 }
 
