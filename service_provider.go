@@ -150,6 +150,14 @@ type ServiceProvider struct {
 	// where something other than TLS provides that confidentiality.
 	AllowInsecureQuery bool
 
+	// AllowInsecureIdentityProviderEndpoints allows a user to be sent to a SingleSignOnService or SingleLogoutService of
+	// the identity provider whose URL is plain http, on a host which is not loopback. By default such an endpoint is used
+	// as little as if the metadata did not have it, as SAMLProf §4.1.3.3 and §4.4.3.1 recommend TLS for these exchanges.
+	//
+	// Enabling this is a risk. Anyone who can read or change what is sent there can send the user to a page of their own
+	// that asks for the password, and sees who logs in where. It is only meant for testing.
+	AllowInsecureIdentityProviderEndpoints bool
+
 	// AllowLongRelayState allows a request to be sent with a RelayState that is longer than MaxRelayStateLength, which
 	// SAMLBind §3.4.3 and §3.5.3 forbid. An identity provider may refuse or truncate it. A LogoutResponse returns the
 	// RelayState of its request whatever its length, as §3.1.1 requires.
@@ -586,7 +594,7 @@ func (sp *ServiceProvider) MakeRedirectAuthenticationRequest(relayState string) 
 
 	location := sp.GetSSOBindingLocation(HTTPRedirectBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleSignOnService", HTTPRedirectBinding)
+		return nil, sp.noIDPEndpoint("SingleSignOnService", HTTPRedirectBinding)
 	}
 
 	req, err := sp.MakeAuthenticationRequest(location, HTTPRedirectBinding, HTTPPostBinding)
@@ -686,7 +694,8 @@ func redirectURLWithContext(destination, parameter string, message *etree.Elemen
 
 // GetSSOBindingLocation returns URL for the IDP's Single Sign On Service binding
 // of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
-// is none or CurrentIDPMetadata returns an error.
+// is none or CurrentIDPMetadata returns an error. One that is not https is passed over, unless
+// AllowInsecureIdentityProviderEndpoints is set.
 func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
@@ -695,7 +704,7 @@ func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
 
 	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, singleSignOnService := range idpSSODescriptor.SingleSignOnServices {
-			if singleSignOnService.Binding == binding {
+			if singleSignOnService.Binding == binding && sp.checkIDPEndpoint(singleSignOnService.Location) == nil {
 				return singleSignOnService.Location
 			}
 		}
@@ -727,7 +736,8 @@ func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
 
 // GetSLOBindingLocation returns URL for the IDP's Single Log Out Service binding
 // of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
-// is none or CurrentIDPMetadata returns an error.
+// is none or CurrentIDPMetadata returns an error. One that is not https is passed over, unless
+// AllowInsecureIdentityProviderEndpoints is set.
 func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
 	metadata, err := sp.CurrentIDPMetadata()
 	if err != nil {
@@ -736,7 +746,7 @@ func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
 
 	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, singleLogoutService := range idpSSODescriptor.SingleLogoutServices {
-			if singleLogoutService.Binding == binding {
+			if singleLogoutService.Binding == binding && sp.checkIDPEndpoint(singleLogoutService.Location) == nil {
 				return singleLogoutService.Location
 			}
 		}
@@ -913,7 +923,13 @@ func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string)
 
 // MakeAuthenticationRequest produces a new AuthnRequest object to send to the idpURL
 // that uses the specified binding (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding). The response is requested on resultBinding.
+// It returns an error that wraps ErrInsecureEndpoint if idpURL is not https, unless
+// AllowInsecureIdentityProviderEndpoints is set.
 func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding string, resultBinding string) (*AuthnRequest, error) {
+	if err := sp.checkIDPEndpoint(idpURL); err != nil {
+		return nil, err
+	}
+
 	req := AuthnRequest{
 		Destination:  idpURL,
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
@@ -1062,7 +1078,7 @@ func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]b
 
 	location := sp.GetSSOBindingLocation(HTTPPostBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleSignOnService", HTTPPostBinding)
+		return nil, sp.noIDPEndpoint("SingleSignOnService", HTTPPostBinding)
 	}
 
 	req, err := sp.MakeAuthenticationRequest(location, HTTPPostBinding, HTTPPostBinding)
@@ -2394,8 +2410,13 @@ func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequ
 // identity provider. The nameID must be the one of the assertion that the session was made from, with all of its
 // attributes, and sessionIndexes those of its AuthnStatements, of which there must be at least one (SAMLProf §4.4.4.1).
 // With EncryptNameID it identifies the principal with an EncryptedID in place of the NameID. It is signed if the service
-// provider has a Key, with SignatureMethod or the default for the key.
+// provider has a Key, with SignatureMethod or the default for the key. It returns an error that wraps ErrInsecureEndpoint
+// if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
 func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID, sessionIndexes ...string) (*LogoutRequest, error) {
+	if err := sp.checkIDPEndpoint(idpURL); err != nil {
+		return nil, err
+	}
+
 	sp, err := sp.withCurrentIDPMetadata()
 	if err != nil {
 		return nil, err
@@ -2454,7 +2475,7 @@ func (sp *ServiceProvider) MakeRedirectLogoutRequest(nameID, relayState string) 
 
 	location := sp.GetSLOBindingLocation(HTTPRedirectBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
+		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
 	}
 
 	req, err := sp.MakeLogoutRequest(location, nameID)
@@ -2495,7 +2516,7 @@ func (sp *ServiceProvider) MakePostLogoutRequest(nameID, relayState string) ([]b
 
 	location := sp.GetSLOBindingLocation(HTTPPostBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPPostBinding)
+		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostBinding)
 	}
 
 	req, err := sp.MakeLogoutRequest(location, nameID)
@@ -2518,8 +2539,13 @@ func (r *LogoutRequest) PostWithNonce(relayState, nonce string) []byte {
 	return postMessageForm("SAMLRequest", r.Destination, r.Element(), relayState, nonce)
 }
 
-// MakeLogoutResponse produces a new LogoutResponse object for idpURL and logoutRequestID.
+// MakeLogoutResponse produces a new LogoutResponse object for idpURL and logoutRequestID. It returns an error that wraps
+// ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
 func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*LogoutResponse, error) {
+	if err := sp.checkIDPEndpoint(idpURL); err != nil {
+		return nil, err
+	}
+
 	response := sp.newLogoutResponse(idpURL, logoutRequestID, Status{StatusCode: StatusCode{Value: StatusSuccess}})
 
 	if sp.signsLogoutMessages() {
@@ -2544,7 +2570,7 @@ func (sp *ServiceProvider) MakeRedirectLogoutResponse(logoutRequestID, relayStat
 
 	_, location := sp.logoutResponseEndpoint(HTTPRedirectBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
+		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
 	}
 
 	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)
@@ -2576,7 +2602,7 @@ func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState st
 
 	_, location := sp.logoutResponseEndpoint(HTTPPostBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPPostBinding)
+		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostBinding)
 	}
 
 	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)

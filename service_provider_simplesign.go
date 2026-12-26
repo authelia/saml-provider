@@ -27,7 +27,7 @@ func (sp *ServiceProvider) MakePostSimpleSignAuthenticationRequest(relayState st
 
 	location := sp.GetSSOBindingLocation(HTTPPostSimpleSignBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleSignOnService", HTTPPostSimpleSignBinding)
+		return nil, sp.noIDPEndpoint("SingleSignOnService", HTTPPostSimpleSignBinding)
 	}
 
 	req, err := sp.MakeAuthenticationRequest(location, HTTPPostSimpleSignBinding, HTTPPostBinding)
@@ -73,7 +73,7 @@ func (sp *ServiceProvider) MakePostSimpleSignLogoutRequest(nameID, relayState st
 
 	location := sp.GetSLOBindingLocation(HTTPPostSimpleSignBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPPostSimpleSignBinding)
+		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostSimpleSignBinding)
 	}
 
 	req, err := sp.MakeLogoutRequest(location, nameID)
@@ -108,7 +108,7 @@ func (sp *ServiceProvider) MakePostSimpleSignLogoutResponse(logoutRequestID, rel
 
 	_, location := sp.logoutResponseEndpoint(HTTPPostSimpleSignBinding)
 	if location == "" {
-		return nil, errNoIDPEndpoint("SingleLogoutService", HTTPPostSimpleSignBinding)
+		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostSimpleSignBinding)
 	}
 
 	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)

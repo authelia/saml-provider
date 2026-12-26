@@ -110,8 +110,9 @@ const maxAuthnRequestBodySize = 128 * 1024
 // maxAuthnRequestIDLength is the longest AuthnRequest ID that the identity provider will accept.
 const maxAuthnRequestIDLength = 256
 
-// ErrInsecureEndpoint is returned when the endpoint that a response would be sent to is not secure.
-// See IdentityProviderConfig.AllowInsecureServiceProviderEndpoints.
+// ErrInsecureEndpoint is returned when the endpoint that a message would be sent to is not secure.
+// See IdentityProviderConfig.AllowInsecureServiceProviderEndpoints and
+// ServiceProvider.AllowInsecureIdentityProviderEndpoints.
 var ErrInsecureEndpoint = errors.New("the endpoint is not https")
 
 // maxEntityIDLength is the longest entity identifier that SAML2Int SDP-G04 allows a deployment to be named by, in
