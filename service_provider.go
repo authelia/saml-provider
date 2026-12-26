@@ -1787,7 +1787,8 @@ func (sp *ServiceProvider) encryptionPolicy() (*encryptionPolicy, error) {
 // certificate has its private key and the other way round, the key is an RSA key of at least 2048 bits (SAML2Int
 // SDP-MD06), the private key is that of the certificate, and the certificate allows key encipherment if it has a key
 // usage extension. The validity period of a certificate is not checked. There are no more than four DecryptionKeys.
-// Certificate and Key are not checked when they are used for encryption.
+// Certificate and Key are not checked when they are used for encryption, except that an RSA key longer than
+// MaximumRSAKeySize is refused.
 //
 // A service provider with keys that are not valid decrypts nothing, and its Metadata has no encryption key, so that an
 // identity provider might send it assertions in plaintext. An application should call this when it is configured.
