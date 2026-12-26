@@ -91,7 +91,7 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 
 				req := &IdpLogoutRequest{
 					IDP:                     &idp,
-					ServiceProviderMetadata: sp,
+					serviceProviderMetadata: sp,
 					Request:                 LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes},
 				}
 
@@ -126,7 +126,7 @@ func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 	idp := *cloneIDP(&test.IDP)
 	session := &Session{NameID: "alice@example.com", NameIDFormat: string(TransientNameIDFormat)}
 
-	req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: test.SP.Metadata(context.Background()), Request: LogoutRequest{NameID: &NameID{Value: "alice@example.com"}}}
+	req := &IdpLogoutRequest{IDP: &idp, serviceProviderMetadata: test.SP.Metadata(context.Background()), Request: LogoutRequest{NameID: &NameID{Value: "alice@example.com"}}}
 	require.True(t, req.MatchesSession(nil, nil) != nil)
 
 	req = &IdpLogoutRequest{IDP: &idp, Request: LogoutRequest{NameID: &NameID{SPNameQualifier: "https://sp.example.com", Value: "alice@example.com"}}}
@@ -200,7 +200,7 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 			useSessionProvider(&idp, provider)
 			idpConfig(&idp).LogoutNameIDValueOnly = tc.valueOnly
 
-			req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes}}
+			req := &IdpLogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes}}
 			err := req.MatchesSession(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), &Session{NameID: "alice@example.com", Index: "i1"})
 
 			if tc.match {
@@ -216,7 +216,7 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 		idp := *cloneIDP(&test.IDP)
 		useSessionProvider(&idp, &fixedParticipantProvider{err: boom})
 
-		req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: &asserted}}
+		req := &IdpLogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: LogoutRequest{NameID: &asserted}}
 		require.True(t, errors.Is(req.MatchesSession(nil, &Session{NameID: "alice@example.com"}), boom))
 	})
 
@@ -230,7 +230,7 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 		}}})
 
 		nameID := NameID{Format: string(PersistentNameIDFormat), NameQualifier: idpEntityID, SPNameQualifier: affiliation, Value: "abc"}
-		req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: &nameID}}
+		req := &IdpLogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: LogoutRequest{NameID: &nameID}}
 		require.NoError(t, req.MatchesSession(nil, &Session{NameID: "alice@example.com"}))
 	})
 }

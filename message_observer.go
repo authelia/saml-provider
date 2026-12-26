@@ -124,11 +124,11 @@ func (idp *IdentityProvider) traceSent(r *http.Request, binding, serviceProvider
 // profile, and otherwise that of ACSEndpoint.
 func (req *IdpAuthnRequest) traceResponse() {
 	binding := req.binding
-	if binding != SOAPBinding && req.ACSEndpoint != nil {
-		binding = req.ACSEndpoint.Binding
+	if binding != SOAPBinding && req.acsEndpoint != nil {
+		binding = req.acsEndpoint.Binding
 	}
 
-	req.IDP.traceSent(req.HTTPRequest, binding, traceEntityID(req.ServiceProviderMetadata), req.ResponseEl, req.plaintextAssertion)
+	req.IDP.traceSent(req.HTTPRequest, binding, traceEntityID(req.serviceProviderMetadata), req.responseEl, req.plaintextAssertion)
 }
 
 // traceEntityID returns the entity ID of the metadata, or an empty string if it is nil, as it is for a requester that
@@ -152,13 +152,13 @@ func (idp *IdentityProvider) writeTracedSOAPResponse(w http.ResponseWriter, r *h
 // plaintextAssertion returns the assertion of the request without its signature, serialized, or nil if ResponseEl
 // carries no assertion, as one that reports an error does not.
 func (req *IdpAuthnRequest) plaintextAssertion() []byte {
-	if req.Assertion == nil || req.ResponseEl == nil {
+	if req.Assertion == nil || req.responseEl == nil {
 		return nil
 	}
 
 	carries := false
 
-	for _, child := range req.ResponseEl.ChildElements() {
+	for _, child := range req.responseEl.ChildElements() {
 		if child.NamespaceURI() == "urn:oasis:names:tc:SAML:2.0:assertion" && (child.Tag == "Assertion" || child.Tag == "EncryptedAssertion") {
 			carries = true
 		}

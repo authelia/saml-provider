@@ -39,7 +39,7 @@ func TestSPVerifiesIDPSignatureInRawECDSAEncoding(t *testing.T) {
 	require.NoError(t, req.MakeResponse())
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
+	doc.SetRoot(req.responseEl)
 	serialized, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
@@ -168,7 +168,7 @@ func TestSPAcceptsDERSignatureOnlyWhenConfigured(t *testing.T) {
 	require.NoError(t, req.MakeResponse())
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
+	doc.SetRoot(req.responseEl)
 	serialized, err := doc.WriteToBytes()
 	require.NoError(t, err)
 

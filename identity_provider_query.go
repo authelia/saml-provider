@@ -103,8 +103,8 @@ type IdpQueryRequest struct {
 	HTTPRequest   *http.Request
 	RequestBuffer []byte
 
-	// ServiceProviderMetadata is the metadata of the service provider that signed the request.
-	ServiceProviderMetadata *EntityDescriptor
+	// serviceProviderMetadata is the metadata of the service provider that signed the request.
+	serviceProviderMetadata *EntityDescriptor
 
 	AttributeQuery     *AttributeQuery
 	AuthnQuery         *AuthnQuery
@@ -127,6 +127,12 @@ type IdpQueryRequest struct {
 
 	// issued is the assertion that issueAssertion made, which the MessageObserver is shown in plaintext.
 	issued *Assertion
+}
+
+// ServiceProviderMetadata returns the metadata of the service provider that signed the request, which is nil until
+// the request is validated. It is what the storage returned and not a copy, so it must not be changed.
+func (req *IdpQueryRequest) ServiceProviderMetadata() *EntityDescriptor {
+	return req.serviceProviderMetadata
 }
 
 // ServeAttributeQuery handles a SAML AttributeQuery from a service provider on the SOAP binding, at
@@ -278,8 +284,8 @@ func (req *IdpQueryRequest) state() requestState {
 	}
 
 	switch {
-	case req.ServiceProviderMetadata != nil:
-		state.serviceProvider = req.ServiceProviderMetadata.EntityID
+	case req.serviceProviderMetadata != nil:
+		state.serviceProvider = req.serviceProviderMetadata.EntityID
 	case header.Issuer != nil:
 		state.serviceProvider = header.Issuer.Value
 	}
@@ -355,7 +361,7 @@ func (req *IdpQueryRequest) validate() error {
 		return errors.New("signed request has a different issuer")
 	}
 
-	req.ServiceProviderMetadata, req.verified = metadata, verified
+	req.serviceProviderMetadata, req.verified = metadata, verified
 
 	if err = req.checkRequestStage(); err != nil {
 		return err
@@ -498,7 +504,7 @@ func (req *IdpQueryRequest) subject(subject *Subject) (querySubject, error) {
 
 	// A NameID that is qualified with another service provider was not asserted to this one, unless it is an
 	// affiliation that this one is a member of (SAMLCore §2.2.2, §8.3.7).
-	serviceProviderID := req.ServiceProviderMetadata.EntityID
+	serviceProviderID := req.serviceProviderMetadata.EntityID
 
 	if nameID.SPNameQualifier != "" && nameID.SPNameQualifier != serviceProviderID {
 		err := req.IDP.checkAffiliation(req.HTTPRequest, serviceProviderID, nameID.SPNameQualifier)
@@ -531,7 +537,7 @@ func (req *IdpQueryRequest) encryptedSubject(encryptedIDEl *etree.Element) (quer
 	if err != nil {
 		err = fmt.Errorf("cannot decrypt the EncryptedID: %w", err)
 	} else {
-		err = req.IDP.checkSubjectNameID(req.HTTPRequest, nameID, req.ServiceProviderMetadata, true)
+		err = req.IDP.checkSubjectNameID(req.HTTPRequest, nameID, req.serviceProviderMetadata, true)
 	}
 
 	if err != nil {
@@ -604,14 +610,14 @@ func (req *IdpQueryRequest) answerAttributeQuery() ([]*etree.Element, error) {
 	// A query is never answered with more than single sign-on states without an AttributeConsumingServiceIndex.
 	ceiling := defaultAttributeConsumingService(req.spSSODescriptor().AttributeConsumingServices)
 
-	candidates, err := req.IDP.principalAttributes(req.HTTPRequest, req.state(), req.ServiceProviderMetadata, ceiling, session)
+	candidates, err := req.IDP.principalAttributes(req.HTTPRequest, req.state(), req.serviceProviderMetadata, ceiling, session)
 	if err != nil {
 		return nil, fmt.Errorf("cannot collect attributes: %w", err)
 	}
 
 	released, err := req.IDP.attributeReleasePolicy(requestContext(req.HTTPRequest)).ReleaseAttributes(requestContext(req.HTTPRequest), AttributeReleaseRequest{
 		HTTPRequest:             req.HTTPRequest,
-		ServiceProviderMetadata: req.ServiceProviderMetadata,
+		ServiceProviderMetadata: req.serviceProviderMetadata,
 		Ceiling:                 ceiling,
 		Requested:               query.Attributes,
 		Query:                   req,
@@ -714,7 +720,7 @@ func (req *IdpQueryRequest) answerAuthnQuery() ([]*etree.Element, error) {
 			continue
 		}
 
-		if query.RequestedAuthnContext != nil && enforcer.SatisfiesAuthnContext(requestContext(req.HTTPRequest), req.ServiceProviderMetadata, query.RequestedAuthnContext, session) != nil {
+		if query.RequestedAuthnContext != nil && enforcer.SatisfiesAuthnContext(requestContext(req.HTTPRequest), req.serviceProviderMetadata, query.RequestedAuthnContext, session) != nil {
 			continue
 		}
 
@@ -790,7 +796,7 @@ func (req *IdpQueryRequest) answerAssertionIDRequest() ([]*etree.Element, error)
 
 		// An assertion issued to another service provider is treated as unknown, which is stricter than the
 		// audience rule a requester would apply itself, so that one can't fetch those of another by guessing.
-		if !stored.isFor(req.ServiceProviderMetadata.EntityID, id) {
+		if !stored.isFor(req.serviceProviderMetadata.EntityID, id) {
 			continue
 		}
 
@@ -858,7 +864,7 @@ func (req *IdpAuthnRequest) storedAssertionEncrypter(stored *StoredAssertion) (*
 
 	encrypter, err = req.elementEncrypter()
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("the assertion was sent encrypted, and the service provider %q has no encryption key now", req.ServiceProviderMetadata.EntityID)
+		return nil, fmt.Errorf("the assertion was sent encrypted, and the service provider %q has no encryption key now", req.serviceProviderMetadata.EntityID)
 	}
 
 	return encrypter, err
@@ -867,11 +873,11 @@ func (req *IdpAuthnRequest) storedAssertionEncrypter(stored *StoredAssertion) (*
 // spSSODescriptor returns the descriptor of the service provider whose AttributeConsumingService elements and
 // encryption key are used for a query, which is its first. There is no AssertionConsumerService to pick it by.
 func (req *IdpQueryRequest) spSSODescriptor() *SPSSODescriptor {
-	if len(req.ServiceProviderMetadata.SPSSODescriptors) == 0 {
+	if len(req.serviceProviderMetadata.SPSSODescriptors) == 0 {
 		return &SPSSODescriptor{}
 	}
 
-	return &req.ServiceProviderMetadata.SPSSODescriptors[0]
+	return &req.serviceProviderMetadata.SPSSODescriptors[0]
 }
 
 // authnRequest returns an IdpAuthnRequest for the service provider of the query with no request, so that an
@@ -881,8 +887,8 @@ func (req *IdpQueryRequest) authnRequest() *IdpAuthnRequest {
 		signing:                 exchangeOf(&req.signing),
 		IDP:                     req.IDP,
 		HTTPRequest:             req.HTTPRequest,
-		ServiceProviderMetadata: req.ServiceProviderMetadata,
-		SPSSODescriptor:         req.spSSODescriptor(),
+		serviceProviderMetadata: req.serviceProviderMetadata,
+		spSSODescriptor:         req.spSSODescriptor(),
 		Now:                     req.Now,
 		serviceProviderChosen:   req.verified != nil,
 	}
@@ -905,7 +911,7 @@ func (req *IdpQueryRequest) newAssertion(nameID *NameID) *Assertion {
 			NotBefore:    RelaxedTime{Time: req.Now.Add(-time.Duration(req.IDP.clockSkew(requestContext(req.HTTPRequest))))},
 			NotOnOrAfter: RelaxedTime{Time: req.Now.Add(req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)))},
 			AudienceRestrictions: []AudienceRestriction{
-				{Audiences: []Audience{{Value: req.ServiceProviderMetadata.EntityID}}},
+				{Audiences: []Audience{{Value: req.serviceProviderMetadata.EntityID}}},
 			},
 		},
 	}
@@ -936,7 +942,7 @@ func (req *IdpQueryRequest) issueAssertion(assertion *Assertion, encryptedID boo
 
 	req.issued = assertion
 
-	return []*etree.Element{shell.AssertionEl}, nil
+	return []*etree.Element{shell.assertionEl}, nil
 }
 
 // writeResponse answers the request on w with a signed Response in a SOAP envelope, which has the given status
@@ -971,7 +977,7 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 		return el, nil
 	}
 
-	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing))
+	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.serviceProviderMetadata, exchangeOf(&req.signing))
 	if err != nil {
 		return err
 	}
@@ -994,14 +1000,14 @@ func (req *IdpQueryRequest) writeResponse(w http.ResponseWriter, status Status, 
 		plaintext = func() []byte { return plaintextAssertion(req.issued) }
 	}
 
-	return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), el, plaintext)
+	return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.serviceProviderMetadata), el, plaintext)
 }
 
 // saveAssertion saves the signed assertion of req in the AssertionStore of the identity provider, if it has
 // one, with whether it is sent encrypted as a whole. A failure is reported as an EventStore, and doesn't stop the
 // assertion being issued.
 func (req *IdpAuthnRequest) saveAssertion(signedAssertionEl *etree.Element, encrypted bool) {
-	if req.IDP == nil || req.IDP.Store.GetAssertionStore(requestContext(req.HTTPRequest)) == nil || req.ServiceProviderMetadata == nil {
+	if req.IDP == nil || req.IDP.Store.GetAssertionStore(requestContext(req.HTTPRequest)) == nil || req.serviceProviderMetadata == nil {
 		return
 	}
 
@@ -1012,7 +1018,7 @@ func (req *IdpAuthnRequest) saveAssertion(signedAssertionEl *etree.Element, encr
 
 	err := req.IDP.Store.GetAssertionStore(requestContext(req.HTTPRequest)).SaveAssertion(requestContext(req.HTTPRequest), &StoredAssertion{
 		Assertion:       signedAssertionEl.Copy(),
-		ServiceProvider: req.ServiceProviderMetadata.EntityID,
+		ServiceProvider: req.serviceProviderMetadata.EntityID,
 		NotOnOrAfter:    notOnOrAfter,
 		Encrypted:       encrypted,
 	})

@@ -82,7 +82,7 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		useKeyValueMetadata(t, req)
 
-		req.SPSSODescriptor.KeyDescriptors = append(req.SPSSODescriptor.KeyDescriptors, test.SP.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors[1])
+		req.spSSODescriptor.KeyDescriptors = append(req.spSSODescriptor.KeyDescriptors, test.SP.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors[1])
 
 		enforcer := &recordingEnforcer{err: refusal}
 		test.Config().EncryptionKeyEnforcer = enforcer
@@ -92,9 +92,9 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 		err := req.MakeAssertionEl()
 		assert.True(t, errors.Is(err, refusal), "err=%v", err)
 		assert.False(t, errors.Is(err, os.ErrNotExist))
-		assert.Nil(t, req.AssertionEl)
+		assert.Nil(t, req.assertionEl)
 		assert.True(t, errors.Is(req.MakeResponse(), refusal))
-		assert.Nil(t, req.ResponseEl)
+		assert.Nil(t, req.responseEl)
 
 		require.True(t, len(enforcer.keys) != 0)
 		assert.Nil(t, enforcer.keys[0].Certificate)
@@ -126,8 +126,8 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 			req := &IdpAuthnRequest{
 				IDP:                     &idp,
 				Now:                     testNow(),
-				SPSSODescriptor:         &descriptor,
-				ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
+				spSSODescriptor:         &descriptor,
+				serviceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
 			}
 
 			key, err := req.spEncryptionKey(Issuance{})
@@ -265,8 +265,8 @@ func TestIDPEncryptionKeySelection(t *testing.T) {
 			req := &IdpAuthnRequest{
 				IDP:                     &test.IDP,
 				Now:                     now,
-				SPSSODescriptor:         &descriptor,
-				ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
+				spSSODescriptor:         &descriptor,
+				serviceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
 			}
 
 			key, err := req.spEncryptionKey(Issuance{})
@@ -323,23 +323,23 @@ func TestIDPKeyValueFailsClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, req := encryptedPartsRequest(t)
-			req.SPSSODescriptor.KeyDescriptors = []KeyDescriptor{parsedKeyDescriptor(t, tc.template, tc.use)}
+			req.spSSODescriptor.KeyDescriptors = []KeyDescriptor{parsedKeyDescriptor(t, tc.template, tc.use)}
 
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 
 			err := req.MakeResponse()
 			if !tc.plaintext {
 				assert.ErrorContains(t, err, "allows encryption but has no usable key")
-				assert.Nil(t, req.AssertionEl)
-				assert.Nil(t, req.ResponseEl)
+				assert.Nil(t, req.assertionEl)
+				assert.Nil(t, req.responseEl)
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, req.AssertionEl.Tag, "Assertion")
-			assert.NotNil(t, req.ResponseEl.FindElement("./Assertion"))
-			assert.Nil(t, req.ResponseEl.FindElement("./EncryptedAssertion"))
+			assert.Equal(t, req.assertionEl.Tag, "Assertion")
+			assert.NotNil(t, req.responseEl.FindElement("./Assertion"))
+			assert.Nil(t, req.responseEl.FindElement("./EncryptedAssertion"))
 		})
 	}
 }
@@ -358,21 +358,21 @@ func TestIDPEncryptsPastWhitespaceCertificate(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
-			edit(req.SPSSODescriptor)
+			edit(req.spSSODescriptor)
 
-			buf, err := xml.Marshal(req.ServiceProviderMetadata)
+			buf, err := xml.Marshal(req.serviceProviderMetadata)
 			require.NoError(t, err)
 
-			req.ServiceProviderMetadata = &EntityDescriptor{}
-			require.NoError(t, xml.Unmarshal(buf, req.ServiceProviderMetadata))
-			req.SPSSODescriptor = &req.ServiceProviderMetadata.SPSSODescriptors[0]
-			req.ACSEndpoint = &req.SPSSODescriptor.AssertionConsumerServices[0]
+			req.serviceProviderMetadata = &EntityDescriptor{}
+			require.NoError(t, xml.Unmarshal(buf, req.serviceProviderMetadata))
+			req.spSSODescriptor = &req.serviceProviderMetadata.SPSSODescriptors[0]
+			req.acsEndpoint = &req.spSSODescriptor.AssertionConsumerServices[0]
 
-			assert.Equal(t, req.SPSSODescriptor.KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data, "\n      ")
+			assert.Equal(t, req.spSSODescriptor.KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data, "\n      ")
 
 			body := respond(t, req)
 
-			encryptedKey := req.ResponseEl.FindElement("./EncryptedAssertion/EncryptedData/KeyInfo/EncryptedKey")
+			encryptedKey := req.responseEl.FindElement("./EncryptedAssertion/EncryptedData/KeyInfo/EncryptedKey")
 			require.True(t, encryptedKey != nil, "the assertion is not encrypted: %s", body)
 			assert.Equal(t, encryptedKey.FindElement("./KeyInfo/X509Data/X509Certificate").Text(), base64.StdEncoding.EncodeToString(spConfig(&test.SP).Certificate.Raw))
 
@@ -490,9 +490,9 @@ func keyValueMetadata(t *testing.T, metadata *EntityDescriptor) *EntityDescripto
 func useKeyValueMetadata(t *testing.T, req *IdpAuthnRequest) {
 	t.Helper()
 
-	req.ServiceProviderMetadata = keyValueMetadata(t, req.ServiceProviderMetadata)
-	req.SPSSODescriptor = &req.ServiceProviderMetadata.SPSSODescriptors[0]
-	req.ACSEndpoint = &req.SPSSODescriptor.AssertionConsumerServices[0]
+	req.serviceProviderMetadata = keyValueMetadata(t, req.serviceProviderMetadata)
+	req.spSSODescriptor = &req.serviceProviderMetadata.SPSSODescriptors[0]
+	req.acsEndpoint = &req.spSSODescriptor.AssertionConsumerServices[0]
 
 	keyDescriptor := req.spEncryptionKeyDescriptor()
 	require.True(t, keyDescriptor != nil, "the key value is not taken for an encryption key")

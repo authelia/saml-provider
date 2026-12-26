@@ -98,14 +98,19 @@ func (s UnsignedLogoutServiceProviders) AcceptUnsignedLogoutRequest(_ context.Co
 // IdpLogoutRequest is used by IdentityProvider to handle a single logout request from a service
 // provider.
 type IdpLogoutRequest struct {
-	IDP                     *IdentityProvider
-	HTTPRequest             *http.Request
-	RelayState              string
-	RequestBuffer           []byte
-	Request                 LogoutRequest
-	ServiceProviderMetadata *EntityDescriptor
-	SLOEndpoint             *Endpoint
-	Now                     time.Time
+	IDP           *IdentityProvider
+	HTTPRequest   *http.Request
+	RelayState    string
+	RequestBuffer []byte
+	Request       LogoutRequest
+
+	// serviceProviderMetadata and sloEndpoint are what Validate establishes of the requester: its metadata, and the
+	// SingleLogoutService that the response is sent to on the front channel. Nothing else sets them, so that a response
+	// can only be sent where the metadata of a service provider that was found says.
+	serviceProviderMetadata *EntityDescriptor
+	sloEndpoint             *Endpoint
+
+	Now time.Time
 
 	// RedirectQuery is the raw query string of a request on the HTTP-Redirect binding which is signed
 	// in the query.
@@ -138,6 +143,23 @@ type IdpLogoutRequest struct {
 
 	// signing holds the keys that the answer is signed with. See signingExchange.
 	signing *signingExchange
+}
+
+// ServiceProviderMetadata returns the metadata of the service provider that the request is from, which is nil until
+// Validate has found it. It is what the storage returned and not a copy, so it must not be changed.
+func (req *IdpLogoutRequest) ServiceProviderMetadata() *EntityDescriptor {
+	return req.serviceProviderMetadata
+}
+
+// SLOEndpoint returns the SingleLogoutService of the service provider that the response is sent to on the front
+// channel, which is nil until Validate has chosen it, and on the SOAP binding, where the response goes back on the
+// connection of the request. It is a copy, so changing it doesn't change where the response is sent.
+func (req *IdpLogoutRequest) SLOEndpoint() *Endpoint {
+	if req.sloEndpoint == nil {
+		return nil
+	}
+
+	return new(*req.sloEndpoint)
 }
 
 // MatchesSession returns an error unless the request is for the session. The NameID of the request must be
@@ -206,7 +228,7 @@ func (req *IdpLogoutRequest) matchesSessionNameID(r *http.Request, session *Sess
 	var participants []SessionParticipant
 
 	if tracked {
-		if req.ServiceProviderMetadata == nil {
+		if req.serviceProviderMetadata == nil {
 			return errors.New("the request has no service provider metadata, so it can't be found among the session participants")
 		}
 
@@ -221,9 +243,9 @@ func (req *IdpLogoutRequest) matchesSessionNameID(r *http.Request, session *Sess
 		// enough for any trusted service provider to end the session of anyone, and the logout of every other
 		// participant with it.
 		if !slices.ContainsFunc(participants, func(p SessionParticipant) bool {
-			return p.ServiceProviderEntityID == req.ServiceProviderMetadata.EntityID
+			return p.ServiceProviderEntityID == req.serviceProviderMetadata.EntityID
 		}) {
-			return fmt.Errorf("%w: %q", ErrNotSessionParticipant, req.ServiceProviderMetadata.EntityID)
+			return fmt.Errorf("%w: %q", ErrNotSessionParticipant, req.serviceProviderMetadata.EntityID)
 		}
 	}
 
@@ -255,7 +277,7 @@ func (req *IdpLogoutRequest) matchesParticipantNameID(r *http.Request, participa
 	identityProvider := req.IDP.entityID(requestContext(r))
 
 	for _, p := range participants {
-		if p.ServiceProviderEntityID != req.ServiceProviderMetadata.EntityID || p.NameID.Value != nameID.Value {
+		if p.ServiceProviderEntityID != req.serviceProviderMetadata.EntityID || p.NameID.Value != nameID.Value {
 			continue
 		}
 
@@ -288,11 +310,11 @@ func (req *IdpLogoutRequest) matchesParticipantNameID(r *http.Request, participa
 // the alias that the requesting service provider most recently registered for the principal with a
 // ManageNameIDRequest (SAMLCore §3.6.3). An identifier without one is not asked about.
 func (req *IdpLogoutRequest) registeredSPProvidedID(r *http.Request, nameID *NameID) (bool, error) {
-	if nameID.SPProvidedID == "" || req.ServiceProviderMetadata == nil {
+	if nameID.SPProvidedID == "" || req.serviceProviderMetadata == nil {
 		return false, nil
 	}
 
-	alias, err := req.IDP.spProvidedID(r, req.ServiceProviderMetadata.EntityID, nameID)
+	alias, err := req.IDP.spProvidedID(r, req.serviceProviderMetadata.EntityID, nameID)
 	if err != nil {
 		return false, &sessionMatchError{message: "cannot find the SPProvidedID of the NameID", err: err}
 	}
@@ -307,7 +329,7 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 	}
 
 	if !req.IDP.Config.GetLogoutNameIDValueOnly(requestContext(r)) {
-		if req.ServiceProviderMetadata == nil {
+		if req.serviceProviderMetadata == nil {
 			return errors.New("the request has no service provider metadata")
 		}
 
@@ -320,7 +342,7 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 
 		// Only a NameID of a format that defines the qualifiers is asserted with them, and one of the entity format never is
 		// (SAMLCore §2.2.2, §8.3.6).
-		nameQualifier, spNameQualifier := req.IDP.entityID(requestContext(r)), req.ServiceProviderMetadata.EntityID
+		nameQualifier, spNameQualifier := req.IDP.entityID(requestContext(r)), req.serviceProviderMetadata.EntityID
 		received := nameID.withoutImpliedQualifiers(nameQualifier, spNameQualifier)
 
 		if !nameIDFormatDefinesQualifiers(nameID.Format) {
@@ -436,7 +458,7 @@ func (idp *IdentityProvider) serveSLO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := idp.beginLogout(w, r, sessions, req.ServiceProviderMetadata.EntityID, "", req.logoutOrigin()); err != nil {
+	if err := idp.beginLogout(w, r, sessions, req.serviceProviderMetadata.EntityID, "", req.logoutOrigin()); err != nil {
 		// The sessions are still ended, but the other participants were not told, so a Success is partial.
 		req.answer(w, withPartialLogout(idp.terminateSessions(w, r, provider, sessions, req.state())),
 			fmt.Errorf("cannot begin logout: %w", err))
@@ -504,7 +526,7 @@ func (req *IdpLogoutRequest) otherParticipants(r *http.Request, session *Session
 	}
 
 	return slices.ContainsFunc(participants, func(p SessionParticipant) bool {
-		return p.ServiceProviderEntityID != req.ServiceProviderMetadata.EntityID
+		return p.ServiceProviderEntityID != req.serviceProviderMetadata.EntityID
 	})
 }
 
@@ -522,7 +544,7 @@ func (req *IdpLogoutRequest) Respondable() bool {
 		return req.verifiedEl != nil
 	}
 
-	return req.SLOEndpoint != nil
+	return req.sloEndpoint != nil
 }
 
 // state returns what is established of the request.
@@ -534,8 +556,8 @@ func (req *IdpLogoutRequest) state() requestState {
 	}
 
 	switch {
-	case req.ServiceProviderMetadata != nil:
-		state.serviceProvider = req.ServiceProviderMetadata.EntityID
+	case req.serviceProviderMetadata != nil:
+		state.serviceProvider = req.serviceProviderMetadata.EntityID
 	case req.Request.Issuer != nil:
 		state.serviceProvider = req.Request.Issuer.Value
 	}
@@ -708,9 +730,9 @@ func withPartialLogout(status Status) Status {
 // request on the front channel: one on the SOAP binding has no SLOEndpoint, and is answered on its own connection.
 func (req *IdpLogoutRequest) logoutOrigin() *LogoutOrigin {
 	return &LogoutOrigin{
-		ServiceProviderEntityID:  req.ServiceProviderMetadata.EntityID,
+		ServiceProviderEntityID:  req.serviceProviderMetadata.EntityID,
 		RequestID:                req.Request.ID,
-		SLOEndpoint:              *req.SLOEndpoint,
+		SLOEndpoint:              *req.sloEndpoint,
 		RelayState:               req.RelayState,
 		IdentityProviderEntityID: req.IDP.entityID(requestContext(req.HTTPRequest)),
 	}
@@ -950,7 +972,7 @@ func (req *IdpLogoutRequest) Validate() error {
 		return ErrServerError.WithDebugf("cannot find service provider %s: %v", untrustedValue(serviceProviderID), err).WithWrap(err)
 	}
 
-	req.ServiceProviderMetadata = serviceProvider
+	req.serviceProviderMetadata = serviceProvider
 
 	if err := req.verifySignature(); err != nil {
 		return statusErrorOr(err, ErrInvalidSignature)
@@ -994,7 +1016,7 @@ func (req *IdpLogoutRequest) validateSOAP() error {
 		return err
 	}
 
-	req.ServiceProviderMetadata = metadata
+	req.serviceProviderMetadata = metadata
 
 	if err = req.useVerifiedRequest(verified); err != nil {
 		return statusErrorOr(err, ErrInvalidSignature)
@@ -1098,7 +1120,7 @@ func (req *IdpLogoutRequest) verifySignature() error {
 		return req.acceptUnsigned()
 	}
 
-	keys, err := serviceProviderSigningKeys(req.ServiceProviderMetadata)
+	keys, err := serviceProviderSigningKeys(req.serviceProviderMetadata)
 	if err != nil {
 		return ErrServerError.WithDebugError(err)
 	}
@@ -1108,7 +1130,7 @@ func (req *IdpLogoutRequest) verifySignature() error {
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest), req.ServiceProviderMetadata)
+	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest), req.serviceProviderMetadata)
 	if err != nil {
 		return ErrServerError.WithDebugError(err)
 	}
@@ -1151,7 +1173,7 @@ func (req *IdpLogoutRequest) acceptUnsigned() error {
 	ctx := requestContext(req.HTTPRequest)
 
 	policy := req.IDP.Config.GetUnsignedLogoutPolicy(ctx)
-	if policy == nil || !policy.AcceptUnsignedLogoutRequest(ctx, req.ServiceProviderMetadata) {
+	if policy == nil || !policy.AcceptUnsignedLogoutRequest(ctx, req.serviceProviderMetadata) {
 		return ErrSignatureRequired.WithDebug("request is not signed")
 	}
 
@@ -1196,7 +1218,7 @@ func (req *IdpLogoutRequest) getSLOEndpoint() error {
 	var insecure error
 
 	for _, binding := range []string{req.binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding} {
-		for _, descriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
+		for _, descriptor := range req.serviceProviderMetadata.SPSSODescriptors {
 			for _, endpoint := range descriptor.SingleLogoutServices {
 				if endpoint.Binding != binding {
 					continue
@@ -1207,7 +1229,7 @@ func (req *IdpLogoutRequest) getSLOEndpoint() error {
 					continue
 				}
 
-				req.SLOEndpoint = &endpoint
+				req.sloEndpoint = &endpoint
 
 				return nil
 			}
@@ -1215,15 +1237,15 @@ func (req *IdpLogoutRequest) getSLOEndpoint() error {
 	}
 
 	if insecure != nil {
-		return fmt.Errorf("service provider %s has no secure SingleLogoutService: %w", req.ServiceProviderMetadata.EntityID, insecure)
+		return fmt.Errorf("service provider %s has no secure SingleLogoutService: %w", req.serviceProviderMetadata.EntityID, insecure)
 	}
 
-	return fmt.Errorf("service provider %s has no SingleLogoutService with a supported binding", req.ServiceProviderMetadata.EntityID)
+	return fmt.Errorf("service provider %s has no SingleLogoutService with a supported binding", req.serviceProviderMetadata.EntityID)
 }
 
 // responseLocation returns the location of SLOEndpoint which receives responses.
 func (req *IdpLogoutRequest) responseLocation() string {
-	return endpointResponseLocation(*req.SLOEndpoint)
+	return endpointResponseLocation(*req.sloEndpoint)
 }
 
 // endpointResponseLocation returns the location of endpoint which receives responses, SAMLMeta §2.2.2.
@@ -1254,7 +1276,7 @@ func (req *IdpLogoutRequest) MakeResponse(status Status) *LogoutResponse {
 		response.InResponseTo = req.Request.ID
 	}
 
-	if req.SLOEndpoint != nil {
+	if req.sloEndpoint != nil {
 		response.Destination = req.responseLocation()
 	}
 
@@ -1272,18 +1294,18 @@ func (req *IdpLogoutRequest) MakeResponse(status Status) *LogoutResponse {
 // ErrResponseNotBuilt if nothing was written, so that the request can still be answered with an HTTP error.
 func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status) error {
 	if req.binding != SOAPBinding {
-		if req.SLOEndpoint == nil {
+		if req.sloEndpoint == nil {
 			return fmt.Errorf("%w: the request has no single logout service endpoint: call Validate first", ErrResponseNotBuilt)
 		}
 
-		if binding := req.SLOEndpoint.Binding; binding != HTTPRedirectBinding && binding != HTTPPostBinding && binding != HTTPPostSimpleSignBinding {
+		if binding := req.sloEndpoint.Binding; binding != HTTPRedirectBinding && binding != HTTPPostBinding && binding != HTTPPostSimpleSignBinding {
 			return fmt.Errorf("%w: unsupported binding %s", ErrResponseNotBuilt, binding)
 		}
 	}
 
 	response := req.MakeResponse(status)
 
-	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing))
+	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.serviceProviderMetadata, exchangeOf(&req.signing))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}
@@ -1294,10 +1316,10 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 
-		return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), el, nil)
+		return req.IDP.writeTracedSOAPResponse(w, req.HTTPRequest, traceEntityID(req.serviceProviderMetadata), el, nil)
 	}
 
-	if req.SLOEndpoint.Binding == HTTPRedirectBinding {
+	if req.sloEndpoint.Binding == HTTPRedirectBinding {
 		el := response.Element()
 
 		u, err := redirectURLWithContext(response.Destination, "SAMLResponse", el, req.RelayState, signingContext)
@@ -1305,7 +1327,7 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 
-		req.IDP.traceSent(req.HTTPRequest, HTTPRedirectBinding, traceEntityID(req.ServiceProviderMetadata), el, nil)
+		req.IDP.traceSent(req.HTTPRequest, HTTPRedirectBinding, traceEntityID(req.serviceProviderMetadata), el, nil)
 
 		setNoCacheHeaders(w)
 		http.Redirect(w, req.HTTPRequest, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
@@ -1318,5 +1340,5 @@ func (req *IdpLogoutRequest) WriteResponse(w http.ResponseWriter, status Status)
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}
 
-	return req.IDP.writeResponseForm(w, req.HTTPRequest, traceEntityID(req.ServiceProviderMetadata), signingContext, req.SLOEndpoint.Binding, response.Destination, req.RelayState, el)
+	return req.IDP.writeResponseForm(w, req.HTTPRequest, traceEntityID(req.serviceProviderMetadata), signingContext, req.sloEndpoint.Binding, response.Destination, req.RelayState, el)
 }

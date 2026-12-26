@@ -574,9 +574,9 @@ func attributeReleaseRequest(t *testing.T, test *IdentityProviderTest, index str
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,
 		Now:                     testNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
-		ACSEndpoint:             &metadata.SPSSODescriptors[0].AssertionConsumerServices[0],
+		serviceProviderMetadata: metadata,
+		spSSODescriptor:         &metadata.SPSSODescriptors[0],
+		acsEndpoint:             &metadata.SPSSODescriptors[0].AssertionConsumerServices[0],
 		Request:                 AuthnRequest{ID: "id-1", AttributeConsumingServiceIndex: index},
 	}
 	req.HTTPRequest, _ = http.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil)

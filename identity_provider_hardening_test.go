@@ -202,7 +202,7 @@ func TestIDPGetSPEncryptionCert(t *testing.T) {
 		{name: "empty then usable certificate with unspecified use", descriptors: []KeyDescriptor{emptyThenCert("")}, found: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := &IdpAuthnRequest{IDP: &test.IDP, Now: testNow(), SPSSODescriptor: &SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: tc.descriptors}}}}
+			req := &IdpAuthnRequest{IDP: &test.IDP, Now: testNow(), spSSODescriptor: &SPSSODescriptor{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: tc.descriptors}}}}
 			cert, err := req.spEncryptionKey(Issuance{})
 
 			switch {

@@ -363,7 +363,7 @@ func TestIssuanceNeverHoldsAPrivateKey(t *testing.T) {
 		return issuance, nil
 	})
 
-	req := &IdpAuthnRequest{IDP: &test.IDP, ServiceProviderMetadata: mustGetServiceProvider(t, test)}
+	req := &IdpAuthnRequest{IDP: &test.IDP, serviceProviderMetadata: mustGetServiceProvider(t, test)}
 
 	issuance, err := req.Issuance(nil)
 	require.NoError(t, err)

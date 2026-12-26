@@ -124,7 +124,7 @@ func TestIDPRefusesInsecureACS(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			req, err := hardeningValidate(test, insecureEndpointRequest(attrs))
 			assert.True(t, errors.Is(err, ErrInsecureEndpoint), "error: %v", err)
-			assert.True(t, req.ACSEndpoint == nil, "an insecure endpoint must not be selected")
+			assert.True(t, req.acsEndpoint == nil, "an insecure endpoint must not be selected")
 			assert.True(t, req.WriteErrorResponse(httptest.NewRecorder(), ErrServerError) != nil)
 		})
 	}
@@ -142,7 +142,7 @@ func TestIDPAllowsInsecureACSWhenEnabled(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			req, err := hardeningValidate(test, insecureEndpointRequest(attrs))
 			require.NoError(t, err)
-			assert.Equal(t, req.ACSEndpoint.Location, insecureACS.Location)
+			assert.Equal(t, req.acsEndpoint.Location, insecureACS.Location)
 		})
 	}
 }
@@ -153,7 +153,7 @@ func TestIDPAllowsLoopbackACS(t *testing.T) {
 
 	req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceURL="http://localhost:8080/saml2/acs"`))
 	require.NoError(t, err)
-	assert.Equal(t, req.ACSEndpoint.Location, loopback.Location)
+	assert.Equal(t, req.acsEndpoint.Location, loopback.Location)
 }
 
 func TestIDPMixedACSEndpoints(t *testing.T) {
@@ -165,31 +165,31 @@ func TestIDPMixedACSEndpoints(t *testing.T) {
 	t.Run("secure url", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceURL="https://sp.example.com/saml2/acs"`))
 		require.NoError(t, err)
-		assert.Equal(t, req.ACSEndpoint.Location, secureACS.Location)
+		assert.Equal(t, req.acsEndpoint.Location, secureACS.Location)
 	})
 
 	t.Run("secure index", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceIndex="2"`))
 		require.NoError(t, err)
-		assert.Equal(t, req.ACSEndpoint.Location, secureACS.Location)
+		assert.Equal(t, req.acsEndpoint.Location, secureACS.Location)
 	})
 
 	t.Run("default", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(``))
 		require.NoError(t, err)
-		assert.Equal(t, req.ACSEndpoint.Location, secureACS.Location)
+		assert.Equal(t, req.acsEndpoint.Location, secureACS.Location)
 	})
 
 	t.Run("insecure url", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`))
 		assert.True(t, errors.Is(err, ErrInsecureEndpoint), "error: %v", err)
-		assert.Nil(t, req.ACSEndpoint)
+		assert.Nil(t, req.acsEndpoint)
 	})
 
 	t.Run("insecure index", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceIndex="1"`))
 		assert.True(t, errors.Is(err, ErrInsecureEndpoint), "error: %v", err)
-		assert.Nil(t, req.ACSEndpoint)
+		assert.Nil(t, req.acsEndpoint)
 	})
 
 	t.Run("enabled default", func(t *testing.T) {
@@ -199,7 +199,7 @@ func TestIDPMixedACSEndpoints(t *testing.T) {
 
 		req, err := hardeningValidate(test, insecureEndpointRequest(``))
 		require.NoError(t, err)
-		assert.Equal(t, req.ACSEndpoint.Location, insecureACS.Location)
+		assert.Equal(t, req.acsEndpoint.Location, insecureACS.Location)
 	})
 }
 
@@ -269,11 +269,11 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 func TestIDPPostBindingRefusesInsecureACS(t *testing.T) {
 	_, req := errorResponseRequest(t)
-	req.ACSEndpoint = &insecureACS
+	req.acsEndpoint = &insecureACS
 
 	_, err := req.PostBinding()
 	assert.True(t, errors.Is(err, ErrInsecureEndpoint), "error: %v", err)
-	assert.True(t, req.ResponseEl == nil, "no response must be made for an insecure endpoint")
+	assert.True(t, req.responseEl == nil, "no response must be made for an insecure endpoint")
 
 	w := httptest.NewRecorder()
 	err = req.WriteErrorResponse(w, ErrServerError)

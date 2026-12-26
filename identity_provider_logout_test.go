@@ -51,7 +51,7 @@ func TestServeSLORedirect(t *testing.T) {
 	lookup := provider.lookups[0]
 	assert.Equal(t, lookup.Request.NameID.Value, "alice")
 	assert.Equal(t, lookup.Request.SessionIndexes, []SessionIndex{{Value: "one"}, {Value: "two"}})
-	assert.Equal(t, lookup.ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
+	assert.Equal(t, lookup.serviceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 	assert.Equal(t, lookup.RelayState, "relay")
 	assert.Len(t, provider.terminated, 1)
 }

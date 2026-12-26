@@ -114,7 +114,7 @@ func TestIDPNameIDMappingTargetWithExpiredMetadata(t *testing.T) {
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/nameid-mapping", nil),
 		Request:                 NameIDMappingRequest{NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target}},
-		ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://other.example.com"},
+		serviceProviderMetadata: &EntityDescriptor{EntityID: "https://other.example.com"},
 	}
 
 	_, err := test.IDP.nameIDMappingTarget(req.HTTPRequest, req)

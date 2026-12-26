@@ -43,8 +43,8 @@ func interopSignatureMethod(t *testing.T, test *IdentityProviderTest) (signature
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 	require.NoError(t, req.MakeResponse())
-	signature = req.ResponseEl.FindElement(".//SignatureMethod").SelectAttrValue("Algorithm", "")
-	digest = req.ResponseEl.FindElement(".//DigestMethod").SelectAttrValue("Algorithm", "")
+	signature = req.responseEl.FindElement(".//SignatureMethod").SelectAttrValue("Algorithm", "")
+	digest = req.responseEl.FindElement(".//DigestMethod").SelectAttrValue("Algorithm", "")
 
 	return signature, digest
 }

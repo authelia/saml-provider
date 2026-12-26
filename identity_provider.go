@@ -354,12 +354,12 @@ type DefaultElementEncryptionPolicy struct {
 
 // EncryptNameID implements ElementEncryptionPolicy.
 func (p DefaultElementEncryptionPolicy) EncryptNameID(_ context.Context, req *IdpAuthnRequest) bool {
-	return req.ServiceProviderMetadata != nil && slices.Contains(p.NameIDServiceProviders, req.ServiceProviderMetadata.EntityID)
+	return req.serviceProviderMetadata != nil && slices.Contains(p.NameIDServiceProviders, req.serviceProviderMetadata.EntityID)
 }
 
 // EncryptAttribute implements ElementEncryptionPolicy.
 func (p DefaultElementEncryptionPolicy) EncryptAttribute(_ context.Context, req *IdpAuthnRequest, _ Attribute) bool {
-	return req.ServiceProviderMetadata != nil && slices.Contains(p.AttributeServiceProviders, req.ServiceProviderMetadata.EntityID)
+	return req.serviceProviderMetadata != nil && slices.Contains(p.AttributeServiceProviders, req.serviceProviderMetadata.EntityID)
 }
 
 // AttributeReleaseRequest describes what an AttributeReleasePolicy is asked to release attributes for:
@@ -1083,7 +1083,7 @@ func (idp *IdentityProvider) serveSSO(w http.ResponseWriter, r *http.Request) {
 // one, such as of CheckReplay or of an AssertionMaker, is answered with WriteErrorResponse, which sends the
 // status of the error to the service provider. ServeSSO and ServeECP do this.
 func (req *IdpAuthnRequest) Respondable() bool {
-	return req.ACSEndpoint != nil
+	return req.acsEndpoint != nil
 }
 
 // state returns what is established of the request. The requester is established once the signature of the
@@ -1091,7 +1091,7 @@ func (req *IdpAuthnRequest) Respondable() bool {
 func (req *IdpAuthnRequest) state() requestState {
 	state := requestState{
 		respondable: req.Respondable(),
-		verified:    req.requestAuthenticated || (req.serviceProviderChosen && req.ServiceProviderMetadata != nil),
+		verified:    req.requestAuthenticated || (req.serviceProviderChosen && req.serviceProviderMetadata != nil),
 	}
 
 	if isValidAuthnRequestID(req.Request.ID) {
@@ -1099,8 +1099,8 @@ func (req *IdpAuthnRequest) state() requestState {
 	}
 
 	switch {
-	case req.ServiceProviderMetadata != nil:
-		state.serviceProvider = req.ServiceProviderMetadata.EntityID
+	case req.serviceProviderMetadata != nil:
+		state.serviceProvider = req.serviceProviderMetadata.EntityID
 	case req.Request.Issuer != nil:
 		state.serviceProvider = req.Request.Issuer.Value
 	}
@@ -1238,7 +1238,7 @@ func (req *IdpAuthnRequest) makeAssertion(session *Session) error {
 	}
 
 	if req.Request.RequestedAuthnContext != nil {
-		if err := idp.satisfiesAuthnContext(requestContext(req.HTTPRequest), req.ServiceProviderMetadata, req.Request.RequestedAuthnContext, req.Assertion, session); err != nil {
+		if err := idp.satisfiesAuthnContext(requestContext(req.HTTPRequest), req.serviceProviderMetadata, req.Request.RequestedAuthnContext, req.Assertion, session); err != nil {
 			return statusErrorOr(err, ErrNoAuthnContext)
 		}
 	}
@@ -1528,7 +1528,7 @@ func (idp *IdentityProvider) startIDPInitiated(r *http.Request, request IDPIniti
 		}
 	}
 
-	req.ServiceProviderMetadata, err = idp.serviceProvider(r, serviceProviderID)
+	req.serviceProviderMetadata, err = idp.serviceProvider(r, serviceProviderID)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, issue.fail(ErrUnknownServiceProvider.WithHTTPStatus(http.StatusNotFound).
 			WithDebugf("cannot find service provider: %s", serviceProviderID).WithWrap(err))
@@ -1565,7 +1565,7 @@ func (issue *idpInitiated) makeAssertion(session *Session) error {
 
 // state returns what is established of the Response.
 func (issue *idpInitiated) state() requestState {
-	state := requestState{serviceProvider: issue.serviceProviderID, verified: issue.req.ServiceProviderMetadata != nil}
+	state := requestState{serviceProvider: issue.serviceProviderID, verified: issue.req.serviceProviderMetadata != nil}
 
 	if issue.req.Session != nil {
 		state.subject = issue.req.Session.UserName
@@ -1588,18 +1588,29 @@ func (issue *idpInitiated) issued() {
 
 // IdpAuthnRequest is used by IdentityProvider to handle a single authentication request.
 type IdpAuthnRequest struct {
-	IDP                     *IdentityProvider
-	HTTPRequest             *http.Request
-	RelayState              string
-	RequestBuffer           []byte
-	Request                 AuthnRequest
-	ServiceProviderMetadata *EntityDescriptor
-	SPSSODescriptor         *SPSSODescriptor
-	ACSEndpoint             *IndexedEndpoint
-	Assertion               *Assertion
-	AssertionEl             *etree.Element
-	ResponseEl              *etree.Element
-	Now                     time.Time
+	IDP           *IdentityProvider
+	HTTPRequest   *http.Request
+	RelayState    string
+	RequestBuffer []byte
+	Request       AuthnRequest
+
+	// serviceProviderMetadata, spSSODescriptor and acsEndpoint are what Validate establishes of the requester: its
+	// metadata, the role in it that the request is for, and the endpoint that the response is sent to. Nothing else
+	// sets them, so that a response can only be sent where the metadata of a service provider that was found says.
+	serviceProviderMetadata *EntityDescriptor
+	spSSODescriptor         *SPSSODescriptor
+	acsEndpoint             *IndexedEndpoint
+
+	// Assertion is the assertion that the AssertionMaker made, as it is before it is signed and encrypted.
+	Assertion *Assertion
+
+	// assertionEl and responseEl are what MakeAssertionEl and MakeResponse make of Assertion: the element of the
+	// assertion as it is sent, signed and encrypted as the Issuance says, and the Response that holds it. Nothing else
+	// sets them, so that what WriteResponse sends is what the identity provider signed.
+	assertionEl *etree.Element
+	responseEl  *etree.Element
+
+	Now time.Time
 
 	// Session is the session the assertion is for. ServeSSO and ServeIDPInitiated set it once the
 	// SessionProvider has returned it.
@@ -1671,6 +1682,48 @@ type IdpAuthnRequest struct {
 
 	// signing holds the keys that each part of the response is signed with. See signingExchange.
 	signing *signingExchange
+}
+
+// ServiceProviderMetadata returns the metadata of the service provider that the request is from, which is nil until
+// Validate has found it. It is what the storage returned and not a copy, so it must not be changed.
+func (req *IdpAuthnRequest) ServiceProviderMetadata() *EntityDescriptor {
+	return req.serviceProviderMetadata
+}
+
+// SPSSODescriptor returns the SPSSODescriptor in the metadata of the service provider that the response is for, which
+// is nil until Validate has chosen the endpoint. It is part of ServiceProviderMetadata, so it must not be changed.
+func (req *IdpAuthnRequest) SPSSODescriptor() *SPSSODescriptor {
+	return req.spSSODescriptor
+}
+
+// ACSEndpoint returns the assertion consumer service that the response is sent to, which is nil until Validate has
+// chosen it from the metadata of the service provider. It is a copy, so changing it doesn't change where the response is
+// sent. See Respondable.
+func (req *IdpAuthnRequest) ACSEndpoint() *IndexedEndpoint {
+	if req.acsEndpoint == nil {
+		return nil
+	}
+
+	endpoint := *req.acsEndpoint
+	endpoint.IsDefault = cloneBool(endpoint.IsDefault)
+
+	if endpoint.ResponseLocation != nil {
+		endpoint.ResponseLocation = new(*endpoint.ResponseLocation)
+	}
+
+	return &endpoint
+}
+
+// AssertionEl returns the element of the assertion as it is sent, which is nil until MakeAssertionEl has made it. It
+// must not be changed.
+func (req *IdpAuthnRequest) AssertionEl() *etree.Element {
+	return req.assertionEl
+}
+
+// ResponseEl returns the Response that is sent, which is nil until MakeResponse or MakeErrorResponse has made it. It
+// must not be changed.
+func (req *IdpAuthnRequest) ResponseEl() *etree.Element {
+	return req.responseEl
 }
 
 // ResumeFormValues returns the hidden form fields a SessionProvider which shows a login form must
@@ -1852,7 +1905,7 @@ func (req *IdpAuthnRequest) Validate() error {
 		return ErrServerError.WithDebugf("cannot find service provider %s: %v", untrustedValue(serviceProviderID), err).WithWrap(err)
 	}
 
-	req.ServiceProviderMetadata = serviceProvider
+	req.serviceProviderMetadata = serviceProvider
 
 	if err := req.verifyAuthnRequestSignature(); err != nil {
 		return statusErrorOr(err, ErrInvalidSignature)
@@ -1912,7 +1965,7 @@ func (req *IdpAuthnRequest) identifySubject() error {
 		return ErrRequestUnsupported.WithDebug("the Subject of the request has an EncryptedID, which is only decrypted for a request that is signed")
 	}
 
-	if req.SPSSODescriptor == nil || req.spEncryptionKeyDescriptor() == nil {
+	if req.spSSODescriptor == nil || req.spEncryptionKeyDescriptor() == nil {
 		return ErrRequestUnsupported.WithDebug("the Subject of the request has an EncryptedID, and the service provider has no encryption key to send it back to")
 	}
 
@@ -1931,7 +1984,7 @@ func (req *IdpAuthnRequest) identifySubject() error {
 	if err != nil {
 		err = fmt.Errorf("cannot decrypt the EncryptedID: %w", err)
 	} else {
-		err = req.IDP.checkSubjectNameID(req.HTTPRequest, nameID, req.ServiceProviderMetadata, true)
+		err = req.IDP.checkSubjectNameID(req.HTTPRequest, nameID, req.serviceProviderMetadata, true)
 	}
 
 	req.SubjectEncrypted, req.encryptedIDRequested = true, true
@@ -2015,7 +2068,7 @@ func (req *IdpAuthnRequest) checkRequestStage() error {
 // listsACSLocation reports whether the metadata of the service provider lists an AssertionConsumerService at
 // location, with any binding.
 func (req *IdpAuthnRequest) listsACSLocation(location string) bool {
-	for _, spssoDescriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
+	for _, spssoDescriptor := range req.serviceProviderMetadata.SPSSODescriptors {
 		for _, endpoint := range spssoDescriptor.AssertionConsumerServices {
 			if endpoint.Location == location {
 				return true
@@ -2190,14 +2243,14 @@ func (req *IdpAuthnRequest) useRequestedACSEndpoint(bindings []string, index, lo
 		},
 		func(endpoint IndexedEndpoint) bool { return location != "" && endpoint.Location == location },
 	} {
-		for _, spssoDescriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
+		for _, spssoDescriptor := range req.serviceProviderMetadata.SPSSODescriptors {
 			for _, endpoint := range spssoDescriptor.AssertionConsumerServices {
 				if slices.Contains(bindings, endpoint.Binding) && match(endpoint) {
 					if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), endpoint.Location); err != nil {
 						return err
 					}
 
-					req.SPSSODescriptor, req.ACSEndpoint = &spssoDescriptor, &endpoint
+					req.spSSODescriptor, req.acsEndpoint = &spssoDescriptor, &endpoint
 
 					return nil
 				}
@@ -2233,7 +2286,7 @@ func (req *IdpAuthnRequest) useDefaultACSEndpoint(bindings []string) error {
 
 	var insecure error
 
-	for _, spssoDescriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
+	for _, spssoDescriptor := range req.serviceProviderMetadata.SPSSODescriptors {
 		for _, endpoint := range spssoDescriptor.AssertionConsumerServices {
 			if !slices.Contains(bindings, endpoint.Binding) || preference(endpoint) <= best {
 				continue
@@ -2245,7 +2298,7 @@ func (req *IdpAuthnRequest) useDefaultACSEndpoint(bindings []string) error {
 			}
 
 			best = preference(endpoint)
-			req.SPSSODescriptor, req.ACSEndpoint = &spssoDescriptor, &endpoint
+			req.spSSODescriptor, req.acsEndpoint = &spssoDescriptor, &endpoint
 		}
 	}
 
@@ -2288,7 +2341,7 @@ func (DefaultSubjectEnforcer) EnforceSubject(ctx context.Context, req *IdpAuthnR
 		return fmt.Errorf("the NameID format is %q and the request names %q", asserted.Format, requested.Format)
 	}
 
-	identityProvider, serviceProvider := req.IDP.entityID(ctx), req.ServiceProviderMetadata.EntityID
+	identityProvider, serviceProvider := req.IDP.entityID(ctx), req.serviceProviderMetadata.EntityID
 
 	// A requested format that is left open is that of the assertion, so that the same qualifiers are implied by both.
 	resolved := *requested
@@ -2405,7 +2458,7 @@ func (DefaultNameIDPolicyEnforcer) EnforceNameIDPolicy(_ context.Context, req *I
 		switch {
 		case isUnspecifiedNameIDFormat(*policy.Format):
 		case *policy.Format == encryptedNameIDFormat:
-			if req.SPSSODescriptor == nil || req.spEncryptionKeyDescriptor() == nil {
+			if req.spSSODescriptor == nil || req.spEncryptionKeyDescriptor() == nil {
 				return fmt.Errorf("the request requires an EncryptedID, and the service provider has no encryption key")
 			}
 		case nameID.Format != *policy.Format:
@@ -2452,14 +2505,14 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 		req.warn(EventAttributeRelease, ErrInvalidRequest.WithDebug("releasing no attributes: the AttributeConsumingServiceIndex of the request names no service"))
 	}
 
-	attributes, err := req.IDP.principalAttributes(req.HTTPRequest, req.state(), req.ServiceProviderMetadata, service, session)
+	attributes, err := req.IDP.principalAttributes(req.HTTPRequest, req.state(), req.serviceProviderMetadata, service, session)
 	if err != nil {
 		return fmt.Errorf("cannot collect attributes: %w", err)
 	}
 
 	attributes, err = req.IDP.attributeReleasePolicy(ctx).ReleaseAttributes(ctx, AttributeReleaseRequest{
 		HTTPRequest:             req.HTTPRequest,
-		ServiceProviderMetadata: req.ServiceProviderMetadata,
+		ServiceProviderMetadata: req.serviceProviderMetadata,
 		Ceiling:                 service,
 		AuthnRequest:            req,
 	}, session, attributes)
@@ -2467,7 +2520,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 		return fmt.Errorf("cannot release attributes: %w", err)
 	}
 
-	audiences := []Audience{{Value: req.ServiceProviderMetadata.EntityID}}
+	audiences := []Audience{{Value: req.serviceProviderMetadata.EntityID}}
 	for _, audience := range issuance.AdditionalAudiences {
 		audiences = append(audiences, Audience{Value: audience})
 	}
@@ -2504,7 +2557,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 						Address:      address,
 						InResponseTo: req.Request.ID,
 						NotOnOrAfter: RelaxedTime{Time: notOnOrAfter},
-						Recipient:    req.ACSEndpoint.Location,
+						Recipient:    req.acsEndpoint.Location,
 					},
 				},
 			},
@@ -2678,11 +2731,11 @@ func requestedNameAttributes(service *AttributeConsumingService, session *Sessio
 // Otherwise the default service is selected by SAMLMeta §2.4.4, as changed by errata E87: the first
 // with isDefault set to true, otherwise the first without isDefault set to false, otherwise the first.
 func (req *IdpAuthnRequest) AttributeConsumingService() *AttributeConsumingService {
-	if req.SPSSODescriptor == nil {
+	if req.spSSODescriptor == nil {
 		return nil
 	}
 
-	services := req.SPSSODescriptor.AttributeConsumingServices
+	services := req.spSSODescriptor.AttributeConsumingServices
 
 	if index := req.Request.AttributeConsumingServiceIndex; index != "" {
 		// The index has the xs:unsignedShort type.
@@ -2896,7 +2949,7 @@ func (req *IdpAuthnRequest) MakeAssertionEl() error {
 
 	if issuance.AssertionEncryption == NoAssertionEncryption {
 		req.saveAssertion(signedAssertionEl, false)
-		req.AssertionEl = signedAssertionEl
+		req.assertionEl = signedAssertionEl
 
 		return nil
 	}
@@ -2912,11 +2965,11 @@ func (req *IdpAuthnRequest) MakeAssertionEl() error {
 	req.saveAssertion(signedAssertionEl, encrypter != nil)
 
 	if encrypter == nil {
-		req.AssertionEl = signedAssertionEl
+		req.assertionEl = signedAssertionEl
 		return nil
 	}
 
-	req.AssertionEl, err = encrypter.encryptAssertion(signedAssertionEl)
+	req.assertionEl, err = encrypter.encryptAssertion(signedAssertionEl)
 
 	return err
 }
@@ -2993,7 +3046,7 @@ func (req *IdpAuthnRequest) checkPlaintextAssertion(issuance Issuance) error {
 		return nil
 	}
 
-	return fmt.Errorf("IssuancePolicy: the assertion must be encrypted, and the service provider %q has no encryption key", req.ServiceProviderMetadata.EntityID)
+	return fmt.Errorf("IssuancePolicy: the assertion must be encrypted, and the service provider %q has no encryption key", req.serviceProviderMetadata.EntityID)
 }
 
 // encryptAssertion returns the EncryptedAssertion element of the signed assertion. SAMLCore §6.2: a signed
@@ -3042,7 +3095,7 @@ func (req *IdpAuthnRequest) elementEncrypter() (*elementEncrypter, error) {
 		certificate: key.Certificate,
 		publicKey:   key.PublicKey,
 		encrypter:   encrypter,
-		recipient:   req.ServiceProviderMetadata.EntityID,
+		recipient:   req.serviceProviderMetadata.EntityID,
 	}, nil
 }
 
@@ -3185,25 +3238,25 @@ type IdpAuthnRequestForm struct {
 func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 	var form IdpAuthnRequestForm
 
-	if req.ACSEndpoint == nil {
+	if req.acsEndpoint == nil {
 		return form, errNoACSEndpoint
 	}
 
-	if binding := req.ACSEndpoint.Binding; binding != HTTPPostBinding && binding != HTTPPostSimpleSignBinding {
+	if binding := req.acsEndpoint.Binding; binding != HTTPPostBinding && binding != HTTPPostSimpleSignBinding {
 		entityID := ""
-		if req.ServiceProviderMetadata != nil {
-			entityID = req.ServiceProviderMetadata.EntityID
+		if req.serviceProviderMetadata != nil {
+			entityID = req.serviceProviderMetadata.EntityID
 		}
 
-		return form, fmt.Errorf("%s: unsupported binding %s", entityID, req.ACSEndpoint.Binding)
+		return form, fmt.Errorf("%s: unsupported binding %s", entityID, req.acsEndpoint.Binding)
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
-		req.ResponseEl, req.responseParticipant = nil, nil
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.acsEndpoint.Location); err != nil {
+		req.responseEl, req.responseParticipant = nil, nil
 		return form, err
 	}
 
-	if req.ResponseEl == nil {
+	if req.responseEl == nil {
 		if err := req.MakeResponse(); err != nil {
 			return form, err
 		}
@@ -3213,7 +3266,7 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 	// The one in the form doesn't replace them: an assertion that is kept after it was delivered no longer has it.
 	var signingContext *dsig.SigningContext
 
-	if req.ACSEndpoint.Binding == HTTPPostSimpleSignBinding {
+	if req.acsEndpoint.Binding == HTTPPostSimpleSignBinding {
 		issuance, err := req.Issuance(req.Session)
 		if err != nil {
 			return form, err
@@ -3224,13 +3277,13 @@ func (req *IdpAuthnRequest) PostBinding() (IdpAuthnRequestForm, error) {
 		}
 	}
 
-	message, signature, err := postBindingForm(signingContext, req.ACSEndpoint.Binding, "SAMLResponse", req.ResponseEl, req.RelayState)
+	message, signature, err := postBindingForm(signingContext, req.acsEndpoint.Binding, "SAMLResponse", req.responseEl, req.RelayState)
 	if err != nil {
 		return form, err
 	}
 
 	return IdpAuthnRequestForm{
-		URL:          req.ACSEndpoint.Location,
+		URL:          req.acsEndpoint.Location,
 		SAMLResponse: message,
 		RelayState:   req.RelayState,
 		SigAlg:       signature.SigAlg,
@@ -3255,7 +3308,7 @@ func (req *IdpAuthnRequest) WriteResponse(w http.ResponseWriter) error {
 		return req.writeECPResponse(w)
 	}
 
-	if req.ACSEndpoint != nil && req.ACSEndpoint.Binding == HTTPArtifactBinding {
+	if req.acsEndpoint != nil && req.acsEndpoint.Binding == HTTPArtifactBinding {
 		return req.writeArtifactResponse(w)
 	}
 
@@ -3343,8 +3396,8 @@ func (req *IdpAuthnRequest) selectSPEncryptionKey(issuance Issuance) (*KeyDescri
 			firstKey ServiceProviderEncryptionKey
 		)
 
-		for i := range req.SPSSODescriptor.KeyDescriptors {
-			keyDescriptor := &req.SPSSODescriptor.KeyDescriptors[i]
+		for i := range req.spSSODescriptor.KeyDescriptors {
+			keyDescriptor := &req.spSSODescriptor.KeyDescriptors[i]
 			if keyDescriptor.Use != use {
 				continue
 			}
@@ -3480,8 +3533,8 @@ func (req *IdpAuthnRequest) spEncryptionKey(issuance Issuance) (*ServiceProvider
 
 	if err := enforcer.EnforceEncryptionKey(requestContext(req.HTTPRequest), req, key); err != nil {
 		entityID := ""
-		if req.ServiceProviderMetadata != nil {
-			entityID = req.ServiceProviderMetadata.EntityID
+		if req.serviceProviderMetadata != nil {
+			entityID = req.serviceProviderMetadata.EntityID
 		}
 
 		return nil, fmt.Errorf("refusing the encryption key of service provider %q: %w", entityID, err)
@@ -3627,9 +3680,9 @@ func (e DefaultEncryptionKeyEnforcer) enforceECKey(public *ecdsa.PublicKey, cert
 // might be used for encryption, which includes any with an unrecognized use. This includes its other SPSSODescriptors, because the descriptor in use is
 // selected by the ACS in the unauthenticated request, which must not be able to avoid encryption.
 func (req *IdpAuthnRequest) serviceProviderAcceptsEncryption() bool {
-	descriptors := []SPSSODescriptor{*req.SPSSODescriptor}
-	if req.ServiceProviderMetadata != nil {
-		descriptors = append(descriptors, req.ServiceProviderMetadata.SPSSODescriptors...)
+	descriptors := []SPSSODescriptor{*req.spSSODescriptor}
+	if req.serviceProviderMetadata != nil {
+		descriptors = append(descriptors, req.serviceProviderMetadata.SPSSODescriptors...)
 	}
 
 	for _, descriptor := range descriptors {
@@ -3675,17 +3728,17 @@ func unmarshalEtreeHack(el *etree.Element, v interface{}) error {
 // be non-nil. If MakeAssertionEl() has not been called, this function calls it for
 // you. It returns an error if ACSEndpoint is not set, such as because Validate was not called or failed.
 func (req *IdpAuthnRequest) MakeResponse() error {
-	if req.ACSEndpoint == nil {
+	if req.acsEndpoint == nil {
 		return errNoACSEndpoint
 	}
 
-	if req.AssertionEl == nil {
+	if req.assertionEl == nil {
 		if err := req.MakeAssertionEl(); err != nil {
 			return err
 		}
 	}
 
-	responseEl, err := req.signResponse(req.newResponse(Status{StatusCode: StatusCode{Value: StatusSuccess}}), req.AssertionEl)
+	responseEl, err := req.signResponse(req.newResponse(Status{StatusCode: StatusCode{Value: StatusSuccess}}), req.assertionEl)
 	if err != nil {
 		return err
 	}
@@ -3697,7 +3750,7 @@ func (req *IdpAuthnRequest) MakeResponse() error {
 		return err
 	}
 
-	req.ResponseEl, req.responseParticipant = responseEl, participant
+	req.responseEl, req.responseParticipant = responseEl, participant
 
 	return nil
 }
@@ -3712,7 +3765,7 @@ func (req *IdpAuthnRequest) MakeResponse() error {
 // endpoint that has been checked against the metadata of the service provider. Requests which fail
 // before that point can't be answered with a SAML response.
 func (req *IdpAuthnRequest) MakeErrorResponse(failure error) error {
-	req.ResponseEl, req.responseParticipant = nil, nil
+	req.responseEl, req.responseParticipant = nil, nil
 
 	if !req.Respondable() {
 		return fmt.Errorf("cannot make an error response without a validated assertion consumer service")
@@ -3722,7 +3775,7 @@ func (req *IdpAuthnRequest) MakeErrorResponse(failure error) error {
 		return errors.New("cannot make an error response without an error")
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.acsEndpoint.Location); err != nil {
 		return err
 	}
 
@@ -3733,7 +3786,7 @@ func (req *IdpAuthnRequest) MakeErrorResponse(failure error) error {
 		return err
 	}
 
-	req.ResponseEl = responseEl
+	req.responseEl = responseEl
 
 	return nil
 }
@@ -3762,7 +3815,7 @@ func (req *IdpAuthnRequest) WriteErrorResponse(w http.ResponseWriter, failure er
 // newResponse returns the Response for this request with the given status.
 func (req *IdpAuthnRequest) newResponse(status Status) *Response {
 	return &Response{
-		Destination:  req.ACSEndpoint.Location,
+		Destination:  req.acsEndpoint.Location,
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		InResponseTo: req.Request.ID,
 		IssueInstant: RelaxedTime{Time: req.Now},

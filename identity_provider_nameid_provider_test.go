@@ -452,10 +452,10 @@ func TestResolveNameIDUnspecifiedFormat(t *testing.T) {
 			test.Config().NameIDProvider = tc.provider
 
 			req := nameIDTestRequest(test, tc.policy)
-			req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = tc.spFormats
+			req.serviceProviderMetadata.SPSSODescriptors[0].NameIDFormats = tc.spFormats
 
 			if tc.registered != nil {
-				req.ServiceProviderMetadata.registration = &registeredTestServiceProvider{metadata: req.ServiceProviderMetadata, formats: tc.registered}
+				req.serviceProviderMetadata.registration = &registeredTestServiceProvider{metadata: req.serviceProviderMetadata, formats: tc.registered}
 			}
 
 			nameID, err := req.resolveNameID(&Session{ID: "s", NameID: "alice", NameIDFormat: tc.sessionFormat})
@@ -481,7 +481,7 @@ func TestResolveNameIDNamedFormatIsNeverUnspecified(t *testing.T) {
 	test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(UnspecifiedNameIDFormat)}}
 
 	req := nameIDTestRequest(test, &NameIDPolicy{Format: &email})
-	req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{UnspecifiedNameIDFormat}
+	req.serviceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{UnspecifiedNameIDFormat}
 
 	_, err := req.resolveNameID(&Session{ID: "s", NameID: "alice", NameIDFormat: string(UnspecifiedNameIDFormat)})
 	assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "%v", err)
@@ -804,7 +804,7 @@ func nameIDTestRequest(test *IdentityProviderTest, policy *NameIDPolicy) *IdpAut
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil),
 		Request:                 AuthnRequest{NameIDPolicy: policy},
-		ServiceProviderMetadata: test.SP.Metadata(context.Background()),
+		serviceProviderMetadata: test.SP.Metadata(context.Background()),
 		Now:                     testNow(),
 	}
 }

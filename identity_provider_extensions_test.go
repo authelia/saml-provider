@@ -86,11 +86,11 @@ func TestIssuanceResponseExtensionsCheckedOnlyForSSO(t *testing.T) {
 	_, err = req.Issuance(nil)
 	assert.ErrorContains(t, err, "ResponseExtensions")
 
-	req.ACSEndpoint = nil
+	req.acsEndpoint = nil
 	_, err = req.Issuance(nil)
 	assert.NoError(t, err)
 
-	_, err = test.IDP.signingContextFor(req.HTTPRequest, req.ServiceProviderMetadata)
+	_, err = test.IDP.signingContextFor(req.HTTPRequest, req.serviceProviderMetadata)
 	assert.NoError(t, err)
 }
 

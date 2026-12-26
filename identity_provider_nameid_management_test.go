@@ -57,7 +57,7 @@ func TestManageNameIDNewID(t *testing.T) {
 			assert.Equal(t, provider.calls[0].SPProvidedID, "sp-alias")
 			assert.False(t, provider.calls[0].Terminate)
 			assert.Equal(t, provider.calls[0].NameID, *testNameID(test, &test.SP))
-			assert.Equal(t, provider.calls[0].Request.ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
+			assert.Equal(t, provider.calls[0].Request.serviceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 			assert.False(t, provider.calls[0].Request.NameIDEncrypted)
 			assert.False(t, provider.calls[0].Request.NewIDEncrypted)
 			assert.False(t, provider.calls[0].Request.Unidentified)
@@ -338,7 +338,7 @@ func TestManageNameIDUnidentifiedNeverReachesProvider(t *testing.T) {
 		req := &IdpManageNameIDRequest{
 			IDP:                     &test.IDP,
 			Request:                 ManageNameIDRequest{NameID: &NameID{Value: "stand-in"}, NewID: "sp-alias", Terminate: terminate},
-			ServiceProviderMetadata: test.SP.Metadata(context.Background()),
+			serviceProviderMetadata: test.SP.Metadata(context.Background()),
 			Unidentified:            true,
 			NameIDEncrypted:         true,
 		}
@@ -938,7 +938,7 @@ func (p *nameIDManagementProvider) manage(req *IdpManageNameIDRequest, call mana
 		p.aliases = map[string]string{}
 	}
 
-	key := aliasKey(req.ServiceProviderMetadata.EntityID, req.Request.NameID.Value)
+	key := aliasKey(req.serviceProviderMetadata.EntityID, req.Request.NameID.Value)
 
 	if call.Terminate {
 		delete(p.aliases, key)

@@ -235,7 +235,7 @@ func (req *IdpAuthnRequest) assertionEncrypter(issuance Issuance, key crypto.Pub
 
 	encrypter, err := policy.encrypterFor(methods, issuance, key)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", req.ServiceProviderMetadata.EntityID, err)
+		return nil, fmt.Errorf("%s: %w", req.serviceProviderMetadata.EntityID, err)
 	}
 
 	return encrypter, nil
@@ -1118,8 +1118,8 @@ func (idp *IdentityProvider) serviceProviderElementEncrypter(ctx context.Context
 		req := &IdpAuthnRequest{
 			IDP:                     idp,
 			HTTPRequest:             r,
-			ServiceProviderMetadata: metadata,
-			SPSSODescriptor:         &metadata.SPSSODescriptors[i],
+			serviceProviderMetadata: metadata,
+			spSSODescriptor:         &metadata.SPSSODescriptors[i],
 			Now:                     idp.now(ctx),
 		}
 

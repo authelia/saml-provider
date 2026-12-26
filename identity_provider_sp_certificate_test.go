@@ -150,13 +150,13 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 			err := req.MakeAssertionEl()
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
-				assert.Nil(t, req.AssertionEl)
+				assert.Nil(t, req.assertionEl)
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, req.AssertionEl.Tag, "EncryptedAssertion")
+			assert.Equal(t, req.assertionEl.Tag, "EncryptedAssertion")
 		})
 	}
 
@@ -174,7 +174,7 @@ func TestIDPEncryptionKeyEnforcerPerServiceProvider(t *testing.T) {
 	test.Config().EncryptionKeyEnforcer = enforcer
 
 	legacy := spCertRequest(&test.IDP, test.SPCertificate)
-	legacy.ServiceProviderMetadata.EntityID = enforcer.legacy
+	legacy.serviceProviderMetadata.EntityID = enforcer.legacy
 	_, err := legacy.spEncryptionKey(Issuance{})
 	assert.NoError(t, err)
 
@@ -263,8 +263,8 @@ func spCertRequest(idp *IdentityProvider, cert *x509.Certificate, keys ...KeyDes
 	return &IdpAuthnRequest{
 		IDP:                     idp,
 		Now:                     testNow(),
-		SPSSODescriptor:         &descriptor,
-		ServiceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
+		spSSODescriptor:         &descriptor,
+		serviceProviderMetadata: &EntityDescriptor{EntityID: "https://sp.example.com/saml2/metadata", SPSSODescriptors: []SPSSODescriptor{descriptor}},
 	}
 }
 
@@ -274,8 +274,8 @@ type entityEnforcer struct {
 }
 
 func (e *entityEnforcer) EnforceEncryptionKey(ctx context.Context, req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
-	e.seen = append(e.seen, req.ServiceProviderMetadata.EntityID)
-	if req.ServiceProviderMetadata.EntityID == e.legacy {
+	e.seen = append(e.seen, req.serviceProviderMetadata.EntityID)
+	if req.serviceProviderMetadata.EntityID == e.legacy {
 		return DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, MinimumRSAKeySize: 1024}.EnforceEncryptionKey(ctx, req, key)
 	}
 

@@ -624,8 +624,8 @@ func (idp *IdentityProvider) finishLogout(w http.ResponseWriter, r *http.Request
 			HTTPRequest:             peer,
 			RelayState:              origin.RelayState,
 			Request:                 LogoutRequest{ID: origin.RequestID},
-			ServiceProviderMetadata: metadata,
-			SLOEndpoint:             &origin.SLOEndpoint,
+			serviceProviderMetadata: metadata,
+			sloEndpoint:             &origin.SLOEndpoint,
 			Now:                     idp.now(requestContext(r)),
 		}
 

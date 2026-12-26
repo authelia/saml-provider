@@ -84,7 +84,7 @@ func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 		var seen string
 
 		test.Config().NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(req *IdpAuthnRequest, _ *Session) error {
-			seen = req.ServiceProviderMetadata.EntityID
+			seen = req.serviceProviderMetadata.EntityID
 			return errors.New("not established for this service provider")
 		})
 		assertInvalidNameIDPolicy(t, serveSSOWithPolicy(t, test, &Session{ID: "s", NameID: "alice"}, &NameIDPolicy{}))

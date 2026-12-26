@@ -102,14 +102,14 @@ func TestIssuanceChoosesECDH(t *testing.T) {
 
 	req := issuanceAssertion(t, test, &Session{ID: "f00d", NameID: "alice"})
 	assert.ErrorContains(t, req.MakeAssertionEl(), "needs an elliptic curve key")
-	assert.Nil(t, req.AssertionEl)
+	assert.Nil(t, req.assertionEl)
 
 	issuanceFor(test, ServiceProviderIssuance{KeyWrapMethod: kwAES128})
 
 	req = issuanceAssertion(t, test, &Session{ID: "f00d", NameID: "alice"})
 	require.NoError(t, req.MakeAssertionEl())
-	assert.Equal(t, req.AssertionEl.Tag, "EncryptedAssertion")
-	assert.Nil(t, req.AssertionEl.FindElement("./EncryptedData/KeyInfo/EncryptedKey/KeyInfo/AgreementMethod"))
+	assert.Equal(t, req.assertionEl.Tag, "EncryptedAssertion")
+	assert.Nil(t, req.assertionEl.FindElement("./EncryptedData/KeyInfo/EncryptedKey/KeyInfo/AgreementMethod"))
 }
 
 func TestElementEncrypterECDH(t *testing.T) {
@@ -212,16 +212,16 @@ func ecdhNegotiatedAssertion(t *testing.T, configure func(*IdentityProvider), is
 	descriptor := KeyDescriptor{Use: "encryption", EncryptionMethods: methods}
 	descriptor.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}
 
-	req.SPSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
+	req.spSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
 	if err := req.MakeAssertionEl(); err != nil {
-		assert.True(t, req.AssertionEl == nil, "no assertion may be sent when negotiation fails")
+		assert.True(t, req.assertionEl == nil, "no assertion may be sent when negotiation fails")
 
 		return nil, err
 	}
 
-	assert.Equal(t, "EncryptedAssertion", req.AssertionEl.Tag)
+	assert.Equal(t, "EncryptedAssertion", req.assertionEl.Tag)
 
-	encryptedData := req.AssertionEl.FindElement("./EncryptedData")
+	encryptedData := req.assertionEl.FindElement("./EncryptedData")
 	require.NotNil(t, encryptedData)
 
 	return encryptedData, nil

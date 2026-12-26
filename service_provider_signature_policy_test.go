@@ -153,7 +153,7 @@ func signatureMethodResponse(t *testing.T, sign ResponseSigning, signatureMethod
 
 	if sign == SignResponse {
 		wantAssertionsSigned := false
-		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
+		req.spSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
 	}
 
 	test.Config().IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {

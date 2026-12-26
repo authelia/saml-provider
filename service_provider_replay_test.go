@@ -50,7 +50,7 @@ func TestSPRefusesReplayedAssertionInAnotherResponse(t *testing.T) {
 	req := f.request(t, "", nil)
 	require.NoError(t, req.MakeResponse())
 
-	_, err := f.parse(elementDocument(t, req.ResponseEl))
+	_, err := f.parse(elementDocument(t, req.responseEl))
 	require.NoError(t, err)
 
 	f.advance(time.Minute)
@@ -61,7 +61,7 @@ func TestSPRefusesReplayedAssertionInAnotherResponse(t *testing.T) {
 		IssueInstant: RelaxedTime{Time: testNow()},
 		Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 	}).Element())
-	forgedEl.AddChild(req.AssertionEl.Copy())
+	forgedEl.AddChild(req.assertionEl.Copy())
 
 	body := elementDocument(t, forgedEl)
 
@@ -410,9 +410,9 @@ func (f *spReplayFixture) request(t *testing.T, requestID string, mutate func(*A
 		IDP:                     f.idp,
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "/", nil),
 		Now:                     testNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         descriptor,
-		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
+		serviceProviderMetadata: metadata,
+		spSSODescriptor:         descriptor,
+		acsEndpoint:             &descriptor.AssertionConsumerServices[0],
 	}
 	req.Request.ID = requestID
 	req.Request.Issuer = &Issuer{Value: spConfig(f.sp).MetadataURL.String()}
@@ -432,7 +432,7 @@ func (f *spReplayFixture) response(t *testing.T, requestID string, mutate func(*
 	req := f.request(t, requestID, mutate)
 	require.NoError(t, req.MakeResponse())
 
-	return elementDocument(t, req.ResponseEl)
+	return elementDocument(t, req.responseEl)
 }
 
 func elementDocument(t *testing.T, el *etree.Element) []byte {

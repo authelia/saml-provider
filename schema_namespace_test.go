@@ -371,11 +371,11 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 			signed.RemoveChildAt(len(signed.Child) - 1)
 			signed.InsertChildAt(signed.SelectElement("saml:Issuer").Index()+1, signatureEl)
 
-			req.AssertionEl = signed
+			req.assertionEl = signed
 			require.NoError(t, req.MakeResponse())
 
 			doc := etree.NewDocument()
-			doc.SetRoot(req.ResponseEl)
+			doc.SetRoot(req.responseEl)
 
 			body, err := doc.WriteToBytes()
 			require.NoError(t, err)

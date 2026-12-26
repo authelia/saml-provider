@@ -84,8 +84,8 @@ type IdpNameIDMappingRequest struct {
 	// decrypted if the request held an EncryptedID.
 	Request NameIDMappingRequest
 
-	// ServiceProviderMetadata is the metadata of the requester.
-	ServiceProviderMetadata *EntityDescriptor
+	// serviceProviderMetadata is the metadata of the requester.
+	serviceProviderMetadata *EntityDescriptor
 
 	// TargetMetadata is the metadata of the service provider whose identifier is requested: the one that the
 	// SPNameQualifier of the NameIDPolicy names, or the requester when it names none (SAMLCore §3.4.1.1).
@@ -117,6 +117,12 @@ type IdpNameIDMappingRequest struct {
 
 	// signing holds the keys that the answer is signed with. See signingExchange.
 	signing *signingExchange
+}
+
+// ServiceProviderMetadata returns the metadata of the requester, which is nil until the request is validated. It is what
+// the storage returned and not a copy, so it must not be changed.
+func (req *IdpNameIDMappingRequest) ServiceProviderMetadata() *EntityDescriptor {
+	return req.serviceProviderMetadata
 }
 
 func (req *IdpNameIDMappingRequest) header() *RequestAbstractType {
@@ -181,7 +187,7 @@ func (req *IdpNameIDMappingRequest) verifyRequester(root *etree.Element) error {
 
 	var err error
 
-	if req.ServiceProviderMetadata, req.verifiedEl, err = req.IDP.verifySOAPRequester(req.HTTPRequest, root, serviceProviderID); err != nil {
+	if req.serviceProviderMetadata, req.verifiedEl, err = req.IDP.verifySOAPRequester(req.HTTPRequest, root, serviceProviderID); err != nil {
 		return err
 	}
 
@@ -308,7 +314,7 @@ func (idp *IdentityProvider) serveNameIDMapping(w http.ResponseWriter, r *http.R
 		response = req.MakeResponse(idp.status(r, err, state))
 	}
 
-	if writeErr := idp.writeSOAPMessage(w, r, req.ServiceProviderMetadata, exchangeOf(&req.signing), response); writeErr != nil {
+	if writeErr := idp.writeSOAPMessage(w, r, req.serviceProviderMetadata, exchangeOf(&req.signing), response); writeErr != nil {
 		err = ErrServerError.WithDebugf("failed to write name identifier mapping response: %s", writeErr).WithWrap(writeErr)
 
 		writeSOAPFault(w, &soapFault{Code: "Server", String: soapFaultStringProcessing})
@@ -328,8 +334,8 @@ func (req *IdpNameIDMappingRequest) state() requestState {
 	}
 
 	switch {
-	case req.ServiceProviderMetadata != nil:
-		state.serviceProvider = req.ServiceProviderMetadata.EntityID
+	case req.serviceProviderMetadata != nil:
+		state.serviceProvider = req.serviceProviderMetadata.EntityID
 	case req.Request.Issuer != nil:
 		state.serviceProvider = req.Request.Issuer.Value
 	}
@@ -354,7 +360,7 @@ func (idp *IdentityProvider) mapNameID(r *http.Request, req *IdpNameIDMappingReq
 		return nil, statusErrorOr(err, ErrServerError)
 	}
 
-	subject, err := idp.identifySubject(r, req.verifiedEl, req.Request.NameID, req.ServiceProviderMetadata, true)
+	subject, err := idp.identifySubject(r, req.verifiedEl, req.Request.NameID, req.serviceProviderMetadata, true)
 	if err != nil {
 		return nil, statusErrorOr(err, ErrRequestDenied)
 	}
@@ -411,9 +417,9 @@ func (idp *IdentityProvider) nameIDMappingTarget(r *http.Request, req *IdpNameID
 		return ErrInvalidNameIDPolicy.WithDebugError(err)
 	}
 
-	req.TargetMetadata = req.ServiceProviderMetadata
+	req.TargetMetadata = req.serviceProviderMetadata
 
-	if q := req.Request.NameIDPolicy.SPNameQualifier; q != nil && *q != "" && *q != req.ServiceProviderMetadata.EntityID {
+	if q := req.Request.NameIDPolicy.SPNameQualifier; q != nil && *q != "" && *q != req.serviceProviderMetadata.EntityID {
 		target, err := idp.serviceProvider(r, *q)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrInvalidNameIDPolicy.WithDebug("the target service provider is unknown").WithWrap(err)
@@ -429,7 +435,7 @@ func (idp *IdentityProvider) nameIDMappingTarget(r *http.Request, req *IdpNameID
 		policy = DefaultNameIDMappingPolicy{}
 	}
 
-	if !policy.AllowNameIDMapping(requestContext(r), r, req.ServiceProviderMetadata, req.TargetMetadata) {
+	if !policy.AllowNameIDMapping(requestContext(r), r, req.serviceProviderMetadata, req.TargetMetadata) {
 		return nil, refused(fmt.Errorf("the policy does not allow a mapping to %s", req.TargetMetadata.EntityID))
 	}
 

@@ -108,12 +108,13 @@ type IdpManageNameIDRequest struct {
 	// request held an EncryptedID, and its NewID is the new identifier, decrypted if it held a NewEncryptedID.
 	Request ManageNameIDRequest
 
-	ServiceProviderMetadata *EntityDescriptor
+	// serviceProviderMetadata is the metadata of the requester, which Validate establishes and nothing else sets.
+	serviceProviderMetadata *EntityDescriptor
 
-	// ResponseEndpoint is the ManageNameIDService of the service provider which the response is sent to on
+	// responseEndpoint is the ManageNameIDService of the service provider which the response is sent to on
 	// the front channel. It is nil on the SOAP binding, where the response goes back on the connection of
-	// the request.
-	ResponseEndpoint *Endpoint
+	// the request. Validate chooses it from the metadata, and nothing else sets it.
+	responseEndpoint *Endpoint
 
 	Now time.Time
 
@@ -149,6 +150,23 @@ type IdpManageNameIDRequest struct {
 	signing *signingExchange
 }
 
+// ServiceProviderMetadata returns the metadata of the service provider that the request is from, which is nil until
+// Validate has found it. It is what the storage returned and not a copy, so it must not be changed.
+func (req *IdpManageNameIDRequest) ServiceProviderMetadata() *EntityDescriptor {
+	return req.serviceProviderMetadata
+}
+
+// ResponseEndpoint returns the ManageNameIDService of the service provider that the response is sent to on the front
+// channel, which is nil until Validate has chosen it, and on the SOAP binding, where the response goes back on the
+// connection of the request. It is a copy, so changing it doesn't change where the response is sent.
+func (req *IdpManageNameIDRequest) ResponseEndpoint() *Endpoint {
+	if req.responseEndpoint == nil {
+		return nil
+	}
+
+	return new(*req.responseEndpoint)
+}
+
 // NewIdpManageNameIDRequest returns a new IdpManageNameIDRequest for the given HTTP request to the name
 // identifier management service, on the HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign binding.
 //
@@ -177,7 +195,7 @@ func (req *IdpManageNameIDRequest) Respondable() bool {
 		return req.verifiedEl != nil
 	}
 
-	return req.ResponseEndpoint != nil
+	return req.responseEndpoint != nil
 }
 
 // state returns what is established of the request.
@@ -189,8 +207,8 @@ func (req *IdpManageNameIDRequest) state() requestState {
 	}
 
 	switch {
-	case req.ServiceProviderMetadata != nil:
-		state.serviceProvider = req.ServiceProviderMetadata.EntityID
+	case req.serviceProviderMetadata != nil:
+		state.serviceProvider = req.serviceProviderMetadata.EntityID
 	case req.Request.Issuer != nil:
 		state.serviceProvider = req.Request.Issuer.Value
 	}
@@ -260,7 +278,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return err
 	}
 
-	subject, err := req.IDP.identifySubject(req.HTTPRequest, req.verifiedEl, req.Request.NameID, req.ServiceProviderMetadata, false)
+	subject, err := req.IDP.identifySubject(req.HTTPRequest, req.verifiedEl, req.Request.NameID, req.serviceProviderMetadata, false)
 	if err != nil {
 		return err
 	}
@@ -279,7 +297,7 @@ func (req *IdpManageNameIDRequest) verifyRequester(root *etree.Element) (string,
 	var err error
 
 	if req.binding == SOAPBinding {
-		if req.ServiceProviderMetadata, req.verifiedEl, err = req.IDP.verifySOAPRequester(req.HTTPRequest, root, req.Request.Issuer.Value); err != nil {
+		if req.serviceProviderMetadata, req.verifiedEl, err = req.IDP.verifySOAPRequester(req.HTTPRequest, root, req.Request.Issuer.Value); err != nil {
 			return "", err
 		}
 
@@ -288,7 +306,7 @@ func (req *IdpManageNameIDRequest) verifyRequester(root *etree.Element) (string,
 
 	detached := detachedSignature{redirectQuery: req.RedirectQuery, simple: req.SimpleSignature, message: req.RequestBuffer, relayState: req.RelayState}
 
-	if req.ServiceProviderMetadata, req.verifiedEl, err = req.IDP.verifyFrontChannelRequester(req.HTTPRequest, root, detached, req.Request.Issuer.Value); err != nil {
+	if req.serviceProviderMetadata, req.verifiedEl, err = req.IDP.verifyFrontChannelRequester(req.HTTPRequest, root, detached, req.Request.Issuer.Value); err != nil {
 		return "", err
 	}
 
@@ -301,7 +319,7 @@ func (req *IdpManageNameIDRequest) verifyRequester(root *etree.Element) (string,
 		return "", errors.New("signed request has no destination")
 	}
 
-	if req.ResponseEndpoint, err = req.IDP.manageNameIDResponseEndpoint(requestContext(req.HTTPRequest), req.ServiceProviderMetadata, req.binding); err != nil {
+	if req.responseEndpoint, err = req.IDP.manageNameIDResponseEndpoint(requestContext(req.HTTPRequest), req.serviceProviderMetadata, req.binding); err != nil {
 		return "", ErrNoResponseEndpoint.WithDebugError(err)
 	}
 
@@ -438,8 +456,8 @@ func (req *IdpManageNameIDRequest) MakeResponse(status Status) *ManageNameIDResp
 		response.InResponseTo = req.Request.ID
 	}
 
-	if req.ResponseEndpoint != nil {
-		response.Destination = endpointResponseLocation(*req.ResponseEndpoint)
+	if req.responseEndpoint != nil {
+		response.Destination = endpointResponseLocation(*req.responseEndpoint)
 	}
 
 	return response
@@ -453,14 +471,14 @@ func (req *IdpManageNameIDRequest) WriteResponse(w http.ResponseWriter, status S
 	response := req.MakeResponse(status)
 
 	if req.binding == SOAPBinding {
-		return req.IDP.writeSOAPMessage(w, req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing), response)
+		return req.IDP.writeSOAPMessage(w, req.HTTPRequest, req.serviceProviderMetadata, exchangeOf(&req.signing), response)
 	}
 
-	if req.ResponseEndpoint == nil {
+	if req.responseEndpoint == nil {
 		return fmt.Errorf("%w: the request has no response endpoint", ErrResponseNotBuilt)
 	}
 
-	return req.IDP.writeFrontChannelResponse(w, req.HTTPRequest, req.ServiceProviderMetadata, exchangeOf(&req.signing), req.ResponseEndpoint.Binding, response.Destination, req.RelayState, response)
+	return req.IDP.writeFrontChannelResponse(w, req.HTTPRequest, req.serviceProviderMetadata, exchangeOf(&req.signing), req.responseEndpoint.Binding, response.Destination, req.RelayState, response)
 }
 
 // ServeManageNameID handles a SAML ManageNameIDRequest from a service provider on the HTTP-Redirect or

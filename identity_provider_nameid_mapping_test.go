@@ -54,7 +54,7 @@ func TestNameIDMappingAllowed(t *testing.T) {
 	require.Len(t, f.provider.calls, 1)
 
 	call := f.provider.calls[0]
-	assert.Equal(t, call.ServiceProviderMetadata.EntityID, spConfig(f.a).MetadataURL.String())
+	assert.Equal(t, call.serviceProviderMetadata.EntityID, spConfig(f.a).MetadataURL.String())
 	assert.Equal(t, call.TargetMetadata.EntityID, spConfig(f.b).MetadataURL.String())
 	assert.Equal(t, *call.Request.NameID, *testNameID(f.test, f.a))
 	assert.Equal(t, call.Format, "")

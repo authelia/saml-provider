@@ -236,13 +236,13 @@ func TestIDPEncryptionNegotiationLeavesPlaintextServiceProvidersAlone(t *testing
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
-	req.SPSSODescriptor.KeyDescriptors = nil
-	req.ServiceProviderMetadata = &EntityDescriptor{
-		EntityID:         req.ServiceProviderMetadata.EntityID,
-		SPSSODescriptors: []SPSSODescriptor{*req.SPSSODescriptor},
+	req.spSSODescriptor.KeyDescriptors = nil
+	req.serviceProviderMetadata = &EntityDescriptor{
+		EntityID:         req.serviceProviderMetadata.EntityID,
+		SPSSODescriptors: []SPSSODescriptor{*req.spSSODescriptor},
 	}
 	require.NoError(t, req.MakeAssertionEl())
-	assert.Equal(t, "Assertion", req.AssertionEl.Tag)
+	assert.Equal(t, "Assertion", req.assertionEl.Tag)
 }
 
 func TestSPOfThisLibraryNegotiatesWithIDPOfThisLibrary(t *testing.T) {
@@ -293,14 +293,14 @@ func negotiatedAssertion(t *testing.T, configure func(*IdentityProvider), method
 	descriptor := KeyDescriptor{Use: "encryption", EncryptionMethods: methods}
 	descriptor.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}
 
-	req.SPSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
+	req.spSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
 	if err := req.MakeAssertionEl(); err != nil {
-		assert.True(t, req.AssertionEl == nil, "no assertion may be sent when negotiation fails")
+		assert.True(t, req.assertionEl == nil, "no assertion may be sent when negotiation fails")
 		return nil, err
 	}
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.AssertionEl)
+	doc.SetRoot(req.assertionEl)
 	serialized, err := doc.WriteToBytes()
 	require.NoError(t, err)
 

@@ -70,11 +70,11 @@ func mlkemAssertion(t *testing.T, configure func(*IdentityProviderConfig), issua
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
 
-	req.SPSSODescriptor.KeyDescriptors = descriptors
+	req.spSSODescriptor.KeyDescriptors = descriptors
 
 	err = req.MakeAssertionEl()
 	if err != nil {
-		assert.Nil(t, req.AssertionEl, "no assertion may be sent, least of all in plaintext")
+		assert.Nil(t, req.assertionEl, "no assertion may be sent, least of all in plaintext")
 	}
 
 	return req, err
@@ -83,9 +83,9 @@ func mlkemAssertion(t *testing.T, configure func(*IdentityProviderConfig), issua
 func keyAlgorithm(t *testing.T, req *IdpAuthnRequest) string {
 	t.Helper()
 
-	require.Equal(t, "EncryptedAssertion", req.AssertionEl.Tag)
+	require.Equal(t, "EncryptedAssertion", req.assertionEl.Tag)
 
-	return req.AssertionEl.FindElement("./EncryptedData/KeyInfo/EncryptedKey/EncryptionMethod").SelectAttrValue("Algorithm", "")
+	return req.assertionEl.FindElement("./EncryptedData/KeyInfo/EncryptedKey/EncryptionMethod").SelectAttrValue("Algorithm", "")
 }
 
 func mlkemDecrypt(t *testing.T, key crypto.Decapsulator, encryptedDataEl *etree.Element) string {
@@ -145,7 +145,7 @@ func TestIDPEncryptsToRegisteredMLKEMKey(t *testing.T) {
 				req, err := mlkemAssertion(t, nil, nil, descriptors...)
 				require.NoError(t, err)
 				assert.Equal(t, tc.uri, keyAlgorithm(t, req))
-				assert.Contains(t, mlkemDecrypt(t, tc.key, req.AssertionEl.FindElement("./EncryptedData")), sessionFor)
+				assert.Contains(t, mlkemDecrypt(t, tc.key, req.assertionEl.FindElement("./EncryptedData")), sessionFor)
 			})
 		}
 	}

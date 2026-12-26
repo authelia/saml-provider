@@ -94,11 +94,11 @@ func encryptedAssertionFor(t *testing.T, test *IdentityProviderTest, descriptors
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 	require.NoError(t, err)
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: sessionFor, NameIDFormat: string(EmailAddressNameIDFormat)}))
-	req.SPSSODescriptor.KeyDescriptors = descriptors
+	req.spSSODescriptor.KeyDescriptors = descriptors
 	require.NoError(t, req.MakeAssertionEl())
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.AssertionEl)
+	doc.SetRoot(req.assertionEl)
 	serialized, err := doc.WriteToBytes()
 	require.NoError(t, err)
 

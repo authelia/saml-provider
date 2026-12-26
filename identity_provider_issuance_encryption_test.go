@@ -808,7 +808,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 
 	t.Run("a part can't be encrypted to a service provider with no encryption key", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
-		issuanceUnencrypted(req.SPSSODescriptor)
+		issuanceUnencrypted(req.spSSODescriptor)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
 		requestEncryptedID(req)
@@ -819,16 +819,16 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		}
 
 		assert.True(t, errors.Is(err, ErrInvalidNameIDPolicy), "got %v", err)
-		assert.Nil(t, req.AssertionEl)
+		assert.Nil(t, req.assertionEl)
 
 		_, req = encryptedPartsRequest(t)
-		issuanceUnencrypted(req.SPSSODescriptor)
+		issuanceUnencrypted(req.spSSODescriptor)
 		idpConfig(req.IDP).IssuancePolicy = test.Config().IssuancePolicy
 		idpConfig(req.IDP).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{spConfig(&test.SP).MetadataURL.String()}}
 
 		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 		assert.ErrorContains(t, req.MakeAssertionEl(), "has no encryption key")
-		assert.Nil(t, req.AssertionEl)
+		assert.Nil(t, req.assertionEl)
 	})
 }
 
@@ -867,8 +867,8 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
-		for i := range req.SPSSODescriptor.KeyDescriptors {
-			if key := &req.SPSSODescriptor.KeyDescriptors[i]; key.Use != "signing" {
+		for i := range req.spSSODescriptor.KeyDescriptors {
+			if key := &req.spSSODescriptor.KeyDescriptors[i]; key.Use != "signing" {
 				key.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: "bm90IGEgY2VydGlmaWNhdGU="}}
 			}
 		}
@@ -888,7 +888,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 
 		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 		assert.ErrorContains(t, req.MakeAssertionEl(), "the certificate is refused")
-		assert.Nil(t, req.AssertionEl)
+		assert.Nil(t, req.assertionEl)
 		assert.Equal(t, *asked, 1)
 	})
 
@@ -901,7 +901,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 
 		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 		assert.ErrorContains(t, req.MakeAssertionEl(), "the certificate is refused")
-		assert.Nil(t, req.AssertionEl)
+		assert.Nil(t, req.assertionEl)
 		assert.Equal(t, *asked, 1)
 	})
 
@@ -917,7 +917,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 			assert.ErrorContains(t, req.MakeAssertionEl(), "the certificate is refused")
-			assert.Nil(t, req.AssertionEl)
+			assert.Nil(t, req.assertionEl)
 			assert.Equal(t, *asked, 1)
 		})
 	}

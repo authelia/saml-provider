@@ -70,7 +70,7 @@ func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 			require.NoError(t, req.WriteErrorResponse(w, ErrRequestDenied))
-			assert.Nil(t, req.ResponseEl.SelectAttr("InResponseTo"))
+			assert.Nil(t, req.responseEl.SelectAttr("InResponseTo"))
 
 			return nil
 		},

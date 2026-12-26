@@ -60,8 +60,8 @@ func TestIDPMakeAssertionElReturnsCanonicalizationError(t *testing.T) {
 			require.NotPanics(t, func() {
 				assert.ErrorContains(t, req.MakeResponse(), "undeclared namespace prefix")
 			})
-			assert.Nil(t, req.AssertionEl)
-			assert.Nil(t, req.ResponseEl)
+			assert.Nil(t, req.assertionEl)
+			assert.Nil(t, req.responseEl)
 		})
 	}
 }

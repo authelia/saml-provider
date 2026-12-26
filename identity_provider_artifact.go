@@ -445,7 +445,7 @@ func (a IdpAuthnRequestArtifact) RedirectURL() (*url.URL, error) {
 func (req *IdpAuthnRequest) ArtifactBinding() (IdpAuthnRequestArtifact, error) {
 	var delivery IdpAuthnRequestArtifact
 
-	if req.ACSEndpoint == nil || req.ACSEndpoint.Binding != HTTPArtifactBinding {
+	if req.acsEndpoint == nil || req.acsEndpoint.Binding != HTTPArtifactBinding {
 		return delivery, errors.New("the assertion consumer service does not use the HTTP-Artifact binding")
 	}
 
@@ -453,12 +453,12 @@ func (req *IdpAuthnRequest) ArtifactBinding() (IdpAuthnRequestArtifact, error) {
 		return delivery, errors.New("the identity provider has no ArtifactResolutionURL or no ArtifactStore")
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
-		req.ResponseEl, req.responseParticipant = nil, nil
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.acsEndpoint.Location); err != nil {
+		req.responseEl, req.responseParticipant = nil, nil
 		return delivery, err
 	}
 
-	if req.ResponseEl == nil {
+	if req.responseEl == nil {
 		if err := req.MakeResponse(); err != nil {
 			return delivery, err
 		}
@@ -466,12 +466,12 @@ func (req *IdpAuthnRequest) ArtifactBinding() (IdpAuthnRequestArtifact, error) {
 
 	ctx := requestContext(req.HTTPRequest)
 
-	artifact, key, err := req.IDP.issueArtifact(ctx, req.ServiceProviderMetadata.EntityID, req.IDP.replayPrincipal(ctx, req.Session), req.ResponseEl)
+	artifact, key, err := req.IDP.issueArtifact(ctx, req.serviceProviderMetadata.EntityID, req.IDP.replayPrincipal(ctx, req.Session), req.responseEl)
 	if err != nil {
 		return delivery, err
 	}
 
-	delivery.URL = req.ACSEndpoint.Location
+	delivery.URL = req.acsEndpoint.Location
 	delivery.SAMLart = artifact.String()
 	delivery.RelayState = req.RelayState
 	delivery.key = key

@@ -113,6 +113,13 @@
 // Context: every store, provider, policy and enforcer takes the context first, also when it is given the
 // *[http.Request].
 //
+// What a request establishes: the metadata of the requester and the endpoint that the answer is sent to are set by
+// Validate alone, and the elements that are sent by the functions that sign them, so they are read with methods, such as
+// [IdpAuthnRequest.ServiceProviderMetadata], [IdpAuthnRequest.ACSEndpoint] and [IdpAuthnRequest.ResponseEl]. An
+// application can't set them, and so can't have an answer sent where no metadata says, or send one that wasn't signed.
+// An endpoint is returned as a copy. The metadata and the elements are not copied, and must not be changed.
+// To answer without a request, use [IdentityProvider.MakeIDPInitiatedResponse] or ServeIDPInitiated.
+//
 // # Identity Provider: Entity ID
 //
 // The IdP has a single entity ID for every SP, [IdentityProviderConfig.EntityID], or MetadataURL if that is empty. It

@@ -328,7 +328,7 @@ func TestDefaultAttributeReleasePolicyEntityCategoryTrust(t *testing.T) {
 		}
 
 		assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, attributeReleaseSession())), sorted(expected...))
-		assert.True(t, asked == req.ServiceProviderMetadata)
+		assert.True(t, asked == req.serviceProviderMetadata)
 	}
 }
 
@@ -490,7 +490,7 @@ func TestServeSSOAnswersUnavailableRequiredAttributeWithResponder(t *testing.T) 
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := attributeReleaseRequest(t, test, "")
-			change(req.ServiceProviderMetadata)
+			change(req.serviceProviderMetadata)
 
 			err := releaseError(t, req, attributeReleaseSession())
 			assertRequiredAttributeUnavailable(t, err)
@@ -520,9 +520,9 @@ func TestDefaultAttributeReleasePolicyFederationFixture(t *testing.T) {
 		}
 
 		req := attributeReleaseRequest(t, test, "")
-		req.ServiceProviderMetadata = metadata
-		req.SPSSODescriptor = &metadata.SPSSODescriptors[0]
-		req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
+		req.serviceProviderMetadata = metadata
+		req.spSSODescriptor = &metadata.SPSSODescriptors[0]
+		req.acsEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
 
 		return req
 	}
@@ -744,7 +744,7 @@ func entityAttribute(name string, values ...string) Attribute {
 }
 
 func signal(req *IdpAuthnRequest, attributes ...Attribute) *IdpAuthnRequest {
-	req.ServiceProviderMetadata.Extensions = &Extensions{EntityAttributes: &EntityAttributes{Attributes: attributes}}
+	req.serviceProviderMetadata.Extensions = &Extensions{EntityAttributes: &EntityAttributes{Attributes: attributes}}
 
 	return req
 }

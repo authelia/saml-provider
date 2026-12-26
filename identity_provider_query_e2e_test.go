@@ -285,7 +285,7 @@ func (p *queryE2ESessionProvider) GetSession(context.Context, http.ResponseWrite
 
 func (p *queryE2ESessionProvider) matches(req *IdpQueryRequest, nameID *NameID) bool {
 	return nameID.Value == p.session.NameID && nameID.Format == p.session.NameIDFormat &&
-		firstSet(nameID.SPNameQualifier, req.ServiceProviderMetadata.EntityID) == req.ServiceProviderMetadata.EntityID
+		firstSet(nameID.SPNameQualifier, req.serviceProviderMetadata.EntityID) == req.serviceProviderMetadata.EntityID
 }
 
 func (p *queryE2ESessionProvider) GetQuerySubject(_ context.Context, _ *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {

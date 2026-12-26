@@ -65,9 +65,9 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest("GET", "/", nil),
 		Now:                     testNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         descriptor,
-		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
+		serviceProviderMetadata: metadata,
+		spSSODescriptor:         descriptor,
+		acsEndpoint:             &descriptor.AssertionConsumerServices[0],
 	}
 	req.Request.ID = "id-request"
 	req.Request.Issuer = &Issuer{Value: spConfig(&test.SP).MetadataURL.String()}
@@ -78,7 +78,7 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session-" + nameID, NameID: nameID}))
 		require.NoError(t, req.MakeAssertionEl())
 
-		assertionEls = append(assertionEls, req.AssertionEl)
+		assertionEls = append(assertionEls, req.assertionEl)
 	}
 
 	response := req.newResponse(Status{StatusCode: StatusCode{Value: StatusSuccess}})

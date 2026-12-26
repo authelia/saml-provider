@@ -40,7 +40,7 @@ func TestServeSOAPLogoutSuccess(t *testing.T) {
 	assertLogoutStatus(t, response, StatusSuccess, "")
 
 	require.Len(t, provider.lookups, 1)
-	assert.Equal(t, provider.lookups[0].ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
+	assert.Equal(t, provider.lookups[0].serviceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 	assert.Len(t, provider.terminated, 1)
 }
 

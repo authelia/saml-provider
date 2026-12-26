@@ -67,8 +67,8 @@ func TestServeECPSuccess(t *testing.T) {
 	assert.Equal(t, provider.participants[0].SessionIndex, "index-one")
 
 	require.Len(t, provider.requests, 1)
-	assert.Equal(t, provider.requests[0].ACSEndpoint.Location, ecpTestPAOSURL)
-	assert.Equal(t, provider.requests[0].ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
+	assert.Equal(t, provider.requests[0].acsEndpoint.Location, ecpTestPAOSURL)
+	assert.Equal(t, provider.requests[0].serviceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 }
 
 func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
