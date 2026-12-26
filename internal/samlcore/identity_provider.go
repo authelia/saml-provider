@@ -156,16 +156,14 @@ func IsValidAuthnRequestID(id string) bool {
 		return false
 	}
 
-	for i := 0; i < len(id); i++ {
-		c := id[i]
+	return !strings.ContainsFunc(id, func(r rune) bool {
 		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '-', c == '.':
-		default:
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-', r == '.':
 			return false
+		default:
+			return true
 		}
-	}
-
-	return true
+	})
 }
 
 // EncryptAssertion returns the EncryptedAssertion element of the signed assertion. SAMLCore §6.2: a signed

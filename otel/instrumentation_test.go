@@ -32,126 +32,26 @@ import (
 	"authelia.com/provider/saml/samlidp"
 )
 
-const secret = "secret-7f3a"
-
-type harness struct {
-	*Instrumentation
-
-	t      *testing.T
-	spans  *tracetest.SpanRecorder
-	reader *sdkmetric.ManualReader
-	tracer trace.Tracer
-}
-
-func newHarness(t *testing.T, opts ...Option) *harness {
-	t.Helper()
-
-	h := &harness{t: t, spans: tracetest.NewSpanRecorder(), reader: sdkmetric.NewManualReader()}
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(h.spans))
-	h.tracer = provider.Tracer("test")
-
-	var err error
-
-	h.Instrumentation, err = New(append([]Option{
-		nil, WithTracerProvider(provider), WithMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(h.reader))),
-		WithTracerProvider(nil), WithMeterProvider(nil), WithPropagator(nil),
-	}, opts...)...)
-	require.NoError(t, err)
-
-	return h
-}
-
-func (h *harness) names() []string {
-	names := make([]string, 0, len(h.spans.Ended()))
-	for _, span := range h.spans.Ended() {
-		names = append(names, span.Name())
-	}
-
-	return names
-}
-
-// points returns the attributes of each data point of the metric with its count.
-func (h *harness) points(name string) map[string]uint64 {
-	h.t.Helper()
-
-	var metrics metricdata.ResourceMetrics
-
-	require.NoError(h.t, h.reader.Collect(context.Background(), &metrics))
-
-	points := map[string]uint64{}
-	encoder := attribute.DefaultEncoder()
-
-	for _, scope := range metrics.ScopeMetrics {
-		for _, m := range scope.Metrics {
-			if m.Name != name {
-				continue
-			}
-
-			switch data := m.Data.(type) {
-			case metricdata.Histogram[float64]:
-				for _, point := range data.DataPoints {
-					points[point.Attributes.Encoded(encoder)] = point.Count
-
-					if name == MetricOperationDuration {
-						require.NotEmpty(h.t, point.Exemplars)
-						assert.NotEmpty(h.t, point.Exemplars[0].SpanID, "an exemplar leads to the span")
-					}
-				}
-			case metricdata.Sum[int64]:
-				for _, point := range data.DataPoints {
-					points[point.Attributes.Encoded(encoder)] = uint64(point.Value) //nolint:gosec // A count of events.
-				}
-			}
-		}
-	}
-
-	return points
-}
-
-func values(attrs []attribute.KeyValue) map[string]any {
-	values := map[string]any{}
-	for _, attr := range attrs {
-		values[string(attr.Key)] = attr.Value.AsInterface()
-	}
-
-	return values
-}
-
-func (h *harness) identityProvider(find func(ctx context.Context) error) *samlidp.Provider {
-	return samlidp.New(
-		&samlidp.Store{ServiceProviderProvider: provider(find)},
-		&samlidp.Config{
-			MetadataURL: url.URL{Scheme: "https", Host: "idp.example.com", Path: "/metadata"},
-			SSOURL:      url.URL{Scheme: "https", Host: "idp.example.com", Path: "/sso"},
-			Observer:    h.Observer(),
-		},
-	)
-}
-
-type provider func(ctx context.Context) error
-
-func (p provider) GetServiceProvider(ctx context.Context, _ string) (saml.RegisteredServiceProvider, error) {
-	return nil, p(ctx)
-}
-
-// TestOperation has a real operation of the identity provider, whose storage traces what it does.
 func TestOperation(t *testing.T) {
-	for name, tc := range map[string]struct {
-		err       error
-		errorType string
-		status    sdktrace.Status
+	testCases := []struct {
+		name           string
+		expectedErr    error
+		have           string
+		expectedStatus sdktrace.Status
 	}{
-		"refused": {os.ErrNotExist, saml.ErrUnknownServiceProvider.ErrorField, sdktrace.Status{}},
-		"failed":  {errors.New(secret), saml.ErrServerError.ErrorField, sdktrace.Status{Code: codes.Error, Description: saml.ErrServerError.ErrorField}},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Refused", os.ErrNotExist, saml.ErrUnknownServiceProvider.ErrorField, sdktrace.Status{}},
+		{"Failed", errors.New(secret), saml.ErrServerError.ErrorField, sdktrace.Status{Code: codes.Error, Description: saml.ErrServerError.ErrorField}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 
 			idp := h.identityProvider(func(ctx context.Context) error {
 				_, span := h.tracer.Start(ctx, "store")
 				span.End()
 
-				return tc.err
+				return tc.expectedErr
 			})
 
 			ctx, caller := h.tracer.Start(t.Context(), "HTTP")
@@ -167,20 +67,20 @@ func TestOperation(t *testing.T) {
 			assert.Equal(t, span.SpanContext().SpanID(), spans[0].Parent().SpanID(), "the storage is called within the span")
 			assert.Equal(t, caller.SpanContext().SpanID(), span.Parent().SpanID())
 			assert.Equal(t, ScopeName, span.InstrumentationScope().Name)
-			assert.Equal(t, tc.status, span.Status())
+			assert.Equal(t, tc.expectedStatus, span.Status())
 			assert.Empty(t, span.Events(), "the event of the operation is the span")
 
 			attrs := values(span.Attributes())
 			assert.Equal(t, "https://sp.example.com", attrs["saml.service_provider"])
 			assert.Equal(t, false, attrs["saml.service_provider.verified"])
-			assert.Equal(t, tc.errorType, attrs["error.type"])
+			assert.Equal(t, tc.have, attrs["error.type"])
 			assert.Equal(t, "failure", attrs["saml.outcome"])
 			assert.NotContains(t, attrs, "saml.error.debug")
 
 			assert.NotContains(t, fmt.Sprint(attrs), secret)
 
-			assert.Equal(t, map[string]uint64{"error.type=" + tc.errorType + ",saml.operation=idp_initiated_sso,saml.outcome=failure": 1}, h.points(MetricOperationDuration))
-			assert.Equal(t, map[string]uint64{"error.type=" + tc.errorType + ",saml.event=idp_initiated_sso,saml.outcome=failure": 1}, h.points(MetricEvents))
+			assert.Equal(t, map[string]uint64{"error.type=" + tc.have + ",saml.operation=idp_initiated_sso,saml.outcome=failure": 1}, h.points(MetricOperationDuration))
+			assert.Equal(t, map[string]uint64{"error.type=" + tc.have + ",saml.event=idp_initiated_sso,saml.outcome=failure": 1}, h.points(MetricEvents))
 		})
 	}
 }
@@ -242,7 +142,6 @@ func TestObserverRecords(t *testing.T) {
 func TestObserverWithoutOperationOrOutcome(t *testing.T) {
 	h := newHarness(t)
 
-	// An application that puts the operation together itself has the events in its own span.
 	ctx, span := h.tracer.Start(t.Context(), "caller")
 	h.Observer().Observe(ctx, saml.Event{Kind: saml.EventSSO, Outcome: saml.OutcomeSuccess})
 	span.End()
@@ -263,38 +162,41 @@ func TestObserverWithoutOperationOrOutcome(t *testing.T) {
 func TestErrors(t *testing.T) {
 	cause := errors.New(secret)
 
-	for name, tc := range map[string]struct {
-		err       error
-		outcome   saml.Outcome
-		errorType string
-		failed    bool
-		debug     any
+	testCases := []struct {
+		name              string
+		expectedErr       error
+		haveOutcome       saml.Outcome
+		expectedErrorType string
+		expectedFailed    bool
+		expectedDebug     any
 	}{
-		"refused":          {saml.ErrRequestDenied.WithDebug("debug").WithWrap(cause), saml.OutcomeFailure, saml.ErrRequestDenied.ErrorField, false, "debug: " + secret},
-		"debug has cause":  {saml.ErrServerError.WithDebugError(cause), saml.OutcomeFailure, saml.ErrServerError.ErrorField, true, secret},
-		"only a cause":     {saml.ErrServerError.WithWrap(cause), saml.OutcomeFailure, saml.ErrServerError.ErrorField, true, secret},
-		"no debug":         {saml.ErrServerError, saml.OutcomeFailure, saml.ErrServerError.ErrorField, true, nil},
-		"warning":          {saml.ErrServerError, saml.OutcomeWarning, saml.ErrServerError.ErrorField, false, nil},
-		"canceled wrapped": {saml.ErrServerError.WithWrap(context.Canceled), saml.OutcomeFailure, saml.ErrServerError.ErrorField, false, "context canceled"},
-		"canceled":         {context.Canceled, saml.OutcomeFailure, "canceled", false, "context canceled"},
-		"timeout":          {context.DeadlineExceeded, saml.OutcomeFailure, "timeout", true, "context deadline exceeded"},
-		"not found":        {os.ErrNotExist, saml.OutcomeFailure, "_OTHER", false, "file does not exist"},
-		"other":            {cause, saml.OutcomeFailure, "_OTHER", true, secret},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Refused", saml.ErrRequestDenied.WithDebug("debug").WithWrap(cause), saml.OutcomeFailure, saml.ErrRequestDenied.ErrorField, false, "debug: " + secret},
+		{"DebugHasCause", saml.ErrServerError.WithDebugError(cause), saml.OutcomeFailure, saml.ErrServerError.ErrorField, true, secret},
+		{"OnlyACause", saml.ErrServerError.WithWrap(cause), saml.OutcomeFailure, saml.ErrServerError.ErrorField, true, secret},
+		{"NoDebug", saml.ErrServerError, saml.OutcomeFailure, saml.ErrServerError.ErrorField, true, nil},
+		{"Warning", saml.ErrServerError, saml.OutcomeWarning, saml.ErrServerError.ErrorField, false, nil},
+		{"CanceledWrapped", saml.ErrServerError.WithWrap(context.Canceled), saml.OutcomeFailure, saml.ErrServerError.ErrorField, false, "context canceled"},
+		{"Canceled", context.Canceled, saml.OutcomeFailure, "canceled", false, "context canceled"},
+		{"Timeout", context.DeadlineExceeded, saml.OutcomeFailure, "timeout", true, "context deadline exceeded"},
+		{"NotFound", os.ErrNotExist, saml.OutcomeFailure, "_OTHER", false, "file does not exist"},
+		{"Other", cause, saml.OutcomeFailure, "_OTHER", true, secret},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, WithErrorDebug())
 
 			_, end := h.Observer().StartOperation(t.Context(), saml.Operation{Kind: saml.EventLogout})
-			end(saml.OperationResult{Outcome: tc.outcome, Err: tc.err})
+			end(saml.OperationResult{Outcome: tc.haveOutcome, Err: tc.expectedErr})
 
 			span := h.spans.Ended()[0]
 			attrs := values(span.Attributes())
-			assert.Equal(t, tc.errorType, attrs["error.type"])
-			assert.Equal(t, tc.debug, attrs["saml.error.debug"])
+			assert.Equal(t, tc.expectedErrorType, attrs["error.type"])
+			assert.Equal(t, tc.expectedDebug, attrs["saml.error.debug"])
 
 			want := sdktrace.Status{}
-			if tc.failed {
-				want = sdktrace.Status{Code: codes.Error, Description: tc.errorType}
+			if tc.expectedFailed {
+				want = sdktrace.Status{Code: codes.Error, Description: tc.expectedErrorType}
 			}
 
 			assert.Equal(t, want, span.Status())
@@ -475,6 +377,105 @@ func TestStreamedBody(t *testing.T) {
 
 	_, err = streamed.get()
 	require.Error(t, err)
+}
+
+type harness struct {
+	*Instrumentation
+
+	t      *testing.T
+	spans  *tracetest.SpanRecorder
+	reader *sdkmetric.ManualReader
+	tracer trace.Tracer
+}
+
+func newHarness(t *testing.T, opts ...Option) *harness {
+	t.Helper()
+
+	h := &harness{t: t, spans: tracetest.NewSpanRecorder(), reader: sdkmetric.NewManualReader()}
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(h.spans))
+	h.tracer = provider.Tracer("test")
+
+	var err error
+
+	h.Instrumentation, err = New(append([]Option{
+		nil, WithTracerProvider(provider), WithMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(h.reader))),
+		WithTracerProvider(nil), WithMeterProvider(nil), WithPropagator(nil),
+	}, opts...)...)
+	require.NoError(t, err)
+
+	return h
+}
+
+func (h *harness) names() []string {
+	names := make([]string, 0, len(h.spans.Ended()))
+	for _, span := range h.spans.Ended() {
+		names = append(names, span.Name())
+	}
+
+	return names
+}
+
+func (h *harness) points(name string) map[string]uint64 {
+	h.t.Helper()
+
+	var metrics metricdata.ResourceMetrics
+
+	require.NoError(h.t, h.reader.Collect(context.Background(), &metrics))
+
+	points := map[string]uint64{}
+	encoder := attribute.DefaultEncoder()
+
+	for _, scope := range metrics.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != name {
+				continue
+			}
+
+			switch data := m.Data.(type) {
+			case metricdata.Histogram[float64]:
+				for _, point := range data.DataPoints {
+					points[point.Attributes.Encoded(encoder)] = point.Count
+
+					if name == MetricOperationDuration {
+						require.NotEmpty(h.t, point.Exemplars)
+						assert.NotEmpty(h.t, point.Exemplars[0].SpanID, "an exemplar leads to the span")
+					}
+				}
+			case metricdata.Sum[int64]:
+				for _, point := range data.DataPoints {
+					points[point.Attributes.Encoded(encoder)] = uint64(point.Value) //nolint:gosec // A count of events.
+				}
+			}
+		}
+	}
+
+	return points
+}
+
+func values(attrs []attribute.KeyValue) map[string]any {
+	values := map[string]any{}
+	for _, attr := range attrs {
+		values[string(attr.Key)] = attr.Value.AsInterface()
+	}
+
+	return values
+}
+
+func (h *harness) identityProvider(find func(ctx context.Context) error) *samlidp.Provider {
+	return samlidp.New(
+		&samlidp.Store{ServiceProviderProvider: provider(find)},
+		&samlidp.Config{
+			MetadataURL: url.URL{Scheme: "https", Host: "idp.example.com", Path: "/metadata"},
+			SSOURL:      url.URL{Scheme: "https", Host: "idp.example.com", Path: "/sso"},
+			Observer:    h.Observer(),
+		},
+	)
+}
+
+type provider func(ctx context.Context) error
+
+func (p provider) GetServiceProvider(ctx context.Context, _ string) (saml.RegisteredServiceProvider, error) {
+	return nil, p(ctx)
 }
 
 type closeRecorder struct {

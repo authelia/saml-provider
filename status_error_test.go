@@ -33,9 +33,7 @@ func TestPackageStatusErrorsAreValid(t *testing.T) {
 			assert.Len(t, e.StatusDetailField, 0)
 			assert.Equal(t, strings.ToLower(e.ErrorField), e.ErrorField)
 
-			if other, ok := names[e.ErrorField]; ok {
-				t.Errorf("%s has the name of %s", name, other)
-			}
+			assert.NotContains(t, names, e.ErrorField, name)
 
 			names[e.ErrorField] = name
 		})
@@ -139,22 +137,25 @@ func TestNewStatusError(t *testing.T) {
 	assert.Equal(t, e.Error(), "account_locked: the account is locked")
 	assert.Equal(t, e.SecondLevelField, custom)
 
-	for name, tc := range map[string]struct {
-		name, top, second string
-		status            int
-		err               string
+	testCases := []struct {
+		name                          string
+		haveName, haveTop, haveSecond string
+		haveStatus                    int
+		expected                      string
 	}{
-		"no name":                  {"", StatusResponder, "", 500, "no name"},
-		"success":                  {"x", StatusSuccess, "", 500, "top-level status"},
-		"second level as top":      {"x", StatusRequestDenied, "", 500, "top-level status"},
-		"no top level":             {"x", "", "", 500, "top-level status"},
-		"second level not a URI":   {"x", StatusRequester, "denied", 400, "absolute URI"},
-		"second level with spaces": {"x", StatusRequester, "urn:x:a b", 400, "absolute URI"},
-		"not an HTTP error":        {"x", StatusRequester, "", 200, "HTTP status"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := NewStatusError(tc.name, tc.top, tc.second, "", tc.status)
-			assert.ErrorContains(t, err, tc.err)
+		{"NoName", "", StatusResponder, "", 500, "no name"},
+		{"Success", "x", StatusSuccess, "", 500, "top-level status"},
+		{"SecondLevelAsTop", "x", StatusRequestDenied, "", 500, "top-level status"},
+		{"NoTopLevel", "x", "", "", 500, "top-level status"},
+		{"SecondLevelNotAURI", "x", StatusRequester, "denied", 400, "absolute URI"},
+		{"SecondLevelWithSpaces", "x", StatusRequester, "urn:x:a b", 400, "absolute URI"},
+		{"NotAnHTTPError", "x", StatusRequester, "", 200, "HTTP status"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewStatusError(tc.haveName, tc.haveTop, tc.haveSecond, "", tc.haveStatus)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 
@@ -187,7 +188,7 @@ func TestStatusErrorFormat(t *testing.T) {
 
 	assert.False(t, strings.Contains(fmt.Sprintf("%+v", fmt.Errorf("outer: %w", err)), "evil"))
 
-	t.Run("cause", func(t *testing.T) {
+	t.Run("Cause", func(t *testing.T) {
 		same := ErrServerError.WithDebugError(errors.New("boom"))
 		assert.Equal(t, fmt.Sprintf("%+v", same), `server_error: the request could not be processed status=Responder http_status=500 debug="boom"`)
 
@@ -197,7 +198,7 @@ func TestStatusErrorFormat(t *testing.T) {
 				`cause={request_not_current: the request has expired or is not yet valid status=Requester/RequestDenied http_status=400 debug="expired"}`)
 	})
 
-	t.Run("codes", func(t *testing.T) {
+	t.Run("Codes", func(t *testing.T) {
 		assert.Contains(t, fmt.Sprintf("%+v", ErrVersionMismatch), " status=VersionMismatch ")
 		assert.Contains(t, fmt.Sprintf("%+v", ErrRequestDenied.WithSecondLevel("https://example.com/status/x")), " status=Requester/https://example.com/status/x ")
 
@@ -205,7 +206,7 @@ func TestStatusErrorFormat(t *testing.T) {
 		assert.Contains(t, fmt.Sprintf("%+v", received), ` status="evil\ncode"/"a b" `)
 	})
 
-	t.Run("without a name or a message", func(t *testing.T) {
+	t.Run("WithoutANameOrAMessage", func(t *testing.T) {
 		assert.Equal(t, (&StatusError{ErrorField: "x"}).Error(), "x")
 		assert.Equal(t, (&StatusError{StatusMessageField: "m"}).Error(), "m")
 	})
@@ -239,14 +240,19 @@ func TestStatusErrorLogValue(t *testing.T) {
 		"cause":          "the cause",
 	})
 
-	for name, handler := range map[string]func(w io.Writer) slog.Handler{
-		"text": func(w io.Writer) slog.Handler { return slog.NewTextHandler(w, nil) },
-		"json": func(w io.Writer) slog.Handler { return slog.NewJSONHandler(w, nil) },
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(w io.Writer) slog.Handler
+	}{
+		{name: "Text", have: func(w io.Writer) slog.Handler { return slog.NewTextHandler(w, nil) }},
+		{name: "JSON", have: func(w io.Writer) slog.Handler { return slog.NewJSONHandler(w, nil) }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			var logged bytes.Buffer
 
-			slog.New(handler(&logged)).Error("failed", "err", err)
+			slog.New(tc.have(&logged)).Error("failed", "err", err)
 
 			assert.Equal(t, strings.Count(logged.String(), "\n"), 1, logged.String())
 			assert.False(t, strings.Contains(logged.String(), "\x1b"))

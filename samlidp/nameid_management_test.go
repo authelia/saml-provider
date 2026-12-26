@@ -130,14 +130,17 @@ func TestManageNameIDEncrypted(t *testing.T) {
 }
 
 func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
-	for name, encrypt := range map[string]func(t *testing.T, test *IdentityProviderTest) *etree.Element{
-		"encrypted to another key": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, test *IdentityProviderTest) *etree.Element
+	}{
+		{name: "EncryptedToAnotherKey", have: func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			el, err := otherKeyEncrypter(t, test).EncryptNewID("sp-alias")
 			require.NoError(t, err)
 
 			return el
-		},
-		"tampered ciphertext": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
+		}},
+		{name: "TamperedCiphertext", have: func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			el, err := idpEncrypter(t, test).EncryptNewID("sp-alias")
 			require.NoError(t, err)
 
@@ -149,24 +152,24 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 			value.SetText(base64.StdEncoding.EncodeToString(buf))
 
 			return el
-		},
-		"cbc": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
+		}},
+		{name: "CBC", have: func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			encrypter := &samlcore.ElementEncrypter{Certificate: test.Encryption.Certificate, Encrypter: testElementEncrypter(t, method(aes128CBC)).Encrypter}
 
 			el, err := encrypter.EncryptNewID("sp-alias")
 			require.NoError(t, err)
 
 			return el
-		},
-		"holds a NameID": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
+		}},
+		{name: "HoldsANameID", have: func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			el, err := idpEncrypter(t, test).EncryptNameID(testNameID(test, &test.SP))
 			require.NoError(t, err)
 
 			el.Tag, el.Space = "NewEncryptedID", "samlp"
 
 			return el
-		},
-		"holds a NewID with a processing instruction": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
+		}},
+		{name: "HoldsANewIDWithAProcessingInstruction", have: func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			plaintext := etree.NewElement("samlp:NewID")
 			plaintext.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 			plaintext.CreateText("sp-alias")
@@ -180,20 +183,22 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 			el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 
 			return el
-		},
-		"holds an empty NewID": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
+		}},
+		{name: "HoldsAnEmptyNewID", have: func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			el, err := idpEncrypter(t, test).EncryptNewID("")
 			require.NoError(t, err)
 
 			return el
-		},
-	} {
+		}},
+	}
+
+	for _, tc := range testCases {
 		for binding, send := range manageNameIDBindings {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test, provider := manageNameIDTestIDP(t)
 
 				result := send(t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
-					request.NewEncryptedID = encrypt(t, test)
+					request.NewEncryptedID = tc.have(t, test)
 				}})
 				require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 				checkStatus(t, result.Response.Status, saml.StatusRequester, saml.StatusRequestDenied)
@@ -204,19 +209,22 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 }
 
 func TestManageNameIDUnknownPrincipal(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mutate func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest)
+	testCases := []struct {
+		name string
+		have func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest)
 
-		calls int
+		expected int
 	}{
-		"unknown to the provider": {
-			mutate: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "UnknownToTheProvider",
+			have: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				request.NameID.Value = "p-mallory"
 			},
-			calls: 1,
+			expected: 1,
 		},
-		"unknown to the provider and encrypted": {
-			mutate: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "UnknownToTheProviderAndEncrypted",
+			have: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				request.NameID.Value = "p-mallory"
 
 				var err error
@@ -224,18 +232,20 @@ func TestManageNameIDUnknownPrincipal(t *testing.T) {
 				request.EncryptedID, err = idpEncrypter(t, test).EncryptNameID(request.NameID)
 				require.NoError(t, err)
 			},
-			calls: 1,
+			expected: 1,
 		},
-		"encrypted to another key": {
-			mutate: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "EncryptedToAnotherKey",
+			have: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				var err error
 
 				request.EncryptedID, err = otherKeyEncrypter(t, test).EncryptNameID(request.NameID)
 				require.NoError(t, err)
 			},
 		},
-		"tampered ciphertext": {
-			mutate: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "TamperedCiphertext",
+			have: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				var err error
 
 				request.EncryptedID, err = idpEncrypter(t, test).EncryptNameID(request.NameID)
@@ -249,8 +259,9 @@ func TestManageNameIDUnknownPrincipal(t *testing.T) {
 				value.SetText(base64.StdEncoding.EncodeToString(buf))
 			},
 		},
-		"encrypted identifier of another service provider": {
-			mutate: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "EncryptedIdentifierOfAnotherServiceProvider",
+			have: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				request.NameID.SPNameQualifier = "https://sp-b.example.com/saml2/metadata"
 
 				var err error
@@ -259,23 +270,27 @@ func TestManageNameIDUnknownPrincipal(t *testing.T) {
 				require.NoError(t, err)
 			},
 		},
-		"identifier of another service provider": {
-			mutate: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "IdentifierOfAnotherServiceProvider",
+			have: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				request.NameID.SPNameQualifier = "https://sp-b.example.com/saml2/metadata"
 			},
 		},
-		"identifier of another identity provider": {
-			mutate: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "IdentifierOfAnotherIdentityProvider",
+			have: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				request.NameID.NameQualifier = "https://other-idp.example.com/metadata"
 			},
 		},
-		"transient": {
-			mutate: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "Transient",
+			have: func(_ *testing.T, _ *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				request.NameID.Format = string(saml.TransientNameIDFormat)
 			},
 		},
-		"encrypted transient": {
-			mutate: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
+		{
+			name: "EncryptedTransient",
+			have: func(t *testing.T, test *IdentityProviderTest, request *saml.ManageNameIDRequest) {
 				request.NameID.Format = string(saml.TransientNameIDFormat)
 
 				var err error
@@ -284,18 +299,20 @@ func TestManageNameIDUnknownPrincipal(t *testing.T) {
 				require.NoError(t, err)
 			},
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for binding, send := range manageNameIDBindings {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test, provider := manageNameIDTestIDP(t)
 
 				result := send(t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
-					tc.mutate(t, test, request)
+					tc.have(t, test, request)
 				}})
 				require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 				checkStatus(t, result.Response.Status, saml.StatusRequester, saml.StatusUnknownPrincipal)
 
-				require.Len(t, provider.calls, tc.calls)
+				require.Len(t, provider.calls, tc.expected)
 				assert.Len(t, provider.lookups, 0)
 
 				for _, call := range provider.calls {
@@ -315,16 +332,21 @@ func TestManageNameIDUnidentifiedNeverReachesProvider(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	for name, mutate := range map[string]func(*saml.ManageNameIDRequest){
-		"NewID":     func(*saml.ManageNameIDRequest) {},
-		"Terminate": func(request *saml.ManageNameIDRequest) { request.NewID, request.Terminate = "", true },
-	} {
+	testCases := []struct {
+		name string
+		have func(*saml.ManageNameIDRequest)
+	}{
+		{name: "NewID", have: func(*saml.ManageNameIDRequest) {}},
+		{name: "Terminate", have: func(request *saml.ManageNameIDRequest) { request.NewID, request.Terminate = "", true }},
+	}
+
+	for _, tc := range testCases {
 		for binding, send := range manageNameIDBindings {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test, provider := manageNameIDTestIDP(t)
 
 				result := send(t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
-					mutate(request)
+					tc.have(request)
 					unidentified(t, test, request)
 				}})
 				require.True(t, result.Response != nil, "HTTP status %d", result.Code)
@@ -376,7 +398,7 @@ func TestManageNameIDAffiliation(t *testing.T) {
 		},
 	}
 
-	result := manageNameIDBindings["soap"](t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
+	result := manageNameIDBindings["SOAP"](t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 		request.NameID.SPNameQualifier = affiliation
 	}})
 	require.NotNil(t, result.Response)
@@ -423,38 +445,43 @@ func TestManageNameIDRejectsUnauthenticatedRequests(t *testing.T) {
 		return &other
 	}
 
-	for name, options := range map[string]func(t *testing.T, test *IdentityProviderTest) manageNameIDOptions{
-		"unsigned": func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, test *IdentityProviderTest) manageNameIDOptions
+	}{
+		{name: "Unsigned", have: func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
 			return manageNameIDOptions{unsigned: true}
-		},
-		"signed with another key": func(t *testing.T, test *IdentityProviderTest) manageNameIDOptions {
+		}},
+		{name: "SignedWithAnotherKey", have: func(t *testing.T, test *IdentityProviderTest) manageNameIDOptions {
 			return manageNameIDOptions{signer: otherSigner(t, test)}
-		},
-		"unknown service provider": func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
+		}},
+		{name: "UnknownServiceProvider", have: func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
 			return manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 				request.Issuer.Value = "https://unknown.example.com/metadata"
 			}}
-		},
-		"no issuer": func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
+		}},
+		{name: "NoIssuer", have: func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
 			return manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.Issuer = nil }}
-		},
-		"issuer of another format": func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
+		}},
+		{name: "IssuerOfAnotherFormat", have: func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
 			return manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 				request.Issuer.Format = string(saml.PersistentNameIDFormat)
 			}}
-		},
-		"invalid ID": func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
+		}},
+		{name: "InvalidID", have: func(*testing.T, *IdentityProviderTest) manageNameIDOptions {
 			return manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.ID = "an id" }}
-		},
-	} {
+		}},
+	}
+
+	for _, tc := range testCases {
 		for binding, send := range manageNameIDBindings {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test, provider := manageNameIDTestIDP(t)
 
-				result := send(t, test, options(t, test))
+				result := send(t, test, tc.have(t, test))
 				assert.Len(t, provider.calls, 0)
 
-				if binding != "soap" {
+				if binding != "SOAP" {
 					assert.Equal(t, result.Code, http.StatusBadRequest)
 					assert.Nil(t, result.Response)
 
@@ -485,78 +512,93 @@ func TestManageNameIDRejectsAlteredRequest(t *testing.T) {
 }
 
 func TestManageNameIDRequestStatus(t *testing.T) {
-	for name, tc := range map[string]struct {
-		options     manageNameIDOptions
-		top, second string
+	testCases := []struct {
+		name                        string
+		haveOptions                 manageNameIDOptions
+		expectedTop, expectedSecond string
 	}{
-		"wrong destination": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
+		{
+			name: "WrongDestination",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 				request.Destination = "https://idp.example.com/saml/other"
 			}},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"version too high": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.Version = "3.0" }},
-			top:     saml.StatusVersionMismatch, second: saml.StatusRequestVersionTooHigh,
+		{
+			name:        "VersionTooHigh",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.Version = "3.0" }},
+			expectedTop: saml.StatusVersionMismatch, expectedSecond: saml.StatusRequestVersionTooHigh,
 		},
-		"expired": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
+		{
+			name: "Expired",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 				request.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			}},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"issued in the future": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
+		{
+			name: "IssuedInTheFuture",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 				request.IssueInstant = saml.RelaxedTime{Time: testNow().Add(timeutil.DefaultMaxClockSkew + time.Minute)}
 			}},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"empty NewID": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NewID = "" }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "EmptyNewID",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NewID = "" }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"NewID too long": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
+		{
+			name: "NewIDTooLong",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 				request.NewID = strings.Repeat("a", maxSPProvidedIDLength+1)
 			}},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"NewID and Terminate": {
-			options: manageNameIDOptions{mutateEl: func(el *etree.Element) { el.CreateElement("samlp:Terminate") }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "NewIDAndTerminate",
+			haveOptions: manageNameIDOptions{mutateEl: func(el *etree.Element) { el.CreateElement("samlp:Terminate") }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"two NewIDs": {
-			options: manageNameIDOptions{mutateEl: func(el *etree.Element) { el.CreateElement("samlp:NewID").SetText("other") }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "TwoNewIDs",
+			haveOptions: manageNameIDOptions{mutateEl: func(el *etree.Element) { el.CreateElement("samlp:NewID").SetText("other") }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"no NewID, NewEncryptedID or Terminate": {
-			options: manageNameIDOptions{mutateEl: func(el *etree.Element) { el.RemoveChild(el.FindElement("./NewID")) }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "NoNewIDNewEncryptedIDOrTerminate",
+			haveOptions: manageNameIDOptions{mutateEl: func(el *etree.Element) { el.RemoveChild(el.FindElement("./NewID")) }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"no identifier": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID = nil }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "NoIdentifier",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID = nil }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"NameID with no value": {
-			options: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID.Value = "" }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "NameIDWithNoValue",
+			haveOptions: manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID.Value = "" }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"two identifiers": {
-			options: manageNameIDOptions{mutateEl: func(el *etree.Element) {
+		{
+			name: "TwoIdentifiers",
+			haveOptions: manageNameIDOptions{mutateEl: func(el *etree.Element) {
 				second := el.FindElement("./NameID").Copy()
 				second.SetText("p-bob")
 				el.InsertChildAt(el.FindElement("./NewID").Index(), second)
 			}},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for binding, send := range manageNameIDBindings {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test, provider := manageNameIDTestIDP(t)
 
-				result := send(t, test, tc.options)
+				result := send(t, test, tc.haveOptions)
 				require.True(t, result.Response != nil, "HTTP status %d", result.Code)
-				checkStatus(t, result.Response.Status, tc.top, tc.second)
+				checkStatus(t, result.Response.Status, tc.expectedTop, tc.expectedSecond)
 				assert.Len(t, provider.calls, 0)
 			})
 		}
@@ -570,7 +612,7 @@ func TestManageNameIDWithoutDestination(t *testing.T) {
 
 			result := send(t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.Destination = "" }})
 
-			if binding != "soap" {
+			if binding != "SOAP" {
 				assert.Equal(t, result.Code, http.StatusBadRequest)
 				assert.Len(t, provider.calls, 0)
 
@@ -584,16 +626,16 @@ func TestManageNameIDWithoutDestination(t *testing.T) {
 }
 
 func TestManageNameIDResponseEndpoint(t *testing.T) {
-	t.Run("another binding than the request", func(t *testing.T) {
+	t.Run("AnotherBindingThanTheRequest", func(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t, saml.HTTPRedirectBinding)
 
-		result := manageNameIDBindings["post"](t, test, manageNameIDOptions{})
+		result := manageNameIDBindings["Post"](t, test, manageNameIDOptions{})
 		require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 		assert.Equal(t, result.Binding, saml.HTTPRedirectBinding)
 		assert.Equal(t, result.Destination, manageNameIDTestSPURL)
 	})
 
-	t.Run("response location", func(t *testing.T) {
+	t.Run("ResponseLocation", func(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t)
 		nameIDTestServiceProviders(test, func(metadata *saml.EntityDescriptor) {
 			metadata.SPSSODescriptors[0].ManageNameIDServices = []saml.Endpoint{
@@ -601,25 +643,30 @@ func TestManageNameIDResponseEndpoint(t *testing.T) {
 			}
 		}, &test.SP)
 
-		result := manageNameIDBindings["post"](t, test, manageNameIDOptions{})
+		result := manageNameIDBindings["Post"](t, test, manageNameIDOptions{})
 		require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 		assert.Equal(t, result.Destination, manageNameIDTestSPURL+"/response")
 		assert.Equal(t, result.Response.Destination, manageNameIDTestSPURL+"/response")
 	})
 
-	for name, endpoints := range map[string][]saml.Endpoint{
-		"none":               nil,
-		"only SOAP":          {{Binding: saml.SOAPBinding, Location: manageNameIDTestSPURL}},
-		"insecure":           {{Binding: saml.HTTPPostBinding, Location: "http://sp.example.com/saml2/mni"}},
-		"insecure responses": {{Binding: saml.HTTPPostBinding, Location: manageNameIDTestSPURL, ResponseLocation: "http://sp.example.com/saml2/mni"}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have []saml.Endpoint
+	}{
+		{name: "None", have: nil},
+		{name: "OnlySOAP", have: []saml.Endpoint{{Binding: saml.SOAPBinding, Location: manageNameIDTestSPURL}}},
+		{name: "Insecure", have: []saml.Endpoint{{Binding: saml.HTTPPostBinding, Location: "http://sp.example.com/saml2/mni"}}},
+		{name: "InsecureResponses", have: []saml.Endpoint{{Binding: saml.HTTPPostBinding, Location: manageNameIDTestSPURL, ResponseLocation: "http://sp.example.com/saml2/mni"}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, provider := manageNameIDTestIDP(t)
 			nameIDTestServiceProviders(test, func(metadata *saml.EntityDescriptor) {
-				metadata.SPSSODescriptors[0].ManageNameIDServices = endpoints
+				metadata.SPSSODescriptors[0].ManageNameIDServices = tc.have
 			}, &test.SP)
 
-			result := manageNameIDBindings["post"](t, test, manageNameIDOptions{})
+			result := manageNameIDBindings["Post"](t, test, manageNameIDOptions{})
 			assert.Equal(t, result.Code, http.StatusBadRequest)
 			assert.Len(t, provider.calls, 0)
 		})
@@ -629,13 +676,13 @@ func TestManageNameIDResponseEndpoint(t *testing.T) {
 func TestServeSOAPManageNameIDEnvelope(t *testing.T) {
 	test, provider := manageNameIDTestIDP(t)
 
-	t.Run("not a POST", func(t *testing.T) {
+	t.Run("NotAPOST", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		test.IDP.ServeSOAPManageNameID(w, httptest.NewRequest(http.MethodGet, soapManageNameIDTestURL, nil))
 		assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 	})
 
-	t.Run("not an envelope", func(t *testing.T) {
+	t.Run("NotAnEnvelope", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, soapManageNameIDTestURL, strings.NewReader("<a/>"))
 		r.Header.Set("Content-Type", "text/xml")
 
@@ -644,7 +691,7 @@ func TestServeSOAPManageNameIDEnvelope(t *testing.T) {
 		assert.Equal(t, soapFaultCode(t, w), "soapenv:Client")
 	})
 
-	t.Run("another message", func(t *testing.T) {
+	t.Run("AnotherMessage", func(t *testing.T) {
 		el, id := soapLogoutRequestElement(t, &test.SP, nil)
 
 		w := httptest.NewRecorder()
@@ -789,7 +836,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		return manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NewID = value }}
 	}
 
-	t.Run("soap", func(t *testing.T) {
+	t.Run("SOAP", func(t *testing.T) {
 		test, provider := manageNameIDTestIDP(t)
 
 		store := newRecordingReplayStore()
@@ -834,7 +881,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		assert.Len(t, provider.calls, 2)
 	})
 
-	t.Run("redirect", func(t *testing.T) {
+	t.Run("Redirect", func(t *testing.T) {
 		test, provider := manageNameIDTestIDP(t)
 
 		serve := func(u *url.URL, id string) manageNameIDResult {
@@ -870,7 +917,7 @@ func TestManageNameIDUsesSignedContent(t *testing.T) {
 		request.IssueInstant = saml.RelaxedTime{Time: request.IssueInstant.Add(-time.Hour)}
 	}}
 
-	t.Run("post", func(t *testing.T) {
+	t.Run("Post", func(t *testing.T) {
 		test, provider := manageNameIDTestIDP(t)
 
 		el, id := manageNameIDRequestElement(test, manageNameIDTestURL, old)
@@ -889,7 +936,7 @@ func TestManageNameIDUsesSignedContent(t *testing.T) {
 		assert.Len(t, provider.calls, 0)
 	})
 
-	t.Run("soap", func(t *testing.T) {
+	t.Run("SOAP", func(t *testing.T) {
 		test, provider := manageNameIDTestIDP(t)
 
 		el, _ := manageNameIDRequestElement(test, soapManageNameIDTestURL, old)
@@ -1114,7 +1161,7 @@ func nameIDTestSOAPMessage(t *testing.T, w *httptest.ResponseRecorder, tag strin
 	require.Equal(t, message.Tag, tag)
 	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
-	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	return verified
@@ -1138,7 +1185,7 @@ func frontChannelManageNameIDResult(t *testing.T, w *httptest.ResponseRecorder, 
 	t.Helper()
 
 	result := manageNameIDResult{Code: w.Code, RequestID: requestID}
-	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}
+	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}
 
 	switch w.Code {
 	case http.StatusFound:

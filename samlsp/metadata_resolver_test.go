@@ -96,25 +96,26 @@ func TestMetadataResolverSchedule(t *testing.T) {
 		maxInterval = 4 * time.Hour
 	)
 
-	testCases := map[string]struct {
+	testCases := []struct {
+		name          string
 		validUntil    time.Duration
 		cacheDuration string
 		expected      time.Duration
 	}{
-		"cacheDuration":                       {validUntil: 7 * 24 * time.Hour, cacheDuration: "PT1H", expected: time.Hour},
-		"no cacheDuration is the maximum":     {validUntil: 7 * 24 * time.Hour, expected: maxInterval},
-		"cacheDuration above the maximum":     {validUntil: 7 * 24 * time.Hour, cacheDuration: "P1D", expected: maxInterval},
-		"cacheDuration below the minimum":     {validUntil: 7 * 24 * time.Hour, cacheDuration: "PT1S", expected: minInterval},
-		"cacheDuration of zero":               {validUntil: 7 * 24 * time.Hour, cacheDuration: "PT0S", expected: minInterval},
-		"cacheDuration of zero years":         {validUntil: 7 * 24 * time.Hour, cacheDuration: "P0Y", expected: minInterval},
-		"cacheDuration below zero":            {validUntil: 7 * 24 * time.Hour, cacheDuration: "-PT1H", expected: minInterval},
-		"validUntil before cacheDuration":     {validUntil: 40 * time.Minute, cacheDuration: "PT1H", expected: 30 * time.Minute},
-		"validUntil before the maximum":       {validUntil: 2 * time.Hour, expected: 90 * time.Minute},
-		"validUntil too near for the minimum": {validUntil: 4 * time.Minute, cacheDuration: "PT1H", expected: minInterval},
+		{name: "CacheDuration", validUntil: 7 * 24 * time.Hour, cacheDuration: "PT1H", expected: time.Hour},
+		{name: "NoCacheDurationIsTheMaximum", validUntil: 7 * 24 * time.Hour, expected: maxInterval},
+		{name: "CacheDurationAboveTheMaximum", validUntil: 7 * 24 * time.Hour, cacheDuration: "P1D", expected: maxInterval},
+		{name: "CacheDurationBelowTheMinimum", validUntil: 7 * 24 * time.Hour, cacheDuration: "PT1S", expected: minInterval},
+		{name: "CacheDurationOfZero", validUntil: 7 * 24 * time.Hour, cacheDuration: "PT0S", expected: minInterval},
+		{name: "CacheDurationOfZeroYears", validUntil: 7 * 24 * time.Hour, cacheDuration: "P0Y", expected: minInterval},
+		{name: "CacheDurationBelowZero", validUntil: 7 * 24 * time.Hour, cacheDuration: "-PT1H", expected: minInterval},
+		{name: "ValidUntilBeforeCacheDuration", validUntil: 40 * time.Minute, cacheDuration: "PT1H", expected: 30 * time.Minute},
+		{name: "ValidUntilBeforeTheMaximum", validUntil: 2 * time.Hour, expected: 90 * time.Minute},
+		{name: "ValidUntilTooNearForTheMinimum", validUntil: 4 * time.Minute, cacheDuration: "PT1H", expected: minInterval},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			rt := newResolverTest(t)
 
 			attrs := rt.in(tc.validUntil)
@@ -218,18 +219,19 @@ func TestMetadataResolverRefreshesInTheBackground(t *testing.T) {
 }
 
 func TestMetadataResolverReportsTheSourceOfAFailedRefresh(t *testing.T) {
-	testCases := map[string]struct {
-		entities        []string
-		serviceProvider string
+	testCases := []struct {
+		name     string
+		have     []string
+		expected string
 	}{
-		"one service provider":   {entities: []string{sp1}, serviceProvider: sp1},
-		"many service providers": {entities: []string{sp1, sp2}},
+		{name: "OneServiceProvider", have: []string{sp1}, expected: sp1},
+		{name: "ManyServiceProviders", have: []string{sp1, sp2}},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			rt := newResolverTest(t)
-			server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(7*24*time.Hour)+` cacheDuration="PT1H"`, tc.entities...)))
+			server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(7*24*time.Hour)+` cacheDuration="PT1H"`, tc.have...)))
 			observer := &saml.RecordingObserver{}
 
 			resolver := rt.resolver(samlidp.ServiceProviderMetadataResolverOptions{
@@ -251,8 +253,8 @@ func TestMetadataResolverReportsTheSourceOfAFailedRefresh(t *testing.T) {
 			assert.Equal(t, saml.EventMetadataRefresh, events[0].Kind)
 			assert.Equal(t, saml.OutcomeFailure, events[0].Outcome)
 			assert.Equal(t, server.URL, events[0].MetadataSource)
-			assert.Equal(t, tc.serviceProvider, events[0].ServiceProvider)
-			assert.Equal(t, tc.serviceProvider != "", events[0].Verified)
+			assert.Equal(t, tc.expected, events[0].ServiceProvider)
+			assert.Equal(t, tc.expected != "", events[0].Verified)
 		})
 	}
 }
@@ -414,7 +416,7 @@ func TestMetadataResolverSignature(t *testing.T) {
 
 	signed := signMetadataXML(t, testSPRoot(sp1, rt.in(time.Hour)))
 	evil := testSPEntity("https://evil.example.org")
-	other := &saml.MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}}
+	other := &saml.MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}}
 
 	signature := signed[strings.Index(signed, "<ds:Signature") : strings.Index(signed, "</ds:Signature>")+len("</ds:Signature>")]
 	require.True(t, strings.Contains(signature, `URI="#e"`))
@@ -422,46 +424,53 @@ func TestMetadataResolverSignature(t *testing.T) {
 	moved := `<md:EntitiesDescriptor` + resolverTestNamespace + ` ID="e"` + rt.in(time.Hour) + `>` + signature + evil +
 		strings.Replace(strings.Replace(signed, signature, "", 1), ` ID="e"`, ` ID="f"`, 1) + `</md:EntitiesDescriptor>`
 
-	testCases := map[string]struct {
-		body     string
-		verifier *saml.MetadataVerifier
-		err      string
+	testCases := []struct {
+		name         string
+		haveBody     string
+		haveVerifier *saml.MetadataVerifier
+		expected     string
 	}{
-		"valid": {body: signed},
-		"unsigned": {
-			body: testSPRoot(sp1, rt.in(time.Hour)),
-			err:  "metadata is not signed",
+		{name: "Valid", haveBody: signed},
+		{
+			name:     "Unsigned",
+			haveBody: testSPRoot(sp1, rt.in(time.Hour)),
+			expected: "metadata is not signed",
 		},
-		"tampered": {
-			body: strings.Replace(signed, sp1+"/acs", "https://evil.example.org/acs", 1),
-			err:  "cannot verify the signature of the metadata",
+		{
+			name:     "Tampered",
+			haveBody: strings.Replace(signed, sp1+"/acs", "https://evil.example.org/acs", 1),
+			expected: "cannot verify the signature of the metadata",
 		},
-		"validUntil extended": {
-			body: strings.Replace(signed, rt.in(time.Hour), rt.in(2*time.Hour), 1),
-			err:  "cannot verify the signature of the metadata",
+		{
+			name:     "ValidUntilExtended",
+			haveBody: strings.Replace(signed, rt.in(time.Hour), rt.in(2*time.Hour), 1),
+			expected: "cannot verify the signature of the metadata",
 		},
-		"wrong key": {
-			body:     signed,
-			verifier: other,
-			err:      "cannot verify the signature of the metadata",
+		{
+			name:         "WrongKey",
+			haveBody:     signed,
+			haveVerifier: other,
+			expected:     "cannot verify the signature of the metadata",
 		},
-		"signed entity wrapped in an unsigned group": {
-			body: `<md:EntitiesDescriptor` + resolverTestNamespace + ` ID="g"` + rt.in(time.Hour) + `>` + evil + signed + `</md:EntitiesDescriptor>`,
-			err:  "metadata is not signed",
+		{
+			name:     "SignedEntityWrappedInAnUnsignedGroup",
+			haveBody: `<md:EntitiesDescriptor` + resolverTestNamespace + ` ID="g"` + rt.in(time.Hour) + `>` + evil + signed + `</md:EntitiesDescriptor>`,
+			expected: "metadata is not signed",
 		},
-		"signature moved to a new root": {
-			body: moved,
-			err:  "cannot verify the signature of the metadata",
+		{
+			name:     "SignatureMovedToANewRoot",
+			haveBody: moved,
+			expected: "cannot verify the signature of the metadata",
 		},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			server := newMetadataServer(t, tc.body)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newMetadataServer(t, tc.haveBody)
 
 			verifier := rt.verifier
-			if tc.verifier != nil {
-				verifier = tc.verifier
+			if tc.haveVerifier != nil {
+				verifier = tc.haveVerifier
 			}
 
 			resolver := rt.resolver(samlidp.ServiceProviderMetadataResolverOptions{
@@ -471,14 +480,14 @@ func TestMetadataResolverSignature(t *testing.T) {
 			err := resolver.Refresh(context.Background())
 			isNotExist(t, resolver, "https://evil.example.org")
 
-			if tc.err == "" {
+			if tc.expected == "" {
 				assert.NoError(t, err)
 				isServed(t, resolver, sp1)
 
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 			isNotExist(t, resolver, sp1)
 		})
 	}
@@ -526,118 +535,136 @@ func TestMetadataResolverUnsignedURL(t *testing.T) {
 func TestMetadataResolverValidity(t *testing.T) {
 	const day = 24 * time.Hour
 
-	testCases := map[string]struct {
-		attrs  func(rt *resolverTest) string
-		source saml.MetadataSource
-		err    string
+	testCases := []struct {
+		name       string
+		haveAttrs  func(rt *resolverTest) string
+		haveSource saml.MetadataSource
+		expected   string
 	}{
-		"within the default": {
-			attrs: func(rt *resolverTest) string { return rt.in(14 * day) },
+		{
+			name:      "WithinTheDefault",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(14 * day) },
 		},
-		"no validUntil": {
-			attrs: func(*resolverTest) string { return "" },
-			err:   "metadata has no validUntil",
+		{
+			name:      "NoValidUntil",
+			haveAttrs: func(*resolverTest) string { return "" },
+			expected:  "metadata has no validUntil",
 		},
-		"only a cacheDuration": {
-			attrs: func(*resolverTest) string { return ` cacheDuration="PT1H"` },
-			err:   "metadata has no validUntil",
+		{
+			name:      "OnlyACacheDuration",
+			haveAttrs: func(*resolverTest) string { return ` cacheDuration="PT1H"` },
+			expected:  "metadata has no validUntil",
 		},
-		"a validUntil in another namespace": {
-			attrs: func(rt *resolverTest) string { return ` xmlns:x="urn:x" x:` + strings.TrimSpace(rt.in(day)) },
-			err:   "metadata has no validUntil",
+		{
+			name:      "AValidUntilInAnotherNamespace",
+			haveAttrs: func(rt *resolverTest) string { return ` xmlns:x="urn:x" x:` + strings.TrimSpace(rt.in(day)) },
+			expected:  "metadata has no validUntil",
 		},
-		"validUntil in the past": {
-			attrs: func(rt *resolverTest) string { return rt.in(-time.Hour) },
-			err:   "metadata has expired",
+		{
+			name:      "ValidUntilInThePast",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(-time.Hour) },
+			expected:  "metadata has expired",
 		},
-		"validUntil the clock skew ago": {
-			attrs: func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew) },
-			err:   "metadata has expired",
+		{
+			name:      "ValidUntilTheClockSkewAgo",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew) },
+			expected:  "metadata has expired",
 		},
-		"validUntil within the clock skew": {
-			attrs: func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew + time.Second) },
+		{
+			name:      "ValidUntilWithinTheClockSkew",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew + time.Second) },
 		},
-		"validUntil now": {
-			attrs: func(rt *resolverTest) string { return rt.in(0) },
+		{
+			name:      "ValidUntilNow",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(0) },
 		},
-		"validUntil at the default": {
-			attrs: func(rt *resolverTest) string { return rt.in(14 * day) },
+		{
+			name:      "ValidUntilAtTheDefault",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(14 * day) },
 		},
-		"validUntil beyond the default, within the clock skew": {
-			attrs: func(rt *resolverTest) string { return rt.in(14*day + timeutil.DefaultMaxClockSkew) },
+		{
+			name:      "ValidUntilBeyondTheDefaultWithinTheClockSkew",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(14*day + timeutil.DefaultMaxClockSkew) },
 		},
-		"validUntil beyond the default and the clock skew": {
-			attrs: func(rt *resolverTest) string { return rt.in(14*day + timeutil.DefaultMaxClockSkew + time.Second) },
-			err:   "metadata is valid for longer than 336h0m0s",
+		{
+			name:      "ValidUntilBeyondTheDefaultAndTheClockSkew",
+			haveAttrs: func(rt *resolverTest) string { return rt.in(14*day + timeutil.DefaultMaxClockSkew + time.Second) },
+			expected:  "metadata is valid for longer than 336h0m0s",
 		},
-		"validUntil beyond MaxValidity": {
-			attrs:  func(rt *resolverTest) string { return rt.in(2 * day) },
-			source: saml.MetadataSource{MaxValidity: day},
-			err:    "metadata is valid for longer than 24h0m0s",
+		{
+			name:       "ValidUntilBeyondMaxValidity",
+			haveAttrs:  func(rt *resolverTest) string { return rt.in(2 * day) },
+			haveSource: saml.MetadataSource{MaxValidity: day},
+			expected:   "metadata is valid for longer than 24h0m0s",
 		},
-		"validUntil within MaxValidity": {
-			attrs:  func(rt *resolverTest) string { return rt.in(28 * day) },
-			source: saml.MetadataSource{MaxValidity: 28 * day},
+		{
+			name:       "ValidUntilWithinMaxValidity",
+			haveAttrs:  func(rt *resolverTest) string { return rt.in(28 * day) },
+			haveSource: saml.MetadataSource{MaxValidity: 28 * day},
 		},
-		"validUntil that isn't a time": {
-			attrs: func(*resolverTest) string { return ` validUntil="tomorrow"` },
-			err:   "invalid validUntil",
+		{
+			name:      "ValidUntilThatIsntATime",
+			haveAttrs: func(*resolverTest) string { return ` validUntil="tomorrow"` },
+			expected:  "invalid validUntil",
 		},
-		"no validUntil, allowed": {
-			attrs:  func(*resolverTest) string { return "" },
-			source: saml.MetadataSource{AllowMissingValidUntil: true},
+		{
+			name:       "NoValidUntilAllowed",
+			haveAttrs:  func(*resolverTest) string { return "" },
+			haveSource: saml.MetadataSource{AllowMissingValidUntil: true},
 		},
-		"validUntil in the past, with AllowMissingValidUntil": {
-			attrs:  func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew) },
-			source: saml.MetadataSource{AllowMissingValidUntil: true},
-			err:    "metadata has expired",
+		{
+			name:       "ValidUntilInThePastWithAllowMissingValidUntil",
+			haveAttrs:  func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew) },
+			haveSource: saml.MetadataSource{AllowMissingValidUntil: true},
+			expected:   "metadata has expired",
 		},
-		"validUntil too far, with AllowMissingValidUntil": {
-			attrs:  func(rt *resolverTest) string { return rt.in(15 * day) },
-			source: saml.MetadataSource{AllowMissingValidUntil: true},
-			err:    "metadata is valid for longer than",
+		{
+			name:       "ValidUntilTooFarWithAllowMissingValidUntil",
+			haveAttrs:  func(rt *resolverTest) string { return rt.in(15 * day) },
+			haveSource: saml.MetadataSource{AllowMissingValidUntil: true},
+			expected:   "metadata is valid for longer than",
 		},
 	}
 
-	for name, tc := range testCases {
+	for _, tc := range testCases {
 		for _, root := range []string{"EntitiesDescriptor", "EntityDescriptor"} {
-			t.Run(name+"/"+root+"/url", func(t *testing.T) {
+			t.Run(tc.name+"/"+root+"/URL", func(t *testing.T) {
 				rt := newResolverTest(t)
 
-				body := testGroup(tc.attrs(rt), sp1)
+				body := testGroup(tc.haveAttrs(rt), sp1)
 				if root == "EntityDescriptor" {
-					body = testSPRoot(sp1, tc.attrs(rt))
+					body = testSPRoot(sp1, tc.haveAttrs(rt))
 				}
 
 				tc := tc
-				if tc.err == "metadata has expired" {
-					tc.err = "signed metadata has expired"
+				if tc.expected == "metadata has expired" {
+					tc.expected = "signed metadata has expired"
 				}
 
 				server := newMetadataServer(t, signMetadataXML(t, body))
 
-				source := tc.source
+				source := tc.haveSource
 				source.URL, source.Verifier = server.URL, rt.verifier
 
 				resolver := rt.resolver(samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{source}})
-				checkValidity(t, resolver, tc.err)
+				checkValidity(t, resolver, tc.expected)
 			})
 
-			t.Run(name+"/"+root+"/file", func(t *testing.T) {
+			t.Run(tc.name+"/"+root+"/File", func(t *testing.T) {
 				rt := newResolverTest(t)
 
-				body := testGroup(tc.attrs(rt), sp1)
+				body := testGroup(tc.haveAttrs(rt), sp1)
 				if root == "EntityDescriptor" {
-					body = testSPRoot(sp1, tc.attrs(rt))
+					body = testSPRoot(sp1, tc.haveAttrs(rt))
 				}
 
-				source := tc.source
+				source := tc.haveSource
 				source.File = filepath.Join(t.TempDir(), "metadata.xml")
 
 				require.NoError(t, os.WriteFile(source.File, []byte(body), 0o600))
 
 				resolver := rt.resolver(samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{source}})
-				checkValidity(t, resolver, tc.err)
+				checkValidity(t, resolver, tc.expected)
 			})
 		}
 	}
@@ -932,7 +959,7 @@ func TestMetadataResolverConcurrentUse(t *testing.T) {
 			for range 200 {
 				metadata, err := resolver.GetServiceProvider(context.Background(), sp1)
 				if err != nil || metadata.GetEntityID() != sp1 {
-					t.Errorf("sp1 must always be served: %v", err)
+					assert.NoError(t, err, "sp1 must always be served")
 				}
 
 				_, _ = resolver.GetServiceProvider(context.Background(), sp2)
@@ -947,9 +974,7 @@ func TestMetadataResolverConcurrentUse(t *testing.T) {
 			for j := range 10 {
 				server.set(func(s *metadataServer) { s.body = bodies[(i+j)%2] })
 
-				if err := resolver.Refresh(context.Background()); err != nil {
-					t.Errorf("refresh: %v", err)
-				}
+				assert.NoError(t, resolver.Refresh(context.Background()))
 			}
 		})
 	}
@@ -1045,7 +1070,7 @@ func TestMetadataResolverCloseAbortsAFetch(t *testing.T) {
 	case err := <-closed:
 		assert.NoError(t, err)
 	case <-time.After(10 * time.Second):
-		t.Fatal("Close didn't return")
+		require.Fail(t, "Close didn't return")
 	}
 
 	assert.ErrorContains(t, resolver.Status()[0].Err, "context canceled")
@@ -1054,99 +1079,121 @@ func TestMetadataResolverCloseAbortsAFetch(t *testing.T) {
 func TestNewServiceProviderMetadataResolverRefuses(t *testing.T) {
 	verifier := newResolverTest(t).verifier
 
-	testCases := map[string]struct {
-		opts samlidp.ServiceProviderMetadataResolverOptions
-		err  string
+	testCases := []struct {
+		name     string
+		have     samlidp.ServiceProviderMetadataResolverOptions
+		expected string
 	}{
-		"no sources": {
-			err: "no metadata sources",
+		{
+			name:     "NoSources",
+			expected: "no metadata sources",
 		},
-		"neither a URL nor a file": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{}}},
-			err:  "metadata source 0 must have either a URL or a File",
+		{
+			name:     "NeitherAURLNorAFile",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{}}},
+			expected: "metadata source 0 must have either a URL or a File",
 		},
-		"a URL and a file": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/", File: "md.xml", Verifier: verifier}}},
-			err:  "metadata source 0 must have either a URL or a File",
+		{
+			name:     "AURLAndAFile",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/", File: "md.xml", Verifier: verifier}}},
+			expected: "metadata source 0 must have either a URL or a File",
 		},
-		"a URL with no verifier": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/"}}},
-			err:  "metadata source https://md.example.org/ must have a Verifier, or set AllowUnsigned",
+		{
+			name:     "AURLWithNoVerifier",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/"}}},
+			expected: "metadata source https://md.example.org/ must have a Verifier, or set AllowUnsigned",
 		},
-		"an unsigned URL that is not https": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "http://md.example.org/", AllowUnsigned: true}}},
-			err:  "metadata source http://md.example.org/ must be an https URL to be used without a signature",
+		{
+			name:     "AnUnsignedURLThatIsNotHTTPS",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "http://md.example.org/", AllowUnsigned: true}}},
+			expected: "metadata source http://md.example.org/ must be an https URL to be used without a signature",
 		},
-		"a verifier and AllowUnsigned": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/", Verifier: verifier, AllowUnsigned: true}}},
-			err:  "metadata source https://md.example.org/ has both a Verifier and AllowUnsigned",
+		{
+			name:     "AVerifierAndAllowUnsigned",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/", Verifier: verifier, AllowUnsigned: true}}},
+			expected: "metadata source https://md.example.org/ has both a Verifier and AllowUnsigned",
 		},
-		"a verifier with no certificates": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/", Verifier: &saml.MetadataVerifier{Clock: testClock{}}}}},
-			err:  "metadata source https://md.example.org/ has a Verifier with no certificates",
+		{
+			name:     "AVerifierWithNoCertificates",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "https://md.example.org/", Verifier: &saml.MetadataVerifier{Clock: testClock{}}}}},
+			expected: "metadata source https://md.example.org/ has a Verifier with no certificates",
 		},
-		"a URL of another scheme": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "file:///etc/passwd", Verifier: verifier}}},
-			err:  "metadata source file:///etc/passwd must be an absolute http or https URL",
+		{
+			name:     "AURLOfAnotherScheme",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "file:///etc/passwd", Verifier: verifier}}},
+			expected: "metadata source file:///etc/passwd must be an absolute http or https URL",
 		},
-		"a relative URL": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "/metadata", Verifier: verifier}}},
-			err:  "must be an absolute http or https URL",
+		{
+			name:     "ARelativeURL",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{URL: "/metadata", Verifier: verifier}}},
+			expected: "must be an absolute http or https URL",
 		},
-		"a negative MaxValidity": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxValidity: -time.Second}}},
-			err:  "metadata source md.xml has a negative MaxValidity",
+		{
+			name:     "ANegativeMaxValidity",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxValidity: -time.Second}}},
+			expected: "metadata source md.xml has a negative MaxValidity",
 		},
-		"the second source": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}, {}}},
-			err:  "metadata source 1 must have either a URL or a File",
+		{
+			name:     "TheSecondSource",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}, {}}},
+			expected: "metadata source 1 must have either a URL or a File",
 		},
-		"a minimum above the maximum": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}}, MinRefreshInterval: time.Hour, MaxRefreshInterval: time.Minute},
-			err:  "MinRefreshInterval is longer than MaxRefreshInterval",
+		{
+			name:     "AMinimumAboveTheMaximum",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}}, MinRefreshInterval: time.Hour, MaxRefreshInterval: time.Minute},
+			expected: "MinRefreshInterval is longer than MaxRefreshInterval",
 		},
-		"a negative interval": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}}, MinRefreshInterval: -time.Hour},
-			err:  "must not be negative",
+		{
+			name:     "ANegativeInterval",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}}, MinRefreshInterval: -time.Hour},
+			expected: "must not be negative",
 		},
-		"a jitter of one": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}}, RefreshJitter: 1},
-			err:  "RefreshJitter must be less than 1",
+		{
+			name:     "AJitterOfOne",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml"}}, RefreshJitter: 1},
+			expected: "RefreshJitter must be less than 1",
 		},
-		"a source with a negative interval": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxRefreshInterval: -time.Hour}}},
-			err:  "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
+		{
+			name:     "ASourceWithANegativeInterval",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxRefreshInterval: -time.Hour}}},
+			expected: "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
 		},
-		"a source with a negative timeout": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", FetchTimeout: -time.Second}}},
-			err:  "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
+		{
+			name:     "ASourceWithANegativeTimeout",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", FetchTimeout: -time.Second}}},
+			expected: "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
 		},
-		"a source with a negative size": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxSize: -1}}},
-			err:  "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
+		{
+			name:     "ASourceWithANegativeSize",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxSize: -1}}},
+			expected: "metadata source md.xml has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize",
 		},
-		"a source with a jitter of one": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", RefreshJitter: 1}}},
-			err:  "metadata source md.xml has a RefreshJitter that is not less than 1",
+		{
+			name:     "ASourceWithAJitterOfOne",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", RefreshJitter: 1}}},
+			expected: "metadata source md.xml has a RefreshJitter that is not less than 1",
 		},
-		"a source with a minimum above its maximum": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MinRefreshInterval: time.Hour, MaxRefreshInterval: time.Minute}}},
-			err:  "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
+		{
+			name:     "ASourceWithAMinimumAboveItsMaximum",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MinRefreshInterval: time.Hour, MaxRefreshInterval: time.Minute}}},
+			expected: "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
 		},
-		"a source with a maximum below the minimum of the resolver": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxRefreshInterval: time.Minute}}},
-			err:  "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
+		{
+			name:     "ASourceWithAMaximumBelowTheMinimumOfTheResolver",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MaxRefreshInterval: time.Minute}}},
+			expected: "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
 		},
-		"a source with a minimum above the maximum of the resolver": {
-			opts: samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MinRefreshInterval: 5 * time.Hour}}},
-			err:  "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
+		{
+			name:     "ASourceWithAMinimumAboveTheMaximumOfTheResolver",
+			have:     samlidp.ServiceProviderMetadataResolverOptions{Sources: []saml.MetadataSource{{File: "md.xml", MinRefreshInterval: 5 * time.Hour}}},
+			expected: "metadata source md.xml has a MinRefreshInterval longer than its MaxRefreshInterval",
 		},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			_, err := samlidp.NewServiceProviderMetadataResolver(tc.opts)
-			assert.ErrorContains(t, err, tc.err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := samlidp.NewServiceProviderMetadataResolver(tc.have)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

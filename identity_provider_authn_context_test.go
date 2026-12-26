@@ -23,52 +23,59 @@ func TestDefaultAuthnContextEnforcerDeclRefs(t *testing.T) {
 		return &RequestedAuthnContext{Comparison: comparison, AuthnContextDeclRefs: refs}
 	}
 
-	for name, tc := range map[string]struct {
-		requested *RequestedAuthnContext
-		session   Session
-		ok        bool
+	testCases := []struct {
+		name          string
+		haveRequested *RequestedAuthnContext
+		haveSession   Session
+		expected      bool
 	}{
-		"exact":                            {declRefs("", testDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
-		"any one listed":                   {declRefs("", otherDeclRef, testDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
-		"another declaration":              {declRefs(AuthnContextComparisonExact, otherDeclRef), Session{AuthnContextDeclRef: testDeclRef}, false},
-		"session without a declaration":    {declRefs("", testDeclRef), Session{AuthnContextClassRef: strongClass}, false},
-		"kinds do not cross":               {declRefs("", strongClass), Session{AuthnContextClassRef: strongClass}, false},
-		"minimum":                          {declRefs(AuthnContextComparisonMinimum, testDeclRef), Session{AuthnContextDeclRef: otherDeclRef}, true},
-		"minimum, equal strength":          {declRefs(AuthnContextComparisonMinimum, testDeclRef), Session{AuthnContextDeclRef: equalDeclRef}, true},
-		"minimum, equal strength reversed": {declRefs(AuthnContextComparisonMinimum, equalDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
-		"minimum, both unranked":           {declRefs(AuthnContextComparisonMinimum, "urn:example:unranked:a"), Session{AuthnContextDeclRef: "urn:example:unranked:b"}, false},
-		"maximum, equal strength":          {declRefs(AuthnContextComparisonMaximum, testDeclRef), Session{AuthnContextDeclRef: equalDeclRef}, true},
-		"maximum, equal strength reversed": {declRefs(AuthnContextComparisonMaximum, equalDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
-		"maximum, both unranked":           {declRefs(AuthnContextComparisonMaximum, "urn:example:unranked:a"), Session{AuthnContextDeclRef: "urn:example:unranked:b"}, false},
-		"better, equal strength":           {declRefs(AuthnContextComparisonBetter, testDeclRef), Session{AuthnContextDeclRef: equalDeclRef}, false},
-		"better, equal strength reversed":  {declRefs(AuthnContextComparisonBetter, equalDeclRef), Session{AuthnContextDeclRef: testDeclRef}, false},
-		"better, both unranked":            {declRefs(AuthnContextComparisonBetter, "urn:example:unranked:a"), Session{AuthnContextDeclRef: "urn:example:unranked:b"}, false},
-		"better, equal":                    {declRefs(AuthnContextComparisonBetter, testDeclRef), Session{AuthnContextDeclRef: testDeclRef}, false},
-		"empty declaration requested":      {declRefs("", ""), Session{AuthnContextClassRef: strongClass}, false},
-		"class requested of a declaration-only session": {
+		{"Exact", declRefs("", testDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
+		{"AnyOneListed", declRefs("", otherDeclRef, testDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
+		{"AnotherDeclaration", declRefs(AuthnContextComparisonExact, otherDeclRef), Session{AuthnContextDeclRef: testDeclRef}, false},
+		{"SessionWithoutADeclaration", declRefs("", testDeclRef), Session{AuthnContextClassRef: strongClass}, false},
+		{"KindsDoNotCross", declRefs("", strongClass), Session{AuthnContextClassRef: strongClass}, false},
+		{"Minimum", declRefs(AuthnContextComparisonMinimum, testDeclRef), Session{AuthnContextDeclRef: otherDeclRef}, true},
+		{"MinimumEqualStrength", declRefs(AuthnContextComparisonMinimum, testDeclRef), Session{AuthnContextDeclRef: equalDeclRef}, true},
+		{"MinimumEqualStrengthReversed", declRefs(AuthnContextComparisonMinimum, equalDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
+		{"MinimumBothUnranked", declRefs(AuthnContextComparisonMinimum, "urn:example:unranked:a"), Session{AuthnContextDeclRef: "urn:example:unranked:b"}, false},
+		{"MaximumEqualStrength", declRefs(AuthnContextComparisonMaximum, testDeclRef), Session{AuthnContextDeclRef: equalDeclRef}, true},
+		{"MaximumEqualStrengthReversed", declRefs(AuthnContextComparisonMaximum, equalDeclRef), Session{AuthnContextDeclRef: testDeclRef}, true},
+		{"MaximumBothUnranked", declRefs(AuthnContextComparisonMaximum, "urn:example:unranked:a"), Session{AuthnContextDeclRef: "urn:example:unranked:b"}, false},
+		{"BetterEqualStrength", declRefs(AuthnContextComparisonBetter, testDeclRef), Session{AuthnContextDeclRef: equalDeclRef}, false},
+		{"BetterEqualStrengthReversed", declRefs(AuthnContextComparisonBetter, equalDeclRef), Session{AuthnContextDeclRef: testDeclRef}, false},
+		{"BetterBothUnranked", declRefs(AuthnContextComparisonBetter, "urn:example:unranked:a"), Session{AuthnContextDeclRef: "urn:example:unranked:b"}, false},
+		{"BetterEqual", declRefs(AuthnContextComparisonBetter, testDeclRef), Session{AuthnContextDeclRef: testDeclRef}, false},
+		{"EmptyDeclarationRequested", declRefs("", ""), Session{AuthnContextClassRef: strongClass}, false},
+		{
+			"ClassRequestedOfADeclarationOnlySession",
 			&RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}},
 			Session{AuthnContextDeclRef: testDeclRef},
 			false,
 		},
-		"class requested of a session with both": {
+		{
+			"ClassRequestedOfASessionWithBoth",
 			&RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}},
 			Session{AuthnContextClassRef: strongClass, AuthnContextDeclRef: testDeclRef},
 			true,
 		},
-		"both kinds requested": {
+		{
+			"BothKindsRequested",
 			&RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}, AuthnContextDeclRefs: []string{testDeclRef}},
 			Session{AuthnContextClassRef: strongClass, AuthnContextDeclRef: testDeclRef},
 			false,
 		},
-		"empty class requested": {
+		{
+			"EmptyClassRequested",
 			&RequestedAuthnContext{AuthnContextClassRefs: []string{""}},
 			Session{AuthnContextDeclRef: testDeclRef},
 			false,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := enforcer.SatisfiesAuthnContext(context.Background(), nil, tc.requested, &tc.session)
-			if tc.ok {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := enforcer.SatisfiesAuthnContext(context.Background(), nil, tc.haveRequested, &tc.haveSession)
+			if tc.expected {
 				assert.NoError(t, err)
 			} else {
 				assert.Error(t, err)
@@ -117,20 +124,25 @@ func TestRequestedAuthnContextKeepsEveryReference(t *testing.T) {
 }
 
 func TestRequestedAuthnContextElement(t *testing.T) {
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name      string
 		requested RequestedAuthnContext
 		expected  string
 	}{
-		"classes": {
+		{
+			"Classes",
 			RequestedAuthnContext{Comparison: AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{"a", "b"}},
 			`<samlp:RequestedAuthnContext Comparison="minimum"><saml:AuthnContextClassRef>a</saml:AuthnContextClassRef><saml:AuthnContextClassRef>b</saml:AuthnContextClassRef></samlp:RequestedAuthnContext>`,
 		},
-		"declarations without comparison": {
+		{
+			"DeclarationsWithoutComparison",
 			RequestedAuthnContext{AuthnContextDeclRefs: []string{"c"}},
 			`<samlp:RequestedAuthnContext><saml:AuthnContextDeclRef>c</saml:AuthnContextDeclRef></samlp:RequestedAuthnContext>`,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			doc := etree.NewDocument()
 			doc.SetRoot(tc.requested.Element())
 			x, err := doc.WriteToBytes()

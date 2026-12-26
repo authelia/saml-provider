@@ -18,34 +18,35 @@ func TestAuthnContextClassConstants(t *testing.T) {
 	const prefix = "urn:oasis:names:tc:SAML:2.0:ac:classes:"
 
 	testCases := []struct {
-		constant string
-		suffix   string
+		name     string
+		have     string
+		expected string
 	}{
-		{AuthnContextClassInternetProtocol, "InternetProtocol"},
-		{AuthnContextClassInternetProtocolPassword, "InternetProtocolPassword"},
-		{AuthnContextClassKerberos, "Kerberos"},
-		{AuthnContextClassMobileOneFactorUnregistered, "MobileOneFactorUnregistered"},
-		{AuthnContextClassMobileTwoFactorUnregistered, "MobileTwoFactorUnregistered"},
-		{AuthnContextClassMobileOneFactorContract, "MobileOneFactorContract"},
-		{AuthnContextClassMobileTwoFactorContract, "MobileTwoFactorContract"},
-		{AuthnContextClassPassword, "Password"},
-		{AuthnContextClassPasswordProtectedTransport, "PasswordProtectedTransport"},
-		{AuthnContextClassPreviousSession, "PreviousSession"},
-		{AuthnContextClassX509, "X509"},
-		{AuthnContextClassPGP, "PGP"},
-		{AuthnContextClassSPKI, "SPKI"},
-		{AuthnContextClassXMLDSig, "XMLDSig"},
-		{AuthnContextClassSmartcard, "Smartcard"},
-		{AuthnContextClassSmartcardPKI, "SmartcardPKI"},
-		{AuthnContextClassSoftwarePKI, "SoftwarePKI"},
-		{AuthnContextClassTelephony, "Telephony"},
-		{AuthnContextClassNomadTelephony, "NomadTelephony"},
-		{AuthnContextClassPersonalTelephony, "PersonalTelephony"},
-		{AuthnContextClassAuthenticatedTelephony, "AuthenticatedTelephony"},
-		{AuthnContextClassSecureRemotePassword, "SecureRemotePassword"},
-		{AuthnContextClassTLSClient, "TLSClient"},
-		{AuthnContextClassTimeSyncToken, "TimeSyncToken"},
-		{AuthnContextClassUnspecified, "unspecified"},
+		{"InternetProtocol", AuthnContextClassInternetProtocol, "InternetProtocol"},
+		{"InternetProtocolPassword", AuthnContextClassInternetProtocolPassword, "InternetProtocolPassword"},
+		{"Kerberos", AuthnContextClassKerberos, "Kerberos"},
+		{"MobileOneFactorUnregistered", AuthnContextClassMobileOneFactorUnregistered, "MobileOneFactorUnregistered"},
+		{"MobileTwoFactorUnregistered", AuthnContextClassMobileTwoFactorUnregistered, "MobileTwoFactorUnregistered"},
+		{"MobileOneFactorContract", AuthnContextClassMobileOneFactorContract, "MobileOneFactorContract"},
+		{"MobileTwoFactorContract", AuthnContextClassMobileTwoFactorContract, "MobileTwoFactorContract"},
+		{"Password", AuthnContextClassPassword, "Password"},
+		{"PasswordProtectedTransport", AuthnContextClassPasswordProtectedTransport, "PasswordProtectedTransport"},
+		{"PreviousSession", AuthnContextClassPreviousSession, "PreviousSession"},
+		{"X509", AuthnContextClassX509, "X509"},
+		{"PGP", AuthnContextClassPGP, "PGP"},
+		{"SPKI", AuthnContextClassSPKI, "SPKI"},
+		{"XMLDSig", AuthnContextClassXMLDSig, "XMLDSig"},
+		{"Smartcard", AuthnContextClassSmartcard, "Smartcard"},
+		{"SmartcardPKI", AuthnContextClassSmartcardPKI, "SmartcardPKI"},
+		{"SoftwarePKI", AuthnContextClassSoftwarePKI, "SoftwarePKI"},
+		{"Telephony", AuthnContextClassTelephony, "Telephony"},
+		{"NomadTelephony", AuthnContextClassNomadTelephony, "NomadTelephony"},
+		{"PersonalTelephony", AuthnContextClassPersonalTelephony, "PersonalTelephony"},
+		{"AuthenticatedTelephony", AuthnContextClassAuthenticatedTelephony, "AuthenticatedTelephony"},
+		{"SecureRemotePassword", AuthnContextClassSecureRemotePassword, "SecureRemotePassword"},
+		{"TLSClient", AuthnContextClassTLSClient, "TLSClient"},
+		{"TimeSyncToken", AuthnContextClassTimeSyncToken, "TimeSyncToken"},
+		{"Unspecified", AuthnContextClassUnspecified, "unspecified"},
 	}
 
 	assert.Len(t, testCases, 25)
@@ -53,11 +54,11 @@ func TestAuthnContextClassConstants(t *testing.T) {
 	seen := map[string]bool{}
 
 	for _, tc := range testCases {
-		t.Run(tc.suffix, func(t *testing.T) {
-			assert.Equal(t, prefix+tc.suffix, tc.constant)
-			assert.False(t, seen[tc.constant], "repeated value")
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, prefix+tc.expected, tc.have)
+			assert.False(t, seen[tc.have], "repeated value")
 
-			seen[tc.constant] = true
+			seen[tc.have] = true
 		})
 	}
 }

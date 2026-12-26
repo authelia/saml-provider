@@ -106,13 +106,18 @@ func TestIDPEntityIDInArtifactSourceID(t *testing.T) {
 }
 
 func TestIDPRefusesInvalidEntityID(t *testing.T) {
-	for name, entityID := range map[string]string{
-		"relative":   "idp",
-		"whitespace": "urn:example: idp",
-		"too long":   "urn:example:" + strings.Repeat("a", 256-len("urn:example:")+1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			test, req := entityIDRequest(t, entityID)
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Relative", have: "idp"},
+		{name: "Whitespace", have: "urn:example: idp"},
+		{name: "TooLong", have: "urn:example:" + strings.Repeat("a", 256-len("urn:example:")+1)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, req := entityIDRequest(t, tc.have)
 
 			w := httptest.NewRecorder()
 			test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, test.Config().MetadataURL.String(), nil))

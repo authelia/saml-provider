@@ -132,24 +132,27 @@ func TestSPRefusesToSendOnSimpleSign(t *testing.T) {
 }
 
 func TestSPSimpleSignLogoutResponse(t *testing.T) {
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		response func(*saml.LogoutResponse)
 		form     func(form url.Values)
 		expected *saml.StatusError
 	}{
-		"valid":              {},
-		"another RelayState": {form: func(form url.Values) { form.Set("RelayState", "other") }, expected: saml.ErrInvalidSignature},
-		"no SigAlg":          {form: func(form url.Values) { form.Del("SigAlg") }, expected: saml.ErrInvalidSignature},
-		"no Signature":       {form: func(form url.Values) { form.Del("Signature") }, expected: saml.ErrInvalidSignature},
-		"neither":            {form: func(form url.Values) { form.Del("Signature"); form.Del("SigAlg") }, expected: saml.ErrSignatureRequired},
-		"no Destination":     {response: func(r *saml.LogoutResponse) { r.Destination = "" }, expected: saml.ErrDestinationMismatch},
-		"to another request": {response: func(r *saml.LogoutResponse) { r.InResponseTo = "id-other" }, expected: saml.ErrInResponseToMismatch},
-		"not valid in itself": {response: func(r *saml.LogoutResponse) {
+		{name: "Valid"},
+		{name: "AnotherRelayState", form: func(form url.Values) { form.Set("RelayState", "other") }, expected: saml.ErrInvalidSignature},
+		{name: "NoSigAlg", form: func(form url.Values) { form.Del("SigAlg") }, expected: saml.ErrInvalidSignature},
+		{name: "NoSignature", form: func(form url.Values) { form.Del("Signature") }, expected: saml.ErrInvalidSignature},
+		{name: "Neither", form: func(form url.Values) { form.Del("Signature"); form.Del("SigAlg") }, expected: saml.ErrSignatureRequired},
+		{name: "NoDestination", response: func(r *saml.LogoutResponse) { r.Destination = "" }, expected: saml.ErrDestinationMismatch},
+		{name: "ToAnotherRequest", response: func(r *saml.LogoutResponse) { r.InResponseTo = "id-other" }, expected: saml.ErrInResponseToMismatch},
+		{name: "NotValidInItself", response: func(r *saml.LogoutResponse) {
 			r.Signature = etree.NewElement("ds:Signature")
 			r.Signature.CreateAttr("xmlns:ds", dsig.Namespace)
 		}, expected: saml.ErrInvalidSignature},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
 
 			response, err := withoutSignatures(*peer).MakeLogoutResponse(context.Background(), spConfig(&test.SP).SloURL.String(), "id-request")
@@ -177,15 +180,18 @@ func TestSPSimpleSignLogoutResponse(t *testing.T) {
 }
 
 func TestSPSimpleSignLogoutRequestWithOneInvalidSignature(t *testing.T) {
-	for name, tc := range map[string]struct {
-		message bool
-		form    bool
+	testCases := []struct {
+		name        string
+		haveMessage bool
+		haveForm    bool
 	}{
-		"both valid":      {true, true},
-		"invalid message": {false, true},
-		"invalid form":    {true, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"BothValid", true, true},
+		{"InvalidMessage", false, true},
+		{"InvalidForm", true, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
 			other := *cloneSP(peer)
 			otherSP := serviceProviderWithOtherKey(t, test)
@@ -193,11 +199,11 @@ func TestSPSimpleSignLogoutRequestWithOneInvalidSignature(t *testing.T) {
 
 			signers := map[bool]*Provider{true: peer, false: &other}
 			request := idpLogoutRequest(test)
-			require.NoError(t, signers[tc.message].SignLogoutRequest(context.Background(), request))
-			form := simpleSignedForm(t, signers[tc.form], "SAMLRequest", elementXML(t, request.Element()), "relay")
+			require.NoError(t, signers[tc.haveMessage].SignLogoutRequest(context.Background(), request))
+			form := simpleSignedForm(t, signers[tc.haveForm], "SAMLRequest", elementXML(t, request.Element()), "relay")
 
 			_, answered, err := receiveLogoutRequest(t, test, postForm(spConfig(&test.SP).SloURL.String(), form), nil)
-			if tc.message && tc.form {
+			if tc.haveMessage && tc.haveForm {
 				require.NoError(t, err)
 
 				return

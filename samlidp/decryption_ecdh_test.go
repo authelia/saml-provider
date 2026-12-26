@@ -39,35 +39,38 @@ func TestIDPCheckECEncryptionKeys(t *testing.T) {
 	p256ECDH, err := p256.ECDH()
 	require.NoError(t, err)
 
-	for name, tc := range map[string]struct {
-		cert *x509.Certificate
-		key  crypto.PrivateKey
-		err  string
+	testCases := []struct {
+		name     string
+		haveCert *x509.Certificate
+		haveKey  crypto.PrivateKey
+		expected string
 	}{
-		"ecdsa key":                   {p256Cert, p256, ""},
-		"ecdh key":                    {p256Cert, p256ECDH, ""},
-		"key agreer":                  {p256Cert, &hsmKeyAgreer{key: p256}, ""},
-		"P-521 without key usage":     {p521Cert, p521, ""},
-		"another key":                 {p256Cert, other, "the private key is not that of the certificate"},
-		"another key agreer":          {p256Cert, &hsmKeyAgreer{key: other}, "the private key is not that of the certificate"},
-		"P-224":                       {p224Cert, p224, "not on P-256, P-384 or P-521"},
-		"signing only":                {signingCert, signing, "does not include key agreement"},
-		"nil ecdsa key":               {p256Cert, (*ecdsa.PrivateKey)(nil), "must be set together"},
-		"nil ecdh key":                {p256Cert, (*ecdh.PrivateKey)(nil), "must be set together"},
-		"something that is not a key": {p256Cert, "key", "must be an *ecdsa.PrivateKey or an xmlenc.KeyAgreer"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"ECDSAKey", p256Cert, p256, ""},
+		{"ECDHKey", p256Cert, p256ECDH, ""},
+		{"KeyAgreer", p256Cert, &hsmKeyAgreer{key: p256}, ""},
+		{"P521WithoutKeyUsage", p521Cert, p521, ""},
+		{"AnotherKey", p256Cert, other, "the private key is not that of the certificate"},
+		{"AnotherKeyAgreer", p256Cert, &hsmKeyAgreer{key: other}, "the private key is not that of the certificate"},
+		{"P224", p224Cert, p224, "not on P-256, P-384 or P-521"},
+		{"SigningOnly", signingCert, signing, "does not include key agreement"},
+		{"NilECDSAKey", p256Cert, (*ecdsa.PrivateKey)(nil), "must be set together"},
+		{"NilECDHKey", p256Cert, (*ecdh.PrivateKey)(nil), "must be set together"},
+		{"SomethingThatIsNotAKey", p256Cert, "key", "must be an *ecdsa.PrivateKey or an xmlenc.KeyAgreer"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.Config().EncryptionCertificate, test.Config().EncryptionKey = tc.cert, tc.key
+			test.Config().EncryptionCertificate, test.Config().EncryptionKey = tc.haveCert, tc.haveKey
 
 			err := test.IDP.CheckEncryptionKeys(context.Background())
-			if tc.err == "" {
+			if tc.expected == "" {
 				require.NoError(t, err)
 
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }
@@ -113,9 +116,14 @@ func TestSPEncryptsToECKeyOfIDP(t *testing.T) {
 	ecdhKey, err := key.ECDH()
 	require.NoError(t, err)
 
-	for name, private := range map[string]crypto.PrivateKey{"ecdsa": key, "ecdh": ecdhKey, "key agreer": &hsmKeyAgreer{key: key}} {
-		t.Run(name, func(t *testing.T) {
-			test := ecdhIDP(t, private, cert)
+	testCases := []struct {
+		name string
+		have crypto.PrivateKey
+	}{{name: "ECDSA", have: key}, {name: "ECDH", have: ecdhKey}, {name: "KeyAgreer", have: &hsmKeyAgreer{key: key}}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := ecdhIDP(t, tc.have, cert)
 			spConfig(&test.SP).EncryptNameID = true
 
 			request, err := test.SP.MakeLogoutRequest(context.Background(), "https://idp.example.com/saml/slo", "alice")
@@ -127,7 +135,7 @@ func TestSPEncryptsToECKeyOfIDP(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, nameID.Value, "alice")
 
-			if agreer, ok := private.(*hsmKeyAgreer); ok {
+			if agreer, ok := tc.have.(*hsmKeyAgreer); ok {
 				assert.Equal(t, agreer.calls, 1)
 			}
 		})
@@ -141,19 +149,24 @@ func TestIDPDecryptsWithRSAAndECKeysTogether(t *testing.T) {
 	ecAgreer := &hsmKeyAgreer{key: ecKey}
 	rsaDecrypter := &countingDecrypter{key: encryptionTestKeys()[0]}
 
-	for name, configure := range map[string]func(*Provider){
-		"ec published": func(idp *Provider) {
+	testCases := []struct {
+		name string
+		have func(*Provider)
+	}{
+		{name: "ECPublished", have: func(idp *Provider) {
 			idpConfig(idp).EncryptionCertificate, idpConfig(idp).EncryptionKey = ecCert, ecAgreer
 			idpConfig(idp).DecryptionKeys = []saml.DecryptionKey{{Certificate: rsaPair.Certificate, Key: rsaDecrypter}}
-		},
-		"rsa published": func(idp *Provider) {
+		}},
+		{name: "RSAPublished", have: func(idp *Provider) {
 			idpConfig(idp).EncryptionCertificate, idpConfig(idp).EncryptionKey = rsaPair.Certificate, rsaDecrypter
 			idpConfig(idp).DecryptionKeys = []saml.DecryptionKey{{Certificate: ecCert, Key: ecAgreer}}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			configure(&test.IDP)
+			tc.have(&test.IDP)
 			require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
 
 			for _, cert := range []*x509.Certificate{ecCert, rsaPair.Certificate} {
@@ -210,44 +223,48 @@ func TestIDPChoosesECKeyByRecipientKeyInfo(t *testing.T) {
 func TestIDPRefusesECDHItDoesNotAllow(t *testing.T) {
 	key, cert := ecEncryptionPair(t, elliptic.P256(), 0)
 
-	for name, tc := range map[string]struct {
-		configure func(*Provider)
-		mutate    func(encryptedKey *etree.Element)
-		err       string
+	testCases := []struct {
+		name          string
+		haveConfigure func(*Provider)
+		haveMutate    func(encryptedKey *etree.Element)
+		expected      string
 	}{
-		"key wrap the identity provider excludes": {
+		{
+			"KeyWrapTheIdentityProviderExcludes",
 			func(idp *Provider) { idpConfig(idp).KeyWrapMethods = []string{kwAES128} }, nil,
 			`the key wrap algorithm "http://www.w3.org/2001/04/xmlenc#kw-aes256" is not allowed`,
 		},
-		"sha-1 key derivation": {nil, func(k *etree.Element) {
+		{"SHA1KeyDerivation", nil, func(k *etree.Element) {
 			k.FindElement(".//ConcatKDFParams/DigestMethod").CreateAttr("Algorithm", digestSHA1)
 		}, "the key derivation digest"},
-		"another key derivation": {nil, func(k *etree.Element) {
+		{"AnotherKeyDerivation", nil, func(k *etree.Element) {
 			k.FindElement(".//KeyDerivationMethod").CreateAttr("Algorithm", "http://www.w3.org/2009/xmlenc11#pbkdf2")
 		}, "does not derive its key with ConcatKDF"},
-		"another key agreement": {nil, func(k *etree.Element) {
+		{"AnotherKeyAgreement", nil, func(k *etree.Element) {
 			k.FindElement(".//AgreementMethod").CreateAttr("Algorithm", "http://www.w3.org/2009/xmlenc11#dh-es")
 		}, "the key agreement algorithm"},
-		"no key agreement": {nil, func(k *etree.Element) {
+		{"NoKeyAgreement", nil, func(k *etree.Element) {
 			k.RemoveChild(k.FindElement("./KeyInfo"))
 		}, "not agreed with this entity"},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := ecdhIDP(t, key, cert)
 
 			encryptedID, err := encrypterToIDPKey(t, test, cert).EncryptNameID(&testEncryptedNameID)
 			require.NoError(t, err)
 
-			if tc.configure != nil {
-				tc.configure(&test.IDP)
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(&test.IDP)
 			}
 
-			if tc.mutate != nil {
-				tc.mutate(encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey"))
+			if tc.haveMutate != nil {
+				tc.haveMutate(encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey"))
 			}
 
 			_, err = decryptAtIDP(t, test, encryptedID)
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

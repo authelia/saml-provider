@@ -41,7 +41,7 @@ func TestECPEndToEnd(t *testing.T) {
 
 	assertion, err := sp.ParseXMLResponse(context.Background(), responseXML, []string{request.ID}, spConfig(sp).AcsURL)
 	if invalid, ok := errors.AsType[*samlsp.InvalidResponseError](err); ok {
-		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
+		require.NoError(t, invalid.PrivateErr, "the service provider refused the response")
 	}
 
 	require.NoError(t, err)

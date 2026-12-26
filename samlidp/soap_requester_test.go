@@ -25,41 +25,44 @@ import (
 )
 
 func TestVerifySOAPRequesterTransportAuthentication(t *testing.T) {
-	for name, tc := range map[string]struct {
-		authenticator *testSOAPRequesterAuthenticator
-		signed        bool
-		forged        bool
-		issuer        string
-		err           error
-		called        bool
+	testCases := []struct {
+		name              string
+		haveAuthenticator *testSOAPRequesterAuthenticator
+		haveSigned        bool
+		haveForged        bool
+		haveIssuer        string
+		expectedErr       error
+		expectedCalled    bool
 	}{
-		"no authenticator":         {err: saml.ErrSignatureRequired},
-		"accepted":                 {authenticator: &testSOAPRequesterAuthenticator{accept: true}, called: true},
-		"refused":                  {authenticator: &testSOAPRequesterAuthenticator{}, err: saml.ErrSignatureRequired, called: true},
-		"failed":                   {authenticator: &testSOAPRequesterAuthenticator{err: errors.New("boom")}, err: saml.ErrServerError, called: true},
-		"signed is verified":       {authenticator: &testSOAPRequesterAuthenticator{accept: true}, signed: true},
-		"signed with another key":  {authenticator: &testSOAPRequesterAuthenticator{accept: true}, signed: true, forged: true, err: saml.ErrInvalidSignature},
-		"unknown service provider": {authenticator: &testSOAPRequesterAuthenticator{accept: true}, issuer: "https://stranger.example.com/metadata", err: saml.ErrUnknownServiceProvider},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "NoAuthenticator", expectedErr: saml.ErrSignatureRequired},
+		{name: "Accepted", haveAuthenticator: &testSOAPRequesterAuthenticator{accept: true}, expectedCalled: true},
+		{name: "Refused", haveAuthenticator: &testSOAPRequesterAuthenticator{}, expectedErr: saml.ErrSignatureRequired, expectedCalled: true},
+		{name: "Failed", haveAuthenticator: &testSOAPRequesterAuthenticator{err: errors.New("boom")}, expectedErr: saml.ErrServerError, expectedCalled: true},
+		{name: "SignedIsVerified", haveAuthenticator: &testSOAPRequesterAuthenticator{accept: true}, haveSigned: true},
+		{name: "SignedWithAnotherKey", haveAuthenticator: &testSOAPRequesterAuthenticator{accept: true}, haveSigned: true, haveForged: true, expectedErr: saml.ErrInvalidSignature},
+		{name: "UnknownServiceProvider", haveAuthenticator: &testSOAPRequesterAuthenticator{accept: true}, haveIssuer: "https://stranger.example.com/metadata", expectedErr: saml.ErrUnknownServiceProvider},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
 
-			if tc.authenticator != nil {
-				test.Config().SOAPRequesterAuthenticator = tc.authenticator
+			if tc.haveAuthenticator != nil {
+				test.Config().SOAPRequesterAuthenticator = tc.haveAuthenticator
 			}
 
 			sp := *cloneSP(&test.SP)
-			if !tc.signed {
+			if !tc.haveSigned {
 				spConfig(&sp).SignatureMethod = ""
 				spConfig(&sp).SendUnsignedAuthnRequests = true
 			}
 
-			if tc.forged {
+			if tc.haveForged {
 				spConfig(&sp).Key, spConfig(&sp).Certificate = propagationServiceProviderKey(t)
 			}
 
-			if tc.issuer != "" {
-				spConfig(&sp).MetadataURL = mustParseURL(tc.issuer)
+			if tc.haveIssuer != "" {
+				spConfig(&sp).MetadataURL = mustParseURL(tc.haveIssuer)
 			}
 
 			el := soapRequesterTestMessage(t, &sp)
@@ -67,12 +70,12 @@ func TestVerifySOAPRequesterTransportAuthentication(t *testing.T) {
 
 			metadata, verified, err := test.IDP.verifySOAPRequester(r, el, spConfig(&sp).MetadataURL.String())
 
-			if tc.authenticator != nil {
-				assert.Equal(t, tc.authenticator.calls > 0, tc.called)
+			if tc.haveAuthenticator != nil {
+				assert.Equal(t, tc.haveAuthenticator.calls > 0, tc.expectedCalled)
 			}
 
-			if tc.err != nil {
-				assert.True(t, errors.Is(err, tc.err), "err: %v", err)
+			if tc.expectedErr != nil {
+				assert.True(t, errors.Is(err, tc.expectedErr), "err: %v", err)
 				assert.Nil(t, metadata)
 				assert.Nil(t, verified)
 
@@ -84,9 +87,9 @@ func TestVerifySOAPRequesterTransportAuthentication(t *testing.T) {
 			require.NotNil(t, verified)
 			assert.Equal(t, verified.SelectAttrValue("ID", ""), el.SelectAttrValue("ID", ""))
 
-			if tc.called {
-				assert.Equal(t, tc.authenticator.metadata.EntityID, spConfig(&test.SP).MetadataURL.String())
-				assert.Equal(t, tc.authenticator.request, r)
+			if tc.expectedCalled {
+				assert.Equal(t, tc.haveAuthenticator.metadata.EntityID, spConfig(&test.SP).MetadataURL.String())
+				assert.Equal(t, tc.haveAuthenticator.request, r)
 			}
 		})
 	}
@@ -132,54 +135,65 @@ func TestTLSClientCertificateAuthenticator(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 	_, otherCertificate := propagationServiceProviderKey(t)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name          string
 		authenticator TLSClientCertificateAuthenticator
 		tls           *tls.ConnectionState
 		metadata      func() *saml.EntityDescriptor
 		expected      bool
 		err           bool
 	}{
-		"no TLS": {
+		{
+			name:          "NoTLS",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 		},
-		"no client certificate": {
+		{
+			name:          "NoClientCertificate",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{},
 		},
-		"matching certificate": {
+		{
+			name:          "MatchingCertificate",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			expected:      true,
 		},
-		"matching certificate whose key is weak": {
+		{
+			name:          "MatchingCertificateWhoseKeyIsWeak",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 		},
-		"matching certificate in its validity period": {
+		{
+			name:          "MatchingCertificateInItsValidityPeriod",
 			authenticator: TLSClientCertificateAuthenticator{Clock: saml.FixedClock(test.SPCertificate.NotBefore.Add(time.Hour)), SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			expected:      true,
 		},
-		"matching certificate that has expired": {
+		{
+			name:          "MatchingCertificateThatHasExpired",
 			authenticator: TLSClientCertificateAuthenticator{Clock: saml.FixedClock(test.SPCertificate.NotAfter.Add(time.Hour)), SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 		},
-		"another certificate": {
+		{
+			name:          "AnotherCertificate",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{otherCertificate}},
 		},
-		"only the leaf is matched": {
+		{
+			name:          "OnlyTheLeafIsMatched",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{otherCertificate, test.SPCertificate}},
 		},
-		"encryption key": {
+		{
+			name:          "EncryptionKey",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata: func() *saml.EntityDescriptor {
 				return soapRequesterTestMetadata(saml.KeyDescriptor{Use: "encryption", KeyInfo: soapRequesterTestKeyInfo(test.SPCertificate.Raw)})
 			},
 		},
-		"key without a use": {
+		{
+			name:          "KeyWithoutAUse",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata: func() *saml.EntityDescriptor {
@@ -187,7 +201,8 @@ func TestTLSClientCertificateAuthenticator(t *testing.T) {
 			},
 			expected: true,
 		},
-		"malformed certificate in metadata": {
+		{
+			name:          "MalformedCertificateInMetadata",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata: func() *saml.EntityDescriptor {
@@ -195,13 +210,16 @@ func TestTLSClientCertificateAuthenticator(t *testing.T) {
 			},
 			err: true,
 		},
-		"no metadata": {
+		{
+			name:          "NoMetadata",
 			authenticator: TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer},
 			tls:           &tls.ConnectionState{PeerCertificates: []*x509.Certificate{test.SPCertificate}},
 			metadata:      func() *saml.EntityDescriptor { return nil },
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			metadata := test.SP.Metadata(context.Background())
 			if tc.metadata != nil {
 				metadata = tc.metadata()
@@ -254,7 +272,7 @@ func soapRequesterTestMetadata(keyDescriptor saml.KeyDescriptor) *saml.EntityDes
 	return &saml.EntityDescriptor{
 		EntityID: "https://sp.example.com/saml2/metadata",
 		SPSSODescriptors: []saml.SPSSODescriptor{{
-			SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: []saml.KeyDescriptor{keyDescriptor}}},
+			KeyDescriptors: []saml.KeyDescriptor{keyDescriptor},
 		}},
 	}
 }

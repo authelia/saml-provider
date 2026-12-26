@@ -37,29 +37,32 @@ func TestCurrentMetadata(t *testing.T) {
 
 	zero := time.Time{}
 
-	for name, tc := range map[string]struct {
-		entity      time.Time
-		descriptors []saml.SPSSODescriptor
-		locations   []string
+	testCases := []struct {
+		name            string
+		haveEntity      time.Time
+		haveDescriptors []saml.SPSSODescriptor
+		expected        []string
 	}{
-		"no expiry":              {descriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}, locations: []string{"a"}},
-		"entity not expired":     {entity: after, descriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}, locations: []string{"a"}},
-		"entity expired":         {entity: before, descriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}},
-		"entity expires now":     {entity: now, descriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}, locations: []string{"a"}},
-		"descriptor expired":     {descriptors: []saml.SPSSODescriptor{descriptor(&before, "a")}},
-		"descriptor expires now": {descriptors: []saml.SPSSODescriptor{descriptor(&now, "a")}, locations: []string{"a"}},
-		"one of two expired":     {descriptors: []saml.SPSSODescriptor{descriptor(&before, "a"), descriptor(&after, "b")}, locations: []string{"b"}},
-		"zero time is none":      {descriptors: []saml.SPSSODescriptor{descriptor(&zero, "a")}, locations: []string{"a"}},
-		"no descriptors":         {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			metadata := &saml.EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: saml.RelaxedTime{Time: tc.entity}, SPSSODescriptors: tc.descriptors}
+		{name: "NoExpiry", haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}, expected: []string{"a"}},
+		{name: "EntityNotExpired", haveEntity: after, haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}, expected: []string{"a"}},
+		{name: "EntityExpired", haveEntity: before, haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}},
+		{name: "EntityExpiresNow", haveEntity: now, haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "a")}, expected: []string{"a"}},
+		{name: "DescriptorExpired", haveDescriptors: []saml.SPSSODescriptor{descriptor(&before, "a")}},
+		{name: "DescriptorExpiresNow", haveDescriptors: []saml.SPSSODescriptor{descriptor(&now, "a")}, expected: []string{"a"}},
+		{name: "OneOfTwoExpired", haveDescriptors: []saml.SPSSODescriptor{descriptor(&before, "a"), descriptor(&after, "b")}, expected: []string{"b"}},
+		{name: "ZeroTimeIsNone", haveDescriptors: []saml.SPSSODescriptor{descriptor(&zero, "a")}, expected: []string{"a"}},
+		{name: "NoDescriptors"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := &saml.EntityDescriptor{EntityID: "https://sp.example.com/metadata", ValidUntil: saml.RelaxedTime{Time: tc.haveEntity}, SPSSODescriptors: tc.haveDescriptors}
 			original := len(metadata.SPSSODescriptors)
 
 			current := (&Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}).CurrentMetadata(context.Background(), metadata, now)
 			assert.Len(t, metadata.SPSSODescriptors, original)
 
-			if tc.locations == nil {
+			if tc.expected == nil {
 				assert.Nil(t, current)
 				return
 			}
@@ -71,7 +74,7 @@ func TestCurrentMetadata(t *testing.T) {
 				locations = append(locations, d.AssertionConsumerServices[0].Location)
 			}
 
-			assert.Equal(t, locations, tc.locations)
+			assert.Equal(t, locations, tc.expected)
 		})
 	}
 }
@@ -107,16 +110,19 @@ func TestParseServiceProviderMetadata(t *testing.T) {
 func TestParseServiceProviderMetadataGroupValidUntil(t *testing.T) {
 	early, late := "2020-01-01T00:00:00Z", "2030-01-01T00:00:00Z"
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name                    string
 		group, entity, expected string
 	}{
-		"group earlier": {early, late, early},
-		"group later":   {late, early, early},
-		"group absent":  {"", early, early},
-		"entity absent": {early, "", early},
-		"neither":       {"", "", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"GroupEarlier", early, late, early},
+		{"GroupLater", late, early, early},
+		{"GroupAbsent", "", early, early},
+		{"EntityAbsent", early, "", early},
+		{"Neither", "", "", ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			attr := func(v string) string {
 				if v == "" {
 					return ""
@@ -163,42 +169,46 @@ func TestCheckServiceProviderMetadata(t *testing.T) {
 		return d
 	}
 
-	for name, tc := range map[string]struct {
-		insecure    bool
-		entity      time.Time
-		descriptors []saml.SPSSODescriptor
-		err         string
-		insecureErr bool
+	testCases := []struct {
+		name                string
+		haveInsecure        bool
+		haveEntity          time.Time
+		haveDescriptors     []saml.SPSSODescriptor
+		expected            string
+		expectedInsecureErr bool
 	}{
-		"https":                 {descriptors: []saml.SPSSODescriptor{descriptor(nil, "https://sp.example.com/acs")}},
-		"unrecognized key use":  {descriptors: []saml.SPSSODescriptor{withUse("other")}, err: "other"},
-		"key use both":          {descriptors: []saml.SPSSODescriptor{withUse("both")}, err: "both"},
-		"key use of other case": {descriptors: []saml.SPSSODescriptor{withUse("Encryption")}, err: "Encryption"},
-		"encryption key use":    {descriptors: []saml.SPSSODescriptor{withUse("encryption")}},
-		"signing key use":       {descriptors: []saml.SPSSODescriptor{withUse("signing")}},
-		"key without use":       {descriptors: []saml.SPSSODescriptor{withUse("")}},
-		"no descriptors":        {err: "no service provider metadata"},
-		"expired":               {entity: before, descriptors: []saml.SPSSODescriptor{descriptor(nil, "https://sp.example.com/acs")}, err: "expired"},
-		"http only":             {descriptors: []saml.SPSSODescriptor{descriptor(nil, "http://sp.example.com/acs")}, insecureErr: true},
-		"https only in expired": {descriptors: []saml.SPSSODescriptor{descriptor(&before, "https://sp.example.com/acs")}, err: "expired"},
-		"http in expired":       {descriptors: []saml.SPSSODescriptor{descriptor(&before, "http://sp.example.com/acs"), descriptor(&after, "https://sp.example.com/acs")}},
-		"loopback http":         {descriptors: []saml.SPSSODescriptor{descriptor(nil, "http://localhost:8080/acs")}},
-		"insecure allowed":      {insecure: true, descriptors: []saml.SPSSODescriptor{descriptor(nil, "http://sp.example.com/acs")}},
-		"no post acs":           {descriptors: []saml.SPSSODescriptor{{AssertionConsumerServices: []saml.IndexedEndpoint{{Binding: saml.HTTPArtifactBinding, Location: "http://sp.example.com/acs"}}}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}}
-			metadata := &saml.EntityDescriptor{ValidUntil: saml.RelaxedTime{Time: tc.entity}, SPSSODescriptors: tc.descriptors}
+		{name: "HTTPS", haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "https://sp.example.com/acs")}},
+		{name: "UnrecognizedKeyUse", haveDescriptors: []saml.SPSSODescriptor{withUse("other")}, expected: "other"},
+		{name: "KeyUseBoth", haveDescriptors: []saml.SPSSODescriptor{withUse("both")}, expected: "both"},
+		{name: "KeyUseOfOtherCase", haveDescriptors: []saml.SPSSODescriptor{withUse("Encryption")}, expected: "Encryption"},
+		{name: "EncryptionKeyUse", haveDescriptors: []saml.SPSSODescriptor{withUse("encryption")}},
+		{name: "SigningKeyUse", haveDescriptors: []saml.SPSSODescriptor{withUse("signing")}},
+		{name: "KeyWithoutUse", haveDescriptors: []saml.SPSSODescriptor{withUse("")}},
+		{name: "NoDescriptors", expected: "no service provider metadata"},
+		{name: "Expired", haveEntity: before, haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "https://sp.example.com/acs")}, expected: "expired"},
+		{name: "HTTPOnly", haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "http://sp.example.com/acs")}, expectedInsecureErr: true},
+		{name: "HTTPSOnlyInExpired", haveDescriptors: []saml.SPSSODescriptor{descriptor(&before, "https://sp.example.com/acs")}, expected: "expired"},
+		{name: "HTTPInExpired", haveDescriptors: []saml.SPSSODescriptor{descriptor(&before, "http://sp.example.com/acs"), descriptor(&after, "https://sp.example.com/acs")}},
+		{name: "LoopbackHTTP", haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "http://localhost:8080/acs")}},
+		{name: "InsecureAllowed", haveInsecure: true, haveDescriptors: []saml.SPSSODescriptor{descriptor(nil, "http://sp.example.com/acs")}},
+		{name: "NoPostACS", haveDescriptors: []saml.SPSSODescriptor{{AssertionConsumerServices: []saml.IndexedEndpoint{{Binding: saml.HTTPArtifactBinding, Location: "http://sp.example.com/acs"}}}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.haveInsecure}}
+			metadata := &saml.EntityDescriptor{ValidUntil: saml.RelaxedTime{Time: tc.haveEntity}, SPSSODescriptors: tc.haveDescriptors}
 
 			err := idp.CheckServiceProviderMetadata(context.Background(), metadata, now)
+
 			switch {
-			case tc.insecureErr:
+			case tc.expectedInsecureErr:
 				assert.True(t, errors.Is(err, saml.ErrInsecureEndpoint), err)
-			case tc.err != "":
+			case tc.expected != "":
 				assert.NotNil(t, err)
 
 				if err != nil {
-					assert.Contains(t, err.Error(), tc.err)
+					assert.Contains(t, err.Error(), tc.expected)
 				}
 			default:
 				require.NoError(t, err)

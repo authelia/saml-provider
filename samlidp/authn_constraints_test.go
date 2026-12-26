@@ -22,14 +22,19 @@ import (
 
 func TestServeSSOWithoutConstraintsUsesGetSession(t *testing.T) {
 	no := false
-	for name, tc := range map[string]struct{ force, passive *bool }{
-		"absent": {nil, nil},
-		"false":  {&no, &no},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name                   string
+		haveForce, havePassive *bool
+	}{
+		{"Absent", nil, nil},
+		{"False", &no, &no},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			base := &constraintSessionProvider{session: &saml.Session{ID: "s", NameID: "alice"}}
-			w := serveConstrainedSSO(t, test, fullProvider{passiveProvider{base}, forceProvider{base}}, tc.force, tc.passive)
+			w := serveConstrainedSSO(t, test, fullProvider{passiveProvider{base}, forceProvider{base}}, tc.haveForce, tc.havePassive)
 			assertSuccessStatus(t, w)
 			assert.Equal(t, base.calls, []string{"GetSession"})
 		})

@@ -79,7 +79,7 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.Equal(t, message.SelectAttrValue("InResponseTo", ""), request.ID)
 	})
 
-	t.Run("another message", func(t *testing.T) {
+	t.Run("AnotherMessage", func(t *testing.T) {
 		el, _ := soapLogoutRequestElement(t, sp, nil)
 		el.Tag = "ManageNameIDRequest"
 
@@ -88,7 +88,7 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.Equal(t, message.FindElement("./Status/StatusCode/StatusCode").SelectAttrValue("Value", ""), saml.StatusRequestUnsupported)
 	})
 
-	t.Run("message of another namespace", func(t *testing.T) {
+	t.Run("MessageOfAnotherNamespace", func(t *testing.T) {
 		el := etree.NewElement("x:AttributeQuery")
 		el.CreateAttr("xmlns:x", "urn:example")
 
@@ -96,13 +96,13 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.Equal(t, message.Tag, "LogoutResponse")
 	})
 
-	t.Run("not an envelope", func(t *testing.T) {
+	t.Run("NotAnEnvelope", func(t *testing.T) {
 		w := serve(handlerSOAPPost([]byte("<not-soap/>")))
 		assert.Equal(t, w.Code, http.StatusInternalServerError)
 		assert.Contains(t, w.Body.String(), "soapenv:Client")
 	})
 
-	t.Run("too large", func(t *testing.T) {
+	t.Run("TooLarge", func(t *testing.T) {
 		message := queryServices[0].message(f)
 		message.CreateElement("saml:Padding").SetText(strings.Repeat("a", samlcore.SoapMaxMessageSize))
 
@@ -111,7 +111,7 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "soapenv:Client")
 	})
 
-	t.Run("front channel", func(t *testing.T) {
+	t.Run("FrontChannel", func(t *testing.T) {
 		w := serve(httptest.NewRequest(http.MethodGet, handlerTestSharedURL, nil))
 		assert.Equal(t, w.Code, http.StatusBadRequest)
 		assert.False(t, strings.Contains(w.Body.String(), "soapenv"))
@@ -124,7 +124,7 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 		assert.False(t, strings.Contains(w.Body.String(), "soapenv"))
 	})
 
-	t.Run("metadata", func(t *testing.T) {
+	t.Run("Metadata", func(t *testing.T) {
 		w := serve(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/metadata", nil))
 		assert.Equal(t, w.Code, http.StatusOK)
 		assert.Contains(t, w.Body.String(), "EntityDescriptor")
@@ -167,7 +167,7 @@ func TestHandlerSOAPServicesWithoutFrontChannel(t *testing.T) {
 }
 
 func TestHandlerDoesNotPanicOnSharedPaths(t *testing.T) {
-	t.Run("nothing set", func(t *testing.T) {
+	t.Run("NothingSet", func(t *testing.T) {
 		assert.True(t, (&Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}).Handler(context.Background()) != nil)
 
 		f := newQueryFixture(t)
@@ -181,7 +181,7 @@ func TestHandlerDoesNotPanicOnSharedPaths(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "EntityDescriptor")
 	})
 
-	t.Run("every URL the same", func(t *testing.T) {
+	t.Run("EveryURLTheSame", func(t *testing.T) {
 		f := newHandlerFixture(t, func(string) string { return handlerTestSharedURL })
 		handler := f.test.IDP.Handler(context.Background())
 

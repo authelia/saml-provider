@@ -17,18 +17,23 @@ import (
 )
 
 func TestMiddlewareDoesNotStartAuthFlowWithoutAnEndpoint(t *testing.T) {
-	for name, metadata := range map[string]*saml.EntityDescriptor{
-		"no metadata": nil,
-		"metadata with no single sign-on service": {EntityID: "https://idp.example.com/saml/metadata"},
-	} {
+	testCases := []struct {
+		name string
+		have *saml.EntityDescriptor
+	}{
+		{name: "NoMetadata", have: nil},
+		{name: "MetadataWithNoSingleSignOnService", have: &saml.EntityDescriptor{EntityID: "https://idp.example.com/saml/metadata"}},
+	}
+
+	for _, tc := range testCases {
 		for _, binding := range []string{"", saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test := NewMiddlewareTest(t)
-				test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata = metadata
+				test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata = tc.have
 				test.Middleware.Binding = binding
 
 				handler := test.Middleware.RequireAccount(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-					t.Error("the handler was called without a session")
+					assert.Fail(t, "the handler was called without a session")
 				}))
 				resp := httptest.NewRecorder()
 

@@ -76,7 +76,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		}, *nameID)
 	}
 
-	t.Run("signed", func(t *testing.T) {
+	t.Run("Signed", func(t *testing.T) {
 		request, err := test.SP.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 		require.NoError(t, err)
 		assert.Nil(t, request.NameID)
@@ -89,7 +89,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		check(t, verified)
 	})
 
-	t.Run("post", func(t *testing.T) {
+	t.Run("Post", func(t *testing.T) {
 		form, err := spPostLogoutRequest(context.Background(), &test.SP, "alice", "relay")
 		require.NoError(t, err)
 
@@ -107,7 +107,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		check(t, doc.Root())
 	})
 
-	t.Run("redirect", func(t *testing.T) {
+	t.Run("Redirect", func(t *testing.T) {
 		u, err := spRedirectLogoutRequest(context.Background(), &test.SP, "alice", "relay")
 		require.NoError(t, err)
 

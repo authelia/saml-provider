@@ -9,36 +9,42 @@ import (
 	"authelia.com/provider/saml"
 )
 
-const invalidXMLCharacter = "has a character that XML does not allow, or is not valid UTF-8"
-
-// Two users whose names differ only in such a character would be the same user to the service provider.
 func TestAssertionWithInvalidXMLCharacterIsNotIssued(t *testing.T) {
-	signings := map[string]saml.ResponseSigning{
-		"signed response and assertion": saml.SignResponseAndAssertion,
-		"signed assertion":              saml.SignAssertion,
-		"signed response":               saml.SignResponse,
+	testCases := []struct {
+		name string
+		have saml.ResponseSigning
+	}{
+		{name: "SignedResponseAndAssertion", have: saml.SignResponseAndAssertion},
+		{name: "SignedAssertion", have: saml.SignAssertion},
+		{name: "SignedResponse", have: saml.SignResponse},
 	}
 
-	encryptions := map[string]saml.AssertionEncryption{"plaintext": saml.NoAssertionEncryption, "encrypted": saml.RequireAssertionEncryption}
+	encryptionTestCases := []struct {
+		name string
+		have saml.AssertionEncryption
+	}{{name: "Plaintext", have: saml.NoAssertionEncryption}, {name: "Encrypted", have: saml.RequireAssertionEncryption}}
 
-	sessions := map[string]func(session *saml.Session, value string){
-		"NameID":         func(session *saml.Session, value string) { session.NameID = value },
-		"UserName":       func(session *saml.Session, value string) { session.UserName = value },
-		"group":          func(session *saml.Session, value string) { session.Groups = []string{"users", value} },
-		"session index":  func(session *saml.Session, value string) { session.Index = value },
-		"attribute name": func(session *saml.Session, value string) { session.CustomAttributes = []saml.Attribute{{Name: value}} },
-		"attribute value": func(session *saml.Session, value string) {
+	sessionTestCases := []struct {
+		name string
+		have func(session *saml.Session, value string)
+	}{
+		{name: "NameID", have: func(session *saml.Session, value string) { session.NameID = value }},
+		{name: "UserName", have: func(session *saml.Session, value string) { session.UserName = value }},
+		{name: "Group", have: func(session *saml.Session, value string) { session.Groups = []string{"users", value} }},
+		{name: "SessionIndex", have: func(session *saml.Session, value string) { session.Index = value }},
+		{name: "AttributeName", have: func(session *saml.Session, value string) { session.CustomAttributes = []saml.Attribute{{Name: value}} }},
+		{name: "AttributeValue", have: func(session *saml.Session, value string) {
 			session.CustomAttributes = []saml.Attribute{{Name: "a", Values: []saml.AttributeValue{{Value: value}}}}
-		},
-		"attribute NameID": func(session *saml.Session, value string) {
+		}},
+		{name: "AttributeNameID", have: func(session *saml.Session, value string) {
 			session.CustomAttributes = []saml.Attribute{{Name: "a", Values: []saml.AttributeValue{{NameID: &saml.NameID{NameQualifier: value}}}}}
-		},
+		}},
 	}
 
-	for signingName, signing := range signings {
-		for encryptionName, encryption := range encryptions {
-			for sessionName, set := range sessions {
-				t.Run(signingName+"/"+encryptionName+"/"+sessionName, func(t *testing.T) {
+	for _, signing := range testCases {
+		for _, encryption := range encryptionTestCases {
+			for _, tc := range sessionTestCases {
+				t.Run(signing.name+"/"+encryption.name+"/"+tc.name, func(t *testing.T) {
 					respond := func(value string) error {
 						test := NewIdentityProviderTest(t, applyKey)
 						test.Config().AttributeReleasePolicy = releaseEveryAttribute
@@ -46,7 +52,7 @@ func TestAssertionWithInvalidXMLCharacterIsNotIssued(t *testing.T) {
 						test.Store().AssertionStore = store
 						test.Config().IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
 							issuance := req.Defaults
-							issuance.Sign, issuance.AssertionEncryption = signing, encryption
+							issuance.Sign, issuance.AssertionEncryption = signing.have, encryption.have
 
 							return issuance, nil
 						})
@@ -54,17 +60,16 @@ func TestAssertionWithInvalidXMLCharacterIsNotIssued(t *testing.T) {
 						req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">https://sp.example.com/saml2/metadata</Issuer>`))
 						require.NoError(t, err)
 
-						// The metadata of the fixture has every assertion signed, which SignResponse would then do too.
 						wantAssertionsSigned := false
 						req.spSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
 
 						session := &saml.Session{ID: "session", NameID: "bob", NameIDFormat: string(saml.EmailAddressNameIDFormat), UserName: "bob"}
-						set(session, value)
+						tc.have(session, value)
 						require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(t.Context(), req, session))
 
 						issuance, err := req.Issuance(session)
 						require.NoError(t, err)
-						require.Equal(t, signing, issuance.Sign)
+						require.Equal(t, signing.have, issuance.Sign)
 
 						err = req.MakeResponse()
 						if err != nil {

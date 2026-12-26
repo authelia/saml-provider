@@ -19,16 +19,17 @@ import (
 
 func TestNewCanAcceptCookieName(t *testing.T) {
 	testCases := []struct {
+		name       string
 		testName   string
 		cookieName string
 		expected   string
 	}{
-		{"Works with alt name", "altCookie", "altCookie"},
-		{"Works with default", "", "token"},
+		{"WorksWithAltName", "Works with alt name", "altCookie", "altCookie"},
+		{"WorksWithDefault", "Works with default", "", "token"},
 	}
 
 	for _, tc := range testCases {
-		t.Run(tc.testName, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			opts := Options{
 				CookieName: tc.cookieName,
 			}

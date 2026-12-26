@@ -25,7 +25,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 
 	err := saml.ErrUnknownPrincipal.WithDebugf("no principal for %s", hostile)
 
-	t.Run("debug is not exposed by default", func(t *testing.T) {
+	t.Run("DebugIsNotExposedByDefault", func(t *testing.T) {
 		idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}
 
 		status := idp.ErrorStatus(nil, err)
@@ -36,7 +36,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 		assert.Nil(t, status.StatusDetail)
 	})
 
-	t.Run("exposed debug is a namespaced StatusDetail child", func(t *testing.T) {
+	t.Run("ExposedDebugIsANamespacedStatusDetailChild", func(t *testing.T) {
 		idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, ExposeDebug: true}}
 
 		status := idp.ErrorStatus(nil, err)
@@ -62,7 +62,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 		assert.Nil(t, idp.ErrorStatus(nil, saml.ErrUnknownPrincipal).StatusDetail)
 	})
 
-	t.Run("a requester that is not established gets the status codes alone", func(t *testing.T) {
+	t.Run("ARequesterThatIsNotEstablishedGetsTheStatusCodesAlone", func(t *testing.T) {
 		idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, ExposeDebug: true}}
 
 		status := idp.status(nil, err.WithStatusDetail(testStatusDetail("detail")), samlcore.RequestState{})
@@ -73,7 +73,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 		assert.Nil(t, status.StatusDetail)
 	})
 
-	t.Run("an unknown error is Responder and says nothing", func(t *testing.T) {
+	t.Run("AnUnknownErrorIsResponderAndSaysNothing", func(t *testing.T) {
 		status := (&Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}).ErrorStatus(nil, errors.New("dial tcp 10.0.0.1: connection refused"))
 		top, second := statusCodes(status)
 		assert.Equal(t, top, saml.StatusResponder)
@@ -82,7 +82,7 @@ func TestErrorStatusEncoding(t *testing.T) {
 		assert.Nil(t, status.StatusDetail)
 	})
 
-	t.Run("codes that are not valid are not sent", func(t *testing.T) {
+	t.Run("CodesThatAreNotValidAreNotSent", func(t *testing.T) {
 		idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}
 
 		top, second := statusCodes(idp.ErrorStatus(nil, &saml.StatusError{ErrorField: "x", TopLevelField: saml.StatusSuccess, SecondLevelField: saml.StatusPartialLogout}))
@@ -138,11 +138,16 @@ func TestStatusErrorStatusDetail(t *testing.T) {
 	inner := testStatusDetail("")
 	inner.CreateElement("other:Inner")
 
-	for name, child := range map[string]*etree.Element{"unqualified": unqualified, "declared outside": borrowed, "descendant": inner} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have *etree.Element
+	}{{name: "Unqualified", have: unqualified}, {name: "DeclaredOutside", have: borrowed}, {name: "Descendant", have: inner}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			observer.Reset()
 
-			bad := saml.ErrAuthnFailed.WithStatusDetail(testStatusDetail("kept"), child)
+			bad := saml.ErrAuthnFailed.WithStatusDetail(testStatusDetail("kept"), tc.have)
 			assert.ErrorContains(t, bad.Validate(), "StatusDetail")
 
 			children := statusDetailChildren(idp.ErrorStatus(nil, bad))

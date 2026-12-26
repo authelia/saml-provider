@@ -21,7 +21,7 @@ import (
 )
 
 func TestSPRefusesSHA1LogoutResponseUnlessListed(t *testing.T) {
-	t.Run("post", func(t *testing.T) {
+	t.Run("Post", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 
 		idp := Provider{Store: &Store{
@@ -51,7 +51,7 @@ func TestSPRefusesSHA1LogoutResponseUnlessListed(t *testing.T) {
 		assert.NoError(t, f.sp.ValidateLogoutResponseForm(context.Background(), form, []string{"id-request"}))
 	})
 
-	t.Run("redirect", func(t *testing.T) {
+	t.Run("Redirect", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		query := "SAMLResponse=" + url.QueryEscape(f.message) + "&RelayState=relay&SigAlg=" + url.QueryEscape(dsig.RSASHA1SignatureMethod)
 		digest := sha1.Sum([]byte(query)) //nolint:gosec // The test is of a signature with SHA-1.

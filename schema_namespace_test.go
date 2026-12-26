@@ -19,12 +19,12 @@ import (
 
 func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 	testCases := []struct {
-		name    string
-		content string
-		check   func(t *testing.T, assertion *Assertion)
+		name        string
+		haveContent string
+		haveCheck   func(t *testing.T, assertion *Assertion)
 	}{
 		{
-			"NameID that is the only one of the Subject",
+			"NameIDThatIsTheOnlyOneOfTheSubject",
 			`<saml:Subject><x:NameID>mallory</x:NameID></saml:Subject>`,
 			func(t *testing.T, assertion *Assertion) {
 				require.NotNil(t, assertion.Subject)
@@ -32,7 +32,7 @@ func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"NameID after that of the Subject",
+			"NameIDAfterThatOfTheSubject",
 			`<saml:Subject><saml:NameID>alice</saml:NameID><x:NameID>mallory</x:NameID></saml:Subject>`,
 			func(t *testing.T, assertion *Assertion) {
 				require.NotNil(t, assertion.Subject)
@@ -56,7 +56,7 @@ func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"NameID and SubjectConfirmationData of a SubjectConfirmation",
+			"NameIDAndSubjectConfirmationDataOfASubjectConfirmation",
 			`<saml:Subject><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">` +
 				`<x:NameID>mallory</x:NameID>` +
 				`<x:SubjectConfirmationData Recipient="https://sp.example.com/saml2/acs" InResponseTo="id-request"/>` +
@@ -93,7 +93,7 @@ func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"OneTimeUse and ProxyRestriction",
+			"OneTimeUseAndProxyRestriction",
 			`<saml:Conditions><x:OneTimeUse/><x:ProxyRestriction Count="5"/></saml:Conditions>`,
 			func(t *testing.T, assertion *Assertion) {
 				require.NotNil(t, assertion.Conditions)
@@ -102,7 +102,7 @@ func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"Audience of a ProxyRestriction",
+			"AudienceOfAProxyRestriction",
 			`<saml:Conditions><saml:ProxyRestriction><x:Audience>https://evil.example.com/</x:Audience></saml:ProxyRestriction></saml:Conditions>`,
 			func(t *testing.T, assertion *Assertion) {
 				require.NotNil(t, assertion.Conditions)
@@ -118,7 +118,7 @@ func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"SubjectLocality, AuthnContext and AuthnContextClassRef",
+			"SubjectLocalityAuthnContextAndAuthnContextClassRef",
 			`<saml:AuthnStatement AuthnInstant="2026-11-29T00:00:00Z"><x:SubjectLocality Address="192.0.2.1"/>` +
 				`<x:AuthnContext><saml:AuthnContextClassRef>urn:evil</saml:AuthnContextClassRef></x:AuthnContext>` +
 				`</saml:AuthnStatement>` +
@@ -148,7 +148,7 @@ func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"AttributeValue and its NameID",
+			"AttributeValueAndItsNameID",
 			`<saml:AttributeStatement><saml:Attribute Name="urn:oasis:names:tc:SAML:attribute:subject-id">` +
 				`<x:AttributeValue>mallory</x:AttributeValue>` +
 				`<saml:AttributeValue><x:NameID>mallory</x:NameID></saml:AttributeValue>` +
@@ -173,8 +173,8 @@ func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var assertion Assertion
 
-			require.NoError(t, xml.Unmarshal([]byte(namespaceTestAssertion(tc.content)), &assertion))
-			tc.check(t, &assertion)
+			require.NoError(t, xml.Unmarshal([]byte(namespaceTestAssertion(tc.haveContent)), &assertion))
+			tc.haveCheck(t, &assertion)
 		})
 	}
 }
@@ -221,13 +221,13 @@ func TestAssertionBindsElementsOfTheAssertionNamespace(t *testing.T) {
 
 func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 	testCases := []struct {
-		name  string
-		input string
-		value any
-		check func(t *testing.T, value any)
+		name      string
+		haveInput string
+		haveValue any
+		haveCheck func(t *testing.T, value any)
 	}{
 		{
-			"NameID of a LogoutRequest",
+			"NameIDOfALogoutRequest",
 			`<samlp:LogoutRequest ` + namespaceTestDeclarations + ` ID="id" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
 				`<x:Signature/><x:NameID>mallory</x:NameID></samlp:LogoutRequest>`,
 			&LogoutRequest{},
@@ -238,7 +238,7 @@ func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"Conditions of an AuthnRequest",
+			"ConditionsOfAnAuthnRequest",
 			`<samlp:AuthnRequest ` + namespaceTestDeclarations + ` ID="id" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
 				`<x:Signature/><x:Conditions/></samlp:AuthnRequest>`,
 			&AuthnRequest{},
@@ -249,7 +249,7 @@ func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"StatusDetail of a Response",
+			"StatusDetailOfAResponse",
 			`<samlp:Response ` + namespaceTestDeclarations + ` ID="id" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
 				`<x:Signature/><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/><x:StatusDetail><x:Detail/></x:StatusDetail></samlp:Status>` +
 				`</samlp:Response>`,
@@ -261,7 +261,7 @@ func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"NameID of a ManageNameIDRequest",
+			"NameIDOfAManageNameIDRequest",
 			`<samlp:ManageNameIDRequest ` + namespaceTestDeclarations + ` ID="id" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
 				`<x:Signature/><x:NameID>mallory</x:NameID><samlp:Terminate/></samlp:ManageNameIDRequest>`,
 			&ManageNameIDRequest{},
@@ -272,7 +272,7 @@ func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"NameID of a NameIDMappingRequest",
+			"NameIDOfANameIDMappingRequest",
 			`<samlp:NameIDMappingRequest ` + namespaceTestDeclarations + ` ID="id" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
 				`<x:NameID>mallory</x:NameID><samlp:NameIDPolicy/></samlp:NameIDMappingRequest>`,
 			&NameIDMappingRequest{},
@@ -281,7 +281,7 @@ func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 			},
 		},
 		{
-			"NameID of a NameIDMappingResponse",
+			"NameIDOfANameIDMappingResponse",
 			`<samlp:NameIDMappingResponse ` + namespaceTestDeclarations + ` ID="id" Version="2.0" IssueInstant="2026-11-29T00:00:00Z">` +
 				`<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><x:NameID>mallory</x:NameID>` +
 				`</samlp:NameIDMappingResponse>`,
@@ -294,8 +294,8 @@ func TestProtocolMessagesIgnoreElementsOfOtherNamespaces(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			require.NoError(t, xml.Unmarshal([]byte(tc.input), tc.value))
-			tc.check(t, tc.value)
+			require.NoError(t, xml.Unmarshal([]byte(tc.haveInput), tc.haveValue))
+			tc.haveCheck(t, tc.haveValue)
 		})
 	}
 }
@@ -340,8 +340,7 @@ func (w *childElementWalker) walk(rt reflect.Type) {
 
 	w.seen[rt] = true
 
-	for i := range rt.NumField() {
-		field := rt.Field(i)
+	for field := range rt.Fields() {
 		tag := field.Tag.Get("xml")
 
 		if field.Anonymous && tag == "" {

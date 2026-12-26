@@ -17,25 +17,30 @@ import (
 )
 
 func TestWriteResponseIsNotCached(t *testing.T) {
-	for name, write := range map[string]func(*AuthnRequest, http.ResponseWriter) error{
-		"assertion": func(req *AuthnRequest, w http.ResponseWriter) error {
+	testCases := []struct {
+		name string
+		have func(*AuthnRequest, http.ResponseWriter) error
+	}{
+		{name: "Assertion", have: func(req *AuthnRequest, w http.ResponseWriter) error {
 			if err := (DefaultAssertionMaker{}).MakeAssertion(samlcore.RequestContext(req.HTTPRequest), req, &saml.Session{ID: "f00d", NameID: "alice"}); err != nil {
 				return err
 			}
 
 			return req.WriteResponse(w)
-		},
-		"error status": func(req *AuthnRequest, w http.ResponseWriter) error {
+		}},
+		{name: "ErrorStatus", have: func(req *AuthnRequest, w http.ResponseWriter) error {
 			return req.WriteErrorResponse(w, saml.ErrNoAuthnContext)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 			require.NoError(t, err)
 
 			w := httptest.NewRecorder()
-			require.NoError(t, write(req, w))
+			require.NoError(t, tc.have(req, w))
 			assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
 			assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
 		})

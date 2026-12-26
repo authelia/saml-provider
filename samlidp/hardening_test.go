@@ -45,7 +45,7 @@ func TestIDPValidateRequestSizeLimit(t *testing.T) {
 func TestIDPServeSSORejectsOversizedRequestsBeforeParsing(t *testing.T) {
 	oversized := append(hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer), bytes.Repeat([]byte(" "), samlcore.MaxAuthnRequestSize)...)
 
-	t.Run("redirect", func(t *testing.T) {
+	t.Run("Redirect", func(t *testing.T) {
 		test := hardeningIDPWithSessionCheck(t)
 		r := httptest.NewRequest("GET", "https://idp.example.com/saml/sso?"+url.Values{
 			"SAMLRequest": {hardeningDeflate(t, oversized)},
@@ -55,7 +55,7 @@ func TestIDPServeSSORejectsOversizedRequestsBeforeParsing(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
-	t.Run("post", func(t *testing.T) {
+	t.Run("Post", func(t *testing.T) {
 		test := hardeningIDPWithSessionCheck(t)
 		r := httptest.NewRequest("POST", "https://idp.example.com/saml/sso", strings.NewReader(url.Values{
 			"SAMLRequest": {base64.StdEncoding.EncodeToString(oversized)},
@@ -69,14 +69,19 @@ func TestIDPServeSSORejectsOversizedRequestsBeforeParsing(t *testing.T) {
 }
 
 func TestIDPServeSSORejectsMissingIssuer(t *testing.T) {
-	for name, body := range map[string]string{
-		"absent": "",
-		"empty":  `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion"></Issuer>`,
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Absent", have: ""},
+		{name: "Empty", have: `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion"></Issuer>`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := hardeningIDPWithSessionCheck(t)
 			r := httptest.NewRequest("GET", "https://idp.example.com/saml/sso?"+url.Values{
-				"SAMLRequest": {hardeningDeflate(t, hardeningRequest(`ID="id-1"`, testNow(), body))},
+				"SAMLRequest": {hardeningDeflate(t, hardeningRequest(`ID="id-1"`, testNow(), tc.have))},
 			}.Encode(), nil)
 			w := httptest.NewRecorder()
 			test.IDP.ServeSSO(w, r)
@@ -87,40 +92,47 @@ func TestIDPServeSSORejectsMissingIssuer(t *testing.T) {
 
 func TestIDPValidateIssueInstantBounds(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	for _, tc := range []struct {
-		name   string
-		offset time.Duration
-		errMsg string
+	testCases := []struct {
+		name     string
+		have     time.Duration
+		expected string
 	}{
-		{name: "now", offset: 0},
-		{name: "at the skew limit", offset: timeutil.DefaultMaxClockSkew},
-		{name: "beyond the skew limit", offset: timeutil.DefaultMaxClockSkew + time.Second, errMsg: "in the future"},
-		{name: "far future", offset: 24 * 365 * 20 * time.Hour, errMsg: "in the future"},
-		{name: "at the age limit", offset: -saml.DefaultMaxIssueDelay},
-		{name: "beyond the age limit, within the clock skew", offset: -saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew + time.Second},
-		{name: "beyond the age limit and the clock skew", offset: -saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew, errMsg: "expired"},
-	} {
+		{name: "Now", have: 0},
+		{name: "AtTheSkewLimit", have: timeutil.DefaultMaxClockSkew},
+		{name: "BeyondTheSkewLimit", have: timeutil.DefaultMaxClockSkew + time.Second, expected: "in the future"},
+		{name: "FarFuture", have: 24 * 365 * 20 * time.Hour, expected: "in the future"},
+		{name: "AtTheAgeLimit", have: -saml.DefaultMaxIssueDelay},
+		{name: "BeyondTheAgeLimitWithinTheClockSkew", have: -saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew + time.Second},
+		{name: "BeyondTheAgeLimitAndTheClockSkew", have: -saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew, expected: "expired"},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(tc.offset), hardeningIssuer))
-			if tc.errMsg == "" {
+			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(tc.have), hardeningIssuer))
+			if tc.expected == "" {
 				assert.NoError(t, err)
 				return
 			}
 
-			assert.Contains(t, errorText(err), tc.errMsg)
+			assert.Contains(t, errorText(err), tc.expected)
 		})
 	}
 }
 
 func TestIDPAssertionConditionsUseIDPClock(t *testing.T) {
-	for name, offset := range map[string]time.Duration{
-		"request is old":             -85 * time.Second,
-		"request is current":         0,
-		"sp clock is slightly ahead": 2 * time.Minute,
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have time.Duration
+	}{
+		{name: "RequestIsOld", have: -85 * time.Second},
+		{name: "RequestIsCurrent", have: 0},
+		{name: "SPClockIsSlightlyAhead", have: 2 * time.Minute},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(offset), hardeningIssuer))
+			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(tc.have), hardeningIssuer))
 			require.NoError(t, err)
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &saml.Session{ID: "f00d", NameID: "alice"}))
 
@@ -134,30 +146,33 @@ func TestIDPAssertionConditionsUseIDPClock(t *testing.T) {
 
 func TestIDPValidateRequestID(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	for name, tc := range map[string]struct {
-		attr  string
-		valid bool
+	testCases := []struct {
+		name     string
+		have     string
+		expected bool
 	}{
-		"missing":        {attr: ``},
-		"empty":          {attr: `ID=""`},
-		"space":          {attr: `ID="a b"`},
-		"line feed":      {attr: "ID=\"a\nb\""},
-		"tab":            {attr: "ID=\"a\tb\""},
-		"markup":         {attr: `ID="a&lt;b"`},
-		"quote":          {attr: `ID="a&quot;b"`},
-		"colon":          {attr: `ID="a:b"`},
-		"underscore":     {attr: `ID="_abc"`, valid: true},
-		"id prefix":      {attr: `ID="id-00020406.08_0a"`, valid: true},
-		"leading digit":  {attr: `ID="0f8fad5b-d9cb-469f-a165-70867728950e"`, valid: true},
-		"unicode letter": {attr: `ID="idé"`},
-		"no-break space": {attr: "ID=\"a\u00a0b\""},
-		"zero width":     {attr: "ID=\"a\u200bb\""},
-		"at the limit":   {attr: `ID="` + strings.Repeat("a", samlcore.MaxAuthnRequestIDLength) + `"`, valid: true},
-		"over the limit": {attr: `ID="` + strings.Repeat("a", samlcore.MaxAuthnRequestIDLength+1) + `"`},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := hardeningValidate(test, hardeningRequest(tc.attr, testNow(), hardeningIssuer))
-			if tc.valid {
+		{name: "Missing", have: ``},
+		{name: "Empty", have: `ID=""`},
+		{name: "Space", have: `ID="a b"`},
+		{name: "LineFeed", have: "ID=\"a\nb\""},
+		{name: "Tab", have: "ID=\"a\tb\""},
+		{name: "Markup", have: `ID="a&lt;b"`},
+		{name: "Quote", have: `ID="a&quot;b"`},
+		{name: "Colon", have: `ID="a:b"`},
+		{name: "Underscore", have: `ID="_abc"`, expected: true},
+		{name: "IDPrefix", have: `ID="id-00020406.08_0a"`, expected: true},
+		{name: "LeadingDigit", have: `ID="0f8fad5b-d9cb-469f-a165-70867728950e"`, expected: true},
+		{name: "UnicodeLetter", have: `ID="idé"`},
+		{name: "NoBreakSpace", have: "ID=\"a\u00a0b\""},
+		{name: "ZeroWidth", have: "ID=\"a\u200bb\""},
+		{name: "AtTheLimit", have: `ID="` + strings.Repeat("a", samlcore.MaxAuthnRequestIDLength) + `"`, expected: true},
+		{name: "OverTheLimit", have: `ID="` + strings.Repeat("a", samlcore.MaxAuthnRequestIDLength+1) + `"`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := hardeningValidate(test, hardeningRequest(tc.have, testNow(), hardeningIssuer))
+			if tc.expected {
 				assert.NoError(t, err)
 				return
 			}
@@ -187,33 +202,35 @@ func TestIDPGetSPEncryptionCert(t *testing.T) {
 	noCerts := saml.KeyDescriptor{Use: "encryption"}
 	emptyCert := saml.KeyDescriptor{Use: "encryption", KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{}}}}}
 
-	for _, tc := range []struct {
-		name        string
-		descriptors []saml.KeyDescriptor
-		found       bool
-		notExist    bool
+	testCases := []struct {
+		name             string
+		haveDescriptors  []saml.KeyDescriptor
+		expectedFound    bool
+		expectedNotExist bool
 	}{
-		{name: "no descriptors", notExist: true},
-		{name: "signing only", descriptors: []saml.KeyDescriptor{withCert("signing")}, notExist: true},
-		{name: "encryption", descriptors: []saml.KeyDescriptor{withCert("encryption")}, found: true},
-		{name: "unspecified use", descriptors: []saml.KeyDescriptor{withCert("")}, found: true},
-		{name: "encryption without certificates", descriptors: []saml.KeyDescriptor{noCerts}},
-		{name: "encryption with an empty certificate", descriptors: []saml.KeyDescriptor{emptyCert}},
-		{name: "unusable encryption then usable", descriptors: []saml.KeyDescriptor{noCerts, withCert("encryption")}, found: true},
-		{name: "unusable encryption then unspecified", descriptors: []saml.KeyDescriptor{noCerts, withCert("")}, found: true},
-		{name: "unusable encryption and signing", descriptors: []saml.KeyDescriptor{noCerts, withCert("signing")}},
-		{name: "empty then usable certificate in an encryption descriptor", descriptors: []saml.KeyDescriptor{emptyThenCert("encryption")}, found: true},
-		{name: "empty then usable certificate with unspecified use", descriptors: []saml.KeyDescriptor{emptyThenCert("")}, found: true},
-	} {
+		{name: "NoDescriptors", expectedNotExist: true},
+		{name: "SigningOnly", haveDescriptors: []saml.KeyDescriptor{withCert("signing")}, expectedNotExist: true},
+		{name: "Encryption", haveDescriptors: []saml.KeyDescriptor{withCert("encryption")}, expectedFound: true},
+		{name: "UnspecifiedUse", haveDescriptors: []saml.KeyDescriptor{withCert("")}, expectedFound: true},
+		{name: "EncryptionWithoutCertificates", haveDescriptors: []saml.KeyDescriptor{noCerts}},
+		{name: "EncryptionWithAnEmptyCertificate", haveDescriptors: []saml.KeyDescriptor{emptyCert}},
+		{name: "UnusableEncryptionThenUsable", haveDescriptors: []saml.KeyDescriptor{noCerts, withCert("encryption")}, expectedFound: true},
+		{name: "UnusableEncryptionThenUnspecified", haveDescriptors: []saml.KeyDescriptor{noCerts, withCert("")}, expectedFound: true},
+		{name: "UnusableEncryptionAndSigning", haveDescriptors: []saml.KeyDescriptor{noCerts, withCert("signing")}},
+		{name: "EmptyThenUsableCertificateInAnEncryptionDescriptor", haveDescriptors: []saml.KeyDescriptor{emptyThenCert("encryption")}, expectedFound: true},
+		{name: "EmptyThenUsableCertificateWithUnspecifiedUse", haveDescriptors: []saml.KeyDescriptor{emptyThenCert("")}, expectedFound: true},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := &AuthnRequest{IDP: &test.IDP, Now: testNow(), spSSODescriptor: &saml.SPSSODescriptor{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: tc.descriptors}}}}
+			req := &AuthnRequest{IDP: &test.IDP, Now: testNow(), spSSODescriptor: &saml.SPSSODescriptor{KeyDescriptors: tc.haveDescriptors}}
 			cert, err := req.spEncryptionKey(Issuance{})
 
 			switch {
-			case tc.found:
+			case tc.expectedFound:
 				assert.NoError(t, err)
 				assert.NotNil(t, cert)
-			case tc.notExist:
+			case tc.expectedNotExist:
 				assert.Equal(t, os.ErrNotExist, err)
 			default:
 				assert.True(t, err != nil && err != os.ErrNotExist, fmt.Sprintf("err=%v", err))
@@ -237,26 +254,26 @@ func TestNewIdpAuthnRequestLimitsPostBody(t *testing.T) {
 		return prefix + strings.Repeat("a", size-len(prefix))
 	}
 
-	t.Run("at the limit", func(t *testing.T) {
+	t.Run("AtTheLimit", func(t *testing.T) {
 		req, err := NewAuthnRequest(&test.IDP, post(strings.NewReader(form(samlcore.MaxAuthnRequestBodySize))))
 		require.NoError(t, err)
 		assert.Equal(t, samlRequest, base64.StdEncoding.EncodeToString(req.RequestBuffer))
 	})
 
-	t.Run("over the limit stops reading", func(t *testing.T) {
+	t.Run("OverTheLimitStopsReading", func(t *testing.T) {
 		body := &countingReader{r: strings.NewReader(form(10 * samlcore.MaxAuthnRequestBodySize))}
 		_, err := NewAuthnRequest(&test.IDP, post(body))
 		assert.NotNil(t, err)
 		assert.True(t, body.n <= samlcore.MaxAuthnRequestBodySize+1, "read %d bytes", body.n)
 	})
 
-	t.Run("largest request with every base64 character escaped fits", func(t *testing.T) {
+	t.Run("LargestRequestWithEveryBase64CharacterEscapedFits", func(t *testing.T) {
 		encoded := strings.Repeat("%2B", base64.StdEncoding.EncodedLen(samlcore.MaxAuthnRequestSize))
 		_, err := NewAuthnRequest(&test.IDP, post(strings.NewReader("SAMLRequest="+encoded)))
 		assert.True(t, err == nil || !strings.Contains(err.Error(), "too large"), "err=%v", err)
 	})
 
-	t.Run("no body", func(t *testing.T) {
+	t.Run("NoBody", func(t *testing.T) {
 		r, err := http.NewRequest("POST", "https://idp.example.com/saml/sso", nil)
 		require.NoError(t, err)
 		_, err = NewAuthnRequest(&test.IDP, r)
@@ -302,7 +319,7 @@ func hardeningIDPWithSessionCheck(t *testing.T) *IdentityProviderTest {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *AuthnRequest) *saml.Session {
-			t.Error("request must be rejected before the session is looked up")
+			assert.Fail(t, "request must be rejected before the session is looked up")
 			return nil
 		},
 	}

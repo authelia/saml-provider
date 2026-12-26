@@ -36,7 +36,7 @@ import (
 )
 
 func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
-	t.Run("post only", func(t *testing.T) {
+	t.Run("PostOnly", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		spConfig(&test.SP).LogoutBindings = []string{saml.HTTPPostBinding}
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
@@ -44,7 +44,7 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 		assert.Equal(t, response.Status.StatusCode.Value, saml.StatusSuccess)
 	})
 
-	t.Run("redirect only", func(t *testing.T) {
+	t.Run("RedirectOnly", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		spConfig(&test.SP).LogoutBindings = []string{saml.HTTPRedirectBinding}
 		r, _ := postLogoutRequest(t, &test.SP, nil)
@@ -52,7 +52,7 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 		assert.Equal(t, response.Status.StatusCode.Value, saml.StatusSuccess)
 	})
 
-	t.Run("response location", func(t *testing.T) {
+	t.Run("ResponseLocation", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		metadata := test.SP.Metadata(context.Background())
 		metadata.SPSSODescriptors[0].SingleLogoutServices = []saml.Endpoint{{
@@ -69,7 +69,7 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 		assert.Equal(t, response.Destination, "https://sp.example.com/saml2/slo-response")
 	})
 
-	t.Run("no endpoint", func(t *testing.T) {
+	t.Run("NoEndpoint", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		spConfig(&test.SP).LogoutBindings = nil
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
@@ -79,51 +79,56 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 }
 
 func TestServeSLORejectsUnauthenticatedRequests(t *testing.T) {
-	for name, request := range map[string]func(*testing.T, *IdentityProviderTest) *http.Request{
-		"unsigned redirect": func(t *testing.T, test *IdentityProviderTest) *http.Request {
+	testCases := []struct {
+		name string
+		have func(*testing.T, *IdentityProviderTest) *http.Request
+	}{
+		{name: "UnsignedRedirect", have: func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			unsigned := *cloneSP(&test.SP)
 			spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 			r, _ := redirectLogoutRequest(t, &unsigned, nil)
 
 			return r
-		},
-		"unsigned post": func(t *testing.T, test *IdentityProviderTest) *http.Request {
+		}},
+		{name: "UnsignedPost", have: func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			unsigned := *cloneSP(&test.SP)
 			spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 			r, _ := postLogoutRequest(t, &unsigned, nil)
 
 			return r
-		},
-		"redirect signed by another key": func(t *testing.T, test *IdentityProviderTest) *http.Request {
+		}},
+		{name: "RedirectSignedByAnotherKey", have: func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			other := serviceProviderWithOtherKey(t, test)
 			r, _ := redirectLogoutRequest(t, &other, nil)
 
 			return r
-		},
-		"post signed by another key": func(t *testing.T, test *IdentityProviderTest) *http.Request {
+		}},
+		{name: "PostSignedByAnotherKey", have: func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			other := serviceProviderWithOtherKey(t, test)
 			r, _ := postLogoutRequest(t, &other, nil)
 
 			return r
-		},
-		"altered relay state": func(t *testing.T, test *IdentityProviderTest) *http.Request {
+		}},
+		{name: "AlteredRelayState", have: func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			r, _ := redirectLogoutRequest(t, &test.SP, nil)
 			r.URL.RawQuery = strings.Replace(r.URL.RawQuery, "RelayState=relay", "RelayState=other", 1)
 
 			return r
-		},
-		"altered post": func(t *testing.T, test *IdentityProviderTest) *http.Request {
+		}},
+		{name: "AlteredPost", have: func(t *testing.T, test *IdentityProviderTest) *http.Request {
 			r, _ := postLogoutRequest(t, &test.SP, nil)
 			require.NoError(t, r.ParseForm())
 			body, err := base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLRequest"))
 			require.NoError(t, err)
 
 			return postLogoutBody(bytes.Replace(body, []byte(">alice<"), []byte(">bob<"), 1))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
-			w := serveSLO(test, request(t, test))
+			w := serveSLO(test, tc.have(t, test))
 			assert.Equal(t, w.Code, http.StatusBadRequest)
 			assert.Len(t, provider.terminated, 0)
 			assert.Equal(t, w.Header().Get("Set-Cookie"), "")
@@ -148,10 +153,15 @@ func TestServeSLOFutureDenied(t *testing.T) {
 }
 
 func TestServeSLONotOnOrAfterDenied(t *testing.T) {
-	for name, offset := range map[string]time.Duration{"past": -time.Hour, "skew ago": -timeutil.DefaultMaxClockSkew} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have time.Duration
+	}{{name: "Past", have: -time.Hour}, {name: "SkewAgo", have: -timeutil.DefaultMaxClockSkew}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			requestStageLogoutStatus(t, func(r *saml.LogoutRequest) {
-				notOnOrAfter := testNow().Add(offset)
+				notOnOrAfter := testNow().Add(tc.have)
 				r.NotOnOrAfter = &saml.RelaxedTime{Time: notOnOrAfter}
 			}, saml.StatusRequester, saml.StatusRequestDenied)
 		})
@@ -159,11 +169,16 @@ func TestServeSLONotOnOrAfterDenied(t *testing.T) {
 }
 
 func TestServeSLONotOnOrAfterAllowsClockSkew(t *testing.T) {
-	for name, offset := range map[string]time.Duration{"now": 0, "within skew": -timeutil.DefaultMaxClockSkew + time.Second} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have time.Duration
+	}{{name: "Now", have: 0}, {name: "WithinSkew", have: -timeutil.DefaultMaxClockSkew + time.Second}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
 			r, _ := redirectLogoutRequest(t, &test.SP, func(r *saml.LogoutRequest) {
-				notOnOrAfter := testNow().Add(offset)
+				notOnOrAfter := testNow().Add(tc.have)
 				r.NotOnOrAfter = &saml.RelaxedTime{Time: notOnOrAfter}
 			})
 			_, response := redirectedLogoutResponse(t, serveSLO(test, r))
@@ -186,26 +201,36 @@ func TestServeSLONoSLOEndpointStays400(t *testing.T) {
 }
 
 func TestServeSLORejectsInvalidRequests(t *testing.T) {
-	for name, mutate := range map[string]func(*saml.LogoutRequest){
-		"no destination": func(r *saml.LogoutRequest) { r.Destination = "" },
-		"invalid id":     func(r *saml.LogoutRequest) { r.ID = "a b" },
-		"no issuer":      func(r *saml.LogoutRequest) { r.Issuer = nil },
-		"unknown issuer": func(r *saml.LogoutRequest) { r.Issuer.Value = "https://other.example.com/metadata" },
-		"issuer of another format": func(r *saml.LogoutRequest) {
+	testCases := []struct {
+		name string
+		have func(*saml.LogoutRequest)
+	}{
+		{name: "NoDestination", have: func(r *saml.LogoutRequest) { r.Destination = "" }},
+		{name: "InvalidID", have: func(r *saml.LogoutRequest) { r.ID = "a b" }},
+		{name: "NoIssuer", have: func(r *saml.LogoutRequest) { r.Issuer = nil }},
+		{name: "UnknownIssuer", have: func(r *saml.LogoutRequest) { r.Issuer.Value = "https://other.example.com/metadata" }},
+		{name: "IssuerOfAnotherFormat", have: func(r *saml.LogoutRequest) {
 			r.Issuer.Format = string(saml.UnspecifiedNameIDFormat)
-		},
-		"no name id":    func(r *saml.LogoutRequest) { r.NameID = nil },
-		"empty name id": func(r *saml.LogoutRequest) { r.NameID.Value = "" },
-		"oversized":     func(r *saml.LogoutRequest) { r.NameID.Value = strings.Repeat("a", samlcore.MaxAuthnRequestSize) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			for binding, request := range map[string]func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string){
-				"redirect": redirectLogoutRequest,
-				"post":     postLogoutRequest,
-			} {
-				t.Run(binding, func(t *testing.T) {
+		}},
+		{name: "NoNameID", have: func(r *saml.LogoutRequest) { r.NameID = nil }},
+		{name: "EmptyNameID", have: func(r *saml.LogoutRequest) { r.NameID.Value = "" }},
+		{name: "Oversized", have: func(r *saml.LogoutRequest) { r.NameID.Value = strings.Repeat("a", samlcore.MaxAuthnRequestSize) }},
+	}
+
+	for _, group := range testCases {
+		t.Run(group.name, func(t *testing.T) {
+			testCases := []struct {
+				name string
+				have func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string)
+			}{
+				{name: "Redirect", have: redirectLogoutRequest},
+				{name: "Post", have: postLogoutRequest},
+			}
+
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
 					test, provider := logoutTestIDP(t)
-					r, _ := request(t, &test.SP, mutate)
+					r, _ := tc.have(t, &test.SP, group.have)
 					assert.Equal(t, serveSLO(test, r).Code, http.StatusBadRequest)
 					assert.Len(t, provider.terminated, 0)
 				})
@@ -213,7 +238,7 @@ func TestServeSLORejectsInvalidRequests(t *testing.T) {
 		})
 	}
 
-	t.Run("method", func(t *testing.T) {
+	t.Run("Method", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		w := serveSLO(test, httptest.NewRequest(http.MethodPut, logoutTestSLOURL, nil))
 		assert.Equal(t, w.Code, http.StatusBadRequest)
@@ -270,7 +295,7 @@ func TestServeSLOWithASeparateSessionProvider(t *testing.T) {
 }
 
 func TestServeSLOReportsTerminationFailure(t *testing.T) {
-	t.Run("not supported", func(t *testing.T) {
+	t.Run("NotSupported", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		useSessionProvider(&test.IDP, &mockSessionProvider{})
 		r, id := redirectLogoutRequest(t, &test.SP, nil)
@@ -282,7 +307,7 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 		assert.ErrorContains(t, privateError(err), "status code")
 	})
 
-	t.Run("error", func(t *testing.T) {
+	t.Run("Error", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		provider.err = errors.New("alice has no session")
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
@@ -291,7 +316,7 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 		assert.True(t, statusSaysNothingOfTheRequest(response.Status))
 	})
 
-	t.Run("partial", func(t *testing.T) {
+	t.Run("Partial", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		provider.err = saml.ErrPartialLogout
 		r, id := redirectLogoutRequest(t, &test.SP, nil)
@@ -309,20 +334,25 @@ func TestServeSLOSignsWithECDSA(t *testing.T) {
 	test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = key, certificate
 	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
-	for binding, request := range map[string]func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string){
-		"redirect": redirectLogoutRequest,
-		"post":     postLogoutRequest,
-	} {
-		t.Run(binding, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string)
+	}{
+		{name: "Redirect", have: redirectLogoutRequest},
+		{name: "Post", have: postLogoutRequest},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			spConfig(&test.SP).LogoutBindings = []string{saml.HTTPRedirectBinding}
-			if binding == "post" {
+			if tc.name == "Post" {
 				spConfig(&test.SP).LogoutBindings = []string{saml.HTTPPostBinding}
 			}
 
-			r, id := request(t, &test.SP, nil)
+			r, id := tc.have(t, &test.SP, nil)
 
 			w := serveSLO(test, r)
-			if binding == "post" {
+			if tc.name == "Post" {
 				encoded, _, _ := postedLogoutResponse(t, w)
 				assert.NoError(t, test.SP.ValidateLogoutResponseForm(context.Background(), encoded, []string{id}))
 
@@ -487,18 +517,23 @@ func postedLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) (string, s
 func requestStageLogoutStatus(t *testing.T, mutate func(*saml.LogoutRequest), top, second string) {
 	t.Helper()
 
-	for binding, request := range map[string]func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string){
-		"redirect": redirectLogoutRequest,
-		"post":     postLogoutRequest,
-	} {
-		t.Run(binding, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string)
+	}{
+		{name: "Redirect", have: redirectLogoutRequest},
+		{name: "Post", have: postLogoutRequest},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
-			r, id := request(t, &test.SP, mutate)
+			r, id := tc.have(t, &test.SP, mutate)
 			w := serveSLO(test, r)
 
 			var response saml.LogoutResponse
 
-			if binding == "redirect" {
+			if tc.name == "Redirect" {
 				_, response = redirectedLogoutResponse(t, w)
 			} else {
 				_, _, response = postedLogoutResponse(t, w)

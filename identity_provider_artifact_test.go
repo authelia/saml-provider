@@ -50,23 +50,28 @@ func TestParseArtifactRejects(t *testing.T) {
 		return base64.StdEncoding.EncodeToString(buf)
 	}
 
-	for name, value := range map[string]string{
-		"empty":             "",
-		"not base64":        strings.Repeat("!", len(valid)),
-		"short":             base64.StdEncoding.EncodeToString(raw[:43]),
-		"long":              base64.StdEncoding.EncodeToString(append(bytes.Clone(raw), 0)),
-		"SAML 1.1 type 1":   retyped(0x00, 0x01),
-		"SAML 1.1 type 2":   retyped(0x00, 0x02),
-		"type 0x0400":       retyped(0x04, 0x00),
-		"url encoding":      base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, 44)),
-		"surrounding space": " " + valid[1:],
-		"line break":        valid[:30] + "\n" + valid[31:],
-		"unpadded":          strings.TrimRight(valid, "=") + "A",
-		"noncanonical bits": valid[:len(valid)-2] + "B=",
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := ParseArtifact(value)
-			assert.True(t, err != nil, "%q was parsed", value)
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Empty", have: ""},
+		{name: "NotBase64", have: strings.Repeat("!", len(valid))},
+		{name: "Short", have: base64.StdEncoding.EncodeToString(raw[:43])},
+		{name: "Long", have: base64.StdEncoding.EncodeToString(append(bytes.Clone(raw), 0))},
+		{name: "SAML11Type1", have: retyped(0x00, 0x01)},
+		{name: "SAML11Type2", have: retyped(0x00, 0x02)},
+		{name: "Type0x0400", have: retyped(0x04, 0x00)},
+		{name: "URLEncoding", have: base64.URLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, 44))},
+		{name: "SurroundingSpace", have: " " + valid[1:]},
+		{name: "LineBreak", have: valid[:30] + "\n" + valid[31:]},
+		{name: "Unpadded", have: strings.TrimRight(valid, "=") + "A"},
+		{name: "NoncanonicalBits", have: valid[:len(valid)-2] + "B="},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseArtifact(tc.have)
+			assert.True(t, err != nil, "%q was parsed", tc.have)
 		})
 	}
 }

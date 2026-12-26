@@ -105,80 +105,93 @@ func TestMetadataVerifierRefuses(t *testing.T) {
 	signed, err := test.IDP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
-	other := mustParseCertificate(golden.Get(t, "sp_cert.pem"))
+	other := mustParseCertificate(golden.Get(t, "keys/sp_cert.pem"))
 
 	unsignedEntity := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/"/>`
 
 	validUntil := func(d time.Duration) string { return testNow().Add(d).UTC().Format(time.RFC3339) }
 
-	testCases := map[string]struct {
-		data     string
-		verifier *saml.MetadataVerifier
-		err      string
+	testCases := []struct {
+		name         string
+		haveData     string
+		haveVerifier *saml.MetadataVerifier
+		expected     string
 	}{
-		"tampered content": {
-			data: strings.Replace(string(signed), "https://idp.example.com/saml/sso", "https://evil.example.com/sso", 1),
-			err:  "cannot verify the signature of the metadata",
+		{
+			name:     "TamperedContent",
+			haveData: strings.Replace(string(signed), "https://idp.example.com/saml/sso", "https://evil.example.com/sso", 1),
+			expected: "cannot verify the signature of the metadata",
 		},
-		"another certificate": {
-			data:     string(signed),
-			verifier: &saml.MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{other}},
-			err:      "cannot verify the signature of the metadata",
+		{
+			name:         "AnotherCertificate",
+			haveData:     string(signed),
+			haveVerifier: &saml.MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{other}},
+			expected:     "cannot verify the signature of the metadata",
 		},
-		"no certificates": {
-			data:     string(signed),
-			verifier: &saml.MetadataVerifier{Clock: testClock{}},
-			err:      "no certificates to verify the metadata with",
+		{
+			name:         "NoCertificates",
+			haveData:     string(signed),
+			haveVerifier: &saml.MetadataVerifier{Clock: testClock{}},
+			expected:     "no certificates to verify the metadata with",
 		},
-		"unsigned": {
-			data: unsignedEntity,
-			err:  "metadata is not signed",
+		{
+			name:     "Unsigned",
+			haveData: unsignedEntity,
+			expected: "metadata is not signed",
 		},
-		"no ID": {
-			data: signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.org/"/>`),
-			err:  "the signed element has no ID attribute for its signature to reference",
+		{
+			name:     "NoID",
+			haveData: signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.org/"/>`),
+			expected: "the signed element has no ID attribute for its signature to reference",
 		},
-		"two signatures": {
-			data: strings.Replace(signMetadataXML(t, unsignedEntity), "<ds:Signature", "<ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"/><ds:Signature", 1),
-			err:  "the signed element has more than one signature",
+		{
+			name:     "TwoSignatures",
+			haveData: strings.Replace(signMetadataXML(t, unsignedEntity), "<ds:Signature", "<ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"/><ds:Signature", 1),
+			expected: "the signed element has more than one signature",
 		},
-		"reference to the document": {
-			data: strings.Replace(signMetadataXML(t, unsignedEntity), `URI="#e"`, `URI=""`, 1),
-			err:  "cannot verify the signature of the metadata: Invalid Signature: the signature has no Reference to \"#e\"",
+		{
+			name:     "ReferenceToTheDocument",
+			haveData: strings.Replace(signMetadataXML(t, unsignedEntity), `URI="#e"`, `URI=""`, 1),
+			expected: "cannot verify the signature of the metadata: Invalid Signature: the signature has no Reference to \"#e\"",
 		},
-		"signed element wrapped in an unsigned group": {
-			data: `<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="g">` + string(signed) + `</EntitiesDescriptor>`,
-			err:  "metadata is not signed",
+		{
+			name:     "SignedElementWrappedInAnUnsignedGroup",
+			haveData: `<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="g">` + string(signed) + `</EntitiesDescriptor>`,
+			expected: "metadata is not signed",
 		},
-		"not metadata": {
-			data: signMetadataXML(t, `<Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="r"/>`),
-			err:  "metadata must be an EntityDescriptor or an EntitiesDescriptor",
+		{
+			name:     "NotMetadata",
+			haveData: signMetadataXML(t, `<Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="r"/>`),
+			expected: "metadata must be an EntityDescriptor or an EntitiesDescriptor",
 		},
-		"expired": {
-			data: signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(-timeutil.DefaultMaxClockSkew)+`"/>`),
-			err:  "signed metadata has expired",
+		{
+			name:     "Expired",
+			haveData: signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(-timeutil.DefaultMaxClockSkew)+`"/>`),
+			expected: "signed metadata has expired",
 		},
-		"no validUntil with MaxValidity": {
-			data:     signMetadataXML(t, unsignedEntity),
-			verifier: &saml.MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
-			err:      "signed metadata has no validUntil",
+		{
+			name:         "NoValidUntilWithMaxValidity",
+			haveData:     signMetadataXML(t, unsignedEntity),
+			haveVerifier: &saml.MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
+			expected:     "signed metadata has no validUntil",
 		},
-		"validUntil beyond MaxValidity": {
-			data:     signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(14*24*time.Hour+timeutil.DefaultMaxClockSkew+time.Second)+`"/>`),
-			verifier: &saml.MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
-			err:      "signed metadata is valid for longer than 336h0m0s",
+		{
+			name:         "ValidUntilBeyondMaxValidity",
+			haveData:     signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+validUntil(14*24*time.Hour+timeutil.DefaultMaxClockSkew+time.Second)+`"/>`),
+			haveVerifier: &saml.MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: 14 * 24 * time.Hour},
+			expected:     "signed metadata is valid for longer than 336h0m0s",
 		},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			v := verifier
-			if tc.verifier != nil {
-				v = tc.verifier
+			if tc.haveVerifier != nil {
+				v = tc.haveVerifier
 			}
 
-			_, err := v.Verify([]byte(tc.data))
-			assert.ErrorContains(t, err, tc.err)
+			_, err := v.Verify([]byte(tc.haveData))
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }
@@ -274,32 +287,35 @@ func TestMetadataVerifierAllowsClockSkew(t *testing.T) {
 
 	const maxValidity = 14 * 24 * time.Hour
 
-	for name, tc := range map[string]struct {
-		validUntil  time.Duration
-		maxValidity time.Duration
-		err         string
+	testCases := []struct {
+		name            string
+		haveValidUntil  time.Duration
+		haveMaxValidity time.Duration
+		expected        string
 	}{
-		"expired within the clock skew":          {validUntil: -timeutil.DefaultMaxClockSkew + time.Second},
-		"expired the clock skew ago":             {validUntil: -timeutil.DefaultMaxClockSkew, err: "signed metadata has expired"},
-		"at MaxValidity":                         {validUntil: maxValidity, maxValidity: maxValidity},
-		"beyond MaxValidity, within the skew":    {validUntil: maxValidity + timeutil.DefaultMaxClockSkew, maxValidity: maxValidity},
-		"beyond MaxValidity and the clock skew":  {validUntil: maxValidity + timeutil.DefaultMaxClockSkew + time.Second, maxValidity: maxValidity, err: "signed metadata is valid for longer than 336h0m0s"},
-		"expired within the skew, MaxValidity":   {validUntil: -timeutil.DefaultMaxClockSkew + time.Second, maxValidity: maxValidity},
-		"expired the skew ago, with MaxValidity": {validUntil: -timeutil.DefaultMaxClockSkew, maxValidity: maxValidity, err: "signed metadata has expired"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			v := &saml.MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: tc.maxValidity}
+		{name: "ExpiredWithinTheClockSkew", haveValidUntil: -timeutil.DefaultMaxClockSkew + time.Second},
+		{name: "ExpiredTheClockSkewAgo", haveValidUntil: -timeutil.DefaultMaxClockSkew, expected: "signed metadata has expired"},
+		{name: "AtMaxValidity", haveValidUntil: maxValidity, haveMaxValidity: maxValidity},
+		{name: "BeyondMaxValidityWithinTheSkew", haveValidUntil: maxValidity + timeutil.DefaultMaxClockSkew, haveMaxValidity: maxValidity},
+		{name: "BeyondMaxValidityAndTheClockSkew", haveValidUntil: maxValidity + timeutil.DefaultMaxClockSkew + time.Second, haveMaxValidity: maxValidity, expected: "signed metadata is valid for longer than 336h0m0s"},
+		{name: "ExpiredWithinTheSkewMaxValidity", haveValidUntil: -timeutil.DefaultMaxClockSkew + time.Second, haveMaxValidity: maxValidity},
+		{name: "ExpiredTheSkewAgoWithMaxValidity", haveValidUntil: -timeutil.DefaultMaxClockSkew, haveMaxValidity: maxValidity, expected: "signed metadata has expired"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			v := &saml.MetadataVerifier{Clock: testClock{}, Certificates: verifier.Certificates, MaxValidity: tc.haveMaxValidity}
 
 			data := signMetadataXML(t, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="e" entityID="https://sp.example.org/" validUntil="`+
-				testNow().Add(tc.validUntil).UTC().Format(time.RFC3339)+`"/>`)
+				testNow().Add(tc.haveValidUntil).UTC().Format(time.RFC3339)+`"/>`)
 
 			_, err := v.Verify([]byte(data))
-			if tc.err == "" {
+			if tc.expected == "" {
 				assert.NoError(t, err)
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

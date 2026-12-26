@@ -36,6 +36,14 @@ func (f MessageObserverFunc) ObserveMessage(ctx context.Context, trace MessageTr
 // MessageDirection is whether a MessageTrace is of a message that the identity provider received or sent.
 type MessageDirection string
 
+const (
+	// MessageReceived is a message that a service provider sent to the identity provider.
+	MessageReceived MessageDirection = "received"
+
+	// MessageSent is a message that the identity provider sent to a service provider.
+	MessageSent MessageDirection = "sent"
+)
+
 // MessageTrace is a SAML message that a MessageObserver is shown.
 type MessageTrace struct {
 	// Direction is whether the message was received or sent.

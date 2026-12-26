@@ -169,20 +169,18 @@ func TestServiceProviderNegotiatesAlgorithmsOfDestinationRole(t *testing.T) {
 				EntityID: spStore(&sp).IDPMetadata.EntityID,
 				IDPSSODescriptors: []saml.IDPSSODescriptor{
 					{
-						SSODescriptor: saml.SSODescriptor{RoleDescriptor: lists(dsig.RSASHA512SignatureMethod)},
+						RoleDescriptor: lists(dsig.RSASHA512SignatureMethod),
 						SingleSignOnServices: []saml.Endpoint{
 							{Binding: saml.HTTPPostBinding, Location: "https://idp.example.com/first/sso"},
 							{Binding: saml.SOAPBinding, Location: "https://idp.example.com/shared"},
 						},
 					},
 					{
-						SSODescriptor: saml.SSODescriptor{
-							RoleDescriptor:             lists(dsig.RSASHA384SignatureMethod),
-							ArtifactResolutionServices: []saml.IndexedEndpoint{{Binding: saml.SOAPBinding, Location: "https://idp.example.com/second/artifact"}},
-							SingleLogoutServices: []saml.Endpoint{{
-								Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.com/second/slo", ResponseLocation: "https://idp.example.com/second/slo/response",
-							}},
-						},
+						RoleDescriptor:             lists(dsig.RSASHA384SignatureMethod),
+						ArtifactResolutionServices: []saml.IndexedEndpoint{{Binding: saml.SOAPBinding, Location: "https://idp.example.com/second/artifact"}},
+						SingleLogoutServices: []saml.Endpoint{{
+							Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.com/second/slo", ResponseLocation: "https://idp.example.com/second/slo/response",
+						}},
 						SingleSignOnServices: []saml.Endpoint{{Binding: saml.HTTPPostBinding, Location: "https://idp.example.com/second/sso"}},
 					},
 				},

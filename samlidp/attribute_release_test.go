@@ -28,13 +28,18 @@ import (
 )
 
 func TestDefaultAttributeReleasePolicyReleasesNothingUnrequested(t *testing.T) {
-	for name, services := range map[string][]saml.AttributeConsumingService{
-		"no service":                    nil,
-		"service without any attribute": {service(0, nil)},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have []saml.AttributeConsumingService
+	}{
+		{name: "NoService", have: nil},
+		{name: "ServiceWithoutAnyAttribute", have: []saml.AttributeConsumingService{service(0, nil)}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			req := attributeReleaseRequest(t, test, "", services...)
+			req := attributeReleaseRequest(t, test, "", tc.have...)
 			assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 0)
 			assert.Len(t, req.Assertion.AttributeStatements, 0)
 			assert.Equal(t, req.Assertion.Subject.NameID.Value, "alice")
@@ -68,24 +73,27 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedCustomAttributes(t *testi
 }
 
 func TestDefaultAttributeReleasePolicyMatchesNameFormat(t *testing.T) {
-	for name, tc := range map[string]struct {
-		requested saml.RequestedAttribute
-		released  bool
+	testCases := []struct {
+		name     string
+		have     saml.RequestedAttribute
+		expected bool
 	}{
-		"same format":              {requested(mailAttributeName, uriAttrNameFormat), true},
-		"omitted format":           {requested(mailAttributeName, ""), true},
-		"unspecified format":       {requested(mailAttributeName, unspecifiedAttrNameFormat), true},
-		"other format":             {requested(mailAttributeName, basicAttrNameFormat), false},
-		"name differs in case":     {requested(strings.ToUpper(mailAttributeName), uriAttrNameFormat), false},
-		"custom attribute any fmt": {requested("employeeNumber", uriAttrNameFormat), true},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"SameFormat", requested(mailAttributeName, uriAttrNameFormat), true},
+		{"OmittedFormat", requested(mailAttributeName, ""), true},
+		{"UnspecifiedFormat", requested(mailAttributeName, unspecifiedAttrNameFormat), true},
+		{"OtherFormat", requested(mailAttributeName, basicAttrNameFormat), false},
+		{"NameDiffersInCase", requested(strings.ToUpper(mailAttributeName), uriAttrNameFormat), false},
+		{"CustomAttributeAnyFmt", requested("employeeNumber", uriAttrNameFormat), true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			req := attributeReleaseRequest(t, test, "", service(0, nil, tc.requested))
+			req := attributeReleaseRequest(t, test, "", service(0, nil, tc.have))
 
 			attributes := releasedAttributes(t, req, attributeReleaseSession())
-			if tc.released {
-				assert.Equal(t, attributeNames(attributes), []string{tc.requested.Name})
+			if tc.expected {
+				assert.Equal(t, attributeNames(attributes), []string{tc.have.Name})
 			} else {
 				assert.Len(t, attributes, 0)
 			}
@@ -102,7 +110,7 @@ func TestDefaultAttributeReleasePolicyIgnoresFriendlyName(t *testing.T) {
 }
 
 func TestDefaultAttributeReleasePolicyReleasesRequestedValues(t *testing.T) {
-	t.Run("matching value", func(t *testing.T) {
+	t.Run("MatchingValue", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(affiliationAttributeName, uriAttrNameFormat, "Administrators", "Nobody")))
 		attributes := releasedAttributes(t, req, attributeReleaseSession())
@@ -110,7 +118,7 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedValues(t *testing.T) {
 		assert.Equal(t, attributes[0].Values, []saml.AttributeValue{{Type: "xs:string", Value: "Administrators"}})
 	})
 
-	t.Run("no matching value", func(t *testing.T) {
+	t.Run("NoMatchingValue", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(affiliationAttributeName, uriAttrNameFormat, "Nobody")))
 		assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 0)
@@ -119,20 +127,23 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedValues(t *testing.T) {
 
 func TestDefaultAttributeReleasePolicyReleasesRequestedNameIDValues(t *testing.T) {
 	candidate := saml.NameID{Format: string(saml.PersistentNameIDFormat), NameQualifier: "https://idp.example.com", Value: "alice"}
-	for name, tc := range map[string]struct {
-		requested saml.NameID
-		released  bool
+	testCases := []struct {
+		name     string
+		have     saml.NameID
+		expected bool
 	}{
-		"same NameID":            {candidate, true},
-		"different content":      {saml.NameID{Format: candidate.Format, NameQualifier: candidate.NameQualifier, Value: "mallory"}, false},
-		"different qualifier":    {saml.NameID{Format: candidate.Format, NameQualifier: "https://other.example.com", Value: "alice"}, false},
-		"different format":       {saml.NameID{Format: string(saml.TransientNameIDFormat), NameQualifier: candidate.NameQualifier, Value: "alice"}, false},
-		"different SPProvidedID": {saml.NameID{Format: candidate.Format, NameQualifier: candidate.NameQualifier, SPProvidedID: "a", Value: "alice"}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"SameNameID", candidate, true},
+		{"DifferentContent", saml.NameID{Format: candidate.Format, NameQualifier: candidate.NameQualifier, Value: "mallory"}, false},
+		{"DifferentQualifier", saml.NameID{Format: candidate.Format, NameQualifier: "https://other.example.com", Value: "alice"}, false},
+		{"DifferentFormat", saml.NameID{Format: string(saml.TransientNameIDFormat), NameQualifier: candidate.NameQualifier, Value: "alice"}, false},
+		{"DifferentSPProvidedID", saml.NameID{Format: candidate.Format, NameQualifier: candidate.NameQualifier, SPProvidedID: "a", Value: "alice"}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			wanted := requested("urn:oid:1.3.6.1.4.1.5923.1.1.1.10", uriAttrNameFormat)
-			wanted.Values = []saml.AttributeValue{{NameID: &tc.requested}}
+			wanted.Values = []saml.AttributeValue{{NameID: &tc.have}}
 			req := attributeReleaseRequest(t, test, "", service(0, nil, wanted))
 
 			session := attributeReleaseSession()
@@ -144,7 +155,7 @@ func TestDefaultAttributeReleasePolicyReleasesRequestedNameIDValues(t *testing.T
 			})
 
 			attributes := releasedAttributes(t, req, session)
-			if tc.released {
+			if tc.expected {
 				require.Len(t, attributes, 1)
 				assert.Equal(t, attributes[0].Values, []saml.AttributeValue{{NameID: &candidate}})
 			} else {
@@ -200,34 +211,37 @@ func TestDefaultAssertionMakerCopiesCustomAttributeAttrs(t *testing.T) {
 }
 
 func TestDefaultAssertionMakerReleasesEmailUnderRequestedName(t *testing.T) {
-	for name, tc := range map[string]struct {
-		requested saml.RequestedAttribute
-		value     string
+	testCases := []struct {
+		name          string
+		haveRequested saml.RequestedAttribute
+		haveValue     string
 	}{
-		"basic":             {requested("email", basicAttrNameFormat), "alice@example.com"},
-		"omitted format":    {requested("Email", ""), "alice@example.com"},
-		"unspecified":       {requested("EmailAddress", unspecifiedAttrNameFormat), "alice@example.com"},
-		"mixed case":        {requested("First_Name", basicAttrNameFormat), "Alice"},
-		"common name":       {requested("FullName", basicAttrNameFormat), "Alice Smith"},
-		"surname":           {requested("lastName", basicAttrNameFormat), "Smith"},
-		"user":              {requested("UserID", basicAttrNameFormat), "alice"},
-		"uri format":        {requested("email", uriAttrNameFormat), ""},
-		"unknown attribute": {requested("shoe_size", basicAttrNameFormat), ""},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Basic", requested("email", basicAttrNameFormat), "alice@example.com"},
+		{"OmittedFormat", requested("Email", ""), "alice@example.com"},
+		{"Unspecified", requested("EmailAddress", unspecifiedAttrNameFormat), "alice@example.com"},
+		{"MixedCase", requested("First_Name", basicAttrNameFormat), "Alice"},
+		{"CommonName", requested("FullName", basicAttrNameFormat), "Alice Smith"},
+		{"Surname", requested("lastName", basicAttrNameFormat), "Smith"},
+		{"User", requested("UserID", basicAttrNameFormat), "alice"},
+		{"URIFormat", requested("email", uriAttrNameFormat), ""},
+		{"UnknownAttribute", requested("shoe_size", basicAttrNameFormat), ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			req := attributeReleaseRequest(t, test, "", service(0, nil, tc.requested))
+			req := attributeReleaseRequest(t, test, "", service(0, nil, tc.haveRequested))
 
 			attributes := releasedAttributes(t, req, attributeReleaseSession())
-			if tc.value == "" {
+			if tc.haveValue == "" {
 				assert.Len(t, attributes, 0)
 				return
 			}
 
 			assert.Equal(t, attributes, []saml.Attribute{{
-				Name:       tc.requested.Name,
-				NameFormat: tc.requested.NameFormat,
-				Values:     []saml.AttributeValue{{Type: "xs:string", Value: tc.value}},
+				Name:       tc.haveRequested.Name,
+				NameFormat: tc.haveRequested.NameFormat,
+				Values:     []saml.AttributeValue{{Type: "xs:string", Value: tc.haveValue}},
 			}})
 		})
 	}
@@ -255,31 +269,34 @@ func TestDefaultAssertionMakerReleasesRequestedNameOnce(t *testing.T) {
 
 func TestAttributeConsumingServiceDefault(t *testing.T) {
 	yes, no := true, false
-	for name, tc := range map[string]struct {
-		services []saml.AttributeConsumingService
-		index    int
+	testCases := []struct {
+		name     string
+		have     []saml.AttributeConsumingService
+		expected int
 	}{
-		"only service":                {[]saml.AttributeConsumingService{service(4, nil)}, 4},
-		"isDefault true":              {[]saml.AttributeConsumingService{service(1, nil), service(2, &yes)}, 2},
-		"skips isDefault false":       {[]saml.AttributeConsumingService{service(1, &no), service(2, nil)}, 2},
-		"first when all are not":      {[]saml.AttributeConsumingService{service(1, &no), service(2, &no)}, 1},
-		"true before omitted":         {[]saml.AttributeConsumingService{service(1, nil), service(2, &no), service(3, &yes)}, 3},
-		"first of several isDefaults": {[]saml.AttributeConsumingService{service(1, &no), service(2, nil), service(3, nil)}, 2},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"OnlyService", []saml.AttributeConsumingService{service(4, nil)}, 4},
+		{"IsDefaultTrue", []saml.AttributeConsumingService{service(1, nil), service(2, &yes)}, 2},
+		{"SkipsIsDefaultFalse", []saml.AttributeConsumingService{service(1, &no), service(2, nil)}, 2},
+		{"FirstWhenAllAreNot", []saml.AttributeConsumingService{service(1, &no), service(2, &no)}, 1},
+		{"TrueBeforeOmitted", []saml.AttributeConsumingService{service(1, nil), service(2, &no), service(3, &yes)}, 3},
+		{"FirstOfSeveralIsDefaults", []saml.AttributeConsumingService{service(1, &no), service(2, nil), service(3, nil)}, 2},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			got := attributeReleaseRequest(t, test, "", tc.services...).AttributeConsumingService()
+			got := attributeReleaseRequest(t, test, "", tc.have...).AttributeConsumingService()
 			require.NotNil(t, got)
-			assert.Equal(t, got.Index, tc.index)
+			assert.Equal(t, got.Index, tc.expected)
 		})
 	}
 
-	t.Run("none", func(t *testing.T) {
+	t.Run("None", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		assert.True(t, attributeReleaseRequest(t, test, "").AttributeConsumingService() == nil)
 	})
 
-	t.Run("no SPSSODescriptor", func(t *testing.T) {
+	t.Run("NoSPSSODescriptor", func(t *testing.T) {
 		assert.True(t, (&AuthnRequest{}).AttributeConsumingService() == nil)
 	})
 }
@@ -291,37 +308,40 @@ func TestAttributeConsumingServiceIndex(t *testing.T) {
 		service(2, nil, requested(uidAttributeName, uriAttrNameFormat)),
 	}
 
-	for name, tc := range map[string]struct {
-		index    string
-		released []string
+	testCases := []struct {
+		name     string
+		have     string
+		expected []string
 	}{
-		"no index":       {"", []string{mailAttributeName}},
-		"default index":  {"1", []string{mailAttributeName}},
-		"other index":    {"2", []string{uidAttributeName}},
-		"leading zero":   {"02", []string{uidAttributeName}},
-		"unknown index":  {"3", nil},
-		"invalid index":  {"two", nil},
-		"negative index": {"-1", nil},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"NoIndex", "", []string{mailAttributeName}},
+		{"DefaultIndex", "1", []string{mailAttributeName}},
+		{"OtherIndex", "2", []string{uidAttributeName}},
+		{"LeadingZero", "02", []string{uidAttributeName}},
+		{"UnknownIndex", "3", nil},
+		{"InvalidIndex", "two", nil},
+		{"NegativeIndex", "-1", nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			req := attributeReleaseRequest(t, test, tc.index, services...)
+			req := attributeReleaseRequest(t, test, tc.have, services...)
 
 			attributes := releasedAttributes(t, req, attributeReleaseSession())
-			if tc.released == nil {
+			if tc.expected == nil {
 				assert.Len(t, attributes, 0)
 				assert.Nil(t, req.AttributeConsumingService())
 
 				return
 			}
 
-			assert.Equal(t, attributeNames(attributes), tc.released)
+			assert.Equal(t, attributeNames(attributes), tc.expected)
 		})
 	}
 }
 
 func TestDefaultAssertionMakerUsesConfiguredAttributeReleasePolicy(t *testing.T) {
-	t.Run("receives every candidate", func(t *testing.T) {
+	t.Run("ReceivesEveryCandidate", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		var candidates []saml.Attribute
@@ -348,7 +368,7 @@ func TestDefaultAssertionMakerUsesConfiguredAttributeReleasePolicy(t *testing.T)
 		assert.Equal(t, attributes, candidates)
 	})
 
-	t.Run("releases nothing", func(t *testing.T) {
+	t.Run("ReleasesNothing", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *saml.Session, []saml.Attribute) ([]saml.Attribute, error) {
 			return nil, nil
@@ -357,7 +377,7 @@ func TestDefaultAssertionMakerUsesConfiguredAttributeReleasePolicy(t *testing.T)
 		assert.Len(t, releasedAttributes(t, req, attributeReleaseSession()), 0)
 	})
 
-	t.Run("refuses", func(t *testing.T) {
+	t.Run("Refuses", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *saml.Session, []saml.Attribute) ([]saml.Attribute, error) {
 			return nil, errors.New("refused")
@@ -532,7 +552,7 @@ func TestServeSSOSignedAssertionKeepsX500Encoding(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, assertionEl != nil, "the assertion is not sent in plaintext")
 
-	verified, err := sigverify.VerifyEnveloped(assertionEl, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(assertionEl, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 	assertAttributeElementsBindX500(t, verified)
 
@@ -588,7 +608,7 @@ func attributeReleaseRequest(t *testing.T, test *IdentityProviderTest, index str
 }
 
 func requested(name, nameFormat string, values ...string) saml.RequestedAttribute {
-	attribute := saml.RequestedAttribute{Attribute: saml.Attribute{Name: name, NameFormat: nameFormat}}
+	attribute := saml.RequestedAttribute{Name: name, NameFormat: nameFormat}
 	for _, value := range values {
 		attribute.Values = append(attribute.Values, saml.AttributeValue{Type: "xs:string", Value: value})
 	}
@@ -616,7 +636,7 @@ func releasedAttributes(t *testing.T, req *AuthnRequest, session *saml.Session) 
 		require.True(t, len(req.Assertion.AttributeStatements[0].Attributes) != 0, "empty AttributeStatement")
 		return req.Assertion.AttributeStatements[0].Attributes
 	default:
-		t.Fatalf("expected at most one AttributeStatement, got %d", len(req.Assertion.AttributeStatements))
+		require.Failf(t, "too many AttributeStatements", "expected at most one AttributeStatement, got %d", len(req.Assertion.AttributeStatements))
 		return nil
 	}
 }

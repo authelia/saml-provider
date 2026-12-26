@@ -43,28 +43,32 @@ func TestNameIDMappingWithEncryptedID(t *testing.T) {
 }
 
 func TestNameIDMappingUnknownPrincipal(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mutate       func(t *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest)
-		calls        int
-		unidentified bool
+	testCases := []struct {
+		name                 string
+		have                 func(t *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest)
+		expectedCalls        int
+		expectedUnidentified bool
 	}{
-		"unknown to the provider": {
-			mutate: func(_ *testing.T, _ *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
+		{
+			name: "UnknownToTheProvider",
+			have: func(_ *testing.T, _ *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
 				request.NameID.Value = "p-mallory"
 			},
-			calls: 1,
+			expectedCalls: 1,
 		},
-		"encrypted to another key": {
-			mutate: func(t *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
+		{
+			name: "EncryptedToAnotherKey",
+			have: func(t *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
 				var err error
 
 				request.EncryptedID, err = otherKeyEncrypter(t, f.test).EncryptNameID(request.NameID)
 				require.NoError(t, err)
 			},
-			calls: 1, unidentified: true,
+			expectedCalls: 1, expectedUnidentified: true,
 		},
-		"encrypted identifier of another service provider": {
-			mutate: func(t *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
+		{
+			name: "EncryptedIdentifierOfAnotherServiceProvider",
+			have: func(t *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
 				request.NameID.SPNameQualifier = spConfig(f.c).MetadataURL.String()
 
 				var err error
@@ -72,28 +76,31 @@ func TestNameIDMappingUnknownPrincipal(t *testing.T) {
 				request.EncryptedID, err = idpEncrypter(t, f.test).EncryptNameID(request.NameID)
 				require.NoError(t, err)
 			},
-			calls: 1, unidentified: true,
+			expectedCalls: 1, expectedUnidentified: true,
 		},
-		"identifier of another service provider": {
-			mutate: func(_ *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
+		{
+			name: "IdentifierOfAnotherServiceProvider",
+			have: func(_ *testing.T, f *nameIDMappingFixture, request *saml.NameIDMappingRequest) {
 				request.NameID.SPNameQualifier = spConfig(f.c).MetadataURL.String()
 			},
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newNameIDMappingFixture(t)
 
 			f.send(t, nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
-				tc.mutate(t, f, request)
+				tc.have(t, f, request)
 			}}).checkNoIdentifier(t, saml.StatusRequester, saml.StatusUnknownPrincipal)
 
-			require.Len(t, f.provider.calls, tc.calls)
+			require.Len(t, f.provider.calls, tc.expectedCalls)
 
-			if tc.calls != 0 {
-				assert.Equal(t, f.provider.calls[0].Unidentified, tc.unidentified)
+			if tc.expectedCalls != 0 {
+				assert.Equal(t, f.provider.calls[0].Unidentified, tc.expectedUnidentified)
 			}
 
-			if tc.unidentified {
+			if tc.expectedUnidentified {
 				assert.True(t, f.provider.calls[0].Request.NameID.Value != "p-alice")
 			}
 		})

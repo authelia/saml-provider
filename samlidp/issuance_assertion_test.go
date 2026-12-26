@@ -37,10 +37,10 @@ func TestIssuanceSignatureKeyNameForOtherMessages(t *testing.T) {
 
 func TestIssuanceSignatureKeyNameRefusesWhatCannotBeSent(t *testing.T) {
 	testCases := []struct {
-		name         string
-		keyName      saml.SignatureKeyName
-		keyID        string
-		emptySubject bool
+		name             string
+		haveKeyName      saml.SignatureKeyName
+		haveKeyID        string
+		haveEmptySubject bool
 	}{
 		{"KeyIDOfKeyWithoutID", saml.SignatureKeyNameKeyID, "", false},
 		{"EmptyCertificateSubject", saml.SignatureKeyNameCertificateSubject, issuanceKeyID, true},
@@ -50,15 +50,15 @@ func TestIssuanceSignatureKeyNameRefusesWhatCannotBeSent(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
-			test.Config().SigningKeys[0].ID = tc.keyID
+			test.Config().SigningKeys[0].ID = tc.haveKeyID
 
-			if tc.emptySubject {
+			if tc.haveEmptySubject {
 				certificate := *test.Config().SigningKeys[0].Certificate
 				certificate.Subject = pkix.Name{}
 				test.Config().SigningKeys[0].Certificate = &certificate
 			}
 
-			issuanceFor(test, ServiceProviderIssuance{SignatureKeyName: tc.keyName})
+			issuanceFor(test, ServiceProviderIssuance{SignatureKeyName: tc.haveKeyName})
 
 			w := serveSSO(test, replayPostRequest(signedPostBody(t, &test.SP, nil), nil))
 			assert.NotEqual(t, w.Code, http.StatusOK)

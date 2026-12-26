@@ -18,19 +18,22 @@ import (
 )
 
 func TestSPRefusesSHA1SignaturesUnlessListed(t *testing.T) {
-	for name, tc := range map[string]struct {
-		sign            saml.ResponseSigning
-		signatureMethod string
-		digestMethod    string
+	testCases := []struct {
+		name                string
+		haveSign            saml.ResponseSigning
+		haveSignatureMethod string
+		haveDigestMethod    string
 	}{
-		"response and assertion":        {saml.SignResponseAndAssertion, dsig.RSASHA1SignatureMethod, dsig.SHA1DigestMethod},
-		"response only":                 {saml.SignResponse, dsig.RSASHA1SignatureMethod, dsig.SHA256DigestMethod},
-		"assertion only":                {saml.SignAssertion, dsig.RSASHA1SignatureMethod, dsig.SHA256DigestMethod},
-		"sha-1 digest of the response":  {saml.SignResponse, dsig.RSASHA256SignatureMethod, dsig.SHA1DigestMethod},
-		"sha-1 digest of the assertion": {saml.SignAssertion, dsig.RSASHA256SignatureMethod, dsig.SHA1DigestMethod},
-	} {
-		t.Run(name, func(t *testing.T) {
-			test, body := signatureMethodResponse(t, tc.sign, tc.signatureMethod, tc.digestMethod)
+		{"ResponseAndAssertion", saml.SignResponseAndAssertion, dsig.RSASHA1SignatureMethod, dsig.SHA1DigestMethod},
+		{"ResponseOnly", saml.SignResponse, dsig.RSASHA1SignatureMethod, dsig.SHA256DigestMethod},
+		{"AssertionOnly", saml.SignAssertion, dsig.RSASHA1SignatureMethod, dsig.SHA256DigestMethod},
+		{"SHA1DigestOfTheResponse", saml.SignResponse, dsig.RSASHA256SignatureMethod, dsig.SHA1DigestMethod},
+		{"SHA1DigestOfTheAssertion", saml.SignAssertion, dsig.RSASHA256SignatureMethod, dsig.SHA1DigestMethod},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, body := signatureMethodResponse(t, tc.haveSign, tc.haveSignatureMethod, tc.haveDigestMethod)
 
 			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.Error(t, err)

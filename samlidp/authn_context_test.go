@@ -24,85 +24,104 @@ import (
 )
 
 func TestServeSSOAcceptsSatisfiableAuthnContext(t *testing.T) {
-	for name, requested := range map[string]*saml.RequestedAuthnContext{
-		"none":               nil,
-		"no comparison":      {AuthnContextClassRefs: []string{transportClass}},
-		"exact":              {Comparison: saml.AuthnContextComparisonExact, AuthnContextClassRefs: []string{transportClass}},
-		"exact second class": {Comparison: saml.AuthnContextComparisonExact, AuthnContextClassRefs: []string{strongClass, transportClass}},
-		"minimum":            {Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{transportClass}},
-		"maximum":            {Comparison: saml.AuthnContextComparisonMaximum, AuthnContextClassRefs: []string{transportClass}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have *saml.RequestedAuthnContext
+	}{
+		{name: "None", have: nil},
+		{name: "NoComparison", have: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}}},
+		{name: "Exact", have: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonExact, AuthnContextClassRefs: []string{transportClass}}},
+		{name: "ExactSecondClass", have: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonExact, AuthnContextClassRefs: []string{strongClass, transportClass}}},
+		{name: "Minimum", have: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{transportClass}}},
+		{name: "Maximum", have: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonMaximum, AuthnContextClassRefs: []string{transportClass}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			response := serveSSOWithAuthnContext(t, test, requested)
+			response := serveSSOWithAuthnContext(t, test, tc.have)
 			assert.Equal(t, response.Status.StatusCode.Value, saml.StatusSuccess)
 		})
 	}
 }
 
 func TestServeSSORejectsUnsatisfiableAuthnContext(t *testing.T) {
-	for name, requested := range map[string]*saml.RequestedAuthnContext{
-		"exact other class":     {AuthnContextClassRefs: []string{strongClass}},
-		"exact none of several": {AuthnContextClassRefs: []string{strongClass, weakClass}},
-		"minimum unranked":      {Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}},
-		"better than itself":    {Comparison: saml.AuthnContextComparisonBetter, AuthnContextClassRefs: []string{transportClass}},
-		"declaration":           {AuthnContextDeclRefs: []string{testDeclRef}},
-		"declaration and class": {AuthnContextClassRefs: []string{transportClass}, AuthnContextDeclRefs: []string{testDeclRef}},
-		"unknown comparison":    {Comparison: "most", AuthnContextClassRefs: []string{transportClass}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have *saml.RequestedAuthnContext
+	}{
+		{name: "ExactOtherClass", have: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}},
+		{name: "ExactNoneOfSeveral", have: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass, weakClass}}},
+		{name: "MinimumUnranked", have: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}}},
+		{name: "BetterThanItself", have: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonBetter, AuthnContextClassRefs: []string{transportClass}}},
+		{name: "Declaration", have: &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}},
+		{name: "DeclarationAndClass", have: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}, AuthnContextDeclRefs: []string{testDeclRef}}},
+		{name: "UnknownComparison", have: &saml.RequestedAuthnContext{Comparison: "most", AuthnContextClassRefs: []string{transportClass}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			assertNoAuthnContext(t, serveSSOWithAuthnContext(t, test, requested))
+			assertNoAuthnContext(t, serveSSOWithAuthnContext(t, test, tc.have))
 		})
 	}
 }
 
 func TestDefaultAssertionMakerUsesSessionAuthnContext(t *testing.T) {
-	for name, tc := range map[string]struct {
-		session  saml.Session
-		asserted saml.AuthnContext
+	testCases := []struct {
+		name     string
+		have     saml.Session
+		expected saml.AuthnContext
 	}{
-		"class only": {
-			session:  saml.Session{AuthnContextClassRef: strongClass},
-			asserted: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: strongClass}},
+		{
+			name:     "ClassOnly",
+			have:     saml.Session{AuthnContextClassRef: strongClass},
+			expected: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: strongClass}},
 		},
-		"nothing": {
-			session:  saml.Session{},
-			asserted: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: transportClass}},
+		{
+			name:     "Nothing",
+			have:     saml.Session{},
+			expected: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: transportClass}},
 		},
-		"declaration only": {
-			session:  saml.Session{AuthnContextDeclRef: testDeclRef},
-			asserted: saml.AuthnContext{AuthnContextDeclRef: &saml.AuthnContextDeclRef{Value: testDeclRef}},
+		{
+			name:     "DeclarationOnly",
+			have:     saml.Session{AuthnContextDeclRef: testDeclRef},
+			expected: saml.AuthnContext{AuthnContextDeclRef: &saml.AuthnContextDeclRef{Value: testDeclRef}},
 		},
-		"blank declaration only": {
-			session:  saml.Session{AuthnContextDeclRef: "  "},
-			asserted: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: transportClass}},
+		{
+			name:     "BlankDeclarationOnly",
+			have:     saml.Session{AuthnContextDeclRef: "  "},
+			expected: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: transportClass}},
 		},
-		"class and declaration": {
-			session: saml.Session{AuthnContextClassRef: strongClass, AuthnContextDeclRef: testDeclRef},
-			asserted: saml.AuthnContext{
+		{
+			name: "ClassAndDeclaration",
+			have: saml.Session{AuthnContextClassRef: strongClass, AuthnContextDeclRef: testDeclRef},
+			expected: saml.AuthnContext{
 				AuthnContextClassRef: &saml.AuthnContextClassRef{Value: strongClass},
 				AuthnContextDeclRef:  &saml.AuthnContextDeclRef{Value: testDeclRef},
 			},
 		},
-		"authorities": {
-			session: saml.Session{AuthenticatingAuthorities: []string{upstreamAuthority, "", "  "}},
-			asserted: saml.AuthnContext{
+		{
+			name: "Authorities",
+			have: saml.Session{AuthenticatingAuthorities: []string{upstreamAuthority, "", "  "}},
+			expected: saml.AuthnContext{
 				AuthnContextClassRef:      &saml.AuthnContextClassRef{Value: transportClass},
 				AuthenticatingAuthorities: []string{upstreamAuthority},
 			},
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 			require.NoError(t, err)
 
-			session := tc.session
+			session := tc.have
 			session.ID, session.NameID = "f00d", "alice"
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &session))
 			require.Len(t, req.Assertion.AuthnStatements, 1)
-			assert.Equal(t, tc.asserted, req.Assertion.AuthnStatements[0].AuthnContext)
+			assert.Equal(t, tc.expected, req.Assertion.AuthnStatements[0].AuthnContext)
 		})
 	}
 }
@@ -129,14 +148,14 @@ func TestServeSSOAcceptsSessionAuthnContext(t *testing.T) {
 }
 
 func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
-	t.Run("accepts what the default would not", func(t *testing.T) {
+	t.Run("AcceptsWhatTheDefaultWouldNot", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().AuthnContextEnforcer = authnContextEnforcerFunc(func(*saml.RequestedAuthnContext, *saml.Session) error { return nil })
 		response := serveSSOWithAuthnContext(t, test, &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}})
 		assert.Equal(t, response.Status.StatusCode.Value, saml.StatusSuccess)
 	})
 
-	t.Run("refuses with the request and session", func(t *testing.T) {
+	t.Run("RefusesWithTheRequestAndSession", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		var (
@@ -157,10 +176,10 @@ func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
 		assert.True(t, statusSaysNothingOfTheRequest(response.Status))
 	})
 
-	t.Run("not called without a requested context", func(t *testing.T) {
+	t.Run("NotCalledWithoutARequestedContext", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().AuthnContextEnforcer = authnContextEnforcerFunc(func(*saml.RequestedAuthnContext, *saml.Session) error {
-			t.Error("the enforcer must not run")
+			assert.Fail(t, "the enforcer must not run")
 			return nil
 		})
 		response := serveSSOWithAuthnContext(t, test, nil)
@@ -171,7 +190,7 @@ func TestServeSSOUsesConfiguredAuthnContextEnforcer(t *testing.T) {
 func TestServeIDPInitiatedSkipsAuthnContextEnforcer(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().AuthnContextEnforcer = authnContextEnforcerFunc(func(*saml.RequestedAuthnContext, *saml.Session) error {
-		t.Error("the enforcer must not run")
+		assert.Fail(t, "the enforcer must not run")
 		return nil
 	})
 	w := httptest.NewRecorder()
@@ -190,36 +209,39 @@ func TestDefaultAuthnContextEnforcerComparisons(t *testing.T) {
 		return &saml.RequestedAuthnContext{Comparison: comparison, AuthnContextClassRefs: classes}
 	}
 
-	for name, tc := range map[string]struct {
-		requested *saml.RequestedAuthnContext
-		asserted  []string
-		ok        bool
+	testCases := []struct {
+		name          string
+		haveRequested *saml.RequestedAuthnContext
+		haveAsserted  []string
+		expected      bool
 	}{
-		"exact match":                    {request("", weakClass), []string{weakClass}, true},
-		"exact ignores strength":         {request(saml.AuthnContextComparisonExact, weakClass), []string{strongClass}, false},
-		"minimum equal":                  {request(saml.AuthnContextComparisonMinimum, transportClass), []string{transportClass}, true},
-		"minimum stronger":               {request(saml.AuthnContextComparisonMinimum, transportClass), []string{strongClass}, true},
-		"minimum weaker":                 {request(saml.AuthnContextComparisonMinimum, transportClass), []string{weakClass}, false},
-		"minimum of one listed":          {request(saml.AuthnContextComparisonMinimum, strongClass, weakClass), []string{transportClass}, true},
-		"minimum unranked request equal": {request(saml.AuthnContextComparisonMinimum, unrankedClass), []string{unrankedClass}, true},
-		"minimum unranked request":       {request(saml.AuthnContextComparisonMinimum, unrankedClass), []string{strongClass}, false},
-		"minimum unranked assertion":     {request(saml.AuthnContextComparisonMinimum, weakClass), []string{unrankedClass}, false},
-		"maximum equal":                  {request(saml.AuthnContextComparisonMaximum, transportClass), []string{transportClass}, true},
-		"maximum weaker":                 {request(saml.AuthnContextComparisonMaximum, transportClass), []string{weakClass}, true},
-		"maximum stronger":               {request(saml.AuthnContextComparisonMaximum, transportClass), []string{strongClass}, false},
-		"maximum of one listed":          {request(saml.AuthnContextComparisonMaximum, weakClass, strongClass), []string{transportClass}, true},
-		"better stronger":                {request(saml.AuthnContextComparisonBetter, transportClass), []string{strongClass}, true},
-		"better equal":                   {request(saml.AuthnContextComparisonBetter, transportClass), []string{transportClass}, false},
-		"better weaker":                  {request(saml.AuthnContextComparisonBetter, transportClass), []string{weakClass}, false},
-		"better than one listed":         {request(saml.AuthnContextComparisonBetter, strongClass, weakClass), []string{transportClass}, true},
-		"better unranked":                {request(saml.AuthnContextComparisonBetter, unrankedClass), []string{unrankedClass}, false},
-		"every statement must match":     {request("", weakClass), []string{weakClass, strongClass}, false},
-		"no statement":                   {request("", weakClass), nil, false},
-		"no class in request":            {request(""), []string{weakClass}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := enforceAssertedClasses(ranked, tc.requested, tc.asserted...)
-			if tc.ok {
+		{"ExactMatch", request("", weakClass), []string{weakClass}, true},
+		{"ExactIgnoresStrength", request(saml.AuthnContextComparisonExact, weakClass), []string{strongClass}, false},
+		{"MinimumEqual", request(saml.AuthnContextComparisonMinimum, transportClass), []string{transportClass}, true},
+		{"MinimumStronger", request(saml.AuthnContextComparisonMinimum, transportClass), []string{strongClass}, true},
+		{"MinimumWeaker", request(saml.AuthnContextComparisonMinimum, transportClass), []string{weakClass}, false},
+		{"MinimumOfOneListed", request(saml.AuthnContextComparisonMinimum, strongClass, weakClass), []string{transportClass}, true},
+		{"MinimumUnrankedRequestEqual", request(saml.AuthnContextComparisonMinimum, unrankedClass), []string{unrankedClass}, true},
+		{"MinimumUnrankedRequest", request(saml.AuthnContextComparisonMinimum, unrankedClass), []string{strongClass}, false},
+		{"MinimumUnrankedAssertion", request(saml.AuthnContextComparisonMinimum, weakClass), []string{unrankedClass}, false},
+		{"MaximumEqual", request(saml.AuthnContextComparisonMaximum, transportClass), []string{transportClass}, true},
+		{"MaximumWeaker", request(saml.AuthnContextComparisonMaximum, transportClass), []string{weakClass}, true},
+		{"MaximumStronger", request(saml.AuthnContextComparisonMaximum, transportClass), []string{strongClass}, false},
+		{"MaximumOfOneListed", request(saml.AuthnContextComparisonMaximum, weakClass, strongClass), []string{transportClass}, true},
+		{"BetterStronger", request(saml.AuthnContextComparisonBetter, transportClass), []string{strongClass}, true},
+		{"BetterEqual", request(saml.AuthnContextComparisonBetter, transportClass), []string{transportClass}, false},
+		{"BetterWeaker", request(saml.AuthnContextComparisonBetter, transportClass), []string{weakClass}, false},
+		{"BetterThanOneListed", request(saml.AuthnContextComparisonBetter, strongClass, weakClass), []string{transportClass}, true},
+		{"BetterUnranked", request(saml.AuthnContextComparisonBetter, unrankedClass), []string{unrankedClass}, false},
+		{"EveryStatementMustMatch", request("", weakClass), []string{weakClass, strongClass}, false},
+		{"NoStatement", request("", weakClass), nil, false},
+		{"NoClassInRequest", request(""), []string{weakClass}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := enforceAssertedClasses(ranked, tc.haveRequested, tc.haveAsserted...)
+			if tc.expected {
 				assert.NoError(t, err)
 			} else {
 				assert.NotNil(t, err)
@@ -229,22 +251,22 @@ func TestDefaultAuthnContextEnforcerComparisons(t *testing.T) {
 
 	idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, AuthnContextEnforcer: ranked}}
 
-	t.Run("statement without a class", func(t *testing.T) {
+	t.Run("StatementWithoutAClass", func(t *testing.T) {
 		assertion := &saml.Assertion{AuthnStatements: []saml.AuthnStatement{{}}}
 		assert.True(t, idp.satisfiesAuthnContext(context.Background(), nil, request("", weakClass), assertion, &saml.Session{}) != nil)
 	})
 
-	t.Run("no assertion", func(t *testing.T) {
+	t.Run("NoAssertion", func(t *testing.T) {
 		assert.True(t, idp.satisfiesAuthnContext(context.Background(), nil, request("", weakClass), nil, &saml.Session{}) != nil)
 	})
 
-	t.Run("the class of the session", func(t *testing.T) {
+	t.Run("TheClassOfTheSession", func(t *testing.T) {
 		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", strongClass), &saml.Session{AuthnContextClassRef: strongClass}))
 		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", strongClass), &saml.Session{AuthnContextClassRef: weakClass}) != nil)
 		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request(saml.AuthnContextComparisonMinimum, weakClass), &saml.Session{AuthnContextClassRef: strongClass}))
 	})
 
-	t.Run("a session without a class is PasswordProtectedTransport", func(t *testing.T) {
+	t.Run("ASessionWithoutAClassIsPasswordProtectedTransport", func(t *testing.T) {
 		assert.NoError(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", transportClass), &saml.Session{}))
 		assert.True(t, ranked.SatisfiesAuthnContext(context.Background(), nil, request("", strongClass), &saml.Session{}) != nil)
 	})
@@ -259,44 +281,49 @@ func TestSatisfiesAuthnContextJudgesTheStatement(t *testing.T) {
 
 	declOnly := withStatement(saml.AuthnContext{AuthnContextDeclRef: &saml.AuthnContextDeclRef{Value: testDeclRef}})
 
-	t.Run("declaration asserted", func(t *testing.T) {
+	t.Run("DeclarationAsserted", func(t *testing.T) {
 		assert.NoError(t, idp.satisfiesAuthnContext(context.Background(), nil, &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}, declOnly, &saml.Session{}))
 	})
 
-	t.Run("class of the session but not of the statement", func(t *testing.T) {
+	t.Run("ClassOfTheSessionButNotOfTheStatement", func(t *testing.T) {
 		requested := &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}
 		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), nil, requested, declOnly, &saml.Session{AuthnContextClassRef: strongClass}))
 	})
 
-	t.Run("declaration of the session but not of the statement", func(t *testing.T) {
+	t.Run("DeclarationOfTheSessionButNotOfTheStatement", func(t *testing.T) {
 		assertion := withStatement(saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: weakClass}})
 		requested := &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}
 		assert.Error(t, idp.satisfiesAuthnContext(context.Background(), nil, requested, assertion, &saml.Session{AuthnContextDeclRef: testDeclRef}))
 	})
 
-	t.Run("statement with neither", func(t *testing.T) {
+	t.Run("StatementWithNeither", func(t *testing.T) {
 		err := idp.satisfiesAuthnContext(context.Background(), nil, &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, withStatement(saml.AuthnContext{}), &saml.Session{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "neither")
 	})
 
-	t.Run("empty references are absent", func(t *testing.T) {
+	t.Run("EmptyReferencesAreAbsent", func(t *testing.T) {
 		requested := &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}}
 
-		for name, authn := range map[string]saml.AuthnContext{
-			"declaration": {AuthnContextDeclRef: &saml.AuthnContextDeclRef{Value: ""}},
-			"class":       {AuthnContextClassRef: &saml.AuthnContextClassRef{Value: ""}},
-			"blank class": {AuthnContextClassRef: &saml.AuthnContextClassRef{Value: "  "}},
-		} {
-			t.Run(name, func(t *testing.T) {
-				err := idp.satisfiesAuthnContext(context.Background(), nil, requested, withStatement(authn), &saml.Session{})
+		testCases := []struct {
+			name string
+			have saml.AuthnContext
+		}{
+			{name: "Declaration", have: saml.AuthnContext{AuthnContextDeclRef: &saml.AuthnContextDeclRef{Value: ""}}},
+			{name: "Class", have: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: ""}}},
+			{name: "BlankClass", have: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: "  "}}},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				err := idp.satisfiesAuthnContext(context.Background(), nil, requested, withStatement(tc.have), &saml.Session{})
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "neither")
 			})
 		}
 	})
 
-	t.Run("the enforcer sees the statement", func(t *testing.T) {
+	t.Run("TheEnforcerSeesTheStatement", func(t *testing.T) {
 		var seen saml.Session
 
 		recorder := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, AuthnContextEnforcer: authnContextEnforcerFunc(func(_ *saml.RequestedAuthnContext, session *saml.Session) error {

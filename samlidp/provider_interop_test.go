@@ -33,117 +33,119 @@ func TestIDPACSSelection(t *testing.T) {
 
 	yes, no := true, false
 
-	for _, tc := range []struct {
-		name     string
-		attrs    string
-		metadata *saml.EntityDescriptor
-		location string
+	testCases := []struct {
+		name         string
+		haveAttrs    string
+		haveMetadata *saml.EntityDescriptor
+		expected     string
 	}{
 		{
-			name:     "url shared by artifact and post uses post",
-			attrs:    `AssertionConsumerServiceURL="https://sp/acs" ProtocolBinding="` + post + `"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/acs", nil), interopACS(1, post, "https://sp/acs", nil))),
-			location: "https://sp/acs",
+			name:         "URLSharedByArtifactAndPostUsesPost",
+			haveAttrs:    `AssertionConsumerServiceURL="https://sp/acs" ProtocolBinding="` + post + `"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/acs", nil), interopACS(1, post, "https://sp/acs", nil))),
+			expected:     "https://sp/acs",
 		},
 		{
-			name:     "index with url is rejected",
-			attrs:    `AssertionConsumerServiceIndex="1" AssertionConsumerServiceURL="https://sp/b"`,
-			metadata: interopSP(interopDescriptor(interopACS(1, post, "https://sp/b", nil))),
+			name:         "IndexWithURLIsRejected",
+			haveAttrs:    `AssertionConsumerServiceIndex="1" AssertionConsumerServiceURL="https://sp/b"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(1, post, "https://sp/b", nil))),
 		},
 		{
-			name:     "index with protocol binding is rejected",
-			attrs:    `AssertionConsumerServiceIndex="1" ProtocolBinding="` + post + `"`,
-			metadata: interopSP(interopDescriptor(interopACS(1, post, "https://sp/b", nil))),
+			name:         "IndexWithProtocolBindingIsRejected",
+			haveAttrs:    `AssertionConsumerServiceIndex="1" ProtocolBinding="` + post + `"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(1, post, "https://sp/b", nil))),
 		},
 		{
-			name:     "unsupported protocol binding with an unlisted url is rejected",
-			attrs:    `AssertionConsumerServiceURL="https://attacker/acs" ProtocolBinding="` + artifact + `"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/b", nil))),
+			name:         "UnsupportedProtocolBindingWithAnUnlistedURLIsRejected",
+			haveAttrs:    `AssertionConsumerServiceURL="https://attacker/acs" ProtocolBinding="` + artifact + `"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/b", nil))),
 		},
 		{
-			name:     "unsupported protocol binding with no post endpoint is rejected",
-			attrs:    `ProtocolBinding="` + artifact + `"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/a", nil))),
+			name:         "UnsupportedProtocolBindingWithNoPostEndpointIsRejected",
+			haveAttrs:    `ProtocolBinding="` + artifact + `"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/a", nil))),
 		},
 		{
-			name:     "url with only artifact is rejected",
-			attrs:    `AssertionConsumerServiceURL="https://sp/acs"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/acs", nil))),
+			name:         "URLWithOnlyArtifactIsRejected",
+			haveAttrs:    `AssertionConsumerServiceURL="https://sp/acs"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/acs", nil))),
 		},
 		{
-			name:     "index of an artifact endpoint is rejected",
-			attrs:    `AssertionConsumerServiceIndex="0"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
+			name:         "IndexOfAnArtifactEndpointIsRejected",
+			haveAttrs:    `AssertionConsumerServiceIndex="0"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
 		},
 		{
-			name:     "index of a post endpoint",
-			attrs:    `AssertionConsumerServiceIndex="1"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
-			location: "https://sp/b",
+			name:         "IndexOfAPostEndpoint",
+			haveAttrs:    `AssertionConsumerServiceIndex="1"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, artifact, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
+			expected:     "https://sp/b",
 		},
 		{
-			name:     "index with a leading zero",
-			attrs:    `AssertionConsumerServiceIndex="01"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
-			location: "https://sp/b",
+			name:         "IndexWithALeadingZero",
+			haveAttrs:    `AssertionConsumerServiceIndex="01"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
+			expected:     "https://sp/b",
 		},
 		{
-			name:     "index with a plus sign",
-			attrs:    `AssertionConsumerServiceIndex="+1"`,
-			metadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
-			location: "https://sp/b",
+			name:         "IndexWithAPlusSign",
+			haveAttrs:    `AssertionConsumerServiceIndex="+1"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
+			expected:     "https://sp/b",
 		},
 		{
-			name:     "index that is not a number is rejected",
-			attrs:    `AssertionConsumerServiceIndex="one"`,
-			metadata: interopSP(interopDescriptor(interopACS(1, post, "https://sp/b", nil))),
+			name:         "IndexThatIsNotANumberIsRejected",
+			haveAttrs:    `AssertionConsumerServiceIndex="one"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(1, post, "https://sp/b", nil))),
 		},
 		{
-			name:     "negative index is rejected",
-			attrs:    `AssertionConsumerServiceIndex="-1"`,
-			metadata: interopSP(interopDescriptor(interopACS(-1, post, "https://sp/b", nil))),
+			name:         "NegativeIndexIsRejected",
+			haveAttrs:    `AssertionConsumerServiceIndex="-1"`,
+			haveMetadata: interopSP(interopDescriptor(interopACS(-1, post, "https://sp/b", nil))),
 		},
 		{
-			name:     "default skips redirect listed first",
-			metadata: interopSP(interopDescriptor(interopACS(0, redirect, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
-			location: "https://sp/b",
+			name:         "DefaultSkipsRedirectListedFirst",
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, redirect, "https://sp/a", nil), interopACS(1, post, "https://sp/b", nil))),
+			expected:     "https://sp/b",
 		},
 		{
-			name:     "default skips redirect marked default",
-			metadata: interopSP(interopDescriptor(interopACS(0, redirect, "https://sp/a", &yes), interopACS(1, post, "https://sp/b", nil))),
-			location: "https://sp/b",
+			name:         "DefaultSkipsRedirectMarkedDefault",
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, redirect, "https://sp/a", &yes), interopACS(1, post, "https://sp/b", nil))),
+			expected:     "https://sp/b",
 		},
 		{
-			name:     "no post endpoint is rejected",
-			metadata: interopSP(interopDescriptor(interopACS(0, redirect, "https://sp/a", nil))),
+			name:         "NoPostEndpointIsRejected",
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, redirect, "https://sp/a", nil))),
 		},
 		{
-			name:     "explicit default wins",
-			metadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", nil), interopACS(1, post, "https://sp/b", &yes))),
-			location: "https://sp/b",
+			name:         "ExplicitDefaultWins",
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", nil), interopACS(1, post, "https://sp/b", &yes))),
+			expected:     "https://sp/b",
 		},
 		{
-			name:     "unset is preferred over false",
-			metadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", &no), interopACS(1, post, "https://sp/b", nil))),
-			location: "https://sp/b",
+			name:         "UnsetIsPreferredOverFalse",
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", &no), interopACS(1, post, "https://sp/b", nil))),
+			expected:     "https://sp/b",
 		},
 		{
-			name:     "all false uses the first",
-			metadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", &no), interopACS(1, post, "https://sp/b", &no))),
-			location: "https://sp/a",
+			name:         "AllFalseUsesTheFirst",
+			haveMetadata: interopSP(interopDescriptor(interopACS(0, post, "https://sp/a", &no), interopACS(1, post, "https://sp/b", &no))),
+			expected:     "https://sp/a",
 		},
 		{
-			name: "explicit default in a later descriptor wins",
-			metadata: interopSP(
+			name: "ExplicitDefaultInALaterDescriptorWins",
+			haveMetadata: interopSP(
 				interopDescriptor(interopACS(0, post, "https://sp/a", nil)),
 				interopDescriptor(interopACS(1, post, "https://sp/b", &yes)),
 			),
-			location: "https://sp/b",
+			expected: "https://sp/b",
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			req, err := interopValidate(interopIDP(t, tc.metadata), tc.attrs)
-			if tc.location == "" {
+			req, err := interopValidate(interopIDP(t, tc.haveMetadata), tc.haveAttrs)
+			if tc.expected == "" {
 				assert.True(t, errors.Is(err, saml.ErrNoResponseEndpoint), "%v", err)
 				assert.Contains(t, saml.ToStatusError(err).Debug(), "cannot find assertion consumer service")
 				assert.False(t, req.Respondable(), "a request with no usable endpoint can't be answered with a status")
@@ -152,7 +154,7 @@ func TestIDPACSSelection(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tc.location, req.acsEndpoint.Location)
+			assert.Equal(t, tc.expected, req.acsEndpoint.Location)
 			assert.Equal(t, post, req.acsEndpoint.Binding)
 			assert.NotNil(t, req.spSSODescriptor)
 		})

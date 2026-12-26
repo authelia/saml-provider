@@ -14,23 +14,6 @@ import (
 	"github.com/beevik/etree"
 )
 
-// The identifiers of ML-KEM (FIPS 203) from draft-eastlake-rfc9231bis-xmlsec-uris-12 §3.6.9, an individual
-// Internet-Draft. They may change. ML-KEM-512, which the draft names too, isn't supported, as crypto/mlkem isn't.
-const (
-	MLKEM768Algorithm  = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768"
-	MLKEM1024Algorithm = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024"
-)
-
-const (
-	namespaceHKDF       = "http://www.w3.org/2021/04/xmldsig-more#"
-	algorithmHKDF       = namespaceHKDF + "hkdf"
-	algorithmHMACSHA384 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha384"
-
-	// mlkemInfoLabel begins the info of the HKDF. It is that of the only other implementation there is to
-	// interoperate with, github.com/crewjam/saml, which decrypts nothing with another.
-	mlkemInfoLabel = "github.com/crewjam/saml/xmlenc experimental ML-KEM 1"
-)
-
 // MLKEM implements Encrypter with the post-quantum key encapsulation of ML-KEM-768 or ML-KEM-1024 (FIPS 203), HKDF with
 // SHA-384 and AES-256-GCM. There is no decrypter for it here.
 //
@@ -64,7 +47,7 @@ func MLKEMAlgorithm(key crypto.PublicKey) (string, bool) {
 
 // Encrypt implements Encrypter. recipient is the key to encrypt to, an *[mlkem.EncapsulationKey768] or an
 // *[mlkem.EncapsulationKey1024]. The nonce is that of AES-256-GCM, and should be nil for a random one.
-func (e MLKEM) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*etree.Element, error) {
+func (e MLKEM) Encrypt(recipient any, plaintext []byte, nonce []byte) (*etree.Element, error) {
 	algorithm, ok := MLKEMAlgorithm(recipient)
 	if !ok {
 		return nil, ErrIncorrectKeyType("*mlkem.EncapsulationKey768 or *mlkem.EncapsulationKey1024")

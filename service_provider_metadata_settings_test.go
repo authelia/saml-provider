@@ -42,8 +42,8 @@ func TestNewServiceProviderMetadataRefusesSettingsAParserWouldNotAccept(t *testi
 
 	testCases := []struct {
 		name     string
-		settings ServiceProviderSettings
-		err      string
+		have     ServiceProviderSettings
+		expected string
 	}{
 		{"EmptyEntityID", ServiceProviderSettings{AssertionConsumerServices: acs}, "the entity ID is empty"},
 		{"RelativeEntityID", ServiceProviderSettings{EntityID: "sp", AssertionConsumerServices: acs}, `the entity ID "sp" is not an absolute URI`},
@@ -66,10 +66,10 @@ func TestNewServiceProviderMetadataRefusesSettingsAParserWouldNotAccept(t *testi
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			metadata, err := NewServiceProviderMetadata(tc.settings)
+			metadata, err := NewServiceProviderMetadata(tc.have)
 			assert.Nil(t, metadata)
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), tc.err)
+			assert.Contains(t, err.Error(), tc.expected)
 		})
 	}
 }

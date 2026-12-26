@@ -56,18 +56,23 @@ func TestServeSLOUnsignedRefusedWithoutBrowserSessionProvider(t *testing.T) {
 }
 
 func TestServeSLOUnsignedEndsOnlyTheBrowserSession(t *testing.T) {
-	for name, request := range map[string]func(*testing.T, *samlsp.Provider) (*http.Request, string){
-		"redirect": func(t *testing.T, sp *samlsp.Provider) (*http.Request, string) {
+	testCases := []struct {
+		name string
+		have func(*testing.T, *samlsp.Provider) (*http.Request, string)
+	}{
+		{name: "Redirect", have: func(t *testing.T, sp *samlsp.Provider) (*http.Request, string) {
 			return redirectLogoutRequest(t, sp, nil)
-		},
-		"post": func(t *testing.T, sp *samlsp.Provider) (*http.Request, string) {
+		}},
+		{name: "Post", have: func(t *testing.T, sp *samlsp.Provider) (*http.Request, string) {
 			return postLogoutRequest(t, sp, nil)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f, browser := newUnsignedLogoutFixture(t)
 
-			r, id := request(t, unsignedLogoutSP(f.a))
+			r, id := tc.have(t, unsignedLogoutSP(f.a))
 			w := serveSLO(f.test, r)
 
 			assert.Equal(t, browser.calls, 1)
@@ -97,27 +102,32 @@ func TestServeSLOUnsignedOnlyParticipantIsFullSuccess(t *testing.T) {
 }
 
 func TestServeSLOUnsignedEndsNothingUnlessTheRequestNamesTheSession(t *testing.T) {
-	for name, setup := range map[string]func(*unsignedLogoutFixture, *browserLogoutSessionProvider) func(*saml.LogoutRequest){
-		"no browser session": func(_ *unsignedLogoutFixture, browser *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
+	testCases := []struct {
+		name string
+		have func(*unsignedLogoutFixture, *browserLogoutSessionProvider) func(*saml.LogoutRequest)
+	}{
+		{name: "NoBrowserSession", have: func(_ *unsignedLogoutFixture, browser *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
 			browser.session = nil
 
 			return nil
-		},
-		"another principal": func(_ *unsignedLogoutFixture, _ *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
+		}},
+		{name: "AnotherPrincipal", have: func(_ *unsignedLogoutFixture, _ *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
 			return func(request *saml.LogoutRequest) { request.NameID.Value = "bob" }
-		},
-		"another session index": func(_ *unsignedLogoutFixture, _ *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
+		}},
+		{name: "AnotherSessionIndex", have: func(_ *unsignedLogoutFixture, _ *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
 			return func(request *saml.LogoutRequest) { request.SessionIndexes = []saml.SessionIndex{{Value: "index-two"}} }
-		},
-		"not a participant": func(f *unsignedLogoutFixture, _ *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
+		}},
+		{name: "NotAParticipant", have: func(f *unsignedLogoutFixture, _ *browserLogoutSessionProvider) func(*saml.LogoutRequest) {
 			f.provider.participants[f.session.ID] = f.provider.participants[f.session.ID][1:]
 
 			return nil
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f, browser := newUnsignedLogoutFixture(t)
-			mutate := setup(f, browser)
+			mutate := tc.have(f, browser)
 
 			r, id := redirectLogoutRequest(t, unsignedLogoutSP(f.a), mutate)
 			response := unsignedLogoutAnswer(t, f.a, serveSLO(f.test, r), id)
@@ -165,7 +175,7 @@ func TestSessionMatchErrorWrapsItsCauseAndErrCannotMatchSession(t *testing.T) {
 }
 
 func TestServeSLOUnsignedDestination(t *testing.T) {
-	t.Run("omitted", func(t *testing.T) {
+	t.Run("Omitted", func(t *testing.T) {
 		f, _ := newUnsignedLogoutFixture(t)
 
 		r, id := redirectLogoutRequest(t, unsignedLogoutSP(f.a), func(request *saml.LogoutRequest) { request.Destination = "" })
@@ -175,7 +185,7 @@ func TestServeSLOUnsignedDestination(t *testing.T) {
 		assert.Equal(t, f.provider.terminated, []*saml.Session{f.session})
 	})
 
-	t.Run("another", func(t *testing.T) {
+	t.Run("Another", func(t *testing.T) {
 		f, _ := newUnsignedLogoutFixture(t)
 
 		r, id := redirectLogoutRequest(t, unsignedLogoutSP(f.a), func(request *saml.LogoutRequest) {

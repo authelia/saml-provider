@@ -63,7 +63,7 @@ func TestSignedResponseVerifiesTheSignatureOfAnEncryptedAssertion(t *testing.T) 
 
 func TestSignedArtifactResponseVerifiesTheSignaturesInIt(t *testing.T) {
 	for name, tc := range innerSignatureCases(t) {
-		t.Run("assertion "+name, func(t *testing.T) {
+		t.Run("Assertion/"+name, func(t *testing.T) {
 			test, response := unsignedResponseOfSignedAssertion(t)
 			tc.change(t, &test.IDP, response.FindElement("./Assertion"))
 
@@ -72,12 +72,12 @@ func TestSignedArtifactResponseVerifiesTheSignaturesInIt(t *testing.T) {
 		})
 	}
 
-	t.Run("response with a valid signature", func(t *testing.T) {
+	t.Run("ResponseWithAValidSignature", func(t *testing.T) {
 		test, response := unsignedResponseOfSignedAssertion(t)
 		require.NoError(t, parseSignedArtifactResponse(t, test, signedByIDP(t, &test.IDP, response)))
 	})
 
-	t.Run("response changed after it was signed", func(t *testing.T) {
+	t.Run("ResponseChangedAfterItWasSigned", func(t *testing.T) {
 		test, response := unsignedResponseOfSignedAssertion(t)
 		signed := signedByIDP(t, &test.IDP, response)
 		signed.CreateAttr("Consent", "urn:oasis:names:tc:SAML:2.0:consent:obtained")
@@ -153,7 +153,7 @@ func TestInvalidSignatureIsRefusedBeforeTheMessageIsUsed(t *testing.T) {
 		el.FindElement("./Status/StatusCode").CreateAttr("Value", saml.StatusResponder)
 	}
 
-	t.Run("response", func(t *testing.T) {
+	t.Run("Response", func(t *testing.T) {
 		test, response := unsignedResponseOfSignedAssertion(t)
 		signed := signedByIDP(t, &test.IDP, response)
 		status(signed)
@@ -168,7 +168,7 @@ func TestInvalidSignatureIsRefusedBeforeTheMessageIsUsed(t *testing.T) {
 		require.ErrorContains(t, privateError(err), "cannot validate signature on Response")
 	})
 
-	t.Run("artifact response", func(t *testing.T) {
+	t.Run("ArtifactResponse", func(t *testing.T) {
 		test, response := unsignedResponseOfSignedAssertion(t)
 		signed := signedByIDP(t, &test.IDP, artifactResponseOf(response))
 		status(signed)
@@ -196,31 +196,31 @@ func innerSignatureCases(t *testing.T) map[string]innerSignatureCase {
 	}
 
 	return map[string]innerSignatureCase{
-		"with a valid signature": {change: func(*testing.T, *Provider, *etree.Element) {}},
-		"without a signature": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
+		"WithAValidSignature": {change: func(*testing.T, *Provider, *etree.Element) {}},
+		"WithoutASignature": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
 			el.RemoveChild(el.SelectElement("Signature"))
 		}},
-		"changed after it was signed": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
+		"ChangedAfterItWasSigned": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
 			el.FindElement("./Subject/NameID").SetText("mallory")
 		}, err: invalid},
-		"signed by another key": {change: func(t *testing.T, idp *Provider, el *etree.Element) {
+		"SignedByAnotherKey": {change: func(t *testing.T, idp *Provider, el *etree.Element) {
 			t.Helper()
 
 			other := *cloneIDP(idp)
 			idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
 			resign(t, &other, el)
 		}, err: invalid},
-		"signed with an algorithm that is not accepted": {change: func(t *testing.T, idp *Provider, el *etree.Element) {
+		"SignedWithAnAlgorithmThatIsNotAccepted": {change: func(t *testing.T, idp *Provider, el *etree.Element) {
 			t.Helper()
 
 			other := *cloneIDP(idp)
 			idpConfig(&other).SigningKeys[0].SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
 			resign(t, &other, el)
 		}, err: invalid},
-		"with the signature of another element": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
+		"WithTheSignatureOfAnotherElement": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
 			el.CreateAttr("ID", "id-other")
 		}, err: invalid},
-		"with two signatures": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
+		"WithTwoSignatures": {change: func(_ *testing.T, _ *Provider, el *etree.Element) {
 			el.AddChild(el.SelectElement("Signature").Copy())
 		}, err: "Signature"},
 	}

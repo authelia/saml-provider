@@ -135,26 +135,29 @@ func TestMiddlewareRequireAccountNoCredsPostBinding(t *testing.T) {
 }
 
 func TestMiddlewareStartsTheAuthFlowOnSimpleSign(t *testing.T) {
-	for name, tc := range map[string]struct {
-		binding  string
-		services []string
-		method   string
-		signed   bool
+	testCases := []struct {
+		name         string
+		haveBinding  string
+		haveServices []string
+		haveMethod   string
+		expected     bool
 	}{
-		"chosen":                 {saml.HTTPPostSimpleSignBinding, []string{saml.HTTPRedirectBinding, saml.HTTPPostSimpleSignBinding}, dsig.RSASHA256SignatureMethod, true},
-		"the only one":           {"", []string{saml.HTTPPostSimpleSignBinding}, dsig.RSASHA256SignatureMethod, true},
-		"the only one, unsigned": {"", []string{saml.HTTPPostSimpleSignBinding}, "", false},
-		"HTTP-POST is preferred": {"", []string{saml.HTTPPostSimpleSignBinding, saml.HTTPPostBinding}, dsig.RSASHA256SignatureMethod, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Chosen", saml.HTTPPostSimpleSignBinding, []string{saml.HTTPRedirectBinding, saml.HTTPPostSimpleSignBinding}, dsig.RSASHA256SignatureMethod, true},
+		{"TheOnlyOne", "", []string{saml.HTTPPostSimpleSignBinding}, dsig.RSASHA256SignatureMethod, true},
+		{"TheOnlyOneUnsigned", "", []string{saml.HTTPPostSimpleSignBinding}, "", false},
+		{"HTTPPOSTIsPreferred", "", []string{saml.HTTPPostSimpleSignBinding, saml.HTTPPostBinding}, dsig.RSASHA256SignatureMethod, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
-			test.Middleware.Binding = tc.binding
-			test.Middleware.ServiceProvider.Config.(*samlsp.Config).SignatureMethod = tc.method
-			test.Middleware.ServiceProvider.Config.(*samlsp.Config).SendUnsignedAuthnRequests = tc.method == ""
+			test.Middleware.Binding = tc.haveBinding
+			test.Middleware.ServiceProvider.Config.(*samlsp.Config).SignatureMethod = tc.haveMethod
+			test.Middleware.ServiceProvider.Config.(*samlsp.Config).SendUnsignedAuthnRequests = tc.haveMethod == ""
 			test.Middleware.ServiceProvider.Config.(*samlsp.Config).ScriptNonce = func(*http.Request) string { return "nonce" }
 
-			services := make([]saml.Endpoint, 0, len(tc.services))
-			for _, binding := range tc.services {
+			services := make([]saml.Endpoint, 0, len(tc.haveServices))
+			for _, binding := range tc.haveServices {
 				services = append(services, saml.Endpoint{Binding: binding, Location: "https://idp.example.com/sso"})
 			}
 
@@ -171,7 +174,7 @@ func TestMiddlewareStartsTheAuthFlowOnSimpleSign(t *testing.T) {
 			assert.NotEmpty(t, fields["SAMLRequest"])
 			assert.NotEmpty(t, fields["RelayState"])
 
-			if !tc.signed {
+			if !tc.expected {
 				assert.NotContains(t, fields, "Signature")
 				assert.NotContains(t, fields, "SigAlg")
 
@@ -384,52 +387,52 @@ func TestMiddlewareRedirectAfterLogin(t *testing.T) {
 	const index = "KCosLjAyNDY4Ojw-QEJERkhKTE5QUlRWWFpcXmBiZGZoamxucHJ0dnh6"
 
 	testCases := []struct {
-		name              string
-		allowIDPInitiated bool
-		trackedURI        string
-		bodyRelayState    string
-		queryRelayState   string
-		location          string
+		name                  string
+		haveAllowIDPInitiated bool
+		haveTrackedURI        string
+		haveBodyRelayState    string
+		haveQueryRelayState   string
+		expected              string
 	}{
-		{name: "tracked path", trackedURI: "/frob", bodyRelayState: index, location: "/frob"},
-		{name: "tracked path with query", trackedURI: "/frob?a=b", bodyRelayState: index, location: "/frob?a=b"},
-		{name: "tracked protocol-relative", trackedURI: "//evil.example/pwn", bodyRelayState: index, location: "/"},
-		{name: "tracked backslash", trackedURI: "/\\evil.example/pwn", bodyRelayState: index, location: "/"},
-		{name: "tracked absolute", trackedURI: "https://evil.example/pwn", bodyRelayState: index, location: "/"},
-		{name: "tracked absolute same origin", trackedURI: "https://15661444.ngrok.io/frob", bodyRelayState: index, location: "https://15661444.ngrok.io/frob"},
-		{name: "idp-initiated path", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "/app", location: "/app"},
-		{name: "idp-initiated absolute same origin", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "https://15661444.ngrok.io/app", location: "https://15661444.ngrok.io/app"},
-		{name: "idp-initiated absolute", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "https://evil.example/", location: "/"},
-		{name: "idp-initiated protocol-relative", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "//evil.example/", location: "/"},
-		{name: "idp-initiated tab", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "/\t/evil.example/", location: "/"},
-		{name: "idp-initiated javascript", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "javascript:alert(1)", location: "/"},
-		{name: "idp-initiated backslash userinfo", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "https://evil.example\\@15661444.ngrok.io/", location: "/"},
-		{name: "idp-initiated userinfo", allowIDPInitiated: true, trackedURI: "/frob", bodyRelayState: "https://15661444.ngrok.io@evil.example/", location: "/"},
-		{name: "idp-initiated query relay state", allowIDPInitiated: true, trackedURI: "/frob", queryRelayState: "/app", location: "/"},
+		{name: "TrackedPath", haveTrackedURI: "/frob", haveBodyRelayState: index, expected: "/frob"},
+		{name: "TrackedPathWithQuery", haveTrackedURI: "/frob?a=b", haveBodyRelayState: index, expected: "/frob?a=b"},
+		{name: "TrackedProtocolRelative", haveTrackedURI: "//evil.example/pwn", haveBodyRelayState: index, expected: "/"},
+		{name: "TrackedBackslash", haveTrackedURI: "/\\evil.example/pwn", haveBodyRelayState: index, expected: "/"},
+		{name: "TrackedAbsolute", haveTrackedURI: "https://evil.example/pwn", haveBodyRelayState: index, expected: "/"},
+		{name: "TrackedAbsoluteSameOrigin", haveTrackedURI: "https://15661444.ngrok.io/frob", haveBodyRelayState: index, expected: "https://15661444.ngrok.io/frob"},
+		{name: "IDPInitiatedPath", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "/app", expected: "/app"},
+		{name: "IDPInitiatedAbsoluteSameOrigin", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "https://15661444.ngrok.io/app", expected: "https://15661444.ngrok.io/app"},
+		{name: "IDPInitiatedAbsolute", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "https://evil.example/", expected: "/"},
+		{name: "IDPInitiatedProtocolRelative", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "//evil.example/", expected: "/"},
+		{name: "IDPInitiatedTab", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "/\t/evil.example/", expected: "/"},
+		{name: "IDPInitiatedJavascript", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "javascript:alert(1)", expected: "/"},
+		{name: "IDPInitiatedBackslashUserinfo", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "https://evil.example\\@15661444.ngrok.io/", expected: "/"},
+		{name: "IDPInitiatedUserinfo", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveBodyRelayState: "https://15661444.ngrok.io@evil.example/", expected: "/"},
+		{name: "IDPInitiatedQueryRelayState", haveAllowIDPInitiated: true, haveTrackedURI: "/frob", haveQueryRelayState: "/app", expected: "/"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
-			test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowIDPInitiated = tc.allowIDPInitiated
+			test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowIDPInitiated = tc.haveAllowIDPInitiated
 
 			token, err := test.Middleware.RequestTracker.(CookieRequestTracker).Codec.Encode(TrackedRequest{
 				Index:         index,
 				SAMLRequestID: "id-9e61753d64e928af5a7a341a97f420c9",
-				URI:           tc.trackedURI,
+				URI:           tc.haveTrackedURI,
 			})
 			require.NoError(t, err)
 
 			v := &url.Values{}
 			v.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 
-			if tc.bodyRelayState != "" {
-				v.Set("RelayState", tc.bodyRelayState)
+			if tc.haveBodyRelayState != "" {
+				v.Set("RelayState", tc.haveBodyRelayState)
 			}
 
 			target := "/saml2/acs"
-			if tc.queryRelayState != "" {
-				target += "?RelayState=" + url.QueryEscape(tc.queryRelayState)
+			if tc.haveQueryRelayState != "" {
+				target += "?RelayState=" + url.QueryEscape(tc.haveQueryRelayState)
 			}
 
 			req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(v.Encode()))
@@ -439,7 +442,7 @@ func TestMiddlewareRedirectAfterLogin(t *testing.T) {
 			resp := httptest.NewRecorder()
 			test.Middleware.ServeHTTP(resp, req)
 			assert.Equal(t, http.StatusFound, resp.Code)
-			assert.Equal(t, tc.location, resp.Header().Get("Location"))
+			assert.Equal(t, tc.expected, resp.Header().Get("Location"))
 		})
 	}
 }
@@ -566,7 +569,7 @@ type testRandomReader struct {
 }
 
 func (tr *testRandomReader) Read(p []byte) (n int, err error) {
-	for i := 0; i < len(p); i++ {
+	for i := range p {
 		p[i] = tr.Next
 		tr.Next += 2
 	}

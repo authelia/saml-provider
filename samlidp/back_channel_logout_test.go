@@ -101,7 +101,7 @@ func TestBackChannelLogoutCarriesTheContext(t *testing.T) {
 }
 
 func TestBackChannelLogoutErrors(t *testing.T) {
-	t.Run("no session participant provider", func(t *testing.T) {
+	t.Run("NoSessionParticipantProvider", func(t *testing.T) {
 		f, recorder := newSOAPPropagationFixture(t, nil)
 		f.test.Store().SessionParticipantProvider = nil
 
@@ -111,7 +111,7 @@ func TestBackChannelLogoutErrors(t *testing.T) {
 		assert.Empty(t, recorder.Received())
 	})
 
-	t.Run("participants of a later session cannot be read", func(t *testing.T) {
+	t.Run("ParticipantsOfALaterSessionCannotBeRead", func(t *testing.T) {
 		f, recorder := newSOAPPropagationFixture(t, nil)
 		f.provider.participantsErr = errors.New("storage unavailable")
 		f.provider.participantsErrSession = "session-two"
@@ -131,7 +131,7 @@ func TestBackChannelLogoutErrors(t *testing.T) {
 		assert.Equal(t, saml.EventLogout, events[len(events)-1].Kind)
 	})
 
-	t.Run("participants cannot be read", func(t *testing.T) {
+	t.Run("ParticipantsCannotBeRead", func(t *testing.T) {
 		f, recorder := newSOAPPropagationFixture(t, nil)
 		f.provider.participantsErr = errors.New("storage unavailable")
 

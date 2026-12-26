@@ -34,95 +34,95 @@ func TestElementDecrypterRejects(t *testing.T) {
 		return func(t *testing.T, el *etree.Element) { flipCipherValueBit(t, el, path, -1) }
 	}
 
-	for _, tc := range []struct {
-		name      string
-		content   string
-		decrypter func(*samlcore.ElementDecrypter)
-		mutate    func(*testing.T, *etree.Element)
-		plaintext *etree.Element
-		err       string
+	testCases := []struct {
+		name          string
+		haveContent   string
+		haveDecrypter func(*samlcore.ElementDecrypter)
+		haveMutate    func(*testing.T, *etree.Element)
+		havePlaintext *etree.Element
+		expected      string
 	}{
-		{name: "wrong key", content: aes128GCM, decrypter: func(d *samlcore.ElementDecrypter) { d.Keys = []samlcore.DecryptionKey{{Key: otherKey}} }, err: "certificate does not match provided key"},
-		{name: "no key", content: aes128GCM, decrypter: func(d *samlcore.ElementDecrypter) { d.Keys = nil }, err: "there is no private key to decrypt with"},
-		{name: "tampered gcm ciphertext", content: aes128GCM, mutate: flip("./EncryptedData/CipherData/CipherValue"), err: "xmlenc: decryption failed"},
+		{name: "WrongKey", haveContent: aes128GCM, haveDecrypter: func(d *samlcore.ElementDecrypter) { d.Keys = []samlcore.DecryptionKey{{Key: otherKey}} }, expected: "certificate does not match provided key"},
+		{name: "NoKey", haveContent: aes128GCM, haveDecrypter: func(d *samlcore.ElementDecrypter) { d.Keys = nil }, expected: "there is no private key to decrypt with"},
+		{name: "TamperedGCMCiphertext", haveContent: aes128GCM, haveMutate: flip("./EncryptedData/CipherData/CipherValue"), expected: "xmlenc: decryption failed"},
 		{
-			name: "tampered cbc initialization vector", content: aes128CBC,
-			mutate: func(t *testing.T, el *etree.Element) {
+			name: "TamperedCBCInitializationVector", haveContent: aes128CBC,
+			haveMutate: func(t *testing.T, el *etree.Element) {
 				flipCipherValueBit(t, el, "./EncryptedData/CipherData/CipherValue", 0)
 			},
-			err: "xmlenc: decryption failed",
+			expected: "xmlenc: decryption failed",
 		},
-		{name: "tampered key", content: aes128GCM, mutate: flip("./EncryptedData/KeyInfo/EncryptedKey/CipherData/CipherValue"), err: "decryption error"},
+		{name: "TamperedKey", haveContent: aes128GCM, haveMutate: flip("./EncryptedData/KeyInfo/EncryptedKey/CipherData/CipherValue"), expected: "decryption error"},
 		{
-			name: "type is content", content: aes128GCM,
-			mutate: func(_ *testing.T, el *etree.Element) {
+			name: "TypeIsContent", haveContent: aes128GCM,
+			haveMutate: func(_ *testing.T, el *etree.Element) {
 				el.FindElement("./EncryptedData").CreateAttr("Type", "http://www.w3.org/2001/04/xmlenc#Content")
 			},
-			err: "which is not an element",
+			expected: "which is not an element",
 		},
 		{
-			name: "no encrypted data", content: aes128GCM,
-			mutate: func(_ *testing.T, el *etree.Element) { el.RemoveChild(el.FindElement("./EncryptedData")) },
-			err:    "cannot find http://www.w3.org/2001/04/xmlenc#:EncryptedData element",
+			name: "NoEncryptedData", haveContent: aes128GCM,
+			haveMutate: func(_ *testing.T, el *etree.Element) { el.RemoveChild(el.FindElement("./EncryptedData")) },
+			expected:   "cannot find http://www.w3.org/2001/04/xmlenc#:EncryptedData element",
 		},
-		{name: "content algorithm outside the policy", content: aes128CBC, decrypter: func(d *samlcore.ElementDecrypter) { d.Policy = gcmOnly }, err: `the content encryption algorithm "http://www.w3.org/2001/04/xmlenc#aes128-cbc" is not allowed`},
-		{name: "digest outside the policy", content: aes128GCM, decrypter: func(d *samlcore.ElementDecrypter) { d.Policy = sha256Only }, err: `the key transport digest "http://www.w3.org/2000/09/xmldsig#sha1" is not allowed`},
+		{name: "ContentAlgorithmOutsideThePolicy", haveContent: aes128CBC, haveDecrypter: func(d *samlcore.ElementDecrypter) { d.Policy = gcmOnly }, expected: `the content encryption algorithm "http://www.w3.org/2001/04/xmlenc#aes128-cbc" is not allowed`},
+		{name: "DigestOutsideThePolicy", haveContent: aes128GCM, haveDecrypter: func(d *samlcore.ElementDecrypter) { d.Policy = sha256Only }, expected: `the key transport digest "http://www.w3.org/2000/09/xmldsig#sha1" is not allowed`},
 		{
-			name: "plaintext is not a name id", content: aes128GCM,
-			plaintext: func() *etree.Element {
+			name: "PlaintextIsNotANameID", haveContent: aes128GCM,
+			havePlaintext: func() *etree.Element {
 				el := etree.NewElement("saml:Issuer")
 				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.SetText("p-1234")
 
 				return el
 			}(),
-			err: "the EncryptedID holds a Issuer element, not a NameID of the SAML assertion namespace",
+			expected: "the EncryptedID holds a Issuer element, not a NameID of the SAML assertion namespace",
 		},
 		{
-			name: "cbc plaintext is not a name id", content: aes128CBC,
-			plaintext: func() *etree.Element {
+			name: "CBCPlaintextIsNotANameID", haveContent: aes128CBC,
+			havePlaintext: func() *etree.Element {
 				el := etree.NewElement("saml:Issuer")
 				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.SetText("p-1234")
 
 				return el
 			}(),
-			err: "xmlenc: decryption failed",
+			expected: "xmlenc: decryption failed",
 		},
 		{
-			name: "plaintext is a name id of another namespace", content: aes128GCM,
-			plaintext: func() *etree.Element {
+			name: "PlaintextIsANameIDOfAnotherNamespace", haveContent: aes128GCM,
+			havePlaintext: func() *etree.Element {
 				el := etree.NewElement("NameID")
 				el.CreateAttr("xmlns", "urn:example:other")
 				el.SetText("p-1234")
 
 				return el
 			}(),
-			err: "the EncryptedID holds a NameID element, not a NameID of the SAML assertion namespace",
+			expected: "the EncryptedID holds a NameID element, not a NameID of the SAML assertion namespace",
 		},
 		{
-			name: "plaintext does not declare its namespace", content: aes128GCM,
-			plaintext: func() *etree.Element {
+			name: "PlaintextDoesNotDeclareItsNamespace", haveContent: aes128GCM,
+			havePlaintext: func() *etree.Element {
 				el := etree.NewElement("saml:NameID")
 				el.SetText("p-1234")
 
 				return el
 			}(),
-			err: "not a NameID of the SAML assertion namespace",
+			expected: "not a NameID of the SAML assertion namespace",
 		},
 		{
-			name: "name id has no value", content: aes128GCM,
-			plaintext: func() *etree.Element {
+			name: "NameIDHasNoValue", haveContent: aes128GCM,
+			havePlaintext: func() *etree.Element {
 				el := etree.NewElement("saml:NameID")
 				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 				return el
 			}(),
-			err: "the EncryptedID holds a NameID with no value",
+			expected: "the EncryptedID holds a NameID with no value",
 		},
 		{
-			name: "name id has the encrypted format", content: aes128GCM,
-			plaintext: func() *etree.Element {
+			name: "NameIDHasTheEncryptedFormat", haveContent: aes128GCM,
+			havePlaintext: func() *etree.Element {
 				el := etree.NewElement("saml:NameID")
 				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.CreateAttr("Format", string(saml.EncryptedNameIDFormat))
@@ -130,19 +130,21 @@ func TestElementDecrypterRejects(t *testing.T) {
 
 				return el
 			}(),
-			err: "which is not a format of an identifier",
+			expected: "which is not a format of an identifier",
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			encrypter := testElementEncrypter(t, method(tc.content))
+			encrypter := testElementEncrypter(t, method(tc.haveContent))
 
 			var (
 				encryptedID *etree.Element
 				err         error
 			)
 
-			if tc.plaintext != nil {
-				encryptedID, err = encrypter.Encrypt("EncryptedID", tc.plaintext)
+			if tc.havePlaintext != nil {
+				encryptedID, err = encrypter.Encrypt("EncryptedID", tc.havePlaintext)
 			} else {
 				encryptedID, err = encrypter.EncryptNameID(&testEncryptedNameID)
 			}
@@ -150,19 +152,19 @@ func TestElementDecrypterRejects(t *testing.T) {
 			require.NoError(t, err)
 
 			encryptedID = reparse(t, encryptedID)
-			if tc.mutate != nil {
-				tc.mutate(t, encryptedID)
+			if tc.haveMutate != nil {
+				tc.haveMutate(t, encryptedID)
 			}
 
 			decrypter := testElementDecrypter()
-			if tc.decrypter != nil {
-				tc.decrypter(&decrypter)
+			if tc.haveDecrypter != nil {
+				tc.haveDecrypter(&decrypter)
 			}
 
 			nameID, err := decrypter.DecryptNameID(encryptedID)
 			assert.Nil(t, nameID)
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

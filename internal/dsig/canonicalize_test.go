@@ -111,14 +111,10 @@ func TestC14N10RecCanonicalizerWithNamespaceInheritance(t *testing.T) {
 		</ns2:ChildElement>`
 
 	doc := etree.NewDocument()
-	if err := doc.ReadFromString(input); err != nil {
-		t.Fatalf("Error parsing input XML: %v", err)
-	}
+	require.NoError(t, doc.ReadFromString(input))
 
 	childElement := doc.FindElement(".//ns2:ChildElement")
-	if childElement == nil {
-		t.Fatal("Error: childElement not found")
-	}
+	require.NotNil(t, childElement)
 
 	canonicalizer := MakeC14N10RecCanonicalizer()
 	canonicalized, err := canonicalizer.Canonicalize(childElement)

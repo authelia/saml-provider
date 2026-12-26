@@ -45,59 +45,61 @@ func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 	weak := with(func(c *spCertTemplate) { c.key = rsa1024 })
 	signingOnly := with(func(c *spCertTemplate) { c.keyUsage = x509.KeyUsageDigitalSignature })
 
-	for _, tc := range []struct {
-		name     string
-		cert     spCertTemplate
-		enforcer EncryptionKeyEnforcer
-		err      string
+	testCases := []struct {
+		name         string
+		haveCert     spCertTemplate
+		haveEnforcer EncryptionKeyEnforcer
+		expected     string
 	}{
-		{name: "valid", cert: valid},
-		{name: "default enforcer", cert: valid, enforcer: DefaultEncryptionKeyEnforcer{}},
-		{name: "expired", cert: expired, err: "expired"},
-		{name: "not yet valid", cert: notYetValid, err: "not yet valid"},
-		{name: "expired within the clock skew", cert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-timeutil.DefaultMaxClockSkew / 2) })},
-		{name: "not yet valid within the clock skew", cert: with(func(c *spCertTemplate) { c.notBefore = now.Add(timeutil.DefaultMaxClockSkew / 2) })},
-		{name: "expired beyond the clock skew", cert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-2 * timeutil.DefaultMaxClockSkew) }), err: "expired"},
-		{name: "RSA-1024", cert: weak, err: "1024-bit"},
-		{name: "key usage without key encipherment", cert: signingOnly, err: "keyEncipherment"},
-		{name: "key usage with key encipherment", cert: with(func(c *spCertTemplate) { c.keyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment })},
-		{name: "key usage absent", cert: with(func(c *spCertTemplate) { c.keyUsage = 0 })},
+		{name: "Valid", haveCert: valid},
+		{name: "DefaultEnforcer", haveCert: valid, haveEnforcer: DefaultEncryptionKeyEnforcer{}},
+		{name: "Expired", haveCert: expired, expected: "expired"},
+		{name: "NotYetValid", haveCert: notYetValid, expected: "not yet valid"},
+		{name: "ExpiredWithinTheClockSkew", haveCert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-timeutil.DefaultMaxClockSkew / 2) })},
+		{name: "NotYetValidWithinTheClockSkew", haveCert: with(func(c *spCertTemplate) { c.notBefore = now.Add(timeutil.DefaultMaxClockSkew / 2) })},
+		{name: "ExpiredBeyondTheClockSkew", haveCert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-2 * timeutil.DefaultMaxClockSkew) }), expected: "expired"},
+		{name: "RSA1024", haveCert: weak, expected: "1024-bit"},
+		{name: "KeyUsageWithoutKeyEncipherment", haveCert: signingOnly, expected: "keyEncipherment"},
+		{name: "KeyUsageWithKeyEncipherment", haveCert: with(func(c *spCertTemplate) { c.keyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment })},
+		{name: "KeyUsageAbsent", haveCert: with(func(c *spCertTemplate) { c.keyUsage = 0 })},
 
-		{name: "expired allowed", cert: expired, enforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}},
-		{name: "not yet valid allowed", cert: notYetValid, enforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}},
-		{name: "expired allowed does not allow RSA-1024", cert: with(func(c *spCertTemplate) { c.key = rsa1024; c.notAfter = now.Add(-24 * time.Hour) }), enforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}, err: "1024-bit"},
-		{name: "expired allowed does not allow a signing only key", cert: with(func(c *spCertTemplate) {
+		{name: "ExpiredAllowed", haveCert: expired, haveEnforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}},
+		{name: "NotYetValidAllowed", haveCert: notYetValid, haveEnforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}},
+		{name: "ExpiredAllowedDoesNotAllowRSA1024", haveCert: with(func(c *spCertTemplate) { c.key = rsa1024; c.notAfter = now.Add(-24 * time.Hour) }), haveEnforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}, expected: "1024-bit"},
+		{name: "ExpiredAllowedDoesNotAllowASigningOnlyKey", haveCert: with(func(c *spCertTemplate) {
 			c.keyUsage = x509.KeyUsageDigitalSignature
 			c.notAfter = now.Add(-24 * time.Hour)
-		}), enforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}, err: "keyEncipherment"},
-		{name: "RSA-1024 allowed", cert: weak, enforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 1024}},
-		{name: "RSA-1024 allowed does not allow expired", cert: with(func(c *spCertTemplate) { c.key = rsa1024; c.notAfter = now.Add(-24 * time.Hour) }), enforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 1024}, err: "expired"},
-		{name: "stricter minimum", cert: valid, enforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 3072}, err: "2048-bit"},
-		{name: "key usage ignored", cert: signingOnly, enforcer: DefaultEncryptionKeyEnforcer{IgnoreKeyUsage: true}},
-		{name: "key usage ignored does not allow expired", cert: with(func(c *spCertTemplate) {
+		}), haveEnforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true}, expected: "keyEncipherment"},
+		{name: "RSA1024Allowed", haveCert: weak, haveEnforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 1024}},
+		{name: "RSA1024AllowedDoesNotAllowExpired", haveCert: with(func(c *spCertTemplate) { c.key = rsa1024; c.notAfter = now.Add(-24 * time.Hour) }), haveEnforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 1024}, expected: "expired"},
+		{name: "StricterMinimum", haveCert: valid, haveEnforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 3072}, expected: "2048-bit"},
+		{name: "KeyUsageIgnored", haveCert: signingOnly, haveEnforcer: DefaultEncryptionKeyEnforcer{IgnoreKeyUsage: true}},
+		{name: "KeyUsageIgnoredDoesNotAllowExpired", haveCert: with(func(c *spCertTemplate) {
 			c.keyUsage = x509.KeyUsageDigitalSignature
 			c.notAfter = now.Add(-24 * time.Hour)
-		}), enforcer: DefaultEncryptionKeyEnforcer{IgnoreKeyUsage: true}, err: "expired"},
-		{name: "everything allowed", cert: with(func(c *spCertTemplate) {
+		}), haveEnforcer: DefaultEncryptionKeyEnforcer{IgnoreKeyUsage: true}, expected: "expired"},
+		{name: "EverythingAllowed", haveCert: with(func(c *spCertTemplate) {
 			c.key = rsa1024
 			c.keyUsage = x509.KeyUsageDigitalSignature
 			c.notAfter = now.Add(-24 * time.Hour)
-		}), enforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, IgnoreKeyUsage: true, MinimumRSAKeySize: 1024}},
-	} {
+		}), haveEnforcer: DefaultEncryptionKeyEnforcer{IgnoreValidityPeriod: true, IgnoreKeyUsage: true, MinimumRSAKeySize: 1024}},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			idp := *cloneIDP(&test.IDP)
-			idpConfig(&idp).EncryptionKeyEnforcer = tc.enforcer
-			req := spCertRequest(&idp, makeSPCert(t, tc.cert))
+			idpConfig(&idp).EncryptionKeyEnforcer = tc.haveEnforcer
+			req := spCertRequest(&idp, makeSPCert(t, tc.haveCert))
 
 			cert, err := req.spEncryptionKey(Issuance{})
-			if tc.err == "" {
+			if tc.expected == "" {
 				assert.NoError(t, err)
 				assert.NotNil(t, cert)
 
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 			assert.False(t, errors.Is(err, os.ErrNotExist), "a rejected certificate must not fall back to plaintext")
 			assert.Nil(t, cert)
 		})
@@ -130,28 +132,31 @@ func TestIDPEncryptionCertificateElliptic(t *testing.T) {
 	p256, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
-	for name, tc := range map[string]struct {
-		template spCertTemplate
-		err      string
+	testCases := []struct {
+		name     string
+		have     spCertTemplate
+		expected string
 	}{
-		"P-256":                  {spCertTemplate{key: p256}, ""},
-		"P-256 key agreement":    {spCertTemplate{key: p256, keyUsage: x509.KeyUsageKeyAgreement}, ""},
-		"P-256 signing only":     {spCertTemplate{key: p256, keyUsage: x509.KeyUsageDigitalSignature}, "does not assert keyAgreement"},
-		"P-256 key encipherment": {spCertTemplate{key: p256, keyUsage: x509.KeyUsageKeyEncipherment}, "does not assert keyAgreement"},
-		"P-224":                  {spCertTemplate{key: p224}, "no usable key"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"P256", spCertTemplate{key: p256}, ""},
+		{"P256KeyAgreement", spCertTemplate{key: p256, keyUsage: x509.KeyUsageKeyAgreement}, ""},
+		{"P256SigningOnly", spCertTemplate{key: p256, keyUsage: x509.KeyUsageDigitalSignature}, "does not assert keyAgreement"},
+		{"P256KeyEncipherment", spCertTemplate{key: p256, keyUsage: x509.KeyUsageKeyEncipherment}, "does not assert keyAgreement"},
+		{"P224", spCertTemplate{key: p224}, "no usable key"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().EncryptionKeyEnforcer = nil
 
-			tc.template.notBefore, tc.template.notAfter = now.Add(-time.Hour), now.Add(time.Hour)
+			tc.have.notBefore, tc.have.notAfter = now.Add(-time.Hour), now.Add(time.Hour)
 
-			req := spCertRequest(&test.IDP, makeSPCert(t, tc.template))
+			req := spCertRequest(&test.IDP, makeSPCert(t, tc.have))
 			req.Assertion = &saml.Assertion{ID: "id-1", IssueInstant: saml.RelaxedTime{Time: now}, Version: "2.0", Issuer: saml.Issuer{Value: "https://idp.example.com/saml/metadata"}}
 
 			err := req.MakeAssertionEl()
-			if tc.err != "" {
-				assert.ErrorContains(t, err, tc.err)
+			if tc.expected != "" {
+				assert.ErrorContains(t, err, tc.expected)
 				assert.Nil(t, req.assertionEl)
 
 				return
@@ -260,7 +265,7 @@ func makeSPCert(t *testing.T, tmpl spCertTemplate) *x509.Certificate {
 func spCertRequest(idp *Provider, cert *x509.Certificate, keys ...saml.KeyDescriptor) *AuthnRequest {
 	certData := base64.StdEncoding.EncodeToString(cert.Raw)
 	keys = append([]saml.KeyDescriptor{{Use: "encryption", KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: certData}}}}}}, keys...)
-	descriptor := saml.SPSSODescriptor{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: keys}}}
+	descriptor := saml.SPSSODescriptor{KeyDescriptors: keys}
 
 	return &AuthnRequest{
 		IDP:                     idp,

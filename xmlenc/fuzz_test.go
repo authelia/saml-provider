@@ -2,35 +2,35 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-//go:build gofuzz
-// +build gofuzz
-
 package xmlenc
 
 import (
-	"strings"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/beevik/etree"
+	"github.com/stretchr/testify/require"
 )
 
-func TestPastFuzzingFailures(t *testing.T) {
-	entries, err := io.ReadDir("crashers")
-	if err != nil {
-		t.Errorf("%s", err)
-		return
+func FuzzDecrypt(f *testing.F) {
+	paths, err := filepath.Glob("testdata/crashers/*")
+	require.NoError(f, err)
+	require.NotEmpty(f, paths)
+
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		require.NoError(f, err)
+
+		f.Add(data)
 	}
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".output") {
-			continue
-		}
-		if strings.HasSuffix(entry.Name(), ".quoted") {
-			continue
-		}
-		t.Logf("%s", entry.Name())
-		data, err := io.ReadFile("crashers/" + entry.Name())
-		if err != nil {
-			t.Errorf("%s: %s", entry.Name(), err)
+
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		doc := etree.NewDocument()
+		if err := doc.ReadFromBytes(data); err != nil || doc.Root() == nil {
 			return
 		}
-		Fuzz(data)
-	}
+
+		_, _ = Decrypt(testKey, doc.Root())
+	})
 }

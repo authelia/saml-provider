@@ -77,18 +77,23 @@ func TestValidateNamespacesInScopeIgnoresOtherAttributes(t *testing.T) {
 func TestValidateLimitsRefuseEarly(t *testing.T) {
 	tail := strings.Repeat(`<a b:c=""/>`, 100000)
 
-	for name, data := range map[string]string{
-		"too deep":            string(nest(MaxDepth+1)) + tail,
-		"too many namespaces": string(declaring(1, MaxNamespacesInScope+1)) + tail,
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := Validate([]byte(data))
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "TooDeep", have: string(nest(MaxDepth+1)) + tail},
+		{name: "TooManyNamespaces", have: string(declaring(1, MaxNamespacesInScope+1)) + tail},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Validate([]byte(tc.have))
 			require.Error(t, err)
 
 			verr, ok := errors.AsType[ValidationError](err)
 
 			require.True(t, ok)
-			assert.Less(t, verr.End, int64(len(data)-len(tail)+1))
+			assert.Less(t, verr.End, int64(len(tc.have)-len(tail)+1))
 		})
 	}
 }

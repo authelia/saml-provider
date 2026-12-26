@@ -70,21 +70,24 @@ func TestIDPDoesNotEncryptPartsUnasked(t *testing.T) {
 }
 
 func TestIDPEncryptsNameIDByPolicy(t *testing.T) {
-	for name, tc := range map[string]struct {
-		providers []string
-		encrypted bool
+	testCases := []struct {
+		name     string
+		have     []string
+		expected bool
 	}{
-		"listed":     {[]string{"https://other.example.com", "https://sp.example.com/saml2/metadata"}, true},
-		"not listed": {[]string{"https://other.example.com"}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Listed", []string{"https://other.example.com", "https://sp.example.com/saml2/metadata"}, true},
+		{"NotListed", []string{"https://other.example.com"}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
-			test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{NameIDServiceProviders: tc.providers}
+			test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{NameIDServiceProviders: tc.have}
 
 			body := respond(t, req)
 			sent := sentAssertionElement(t, test, body)
-			assert.Equal(t, tc.encrypted, sent.FindElement("./Subject/EncryptedID") != nil)
-			assert.Equal(t, tc.encrypted, sent.FindElement("./Subject/NameID") == nil)
+			assert.Equal(t, tc.expected, sent.FindElement("./Subject/EncryptedID") != nil)
+			assert.Equal(t, tc.expected, sent.FindElement("./Subject/NameID") == nil)
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
@@ -94,7 +97,7 @@ func TestIDPEncryptsNameIDByPolicy(t *testing.T) {
 }
 
 func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
-	t.Run("every attribute of a listed service provider", func(t *testing.T) {
+	t.Run("EveryAttributeOfAListedServiceProvider", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{spConfig(&test.SP).MetadataURL.String()}}
 
@@ -113,7 +116,7 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 		assert.Equal(t, []string{"uid", "mail", "eduPersonPrincipalName", "eduPersonAffiliation"}, friendlyNames(assertion.Assertion().AttributeStatements))
 	})
 
-	t.Run("chosen attributes", func(t *testing.T) {
+	t.Run("ChosenAttributes", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 
 		var asked []string
@@ -152,7 +155,7 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 		assert.Len(t, req.Assertion.AttributeStatements[0].EncryptedAttributes, 0)
 	})
 
-	t.Run("name id and attributes", func(t *testing.T) {
+	t.Run("NameIDAndAttributes", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		requestEncryptedID(req)
 
@@ -174,7 +177,7 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		req.spSSODescriptor.KeyDescriptors = nil
 	}
 
-	t.Run("requested", func(t *testing.T) {
+	t.Run("Requested", func(t *testing.T) {
 		_, req := encryptedPartsRequest(t)
 		requestEncryptedID(req)
 		withoutKey(req)
@@ -190,7 +193,7 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		assert.True(t, errors.Is(err, saml.ErrInvalidNameIDPolicy), "error: %v", err)
 	})
 
-	t.Run("name id by policy", func(t *testing.T) {
+	t.Run("NameIDByPolicy", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		withoutKey(req)
 
@@ -204,7 +207,7 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		assert.True(t, req.assertionEl == nil && req.responseEl == nil)
 	})
 
-	t.Run("attribute by policy", func(t *testing.T) {
+	t.Run("AttributeByPolicy", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		withoutKey(req)
 
@@ -217,7 +220,7 @@ func TestIDPSendsNothingWhenAPartCannotBeEncrypted(t *testing.T) {
 		assert.True(t, req.assertionEl == nil && req.responseEl == nil)
 	})
 
-	t.Run("served", func(t *testing.T) {
+	t.Run("Served", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		spConfig(&test.SP).Certificate = nil
 
@@ -239,8 +242,13 @@ func TestServeSSOIssuesEncryptedID(t *testing.T) {
 }
 
 func TestSessionParticipantRecordsEncryptedNameID(t *testing.T) {
-	for name, requested := range map[string]bool{"encrypted": true, "plaintext": false} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "Encrypted", have: true}, {name: "Plaintext", have: false}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
 
 			provider := &propagationSessionProvider{participants: map[string][]SessionParticipant{}}
@@ -248,7 +256,7 @@ func TestSessionParticipantRecordsEncryptedNameID(t *testing.T) {
 
 			req.Session = encryptedPartsSession
 
-			if requested {
+			if tc.have {
 				requestEncryptedID(req)
 			}
 
@@ -257,7 +265,7 @@ func TestSessionParticipantRecordsEncryptedNameID(t *testing.T) {
 
 			participants := provider.participants[encryptedPartsSession.ID]
 			require.Len(t, participants, 1)
-			assert.Equal(t, requested, participants[0].NameIDEncrypted)
+			assert.Equal(t, tc.have, participants[0].NameIDEncrypted)
 
 			assert.Equal(t, *req.Assertion.Subject.NameID, participants[0].NameID)
 		})
@@ -295,7 +303,7 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 		return test, plaintextAssertionResponse(t, req, nil)
 	}
 
-	t.Run("another key", func(t *testing.T) {
+	t.Run("AnotherKey", func(t *testing.T) {
 		test, body := response(t)
 
 		other, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -313,7 +321,7 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 		assert.False(t, strings.Contains(err.Error(), "decrypt"))
 	})
 
-	t.Run("no key", func(t *testing.T) {
+	t.Run("NoKey", func(t *testing.T) {
 		test, body := response(t)
 		spConfig(&test.SP).Key = nil
 
@@ -321,7 +329,7 @@ func TestSPRejectsEncryptedPartsItCannotDecrypt(t *testing.T) {
 		require.NotNil(t, err)
 	})
 
-	t.Run("tampered ciphertext", func(t *testing.T) {
+	t.Run("TamperedCiphertext", func(t *testing.T) {
 		test, body := response(t)
 
 		doc := etree.NewDocument()
@@ -363,16 +371,21 @@ func TestQueryAnswerEncryptsPartsByPolicy(t *testing.T) {
 
 	require.Len(t, f.store.saved, 1)
 
-	for name, el := range map[string]*etree.Element{
-		"sent":  response.AssertionEls[0],
-		"saved": f.store.assertions[f.store.saved[0]].Assertion,
-	} {
-		t.Run(name, func(t *testing.T) {
-			assert.NotNil(t, el.FindElement("./Subject/EncryptedID"))
-			assert.Nil(t, el.FindElement("./Subject/NameID"))
-			assert.NotNil(t, el.FindElement("./AttributeStatement/EncryptedAttribute"))
-			assert.Nil(t, el.FindElement("./AttributeStatement/Attribute"))
-			assert.NotNil(t, el.FindElement("./Signature"))
+	testCases := []struct {
+		name string
+		have *etree.Element
+	}{
+		{name: "Sent", have: response.AssertionEls[0]},
+		{name: "Saved", have: f.store.assertions[f.store.saved[0]].Assertion},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NotNil(t, tc.have.FindElement("./Subject/EncryptedID"))
+			assert.Nil(t, tc.have.FindElement("./Subject/NameID"))
+			assert.NotNil(t, tc.have.FindElement("./AttributeStatement/EncryptedAttribute"))
+			assert.Nil(t, tc.have.FindElement("./AttributeStatement/Attribute"))
+			assert.NotNil(t, tc.have.FindElement("./Signature"))
 		})
 	}
 }

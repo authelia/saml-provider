@@ -63,17 +63,22 @@ func TestIssuanceDefaults(t *testing.T) {
 }
 
 func TestIssuanceRefusesWhatCannotBeDone(t *testing.T) {
-	for name, issuance := range map[string]ServiceProviderIssuance{
-		"signature method of another key type": {SignatureMethod: dsig.ECDSASHA256SignatureMethod},
-		"unknown signature method":             {SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-md5"},
-		"unknown digest method":                {DigestMethod: "http://www.w3.org/2001/04/xmldsig-more#md5"},
-		"unknown signing":                      {Sign: saml.ResponseSigning(42)},
-		"negative lifetime":                    {AssertionLifetime: -time.Second},
-		"empty audience":                       {AdditionalAudiences: []string{""}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have ServiceProviderIssuance
+	}{
+		{name: "SignatureMethodOfAnotherKeyType", have: ServiceProviderIssuance{SignatureMethod: dsig.ECDSASHA256SignatureMethod}},
+		{name: "UnknownSignatureMethod", have: ServiceProviderIssuance{SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-md5"}},
+		{name: "UnknownDigestMethod", have: ServiceProviderIssuance{DigestMethod: "http://www.w3.org/2001/04/xmldsig-more#md5"}},
+		{name: "UnknownSigning", have: ServiceProviderIssuance{Sign: saml.ResponseSigning(42)}},
+		{name: "NegativeLifetime", have: ServiceProviderIssuance{AssertionLifetime: -time.Second}},
+		{name: "EmptyAudience", have: ServiceProviderIssuance{AdditionalAudiences: []string{""}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
-			issuanceFor(test, issuance)
+			issuanceFor(test, tc.have)
 
 			logs := &bytes.Buffer{}
 			test.Config().Observer = logObserver(logs)
@@ -122,28 +127,30 @@ func TestIssuanceSessionNotOnOrAfter(t *testing.T) {
 	yes, no := true, false
 	expire := testNow().Add(time.Hour)
 
-	for _, tc := range []struct {
-		name     string
-		idp      bool
-		override *bool
-		stated   bool
+	testCases := []struct {
+		name         string
+		haveIDP      bool
+		haveOverride *bool
+		expected     bool
 	}{
-		{"on for the service provider", false, &yes, true},
-		{"off for the service provider", true, &no, false},
-		{"as the identity provider, on", true, nil, true},
-		{"as the identity provider, off", false, nil, false},
-	} {
+		{"OnForTheServiceProvider", false, &yes, true},
+		{"OffForTheServiceProvider", true, &no, false},
+		{"AsTheIdentityProviderOn", true, nil, true},
+		{"AsTheIdentityProviderOff", false, nil, false},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.Config().IncludeSessionNotOnOrAfter = tc.idp
-			issuanceFor(test, ServiceProviderIssuance{IncludeSessionNotOnOrAfter: tc.override})
+			test.Config().IncludeSessionNotOnOrAfter = tc.haveIDP
+			issuanceFor(test, ServiceProviderIssuance{IncludeSessionNotOnOrAfter: tc.haveOverride})
 
 			req := issuanceAssertion(t, test, &saml.Session{ID: "f00d", NameID: "alice", ExpireTime: expire})
 
 			got := req.Assertion.AuthnStatements[0].SessionNotOnOrAfter
-			require.Equal(t, got != nil, tc.stated)
+			require.Equal(t, got != nil, tc.expected)
 
-			if tc.stated {
+			if tc.expected {
 				assert.True(t, got.Equal(expire))
 			}
 		})
@@ -172,11 +179,16 @@ func TestIssuanceAdditionalAudiences(t *testing.T) {
 }
 
 func TestIssuanceArtifactEndToEnd(t *testing.T) {
-	for name, sign := range map[string]saml.ResponseSigning{"assertion only": saml.SignAssertion, "response only": saml.SignResponse} {
+	testCases := []struct {
+		name string
+		have saml.ResponseSigning
+	}{{name: "AssertionOnly", have: saml.SignAssertion}, {name: "ResponseOnly", have: saml.SignResponse}}
+
+	for _, tc := range testCases {
 		for _, encrypted := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s, encrypted %t", name, encrypted), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/Encrypted=%t", tc.name, encrypted), func(t *testing.T) {
 				test, logs := artifactTestIDP(t)
-				issuanceFor(test, ServiceProviderIssuance{Sign: sign})
+				issuanceFor(test, ServiceProviderIssuance{Sign: tc.have})
 
 				if encrypted {
 					issuanceMetadata(test, issuanceWantAssertionsSigned(nil))
@@ -191,20 +203,22 @@ func TestIssuanceArtifactEndToEnd(t *testing.T) {
 }
 
 func TestIssuanceECPEndToEnd(t *testing.T) {
-	for _, tc := range []struct {
-		name                string
-		sign                saml.ResponseSigning
-		response, assertion bool
+	testCases := []struct {
+		name                                string
+		have                                saml.ResponseSigning
+		expectedResponse, expectedAssertion bool
 	}{
-		{"assertion only", saml.SignAssertion, false, true},
-		{"response only", saml.SignResponse, true, false},
-	} {
+		{"AssertionOnly", saml.SignAssertion, false, true},
+		{"ResponseOnly", saml.SignResponse, true, false},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, _, sp := newECPEndToEnd(t)
 			issuanceMetadata(test, issuanceWantAssertionsSigned(nil))
 
 			test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-				spConfig(sp).MetadataURL.String(): {Sign: tc.sign, SignatureMethod: dsig.RSASHA384SignatureMethod},
+				spConfig(sp).MetadataURL.String(): {Sign: tc.have, SignatureMethod: dsig.RSASHA384SignatureMethod},
 			}}
 
 			request, err := sp.MakeAuthenticationRequest(context.Background(), "", saml.HTTPPostBinding, saml.PAOSBinding)
@@ -217,8 +231,8 @@ func TestIssuanceECPEndToEnd(t *testing.T) {
 			require.NoError(t, doc.ReadFromBytes(responseXML))
 
 			responseSignature, assertionSignature, _ := issuanceSignatures(t, sp, doc.Root())
-			assert.Equal(t, responseSignature != nil, tc.response)
-			assert.Equal(t, assertionSignature != nil, tc.assertion)
+			assert.Equal(t, responseSignature != nil, tc.expectedResponse)
+			assert.Equal(t, assertionSignature != nil, tc.expectedAssertion)
 
 			for _, signature := range []*etree.Element{responseSignature, assertionSignature} {
 				if signature != nil {
@@ -447,7 +461,7 @@ func issuanceAccept(t *testing.T, sp *samlsp.Provider, responseXML []byte, possi
 
 	assertion, err := sp.ParseXMLResponse(context.Background(), responseXML, possibleRequestIDs, spConfig(sp).AcsURL)
 	if invalid, ok := errors.AsType[*samlsp.InvalidResponseError](err); ok {
-		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
+		require.NoError(t, invalid.PrivateErr, "the service provider refused the response")
 	}
 
 	require.NoError(t, err)

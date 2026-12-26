@@ -50,58 +50,58 @@ func TestServeQueryEncryptedID(t *testing.T) {
 }
 
 func TestServeQueryUnidentifiedEncryptedID(t *testing.T) {
-	cases := []struct {
-		name    string
-		encrypt func(*queryFixture, *testing.T, *etree.Element)
-		reason  string
+	testCases := []struct {
+		name     string
+		have     func(*queryFixture, *testing.T, *etree.Element)
+		expected string
 	}{
 		{
-			name: "encrypted to another key",
-			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+			name: "EncryptedToAnotherKey",
+			have: func(f *queryFixture, t *testing.T, message *etree.Element) {
 				encryptQuerySubject(t, otherKeyEncrypter(t, f.test), message, f.subject().NameID)
 			},
-			reason: "cannot decrypt the EncryptedID",
+			expected: "cannot decrypt the EncryptedID",
 		},
 		{
-			name: "SPNameQualifier of another service provider",
-			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+			name: "SPNameQualifierOfAnotherServiceProvider",
+			have: func(f *queryFixture, t *testing.T, message *etree.Element) {
 				nameID := f.subject().NameID
 				nameID.SPNameQualifier = queryTestOtherProviderID
 
 				encryptQuerySubject(t, idpEncrypter(t, f.test), message, nameID)
 			},
-			reason: "SPNameQualifier of another service provider",
+			expected: "SPNameQualifier of another service provider",
 		},
 		{
-			name: "NameQualifier of another identity provider",
-			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+			name: "NameQualifierOfAnotherIdentityProvider",
+			have: func(f *queryFixture, t *testing.T, message *etree.Element) {
 				nameID := f.subject().NameID
 				nameID.NameQualifier = queryTestOtherProviderID
 
 				encryptQuerySubject(t, idpEncrypter(t, f.test), message, nameID)
 			},
-			reason: "NameQualifier of another identity provider",
+			expected: "NameQualifier of another identity provider",
 		},
 		{
-			name: "encrypted format",
-			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+			name: "EncryptedFormat",
+			have: func(f *queryFixture, t *testing.T, message *etree.Element) {
 				nameID := f.subject().NameID
 				nameID.Format = string(saml.EncryptedNameIDFormat)
 
 				encryptQuerySubject(t, idpEncrypter(t, f.test), message, nameID)
 			},
-			reason: "encrypted format",
+			expected: "encrypted format",
 		},
 	}
 
 	for _, service := range queryServices[:2] {
-		for _, tc := range cases {
+		for _, tc := range testCases {
 			t.Run(service.name+"/"+tc.name, func(t *testing.T) {
 				f := newQueryFixture(t)
 				f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 
 				message := service.message(f)
-				tc.encrypt(f, t, message)
+				tc.have(f, t, message)
 
 				response := f.query(t, service, message)
 				assertQueryStatus(t, response, saml.StatusSuccess, "")
@@ -110,7 +110,7 @@ func TestServeQueryUnidentifiedEncryptedID(t *testing.T) {
 
 				log := f.log.String()
 				assert.Contains(t, log, string(saml.EventPrincipalUnidentified))
-				assert.Contains(t, log, tc.reason)
+				assert.Contains(t, log, tc.expected)
 			})
 		}
 	}

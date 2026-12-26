@@ -70,25 +70,28 @@ func TestNameIDMappingAllowed(t *testing.T) {
 }
 
 func TestNameIDMappingPolicyAttributes(t *testing.T) {
-	for name, tc := range map[string]struct {
-		format string
-		want   string
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
 	}{
-		"persistent":  {string(saml.PersistentNameIDFormat), string(saml.PersistentNameIDFormat)},
-		"unspecified": {string(saml.UnspecifiedNameIDFormat), ""},
-		"encrypted":   {string(saml.EncryptedNameIDFormat), ""},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Persistent", string(saml.PersistentNameIDFormat), string(saml.PersistentNameIDFormat)},
+		{"Unspecified", string(saml.UnspecifiedNameIDFormat), ""},
+		{"Encrypted", string(saml.EncryptedNameIDFormat), ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newNameIDMappingFixture(t)
 
 			result := f.send(t, nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
 				allowCreate := true
-				request.NameIDPolicy.Format, request.NameIDPolicy.AllowCreate = &tc.format, &allowCreate
+				request.NameIDPolicy.Format, request.NameIDPolicy.AllowCreate = &tc.have, &allowCreate
 			}})
 			checkStatus(t, result.Response.Status, saml.StatusSuccess, "")
 
 			require.Len(t, f.provider.calls, 1)
-			assert.Equal(t, f.provider.calls[0].Format, tc.want)
+			assert.Equal(t, f.provider.calls[0].Format, tc.expected)
 			assert.True(t, f.provider.calls[0].AllowCreate)
 		})
 	}
@@ -125,35 +128,42 @@ func TestNameIDMappingDenied(t *testing.T) {
 		return func(request *saml.NameIDMappingRequest) { request.NameIDPolicy.SPNameQualifier = &entityID }
 	}
 
-	for name, tc := range map[string]struct {
-		configure func(f *nameIDMappingFixture)
-		mutate    func(f *nameIDMappingFixture) func(*saml.NameIDMappingRequest)
+	testCases := []struct {
+		name          string
+		haveConfigure func(f *nameIDMappingFixture)
+		haveMutate    func(f *nameIDMappingFixture) func(*saml.NameIDMappingRequest)
 	}{
-		"no policy": {
-			configure: func(f *nameIDMappingFixture) { f.test.Config().NameIDMappingPolicy = nil },
+		{
+			name:          "NoPolicy",
+			haveConfigure: func(f *nameIDMappingFixture) { f.test.Config().NameIDMappingPolicy = nil },
 		},
-		"empty policy": {
-			configure: func(f *nameIDMappingFixture) { f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{} },
+		{
+			name:          "EmptyPolicy",
+			haveConfigure: func(f *nameIDMappingFixture) { f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{} },
 		},
-		"another target": {
-			mutate: func(f *nameIDMappingFixture) func(*saml.NameIDMappingRequest) {
+		{
+			name: "AnotherTarget",
+			haveMutate: func(f *nameIDMappingFixture) func(*saml.NameIDMappingRequest) {
 				return target(spConfig(f.c).MetadataURL.String())
 			},
 		},
-		"another requester": {
-			configure: func(f *nameIDMappingFixture) {
+		{
+			name: "AnotherRequester",
+			haveConfigure: func(f *nameIDMappingFixture) {
 				f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
 					spConfig(f.c).MetadataURL.String(): {spConfig(f.b).MetadataURL.String()},
 				}}
 			},
 		},
-		"unknown target": {
-			mutate: func(*nameIDMappingFixture) func(*saml.NameIDMappingRequest) {
+		{
+			name: "UnknownTarget",
+			haveMutate: func(*nameIDMappingFixture) func(*saml.NameIDMappingRequest) {
 				return target("https://unknown.example.com/metadata")
 			},
 		},
-		"allowed target without an encryption key": {
-			configure: func(f *nameIDMappingFixture) {
+		{
+			name: "AllowedTargetWithoutAnEncryptionKey",
+			haveConfigure: func(f *nameIDMappingFixture) {
 				nameIDTestServiceProviders(f.test, func(metadata *saml.EntityDescriptor) {
 					if metadata.EntityID != spConfig(f.b).MetadataURL.String() {
 						return
@@ -164,22 +174,25 @@ func TestNameIDMappingDenied(t *testing.T) {
 				}, f.a, f.b, f.c)
 			},
 		},
-		"allowed target whose encryption key is refused": {
-			configure: func(f *nameIDMappingFixture) {
+		{
+			name: "AllowedTargetWhoseEncryptionKeyIsRefused",
+			haveConfigure: func(f *nameIDMappingFixture) {
 				f.test.Config().EncryptionKeyEnforcer = DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 4096}
 			},
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newNameIDMappingFixture(t)
 
-			if tc.configure != nil {
-				tc.configure(f)
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(f)
 			}
 
 			opts := nameIDMappingOptions{}
-			if tc.mutate != nil {
-				opts.mutate = tc.mutate(f)
+			if tc.haveMutate != nil {
+				opts.mutate = tc.haveMutate(f)
 			}
 
 			f.send(t, opts).checkNoIdentifier(t, saml.StatusRequester, saml.StatusInvalidNameIDPolicy)
@@ -237,37 +250,40 @@ func TestNameIDMappingWithoutProvider(t *testing.T) {
 }
 
 func TestNameIDMappingProviderResult(t *testing.T) {
-	for name, tc := range map[string]struct {
-		err         error
-		nameID      saml.NameID
-		format      string
-		top, second string
+	testCases := []struct {
+		name                        string
+		expected                    error
+		haveNameID                  saml.NameID
+		haveFormat                  string
+		expectedTop, expectedSecond string
 	}{
-		"failure":                  {err: errors.New("the database is down: secret detail"), top: saml.StatusResponder},
-		"cannot supply":            {err: fmt.Errorf("nothing to supply: %w", saml.ErrInvalidNameIDPolicy), top: saml.StatusRequester, second: saml.StatusInvalidNameIDPolicy},
-		"unknown principal":        {err: saml.ErrUnknownPrincipal, top: saml.StatusRequester, second: saml.StatusUnknownPrincipal},
-		"another format":           {nameID: saml.NameID{Format: string(saml.EmailAddressNameIDFormat), Value: "alice@example.com"}, format: string(saml.PersistentNameIDFormat), top: saml.StatusResponder},
-		"the encrypted format":     {nameID: saml.NameID{Format: string(saml.EncryptedNameIDFormat), Value: "b-alice"}, top: saml.StatusResponder},
-		"another service provider": {nameID: saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: "c-alice", SPNameQualifier: "https://sp-c.example.com/saml2/metadata"}, top: saml.StatusResponder},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Failure", expected: errors.New("the database is down: secret detail"), expectedTop: saml.StatusResponder},
+		{name: "CannotSupply", expected: fmt.Errorf("nothing to supply: %w", saml.ErrInvalidNameIDPolicy), expectedTop: saml.StatusRequester, expectedSecond: saml.StatusInvalidNameIDPolicy},
+		{name: "UnknownPrincipal", expected: saml.ErrUnknownPrincipal, expectedTop: saml.StatusRequester, expectedSecond: saml.StatusUnknownPrincipal},
+		{name: "AnotherFormat", haveNameID: saml.NameID{Format: string(saml.EmailAddressNameIDFormat), Value: "alice@example.com"}, haveFormat: string(saml.PersistentNameIDFormat), expectedTop: saml.StatusResponder},
+		{name: "TheEncryptedFormat", haveNameID: saml.NameID{Format: string(saml.EncryptedNameIDFormat), Value: "b-alice"}, expectedTop: saml.StatusResponder},
+		{name: "AnotherServiceProvider", haveNameID: saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: "c-alice", SPNameQualifier: "https://sp-c.example.com/saml2/metadata"}, expectedTop: saml.StatusResponder},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newNameIDMappingFixture(t)
 
-			if tc.err != nil {
-				f.provider.err = tc.err
+			if tc.expected != nil {
+				f.provider.err = tc.expected
 			} else {
-				f.test.Config().NameIDProvider = &alwaysMappingProvider{nameID: tc.nameID}
+				f.test.Config().NameIDProvider = &alwaysMappingProvider{nameID: tc.haveNameID}
 			}
 
 			f.send(t, nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
-				if tc.format != "" {
-					request.NameIDPolicy.Format = &tc.format
+				if tc.haveFormat != "" {
+					request.NameIDPolicy.Format = &tc.haveFormat
 				}
-			}}).checkNoIdentifier(t, tc.top, tc.second)
+			}}).checkNoIdentifier(t, tc.expectedTop, tc.expectedSecond)
 		})
 	}
 
-	t.Run("nil", func(t *testing.T) {
+	t.Run("Nil", func(t *testing.T) {
 		f := newNameIDMappingFixture(t)
 		f.test.Config().NameIDProvider = nilMappingProvider{}
 
@@ -276,26 +292,31 @@ func TestNameIDMappingProviderResult(t *testing.T) {
 }
 
 func TestNameIDMappingRejectsUnauthenticatedRequests(t *testing.T) {
-	for name, options := range map[string]func(t *testing.T, f *nameIDMappingFixture) nameIDMappingOptions{
-		"unsigned": func(*testing.T, *nameIDMappingFixture) nameIDMappingOptions {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, f *nameIDMappingFixture) nameIDMappingOptions
+	}{
+		{name: "Unsigned", have: func(*testing.T, *nameIDMappingFixture) nameIDMappingOptions {
 			return nameIDMappingOptions{unsigned: true}
-		},
-		"signed by another service provider": func(_ *testing.T, f *nameIDMappingFixture) nameIDMappingOptions {
+		}},
+		{name: "SignedByAnotherServiceProvider", have: func(_ *testing.T, f *nameIDMappingFixture) nameIDMappingOptions {
 			return nameIDMappingOptions{signer: f.b}
-		},
-		"unknown service provider": func(*testing.T, *nameIDMappingFixture) nameIDMappingOptions {
+		}},
+		{name: "UnknownServiceProvider", have: func(*testing.T, *nameIDMappingFixture) nameIDMappingOptions {
 			return nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
 				request.Issuer.Value = "https://unknown.example.com/metadata"
 			}}
-		},
-		"no issuer": func(*testing.T, *nameIDMappingFixture) nameIDMappingOptions {
+		}},
+		{name: "NoIssuer", have: func(*testing.T, *nameIDMappingFixture) nameIDMappingOptions {
 			return nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) { request.Issuer = nil }}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newNameIDMappingFixture(t)
 
-			f.send(t, options(t, f)).checkNoIdentifier(t, saml.StatusRequester, saml.StatusRequestDenied)
+			f.send(t, tc.have(t, f)).checkNoIdentifier(t, saml.StatusRequester, saml.StatusRequestDenied)
 			assert.Len(t, f.provider.calls, 0)
 		})
 	}
@@ -331,48 +352,57 @@ func TestNameIDMappingRejectsAlteredRequest(t *testing.T) {
 }
 
 func TestNameIDMappingRequestStatus(t *testing.T) {
-	for name, tc := range map[string]struct {
-		options     nameIDMappingOptions
-		top, second string
+	testCases := []struct {
+		name                        string
+		haveOptions                 nameIDMappingOptions
+		expectedTop, expectedSecond string
 	}{
-		"wrong destination": {
-			options: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
+		{
+			name: "WrongDestination",
+			haveOptions: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
 				request.Destination = soapManageNameIDTestURL
 			}},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"version too low": {
-			options: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) { request.Version = "1.1" }},
-			top:     saml.StatusVersionMismatch, second: saml.StatusRequestVersionTooLow,
+		{
+			name:        "VersionTooLow",
+			haveOptions: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) { request.Version = "1.1" }},
+			expectedTop: saml.StatusVersionMismatch, expectedSecond: saml.StatusRequestVersionTooLow,
 		},
-		"expired": {
-			options: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
+		{
+			name: "Expired",
+			haveOptions: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
 				request.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			}},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"no NameIDPolicy": {
-			options: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) { request.NameIDPolicy = nil }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "NoNameIDPolicy",
+			haveOptions: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) { request.NameIDPolicy = nil }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"no identifier": {
-			options: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) { request.NameID = nil }},
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+		{
+			name:        "NoIdentifier",
+			haveOptions: nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) { request.NameID = nil }},
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
-		"BaseID": {
-			options: nameIDMappingOptions{
+		{
+			name: "BaseID",
+			haveOptions: nameIDMappingOptions{
 				mutate: func(request *saml.NameIDMappingRequest) { request.NameID = nil },
 				mutateEl: func(el *etree.Element) {
 					el.InsertChildAt(el.FindElement("./NameIDPolicy").Index(), etree.NewElement("saml:BaseID"))
 				},
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestUnsupported,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestUnsupported,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newNameIDMappingFixture(t)
 
-			f.send(t, tc.options).checkNoIdentifier(t, tc.top, tc.second)
+			f.send(t, tc.haveOptions).checkNoIdentifier(t, tc.expectedTop, tc.expectedSecond)
 			assert.Len(t, f.provider.calls, 0)
 		})
 	}
@@ -388,13 +418,13 @@ func TestNameIDMappingWithoutDestination(t *testing.T) {
 func TestServeNameIDMappingEnvelope(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
-	t.Run("not a POST", func(t *testing.T) {
+	t.Run("NotAPOST", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		f.test.IDP.ServeNameIDMapping(w, httptest.NewRequest(http.MethodGet, nameIDMappingTestURL, nil))
 		assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 	})
 
-	t.Run("not an envelope", func(t *testing.T) {
+	t.Run("NotAnEnvelope", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, nameIDMappingTestURL, strings.NewReader("<a/>"))
 		r.Header.Set("Content-Type", "text/xml")
 
@@ -403,7 +433,7 @@ func TestServeNameIDMappingEnvelope(t *testing.T) {
 		assert.Equal(t, soapFaultCode(t, w), "soapenv:Client")
 	})
 
-	t.Run("another message", func(t *testing.T) {
+	t.Run("AnotherMessage", func(t *testing.T) {
 		el, _ := manageNameIDRequestElement(f.test, nameIDMappingTestURL, manageNameIDOptions{})
 
 		w := httptest.NewRecorder()
@@ -414,7 +444,7 @@ func TestServeNameIDMappingEnvelope(t *testing.T) {
 		checkStatus(t, response.Status, saml.StatusRequester, saml.StatusRequestUnsupported)
 	})
 
-	t.Run("handler", func(t *testing.T) {
+	t.Run("Handler", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		f.test.IDP.Handler(context.Background()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, nameIDMappingTestURL, nil))
 		assert.Equal(t, w.Code, http.StatusMethodNotAllowed)

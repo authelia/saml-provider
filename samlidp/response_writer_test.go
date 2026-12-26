@@ -60,7 +60,7 @@ func TestResponseFormWriterGetsNoAssertionOnceALogoutHasBegun(t *testing.T) {
 func TestResponseFormWriterErrors(t *testing.T) {
 	session := &saml.Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-1"}
 
-	t.Run("nothing written", func(t *testing.T) {
+	t.Run("NothingWritten", func(t *testing.T) {
 		test, _, _ := newParticipantTest(t, session)
 		calls := 0
 		test.Config().ResponseFormWriter = func(w http.ResponseWriter, _ *AuthnRequest, form AuthnRequestForm) error {
@@ -76,7 +76,7 @@ func TestResponseFormWriterErrors(t *testing.T) {
 		assert.Equal(t, 2, calls)
 	})
 
-	t.Run("nothing written for the error either", func(t *testing.T) {
+	t.Run("NothingWrittenForTheErrorEither", func(t *testing.T) {
 		test, _, _ := newParticipantTest(t, session)
 		test.Config().ResponseFormWriter = func(http.ResponseWriter, *AuthnRequest, AuthnRequestForm) error {
 			return saml.ErrResponseNotBuilt
@@ -85,7 +85,7 @@ func TestResponseFormWriterErrors(t *testing.T) {
 		assert.Equal(t, http.StatusInternalServerError, serveParticipantSSO(t, test, nil).Code)
 	})
 
-	t.Run("written in part", func(t *testing.T) {
+	t.Run("WrittenInPart", func(t *testing.T) {
 		test, _, _ := newParticipantTest(t, session)
 		test.Config().ResponseFormWriter = func(w http.ResponseWriter, _ *AuthnRequest, _ AuthnRequestForm) error {
 			_, err := w.Write([]byte("partial"))

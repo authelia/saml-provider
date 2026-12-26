@@ -27,14 +27,17 @@ import (
 
 func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
 	for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding} {
-		for name, tc := range map[string]struct {
-			err     error
-			outcome saml.LogoutOutcome
+		testCases := []struct {
+			name     string
+			expected error
+			have     saml.LogoutOutcome
 		}{
-			"sessions ended":      {outcome: saml.LogoutOutcomeSuccess},
-			"sessions may remain": {err: errors.New("store unavailable"), outcome: saml.LogoutOutcomeFailed},
-		} {
-			t.Run(binding+"/"+name, func(t *testing.T) {
+			{name: "SessionsEnded", have: saml.LogoutOutcomeSuccess},
+			{name: "SessionsMayRemain", expected: errors.New("store unavailable"), have: saml.LogoutOutcomeFailed},
+		}
+
+		for _, tc := range testCases {
+			t.Run(binding+"/"+tc.name, func(t *testing.T) {
 				f := newPropagationFixture(t)
 				spConfig(f.a).LogoutBindings, spConfig(f.a).SignatureMethod = []string{binding}, ""
 
@@ -46,10 +49,10 @@ func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
 				answered, err := f.a.HandleLogoutRequest(w, sent, func(request *saml.LogoutRequest) error {
 					ended = append(ended, request)
 
-					return tc.err
+					return tc.expected
 				})
 				assert.True(t, answered)
-				assert.ErrorIs(t, err, tc.err)
+				assert.ErrorIs(t, err, tc.expected)
 
 				require.Len(t, ended, 1)
 				assert.Equal(t, "alice", ended[0].NameID.Value)
@@ -60,7 +63,7 @@ func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
 
 				require.NotNil(t, f.provider.result)
 				assert.Equal(t, map[string]saml.LogoutOutcome{
-					spConfig(f.a).MetadataURL.String(): tc.outcome,
+					spConfig(f.a).MetadataURL.String(): tc.have,
 					spConfig(f.b).MetadataURL.String(): saml.LogoutOutcomeSuccess,
 				}, participantOutcomes(f.provider.result.Participants))
 			})
@@ -69,14 +72,17 @@ func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
 }
 
 func TestSPAnswersLogoutOverSOAP(t *testing.T) {
-	for name, tc := range map[string]struct {
-		err     error
-		outcome saml.LogoutOutcome
+	testCases := []struct {
+		name            string
+		expectedErr     error
+		expectedOutcome saml.LogoutOutcome
 	}{
-		"sessions ended":      {outcome: saml.LogoutOutcomeSuccess},
-		"sessions may remain": {err: errors.New("store unavailable"), outcome: saml.LogoutOutcomeFailed},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "SessionsEnded", expectedOutcome: saml.LogoutOutcomeSuccess},
+		{name: "SessionsMayRemain", expectedErr: errors.New("store unavailable"), expectedOutcome: saml.LogoutOutcomeFailed},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f, _, _ := newSOAPLogoutFixture(t, nil)
 			spConfig(f.b).SignatureMethod = ""
 			spConfig(f.b).SendUnsignedAuthnRequests = true
@@ -87,17 +93,17 @@ func TestSPAnswersLogoutOverSOAP(t *testing.T) {
 				answered, err := f.b.HandleLogoutRequest(w, r, func(request *saml.LogoutRequest) error {
 					ended = append(ended, request)
 
-					return tc.err
+					return tc.expectedErr
 				})
 				assert.True(t, answered)
-				assert.ErrorIs(t, err, tc.err)
+				assert.ErrorIs(t, err, tc.expectedErr)
 			}))
 			server.StartTLS()
 
 			spConfig(f.b).SloURL = mustParseURL(server.URL + "/saml2/slo")
 			f.test.Config().HTTPClient = server.Client()
 
-			assert.Equal(t, tc.outcome, f.sendToB(t).Participants[0].Outcome)
+			assert.Equal(t, tc.expectedOutcome, f.sendToB(t).Participants[0].Outcome)
 			require.Len(t, ended, 1)
 			assert.Equal(t, "alice", ended[0].NameID.Value)
 		})
@@ -112,29 +118,32 @@ func TestSPRefusesLogoutRequest(t *testing.T) {
 		spConfig(peer).Key, spConfig(peer).Certificate = spConfig(&sp).Key, spConfig(&sp).Certificate
 	}
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		peer     func(*testing.T, *IdentityProviderTest, *samlsp.Provider)
 		mutate   func(*saml.LogoutRequest)
 		expected *saml.StatusError
 		trusted  bool
 	}{
-		"unsigned":                 {peer: func(_ *testing.T, _ *IdentityProviderTest, peer *samlsp.Provider) { spConfig(peer).Key = nil }, expected: saml.ErrSignatureRequired},
-		"another key":              {peer: other, expected: saml.ErrInvalidSignature},
-		"another issuer":           {mutate: func(r *saml.LogoutRequest) { r.Issuer.Value = "https://other.example.com/" }, expected: saml.ErrMalformedRequest},
-		"no issuer":                {mutate: func(r *saml.LogoutRequest) { r.Issuer = nil }, expected: saml.ErrMalformedRequest},
-		"issuer of another format": {mutate: func(r *saml.LogoutRequest) { r.Issuer.Format = string(saml.EmailAddressNameIDFormat) }, expected: saml.ErrMalformedRequest},
-		"another version":          {mutate: func(r *saml.LogoutRequest) { r.Version = "3.0" }, expected: saml.ErrRequestVersionTooHigh, trusted: true},
-		"old":                      {mutate: func(r *saml.LogoutRequest) { r.IssueInstant = saml.RelaxedTime{Time: r.IssueInstant.Add(-time.Hour)} }, expected: saml.ErrRequestNotCurrent, trusted: true},
-		"expired": {mutate: func(r *saml.LogoutRequest) {
+		{name: "Unsigned", peer: func(_ *testing.T, _ *IdentityProviderTest, peer *samlsp.Provider) { spConfig(peer).Key = nil }, expected: saml.ErrSignatureRequired},
+		{name: "AnotherKey", peer: other, expected: saml.ErrInvalidSignature},
+		{name: "AnotherIssuer", mutate: func(r *saml.LogoutRequest) { r.Issuer.Value = "https://other.example.com/" }, expected: saml.ErrMalformedRequest},
+		{name: "NoIssuer", mutate: func(r *saml.LogoutRequest) { r.Issuer = nil }, expected: saml.ErrMalformedRequest},
+		{name: "IssuerOfAnotherFormat", mutate: func(r *saml.LogoutRequest) { r.Issuer.Format = string(saml.EmailAddressNameIDFormat) }, expected: saml.ErrMalformedRequest},
+		{name: "AnotherVersion", mutate: func(r *saml.LogoutRequest) { r.Version = "3.0" }, expected: saml.ErrRequestVersionTooHigh, trusted: true},
+		{name: "Old", mutate: func(r *saml.LogoutRequest) { r.IssueInstant = saml.RelaxedTime{Time: r.IssueInstant.Add(-time.Hour)} }, expected: saml.ErrRequestNotCurrent, trusted: true},
+		{name: "Expired", mutate: func(r *saml.LogoutRequest) {
 			at := testNow().Add(-4 * time.Minute)
 			r.NotOnOrAfter = &saml.RelaxedTime{Time: at}
 		}, expected: saml.ErrRequestNotCurrent, trusted: true},
-		"another destination": {mutate: func(r *saml.LogoutRequest) { r.Destination = "https://other.example.com/slo" }, expected: saml.ErrDestinationMismatch, trusted: true},
-		"no name id":          {mutate: func(r *saml.LogoutRequest) { r.NameID = nil }, expected: saml.ErrRequestDenied, trusted: true},
-		"empty name id":       {mutate: func(r *saml.LogoutRequest) { r.NameID.Value = "" }, expected: saml.ErrRequestDenied, trusted: true},
-	} {
+		{name: "AnotherDestination", mutate: func(r *saml.LogoutRequest) { r.Destination = "https://other.example.com/slo" }, expected: saml.ErrDestinationMismatch, trusted: true},
+		{name: "NoNameID", mutate: func(r *saml.LogoutRequest) { r.NameID = nil }, expected: saml.ErrRequestDenied, trusted: true},
+		{name: "EmptyNameID", mutate: func(r *saml.LogoutRequest) { r.NameID.Value = "" }, expected: saml.ErrRequestDenied, trusted: true},
+	}
+
+	for _, tc := range testCases {
 		for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding} {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test, peer := logoutReceiver(t)
 				store := newRecordingReplayStore()
 				spStore(&test.SP).ReplayStore = store
@@ -190,7 +199,7 @@ func TestSPDecryptsTheNameIDOfALogoutRequest(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	answered, err := other.HandleLogoutRequest(w, sent.Clone(t.Context()), func(*saml.LogoutRequest) error {
-		t.Error("the sessions of an unknown principal were ended")
+		assert.Fail(t, "the sessions of an unknown principal were ended")
 
 		return nil
 	})

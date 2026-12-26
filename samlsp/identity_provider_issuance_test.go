@@ -27,24 +27,26 @@ import (
 )
 
 func TestIssuanceSigningShapes(t *testing.T) {
-	for _, tc := range []struct {
-		name                string
-		sign                saml.ResponseSigning
-		response, assertion bool
+	testCases := []struct {
+		name                                string
+		have                                saml.ResponseSigning
+		expectedResponse, expectedAssertion bool
 	}{
-		{"default", saml.SignResponseAndAssertion, true, true},
-		{"assertion only", saml.SignAssertion, false, true},
-		{"response only", saml.SignResponse, true, false},
-	} {
+		{"Default", saml.SignResponseAndAssertion, true, true},
+		{"AssertionOnly", saml.SignAssertion, false, true},
+		{"ResponseOnly", saml.SignResponse, true, false},
+	}
+
+	for _, tc := range testCases {
 		for _, encrypted := range []bool{true, false} {
-			name := tc.name + ", in the clear"
+			name := tc.name + "/InTheClear"
 			if encrypted {
-				name = tc.name + ", encrypted"
+				name = tc.name + "/Encrypted"
 			}
 
 			t.Run(name, func(t *testing.T) {
 				test := issuanceTestIDP(t)
-				issuanceFor(test, samlidp.ServiceProviderIssuance{Sign: tc.sign})
+				issuanceFor(test, samlidp.ServiceProviderIssuance{Sign: tc.have})
 
 				if encrypted {
 					issuanceMetadata(test, issuanceWantAssertionsSigned(nil))
@@ -55,8 +57,8 @@ func TestIssuanceSigningShapes(t *testing.T) {
 				responseEl, responseXML, id := issuanceSSO(t, test)
 
 				responseSignature, assertionSignature, wasEncrypted := issuanceSignatures(t, &test.SP, responseEl)
-				assert.Equal(t, responseSignature != nil, tc.response, "response signature")
-				assert.Equal(t, assertionSignature != nil, tc.assertion, "assertion signature")
+				assert.Equal(t, responseSignature != nil, tc.expectedResponse, "response signature")
+				assert.Equal(t, assertionSignature != nil, tc.expectedAssertion, "assertion signature")
 				assert.Equal(t, wasEncrypted, encrypted)
 
 				assertion := issuanceAccept(t, &test.SP, responseXML, []string{id})
@@ -86,25 +88,27 @@ func TestIssuanceWithoutPolicySignsBoth(t *testing.T) {
 func TestIssuanceHonoursWantAssertionsSigned(t *testing.T) {
 	yes, no := true, false
 
-	for _, tc := range []struct {
-		name      string
-		want      *bool
-		assertion bool
+	testCases := []struct {
+		name              string
+		expected          *bool
+		expectedAssertion bool
 	}{
-		{"true", &yes, true},
-		{"false", &no, false},
-		{"absent", nil, false},
-	} {
+		{"True", &yes, true},
+		{"False", &no, false},
+		{"Absent", nil, false},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
 			issuanceFor(test, samlidp.ServiceProviderIssuance{Sign: saml.SignResponse})
-			issuanceMetadata(test, issuanceWantAssertionsSigned(tc.want))
+			issuanceMetadata(test, issuanceWantAssertionsSigned(tc.expected))
 
 			responseEl, responseXML, id := issuanceSSO(t, test)
 
 			responseSignature, assertionSignature, _ := issuanceSignatures(t, &test.SP, responseEl)
 			assert.NotNil(t, responseSignature)
-			assert.Equal(t, assertionSignature != nil, tc.assertion)
+			assert.Equal(t, assertionSignature != nil, tc.expectedAssertion)
 
 			issuanceAccept(t, &test.SP, responseXML, []string{id})
 		})
@@ -135,23 +139,25 @@ func TestIssuanceErrorResponseIsAlwaysSigned(t *testing.T) {
 }
 
 func TestIssuanceSignatureMethod(t *testing.T) {
-	for _, tc := range []struct {
-		name                     string
-		issuance                 samlidp.ServiceProviderIssuance
-		signatureMethod, digests string
+	testCases := []struct {
+		name                                     string
+		have                                     samlidp.ServiceProviderIssuance
+		expectedSignatureMethod, expectedDigests string
 	}{
-		{"sha-1 for the service provider", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod},
+		{"SHA1ForTheServiceProvider", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod},
 			dsig.RSASHA1SignatureMethod, issuanceSHA1Digest},
-		{"sha-1 with another digest", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: issuanceSHA256Digest},
+		{"SHA1WithAnotherDigest", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: issuanceSHA256Digest},
 			dsig.RSASHA1SignatureMethod, issuanceSHA256Digest},
-		{"digest only", samlidp.ServiceProviderIssuance{DigestMethod: issuanceSHA512Digest},
+		{"DigestOnly", samlidp.ServiceProviderIssuance{DigestMethod: issuanceSHA512Digest},
 			dsig.RSASHA256SignatureMethod, issuanceSHA512Digest},
-		{"sha-512", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA512SignatureMethod},
+		{"SHA512", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA512SignatureMethod},
 			dsig.RSASHA512SignatureMethod, issuanceSHA512Digest},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
-			issuanceFor(test, tc.issuance)
+			issuanceFor(test, tc.have)
 
 			responseEl, responseXML, id := issuanceSSO(t, test)
 
@@ -159,8 +165,8 @@ func TestIssuanceSignatureMethod(t *testing.T) {
 
 			for _, signature := range []*etree.Element{responseSignature, assertionSignature} {
 				signatureMethod, digestMethod := issuanceAlgorithms(t, signature)
-				assert.Equal(t, signatureMethod, tc.signatureMethod)
-				assert.Equal(t, digestMethod, tc.digests)
+				assert.Equal(t, signatureMethod, tc.expectedSignatureMethod)
+				assert.Equal(t, digestMethod, tc.expectedDigests)
 			}
 
 			issuanceAccept(t, &test.SP, responseXML, []string{id})
@@ -397,7 +403,7 @@ func issuanceAccept(t *testing.T, sp *Provider, responseXML []byte, possibleRequ
 
 	assertion, err := sp.ParseXMLResponse(context.Background(), responseXML, possibleRequestIDs, spConfig(sp).AcsURL)
 	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
-		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
+		require.NoError(t, invalid.PrivateErr, "the service provider refused the response")
 	}
 
 	require.NoError(t, err)

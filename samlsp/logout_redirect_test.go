@@ -36,14 +36,15 @@ import (
 )
 
 func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
-	messages := map[string]struct {
-		parameter string
-		redirect  func(*Provider) (*url.URL, error)
+	testCases := []struct {
+		name          string
+		haveParameter string
+		haveRedirect  func(*Provider) (*url.URL, error)
 	}{
-		"request": {"SAMLRequest", func(s *Provider) (*url.URL, error) {
+		{"Request", "SAMLRequest", func(s *Provider) (*url.URL, error) {
 			return spRedirectLogoutRequest(context.Background(), s, "alice", "relay state&more")
 		}},
-		"response": {"SAMLResponse", func(s *Provider) (*url.URL, error) {
+		{"Response", "SAMLResponse", func(s *Provider) (*url.URL, error) {
 			return spRedirectLogoutResponse(context.Background(), s, "id-request", "relay state&more")
 		}},
 	}
@@ -65,31 +66,31 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 		return decoded
 	}
 
-	for name, tc := range messages {
-		t.Run(name+"/rsa", func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name+"/RSA", func(t *testing.T) {
 			s, test := logoutRedirectSP(t)
 			spConfig(&s).SignatureMethod = dsig.RSASHA256SignatureMethod
 
-			u, err := tc.redirect(&s)
+			u, err := tc.haveRedirect(&s)
 			require.NoError(t, err)
-			assertRedirectParameterOrder(t, u.RawQuery, tc.parameter, "RelayState", "SigAlg", "Signature")
+			assertRedirectParameterOrder(t, u.RawQuery, tc.haveParameter, "RelayState", "SigAlg", "Signature")
 			assert.Equal(t, "relay state&more", u.Query().Get("RelayState"))
-			assert.False(t, strings.Contains(string(decode(t, tc.parameter, u)), "Signature>"))
+			assert.False(t, strings.Contains(string(decode(t, tc.haveParameter, u)), "Signature>"))
 
 			signed, signature := signedRedirectQuery(t, u.RawQuery)
 			assert.NoError(t, test.Certificate.CheckSignature(x509.SHA256WithRSA, []byte(signed), signature))
 		})
 
 		for _, curve := range ecdsaTestCurves {
-			t.Run(name+"/"+curve.name, func(t *testing.T) {
+			t.Run(tc.name+"/"+curve.name, func(t *testing.T) {
 				s, _ := logoutRedirectSP(t)
 				key, cert := newECDSATestKey(t, curve.curve)
 				spConfig(&s).Key, spConfig(&s).Certificate, spConfig(&s).SignatureMethod = key, cert, curve.method
 
-				u, err := tc.redirect(&s)
+				u, err := tc.haveRedirect(&s)
 				require.NoError(t, err)
 				assert.Equal(t, curve.method, u.Query().Get("SigAlg"))
-				assert.False(t, strings.Contains(string(decode(t, tc.parameter, u)), "Signature>"))
+				assert.False(t, strings.Contains(string(decode(t, tc.haveParameter, u)), "Signature>"))
 
 				signed, signature := signedRedirectQuery(t, u.RawQuery)
 				size := (curve.curve.Params().N.BitLen() + 7) / 8
@@ -104,22 +105,22 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 			})
 		}
 
-		t.Run(name+"/unsigned", func(t *testing.T) {
+		t.Run(tc.name+"/Unsigned", func(t *testing.T) {
 			s, _ := logoutRedirectSP(t)
 			spConfig(&s).Key = nil
 
-			u, err := tc.redirect(&s)
+			u, err := tc.haveRedirect(&s)
 			require.NoError(t, err)
-			assertRedirectParameterOrder(t, u.RawQuery, tc.parameter, "RelayState")
+			assertRedirectParameterOrder(t, u.RawQuery, tc.haveParameter, "RelayState")
 		})
 
-		t.Run(name+"/without a signature method", func(t *testing.T) {
+		t.Run(tc.name+"/WithoutASignatureMethod", func(t *testing.T) {
 			s, test := logoutRedirectSP(t)
 			require.Empty(t, spConfig(&s).SignatureMethod)
 
-			u, err := tc.redirect(&s)
+			u, err := tc.haveRedirect(&s)
 			require.NoError(t, err)
-			assertRedirectParameterOrder(t, u.RawQuery, tc.parameter, "RelayState", "SigAlg", "Signature")
+			assertRedirectParameterOrder(t, u.RawQuery, tc.haveParameter, "RelayState", "SigAlg", "Signature")
 
 			signed, signature := signedRedirectQuery(t, u.RawQuery)
 			assert.NoError(t, test.Certificate.CheckSignature(x509.SHA512WithRSA, []byte(signed), signature))
@@ -158,30 +159,30 @@ func TestLogoutRedirectRemovesEmbeddedSignatureWithoutChangingTheMessage(t *test
 }
 
 func TestSPValidatesRedirectLogoutResponseSignedInTheQuery(t *testing.T) {
-	t.Run("valid", func(t *testing.T) {
+	t.Run("Valid", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		assert.NoError(t, f.validate(f.signed(t, "")))
 	})
 
-	t.Run("with relay state", func(t *testing.T) {
+	t.Run("WithRelayState", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		assert.NoError(t, f.validate(f.signed(t, "relay state&more")))
 	})
 
-	t.Run("parameters in any order with others ignored", func(t *testing.T) {
+	t.Run("ParametersInAnyOrderWithOthersIgnored", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		pairs := strings.Split(f.signed(t, "relay"), "&")
 		assert.NoError(t, f.validate(strings.Join([]string{"extra=1", pairs[3], pairs[2], pairs[1], pairs[0]}, "&")))
 	})
 
-	t.Run("through the request", func(t *testing.T) {
+	t.Run("ThroughTheRequest", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		req, err := http.NewRequest(http.MethodGet, "https://sp.example.com/saml2/slo?"+f.signed(t, "relay"), nil)
 		require.NoError(t, err)
 		assert.NoError(t, f.sp.ValidateLogoutResponseRequest(req, []string{"id-request"}))
 	})
 
-	t.Run("ecdsa", func(t *testing.T) {
+	t.Run("ECDSA", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		key, cert := newECDSATestKey(t, elliptic.P256())
 		certificate := base64.StdEncoding.EncodeToString(cert.Raw)
@@ -190,14 +191,14 @@ func TestSPValidatesRedirectLogoutResponseSignedInTheQuery(t *testing.T) {
 		assert.NoError(t, f.validate(signQuery(t, key, dsig.ECDSASHA256SignatureMethod, f.message, "")))
 	})
 
-	t.Run("pinned certificate", func(t *testing.T) {
+	t.Run("PinnedCertificate", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		certificate := base64.StdEncoding.EncodeToString(f.cert.Raw)
 		spConfig(&f.sp).IDPCertificate = &certificate
 		assert.NoError(t, f.validate(f.signed(t, "")))
 	})
 
-	t.Run("fields of the message are still checked", func(t *testing.T) {
+	t.Run("FieldsOfTheMessageAreStillChecked", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		f.setMessage(t, "https://other.example.com/slo")
 		assert.ErrorContains(t, privateError(f.validate(f.signed(t, ""))), "Destination")
@@ -208,18 +209,18 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	for _, tc := range []struct {
-		name   string
-		query  func(*testing.T, *logoutResponseFixture) string
-		reason string
+	testCases := []struct {
+		name     string
+		have     func(*testing.T, *logoutResponseFixture) string
+		expected string
 	}{
-		{"changed relay state", func(t *testing.T, f *logoutResponseFixture) string {
+		{"ChangedRelayState", func(t *testing.T, f *logoutResponseFixture) string {
 			return strings.Replace(f.signed(t, "relay"), "RelayState=relay", "RelayState=other", 1)
 		}, "verifies the signature"},
-		{"removed relay state", func(t *testing.T, f *logoutResponseFixture) string {
+		{"RemovedRelayState", func(t *testing.T, f *logoutResponseFixture) string {
 			return strings.Replace(f.signed(t, "relay"), "&RelayState=relay", "", 1)
 		}, "verifies the signature"},
-		{"changed message", func(t *testing.T, f *logoutResponseFixture) string {
+		{"ChangedMessage", func(t *testing.T, f *logoutResponseFixture) string {
 			query := f.signed(t, "")
 			f.setMessage(t, "https://forged.example.com/slo")
 
@@ -227,49 +228,51 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 
 			return "SAMLResponse=" + url.QueryEscape(f.message) + "&" + rest
 		}, "verifies the signature"},
-		{"signed by another key", func(t *testing.T, f *logoutResponseFixture) string {
+		{"SignedByAnotherKey", func(t *testing.T, f *logoutResponseFixture) string {
 			return signQuery(t, otherKey, dsig.RSASHA256SignatureMethod, f.message, "")
 		}, "verifies the signature"},
-		{"missing signature", func(t *testing.T, f *logoutResponseFixture) string {
+		{"MissingSignature", func(t *testing.T, f *logoutResponseFixture) string {
 			query, _, _ := strings.Cut(f.signed(t, ""), "&Signature=")
 			return query
 		}, "missing Signature"},
-		{"missing algorithm", func(t *testing.T, f *logoutResponseFixture) string {
+		{"MissingAlgorithm", func(t *testing.T, f *logoutResponseFixture) string {
 			pairs := strings.Split(f.signed(t, ""), "&")
 			return pairs[0] + "&" + pairs[2]
 		}, "missing SigAlg"},
-		{"unsupported algorithm", func(t *testing.T, f *logoutResponseFixture) string {
+		{"UnsupportedAlgorithm", func(t *testing.T, f *logoutResponseFixture) string {
 			return strings.Replace(f.signed(t, ""), url.QueryEscape(dsig.RSASHA256SignatureMethod), "none", 1)
 		}, "unsupported signature algorithm"},
-		{"algorithm for another type of key", func(t *testing.T, f *logoutResponseFixture) string {
+		{"AlgorithmForAnotherTypeOfKey", func(t *testing.T, f *logoutResponseFixture) string {
 			return signQuery(t, f.key, dsig.ECDSASHA256SignatureMethod, f.message, "")
 		}, ""},
-		{"repeated message", func(t *testing.T, f *logoutResponseFixture) string {
+		{"RepeatedMessage", func(t *testing.T, f *logoutResponseFixture) string {
 			return "SAMLResponse=forged&" + f.signed(t, "")
 		}, "repeated SAMLResponse"},
-		{"repeated message with an encoded name", func(t *testing.T, f *logoutResponseFixture) string {
+		{"RepeatedMessageWithAnEncodedName", func(t *testing.T, f *logoutResponseFixture) string {
 			return "SAML%52esponse=forged&" + f.signed(t, "")
 		}, "repeated SAMLResponse"},
-		{"malformed signature", func(t *testing.T, f *logoutResponseFixture) string {
+		{"MalformedSignature", func(t *testing.T, f *logoutResponseFixture) string {
 			query, _, _ := strings.Cut(f.signed(t, ""), "&Signature=")
 			return query + "&Signature=%"
 		}, "malformed Signature"},
-		{"no signature of either kind", func(_ *testing.T, f *logoutResponseFixture) string {
+		{"NoSignatureOfEitherKind", func(_ *testing.T, f *logoutResponseFixture) string {
 			return "SAMLResponse=" + url.QueryEscape(f.message)
 		}, "signature"},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
-			err := f.validate(tc.query(t, f))
+			err := f.validate(tc.have(t, f))
 			require.NotNil(t, err)
 
-			if tc.reason != "" {
-				assert.ErrorContains(t, privateError(err), tc.reason)
+			if tc.expected != "" {
+				assert.ErrorContains(t, privateError(err), tc.expected)
 			}
 		})
 	}
 
-	t.Run("ecdsa der", func(t *testing.T) {
+	t.Run("ECDSADER", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		key, cert := newECDSATestKey(t, elliptic.P256())
 		certificate := base64.StdEncoding.EncodeToString(cert.Raw)
@@ -284,7 +287,7 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 		require.NotNil(t, err)
 	})
 
-	t.Run("expired certificate", func(t *testing.T) {
+	t.Run("ExpiredCertificate", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
 		spConfig(&f.sp).MaxClockSkew = 100 * 365 * 24 * time.Hour
@@ -298,7 +301,7 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 		require.Error(t, f.validate(f.signed(t, "")))
 	})
 
-	t.Run("repeated message through the request", func(t *testing.T) {
+	t.Run("RepeatedMessageThroughTheRequest", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		req, err := http.NewRequest(http.MethodGet, "https://sp.example.com/saml2/slo?SAML%52esponse=forged&"+f.signed(t, ""), nil)
 		require.NoError(t, err)

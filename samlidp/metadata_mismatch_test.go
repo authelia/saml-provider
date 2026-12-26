@@ -51,20 +51,23 @@ func TestIDPRefusesMetadataOfAnotherAffiliation(t *testing.T) {
 }
 
 func TestIDPRefusesMalformedDocuments(t *testing.T) {
-	for name, tc := range map[string]struct {
-		before, after string
-		err           error
+	testCases := []struct {
+		name                  string
+		haveBefore, haveAfter string
+		expected              error
 	}{
-		"document type declaration": {before: `<!DOCTYPE a [<!ENTITY b "c">]>`, err: xmlrv.ErrDirective},
-		"second root element":       {after: "<a/>", err: xmlrv.ErrSecondRoot},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "DocumentTypeDeclaration", haveBefore: `<!DOCTYPE a [<!ENTITY b "c">]>`, expected: xmlrv.ErrDirective},
+		{name: "SecondRootElement", haveAfter: "<a/>", expected: xmlrv.ErrSecondRoot},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			body := string(signedPostBody(t, &test.SP, nil))
 
-			err := validatePost(t, test, []byte(tc.before+body+tc.after))
+			err := validatePost(t, test, []byte(tc.haveBefore+body+tc.haveAfter))
 			require.ErrorIs(t, err, saml.ErrMalformedRequest)
-			assert.Contains(t, errorDebug(err), tc.err.Error())
+			assert.Contains(t, errorDebug(err), tc.expected.Error())
 		})
 	}
 }

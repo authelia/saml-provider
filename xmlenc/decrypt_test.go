@@ -19,28 +19,31 @@ import (
 func TestDecryptIgnoresWhiteSpaceInCipherValue(t *testing.T) {
 	key, cert := newDigestTestKey(t)
 
-	for name, tc := range map[string]struct {
-		rewrite func(string) string
-		refused bool
+	testCases := []struct {
+		name     string
+		have     func(string) string
+		expected bool
 	}{
-		"as encrypted":                  {rewrite: func(value string) string { return value }},
-		"wrapped":                       {rewrite: func(value string) string { return value[:20] + "\n" + value[20:] }},
-		"indented":                      {rewrite: func(value string) string { return "\n\t    " + value[:21] + "\r\n\t    " + value[21:] + "\n\t" }},
-		"white space that isn't of XML": {rewrite: func(value string) string { return value[:20] + "\u00a0" + value[20:] }, refused: true},
-		"another character":             {rewrite: func(value string) string { return value[:20] + "-" + value[20:] }, refused: true},
-	} {
+		{name: "AsEncrypted", have: func(value string) string { return value }},
+		{name: "Wrapped", have: func(value string) string { return value[:20] + "\n" + value[20:] }},
+		{name: "Indented", have: func(value string) string { return "\n\t    " + value[:21] + "\r\n\t    " + value[21:] + "\n\t" }},
+		{name: "WhiteSpaceThatIsntOfXML", have: func(value string) string { return value[:20] + "\u00a0" + value[20:] }, expected: true},
+		{name: "AnotherCharacter", have: func(value string) string { return value[:20] + "-" + value[20:] }, expected: true},
+	}
+
+	for _, tc := range testCases {
 		for _, path := range []string{"./CipherData/CipherValue", "./KeyInfo/EncryptedKey/CipherData/CipherValue"} {
-			t.Run(name+path, func(t *testing.T) {
+			t.Run(tc.name+"/"+path, func(t *testing.T) {
 				encrypter := OAEP()
 				encrypter.BlockCipher = AES128GCM
 				el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 				require.NoError(t, err)
 
 				value := el.FindElement(path)
-				value.SetText(tc.rewrite(value.Text()))
+				value.SetText(tc.have(value.Text()))
 
 				plaintext, err := Decrypt(key, el)
-				if tc.refused {
+				if tc.expected {
 					assert.Error(t, err)
 					return
 				}

@@ -15,18 +15,21 @@ import (
 
 func TestXSDDurationDuration(t *testing.T) {
 	testCases := []struct {
-		duration saml.XSDDuration
+		name     string
+		have     saml.XSDDuration
 		expected time.Duration
 	}{
-		{"", 0},
-		{"PT1H", time.Hour},
-		{" P1DT30M ", 24*time.Hour + 30*time.Minute},
-		{"-PT5S", -5 * time.Second},
-		{"1h", 0},
+		{"Empty", "", 0},
+		{"Hour", "PT1H", time.Hour},
+		{"SurroundingSpace", " P1DT30M ", 24*time.Hour + 30*time.Minute},
+		{"Negative", "-PT5S", -5 * time.Second},
+		{"NotAnXSDDuration", "1h", 0},
 	}
 
 	for _, tc := range testCases {
-		assert.Equal(t, tc.expected, tc.duration.Duration(), string(tc.duration))
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, tc.have.Duration())
+		})
 	}
 
 	assert.Equal(t, saml.XSDDuration(""), newXSDDuration(0))

@@ -9,42 +9,45 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// An element that the application supplied is written as often as Element is called, stays where the application has
-// it, and is not changed. The race detector reports a call that changes it.
 func TestElementCopiesSuppliedElements(t *testing.T) {
 	const raw = `<a:owner xmlns:a="urn:a"><b:supplied xmlns:b="urn:b" xmlns:unused="urn:unused" z="1" a="2"><b:child>text</b:child></b:supplied></a:owner>`
 
-	for name, build := range map[string]func(el *etree.Element) func() (*etree.Element, error){
-		"StatusDetail": func(el *etree.Element) func() (*etree.Element, error) {
+	testCases := []struct {
+		name string
+		have func(el *etree.Element) func() (*etree.Element, error)
+	}{
+		{name: "StatusDetail", have: func(el *etree.Element) func() (*etree.Element, error) {
 			detail := StatusDetail{Children: []*etree.Element{el}}
 
 			return func() (*etree.Element, error) { return detail.Element(), nil }
-		},
-		"EncryptedAssertion": func(el *etree.Element) func() (*etree.Element, error) {
+		}},
+		{name: "EncryptedAssertion", have: func(el *etree.Element) func() (*etree.Element, error) {
 			return (&Response{EncryptedAssertion: el}).Element
-		},
-		"signature of an assertion": func(el *etree.Element) func() (*etree.Element, error) {
+		}},
+		{name: "SignatureOfAnAssertion", have: func(el *etree.Element) func() (*etree.Element, error) {
 			return (&Assertion{Signature: el}).Element
-		},
-		"signature of a response": func(el *etree.Element) func() (*etree.Element, error) {
+		}},
+		{name: "SignatureOfAResponse", have: func(el *etree.Element) func() (*etree.Element, error) {
 			response := &Response{}
 			response.Signature = el
 
 			return response.Element
-		},
-		"signature of a request": func(el *etree.Element) func() (*etree.Element, error) {
+		}},
+		{name: "SignatureOfARequest", have: func(el *etree.Element) func() (*etree.Element, error) {
 			request := &AuthnRequest{}
 			request.Signature = el
 
 			return func() (*etree.Element, error) { return request.Element(), nil }
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			owner := etree.NewDocument()
 			require.NoError(t, owner.ReadFromString(raw))
 
 			supplied := owner.Root().ChildElements()[0]
-			element := build(supplied)
+			element := tc.have(supplied)
 
 			written := make([]string, 4)
 

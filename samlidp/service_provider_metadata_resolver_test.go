@@ -53,27 +53,28 @@ func TestMetadataResolverLoadsAFile(t *testing.T) {
 }
 
 func TestMetadataResolverConditionalGet(t *testing.T) {
-	testCases := map[string]struct {
-		set    func(s *metadataServer)
-		header string
-		value  string
+	testCases := []struct {
+		name       string
+		haveSet    func(s *metadataServer)
+		haveHeader string
+		expected   string
 	}{
-		"ETag":          {set: func(s *metadataServer) { s.etag = `"v1"` }, header: "If-None-Match", value: `"v1"`},
-		"Last-Modified": {set: func(s *metadataServer) { s.lastModified = "Tue, 01 Dec 2015 00:00:00 GMT" }, header: "If-Modified-Since", value: "Tue, 01 Dec 2015 00:00:00 GMT"},
+		{name: "ETag", haveSet: func(s *metadataServer) { s.etag = `"v1"` }, haveHeader: "If-None-Match", expected: `"v1"`},
+		{name: "LastModified", haveSet: func(s *metadataServer) { s.lastModified = "Tue, 01 Dec 2015 00:00:00 GMT" }, haveHeader: "If-Modified-Since", expected: "Tue, 01 Dec 2015 00:00:00 GMT"},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			rt := newResolverTest(t)
 			server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(24*time.Hour)+` cacheDuration="PT1H"`, sp1)))
-			server.set(tc.set)
+			server.set(tc.haveSet)
 
 			resolver := rt.resolver(ServiceProviderMetadataResolverOptions{
 				Sources: []saml.MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
 			})
 
 			require.NoError(t, resolver.Refresh(context.Background()))
-			assert.Equal(t, "", server.headers[0].Get(tc.header))
+			assert.Equal(t, "", server.headers[0].Get(tc.haveHeader))
 
 			loaded := resolver.loader.Sources[0].Snapshot.Load()
 
@@ -83,7 +84,7 @@ func TestMetadataResolverConditionalGet(t *testing.T) {
 			hits, notModified := server.count()
 			assert.Equal(t, 2, hits)
 			assert.Equal(t, 1, notModified)
-			assert.Equal(t, tc.value, server.headers[1].Get(tc.header))
+			assert.Equal(t, tc.expected, server.headers[1].Get(tc.haveHeader))
 
 			assert.True(t, loaded == resolver.loader.Sources[0].Snapshot.Load())
 			isServed(t, resolver, sp1)
@@ -106,20 +107,23 @@ func TestMetadataResolverConditionalGet(t *testing.T) {
 }
 
 func TestMetadataResolverKeepsTheLastGoodCopyUntilItExpires(t *testing.T) {
-	failures := map[string]func(rt *resolverTest, s *metadataServer){
-		"server error":   func(_ *resolverTest, s *metadataServer) { s.status = http.StatusInternalServerError },
-		"not found":      func(_ *resolverTest, s *metadataServer) { s.status = http.StatusNotFound },
-		"not XML":        func(_ *resolverTest, s *metadataServer) { s.body = "<html>" },
-		"unsigned":       func(rt *resolverTest, s *metadataServer) { s.body = testGroup(rt.in(time.Hour), sp2) },
-		"no validUntil":  func(rt *resolverTest, s *metadataServer) { s.body = signMetadataXML(rt.t, testGroup("", sp2)) },
-		"no SP":          func(rt *resolverTest, s *metadataServer) { s.body = signMetadataXML(rt.t, testGroup(rt.in(time.Hour))) },
-		"connection":     func(_ *resolverTest, s *metadataServer) { s.CloseClientConnections(); s.Listener.Close() },
-		"not modified":   func(_ *resolverTest, s *metadataServer) { s.status = http.StatusNotModified },
-		"partial answer": func(_ *resolverTest, s *metadataServer) { s.status = http.StatusPartialContent },
+	testCases := []struct {
+		name string
+		have func(rt *resolverTest, s *metadataServer)
+	}{
+		{name: "ServerError", have: func(_ *resolverTest, s *metadataServer) { s.status = http.StatusInternalServerError }},
+		{name: "NotFound", have: func(_ *resolverTest, s *metadataServer) { s.status = http.StatusNotFound }},
+		{name: "NotXML", have: func(_ *resolverTest, s *metadataServer) { s.body = "<html>" }},
+		{name: "Unsigned", have: func(rt *resolverTest, s *metadataServer) { s.body = testGroup(rt.in(time.Hour), sp2) }},
+		{name: "NoValidUntil", have: func(rt *resolverTest, s *metadataServer) { s.body = signMetadataXML(rt.t, testGroup("", sp2)) }},
+		{name: "NoSP", have: func(rt *resolverTest, s *metadataServer) { s.body = signMetadataXML(rt.t, testGroup(rt.in(time.Hour))) }},
+		{name: "Connection", have: func(_ *resolverTest, s *metadataServer) { s.CloseClientConnections(); s.Listener.Close() }},
+		{name: "NotModified", have: func(_ *resolverTest, s *metadataServer) { s.status = http.StatusNotModified }},
+		{name: "PartialAnswer", have: func(_ *resolverTest, s *metadataServer) { s.status = http.StatusPartialContent }},
 	}
 
-	for name, fail := range failures {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			rt := newResolverTest(t)
 			server := newMetadataServer(t, signMetadataXML(t, testGroup(rt.in(24*time.Hour), sp1)))
 
@@ -131,7 +135,7 @@ func TestMetadataResolverKeepsTheLastGoodCopyUntilItExpires(t *testing.T) {
 
 			loaded := rt.clock.Now()
 
-			server.set(func(s *metadataServer) { fail(rt, s) })
+			server.set(func(s *metadataServer) { tc.have(rt, s) })
 
 			for _, wait := range []time.Duration{5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute, 80 * time.Minute, 160 * time.Minute, 4 * time.Hour, 4 * time.Hour} {
 				err := resolver.Refresh(context.Background())

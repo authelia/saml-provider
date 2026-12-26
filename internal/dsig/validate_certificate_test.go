@@ -27,13 +27,18 @@ func TestValidateTriesTheKeyOfEveryCertificate(t *testing.T) {
 	signature := withoutKeyInfo.FindElement("./Signature")
 	require.NotNil(t, signature.RemoveChild(signature.FindElement("./KeyInfo")))
 
-	for name, el := range map[string]*etree.Element{"KeyInfo": signed, "no KeyInfo": withoutKeyInfo} {
-		t.Run(name, func(t *testing.T) {
-			require.NoError(t, validate(el, signer))
-			require.NoError(t, validate(el, other, signer))
-			require.NoError(t, validate(el, signer, other))
-			require.Error(t, validate(el, other))
-			require.Error(t, validate(el))
+	testCases := []struct {
+		name string
+		have *etree.Element
+	}{{name: "KeyInfo", have: signed}, {name: "NoKeyInfo", have: withoutKeyInfo}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, validate(tc.have, signer))
+			require.NoError(t, validate(tc.have, other, signer))
+			require.NoError(t, validate(tc.have, signer, other))
+			require.Error(t, validate(tc.have, other))
+			require.Error(t, validate(tc.have))
 		})
 	}
 
@@ -47,13 +52,18 @@ func TestValidateIgnoreCertificateValidityPeriod(t *testing.T) {
 	signed, signer := signedElementAndCertificate(t)
 	_, other := signedElementAndCertificate(t)
 
-	for name, now := range map[string]time.Time{
-		"expired":       signer.NotAfter.Add(time.Second),
-		"not yet valid": signer.NotBefore.Add(-time.Second),
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have time.Time
+	}{
+		{name: "Expired", have: signer.NotAfter.Add(time.Second)},
+		{name: "NotYetValid", have: signer.NotBefore.Add(-time.Second)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			validationContext := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{signer}})
-			validationContext.Clock = NewFakeClockAt(now)
+			validationContext.Clock = NewFakeClockAt(tc.have)
 
 			_, err := validationContext.Validate(signed)
 			require.EqualError(t, err, "Cert is not valid at this time")

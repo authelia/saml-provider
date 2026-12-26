@@ -76,12 +76,17 @@ func TestParseMetadataOfSeveralIdentityProviders(t *testing.T) {
 func TestParseMetadataRefusesExpired(t *testing.T) {
 	past := ` validUntil="2001-01-01T00:00:00Z"`
 
-	for name, data := range map[string]string{
-		"entity": testIDPEntity(idp1, past),
-		"group":  testMetadataGroup(past, testIDPEntity(idp1, "")),
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := ParseMetadata([]byte(data), MetadataOptions{})
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Entity", have: testIDPEntity(idp1, past)},
+		{name: "Group", have: testMetadataGroup(past, testIDPEntity(idp1, ""))},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseMetadata([]byte(tc.have), MetadataOptions{})
 			assert.ErrorContains(t, err, "expired")
 		})
 	}
@@ -119,23 +124,26 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 	downgrade := httptest.NewTestServer(t, http.RedirectHandler(plainUnsigned.URL, http.StatusFound))
 	downgrade.StartTLS()
 
-	for name, tc := range map[string]struct {
-		url     string
-		client  *http.Client
-		options MetadataOptions
-		err     string
+	testCases := []struct {
+		name        string
+		haveURL     string
+		haveClient  *http.Client
+		haveOptions MetadataOptions
+		expected    string
 	}{
-		"signed over http":                  {url: plainSigned.URL, options: options},
-		"unsigned over https":               {url: tlsUnsigned.URL, client: tlsUnsigned.Client()},
-		"not verified over http":            {url: plainSigned.URL, err: "https"},
-		"unsigned over http, to be signed":  {url: plainUnsigned.URL, options: options, err: "not signed"},
-		"unsigned over https, to be signed": {url: tlsUnsigned.URL, client: tlsUnsigned.Client(), options: options, err: "not signed"},
-		"unsigned, redirected to http":      {url: downgrade.URL, client: downgrade.Client(), err: "not https"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			metadata, err := FetchMetadata(context.Background(), tc.client, mustParseURL(tc.url), tc.options)
-			if tc.err != "" {
-				assert.ErrorContains(t, err, tc.err)
+		{name: "SignedOverHTTP", haveURL: plainSigned.URL, haveOptions: options},
+		{name: "UnsignedOverHTTPS", haveURL: tlsUnsigned.URL, haveClient: tlsUnsigned.Client()},
+		{name: "NotVerifiedOverHTTP", haveURL: plainSigned.URL, expected: "https"},
+		{name: "UnsignedOverHTTPToBeSigned", haveURL: plainUnsigned.URL, haveOptions: options, expected: "not signed"},
+		{name: "UnsignedOverHTTPSToBeSigned", haveURL: tlsUnsigned.URL, haveClient: tlsUnsigned.Client(), haveOptions: options, expected: "not signed"},
+		{name: "UnsignedRedirectedToHTTP", haveURL: downgrade.URL, haveClient: downgrade.Client(), expected: "not https"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata, err := FetchMetadata(context.Background(), tc.haveClient, mustParseURL(tc.haveURL), tc.haveOptions)
+			if tc.expected != "" {
+				assert.ErrorContains(t, err, tc.expected)
 				assert.Nil(t, metadata)
 
 				return

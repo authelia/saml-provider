@@ -24,27 +24,30 @@ import (
 )
 
 func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
-	for name, tc := range map[string]struct {
-		validUntil time.Duration
-		skew       time.Duration
-		expired    bool
+	testCases := []struct {
+		name           string
+		haveValidUntil time.Duration
+		haveSkew       time.Duration
+		expected       bool
 	}{
-		"valid":                    {validUntil: time.Hour},
-		"within the clock skew":    {validUntil: -timeutil.DefaultMaxClockSkew + time.Second},
-		"at the clock skew":        {validUntil: -timeutil.DefaultMaxClockSkew, expired: true},
-		"expired for an hour":      {validUntil: -time.Hour, expired: true},
-		"with no skew":             {validUntil: -time.Second, skew: -1, expired: true},
-		"within a skew of an hour": {validUntil: -time.Minute * 59, skew: time.Hour},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Valid", haveValidUntil: time.Hour},
+		{name: "WithinTheClockSkew", haveValidUntil: -timeutil.DefaultMaxClockSkew + time.Second},
+		{name: "AtTheClockSkew", haveValidUntil: -timeutil.DefaultMaxClockSkew, expected: true},
+		{name: "ExpiredForAnHour", haveValidUntil: -time.Hour, expected: true},
+		{name: "WithNoSkew", haveValidUntil: -time.Second, haveSkew: -1, expected: true},
+		{name: "WithinASkewOfAnHour", haveValidUntil: -time.Minute * 59, haveSkew: time.Hour},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := newExpiringIDPTest(t)
-			test.metadata.ValidUntil = saml.RelaxedTime{Time: test.now.Add(tc.validUntil)}
-			spConfig(&test.sp).MaxClockSkew = tc.skew
+			test.metadata.ValidUntil = saml.RelaxedTime{Time: test.now.Add(tc.haveValidUntil)}
+			spConfig(&test.sp).MaxClockSkew = tc.haveSkew
 
 			_, requestErr := spRedirectAuthenticationRequest(context.Background(), &test.sp, "")
 			_, logoutErr := test.sp.MakeLogoutRequest(context.Background(), "https://idp.example.org/slo", "alice")
 
-			if !tc.expired {
+			if !tc.expected {
 				assert.NoError(t, test.validate())
 				assert.NoError(t, requestErr)
 				assert.NoError(t, logoutErr)
@@ -141,26 +144,29 @@ func TestParseIdentityProviderMetadataChoosesTheEntity(t *testing.T) {
 
 	two := testGroupOf("", testSPEntity(sp1), testIDP(idp1, ""), testGroupOf("", testIDP(idp2, "")))
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name           string
 		data, entityID string
 		expected, err  string
 	}{
-		"an entity":                            {data: testIDP(idp1, ""), expected: idp1},
-		"an entity by its ID":                  {data: testIDP(idp1, ""), entityID: idp1, expected: idp1},
-		"an entity that isn't the one":         {data: testIDP(idp1, ""), entityID: idp2, err: "no identity provider " + `"` + idp2 + `"`},
-		"an entity that is a service provider": {data: testSPRoot(sp1, ""), err: "no identity provider"},
-		"a service provider by its ID":         {data: testGroupOf("", testSPEntity(sp1), testIDP(idp1, "")), entityID: sp1, err: "no identity provider"},
-		"the only one of a group":              {data: testGroupOf("", testSPEntity(sp1), testIDP(idp1, "")), expected: idp1},
-		"the only one, in a group within":      {data: testGroupOf("", testSPEntity(sp1), testGroupOf("", testIDP(idp1, ""))), expected: idp1},
-		"several":                              {data: two, err: "entity ID"},
-		"the first of several by its ID":       {data: two, entityID: idp1, expected: idp1},
-		"one in a group within by its ID":      {data: two, entityID: idp2, expected: idp2},
-		"the same entity ID twice":             {data: testGroupOf("", testIDP(idp1, ""), testGroupOf("", testIDP(idp1, ""))), entityID: idp1, err: "more than one"},
-		"none":                                 {data: testGroupOf("", testSPEntity(sp1)), err: "no identity provider"},
-		"an element in another namespace":      {data: `<EntityDescriptor entityID="x"/>`, err: "expected element type"},
-		"an entity ID is compared exactly":     {data: two, entityID: idp1 + "/", err: "no identity provider"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "AnEntity", data: testIDP(idp1, ""), expected: idp1},
+		{name: "AnEntityByItsID", data: testIDP(idp1, ""), entityID: idp1, expected: idp1},
+		{name: "AnEntityThatIsntTheOne", data: testIDP(idp1, ""), entityID: idp2, err: "no identity provider " + `"` + idp2 + `"`},
+		{name: "AnEntityThatIsAServiceProvider", data: testSPRoot(sp1, ""), err: "no identity provider"},
+		{name: "AServiceProviderByItsID", data: testGroupOf("", testSPEntity(sp1), testIDP(idp1, "")), entityID: sp1, err: "no identity provider"},
+		{name: "TheOnlyOneOfAGroup", data: testGroupOf("", testSPEntity(sp1), testIDP(idp1, "")), expected: idp1},
+		{name: "TheOnlyOneInAGroupWithin", data: testGroupOf("", testSPEntity(sp1), testGroupOf("", testIDP(idp1, ""))), expected: idp1},
+		{name: "Several", data: two, err: "entity ID"},
+		{name: "TheFirstOfSeveralByItsID", data: two, entityID: idp1, expected: idp1},
+		{name: "OneInAGroupWithinByItsID", data: two, entityID: idp2, expected: idp2},
+		{name: "TheSameEntityIDTwice", data: testGroupOf("", testIDP(idp1, ""), testGroupOf("", testIDP(idp1, ""))), entityID: idp1, err: "more than one"},
+		{name: "None", data: testGroupOf("", testSPEntity(sp1)), err: "no identity provider"},
+		{name: "AnElementInAnotherNamespace", data: `<EntityDescriptor entityID="x"/>`, err: "expected element type"},
+		{name: "AnEntityIDIsComparedExactly", data: two, entityID: idp1 + "/", err: "no identity provider"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			metadata, err := ParseIdentityProviderMetadata([]byte(tc.data), IdentityProviderMetadataOptions{Clock: testClock{}, EntityID: tc.entityID})
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
@@ -178,30 +184,33 @@ func TestParseIdentityProviderMetadataChoosesTheEntity(t *testing.T) {
 func TestParseIdentityProviderMetadataValidity(t *testing.T) {
 	rt := newResolverTest(t)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name        string
 		data        string
 		maxValidity time.Duration
 		expected    time.Duration
 		err         string
 	}{
-		"none":                      {data: testIDP(idp1, "")},
-		"of the entity":             {data: testIDP(idp1, rt.in(time.Hour)), expected: time.Hour},
-		"of the group":              {data: testGroupOf(rt.in(time.Hour), testIDP(idp1, "")), expected: time.Hour},
-		"of the outer group":        {data: testGroupOf(rt.in(time.Hour), testGroupOf(rt.in(2*time.Hour), testIDP(idp1, rt.in(3*time.Hour)))), expected: time.Hour},
-		"of the inner group":        {data: testGroupOf(rt.in(3*time.Hour), testGroupOf(rt.in(time.Hour), testIDP(idp1, ""))), expected: time.Hour},
-		"expired entity":            {data: testIDP(idp1, rt.in(-time.Hour)), err: "expired"},
-		"expired group":             {data: testGroupOf(rt.in(-time.Hour), testIDP(idp1, rt.in(time.Hour))), err: "expired"},
-		"expired entity in a group": {data: testGroupOf(rt.in(time.Hour), testIDP(idp1, rt.in(-time.Hour))), err: "expired"},
-		"expired role":              {data: `<md:EntityDescriptor` + resolverTestNamespace + ` entityID="` + idp1 + `">` + testIDPRole(idp1, rt.in(-time.Hour)) + `</md:EntityDescriptor>`, err: "expired"},
-		"within the clock skew":     {data: testIDP(idp1, rt.in(-time.Minute)), expected: -time.Minute},
-		"far ahead":                 {data: testIDP(idp1, ` validUntil="9999-12-31T23:59:59Z"`), expected: -1},
-		"limit, none":               {data: testIDP(idp1, ""), maxValidity: time.Hour, err: "no validUntil"},
-		"limit, none at the root":   {data: testGroupOf("", testIDP(idp1, rt.in(time.Minute))), maxValidity: time.Hour, err: "no validUntil"},
-		"limit, within":             {data: testIDP(idp1, rt.in(time.Hour)), maxValidity: time.Hour, expected: time.Hour},
-		"limit, beyond":             {data: testIDP(idp1, rt.in(2*time.Hour)), maxValidity: time.Hour, err: "valid for longer"},
-		"a limit that is negative":  {data: testIDP(idp1, ""), maxValidity: -1, err: "negative"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "None", data: testIDP(idp1, "")},
+		{name: "OfTheEntity", data: testIDP(idp1, rt.in(time.Hour)), expected: time.Hour},
+		{name: "OfTheGroup", data: testGroupOf(rt.in(time.Hour), testIDP(idp1, "")), expected: time.Hour},
+		{name: "OfTheOuterGroup", data: testGroupOf(rt.in(time.Hour), testGroupOf(rt.in(2*time.Hour), testIDP(idp1, rt.in(3*time.Hour)))), expected: time.Hour},
+		{name: "OfTheInnerGroup", data: testGroupOf(rt.in(3*time.Hour), testGroupOf(rt.in(time.Hour), testIDP(idp1, ""))), expected: time.Hour},
+		{name: "ExpiredEntity", data: testIDP(idp1, rt.in(-time.Hour)), err: "expired"},
+		{name: "ExpiredGroup", data: testGroupOf(rt.in(-time.Hour), testIDP(idp1, rt.in(time.Hour))), err: "expired"},
+		{name: "ExpiredEntityInAGroup", data: testGroupOf(rt.in(time.Hour), testIDP(idp1, rt.in(-time.Hour))), err: "expired"},
+		{name: "ExpiredRole", data: `<md:EntityDescriptor` + resolverTestNamespace + ` entityID="` + idp1 + `">` + testIDPRole(idp1, rt.in(-time.Hour)) + `</md:EntityDescriptor>`, err: "expired"},
+		{name: "WithinTheClockSkew", data: testIDP(idp1, rt.in(-time.Minute)), expected: -time.Minute},
+		{name: "FarAhead", data: testIDP(idp1, ` validUntil="9999-12-31T23:59:59Z"`), expected: -1},
+		{name: "LimitNone", data: testIDP(idp1, ""), maxValidity: time.Hour, err: "no validUntil"},
+		{name: "LimitNoneAtTheRoot", data: testGroupOf("", testIDP(idp1, rt.in(time.Minute))), maxValidity: time.Hour, err: "no validUntil"},
+		{name: "LimitWithin", data: testIDP(idp1, rt.in(time.Hour)), maxValidity: time.Hour, expected: time.Hour},
+		{name: "LimitBeyond", data: testIDP(idp1, rt.in(2*time.Hour)), maxValidity: time.Hour, err: "valid for longer"},
+		{name: "ALimitThatIsNegative", data: testIDP(idp1, ""), maxValidity: -1, err: "negative"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			metadata, err := ParseIdentityProviderMetadata([]byte(tc.data), IdentityProviderMetadataOptions{Clock: testClock{}, MaxValidity: tc.maxValidity})
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
@@ -243,14 +252,19 @@ func TestParseIdentityProviderMetadataSignature(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, idp1, metadata.EntityID)
 
-	for name, data := range map[string]string{
-		"unsigned":                             testIDP(idp1, rt.in(time.Hour)),
-		"wrapped in a group that isn't signed": testGroupOf(` ID="g"`, testIDP(idp2, ""), signed),
-		"signed and expired":                   signMetadataXML(t, testIDP(idp1, rt.in(-time.Hour))),
-		"changed":                              string(slices.Concat([]byte(signed[:len(signed)-len("</md:EntityDescriptor>")]), []byte(testIDPRole(idp2, "")+"</md:EntityDescriptor>"))),
-	} {
-		t.Run(name, func(t *testing.T) {
-			metadata, err := ParseIdentityProviderMetadata([]byte(data), options)
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Unsigned", have: testIDP(idp1, rt.in(time.Hour))},
+		{name: "WrappedInAGroupThatIsntSigned", have: testGroupOf(` ID="g"`, testIDP(idp2, ""), signed)},
+		{name: "SignedAndExpired", have: signMetadataXML(t, testIDP(idp1, rt.in(-time.Hour)))},
+		{name: "Changed", have: string(slices.Concat([]byte(signed[:len(signed)-len("</md:EntityDescriptor>")]), []byte(testIDPRole(idp2, "")+"</md:EntityDescriptor>")))},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata, err := ParseIdentityProviderMetadata([]byte(tc.have), options)
 			assert.Error(t, err)
 			assert.Nil(t, metadata)
 		})
@@ -338,12 +352,17 @@ func TestIdentityProviderMetadataResolverFailure(t *testing.T) {
 func TestIdentityProviderMetadataResolverSchedule(t *testing.T) {
 	rt := newResolverTest(t)
 
-	for name, data := range map[string]string{
-		"entity in a group": testGroupOf(rt.in(48*time.Hour), testIDP(idp1, rt.in(time.Hour))),
-		"role":              `<md:EntityDescriptor` + resolverTestNamespace + ` entityID="` + idp1 + `">` + testIDPRole(idp1, rt.in(time.Hour)) + testIDPRole(idp1, rt.in(-time.Hour)) + `</md:EntityDescriptor>`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(data)) }))
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "EntityInAGroup", have: testGroupOf(rt.in(48*time.Hour), testIDP(idp1, rt.in(time.Hour)))},
+		{name: "Role", have: `<md:EntityDescriptor` + resolverTestNamespace + ` entityID="` + idp1 + `">` + testIDPRole(idp1, rt.in(time.Hour)) + testIDPRole(idp1, rt.in(-time.Hour)) + `</md:EntityDescriptor>`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(tc.have)) }))
 			server.StartTLS()
 
 			resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, HTTPClient: server.Client()})
@@ -371,15 +390,20 @@ func TestIdentityProviderMetadataResolverUnsigned(t *testing.T) {
 }
 
 func TestNewIdentityProviderMetadataResolverRefuses(t *testing.T) {
-	for name, opts := range map[string]IdentityProviderMetadataResolverOptions{
-		"no source":                  {},
-		"two sources":                {URL: idp1, File: "metadata.xml"},
-		"verifier with no keys":      {URL: idp1, Verifier: &saml.MetadataVerifier{Clock: testClock{}}},
-		"MaxValidity is negative":    {URL: idp1, MaxValidity: -1},
-		"MinRefreshInterval is long": {URL: idp1, MinRefreshInterval: 24 * time.Hour},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := NewIdentityProviderMetadataResolver(opts)
+	testCases := []struct {
+		name string
+		have IdentityProviderMetadataResolverOptions
+	}{
+		{name: "NoSource", have: IdentityProviderMetadataResolverOptions{}},
+		{name: "TwoSources", have: IdentityProviderMetadataResolverOptions{URL: idp1, File: "metadata.xml"}},
+		{name: "VerifierWithNoKeys", have: IdentityProviderMetadataResolverOptions{URL: idp1, Verifier: &saml.MetadataVerifier{Clock: testClock{}}}},
+		{name: "MaxValidityIsNegative", have: IdentityProviderMetadataResolverOptions{URL: idp1, MaxValidity: -1}},
+		{name: "MinRefreshIntervalIsLong", have: IdentityProviderMetadataResolverOptions{URL: idp1, MinRefreshInterval: 24 * time.Hour}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewIdentityProviderMetadataResolver(tc.have)
 			assert.Error(t, err)
 		})
 	}
@@ -404,6 +428,15 @@ func TestParseIdentityProviderMetadataOfThisIdentityProvider(t *testing.T) {
 	assert.Equal(t, expected.EntityID, metadata.EntityID)
 }
 
+func TestIdentityProviderMetadataResolverCacheDurationOfZero(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(48*time.Hour)+` cacheDuration="PT0S"`)))
+
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
+	require.NoError(t, resolver.Refresh(t.Context()))
+	assert.Equal(t, saml.DefaultMetadataMinRefreshInterval, resolver.Status().NextRefresh.Sub(rt.clock.Now()))
+}
+
 type expiringIDPTest struct {
 	sp       Provider
 	metadata *saml.EntityDescriptor
@@ -423,13 +456,11 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 	metadata := &saml.EntityDescriptor{
 		EntityID: "https://idp.example.org",
 		IDPSSODescriptors: []saml.IDPSSODescriptor{{
-			SSODescriptor: saml.SSODescriptor{
-				RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: []saml.KeyDescriptor{{
-					Use:     "signing",
-					KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}}},
-				}}},
-				SingleLogoutServices: []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.org/slo"}},
-			},
+			KeyDescriptors: []saml.KeyDescriptor{{
+				Use:     "signing",
+				KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}}},
+			}},
+			SingleLogoutServices: []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.org/slo"}},
 			SingleSignOnServices: []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.org/sso"}},
 		}},
 	}
@@ -513,14 +544,4 @@ func (rt *resolverTest) idpResolver(opts IdentityProviderMetadataResolverOptions
 	rt.t.Cleanup(func() { assert.NoError(rt.t, resolver.Close()) })
 
 	return resolver
-}
-
-// A cacheDuration of zero asks for no caching, which the minimum interval limits.
-func TestIdentityProviderMetadataResolverCacheDurationOfZero(t *testing.T) {
-	rt := newResolverTest(t)
-	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(48*time.Hour)+` cacheDuration="PT0S"`)))
-
-	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
-	require.NoError(t, resolver.Refresh(t.Context()))
-	assert.Equal(t, saml.DefaultMetadataMinRefreshInterval, resolver.Status().NextRefresh.Sub(rt.clock.Now()))
 }

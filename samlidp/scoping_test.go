@@ -73,22 +73,22 @@ func TestServeSSOWithoutScoping(t *testing.T) {
 
 func TestServeSSOAuthenticatesWhateverTheScoping(t *testing.T) {
 	testCases := []struct {
-		name    string
-		scoping func(test *IdentityProviderTest) *saml.Scoping
+		name string
+		have func(test *IdentityProviderTest) *saml.Scoping
 	}{
-		{"ProxyCount 0", func(*IdentityProviderTest) *saml.Scoping { return &saml.Scoping{ProxyCount: scopingInt(0)} }},
-		{"ProxyCount 3", func(*IdentityProviderTest) *saml.Scoping { return &saml.Scoping{ProxyCount: scopingInt(3)} }},
-		{"IDPList with the identity provider", func(test *IdentityProviderTest) *saml.Scoping {
+		{"ProxyCount0", func(*IdentityProviderTest) *saml.Scoping { return &saml.Scoping{ProxyCount: new(0)} }},
+		{"ProxyCount3", func(*IdentityProviderTest) *saml.Scoping { return &saml.Scoping{ProxyCount: new(3)} }},
+		{"IDPListWithTheIdentityProvider", func(test *IdentityProviderTest) *saml.Scoping {
 			return &saml.Scoping{IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: scopingOtherIDP}, {ProviderID: test.IDP.entityID(context.Background())}}}}
 		}},
-		{"IDPList without the identity provider", func(*IdentityProviderTest) *saml.Scoping {
+		{"IDPListWithoutTheIdentityProvider", func(*IdentityProviderTest) *saml.Scoping {
 			return &saml.Scoping{IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: scopingOtherIDP}}}}
 		}},
-		{"incomplete IDPList without the identity provider", func(*IdentityProviderTest) *saml.Scoping {
+		{"IncompleteIDPListWithoutTheIdentityProvider", func(*IdentityProviderTest) *saml.Scoping {
 			return &saml.Scoping{IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: scopingOtherIDP}}, GetComplete: "http://127.0.0.1:1/idplist"}}
 		}},
 		{"RequesterID", func(*IdentityProviderTest) *saml.Scoping {
-			return &saml.Scoping{ProxyCount: scopingInt(0), RequesterIDs: []string{scopingBehindSP}}
+			return &saml.Scoping{ProxyCount: new(0), RequesterIDs: []string{scopingBehindSP}}
 		}},
 	}
 
@@ -97,7 +97,7 @@ func TestServeSSOAuthenticatesWhateverTheScoping(t *testing.T) {
 			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test := issuanceTestIDP(t)
 
-				assertion := scopingSSO(t, test, binding, tc.scoping(test))
+				assertion := scopingSSO(t, test, binding, tc.have(test))
 				assert.Equal(t, assertion.Issuer.Value, test.IDP.entityID(context.Background()))
 				assert.Nil(t, assertion.Conditions.ProxyRestriction)
 			})
@@ -109,7 +109,7 @@ func TestValidateVerifiesSignatureOverScoping(t *testing.T) {
 	test := signatureTestIDP(t)
 
 	body := signedPostBody(t, &test.SP, func(request *saml.AuthnRequest) {
-		request.Scoping = &saml.Scoping{ProxyCount: scopingInt(0), RequesterIDs: []string{scopingBehindSP}}
+		request.Scoping = &saml.Scoping{ProxyCount: new(0), RequesterIDs: []string{scopingBehindSP}}
 	})
 	require.NoError(t, validatePost(t, test, body))
 
@@ -148,25 +148,25 @@ func TestSessionProviderRefusesIDPList(t *testing.T) {
 
 func TestIssuanceProxyRestriction(t *testing.T) {
 	testCases := []struct {
-		name        string
-		restriction saml.ProxyRestriction
+		name string
+		have saml.ProxyRestriction
 	}{
-		{"must not be proxied", saml.ProxyRestriction{Count: scopingInt(0)}},
-		{"one hop to named audiences", saml.ProxyRestriction{Count: scopingInt(1), Audiences: []saml.Audience{{Value: scopingBehindSP}, {Value: "https://second.example.com/metadata"}}}},
-		{"named audiences", saml.ProxyRestriction{Audiences: []saml.Audience{{Value: scopingBehindSP}}}},
+		{"MustNotBeProxied", saml.ProxyRestriction{Count: new(0)}},
+		{"OneHopToNamedAudiences", saml.ProxyRestriction{Count: new(1), Audiences: []saml.Audience{{Value: scopingBehindSP}, {Value: "https://second.example.com/metadata"}}}},
+		{"NamedAudiences", saml.ProxyRestriction{Audiences: []saml.Audience{{Value: scopingBehindSP}}}},
 	}
 
 	for _, tc := range testCases {
 		for _, binding := range scopingBindings {
 			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test := issuanceTestIDP(t)
-				configured := tc.restriction
+				configured := tc.have
 
 				issuanceFor(test, ServiceProviderIssuance{ProxyRestriction: &configured})
 
-				assertion := scopingSSO(t, test, binding, &saml.Scoping{ProxyCount: scopingInt(7)})
+				assertion := scopingSSO(t, test, binding, &saml.Scoping{ProxyCount: new(7)})
 				require.NotNil(t, assertion.Conditions.ProxyRestriction)
-				assert.Equal(t, *assertion.Conditions.ProxyRestriction, tc.restriction)
+				assert.Equal(t, *assertion.Conditions.ProxyRestriction, tc.have)
 			})
 		}
 	}
@@ -176,7 +176,7 @@ func TestIssuanceProxyRestrictionIsForOneServiceProvider(t *testing.T) {
 	test := issuanceTestIDP(t)
 
 	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		"https://another.example.com/metadata": {ProxyRestriction: &saml.ProxyRestriction{Count: scopingInt(0)}},
+		"https://another.example.com/metadata": {ProxyRestriction: &saml.ProxyRestriction{Count: new(0)}},
 	}}
 
 	assert.True(t, scopingSSO(t, test, saml.HTTPPostBinding, nil).Conditions.ProxyRestriction == nil)
@@ -184,7 +184,7 @@ func TestIssuanceProxyRestrictionIsForOneServiceProvider(t *testing.T) {
 
 func TestIssuanceProxyRestrictionIsCopied(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	configured := &saml.ProxyRestriction{Count: scopingInt(1), Audiences: []saml.Audience{{Value: scopingBehindSP}}}
+	configured := &saml.ProxyRestriction{Count: new(1), Audiences: []saml.Audience{{Value: scopingBehindSP}}}
 
 	issuanceFor(test, ServiceProviderIssuance{ProxyRestriction: configured})
 
@@ -197,24 +197,24 @@ func TestIssuanceProxyRestrictionIsCopied(t *testing.T) {
 	*issued.Count = 9
 	issued.Audiences[0].Value = "https://changed.example.com/"
 
-	assert.Equal(t, configured, &saml.ProxyRestriction{Count: scopingInt(1), Audiences: []saml.Audience{{Value: scopingBehindSP}}})
+	assert.Equal(t, configured, &saml.ProxyRestriction{Count: new(1), Audiences: []saml.Audience{{Value: scopingBehindSP}}})
 }
 
 func TestIssuanceRefusesProxyRestrictionThatCannotBeStated(t *testing.T) {
 	testCases := []struct {
-		name        string
-		restriction saml.ProxyRestriction
-		err         string
+		name     string
+		have     saml.ProxyRestriction
+		expected string
 	}{
-		{"negative count", saml.ProxyRestriction{Count: scopingInt(-1)}, "ProxyRestriction Count must not be negative"},
-		{"empty audience", saml.ProxyRestriction{Audiences: []saml.Audience{{Value: scopingBehindSP}, {}}}, "a ProxyRestriction Audience is empty"},
+		{"NegativeCount", saml.ProxyRestriction{Count: new(-1)}, "ProxyRestriction Count must not be negative"},
+		{"EmptyAudience", saml.ProxyRestriction{Audiences: []saml.Audience{{Value: scopingBehindSP}, {}}}, "a ProxyRestriction Audience is empty"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
 
-			issuanceFor(test, ServiceProviderIssuance{ProxyRestriction: &tc.restriction})
+			issuanceFor(test, ServiceProviderIssuance{ProxyRestriction: &tc.have})
 
 			logs := &bytes.Buffer{}
 			test.Config().Observer = logObserver(logs)
@@ -224,7 +224,7 @@ func TestIssuanceRefusesProxyRestrictionThatCannotBeStated(t *testing.T) {
 			w := serveSSO(test, r)
 			assert.Equal(t, w.Code, http.StatusInternalServerError)
 			assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
-			assert.Contains(t, logs.String(), "IssuancePolicy: "+tc.err)
+			assert.Contains(t, logs.String(), "IssuancePolicy: "+tc.expected)
 		})
 	}
 }
@@ -233,7 +233,7 @@ func TestIssuanceProxyRestrictionOnQueryAssertion(t *testing.T) {
 	e := newQueryE2E(t)
 	f, sp := e.f, &e.f.test.SP
 
-	restriction := saml.ProxyRestriction{Count: scopingInt(0)}
+	restriction := saml.ProxyRestriction{Count: new(0)}
 
 	issuanceFor(f.test, ServiceProviderIssuance{ProxyRestriction: &restriction})
 
@@ -273,7 +273,7 @@ func TestServeSSORefusesMalformedScoping(t *testing.T) {
 
 	req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer+`<Scoping ProxyCount="1"><RequesterID>`+scopingBehindSP+`</RequesterID></Scoping>`))
 	require.NoError(t, err)
-	assert.Equal(t, req.Request.Scoping, &saml.Scoping{ProxyCount: scopingInt(1), RequesterIDs: []string{scopingBehindSP}})
+	assert.Equal(t, req.Request.Scoping, &saml.Scoping{ProxyCount: new(1), RequesterIDs: []string{scopingBehindSP}})
 }
 
 func TestScopingIsBoundedByRequestSize(t *testing.T) {
@@ -310,7 +310,7 @@ func TestServiceProviderSendsScoping(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, request.Scoping)
 
-	spConfig(&sp).Scoping = &saml.Scoping{ProxyCount: scopingInt(1), IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: test.IDP.entityID(context.Background())}}}}
+	spConfig(&sp).Scoping = &saml.Scoping{ProxyCount: new(1), IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: test.IDP.entityID(context.Background())}}}}
 
 	request, err = sp.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, saml.HTTPPostBinding, saml.HTTPPostBinding)
 	require.NoError(t, err)
@@ -366,7 +366,7 @@ func scopingSSO(t *testing.T, test *IdentityProviderTest, binding string, scopin
 
 func scopingEverything(test *IdentityProviderTest) *saml.Scoping {
 	return &saml.Scoping{
-		ProxyCount: scopingInt(2),
+		ProxyCount: new(2),
 		IDPList: &saml.IDPList{
 			IDPEntries: []saml.IDPEntry{
 				{ProviderID: test.IDP.entityID(context.Background()), Name: "This one", Loc: signatureTestSSOURL},

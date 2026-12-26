@@ -18,47 +18,6 @@ import (
 	"authelia.com/provider/saml/internal/testcert"
 )
 
-var mldsaMethods = []struct {
-	parameters mldsa.Parameters
-	method     string
-	digest     string
-}{
-	{mldsa.MLDSA44(), MLDSA44SignatureMethod, SHA256DigestMethod},
-	{mldsa.MLDSA65(), MLDSA65SignatureMethod, SHA384DigestMethod},
-	{mldsa.MLDSA87(), MLDSA87SignatureMethod, SHA512DigestMethod},
-}
-
-func mldsaKey(t *testing.T, parameters mldsa.Parameters) (*mldsa.PrivateKey, *x509.Certificate) {
-	t.Helper()
-
-	key, err := mldsa.GenerateKey(parameters)
-	require.NoError(t, err)
-
-	return key, testcert.New(t, key)
-}
-
-func openSSLVector(t *testing.T, name string) (*etree.Document, *ValidationContext) {
-	t.Helper()
-
-	encoded, err := os.ReadFile(filepath.Join("testdata", "openssl", name+".cert.pem"))
-	require.NoError(t, err)
-
-	block, _ := pem.Decode(encoded)
-	require.NotNil(t, block)
-
-	certificate, err := x509.ParseCertificate(block.Bytes)
-	require.NoError(t, err)
-
-	doc := etree.NewDocument()
-	require.NoError(t, doc.ReadFromFile(filepath.Join("testdata", "openssl", name+".xml")))
-
-	validationContext := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{certificate}})
-	validationContext.Clock = NewFakeClockAt(certificate.NotBefore)
-
-	return doc, validationContext
-}
-
-// The vectors are made with OpenSSL and xmllint, by testdata/openssl/generate.sh.
 func TestValidateMLDSAAcceptsOpenSSLSignature(t *testing.T) {
 	for _, name := range []string{"ml-dsa-44", "ml-dsa-65", "ml-dsa-87"} {
 		t.Run(name, func(t *testing.T) {
@@ -79,7 +38,6 @@ func TestValidateMLDSAAcceptsOpenSSLSignature(t *testing.T) {
 	}
 }
 
-// A verifier must not take the context string that the signature carries.
 func TestValidateMLDSARefusesOpenSSLSignatureWithContext(t *testing.T) {
 	doc, validationContext := openSSLVector(t, "ml-dsa-65-context")
 
@@ -141,7 +99,6 @@ func TestSignAndValidateMLDSA(t *testing.T) {
 	}
 }
 
-// The algorithm that a signature names must be the one of the key, for every pair of the two.
 func TestVerifyRefusesMethodOfAnotherKey(t *testing.T) {
 	keys := map[string]crypto.PublicKey{
 		"RSA":   testcert.RSA(t).Public(),
@@ -178,32 +135,65 @@ func TestCheckSignatureContext(t *testing.T) {
 		empty = `<m:SignatureContext/>`
 	)
 
-	for name, tc := range map[string]struct {
-		algorithm, content, err string
+	testCases := []struct {
+		name                                 string
+		haveAlgorithm, haveContent, expected string
 	}{
-		"none":                      {MLDSA65SignatureMethod, "", ""},
-		"empty":                     {MLDSA65SignatureMethod, empty, ""},
-		"not empty":                 {MLDSA65SignatureMethod, `<m:SignatureContext>YQ==</m:SignatureContext>`, "is not empty"},
-		"not base64":                {MLDSA65SignatureMethod, `<m:SignatureContext>?</m:SignatureContext>`, "is not empty"},
-		"hidden by an element":      {MLDSA65SignatureMethod, `<m:SignatureContext><m:a/>YQ==</m:SignatureContext>`, "is not empty"},
-		"repeated":                  {MLDSA65SignatureMethod, empty + empty, "more than one"},
-		"with RSA":                  {RSASHA256SignatureMethod, empty, "doesn't allow"},
-		"of another namespace":      {RSASHA256SignatureMethod, `<ds:SignatureContext/>`, ""},
-		"with an unknown algorithm": {"urn:a", empty, "doesn't allow"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"None", MLDSA65SignatureMethod, "", ""},
+		{"Empty", MLDSA65SignatureMethod, empty, ""},
+		{"NotEmpty", MLDSA65SignatureMethod, `<m:SignatureContext>YQ==</m:SignatureContext>`, "is not empty"},
+		{"NotBase64", MLDSA65SignatureMethod, `<m:SignatureContext>?</m:SignatureContext>`, "is not empty"},
+		{"HiddenByAnElement", MLDSA65SignatureMethod, `<m:SignatureContext><m:a/>YQ==</m:SignatureContext>`, "is not empty"},
+		{"Repeated", MLDSA65SignatureMethod, empty + empty, "more than one"},
+		{"WithRSA", RSASHA256SignatureMethod, empty, "doesn't allow"},
+		{"OfAnotherNamespace", RSASHA256SignatureMethod, `<ds:SignatureContext/>`, ""},
+		{"WithAnUnknownAlgorithm", "urn:a", empty, "doesn't allow"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			doc := etree.NewDocument()
-			require.NoError(t, doc.ReadFromString(open+tc.algorithm+`">`+tc.content+end))
+			require.NoError(t, doc.ReadFromString(open+tc.haveAlgorithm+`">`+tc.haveContent+end))
 
 			err := checkSignatureContext(doc.Root())
-			if tc.err == "" {
+			if tc.expected == "" {
 				assert.NoError(t, err)
 
 				return
 			}
 
 			require.ErrorIs(t, err, ErrInvalidSignature)
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
+}
+
+func mldsaKey(t *testing.T, parameters mldsa.Parameters) (*mldsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+
+	key, err := mldsa.GenerateKey(parameters)
+	require.NoError(t, err)
+
+	return key, testcert.New(t, key)
+}
+
+func openSSLVector(t *testing.T, name string) (*etree.Document, *ValidationContext) {
+	t.Helper()
+
+	encoded, err := os.ReadFile(filepath.Join("testdata", "openssl", name+".cert.pem"))
+	require.NoError(t, err)
+
+	block, _ := pem.Decode(encoded)
+	require.NotNil(t, block)
+
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+
+	doc := etree.NewDocument()
+	require.NoError(t, doc.ReadFromFile(filepath.Join("testdata", "openssl", name+".xml")))
+
+	validationContext := NewDefaultValidationContext(&MemoryX509CertificateStore{Roots: []*x509.Certificate{certificate}})
+	validationContext.Clock = NewFakeClockAt(certificate.NotBefore)
+
+	return doc, validationContext
 }

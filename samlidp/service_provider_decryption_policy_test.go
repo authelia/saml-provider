@@ -49,9 +49,14 @@ func TestSPRefusesListedCBCInUnsignedResponse(t *testing.T) {
 }
 
 func TestSPAcceptsCBCEncryptedAssertionInSignedResponse(t *testing.T) {
-	for name, sign := range map[string]saml.ResponseSigning{"response and assertion": saml.SignResponseAndAssertion, "response only": saml.SignResponse} {
-		t.Run(name, func(t *testing.T) {
-			test, key, body := decryptionPolicyResponse(t, sign, aes128CBC, false, false)
+	testCases := []struct {
+		name string
+		have saml.ResponseSigning
+	}{{name: "ResponseAndAssertion", have: saml.SignResponseAndAssertion}, {name: "ResponseOnly", have: saml.SignResponse}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, key, body := decryptionPolicyResponse(t, tc.have, aes128CBC, false, false)
 			require.True(t, hasSignature(t, body, "./Signature"))
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
@@ -76,7 +81,7 @@ func TestSPAcceptsGCMEncryptedAssertionInUnsignedResponse(t *testing.T) {
 }
 
 func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
-	t.Run("signed assertion in an unsigned response", func(t *testing.T) {
+	t.Run("SignedAssertionInAnUnsignedResponse", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128CBC, true, true)
 		require.False(t, hasSignature(t, body, "./Signature"))
 		require.True(t, hasSignature(t, body, "./Assertion/Signature"))
@@ -90,7 +95,7 @@ func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
 		assert.NotZero(t, key.decryptions)
 	})
 
-	t.Run("unsigned assertion in a signed response", func(t *testing.T) {
+	t.Run("UnsignedAssertionInASignedResponse", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignResponse, aes128CBC, true, true)
 		require.True(t, hasSignature(t, body, "./Signature"))
 		require.False(t, hasSignature(t, body, "./Assertion/Signature"))
@@ -101,7 +106,7 @@ func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
 		assert.NotZero(t, key.decryptions)
 	})
 
-	t.Run("unsigned assertion in an unsigned response", func(t *testing.T) {
+	t.Run("UnsignedAssertionInAnUnsignedResponse", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128CBC, true, true)
 
 		doc := etree.NewDocument()
@@ -119,7 +124,7 @@ func TestSPDecryptsCBCEncryptedIDOnlyUnderAVerifiedSignature(t *testing.T) {
 }
 
 func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
-	t.Run("content encryption", func(t *testing.T) {
+	t.Run("ContentEncryption", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignResponseAndAssertion, aes128GCM, false, false)
 		spConfig(&test.SP).ContentEncryptionMethods = []string{aes256GCM}
 
@@ -129,7 +134,7 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 		assert.Equal(t, 0, key.decryptions)
 	})
 
-	t.Run("unsupported content encryption", func(t *testing.T) {
+	t.Run("UnsupportedContentEncryption", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignResponseAndAssertion, aes128GCM, false, false)
 		spConfig(&test.SP).ContentEncryptionMethods = []string{camellia128CBC}
 
@@ -141,7 +146,7 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 		assert.Nil(t, encryptionKeyDescriptor(test.SP.Metadata(context.Background())))
 	})
 
-	t.Run("key transport", func(t *testing.T) {
+	t.Run("KeyTransport", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignResponseAndAssertion, aes128GCM, false, false)
 		spConfig(&test.SP).KeyTransportMethods = []string{rsaOAEP2009}
 
@@ -151,7 +156,7 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 		assert.Equal(t, 0, key.decryptions)
 	})
 
-	t.Run("unsupported key transport", func(t *testing.T) {
+	t.Run("UnsupportedKeyTransport", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignResponseAndAssertion, aes128GCM, false, false)
 		spConfig(&test.SP).KeyTransportMethods = []string{"http://www.w3.org/2009/xmlenc11#dh-es"}
 
@@ -163,23 +168,28 @@ func TestSPRefusesAlgorithmsThatAreNotListed(t *testing.T) {
 }
 
 func TestSPDecryptsKeyTransportedWithSHA384(t *testing.T) {
-	for name, transport := range map[string]saml.EncryptionMethod{
-		"rsa-oaep-mgf1p": oaepMethod(rsaOAEP, digestSHA384, ""),
-		"rsa-oaep-mgf1p with the xml encryption identifier": oaepMethod(rsaOAEP, digestXMLEnc384, ""),
-		"rsa-oaep": oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384),
-		"rsa-oaep with the xml encryption identifier": oaepMethod(rsaOAEP11, digestXMLEnc384, mgf1SHA384),
-		"rsa-oaep with a sha-256 digest":              oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA384),
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have saml.EncryptionMethod
+	}{
+		{name: "RSAOAEPMgf1p", have: oaepMethod(rsaOAEP, digestSHA384, "")},
+		{name: "RSAOAEPMgf1pWithTheXMLEncryptionIdentifier", have: oaepMethod(rsaOAEP, digestXMLEnc384, "")},
+		{name: "RSAOAEP", have: oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)},
+		{name: "RSAOAEPWithTheXMLEncryptionIdentifier", have: oaepMethod(rsaOAEP11, digestXMLEnc384, mgf1SHA384)},
+		{name: "RSAOAEPWithASHA256Digest", have: oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA384)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
 
 			metadata := test.SP.Metadata(context.Background())
-			encryptionKeyDescriptor(metadata).EncryptionMethods = []saml.EncryptionMethod{method(aes128GCM), transport}
+			encryptionKeyDescriptor(metadata).EncryptionMethods = []saml.EncryptionMethod{method(aes128GCM), tc.have}
 			req.serviceProviderMetadata, req.spSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
 			req.acsEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
 
 			body := respond(t, req)
-			assert.Contains(t, body, `Algorithm="`+transport.DigestMethod.Algorithm+`"`)
+			assert.Contains(t, body, `Algorithm="`+tc.have.DigestMethod.Algorithm+`"`)
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, privateError(err))
@@ -195,7 +205,7 @@ func TestSPDecryptsKeyTransportedWithSHA384(t *testing.T) {
 }
 
 func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
-	t.Run("default", func(t *testing.T) {
+	t.Run("Default", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		descriptor := encryptionKeyDescriptor(test.SP.Metadata(context.Background()))
@@ -208,7 +218,7 @@ func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("listed", func(t *testing.T) {
+	t.Run("Listed", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		spConfig(&test.SP).ContentEncryptionMethods = []string{aes256CBC, aes256GCM}
 		spConfig(&test.SP).KeyTransportMethods = []string{rsaOAEP2009}
@@ -226,7 +236,7 @@ func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 	})
 
 	for _, identifier := range []string{digestSHA384, digestXMLEnc384} {
-		t.Run("sha-384 listed as "+identifier, func(t *testing.T) {
+		t.Run("SHA384ListedAs/"+identifier, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			spConfig(&test.SP).KeyTransportMethods = []string{rsaOAEP2009}
 			spConfig(&test.SP).KeyTransportDigestMethods = []string{identifier}
@@ -237,7 +247,7 @@ func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 		})
 	}
 
-	t.Run("gcm only is negotiated by the identity provider of this library", func(t *testing.T) {
+	t.Run("GCMOnlyIsNegotiatedByTheIdentityProviderOfThisLibrary", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		spConfig(&test.SP).ContentEncryptionMethods = []string{aes256GCM}
 
@@ -256,7 +266,7 @@ func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 }
 
 func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
-	t.Run("signed", func(t *testing.T) {
+	t.Run("Signed", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128CBC, false, false)
 		require.False(t, hasSignature(t, body, "./Signature"))
 
@@ -266,7 +276,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 		assert.NotZero(t, key.decryptions)
 	})
 
-	t.Run("unsigned", func(t *testing.T) {
+	t.Run("Unsigned", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128CBC, false, false)
 
 		_, err := spParseArtifactResponse(t.Context(), &test.SP, artifactResponseFor(t, test, body, false), []string{"id-request"}, "id-resolve", testNow(), spConfig(&test.SP).AcsURL)
@@ -279,7 +289,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
 	const unsupported = camellia128CBC
 
-	t.Run("plaintext", func(t *testing.T) {
+	t.Run("Plaintext", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128GCM, false, true)
 		spConfig(&test.SP).ContentEncryptionMethods = []string{unsupported}
 
@@ -289,9 +299,14 @@ func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
 		assert.Equal(t, 0, key.decryptions)
 	})
 
-	for name, encryptedID := range map[string]bool{"encrypted name id": true, "encrypted assertion": false} {
-		t.Run(name, func(t *testing.T) {
-			test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128GCM, encryptedID, encryptedID)
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "EncryptedNameID", have: true}, {name: "EncryptedAssertion", have: false}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128GCM, tc.have, tc.have)
 			spConfig(&test.SP).ContentEncryptionMethods = []string{unsupported}
 
 			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)

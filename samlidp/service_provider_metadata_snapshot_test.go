@@ -18,8 +18,11 @@ import (
 func TestServiceProviderValidatesWithOneVersionOfTheMetadata(t *testing.T) {
 	other := &saml.EntityDescriptor{EntityID: "https://other.example.org"}
 
-	for name, validate := range map[string]func(*testing.T) error{
-		"Response": func(t *testing.T) error {
+	testCases := []struct {
+		name string
+		have func(*testing.T) error
+	}{
+		{name: "Response", have: func(t *testing.T) error {
 			test, body := signedResponseForSP(t)
 			changeMetadataAfter(&test.SP, 1, other)
 			spStore(&test.SP).ReplayStore = newTestReplayStore(0)
@@ -27,22 +30,24 @@ func TestServiceProviderValidatesWithOneVersionOfTheMetadata(t *testing.T) {
 			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 			return privateError(err)
-		},
-		"LogoutResponse on HTTP-POST": func(t *testing.T) error {
+		}},
+		{name: "LogoutResponseOnHTTPPOST", have: func(t *testing.T) error {
 			test := newExpiringIDPTest(t)
 			changeMetadataAfter(&test.sp, 1, other)
 
 			return test.validate()
-		},
-		"LogoutResponse on HTTP-Redirect": func(t *testing.T) error {
+		}},
+		{name: "LogoutResponseOnHTTPRedirect", have: func(t *testing.T) error {
 			f := newLogoutResponseFixture(t)
 			changeMetadataAfter(&f.sp, 1, other)
 
 			return f.validate(f.signed(t, ""))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			assert.NoError(t, validate(t))
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NoError(t, tc.have(t))
 		})
 	}
 }

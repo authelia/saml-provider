@@ -82,7 +82,6 @@ func TestIDPMetadataPublishesSHA1OnlyWhenItIsAccepted(t *testing.T) {
 	assert.Equal(t, digestMethods(dsig.SHA256DigestMethod, dsig.SHA1DigestMethod), metadata.Extensions.DigestMethods)
 }
 
-// Leaving the smallest key size out would say that there is none.
 func TestIDPMetadataPublishesTheSmallestKeySize(t *testing.T) {
 	test := NewIdentityProviderTest(t)
 	test.Config().SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsig.ECDSASHA256SignatureMethod}
@@ -104,16 +103,21 @@ func TestIDPMetadataPublishesTheSmallestKeySize(t *testing.T) {
 }
 
 func TestIDPMetadataPublishesNothingItWouldRefuse(t *testing.T) {
-	for name, configure := range map[string]func(*Provider){
-		"default": func(*Provider) {},
-		"custom": func(idp *Provider) {
+	testCases := []struct {
+		name string
+		have func(*Provider)
+	}{
+		{name: "Default", have: func(*Provider) {}},
+		{name: "Custom", have: func(idp *Provider) {
 			idpConfig(idp).SignatureMethods = []string{dsig.ECDSASHA512SignatureMethod, dsig.RSASHA1SignatureMethod}
 			idpConfig(idp).DigestMethods = []string{dsig.SHA384DigestMethod}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t)
-			configure(&test.IDP)
+			tc.have(&test.IDP)
 
 			policy, err := test.IDP.signaturePolicy(context.Background(), nil)
 			require.NoError(t, err)
@@ -216,42 +220,44 @@ func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 
 	bits := test.Config().SigningKeys[0].Signer.(*rsa.PrivateKey).N.BitLen()
 
-	for _, tc := range []struct {
-		name            string
-		signing         []saml.SigningMethod
-		signatureMethod string
-		logged          bool
+	testCases := []struct {
+		name                    string
+		have                    []saml.SigningMethod
+		expectedSignatureMethod string
+		expectedLogged          bool
 	}{
 		{
-			name: "a minimum above and a maximum below the key are skipped",
-			signing: []saml.SigningMethod{
+			name: "AMinimumAboveAndAMaximumBelowTheKeyAreSkipped",
+			have: []saml.SigningMethod{
 				{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits + 1},
 				{Algorithm: dsig.RSASHA384SignatureMethod, MaxKeySize: bits - 1},
 				{Algorithm: dsig.RSASHA256SignatureMethod, MinKeySize: bits, MaxKeySize: bits},
 			},
-			signatureMethod: dsig.RSASHA256SignatureMethod,
+			expectedSignatureMethod: dsig.RSASHA256SignatureMethod,
 		},
 		{
-			name: "bounds that hold the key",
-			signing: []saml.SigningMethod{
+			name: "BoundsThatHoldTheKey",
+			have: []saml.SigningMethod{
 				{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits - 1, MaxKeySize: bits + 1},
 				{Algorithm: dsig.RSASHA384SignatureMethod},
 			},
-			signatureMethod: dsig.RSASHA512SignatureMethod,
+			expectedSignatureMethod: dsig.RSASHA512SignatureMethod,
 		},
 		{
-			name:            "no method for a key of this size",
-			signing:         []saml.SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits * 2}},
-			signatureMethod: dsig.RSASHA256SignatureMethod,
-			logged:          true,
+			name:                    "NoMethodForAKeyOfThisSize",
+			have:                    []saml.SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits * 2}},
+			expectedSignatureMethod: dsig.RSASHA256SignatureMethod,
+			expectedLogged:          true,
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			logged := algorithmLog(test)
 			test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 				GetServiceProviderFunc: func(context.Context, string) (saml.RegisteredServiceProvider, error) {
 					metadata := test.SP.Metadata(context.Background())
-					algorithmsListed(tc.signing, nil)(metadata)
+					algorithmsListed(tc.have, nil)(metadata)
 
 					return metadata, nil
 				},
@@ -259,8 +265,8 @@ func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 
 			issuance, err := test.IDP.issuance(IssuanceRequest{ServiceProviderMetadata: mustGetServiceProvider(t, test)})
 			require.NoError(t, err)
-			assert.Equal(t, issuance.SignatureMethod, tc.signatureMethod)
-			assert.Equal(t, logged.Len() != 0, tc.logged, logged.String())
+			assert.Equal(t, issuance.SignatureMethod, tc.expectedSignatureMethod)
+			assert.Equal(t, logged.Len() != 0, tc.expectedLogged, logged.String())
 		})
 	}
 }
@@ -363,7 +369,6 @@ func signingMethods(algorithms ...string) []saml.SigningMethod {
 	return methods
 }
 
-// sizedSigningMethods returns the methods with the smallest size of key that a DefaultSigningKeyEnforcer trusts.
 func sizedSigningMethods(algorithms ...string) []saml.SigningMethod {
 	methods := signingMethods(algorithms...)
 	for i := range methods {

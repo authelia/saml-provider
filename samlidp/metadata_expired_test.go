@@ -43,13 +43,16 @@ func TestIDPServiceProviderMetadataExpired(t *testing.T) {
 }
 
 func TestIDPExpiredMetadataIsTheCauseOfAnUnknownServiceProvider(t *testing.T) {
-	testCases := map[string]func(t *testing.T, test *IdentityProviderTest, entityID string) error{
-		"authn request": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, test *IdentityProviderTest, entityID string) error
+	}{
+		{name: "AuthnRequest", have: func(t *testing.T, test *IdentityProviderTest, entityID string) error {
 			_, err := interopValidate(test, "")
 
 			return err
-		},
-		"idp initiated": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+		}},
+		{name: "IDPInitiated", have: func(t *testing.T, test *IdentityProviderTest, entityID string) error {
 			var handled *saml.StatusError
 
 			test.Config().HTTPErrorHandler = func(w http.ResponseWriter, _ *http.Request, err *saml.StatusError) {
@@ -64,8 +67,8 @@ func TestIDPExpiredMetadataIsTheCauseOfAnUnknownServiceProvider(t *testing.T) {
 			require.NotNil(t, handled)
 
 			return handled
-		},
-		"logout request": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+		}},
+		{name: "LogoutRequest", have: func(t *testing.T, test *IdentityProviderTest, entityID string) error {
 			test.Config().LogoutURL = mustParseURL(logoutTestSLOURL)
 
 			el := unsignedTestLogoutRequest(t, test, logoutTestSLOURL)
@@ -75,25 +78,25 @@ func TestIDPExpiredMetadataIsTheCauseOfAnUnknownServiceProvider(t *testing.T) {
 			require.NoError(t, err)
 
 			return req.Validate()
-		},
-		"front channel": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+		}},
+		{name: "FrontChannel", have: func(t *testing.T, test *IdentityProviderTest, entityID string) error {
 			_, _, err := test.IDP.verifyFrontChannelRequester(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/nameid", nil), etree.NewElement("Request"), samlcore.DetachedSignature{}, entityID)
 
 			return err
-		},
-		"soap": func(t *testing.T, test *IdentityProviderTest, entityID string) error {
+		}},
+		{name: "SOAP", have: func(t *testing.T, test *IdentityProviderTest, entityID string) error {
 			_, _, err := test.IDP.verifySOAPRequester(httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/soap", nil), etree.NewElement("Request"), entityID)
 
 			return err
-		},
+		}},
 	}
 
-	for name, call := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			test.Store().ServiceProviderProvider = expiredMetadataProvider(test)
 
-			err := call(t, test, spConfig(&test.SP).MetadataURL.String())
+			err := tc.have(t, test, spConfig(&test.SP).MetadataURL.String())
 			assert.ErrorIs(t, err, saml.ErrUnknownServiceProvider)
 			assert.ErrorIs(t, err, saml.ErrServiceProviderMetadataExpired)
 
@@ -101,7 +104,7 @@ func TestIDPExpiredMetadataIsTheCauseOfAnUnknownServiceProvider(t *testing.T) {
 				GetServiceProviderFunc: func(context.Context, string) (saml.RegisteredServiceProvider, error) { return nil, os.ErrNotExist },
 			}
 
-			err = call(t, test, spConfig(&test.SP).MetadataURL.String())
+			err = tc.have(t, test, spConfig(&test.SP).MetadataURL.String())
 			assert.ErrorIs(t, err, saml.ErrUnknownServiceProvider)
 			assert.NotErrorIs(t, err, saml.ErrServiceProviderMetadataExpired)
 		})

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -376,11 +377,9 @@ func RequireAttribute(name, value string) func(http.Handler) http.Handler {
 
 				attributes := sessionWithAttributes.GetAttributes()
 				if values, ok := attributes[name]; ok {
-					for _, v := range values {
-						if v == value {
-							handler.ServeHTTP(w, r)
-							return
-						}
+					if slices.Contains(values, value) {
+						handler.ServeHTTP(w, r)
+						return
 					}
 				}
 			}

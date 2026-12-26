@@ -4,11 +4,6 @@
 
 package etreeutils
 
-import (
-	"errors"
-	"fmt"
-)
-
 // defaultNamespaceToken is what a PrefixList has for the default namespace (Exclusive XML Canonicalization §4).
 const defaultNamespaceToken = "#default"
 
@@ -26,12 +21,4 @@ const (
 	MaxPrefixes = 64
 )
 
-var (
-	EmptyNSContext = NSContext{}
-
-	ErrReservedNamespace       = errors.New("disallowed declaration of reserved namespace")
-	ErrInvalidDefaultNamespace = errors.New("invalid default namespace declaration")
-	ErrTraversalHalted         = errors.New("traversal halted")
-	ErrTraversalLimit          = errors.New("traversal limit reached")
-	ErrTooManyPrefixes         = fmt.Errorf("more than %d namespace prefixes in scope", MaxPrefixes)
-)
+var EmptyNSContext = NSContext{}

@@ -75,11 +75,9 @@ type Instrumentation struct {
 // than this is called.
 func New(opts ...Option) (*Instrumentation, error) {
 	i := &Instrumentation{
-		options: options{
-			tracerProvider: otel.GetTracerProvider(),
-			meterProvider:  otel.GetMeterProvider(),
-			propagator:     propagation.NewCompositeTextMapPropagator(),
-		},
+		tracerProvider: otel.GetTracerProvider(),
+		meterProvider:  otel.GetMeterProvider(),
+		propagator:     propagation.NewCompositeTextMapPropagator(),
 	}
 
 	for _, opt := range opts {

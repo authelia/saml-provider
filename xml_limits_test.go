@@ -17,11 +17,11 @@ import (
 
 func TestTestdataWithinXMLLimits(t *testing.T) {
 	for _, name := range []string{
-		"TestParseXMLArtifactResponse_response",
-		"TestXswPermutationOneIsRejected_response",
-		"TestMetadataExtensions_sp.xml",
-		"TestCanParseMetadata_metadata.xml",
-		"TestSPMultipleAssertions",
+		"sp/artifact_response.xml",
+		"xsw/one.b64",
+		"metadata/sp_extensions.xml",
+		"metadata/sp_parse.xml",
+		"responses/secureworks/multiple_assertions_response.xml",
 	} {
 		data := golden.Get(t, name)
 		if decoded, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace(data))); err == nil {

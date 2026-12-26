@@ -142,7 +142,7 @@ func TestServeECPUsesIndexedPAOSEndpoint(t *testing.T) {
 }
 
 func TestServeECPEnvelopeFailures(t *testing.T) {
-	t.Run("not a POST", func(t *testing.T) {
+	t.Run("NotAPOST", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		w := httptest.NewRecorder()
@@ -153,7 +153,7 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	t.Run("wrong content type", func(t *testing.T) {
+	t.Run("WrongContentType", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		r := ecpPost(ecpEnvelope(t, ecpAuthnRequest(t, &test.SP, nil).Element()))
@@ -166,7 +166,7 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	t.Run("not an envelope", func(t *testing.T) {
+	t.Run("NotAnEnvelope", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		doc := etree.NewDocument()
@@ -181,7 +181,7 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	t.Run("not an AuthnRequest", func(t *testing.T) {
+	t.Run("NotAnAuthnRequest", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		request, err := test.SP.MakeLogoutRequest(context.Background(), ecpTestURL, "alice")
@@ -194,7 +194,7 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	t.Run("header block that is not understood", func(t *testing.T) {
+	t.Run("HeaderBlockThatIsNotUnderstood", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		header := etree.NewElement("x:Unknown")
@@ -207,7 +207,7 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	t.Run("RelayState header block that the client did not remove", func(t *testing.T) {
+	t.Run("RelayStateHeaderBlockThatTheClientDidNotRemove", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		header := etree.NewElement("ecp:RelayState")
@@ -224,42 +224,42 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 }
 
 func TestServeECPTrustFailuresAreFaults(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		metadata func(*saml.EntityDescriptor)
-		idp      func(*IdentityProviderTest)
-		request  func(*saml.AuthnRequest)
+	testCases := []struct {
+		name         string
+		haveMetadata func(*saml.EntityDescriptor)
+		haveIDP      func(*IdentityProviderTest)
+		haveRequest  func(*saml.AuthnRequest)
 	}{
 		{
-			name:    "unknown service provider",
-			request: func(r *saml.AuthnRequest) { r.Issuer.Value = "https://unknown.example.com/metadata" },
+			name:        "UnknownServiceProvider",
+			haveRequest: func(r *saml.AuthnRequest) { r.Issuer.Value = "https://unknown.example.com/metadata" },
 		},
 		{
-			name:    "no issuer",
-			request: func(r *saml.AuthnRequest) { r.Issuer = nil },
+			name:        "NoIssuer",
+			haveRequest: func(r *saml.AuthnRequest) { r.Issuer = nil },
 		},
 		{
-			name:    "issuer of another format",
-			request: func(r *saml.AuthnRequest) { r.Issuer.Format = string(saml.UnspecifiedNameIDFormat) },
+			name:        "IssuerOfAnotherFormat",
+			haveRequest: func(r *saml.AuthnRequest) { r.Issuer.Format = string(saml.UnspecifiedNameIDFormat) },
 		},
 		{
-			name:    "invalid request ID",
-			request: func(r *saml.AuthnRequest) { r.ID = "an invalid id" },
+			name:        "InvalidRequestID",
+			haveRequest: func(r *saml.AuthnRequest) { r.ID = "an invalid id" },
 		},
 		{
-			name: "unsigned and the identity provider requires signatures",
-			idp:  func(test *IdentityProviderTest) { test.Config().WantAuthnRequestsSigned = true },
+			name:    "UnsignedAndTheIdentityProviderRequiresSignatures",
+			haveIDP: func(test *IdentityProviderTest) { test.Config().WantAuthnRequestsSigned = true },
 		},
 		{
-			name: "unsigned and the service provider signs its requests",
-			metadata: func(metadata *saml.EntityDescriptor) {
+			name: "UnsignedAndTheServiceProviderSignsItsRequests",
+			haveMetadata: func(metadata *saml.EntityDescriptor) {
 				signed := true
 				metadata.SPSSODescriptors[0].AuthnRequestsSigned = &signed
 			},
 		},
 		{
-			name: "signed by another key",
-			idp: func(test *IdentityProviderTest) {
+			name: "SignedByAnotherKey",
+			haveIDP: func(test *IdentityProviderTest) {
 				spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
 				spConfig(&test.SP).SendUnsignedAuthnRequests = false
 				key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -269,53 +269,55 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 			},
 		},
 		{
-			name:    "assertion consumer service URL that the metadata does not list",
-			request: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL = "https://attacker.example.com/paos" },
+			name:        "AssertionConsumerServiceURLThatTheMetadataDoesNotList",
+			haveRequest: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL = "https://attacker.example.com/paos" },
 		},
 		{
-			name:    "assertion consumer service URL of an HTTP-POST endpoint",
-			request: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL = "https://sp.example.com/saml2/acs" },
+			name:        "AssertionConsumerServiceURLOfAnHTTPPOSTEndpoint",
+			haveRequest: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL = "https://sp.example.com/saml2/acs" },
 		},
 		{
-			name: "assertion consumer service index of an HTTP-POST endpoint",
-			request: func(r *saml.AuthnRequest) {
+			name: "AssertionConsumerServiceIndexOfAnHTTPPOSTEndpoint",
+			haveRequest: func(r *saml.AuthnRequest) {
 				r.AssertionConsumerServiceURL, r.ProtocolBinding, r.AssertionConsumerServiceIndex = "", "", "1"
 			},
 		},
 		{
-			name:    "assertion consumer service index and URL",
-			request: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceIndex = "3" },
+			name:        "AssertionConsumerServiceIndexAndURL",
+			haveRequest: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceIndex = "3" },
 		},
 		{
-			name: "no PAOS assertion consumer service",
-			metadata: func(metadata *saml.EntityDescriptor) {
+			name: "NoPAOSAssertionConsumerService",
+			haveMetadata: func(metadata *saml.EntityDescriptor) {
 				descriptor := &metadata.SPSSODescriptors[0]
 				descriptor.AssertionConsumerServices = descriptor.AssertionConsumerServices[:2]
 			},
-			request: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL, r.ProtocolBinding = "", "" },
+			haveRequest: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL, r.ProtocolBinding = "", "" },
 		},
 		{
-			name: "insecure PAOS assertion consumer service",
-			metadata: func(metadata *saml.EntityDescriptor) {
+			name: "InsecurePAOSAssertionConsumerService",
+			haveMetadata: func(metadata *saml.EntityDescriptor) {
 				metadata.SPSSODescriptors[0].AssertionConsumerServices[2].Location = "http://sp.example.com/saml2/paos"
 			},
-			request: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL = "http://sp.example.com/saml2/paos" },
+			haveRequest: func(r *saml.AuthnRequest) { r.AssertionConsumerServiceURL = "http://sp.example.com/saml2/paos" },
 		},
 		{
-			name: "unsupported binding with an assertion consumer service URL that the metadata does not list",
-			request: func(r *saml.AuthnRequest) {
+			name: "UnsupportedBindingWithAnAssertionConsumerServiceURLThatTheMetadataDoesNotList",
+			haveRequest: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPPostBinding, "https://attacker.example.com/acs"
 			},
 		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			test, provider := ecpTestIDP(t, tc.metadata)
+	}
 
-			if tc.idp != nil {
-				tc.idp(test)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, provider := ecpTestIDP(t, tc.haveMetadata)
+
+			if tc.haveIDP != nil {
+				tc.haveIDP(test)
 			}
 
-			w, _ := serveECP(t, test, tc.request)
+			w, _ := serveECP(t, test, tc.haveRequest)
 
 			assert.Equal(t, soapFaultCode(t, w), "soapenv:Client")
 			assert.Len(t, provider.requests, 0, "the principal must not be authenticated")
@@ -340,64 +342,66 @@ func TestServeECPInvalidSignatureIsFault(t *testing.T) {
 }
 
 func TestServeECPRequestStatuses(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		request func(*saml.AuthnRequest)
-		top     string
-		second  string
+	testCases := []struct {
+		name           string
+		have           func(*saml.AuthnRequest)
+		expectedTop    string
+		expectedSecond string
 	}{
 		{
-			name:    "version too high",
-			request: func(r *saml.AuthnRequest) { r.Version = "3.0" },
-			top:     saml.StatusVersionMismatch, second: saml.StatusRequestVersionTooHigh,
+			name:        "VersionTooHigh",
+			have:        func(r *saml.AuthnRequest) { r.Version = "3.0" },
+			expectedTop: saml.StatusVersionMismatch, expectedSecond: saml.StatusRequestVersionTooHigh,
 		},
 		{
-			name: "expired",
-			request: func(r *saml.AuthnRequest) {
+			name: "Expired",
+			have: func(r *saml.AuthnRequest) {
 				r.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name:    "issued in the future",
-			request: func(r *saml.AuthnRequest) { r.IssueInstant = saml.RelaxedTime{Time: testNow().Add(time.Hour)} },
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+			name:        "IssuedInTheFuture",
+			have:        func(r *saml.AuthnRequest) { r.IssueInstant = saml.RelaxedTime{Time: testNow().Add(time.Hour)} },
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name:    "destination is the browser SSO endpoint",
-			request: func(r *saml.AuthnRequest) { r.Destination = "https://idp.example.com/saml/sso" },
-			top:     saml.StatusRequester, second: saml.StatusRequestDenied,
+			name:        "DestinationIsTheBrowserSSOEndpoint",
+			have:        func(r *saml.AuthnRequest) { r.Destination = "https://idp.example.com/saml/sso" },
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name:    "HTTP-POST protocol binding",
-			request: func(r *saml.AuthnRequest) { r.ProtocolBinding = saml.HTTPPostBinding },
-			top:     saml.StatusResponder, second: saml.StatusUnsupportedBinding,
+			name:        "HTTPPOSTProtocolBinding",
+			have:        func(r *saml.AuthnRequest) { r.ProtocolBinding = saml.HTTPPostBinding },
+			expectedTop: saml.StatusResponder, expectedSecond: saml.StatusUnsupportedBinding,
 		},
 		{
-			name: "HTTP-POST protocol binding and no assertion consumer service URL",
-			request: func(r *saml.AuthnRequest) {
+			name: "HTTPPOSTProtocolBindingAndNoAssertionConsumerServiceURL",
+			have: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPPostBinding, ""
 			},
-			top: saml.StatusResponder, second: saml.StatusUnsupportedBinding,
+			expectedTop: saml.StatusResponder, expectedSecond: saml.StatusUnsupportedBinding,
 		},
 		{
-			name:    "passive",
-			request: func(r *saml.AuthnRequest) { r.IsPassive = boolPointer(true) },
-			top:     saml.StatusResponder, second: saml.StatusNoPassive,
+			name:        "Passive",
+			have:        func(r *saml.AuthnRequest) { r.IsPassive = new(true) },
+			expectedTop: saml.StatusResponder, expectedSecond: saml.StatusNoPassive,
 		},
 		{
-			name: "passive and forced",
-			request: func(r *saml.AuthnRequest) {
-				r.IsPassive, r.ForceAuthn = boolPointer(true), boolPointer(true)
+			name: "PassiveAndForced",
+			have: func(r *saml.AuthnRequest) {
+				r.IsPassive, r.ForceAuthn = new(true), new(true)
 			},
-			top: saml.StatusResponder, second: saml.StatusNoPassive,
+			expectedTop: saml.StatusResponder, expectedSecond: saml.StatusNoPassive,
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, provider := ecpTestIDP(t, nil)
 
-			w, id := serveECP(t, test, tc.request)
-			response := assertECPStatus(t, w, id, tc.top, tc.second)
+			w, id := serveECP(t, test, tc.have)
+			response := assertECPStatus(t, w, id, tc.expectedTop, tc.expectedSecond)
 
 			assert.Nil(t, response.header("RequestAuthenticated"))
 			assert.Len(t, provider.requests, 0, "the principal must not be authenticated")
@@ -415,7 +419,7 @@ func TestServeECPDestinationIsECPURL(t *testing.T) {
 }
 
 func TestServeECPChannelBindingsAreRefused(t *testing.T) {
-	t.Run("header block of the client", func(t *testing.T) {
+	t.Run("HeaderBlockOfTheClient", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		w, id := serveECP(t, test, nil, ecpChannelBindingsHeader())
@@ -424,7 +428,7 @@ func TestServeECPChannelBindingsAreRefused(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	t.Run("header block of the client for its channel to the identity provider", func(t *testing.T) {
+	t.Run("HeaderBlockOfTheClientForItsChannelToTheIdentityProvider", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		header := ecpChannelBindingsHeader()
@@ -437,7 +441,7 @@ func TestServeECPChannelBindingsAreRefused(t *testing.T) {
 		assert.Len(t, provider.requests, 0)
 	})
 
-	t.Run("extension of the service provider", func(t *testing.T) {
+	t.Run("ExtensionOfTheServiceProvider", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
 		request := ecpAuthnRequest(t, &test.SP, nil)
@@ -477,18 +481,20 @@ func TestServeECPWithoutECPSessionProvider(t *testing.T) {
 }
 
 func TestServeECPUnauthenticatedIsChallenged(t *testing.T) {
-	for _, tc := range []struct {
+	testCases := []struct {
 		name string
-		auth func(*http.Request)
+		have func(*http.Request)
 	}{
-		{"no credentials", func(r *http.Request) { r.Header.Del("Authorization") }},
-		{"wrong password", func(r *http.Request) { r.SetBasicAuth("alice", "wrong") }},
-	} {
+		{"NoCredentials", func(r *http.Request) { r.Header.Del("Authorization") }},
+		{"WrongPassword", func(r *http.Request) { r.SetBasicAuth("alice", "wrong") }},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, provider := ecpTestIDP(t, nil)
 
 			r := ecpPost(ecpEnvelope(t, ecpAuthnRequest(t, &test.SP, nil).Element()))
-			tc.auth(r)
+			tc.have(r)
 
 			w := httptest.NewRecorder()
 			test.IDP.ServeECP(w, r)
@@ -504,7 +510,7 @@ func TestServeECPUnauthenticatedIsChallenged(t *testing.T) {
 func TestServeECPForceAuthnReachesProvider(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 
-	w, _ := serveECP(t, test, func(r *saml.AuthnRequest) { r.ForceAuthn = boolPointer(true) })
+	w, _ := serveECP(t, test, func(r *saml.AuthnRequest) { r.ForceAuthn = new(true) })
 
 	assert.Equal(t, parseECPResponse(t, w).Response.Status.StatusCode.Value, saml.StatusSuccess)
 	require.Len(t, provider.requests, 1)
@@ -528,53 +534,55 @@ func TestServeECPProviderWritesErrorResponse(t *testing.T) {
 func TestServeECPPolicyStatuses(t *testing.T) {
 	persistent := "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
 
-	for _, tc := range []struct {
-		name    string
-		idp     func(*IdentityProviderTest)
-		request func(*saml.AuthnRequest)
-		top     string
-		second  string
+	testCases := []struct {
+		name           string
+		haveIDP        func(*IdentityProviderTest)
+		haveRequest    func(*saml.AuthnRequest)
+		expectedTop    string
+		expectedSecond string
 	}{
 		{
-			name:    "name ID policy",
-			request: func(r *saml.AuthnRequest) { r.NameIDPolicy = &saml.NameIDPolicy{Format: &persistent} },
-			top:     saml.StatusRequester, second: saml.StatusInvalidNameIDPolicy,
+			name:        "NameIDPolicy",
+			haveRequest: func(r *saml.AuthnRequest) { r.NameIDPolicy = &saml.NameIDPolicy{Format: &persistent} },
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusInvalidNameIDPolicy,
 		},
 		{
-			name: "requested authentication context",
-			request: func(r *saml.AuthnRequest) {
+			name: "RequestedAuthenticationContext",
+			haveRequest: func(r *saml.AuthnRequest) {
 				r.RequestedAuthnContext = &saml.RequestedAuthnContext{
 					Comparison:            saml.AuthnContextComparisonExact,
 					AuthnContextClassRefs: []string{"https://refeds.org/profile/mfa"},
 				}
 			},
-			top: saml.StatusResponder, second: saml.StatusNoAuthnContext,
+			expectedTop: saml.StatusResponder, expectedSecond: saml.StatusNoAuthnContext,
 		},
 		{
-			name: "subject is another principal",
-			request: func(r *saml.AuthnRequest) {
+			name: "SubjectIsAnotherPrincipal",
+			haveRequest: func(r *saml.AuthnRequest) {
 				r.Subject = &saml.Subject{NameID: &saml.NameID{Value: "bob"}}
 			},
-			top: saml.StatusResponder, second: saml.StatusAuthnFailed,
+			expectedTop: saml.StatusResponder, expectedSecond: saml.StatusAuthnFailed,
 		},
 		{
-			name: "assertion maker fails",
-			idp: func(test *IdentityProviderTest) {
+			name: "AssertionMakerFails",
+			haveIDP: func(test *IdentityProviderTest) {
 				test.Config().AssertionMaker = failingAssertionMaker{}
 			},
-			top: saml.StatusResponder,
+			expectedTop: saml.StatusResponder,
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, provider := ecpTestIDP(t, nil)
 
-			if tc.idp != nil {
-				tc.idp(test)
+			if tc.haveIDP != nil {
+				tc.haveIDP(test)
 			}
 
-			w, id := serveECP(t, test, tc.request)
+			w, id := serveECP(t, test, tc.haveRequest)
 
-			assertECPStatus(t, w, id, tc.top, tc.second)
+			assertECPStatus(t, w, id, tc.expectedTop, tc.expectedSecond)
 			assert.Len(t, provider.requests, 1)
 			assert.Len(t, provider.participants, 0)
 		})
@@ -602,7 +610,7 @@ func TestServeECPParticipantRefused(t *testing.T) {
 func TestECPMetadata(t *testing.T) {
 	soapEndpoint := saml.Endpoint{Binding: saml.SOAPBinding, Location: ecpTestURL}
 
-	t.Run("advertised with the URL and an ECPSessionProvider", func(t *testing.T) {
+	t.Run("AdvertisedWithTheURLAndAnECPSessionProvider", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 
 		assert.Equal(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleSignOnServices, []saml.Endpoint{
@@ -613,14 +621,14 @@ func TestECPMetadata(t *testing.T) {
 		})
 	})
 
-	t.Run("not advertised without the URL", func(t *testing.T) {
+	t.Run("NotAdvertisedWithoutTheURL", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 		test.Config().ECPURL = mustParseURL("")
 
 		assert.Len(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleSignOnServices, 3)
 	})
 
-	t.Run("not advertised without an ECPSessionProvider", func(t *testing.T) {
+	t.Run("NotAdvertisedWithoutAnECPSessionProvider", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 		useSessionProvider(&test.IDP, &mockSessionProvider{})
 
@@ -629,7 +637,7 @@ func TestECPMetadata(t *testing.T) {
 }
 
 func TestHandlerServesECP(t *testing.T) {
-	t.Run("at its own path", func(t *testing.T) {
+	t.Run("AtItsOwnPath", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 
 		w := httptest.NewRecorder()
@@ -638,7 +646,7 @@ func TestHandlerServesECP(t *testing.T) {
 		assert.Equal(t, parseECPResponse(t, w).Response.Status.StatusCode.Value, saml.StatusSuccess)
 	})
 
-	t.Run("at the path of the SSO URL", func(t *testing.T) {
+	t.Run("AtThePathOfTheSSOURL", func(t *testing.T) {
 		test, _ := ecpTestIDP(t, nil)
 		test.Config().ECPURL = test.Config().SSOURL
 
@@ -721,7 +729,7 @@ func TestServeECPSavesAssertion(t *testing.T) {
 
 	w, id := serveECP(t, test, func(r *saml.AuthnRequest) {
 		r.ID = "id-another-request"
-		r.IsPassive = boolPointer(true)
+		r.IsPassive = new(true)
 	})
 	assertECPStatus(t, w, id, saml.StatusResponder, saml.StatusNoPassive)
 	assert.Len(t, store.saved, 1)
@@ -754,19 +762,24 @@ func TestServeECPWithArtifactBinding(t *testing.T) {
 	assert.Equal(t, response.Response.Destination, ecpTestPAOSURL)
 	assert.Equal(t, artifacts.Len(), 0)
 
-	for name, mutate := range map[string]func(*saml.AuthnRequest){
-		"protocol binding": func(r *saml.AuthnRequest) {
+	testCases := []struct {
+		name string
+		have func(*saml.AuthnRequest)
+	}{
+		{name: "ProtocolBinding", have: func(r *saml.AuthnRequest) {
 			r.AssertionConsumerServiceURL, r.ProtocolBinding = "", saml.HTTPArtifactBinding
-		},
-		"protocol binding and endpoint": func(r *saml.AuthnRequest) {
+		}},
+		{name: "ProtocolBindingAndEndpoint", have: func(r *saml.AuthnRequest) {
 			r.AssertionConsumerServiceURL, r.ProtocolBinding = artifactACS, saml.HTTPArtifactBinding
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			w, id := serveECP(t, test, func(r *saml.AuthnRequest) {
 				r.ID = "id-artifact-binding"
 
-				mutate(r)
+				tc.have(r)
 			})
 
 			assertECPStatus(t, w, id, saml.StatusResponder, saml.StatusUnsupportedBinding)
@@ -987,7 +1000,7 @@ func parseECPResponse(t *testing.T, w *httptest.ResponseRecorder) *ecpResponse {
 	require.Equal(t, message.Tag, "Response")
 	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
-	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &saml.Response{}
@@ -1042,10 +1055,6 @@ func ecpChannelBindingsHeader() *etree.Element {
 	header.SetText("AAAA")
 
 	return header
-}
-
-func boolPointer(v bool) *bool {
-	return &v
 }
 
 type failingAssertionMaker struct{}

@@ -34,22 +34,25 @@ func TestResponseErrorOfAnArtifact(t *testing.T) {
 		}
 	}
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		artifact func(sp *Provider) string
 		answer   http.RoundTripper
 		expected *saml.StatusError
 	}{
-		"not an artifact": {func(*Provider) string { return "artifact" }, nil, saml.ErrMalformedRequest},
-		"another issuer": {func(*Provider) string {
+		{"NotAnArtifact", func(*Provider) string { return "artifact" }, nil, saml.ErrMalformedRequest},
+		{"AnotherIssuer", func(*Provider) string {
 			return artifactFor(&saml.EntityDescriptor{EntityID: "https://other.example.com"}, 0, 1)
 		}, nil, saml.ErrIssuerMismatch},
-		"unknown endpoint": {func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 1, 1) }, nil, saml.ErrArtifactResolution},
-		"plain http":       {func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 4, 1) }, nil, saml.ErrArtifactResolution},
-		"not reached":      {func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(0, errCustomValidation), saml.ErrArtifactResolution},
-		"HTTP status":      {func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(http.StatusNotFound, nil), saml.ErrArtifactResolution},
-		"empty answer":     {func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(http.StatusOK, nil), saml.ErrMalformedRequest},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"UnknownEndpoint", func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 1, 1) }, nil, saml.ErrArtifactResolution},
+		{"PlainHTTP", func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 4, 1) }, nil, saml.ErrArtifactResolution},
+		{"NotReached", func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(0, errCustomValidation), saml.ErrArtifactResolution},
+		{"HTTPStatus", func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(http.StatusNotFound, nil), saml.ErrArtifactResolution},
+		{"EmptyAnswer", func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(http.StatusOK, nil), saml.ErrMalformedRequest},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			sp, _ := artifactSP(t)
 			if tc.answer != nil {
 				spConfig(sp).HTTPClient = &http.Client{Transport: tc.answer}
@@ -58,10 +61,10 @@ func TestResponseErrorOfAnArtifact(t *testing.T) {
 			_, err := resolveArtifact(t, sp, tc.artifact(sp))
 			requireOnlyResponseError(t, err, tc.expected)
 
-			switch name {
-			case "not reached":
+			switch tc.name {
+			case "NotReached":
 				assert.ErrorIs(t, err, errCustomValidation)
-			case "plain http":
+			case "PlainHTTP":
 				assert.ErrorIs(t, err, saml.ErrInsecureEndpoint)
 			}
 		})
@@ -69,37 +72,38 @@ func TestResponseErrorOfAnArtifact(t *testing.T) {
 }
 
 func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		query    func(t *testing.T, f *logoutResponseFixture) string
 		expected []*saml.StatusError
 	}{
-		"not base64":         {func(*testing.T, *logoutResponseFixture) string { return "SAMLResponse=%25" }, []*saml.StatusError{saml.ErrMalformedRequest}},
-		"not deflated":       {func(*testing.T, *logoutResponseFixture) string { return "SAMLResponse=YWJj" }, []*saml.StatusError{saml.ErrMalformedRequest}},
-		"repeated parameter": {func(*testing.T, *logoutResponseFixture) string { return "SAMLResponse=YWJj&SAMLResponse=YWJj" }, []*saml.StatusError{saml.ErrMalformedRequest}},
-		"not XML": {func(t *testing.T, _ *logoutResponseFixture) string {
+		{"NotBase64", func(*testing.T, *logoutResponseFixture) string { return "SAMLResponse=%25" }, []*saml.StatusError{saml.ErrMalformedRequest}},
+		{"NotDeflated", func(*testing.T, *logoutResponseFixture) string { return "SAMLResponse=YWJj" }, []*saml.StatusError{saml.ErrMalformedRequest}},
+		{"RepeatedParameter", func(*testing.T, *logoutResponseFixture) string { return "SAMLResponse=YWJj&SAMLResponse=YWJj" }, []*saml.StatusError{saml.ErrMalformedRequest}},
+		{"NotXML", func(t *testing.T, _ *logoutResponseFixture) string {
 			t.Helper()
 
 			return "SAMLResponse=" + url.QueryEscape(base64.StdEncoding.EncodeToString(deflate(t, []byte("<a>"))))
 		}, []*saml.StatusError{saml.ErrMalformedRequest}},
-		"destination": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"Destination", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 			f.setMessageInResponseTo(t, "https://other.example.com/slo", ` InResponseTo="id-request"`)
 
 			return f.signed(t, "")
 		}, []*saml.StatusError{saml.ErrDestinationMismatch}},
-		"another request": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"AnotherRequest", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 			f.setMessageInResponseTo(t, spConfig(&f.sp).SloURL.String(), ` InResponseTo="id-other"`)
 
 			return f.signed(t, "")
 		}, []*saml.StatusError{saml.ErrInResponseToMismatch}},
-		"no issuer": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"NoIssuer", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 			f.setMessageWithoutIssuer(t)
 
 			return f.signed(t, "")
 		}, []*saml.StatusError{saml.ErrIssuerMismatch}},
-		"expired": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"Expired", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 
 			query := f.signed(t, "")
@@ -108,14 +112,14 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 
 			return query
 		}, []*saml.StatusError{saml.ErrResponseExpired}},
-		"signature": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"Signature", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 
 			f.key = newRSAKey(t)
 
 			return f.signed(t, "")
 		}, []*saml.StatusError{saml.ErrInvalidSignature}},
-		"expired certificate": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"ExpiredCertificate", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 
 			spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
@@ -124,7 +128,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 
 			return f.signed(t, "")
 		}, []*saml.StatusError{saml.ErrInvalidSignature, saml.ErrCertificateNotCurrent}},
-		"another key than that of an expired certificate": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"AnotherKeyThanThatOfAnExpiredCertificate", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 
 			spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
@@ -134,7 +138,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 
 			return f.signed(t, "")
 		}, []*saml.StatusError{saml.ErrInvalidSignature}},
-		"no metadata": {func(t *testing.T, f *logoutResponseFixture) string {
+		{"NoMetadata", func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 
 			query := f.signed(t, "")
@@ -142,8 +146,10 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 
 			return query
 		}, []*saml.StatusError{saml.ErrServerError}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
 			query := tc.query(t, f)
 
@@ -156,23 +162,26 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 func TestPostedLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		message  string
 		expected *saml.StatusError
 	}{
-		"not base64":      {"%", saml.ErrMalformedRequest},
-		"not XML":         {base64.StdEncoding.EncodeToString([]byte("<a>")), saml.ErrMalformedRequest},
-		"no element":      {base64.StdEncoding.EncodeToString([]byte("<!-- -->")), saml.ErrMalformedRequest},
-		"not signed":      {base64.StdEncoding.EncodeToString([]byte("<a/>")), saml.ErrSignatureRequired},
-		"another request": {signedLogoutResponseForm(t, f, "id-other"), saml.ErrInResponseToMismatch},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"NotBase64", "%", saml.ErrMalformedRequest},
+		{"NotXML", base64.StdEncoding.EncodeToString([]byte("<a>")), saml.ErrMalformedRequest},
+		{"NoElement", base64.StdEncoding.EncodeToString([]byte("<!-- -->")), saml.ErrMalformedRequest},
+		{"NotSigned", base64.StdEncoding.EncodeToString([]byte("<a/>")), saml.ErrSignatureRequired},
+		{"AnotherRequest", signedLogoutResponseForm(t, f, "id-other"), saml.ErrInResponseToMismatch},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			r := postForm(spConfig(&f.sp).SloURL.String(), url.Values{"SAMLResponse": {tc.message}})
 			requireOnlyResponseError(t, f.sp.ValidateLogoutResponseRequest(r, []string{"id-request"}), tc.expected)
 		})
 	}
 
-	t.Run("unreadable form", func(t *testing.T) {
+	t.Run("UnreadableForm", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, spConfig(&f.sp).SloURL.String(), strings.NewReader("SAMLResponse=%zz"))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		requireOnlyResponseError(t, f.sp.ValidateLogoutResponseRequest(r, []string{"id-request"}), saml.ErrMalformedRequest)

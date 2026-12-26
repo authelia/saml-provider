@@ -26,27 +26,29 @@ func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 	metadata := test.SP.Metadata(context.Background())
 	algorithmsListed([]saml.SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits * 2}}, nil)(metadata)
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
-		request  *AuthnRequest
-		verified bool
+		have     *AuthnRequest
+		expected bool
 	}{
-		{name: "unsigned request", request: &AuthnRequest{serviceProviderMetadata: metadata}},
-		{name: "signed request", request: &AuthnRequest{serviceProviderMetadata: metadata, requestAuthenticated: true}, verified: true},
-		{name: "chosen by the identity provider", request: &AuthnRequest{serviceProviderMetadata: metadata, serviceProviderChosen: true}, verified: true},
-		{name: "no request", verified: true},
-	} {
+		{name: "UnsignedRequest", have: &AuthnRequest{serviceProviderMetadata: metadata}},
+		{name: "SignedRequest", have: &AuthnRequest{serviceProviderMetadata: metadata, requestAuthenticated: true}, expected: true},
+		{name: "ChosenByTheIdentityProvider", have: &AuthnRequest{serviceProviderMetadata: metadata, serviceProviderChosen: true}, expected: true},
+		{name: "NoRequest", expected: true},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var observer saml.RecordingObserver
 
 			test.Config().Observer = &observer
 
-			_, err := test.IDP.issuance(IssuanceRequest{ServiceProviderMetadata: metadata, AuthnRequest: tc.request})
+			_, err := test.IDP.issuance(IssuanceRequest{ServiceProviderMetadata: metadata, AuthnRequest: tc.have})
 			require.NoError(t, err)
 
 			events := eventsOfKind(&observer, saml.EventAlgorithmFallback)
 			require.Len(t, events, 1)
-			assert.Equal(t, events[0].Verified, tc.verified)
+			assert.Equal(t, events[0].Verified, tc.expected)
 			assert.Equal(t, events[0].ServiceProvider, metadata.EntityID)
 		})
 	}
@@ -75,14 +77,17 @@ func TestInvalidSubjectIDWarningIsVerifiedAsItsRequest(t *testing.T) {
 }
 
 func TestLogoutParticipantPartialLogoutIsWarning(t *testing.T) {
-	for _, tc := range []struct {
-		code    saml.StatusCode
-		outcome saml.Outcome
+	testCases := []struct {
+		name     string
+		have     saml.StatusCode
+		expected saml.Outcome
 	}{
-		{code: saml.StatusCode{Value: saml.StatusSuccess, StatusCode: &saml.StatusCode{Value: saml.StatusPartialLogout}}, outcome: saml.OutcomeWarning},
-		{code: saml.StatusCode{Value: saml.StatusResponder}, outcome: saml.OutcomeFailure},
-	} {
-		t.Run(tc.code.Value, func(t *testing.T) {
+		{name: "PartialLogout", have: saml.StatusCode{Value: saml.StatusSuccess, StatusCode: &saml.StatusCode{Value: saml.StatusPartialLogout}}, expected: saml.OutcomeWarning},
+		{name: "Responder", have: saml.StatusCode{Value: saml.StatusResponder}, expected: saml.OutcomeFailure},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newPropagationFixture(t)
 
 			var observer saml.RecordingObserver
@@ -90,7 +95,7 @@ func TestLogoutParticipantPartialLogoutIsWarning(t *testing.T) {
 			f.test.Config().Observer = &observer
 
 			w := f.startLogout(t)
-			w = serveSLO(f.test, respondAsSPWithStatusCode(t, f.a, sentLogoutRequest(t, w), tc.code))
+			w = serveSLO(f.test, respondAsSPWithStatusCode(t, f.a, sentLogoutRequest(t, w), tc.have))
 			serveSLO(f.test, respondAsSP(t, f.b, sentLogoutRequest(t, w)))
 
 			require.NotNil(t, f.provider.result)
@@ -107,7 +112,7 @@ func TestLogoutParticipantPartialLogoutIsWarning(t *testing.T) {
 				}
 			}
 
-			assert.Equal(t, outcomes, []saml.Outcome{tc.outcome})
+			assert.Equal(t, outcomes, []saml.Outcome{tc.expected})
 		})
 	}
 }
@@ -143,26 +148,28 @@ func TestLogoutResponseWriteFailureKeepsBothCauses(t *testing.T) {
 }
 
 func TestServeSSOReportsRefusalOfSessionProvider(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		get    func(w http.ResponseWriter, req *AuthnRequest) *saml.Session
-		err    error
-		events int
+	testCases := []struct {
+		name           string
+		have           func(w http.ResponseWriter, req *AuthnRequest) *saml.Session
+		expectedErr    error
+		expectedEvents int
 	}{
 		{
-			name:   "refusal",
-			err:    saml.ErrRequestDenied.WithDebug("the user declined"),
-			events: 1,
+			name:           "Refusal",
+			expectedErr:    saml.ErrRequestDenied.WithDebug("the user declined"),
+			expectedEvents: 1,
 		},
 		{
-			name: "login form",
-			get: func(w http.ResponseWriter, _ *AuthnRequest) *saml.Session {
+			name: "LoginForm",
+			have: func(w http.ResponseWriter, _ *AuthnRequest) *saml.Session {
 				_, _ = w.Write([]byte("<form></form>"))
 
 				return nil
 			},
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
 
@@ -170,18 +177,18 @@ func TestServeSSOReportsRefusalOfSessionProvider(t *testing.T) {
 
 			test.Config().Observer = &observer
 			test.Config().SessionProvider = &mockSessionProvider{
-				Err: tc.err,
+				Err: tc.expectedErr,
 				GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *AuthnRequest) *saml.Session {
-					return tc.get(w, req)
+					return tc.have(w, req)
 				},
 			}
 
 			serveSSO(test, replayPostRequest(signedPostBody(t, &test.SP, nil), nil))
 
 			events := eventsOfKind(&observer, saml.EventSSO)
-			require.Len(t, events, tc.events)
+			require.Len(t, events, tc.expectedEvents)
 
-			if tc.events != 0 {
+			if tc.expectedEvents != 0 {
 				assert.Equal(t, events[0].Outcome, saml.OutcomeFailure)
 				assert.True(t, errors.Is(events[0].Err, saml.ErrRequestDenied))
 				assert.True(t, events[0].Verified)

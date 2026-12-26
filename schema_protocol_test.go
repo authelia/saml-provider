@@ -20,9 +20,9 @@ func TestProtocolHeaderDestinationAndConsent(t *testing.T) {
 	)
 
 	testCases := []struct {
-		name      string
-		element   *etree.Element
-		unmarshal func(data []byte) (string, string, error)
+		name          string
+		haveElement   *etree.Element
+		haveUnmarshal func(data []byte) (string, string, error)
 	}{
 		{
 			"LogoutRequest",
@@ -61,15 +61,15 @@ func TestProtocolHeaderDestinationAndConsent(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, destination, tc.element.SelectAttrValue("Destination", ""))
-			assert.Equal(t, consent, tc.element.SelectAttrValue("Consent", ""))
+			assert.Equal(t, destination, tc.haveElement.SelectAttrValue("Destination", ""))
+			assert.Equal(t, consent, tc.haveElement.SelectAttrValue("Consent", ""))
 
 			doc := etree.NewDocument()
-			doc.SetRoot(tc.element)
+			doc.SetRoot(tc.haveElement)
 			data, err := doc.WriteToBytes()
 			require.NoError(t, err)
 
-			actualDestination, actualConsent, err := tc.unmarshal(data)
+			actualDestination, actualConsent, err := tc.haveUnmarshal(data)
 			require.NoError(t, err)
 			assert.Equal(t, destination, actualDestination)
 			assert.Equal(t, consent, actualConsent)

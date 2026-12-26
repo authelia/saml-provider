@@ -23,19 +23,24 @@ func TestSPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
 	pair := encryptionTestPair(t, 0, "encryption")
 	_, issuer := newECDSATestKey(t, elliptic.P256())
 
-	for name, signer := range map[string]func(*testing.T) (crypto.Signer, *x509.Certificate, string){
-		"rsa signing key": func(t *testing.T) (crypto.Signer, *x509.Certificate, string) {
+	testCases := []struct {
+		name string
+		have func(*testing.T) (crypto.Signer, *x509.Certificate, string)
+	}{
+		{name: "RSASigningKey", have: func(t *testing.T) (crypto.Signer, *x509.Certificate, string) {
 			test := NewIdentityProviderTest(t, applyKey)
 			return test.SPKey, test.SPCertificate, dsig.RSASHA256SignatureMethod
-		},
-		"ecdsa signing key": func(t *testing.T) (crypto.Signer, *x509.Certificate, string) {
+		}},
+		{name: "ECDSASigningKey", have: func(t *testing.T) (crypto.Signer, *x509.Certificate, string) {
 			key, cert := newECDSATestKey(t, elliptic.P256())
 			return key, cert, dsig.ECDSASHA256SignatureMethod
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			spConfig(&test.SP).Key, spConfig(&test.SP).Certificate, spConfig(&test.SP).SignatureMethod = signer(t)
+			spConfig(&test.SP).Key, spConfig(&test.SP).Certificate, spConfig(&test.SP).SignatureMethod = tc.have(t)
 			spConfig(&test.SP).EncryptionCertificate, spConfig(&test.SP).EncryptionKey = pair.Certificate, pair.Key
 
 			descriptors := test.SP.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors
@@ -50,7 +55,7 @@ func TestSPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
 		})
 	}
 
-	t.Run("no signing certificate", func(t *testing.T) {
+	t.Run("NoSigningCertificate", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		spConfig(&test.SP).Key, spConfig(&test.SP).Certificate = nil, nil
 		spConfig(&test.SP).EncryptionCertificate, spConfig(&test.SP).EncryptionKey = pair.Certificate, pair.Key

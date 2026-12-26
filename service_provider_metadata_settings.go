@@ -66,12 +66,10 @@ func NewServiceProviderMetadata(settings ServiceProviderSettings) (*EntityDescri
 	}
 
 	descriptor := SPSSODescriptor{
-		SSODescriptor: SSODescriptor{
-			RoleDescriptor: RoleDescriptor{ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol"},
-			NameIDFormats:  append([]NameIDFormat(nil), settings.NameIDFormats...),
-		},
-		AuthnRequestsSigned:  cloneBool(settings.AuthnRequestsSigned),
-		WantAssertionsSigned: cloneBool(settings.WantAssertionsSigned),
+		ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+		NameIDFormats:              append([]NameIDFormat(nil), settings.NameIDFormats...),
+		AuthnRequestsSigned:        clonePointer(settings.AuthnRequestsSigned),
+		WantAssertionsSigned:       clonePointer(settings.WantAssertionsSigned),
 	}
 
 	indexes := map[int]bool{}
@@ -172,7 +170,7 @@ func checkIndexedEndpointSettings(endpoint IndexedEndpoint) (IndexedEndpoint, er
 		return IndexedEndpoint{}, err
 	}
 
-	result := IndexedEndpoint{Binding: checked.Binding, Location: checked.Location, Index: endpoint.Index, IsDefault: cloneBool(endpoint.IsDefault)}
+	result := IndexedEndpoint{Binding: checked.Binding, Location: checked.Location, Index: endpoint.Index, IsDefault: clonePointer(endpoint.IsDefault)}
 
 	// A ResponseLocation that is set is checked even when it is empty, which the parser refuses rather than omits.
 	if endpoint.ResponseLocation != nil {
@@ -206,13 +204,11 @@ func checkEndpointSettingsLocation(binding, location string) (string, error) {
 	return checked, nil
 }
 
-// cloneBool returns a copy of b, so that the metadata doesn't share it with the settings.
-func cloneBool(b *bool) *bool {
-	if b == nil {
+// clonePointer returns a pointer to a copy of what p points to, so that the metadata doesn't share it with the settings.
+func clonePointer[T any](p *T) *T {
+	if p == nil {
 		return nil
 	}
 
-	v := *b
-
-	return &v
+	return new(*p)
 }

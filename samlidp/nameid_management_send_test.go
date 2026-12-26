@@ -97,17 +97,20 @@ func TestSendManageNameIDRequestInvalidChange(t *testing.T) {
 	transient := nameID
 	transient.Format = string(saml.TransientNameIDFormat)
 
-	for name, tc := range map[string]struct {
-		change NameIDChange
-		err    string
+	testCases := []struct {
+		name     string
+		have     NameIDChange
+		expected string
 	}{
-		"no value":        {NameIDChange{NewID: "x"}, "no value"},
-		"neither":         {NameIDChange{NameID: nameID}, "exactly one"},
-		"both":            {NameIDChange{NameID: nameID, NewID: "x", Terminate: true}, "exactly one"},
-		"transient (E12)": {NameIDChange{NameID: transient, Terminate: true}, "transient"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			assert.ErrorContains(t, sendManageNameID(test, tc.change), tc.err)
+		{"NoValue", NameIDChange{NewID: "x"}, "no value"},
+		{"Neither", NameIDChange{NameID: nameID}, "exactly one"},
+		{"Both", NameIDChange{NameID: nameID, NewID: "x", Terminate: true}, "exactly one"},
+		{"TransientE12", NameIDChange{NameID: transient, Terminate: true}, "transient"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.ErrorContains(t, sendManageNameID(test, tc.have), tc.expected)
 		})
 	}
 
@@ -144,90 +147,102 @@ func TestSendManageNameIDRequestStatus(t *testing.T) {
 }
 
 func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
-	for name, tc := range map[string]struct {
-		respond func(w http.ResponseWriter, response *saml.ManageNameIDResponse) bool
-		err     string
+	testCases := []struct {
+		name     string
+		have     func(w http.ResponseWriter, response *saml.ManageNameIDResponse) bool
+		expected string
 	}{
-		"for another request": {
-			respond: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
+		{
+			name: "ForAnotherRequest",
+			have: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
 				response.InResponseTo = "id-other"
 
 				return true
 			},
-			err: "not to the request",
+			expected: "not to the request",
 		},
-		"no InResponseTo": {
-			respond: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
+		{
+			name: "NoInResponseTo",
+			have: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
 				response.InResponseTo = ""
 
 				return true
 			},
-			err: "not to the request",
+			expected: "not to the request",
 		},
-		"from another issuer": {
-			respond: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
+		{
+			name: "FromAnotherIssuer",
+			have: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
 				response.Issuer.Value = "https://other.example.com"
 
 				return true
 			},
-			err: "not from the service provider",
+			expected: "not from the service provider",
 		},
-		"from an issuer of another format": {
-			respond: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
+		{
+			name: "FromAnIssuerOfAnotherFormat",
+			have: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
 				response.Issuer.Format = string(saml.UnspecifiedNameIDFormat)
 
 				return true
 			},
-			err: "an issuer which is not of the entity format",
+			expected: "an issuer which is not of the entity format",
 		},
-		"another version": {
-			respond: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
+		{
+			name: "AnotherVersion",
+			have: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
 				response.Version = "1.1"
 
 				return true
 			},
-			err: "version",
+			expected: "version",
 		},
-		"expired": {
-			respond: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
+		{
+			name: "Expired",
+			have: func(_ http.ResponseWriter, response *saml.ManageNameIDResponse) bool {
 				response.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 
 				return true
 			},
-			err: "expired",
+			expected: "expired",
 		},
-		"fault": {
-			respond: func(w http.ResponseWriter, _ *saml.ManageNameIDResponse) bool {
+		{
+			name: "Fault",
+			have: func(w http.ResponseWriter, _ *saml.ManageNameIDResponse) bool {
 				samlcore.WriteSOAPFault(w, &samlcore.SoapFault{Code: "Server", String: samlcore.SoapFaultStringProcessing})
 
 				return false
 			},
-			err: "HTTP status 500",
+			expected: "HTTP status 500",
 		},
-		"redirect": {
-			respond: func(w http.ResponseWriter, _ *saml.ManageNameIDResponse) bool {
+		{
+			name: "Redirect",
+			have: func(w http.ResponseWriter, _ *saml.ManageNameIDResponse) bool {
 				w.Header().Set("Location", "https://elsewhere.example.com/")
 				w.WriteHeader(http.StatusFound)
 
 				return false
 			},
-			err: "HTTP status 302",
+			expected: "HTTP status 302",
 		},
-		"another message": {
-			respond: func(w http.ResponseWriter, _ *saml.ManageNameIDResponse) bool {
+		{
+			name: "AnotherMessage",
+			have: func(w http.ResponseWriter, _ *saml.ManageNameIDResponse) bool {
 				_ = samlcore.WriteSOAPResponse(w, nil, (&saml.LogoutResponse{ID: "id-x", Version: "2.0", IssueInstant: saml.RelaxedTime{Time: testNow()}}).Element())
 
 				return false
 			},
-			err: "invalid name identifier management response",
+			expected: "invalid name identifier management response",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, sp, _ := sendManageNameIDFixture(t)
-			sp.respond = tc.respond
+			sp.respond = tc.have
 
 			err := sendManageNameID(test, NameIDChange{NameID: *testNameID(test, &test.SP), Terminate: true})
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 
 			assert.False(t, errors.Is(err, saml.ErrReceivedStatus))
 		})
@@ -251,14 +266,14 @@ func TestSendManageNameIDRequestBadlySignedResponse(t *testing.T) {
 }
 
 func TestSendManageNameIDRequestUnsignedResponse(t *testing.T) {
-	t.Run("over TLS", func(t *testing.T) {
+	t.Run("OverTLS", func(t *testing.T) {
 		test, sp, _ := sendManageNameIDFixture(t)
 		sp.unsigned = true
 
 		require.NoError(t, sendManageNameID(test, NameIDChange{NameID: *testNameID(test, &test.SP), Terminate: true}))
 	})
 
-	t.Run("over http", func(t *testing.T) {
+	t.Run("OverHTTP", func(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t)
 		test.Config().AllowInsecureServiceProviderEndpoints = true
 
@@ -277,7 +292,7 @@ func TestSendManageNameIDRequestUnsignedResponse(t *testing.T) {
 }
 
 func TestSendManageNameIDRequestEndpoint(t *testing.T) {
-	t.Run("plain http", func(t *testing.T) {
+	t.Run("PlainHTTP", func(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t)
 
 		sp := &manageNameIDSP{}
@@ -290,7 +305,7 @@ func TestSendManageNameIDRequestEndpoint(t *testing.T) {
 		assert.Len(t, sp.requests, 0)
 	})
 
-	t.Run("no SOAP service", func(t *testing.T) {
+	t.Run("NoSOAPService", func(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t)
 
 		err := sendManageNameID(test, NameIDChange{NameID: *testNameID(test, &test.SP), Terminate: true})
@@ -346,7 +361,7 @@ func (m *manageNameIDSP) serve(t *testing.T, test *IdentityProviderTest, server 
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		request, err := m.read(sp, r)
 		if err != nil {
-			t.Errorf("the service provider could not read the request: %v", err)
+			assert.NoError(t, err, "the service provider could not read the request")
 			samlcore.WriteSOAPFault(w, &samlcore.SoapFault{Code: "Client", String: samlcore.SoapFaultStringEnvelope})
 
 			return
@@ -370,9 +385,7 @@ func (m *manageNameIDSP) serve(t *testing.T, test *IdentityProviderTest, server 
 			el = signTestElement(t, sp, el)
 		}
 
-		if err = samlcore.WriteSOAPResponse(w, nil, el); err != nil {
-			t.Errorf("the service provider could not write the response: %v", err)
-		}
+		assert.NoError(t, samlcore.WriteSOAPResponse(w, nil, el), "the service provider could not write the response")
 	})
 
 	if server.TLS == nil && server.URL == "" {

@@ -107,7 +107,7 @@ func TestLogoutRequestToParticipantWithoutEncryptedID(t *testing.T) {
 }
 
 func TestLogoutRequestToParticipantWithoutEncryptionKeyIsSkipped(t *testing.T) {
-	t.Run("front channel", func(t *testing.T) {
+	t.Run("FrontChannel", func(t *testing.T) {
 		f := newPropagationFixture(t)
 		f.encryptParticipants(spConfig(f.a).MetadataURL.String())
 
@@ -136,7 +136,7 @@ func TestLogoutRequestToParticipantWithoutEncryptionKeyIsSkipped(t *testing.T) {
 		assert.Contains(t, state.Participants[0].Reason, "cannot encrypt the NameID of the logout request")
 	})
 
-	t.Run("soap", func(t *testing.T) {
+	t.Run("SOAP", func(t *testing.T) {
 		f, _, recorder := newSOAPLogoutFixture(t, nil)
 		f.encryptParticipants(spConfig(f.b).MetadataURL.String())
 		spConfig(f.b).Certificate = nil

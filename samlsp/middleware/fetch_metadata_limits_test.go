@@ -40,19 +40,21 @@ func TestParseMetadataRefusesOverXMLLimits(t *testing.T) {
 		fmt.Fprintf(&declarations, ` xmlns:limit%d="urn:limit:%d"`, i, i)
 	}
 
-	for _, tc := range []struct {
-		name          string
-		attrs, nested string
-		err           error
+	testCases := []struct {
+		name                  string
+		haveAttrs, haveNested string
+		expected              error
 	}{
-		{"too deep", "", strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), xmlrv.ErrTooDeep},
-		{"too many namespaces", declarations.String(), "", xmlrv.ErrTooManyNamespaces},
-	} {
+		{"TooDeep", "", strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), xmlrv.ErrTooDeep},
+		{"TooManyNamespaces", declarations.String(), "", xmlrv.ErrTooManyNamespaces},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			data := string(test.IDPMetadata[:root]) + tc.attrs + ">" + tc.nested + string(test.IDPMetadata[root+1:])
+			data := string(test.IDPMetadata[:root]) + tc.haveAttrs + ">" + tc.haveNested + string(test.IDPMetadata[root+1:])
 
 			_, err := ParseMetadata([]byte(data), MetadataOptions{})
-			assert.ErrorIs(t, err, tc.err)
+			assert.ErrorIs(t, err, tc.expected)
 		})
 	}
 }
@@ -63,18 +65,20 @@ func TestFetchMetadataLimitsSize(t *testing.T) {
 
 	t.Cleanup(func() { maxMetadataSize = previous })
 
-	for _, tc := range []struct {
-		name    string
-		size    int
-		tooMuch bool
+	testCases := []struct {
+		name     string
+		have     int
+		expected bool
 	}{
-		{"at the limit", 1024, false},
-		{"over the limit", 1025, true},
-		{"far over the limit", 1 << 20, true},
-	} {
+		{"AtTheLimit", 1024, false},
+		{"OverTheLimit", 1025, true},
+		{"FarOverTheLimit", 1 << 20, true},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write(bytes.Repeat([]byte(" "), tc.size))
+				_, _ = w.Write(bytes.Repeat([]byte(" "), tc.have))
 			}))
 			server.StartTLS()
 
@@ -84,7 +88,7 @@ func TestFetchMetadataLimitsSize(t *testing.T) {
 			_, err = FetchMetadata(context.Background(), server.Client(), *u, MetadataOptions{})
 			require.NotNil(t, err)
 
-			if tc.tooMuch {
+			if tc.expected {
 				assert.ErrorContains(t, err, "metadata is larger")
 			} else {
 				assert.False(t, strings.Contains(err.Error(), "metadata is larger"), err.Error())

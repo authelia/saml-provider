@@ -38,7 +38,7 @@ func TestDecryptRefusesBlockCipherForEncryptedKey(t *testing.T) {
 			forged.CreateElement("ds:KeyInfo").AddChild(captured.Copy())
 			forged.CreateElement("xenc:CipherData").CreateElement("xenc:CipherValue").SetText(base64.StdEncoding.EncodeToString(make([]byte, 48)))
 
-			t.Run("given to Decrypt", func(t *testing.T) {
+			t.Run("GivenToDecrypt", func(t *testing.T) {
 				decrypter := &opaqueDecrypter{key: key, public: key.Public()}
 
 				_, err := Decrypt(decrypter, forged.Copy())
@@ -49,7 +49,7 @@ func TestDecryptRefusesBlockCipherForEncryptedKey(t *testing.T) {
 				assert.Empty(t, decrypter.opts, "the captured key was decrypted")
 			})
 
-			t.Run("in the KeyInfo of an EncryptedData", func(t *testing.T) {
+			t.Run("InTheKeyInfoOfAnEncryptedData", func(t *testing.T) {
 				data := legit.Copy()
 				keyInfo := data.FindElement("./KeyInfo")
 				keyInfo.RemoveChild(keyInfo.FindElement("./EncryptedKey"))
@@ -68,7 +68,7 @@ func TestDecryptRefusesBlockCipherForEncryptedKey(t *testing.T) {
 }
 
 func TestDecryptAcceptsKeyAlgorithmsForEncryptedKey(t *testing.T) {
-	t.Run("rsa-oaep", func(t *testing.T) {
+	t.Run("RSAOAEP", func(t *testing.T) {
 		key, cert := newDigestTestKey(t)
 
 		el, err := OAEP_SHA256().Encrypt(cert, []byte("<x/>"), nil)
@@ -79,7 +79,7 @@ func TestDecryptAcceptsKeyAlgorithmsForEncryptedKey(t *testing.T) {
 		assert.Equal(t, "<x/>", string(plaintext))
 	})
 
-	t.Run("rsa-oaep registered as a pointer", func(t *testing.T) {
+	t.Run("RSAOAEPRegisteredAsAPointer", func(t *testing.T) {
 		key, cert := newDigestTestKey(t)
 
 		oaep := OAEP()
@@ -96,7 +96,7 @@ func TestDecryptAcceptsKeyAlgorithmsForEncryptedKey(t *testing.T) {
 		assert.Equal(t, "<x/>", string(plaintext))
 	})
 
-	t.Run("ecdh-es with aes key wrap", func(t *testing.T) {
+	t.Run("ECDHESWithAESKeyWrap", func(t *testing.T) {
 		key, cert := ecTestCertificate(t, elliptic.P256())
 
 		encrypter := ECDH_ES()

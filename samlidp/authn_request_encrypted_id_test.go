@@ -106,7 +106,7 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 		}
 	}
 
-	t.Run("signed", func(t *testing.T) {
+	t.Run("Signed", func(t *testing.T) {
 		test, provider, mutate := setup(t, true, true)
 
 		w, _ := serveECP(t, test, mutate)
@@ -119,7 +119,7 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 		assertEncryptedIDIssued(t, test, provider.requests[0])
 	})
 
-	t.Run("unsigned", func(t *testing.T) {
+	t.Run("Unsigned", func(t *testing.T) {
 		test, provider, mutate := setup(t, false, true)
 
 		w, id := serveECP(t, test, mutate)
@@ -128,7 +128,7 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 		assert.Len(t, eventsOfKind(test.Events, saml.EventPrincipalUnidentified), 0)
 	})
 
-	t.Run("no encryption key", func(t *testing.T) {
+	t.Run("NoEncryptionKey", func(t *testing.T) {
 		test, provider, mutate := setup(t, true, false)
 
 		w, id := serveECP(t, test, mutate)

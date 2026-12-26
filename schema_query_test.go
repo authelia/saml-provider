@@ -175,13 +175,18 @@ func TestQueryElementsPlaceSignatureAfterIssuer(t *testing.T) {
 	issuer := &Issuer{Value: "https://sp.example.com"}
 	subject := &Subject{NameID: &NameID{Value: "abc"}}
 
-	for name, el := range map[string]*etree.Element{
-		"AttributeQuery":     (&AttributeQuery{Issuer: issuer, Signature: signature(), Subject: subject}).Element(),
-		"AuthnQuery":         (&AuthnQuery{Issuer: issuer, Signature: signature(), Subject: subject}).Element(),
-		"AssertionIDRequest": (&AssertionIDRequest{Issuer: issuer, Signature: signature(), AssertionIDRefs: []AssertionIDRef{{Value: "id-a"}}}).Element(),
-	} {
-		t.Run(name, func(t *testing.T) {
-			children := el.ChildElements()
+	testCases := []struct {
+		name string
+		have *etree.Element
+	}{
+		{name: "AttributeQuery", have: (&AttributeQuery{Issuer: issuer, Signature: signature(), Subject: subject}).Element()},
+		{name: "AuthnQuery", have: (&AuthnQuery{Issuer: issuer, Signature: signature(), Subject: subject}).Element()},
+		{name: "AssertionIDRequest", have: (&AssertionIDRequest{Issuer: issuer, Signature: signature(), AssertionIDRefs: []AssertionIDRef{{Value: "id-a"}}}).Element()},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			children := tc.have.ChildElements()
 			require.Len(t, children, 3)
 			assert.Equal(t, children[0].Tag, "Issuer")
 			assert.Equal(t, children[1].Tag, "Signature")

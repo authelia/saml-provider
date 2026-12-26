@@ -45,12 +45,17 @@ func TestIDPSessionNotOnOrAfterZeroExpireTime(t *testing.T) {
 }
 
 func TestIDPSessionNotOnOrAfterExpiredSession(t *testing.T) {
-	for name, offset := range map[string]time.Duration{
-		"expires now":     0,
-		"already expired": -time.Second,
-	} {
-		t.Run(name, func(t *testing.T) {
-			req, err := sessionNotOnOrAfterAssertion(t, true, &saml.Session{ID: "f00d", NameID: "alice", ExpireTime: fixtureNow.Add(offset)})
+	testCases := []struct {
+		name string
+		have time.Duration
+	}{
+		{name: "ExpiresNow", have: 0},
+		{name: "AlreadyExpired", have: -time.Second},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := sessionNotOnOrAfterAssertion(t, true, &saml.Session{ID: "f00d", NameID: "alice", ExpireTime: fixtureNow.Add(tc.have)})
 			assert.ErrorContains(t, err, "session expired")
 			assert.Nil(t, req.Assertion)
 		})

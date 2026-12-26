@@ -44,11 +44,16 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 			}))
 			idp.Start()
 
-			for name, client := range map[string]*http.Client{
-				"default client": nil,
-				"custom client":  {CheckRedirect: func(*http.Request, []*http.Request) error { return nil }},
-			} {
-				t.Run(name, func(t *testing.T) {
+			testCases := []struct {
+				name string
+				have *http.Client
+			}{
+				{name: "DefaultClient", have: nil},
+				{name: "CustomClient", have: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return nil }}},
+			}
+
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
 					test := NewServiceProviderTest(t)
 					sp := Provider{Store: &Store{
 						IDPMetadata: &saml.EntityDescriptor{},
@@ -58,7 +63,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 						Certificate: test.Certificate,
 						MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 						AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-						HTTPClient:  client,
+						HTTPClient:  tc.have,
 					}}
 					require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&sp).IDPMetadata))
 					spStore(&sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []saml.IndexedEndpoint{{Binding: saml.SOAPBinding, Location: idp.URL}}
@@ -77,7 +82,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 		})
 	}
 
-	t.Run("the client of the caller is not changed", func(t *testing.T) {
+	t.Run("TheClientOfTheCallerIsNotChanged", func(t *testing.T) {
 		client := &http.Client{}
 		test := NewServiceProviderTest(t)
 		sp := Provider{Store: &Store{
@@ -104,18 +109,20 @@ func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
 
 	t.Cleanup(func() { samlcore.MaxSOAPResponseSize = previous })
 
-	for _, tc := range []struct {
-		name    string
-		size    int
-		tooMuch bool
+	testCases := []struct {
+		name     string
+		have     int
+		expected bool
 	}{
-		{"at the limit", 1024, false},
-		{"over the limit", 1025, true},
-		{"far over the limit", 1 << 20, true},
-	} {
+		{"AtTheLimit", 1024, false},
+		{"OverTheLimit", 1025, true},
+		{"FarOverTheLimit", 1 << 20, true},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			idp := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write(bytes.Repeat([]byte(" "), tc.size))
+				_, _ = w.Write(bytes.Repeat([]byte(" "), tc.have))
 			}))
 			idp.Start()
 
@@ -124,7 +131,7 @@ func TestArtifactResolutionLimitsResponseSize(t *testing.T) {
 			require.NotNil(t, err)
 
 			reason := privateError(err)
-			if tc.tooMuch {
+			if tc.expected {
 				assert.ErrorContains(t, reason, "larger than 1024 bytes")
 			} else {
 				assert.False(t, strings.Contains(reason.Error(), "larger than"), reason.Error())
@@ -144,7 +151,7 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 	idp.Start()
 	t.Cleanup(func() { close(release) })
 
-	t.Run("the default client has one", func(t *testing.T) {
+	t.Run("TheDefaultClientHasOne", func(t *testing.T) {
 		sp, req := artifactRequestTo(t, idp.URL)
 		start := time.Now()
 		_, err := sp.ParseResponse(req, nil)
@@ -153,7 +160,7 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 		assert.True(t, time.Since(start) < 5*time.Second)
 	})
 
-	t.Run("the client of the caller decides", func(t *testing.T) {
+	t.Run("TheClientOfTheCallerDecides", func(t *testing.T) {
 		sp, req := artifactRequestTo(t, idp.URL)
 		spConfig(sp).HTTPClient = &http.Client{}
 

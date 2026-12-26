@@ -19,54 +19,63 @@ import (
 )
 
 func TestStartAuthFlowErrorsAreLoggedAndNotSent(t *testing.T) {
-	for name, tc := range map[string]struct {
-		binding string
-		breaks  func(m *Middleware)
-		logged  string
+	testCases := []struct {
+		name        string
+		haveBinding string
+		haveBreaks  func(m *Middleware)
+		expected    string
 	}{
-		"expired metadata": {
-			breaks: func(m *Middleware) {
+		{
+			name: "ExpiredMetadata",
+			haveBreaks: func(m *Middleware) {
 				m.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
-			logged: "expired",
+			expected: "expired",
 		},
-		"no endpoint": {
-			breaks: func(m *Middleware) {
+		{
+			name: "NoEndpoint",
+			haveBreaks: func(m *Middleware) {
 				m.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.IDPSSODescriptors = nil
 			},
-			logged: "no single sign-on service",
+			expected: "no single sign-on service",
 		},
-		"signature method, redirect": {
-			binding: saml.HTTPRedirectBinding,
-			breaks: func(m *Middleware) {
+		{
+			name:        "SignatureMethodRedirect",
+			haveBinding: saml.HTTPRedirectBinding,
+			haveBreaks: func(m *Middleware) {
 				m.ServiceProvider.Config.(*samlsp.Config).SignatureMethod = "urn:secret-method"
 			},
-			logged: "urn:secret-method",
+			expected: "urn:secret-method",
 		},
-		"signature method, post": {
-			binding: saml.HTTPPostBinding,
-			breaks: func(m *Middleware) {
+		{
+			name:        "SignatureMethodPost",
+			haveBinding: saml.HTTPPostBinding,
+			haveBreaks: func(m *Middleware) {
 				m.ServiceProvider.Config.(*samlsp.Config).SignatureMethod = "urn:secret-method"
 			},
-			logged: "urn:secret-method",
+			expected: "urn:secret-method",
 		},
-		"tracker": {
-			breaks: func(m *Middleware) {
+		{
+			name: "Tracker",
+			haveBreaks: func(m *Middleware) {
 				m.RequestTracker = failingRequestTracker{RequestTracker: m.RequestTracker, err: errors.New("secret\nERROR: forged log line")}
 			},
-			logged: `secret\nERROR: forged log line`,
+			expected: `secret\nERROR: forged log line`,
 		},
-		"relay state": {
-			breaks: func(m *Middleware) {
+		{
+			name: "RelayState",
+			haveBreaks: func(m *Middleware) {
 				m.RequestTracker = fixedRequestTracker{RequestTracker: m.RequestTracker, index: strings.Repeat("r", 81)}
 			},
-			logged: "80",
+			expected: "80",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
-			test.Middleware.Binding = tc.binding
-			tc.breaks(test.Middleware)
+			test.Middleware.Binding = tc.haveBinding
+			tc.haveBreaks(test.Middleware)
 
 			w := httptest.NewRecorder()
 			output := captureLog(t, func() {
@@ -76,7 +85,7 @@ func TestStartAuthFlowErrorsAreLoggedAndNotSent(t *testing.T) {
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
 			assert.Equal(t, "Internal Server Error\n", w.Body.String())
 			assert.Empty(t, w.Header().Get("Location"))
-			assert.Contains(t, output, tc.logged)
+			assert.Contains(t, output, tc.expected)
 			assert.Equal(t, 1, strings.Count(output, "\n"), output)
 		})
 	}

@@ -58,14 +58,19 @@ func TestIssuanceResponseExtensionsCheckedOnlyForSSO(t *testing.T) {
 }
 
 func TestIssuanceRefusesInvalidResponseExtensions(t *testing.T) {
-	for name, extensions := range map[string]*saml.ProtocolExtensions{
-		"empty":        {},
-		"no namespace": {Elements: []saml.ExtensionElement{{XMLName: xml.Name{Local: "Hint"}}}},
-		"saml":         {Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: xmlutil.SAMLProtocolNS, Local: "Hint"}}}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have *saml.ProtocolExtensions
+	}{
+		{name: "Empty", have: &saml.ProtocolExtensions{}},
+		{name: "NoNamespace", have: &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Local: "Hint"}}}}},
+		{name: "SAML", have: &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: xmlutil.SAMLProtocolNS, Local: "Hint"}}}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
-			issuanceFor(test, ServiceProviderIssuance{ResponseExtensions: extensions})
+			issuanceFor(test, ServiceProviderIssuance{ResponseExtensions: tc.have})
 
 			logs := &bytes.Buffer{}
 			test.Config().Observer = logObserver(logs)

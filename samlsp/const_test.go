@@ -114,18 +114,18 @@ var issueInstantBounds = []struct {
 	accepted bool
 	err      string
 }{
-	{name: "now", offset: func(time.Duration) time.Duration { return 0 }, accepted: true},
-	{name: "within the maximum age", offset: func(time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay + time.Second }, accepted: true},
-	{name: "older, within the clock skew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew + time.Second }, accepted: true},
-	{name: "older by the clock skew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew }, err: "expired at"},
-	{name: "in the future, at the clock skew", offset: func(skew time.Duration) time.Duration { return skew }, accepted: true},
-	{name: "in the future, beyond the clock skew", offset: func(skew time.Duration) time.Duration { return skew + time.Second }, err: "issued in the future at"},
+	{name: "Now", offset: func(time.Duration) time.Duration { return 0 }, accepted: true},
+	{name: "WithinTheMaximumAge", offset: func(time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay + time.Second }, accepted: true},
+	{name: "OlderWithinTheClockSkew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew + time.Second }, accepted: true},
+	{name: "OlderByTheClockSkew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew }, err: "expired at"},
+	{name: "InTheFutureAtTheClockSkew", offset: func(skew time.Duration) time.Duration { return skew }, accepted: true},
+	{name: "InTheFutureBeyondTheClockSkew", offset: func(skew time.Duration) time.Duration { return skew + time.Second }, err: "issued in the future at"},
 }
 
 var clockSkewSettings = map[string]struct{ setting, skew time.Duration }{
-	"default":      {0, timeutil.DefaultMaxClockSkew},
-	"none":         {-1, 0},
-	"five minutes": {5 * time.Minute, 5 * time.Minute},
+	"Default":     {0, timeutil.DefaultMaxClockSkew},
+	"None":        {-1, 0},
+	"FiveMinutes": {5 * time.Minute, 5 * time.Minute},
 }
 
 var ecdsaTestCurves = []struct {
@@ -184,28 +184,28 @@ var encryptionTestKeys = sync.OnceValue(func() []*rsa.PrivateKey {
 })
 
 var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityProviderTest) *x509.Certificate{
-	"current key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"CurrentKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 		test.Config().DecryptionKeys = []saml.DecryptionKey{previous}
 
 		return current.Certificate
 	},
-	"decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"DecryptionKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 		test.Config().DecryptionKeys = []saml.DecryptionKey{encryptionTestPair(t, 2, "idp"), previous}
 
 		return previous.Certificate
 	},
-	"decryption key without a current key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"DecryptionKeyWithoutACurrentKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		previous := encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 		test.Config().DecryptionKeys = []saml.DecryptionKey{previous}
 
 		return previous.Certificate
 	},
-	"retired signing key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"RetiredSigningKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current := encryptionTestPair(t, 0, "idp")
 		key := encryptionTestKeys()[2]
 		retired := encryptionTestCertificate(t, key, "idp signing", nil)
@@ -215,7 +215,7 @@ var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityPr
 
 		return retired
 	},
-	"opaque decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"OpaqueDecryptionKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, &countingDecrypter{key: encryptionTestKeys()[0]}
 		test.Config().DecryptionKeys = []saml.DecryptionKey{{Certificate: previous.Certificate, Key: &countingDecrypter{key: encryptionTestKeys()[1]}}}
@@ -249,19 +249,19 @@ var (
 )
 
 var encryptedLogoutBindings = map[string]func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status{
-	"redirect": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
+	"Redirect": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
 		r, _ := redirectLogoutRequest(t, &test.SP, mutate)
 		_, response := redirectedLogoutResponse(t, serveSLO(test, r))
 
 		return response.Status
 	},
-	"post": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
+	"Post": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
 		r, _ := postLogoutRequest(t, &test.SP, mutate)
 		_, _, response := postedLogoutResponse(t, serveSLO(test, r))
 
 		return response.Status
 	},
-	"soap": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
+	"SOAP": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
 		r, _ := soapLogoutRequest(t, &test.SP, mutate)
 
 		return soapLogoutResponse(t, serveSOAPLogout(test, r)).Status
@@ -282,7 +282,7 @@ var (
 
 var applyKey = idpTestOpts{
 	apply: func(t *testing.T, test *IdentityProviderTest) {
-		test.Key = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
+		test.Key = mustParsePrivateKey(golden.Get(t, "keys/idp_key.pem"))
 		idpConfig((&test.IDP)).SigningKeys[0].Signer = test.Key
 	},
 }
@@ -371,9 +371,9 @@ var packageStatusErrors = map[string]*saml.StatusError{
 }
 
 var xmlLimitMutations = []xmlLimitMutation{
-	{name: "control", content: "<a><a/></a>"},
-	{name: "too deep", content: strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), err: xmlrv.ErrTooDeep},
-	{name: "too many namespaces", attrs: xmlLimitDeclarations(xmlrv.MaxNamespacesInScope), err: xmlrv.ErrTooManyNamespaces},
+	{name: "Control", content: "<a><a/></a>"},
+	{name: "TooDeep", content: strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), err: xmlrv.ErrTooDeep},
+	{name: "TooManyNamespaces", attrs: xmlLimitDeclarations(xmlrv.MaxNamespacesInScope), err: xmlrv.ErrTooManyNamespaces},
 }
 
 const (
@@ -382,24 +382,24 @@ const (
 )
 
 var messagesToTheIDP = map[string]func(*Provider) (string, error){
-	"AuthnRequest on HTTP-Redirect": func(sp *Provider) (string, error) {
+	"AuthnRequestOnHTTPRedirect": func(sp *Provider) (string, error) {
 		return redirectString(spRedirectAuthenticationRequest(context.Background(), sp, "relay"))
 	},
-	"AuthnRequest on HTTP-POST": func(sp *Provider) (string, error) {
+	"AuthnRequestOnHTTPPost": func(sp *Provider) (string, error) {
 		form, err := spPostAuthenticationRequest(context.Background(), sp, "relay")
 		return string(form), err
 	},
-	"LogoutRequest on HTTP-Redirect": func(sp *Provider) (string, error) {
+	"LogoutRequestOnHTTPRedirect": func(sp *Provider) (string, error) {
 		return redirectString(spRedirectLogoutRequest(context.Background(), sp, "alice", "relay"))
 	},
-	"LogoutRequest on HTTP-POST": func(sp *Provider) (string, error) {
+	"LogoutRequestOnHTTPPost": func(sp *Provider) (string, error) {
 		form, err := spPostLogoutRequest(context.Background(), sp, "alice", "relay")
 		return string(form), err
 	},
-	"LogoutResponse on HTTP-Redirect": func(sp *Provider) (string, error) {
+	"LogoutResponseOnHTTPRedirect": func(sp *Provider) (string, error) {
 		return redirectString(spRedirectLogoutResponse(context.Background(), sp, "id-request", "relay"))
 	},
-	"LogoutResponse on HTTP-POST": func(sp *Provider) (string, error) {
+	"LogoutResponseOnHTTPPost": func(sp *Provider) (string, error) {
 		form, err := spPostLogoutResponse(context.Background(), sp, "id-request", "relay")
 		return string(form), err
 	},
@@ -414,3 +414,5 @@ var testNow = func() time.Time { return time.Now().UTC() }
 var fixtureNow = time.Date(2015, time.December, 1, 1, 57, 9, 0, time.UTC)
 
 var specFormField = regexp.MustCompile(`name="(\w+)"\s+value="([^"]*)"`)
+
+const invalidXMLCharacter = "has a character that XML does not allow, or is not valid UTF-8"

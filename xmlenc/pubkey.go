@@ -107,7 +107,7 @@ func decryptOAEP(e RSA, privKey crypto.Decrypter, ciphertext []byte) ([]byte, er
 
 // rsaRecipient returns the RSA public key that recipient is, and the certificate that holds it if it is one. A key
 // longer than rsakey.MaximumSize is not encrypted to.
-func rsaRecipient(recipient interface{}) (*x509.Certificate, *rsa.PublicKey, error) {
+func rsaRecipient(recipient any) (*x509.Certificate, *rsa.PublicKey, error) {
 	switch k := recipient.(type) {
 	case *x509.Certificate:
 		if k == nil {
@@ -143,7 +143,7 @@ func rsaRecipient(recipient interface{}) (*x509.Certificate, *rsa.PublicKey, err
 // one, or a bare *[rsa.PublicKey]. The KeyInfo of the EncryptedKey identifies the key in the form it was given, so
 // that whoever holds it can tell which of its keys is meant: by the X509Certificate, or for a bare key by its
 // KeyValue with an RSAKeyValue (XML Signature §4.4.2.2), as there is no certificate to name it by.
-func (e RSA) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*etree.Element, error) {
+func (e RSA) Encrypt(recipient any, plaintext []byte, nonce []byte) (*etree.Element, error) {
 	cert, pubKey, err := rsaRecipient(recipient)
 	if err != nil {
 		return nil, err
@@ -237,7 +237,7 @@ func (e RSA) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*et
 
 // Decrypt implements Decryptor. `key` must be an *[rsa.PrivateKey], or another [crypto.Decrypter] whose public
 // key is an *[rsa.PublicKey].
-func (e RSA) Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, error) {
+func (e RSA) Decrypt(key any, ciphertextEl *etree.Element) ([]byte, error) {
 	rsaKey, err := validateRSAKeyIfPresent(key, ciphertextEl)
 	if err != nil {
 		return nil, err

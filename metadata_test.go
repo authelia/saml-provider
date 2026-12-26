@@ -18,7 +18,7 @@ import (
 )
 
 func TestCanParseMetadata(t *testing.T) {
-	buf := golden.Get(t, "TestCanParseMetadata_metadata.xml")
+	buf := golden.Get(t, "metadata/sp_parse.xml")
 
 	metadata := EntityDescriptor{}
 	err := xml.Unmarshal(buf, &metadata)
@@ -37,14 +37,10 @@ func TestCanParseMetadata(t *testing.T) {
 		CacheDuration: "PT1H",
 		SPSSODescriptors: []SPSSODescriptor{
 			{
-				XMLName: xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:metadata", Local: "SPSSODescriptor"},
-				SSODescriptor: SSODescriptor{
-					RoleDescriptor: RoleDescriptor{
-						ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-					},
-				},
-				AuthnRequestsSigned:  &False,
-				WantAssertionsSigned: &False,
+				XMLName:                    xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:metadata", Local: "SPSSODescriptor"},
+				ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+				AuthnRequestsSigned:        &False,
+				WantAssertionsSigned:       &False,
 				AssertionConsumerServices: []IndexedEndpoint{
 					{
 						Binding:   "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
@@ -60,32 +56,24 @@ func TestCanParseMetadata(t *testing.T) {
 						ServiceNames: []LocalizedName{{Lang: "en", Value: "Required attributes"}},
 						RequestedAttributes: []RequestedAttribute{
 							{
-								Attribute: Attribute{
-									FriendlyName: "Email address",
-									Name:         "email",
-									NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
-								},
+								FriendlyName: "Email address",
+								Name:         "email",
+								NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
 							},
 							{
-								Attribute: Attribute{
-									FriendlyName: "Full name",
-									Name:         "name",
-									NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
-								},
+								FriendlyName: "Full name",
+								Name:         "name",
+								NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
 							},
 							{
-								Attribute: Attribute{
-									FriendlyName: "Given name",
-									Name:         "first_name",
-									NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
-								},
+								FriendlyName: "Given name",
+								Name:         "first_name",
+								NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
 							},
 							{
-								Attribute: Attribute{
-									FriendlyName: "Family name",
-									Name:         "last_name",
-									NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
-								},
+								FriendlyName: "Family name",
+								Name:         "last_name",
+								NameFormat:   "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
 							},
 						},
 					},
@@ -106,19 +94,17 @@ func TestCanProduceSPMetadata(t *testing.T) {
 		CacheDuration: "PT1H",
 		SPSSODescriptors: []SPSSODescriptor{
 			{
-				AuthnRequestsSigned:  &AuthnRequestsSigned,
-				WantAssertionsSigned: &WantAssertionsSigned,
-				SSODescriptor: SSODescriptor{
-					RoleDescriptor: RoleDescriptor{
-						ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-						KeyDescriptors: []KeyDescriptor{
-							{
-								Use: "encryption",
-								KeyInfo: KeyInfo{
-									X509Data: X509Data{
-										X509Certificates: []X509Certificate{
-											{
-												Data: `MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UE
+				AuthnRequestsSigned:        &AuthnRequestsSigned,
+				WantAssertionsSigned:       &WantAssertionsSigned,
+				ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+				KeyDescriptors: []KeyDescriptor{
+					{
+						Use: "encryption",
+						KeyInfo: KeyInfo{
+							X509Data: X509Data{
+								X509Certificates: []X509Certificate{
+									{
+										Data: `MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UE
 CAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoX
 DTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28x
 EjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308
@@ -127,39 +113,37 @@ SPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gf
 nqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90Dv
 TLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+
 cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ==`,
-											},
-										},
-									},
-								},
-							},
-							{
-								Use: "signing",
-								KeyInfo: KeyInfo{
-									X509Data: X509Data{
-										X509Certificates: []X509Certificate{
-											{
-												Data: `MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UE
-CAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoX
-DTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28x
-EjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308
-kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTv
-SPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gf
-nqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90Dv
-TLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+
-cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ==`,
-											},
-										},
 									},
 								},
 							},
 						},
 					},
-
-					SingleLogoutServices: []Endpoint{{
-						Binding:  "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect",
-						Location: "http://localhost:5000/e087a985171710fb9fb30f30f41384f9/saml2/ls/",
-					}},
+					{
+						Use: "signing",
+						KeyInfo: KeyInfo{
+							X509Data: X509Data{
+								X509Certificates: []X509Certificate{
+									{
+										Data: `MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UE
+CAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoX
+DTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28x
+EjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308
+kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTv
+SPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gf
+nqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90Dv
+TLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+
+cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ==`,
+									},
+								},
+							},
+						},
+					},
 				},
+
+				SingleLogoutServices: []Endpoint{{
+					Binding:  "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect",
+					Location: "http://localhost:5000/e087a985171710fb9fb30f30f41384f9/saml2/ls/",
+				}},
 
 				AssertionConsumerServices: []IndexedEndpoint{{
 					Binding:  "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
@@ -172,11 +156,11 @@ cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ==`,
 
 	buf, err := xml.MarshalIndent(metadata, "", "  ")
 	assert.NoError(t, err)
-	golden.Assert(t, string(buf), "TestCanProduceSPMetadata_expected")
+	golden.Assert(t, string(buf), "metadata/sp_produce.xml")
 }
 
 func TestMetadataValidatesUrlSchemeForProtocolBinding(t *testing.T) {
-	buf := golden.Get(t, "TestMetadataValidatesUrlSchemeForProtocolBinding_metadata.xml")
+	buf := golden.Get(t, "metadata/sp_invalid_url_scheme.xml")
 
 	metadata := EntityDescriptor{}
 	err := xml.Unmarshal(buf, &metadata)
@@ -285,20 +269,20 @@ func TestKeyInfoRoundTrips(t *testing.T) {
 		exponent = "AQAB"
 	)
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		in       string
 		expected KeyInfo
 		out      string
 	}{
 		{
-			name:     "key name only",
+			name:     "KeyNameOnly",
 			in:       `<ds:KeyName>ServiceProvider.com Encrypt Key</ds:KeyName>`,
 			expected: KeyInfo{KeyNames: []string{"ServiceProvider.com Encrypt Key"}},
 			out:      `<KeyName xmlns="http://www.w3.org/2000/09/xmldsig#">ServiceProvider.com Encrypt Key</KeyName>`,
 		},
 		{
-			name: "key value only",
+			name: "KeyValueOnly",
 			in:   `<ds:KeyValue><ds:RSAKeyValue><ds:Modulus>` + modulus + `</ds:Modulus><ds:Exponent>` + exponent + `</ds:Exponent></ds:RSAKeyValue></ds:KeyValue>`,
 			expected: KeyInfo{KeyValues: []KeyValue{{RSAKeyValue: &RSAKeyValue{
 				Modulus:  modulus,
@@ -309,7 +293,7 @@ func TestKeyInfoRoundTrips(t *testing.T) {
 				`<Exponent xmlns="http://www.w3.org/2000/09/xmldsig#">` + exponent + `</Exponent></RSAKeyValue></KeyValue>`,
 		},
 		{
-			name: "every representation, in another order",
+			name: "EveryRepresentationInAnotherOrder",
 			in: `<ds:X509Data><ds:X509Certificate>MIIB</ds:X509Certificate></ds:X509Data>` +
 				`<ds:KeyValue><ds:RSAKeyValue><ds:Modulus>` + modulus + `</ds:Modulus><ds:Exponent>` + exponent + `</ds:Exponent></ds:RSAKeyValue></ds:KeyValue>` +
 				`<ds:KeyName>one</ds:KeyName><ds:KeyName>two</ds:KeyName>`,
@@ -325,17 +309,19 @@ func TestKeyInfoRoundTrips(t *testing.T) {
 				`<X509Data xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Certificate xmlns="http://www.w3.org/2000/09/xmldsig#">MIIB</X509Certificate></X509Data>`,
 		},
 		{
-			name: "key value that is not RSA",
+			name: "KeyValueThatIsNotRSA",
 			in: `<ds:KeyName>ec</ds:KeyName><ds:KeyValue><dsig11:ECKeyValue xmlns:dsig11="http://www.w3.org/2009/xmldsig11#">` +
 				`<dsig11:NamedCurve URI="urn:oid:1.2.840.10045.3.1.7"/><dsig11:PublicKey>BA==</dsig11:PublicKey></dsig11:ECKeyValue></ds:KeyValue>`,
 			expected: KeyInfo{KeyNames: []string{"ec"}, KeyValues: []KeyValue{{}}},
 			out:      `<KeyName xmlns="http://www.w3.org/2000/09/xmldsig#">ec</KeyName>`,
 		},
 		{
-			name:     "nothing",
+			name:     "Nothing",
 			expected: KeyInfo{},
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			in := `<KeyDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" use="encryption">` +
 				`<ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">` + tc.in + `</ds:KeyInfo></KeyDescriptor>`
@@ -388,21 +374,24 @@ func TestRSAKeyValuePublicKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, key.Equal(parsed))
 
-	for name, tc := range map[string]struct {
-		value RSAKeyValue
-		err   string
+	testCases := []struct {
+		name     string
+		have     RSAKeyValue
+		expected string
 	}{
-		"modulus that is not base64":  {RSAKeyValue{Modulus: "!!!", Exponent: "AQAB"}, "Modulus"},
-		"exponent that is not base64": {RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus, Exponent: "!!!"}, "Exponent"},
-		"no modulus":                  {RSAKeyValue{Exponent: "AQAB"}, "Modulus"},
-		"zero modulus":                {RSAKeyValue{Modulus: "AA==", Exponent: "AQAB"}, "Modulus"},
-		"no exponent":                 {RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus}, "Exponent"},
-		"exponent of one":             {RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus, Exponent: "AQ=="}, "Exponent"},
-		"exponent that is too large":  {RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus, Exponent: "AQAAAAAAAAAB"}, "Exponent"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			parsed, err := tc.value.PublicKey()
-			assert.ErrorContains(t, err, tc.err)
+		{"ModulusThatIsNotBase64", RSAKeyValue{Modulus: "!!!", Exponent: "AQAB"}, "Modulus"},
+		{"ExponentThatIsNotBase64", RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus, Exponent: "!!!"}, "Exponent"},
+		{"NoModulus", RSAKeyValue{Exponent: "AQAB"}, "Modulus"},
+		{"ZeroModulus", RSAKeyValue{Modulus: "AA==", Exponent: "AQAB"}, "Modulus"},
+		{"NoExponent", RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus}, "Exponent"},
+		{"ExponentOfOne", RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus, Exponent: "AQ=="}, "Exponent"},
+		{"ExponentThatIsTooLarge", RSAKeyValue{Modulus: keyValue.RSAKeyValue.Modulus, Exponent: "AQAAAAAAAAAB"}, "Exponent"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := tc.have.PublicKey()
+			assert.ErrorContains(t, err, tc.expected)
 			assert.Nil(t, parsed)
 		})
 	}

@@ -60,7 +60,7 @@ func TestXMLSec1VerifiesResponseWithLineBreaks(t *testing.T) {
 
 	test := lineBreakIDP(t)
 	path := filepath.Join(t.TempDir(), "response.xml")
-	require.NoError(t, os.WriteFile(path, []byte(lineBreakMessages["Response on HTTP-POST"](t, test)), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(lineBreakMessages["ResponseOnHTTPPost"](t, test)), 0o600))
 
 	certPath := filepath.Join(t.TempDir(), "cert.pem")
 	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: test.Config().SigningKeys[0].Certificate.Raw}), 0o600))
@@ -71,17 +71,22 @@ func TestXMLSec1VerifiesResponseWithLineBreaks(t *testing.T) {
 }
 
 func TestServiceProviderReadsLineBreaksOfAnAttribute(t *testing.T) {
-	for name, encrypted := range map[string]bool{"encrypted": true, "not encrypted": false} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "Encrypted", have: true}, {name: "NotEncrypted", have: false}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := lineBreakIDP(t)
-			req := lineBreakAuthnRequest(t, test, encrypted)
+			req := lineBreakAuthnRequest(t, test, tc.have)
 
 			form, err := req.PostBinding()
 			require.NoError(t, err)
 
 			message, err := base64.StdEncoding.DecodeString(form.SAMLResponse)
 			require.NoError(t, err)
-			assert.Equal(t, encrypted, strings.Contains(string(message), "EncryptedAssertion"))
+			assert.Equal(t, tc.have, strings.Contains(string(message), "EncryptedAssertion"))
 
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), message, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, privateError(err))
@@ -152,7 +157,7 @@ func TestAssertionURIKeepsLineBreaks(t *testing.T) {
 
 func TestVerifiedMetadataKeepsLineBreaks(t *testing.T) {
 	test := lineBreakIDP(t)
-	signed := lineBreakMessages["metadata"](t, test)
+	signed := lineBreakMessages["Metadata"](t, test)
 
 	verified, err := (&saml.MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{test.Config().SigningKeys[0].Certificate}}).Verify([]byte(signed))
 	require.NoError(t, err)

@@ -19,22 +19,27 @@ import (
 func TestDefaultObserverLogs(t *testing.T) {
 	logged := captureDefaultLog(t)
 
-	for _, tc := range []struct {
-		event saml.Event
-		level string
+	testCases := []struct {
+		name     string
+		have     saml.Event
+		expected string
 	}{
-		{RequestState{}.Event(saml.EventSSO, nil), "level=INFO"},
-		{RequestState{}.Warning(saml.EventStore, errors.New("boom")), "level=WARN"},
-		{RequestState{}.Event(saml.EventSSO, saml.ErrRequestDenied.WithDebug("evil\nline")), "level=WARN"},
-		{RequestState{}.Event(saml.EventSSO, errors.New("boom")), "level=ERROR"},
-	} {
-		logged.Reset()
+		{"Success", RequestState{}.Event(saml.EventSSO, nil), "level=INFO"},
+		{"Warning", RequestState{}.Warning(saml.EventStore, errors.New("boom")), "level=WARN"},
+		{"Refusal", RequestState{}.Event(saml.EventSSO, saml.ErrRequestDenied.WithDebug("evil\nline")), "level=WARN"},
+		{"Failure", RequestState{}.Event(saml.EventSSO, errors.New("boom")), "level=ERROR"},
+	}
 
-		Observe(context.Background(), nil, nil, tc.event)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			logged.Reset()
 
-		assert.Contains(t, logged.String(), tc.level)
-		assert.Contains(t, logged.String(), "saml.kind="+string(tc.event.Kind))
-		assert.Equal(t, strings.Count(logged.String(), "\n"), 1, logged.String())
+			Observe(context.Background(), nil, nil, tc.have)
+
+			assert.Contains(t, logged.String(), tc.expected)
+			assert.Contains(t, logged.String(), "saml.kind="+string(tc.have.Kind))
+			assert.Equal(t, strings.Count(logged.String(), "\n"), 1, logged.String())
+		})
 	}
 }
 
@@ -74,21 +79,29 @@ func TestObserverFuncAndRecordingObserver(t *testing.T) {
 func TestVersionError(t *testing.T) {
 	require.NoError(t, VersionError("2.0"))
 
-	for version, expected := range map[string]*saml.StatusError{
-		"3.0":  saml.ErrRequestVersionTooHigh,
-		"1.1":  saml.ErrRequestVersionTooLow,
-		"2.1":  saml.ErrVersionMismatch,
-		"2":    saml.ErrVersionMismatch,
-		"x.0":  saml.ErrVersionMismatch,
-		"2.x":  saml.ErrVersionMismatch,
-		"":     saml.ErrVersionMismatch,
-		"\n.0": saml.ErrVersionMismatch,
-	} {
-		err := VersionError(version)
+	testCases := []struct {
+		name     string
+		have     string
+		expected *saml.StatusError
+	}{
+		{"TooHigh", "3.0", saml.ErrRequestVersionTooHigh},
+		{"TooLow", "1.1", saml.ErrRequestVersionTooLow},
+		{"UnknownMinor", "2.1", saml.ErrVersionMismatch},
+		{"NoMinor", "2", saml.ErrVersionMismatch},
+		{"MajorIsNotANumber", "x.0", saml.ErrVersionMismatch},
+		{"MinorIsNotANumber", "2.x", saml.ErrVersionMismatch},
+		{"Empty", "", saml.ErrVersionMismatch},
+		{"LineFeed", "\n.0", saml.ErrVersionMismatch},
+	}
 
-		assert.True(t, errors.Is(err, expected), "%q: %v", version, err)
-		assert.Equal(t, saml.ToStatusError(err).TopLevelField, saml.StatusVersionMismatch)
-		assert.Contains(t, saml.ToStatusError(err).Debug(), version)
-		assert.False(t, strings.Contains(err.Error(), "\n"))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := VersionError(tc.have)
+
+			assert.ErrorIs(t, err, tc.expected)
+			assert.Equal(t, saml.ToStatusError(err).TopLevelField, saml.StatusVersionMismatch)
+			assert.Contains(t, saml.ToStatusError(err).Debug(), tc.have)
+			assert.NotContains(t, err.Error(), "\n")
+		})
 	}
 }

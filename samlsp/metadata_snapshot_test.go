@@ -75,14 +75,19 @@ func TestServiceProviderRefusesToSendAMessageWithoutAnEndpoint(t *testing.T) {
 }
 
 func TestMetadataSourceDoesNotDisclosePasswords(t *testing.T) {
-	for name, location := range map[string]string{
-		"refused":        "http://user:" + metadataURLWord + "@127.0.0.1:1/metadata",
-		"another host":   "https://user:" + metadataURLWord + "@127.0.0.1:1/metadata",
-		"not a URL":      "https://user:" + metadataURLWord + "@127.0.0.1:port/metadata",
-		"without scheme": "user:" + metadataURLWord + "@127.0.0.1/metadata",
-	} {
-		t.Run(name, func(t *testing.T) {
-			resolver, err := NewIdentityProviderMetadataResolver(IdentityProviderMetadataResolverOptions{URL: location})
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Refused", have: "http://user:" + metadataURLWord + "@127.0.0.1:1/metadata"},
+		{name: "AnotherHost", have: "https://user:" + metadataURLWord + "@127.0.0.1:1/metadata"},
+		{name: "NotAURL", have: "https://user:" + metadataURLWord + "@127.0.0.1:port/metadata"},
+		{name: "WithoutScheme", have: "user:" + metadataURLWord + "@127.0.0.1/metadata"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resolver, err := NewIdentityProviderMetadataResolver(IdentityProviderMetadataResolverOptions{URL: tc.have})
 			if err == nil {
 				err = resolver.Refresh(context.Background())
 

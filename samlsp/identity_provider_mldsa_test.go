@@ -17,15 +17,6 @@ import (
 	"authelia.com/provider/saml/samlidp"
 )
 
-func mldsaTestKey(t *testing.T, parameters mldsa.Parameters) (*mldsa.PrivateKey, *x509.Certificate) {
-	t.Helper()
-
-	key, err := mldsa.GenerateKey(parameters)
-	require.NoError(t, err)
-
-	return key, testcert.New(t, key, testcert.CommonName("ml-dsa"))
-}
-
 func TestServiceProviderMLDSAKeyNeedsSignatureMethod(t *testing.T) {
 	for _, parameters := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
 		key, certificate := mldsaTestKey(t, parameters)
@@ -48,37 +39,43 @@ func TestServiceProviderMLDSAKeyNeedsSignatureMethod(t *testing.T) {
 }
 
 func TestIDPSignsWithMLDSAOnlyForServiceProviderThatListsIt(t *testing.T) {
-	for name, tc := range map[string]struct {
-		listed   []saml.SigningMethod
-		issuance samlidp.ServiceProviderIssuance
-		key      string
-		method   string
-		digest   string
+	testCases := []struct {
+		name         string
+		haveListed   []saml.SigningMethod
+		haveIssuance samlidp.ServiceProviderIssuance
+		haveKey      string
+		haveMethod   string
+		expected     string
 	}{
-		"nothing listed": {key: "rsa", method: dsig.RSASHA256SignatureMethod, digest: dsig.SHA256DigestMethod},
-		"another listed": {listed: signingMethods(dsig.ECDSASHA256SignatureMethod), key: "ecdsa", method: dsig.ECDSASHA256SignatureMethod, digest: dsig.SHA256DigestMethod},
-		"another parameter set listed": {
-			listed: signingMethods(dsig.MLDSA44SignatureMethod, dsig.RSASHA256SignatureMethod),
-			key:    "rsa", method: dsig.RSASHA256SignatureMethod, digest: dsig.SHA256DigestMethod,
+		{name: "NothingListed", haveKey: "rsa", haveMethod: dsig.RSASHA256SignatureMethod, expected: dsig.SHA256DigestMethod},
+		{name: "AnotherListed", haveListed: signingMethods(dsig.ECDSASHA256SignatureMethod), haveKey: "ecdsa", haveMethod: dsig.ECDSASHA256SignatureMethod, expected: dsig.SHA256DigestMethod},
+		{
+			name:       "AnotherParameterSetListed",
+			haveListed: signingMethods(dsig.MLDSA44SignatureMethod, dsig.RSASHA256SignatureMethod),
+			haveKey:    "rsa", haveMethod: dsig.RSASHA256SignatureMethod, expected: dsig.SHA256DigestMethod,
 		},
-		"listed": {
-			listed: signingMethods(dsig.MLDSA65SignatureMethod, dsig.RSASHA256SignatureMethod),
-			key:    "ml-dsa", method: dsig.MLDSA65SignatureMethod, digest: dsig.SHA384DigestMethod,
+		{
+			name:       "Listed",
+			haveListed: signingMethods(dsig.MLDSA65SignatureMethod, dsig.RSASHA256SignatureMethod),
+			haveKey:    "ml-dsa", haveMethod: dsig.MLDSA65SignatureMethod, expected: dsig.SHA384DigestMethod,
 		},
-		"chosen by the policy": {
-			issuance: samlidp.ServiceProviderIssuance{SigningKeyID: "ml-dsa"},
-			key:      "ml-dsa", method: dsig.MLDSA65SignatureMethod, digest: dsig.SHA384DigestMethod,
+		{
+			name:         "ChosenByThePolicy",
+			haveIssuance: samlidp.ServiceProviderIssuance{SigningKeyID: "ml-dsa"},
+			haveKey:      "ml-dsa", haveMethod: dsig.MLDSA65SignatureMethod, expected: dsig.SHA384DigestMethod,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signingKeysTestIDP(t)
 			key, certificate := mldsaTestKey(t, mldsa.MLDSA65())
 			test.Config().SigningKeys = append(test.Config().SigningKeys, saml.SigningKey{ID: "ml-dsa", Signer: key, Certificate: certificate})
 			require.NoError(t, test.IDP.CheckSigningKeys(context.Background()))
 
-			issuanceFor(test, tc.issuance)
+			issuanceFor(test, tc.haveIssuance)
 			issuanceMetadata(test, func(descriptor *saml.SPSSODescriptor) {
-				descriptor.Extensions = &saml.Extensions{SigningMethods: tc.listed}
+				descriptor.Extensions = &saml.Extensions{SigningMethods: tc.haveListed}
 			})
 
 			responseEl, responseXML, id := issuanceSSO(t, test)
@@ -86,23 +83,31 @@ func TestIDPSignsWithMLDSAOnlyForServiceProviderThatListsIt(t *testing.T) {
 
 			for _, signature := range []*etree.Element{response, assertion} {
 				method, digest := issuanceAlgorithms(t, signature)
-				assert.Equal(t, tc.method, method)
-				assert.Equal(t, tc.digest, digest)
+				assert.Equal(t, tc.haveMethod, method)
+				assert.Equal(t, tc.expected, digest)
 			}
 
-			expected := signingKeyCertificate(t, test, tc.key)
+			expected := signingKeyCertificate(t, test, tc.haveKey)
 			useIdentityProviderKeys(&test.SP, expected)
 			spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = true
 
-			// A service provider doesn't accept ML-DSA either, unless it lists it.
-			if tc.key == "ml-dsa" {
+			if tc.haveKey == "ml-dsa" {
 				spConfig(&test.SP).SignatureMethods = nil
 				_, err := test.SP.ParseXMLResponse(context.Background(), responseXML, []string{id}, spConfig(&test.SP).AcsURL)
 				require.Error(t, err)
 			}
 
-			spConfig(&test.SP).SignatureMethods = []string{tc.method}
+			spConfig(&test.SP).SignatureMethods = []string{tc.haveMethod}
 			issuanceAccept(t, &test.SP, responseXML, []string{id})
 		})
 	}
+}
+
+func mldsaTestKey(t *testing.T, parameters mldsa.Parameters) (*mldsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+
+	key, err := mldsa.GenerateKey(parameters)
+	require.NoError(t, err)
+
+	return key, testcert.New(t, key, testcert.CommonName("ml-dsa"))
 }

@@ -29,7 +29,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 
 			return err == nil
 		},
-		"AuthnRequest over ECP": func(t *testing.T, issueInstant time.Time) bool {
+		"AuthnRequestOverECP": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := ecpTestIDP(t, nil)
 			w, _ := serveECP(t, test, func(r *saml.AuthnRequest) { r.IssueInstant = saml.RelaxedTime{Time: issueInstant} })
 
@@ -42,7 +42,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 
 			return status(response.Status)
 		},
-		"LogoutRequest over SOAP": func(t *testing.T, issueInstant time.Time) bool {
+		"LogoutRequestOverSOAP": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := soapLogoutTestIDP(t)
 			r, _ := soapLogoutRequest(t, &test.SP, func(r *saml.LogoutRequest) { r.IssueInstant = saml.RelaxedTime{Time: issueInstant} })
 
@@ -65,7 +65,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 		},
 		"ManageNameIDRequest": func(t *testing.T, issueInstant time.Time) bool {
 			test, _ := manageNameIDTestIDP(t)
-			result := manageNameIDBindings["soap"](t, test, manageNameIDOptions{mutate: func(r *saml.ManageNameIDRequest) { r.IssueInstant = saml.RelaxedTime{Time: issueInstant} }})
+			result := manageNameIDBindings["SOAP"](t, test, manageNameIDOptions{mutate: func(r *saml.ManageNameIDRequest) { r.IssueInstant = saml.RelaxedTime{Time: issueInstant} }})
 			require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 
 			return status(result.Response.Status)
@@ -199,7 +199,7 @@ func TestIDPMaxClockSkew(t *testing.T) {
 			}
 
 			for _, bound := range issueInstantBounds {
-				if tc.skew == 0 && bound.name == "older, within the clock skew" {
+				if tc.skew == 0 && bound.name == "OlderWithinTheClockSkew" {
 					continue
 				}
 
@@ -229,13 +229,18 @@ func TestIDPMaxClockSkew(t *testing.T) {
 }
 
 func TestMetadataMaxClockSkew(t *testing.T) {
-	for name, tc := range map[string]struct{ resolver, verifier, expected time.Duration }{
-		"neither":  {0, 0, 0},
-		"resolver": {time.Minute, 0, time.Minute},
-		"none":     {-1, 0, -1},
-		"verifier": {time.Minute, time.Hour, time.Hour},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name                         string
+		resolver, verifier, expected time.Duration
+	}{
+		{"Neither", 0, 0, 0},
+		{"Resolver", time.Minute, 0, time.Minute},
+		{"None", -1, 0, -1},
+		{"Verifier", time.Minute, time.Hour, time.Hour},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			verifier := &saml.MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{{}}, MaxClockSkew: tc.verifier}
 
 			r, err := NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{

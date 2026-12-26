@@ -11,14 +11,9 @@ import (
 	"crypto/ecdh"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // required for protocol support
 	"crypto/sha256"
 	"crypto/sha512"
-	"crypto/x509"
-	"encoding/pem"
-	"errors"
-	"fmt"
 	"sync"
 
 	//nolint:staticcheck,gosec // We should support this for legacy reasons.
@@ -54,21 +49,6 @@ var (
 		cipher:    des.NewTripleDESCipher,
 	}
 )
-
-// ErrDecryptionFailed is returned for a ciphertext which does not decrypt to an acceptable plaintext: one in CBC
-// mode whose padding is not valid, or one in GCM mode which fails authentication. It carries no detail, so that a
-// caller which also rejects plaintext it can't parse, as the saml package does for CBC, can report that with the
-// same error, and a sender of modified ciphertexts can't tell the failures apart.
-//
-// CBC doesn't protect the integrity of what it encrypts, and remains malleable whatever the padding check: the
-// attacks on XML Encryption of Jager and Somorovsky (2011) need only learn whether a modified ciphertext decrypts
-// to well-formed XML. A CBC ciphertext must only be decrypted when a signature or the peer vouches for it, and
-// GCM should be used wherever the sender supports it.
-var ErrDecryptionFailed = errors.New("xmlenc: decryption failed")
-
-// ErrIncorrectTag is returned when Decrypt is passed an element which
-// is neither an EncryptedType nor an EncryptedKey.
-var ErrIncorrectTag = fmt.Errorf("tag must be an EncryptedType or EncryptedKey")
 
 var (
 	// SHA1 implements the SHA-1 digest method (which is considered insecure).
@@ -150,34 +130,6 @@ var namedCurves = []namedCurve{
 	{ecdh.P384(), elliptic.P384(), "urn:oid:1.3.132.0.34"},
 	{ecdh.P521(), elliptic.P521(), "urn:oid:1.3.132.0.35"},
 }
-
-var testKey = func() *rsa.PrivateKey {
-	//nolint:gosec
-	const keyStr = `-----BEGIN RSA PRIVATE KEY-----
-MIICXQIBAAKBgQDkXTUsWzRVpUHjbDpWCfYDfXmQ/q4LkaioZoTpu4ut1Q3eQC5t
-gD14agJhgT8yzeY5S/YNlwCyuVkjuFyoyTHFX2IOPpz7jnh4KnQ+B1IH9fY/+kmk
-zHJgxSUDJsdUMPgGpKt5hnEn7ziXAWXLc2udFbnHwhi9TXXwRHGi9wZ4YwIDAQAB
-AoGBALNTnlXeqRI4W61DZ+v4ln/XIIeD9xiOoWrcVrNU2zL+g41ryQmkEqFkXcpD
-vGUg2xFTXTz+v0WZ1y39sIW6uKFRYUfaNsF6iVfGAyx1VWK/jgtPnCWDQy26Eby0
-BqpbZRy1a6MLYVEG/5bvZE01CDV4XttpTrNX91WWcYGduJxBAkEA6ED1ZOqIzBpu
-c2KAo+bWmroCH8+cSDk0gVq6bnRB+EEhRCmo/VgvndWLxfexdGmDIOAIisB06N5a
-GzBSCaEY/QJBAPu2cNvuuBNLwrlxPCwOEpIHYT4gJq8UMtg6O6N+u++nYCGhK6uo
-VCmrKY+UewyNIcsLZF0jsNI2qJjiU1vQxN8CQQDfQJnigMQwlfO3/Ga1po6Buu2R
-0IpkroB3G1R8GkrTrR+iGv2zUdKrwHsUOC2fPlFrB4+OeMOomRw6aG9jjDStAkB1
-ztiZhuvuVAoKIv5HnDqC0CNqIUAZtzlozDB3f+xT6SFr+/Plfn4Nlod4JMVGhZNo
-ZaeOlBLBAEX+cAcVtOs/AkBicZOAPv84ABmFfyhXhYaAuacaJLq//jg+t+URUOg+
-XZS9naRmawEQxOkZQVoMeKgvu05+V4MniFqdQBINIkr5
------END RSA PRIVATE KEY-----`
-
-	b, _ := pem.Decode([]byte(keyStr))
-
-	k, err := x509.ParsePKCS1PrivateKey(b.Bytes)
-	if err != nil {
-		panic(err)
-	}
-
-	return k
-}()
 
 var (
 	// AES128GCM implements AES128-GCM mode for encryption and decryption.
@@ -268,4 +220,21 @@ var (
 	registryMutex sync.RWMutex
 	decrypters    = map[string]Decrypter{}
 	digestMethods = map[string]DigestMethod{}
+)
+
+// The identifiers of ML-KEM (FIPS 203) from draft-eastlake-rfc9231bis-xmlsec-uris-12 §3.6.9, an individual
+// Internet-Draft. They may change. ML-KEM-512, which the draft names too, isn't supported, as crypto/mlkem isn't.
+const (
+	MLKEM768Algorithm  = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768"
+	MLKEM1024Algorithm = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024"
+)
+
+const (
+	namespaceHKDF       = "http://www.w3.org/2021/04/xmldsig-more#"
+	algorithmHKDF       = namespaceHKDF + "hkdf"
+	algorithmHMACSHA384 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha384"
+
+	// mlkemInfoLabel begins the info of the HKDF. It is that of the only other implementation there is to
+	// interoperate with, github.com/crewjam/saml, which decrypts nothing with another.
+	mlkemInfoLabel = "github.com/crewjam/saml/xmlenc experimental ML-KEM 1"
 )

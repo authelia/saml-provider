@@ -60,7 +60,7 @@ func TestHTTPErrorHandler(t *testing.T) {
 }
 
 func TestServeSSOReportsOneEvent(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
+	t.Run("Success", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		useSession(test)
 
@@ -78,7 +78,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		assert.False(t, event.Verified)
 	})
 
-	t.Run("signed", func(t *testing.T) {
+	t.Run("Signed", func(t *testing.T) {
 		test := signatureTestIDP(t)
 		useSession(test)
 
@@ -90,7 +90,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		assert.True(t, event.Verified)
 	})
 
-	t.Run("login form", func(t *testing.T) {
+	t.Run("LoginForm", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().SessionProvider = &mockSessionProvider{
 			GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, _ *AuthnRequest) *saml.Session {
@@ -105,7 +105,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		assert.Len(t, test.Events.Events(), 0)
 	})
 
-	t.Run("refused by the assertion maker", func(t *testing.T) {
+	t.Run("RefusedByTheAssertionMaker", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		useSession(test)
 
@@ -123,7 +123,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		assert.Contains(t, event.Err.Debug(), hostileMarker)
 	})
 
-	t.Run("idp initiated", func(t *testing.T) {
+	t.Run("IDPInitiated", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		useSession(test)
 
@@ -150,7 +150,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 }
 
 func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
-	t.Run("logout", func(t *testing.T) {
+	t.Run("Logout", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		test.Config().Observer = test.Events
 		test.Config().ExposeDebug = true
@@ -177,7 +177,7 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 		assert.False(t, event.Verified)
 	})
 
-	t.Run("logout of a verified requester", func(t *testing.T) {
+	t.Run("LogoutOfAVerifiedRequester", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		test.Config().Observer = test.Events
 		test.Config().ExposeDebug = true
@@ -356,28 +356,31 @@ func TestFrontChannelServicesAnswerMalformedRequestsWithHTTP(t *testing.T) {
 
 	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString([]byte("<" + hostileMarker))}}
 
-	for name, tc := range map[string]struct {
-		serve http.HandlerFunc
-		kind  saml.EventKind
+	testCases := []struct {
+		name     string
+		have     http.HandlerFunc
+		expected saml.EventKind
 	}{
-		"sso":                {test.IDP.ServeSSO, saml.EventSSO},
-		"slo":                {test.IDP.ServeSLO, saml.EventLogout},
-		"name id management": {test.IDP.ServeManageNameID, saml.EventNameIDManagement},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"SSO", test.IDP.ServeSSO, saml.EventSSO},
+		{"SLO", test.IDP.ServeSLO, saml.EventLogout},
+		{"NameIDManagement", test.IDP.ServeManageNameID, saml.EventNameIDManagement},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test.Events.Reset()
 
 			r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml", strings.NewReader(form.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 			w := httptest.NewRecorder()
-			tc.serve(w, r)
+			tc.have(w, r)
 
 			assert.Equal(t, w.Code, http.StatusBadRequest)
 			assert.Equal(t, w.Body.String(), "Bad Request\n")
 
 			event := lastEvent(t, test)
-			assert.Equal(t, event.Kind, tc.kind)
+			assert.Equal(t, event.Kind, tc.expected)
 			assert.True(t, errors.Is(event.Err, saml.ErrMalformedRequest), "%+v", event.Err)
 			assert.Equal(t, event.ServiceProvider, "")
 			assert.Equal(t, event.RequestID, "")

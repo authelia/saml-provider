@@ -26,7 +26,52 @@ import (
 	"authelia.com/provider/saml/samlsp"
 )
 
+func BenchmarkIdpAuthnRequestValidateUnauthenticated(b *testing.B) {
+	idp, sp := benchmarkIDP(b)
+
+	for _, shape := range benchmarkShapes {
+		for _, size := range benchmarkRequestSizes {
+			b.Run(fmt.Sprintf("%s/%dKiB", shape.name, size>>10), func(b *testing.B) {
+				request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, size)
+
+				benchmarkValidate(b, idp, benchmarkPost(request), len(request), shape.refusal)
+			})
+		}
+	}
+
+	b.Run(fmt.Sprintf("NamespacesAndElementsReplayedOverRedirect/%dKiB", samlcore.MaxAuthnRequestSize>>10), func(b *testing.B) {
+		shape := benchmarkShapes[len(benchmarkShapes)-1]
+		request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, samlcore.MaxAuthnRequestSize)
+
+		benchmarkValidate(b, idp, benchmarkRedirect(b, request), len(request), shape.refusal)
+	})
+
+	for _, shape := range benchmarkOverLimitShapes {
+		b.Run(fmt.Sprintf("%s/%dKiB", shape.name, samlcore.MaxAuthnRequestSize>>10), func(b *testing.B) {
+			request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, samlcore.MaxAuthnRequestSize)
+
+			benchmarkValidate(b, idp, benchmarkPost(request), len(request), shape.refusal)
+		})
+	}
+}
+
+func BenchmarkIdpAuthnRequestValidate(b *testing.B) {
+	idp, sp := benchmarkIDP(b)
+
+	request := []byte(benchmarkSignedRequest(b, sp))
+
+	benchmarkValidate(b, idp, benchmarkPost(request), len(request), "")
+}
+
 type benchmarkSignature int
+
+const (
+	benchmarkSignatureNone benchmarkSignature = iota
+
+	benchmarkSignatureForged
+
+	benchmarkSignatureReplayed
+)
 
 type benchmarkShape struct {
 	name      string
@@ -222,43 +267,6 @@ func benchmarkRedirect(b *testing.B, request []byte) func() *http.Request {
 	return func() *http.Request {
 		return httptest.NewRequest(http.MethodGet, target, nil)
 	}
-}
-
-func BenchmarkIdpAuthnRequestValidateUnauthenticated(b *testing.B) {
-	idp, sp := benchmarkIDP(b)
-
-	for _, shape := range benchmarkShapes {
-		for _, size := range benchmarkRequestSizes {
-			b.Run(fmt.Sprintf("%s/%dKiB", shape.name, size>>10), func(b *testing.B) {
-				request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, size)
-
-				benchmarkValidate(b, idp, benchmarkPost(request), len(request), shape.refusal)
-			})
-		}
-	}
-
-	b.Run(fmt.Sprintf("namespaces and elements, replayed, redirect binding/%dKiB", samlcore.MaxAuthnRequestSize>>10), func(b *testing.B) {
-		shape := benchmarkShapes[len(benchmarkShapes)-1]
-		request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, samlcore.MaxAuthnRequestSize)
-
-		benchmarkValidate(b, idp, benchmarkRedirect(b, request), len(request), shape.refusal)
-	})
-
-	for _, shape := range benchmarkOverLimitShapes {
-		b.Run(fmt.Sprintf("%s/%dKiB", shape.name, samlcore.MaxAuthnRequestSize>>10), func(b *testing.B) {
-			request := benchmarkRequest(b, benchmarkSignedRequest(b, sp), shape, samlcore.MaxAuthnRequestSize)
-
-			benchmarkValidate(b, idp, benchmarkPost(request), len(request), shape.refusal)
-		})
-	}
-}
-
-func BenchmarkIdpAuthnRequestValidate(b *testing.B) {
-	idp, sp := benchmarkIDP(b)
-
-	request := []byte(benchmarkSignedRequest(b, sp))
-
-	benchmarkValidate(b, idp, benchmarkPost(request), len(request), "")
 }
 
 func benchmarkValidate(b *testing.B, idp *Provider, newRequest func() *http.Request, size int, refusal string) {

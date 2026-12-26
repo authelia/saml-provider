@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"slices"
-	"sort"
 	"time"
 
 	"authelia.com/provider/saml"
@@ -181,8 +180,8 @@ func newLogoutState(ctx context.Context, idp *Provider, participants []SessionPa
 		sorted = append(sorted, participant)
 	}
 
-	sort.SliceStable(sorted, func(i, j int) bool {
-		return sorted[i].IssueInstant.Before(sorted[j].IssueInstant)
+	slices.SortStableFunc(sorted, func(a, b SessionParticipant) int {
+		return a.IssueInstant.Compare(b.IssueInstant)
 	})
 
 	state := &LogoutState{

@@ -39,21 +39,22 @@ func TestParseResponseAcceptsAnyNumberOfAttributeValues(t *testing.T) {
 		return out
 	}
 
-	testCases := map[string]struct {
-		body     string
-		verifier samlsp.SignatureVerifier
+	testCases := []struct {
+		name         string
+		haveBody     string
+		haveVerifier samlsp.SignatureVerifier
 	}{
-		"Response and Assertion signed": {body: body},
-		"only Assertion signed":         {body: remove(t, "./Response/Signature")},
-		"SignatureVerifier":             {body: body, verifier: recordingVerifier{}},
+		{name: "ResponseAndAssertionSigned", haveBody: body},
+		{name: "OnlyAssertionSigned", haveBody: remove(t, "./Response/Signature")},
+		{name: "SignatureVerifier", haveBody: body, haveVerifier: recordingVerifier{}},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			sp := *cloneSP(&test.SP)
-			spConfig(&sp).SignatureVerifier = tc.verifier
+			spConfig(&sp).SignatureVerifier = tc.haveVerifier
 
-			assertion, err := sp.ParseXMLResponse(context.Background(), []byte(tc.body), []string{"id-request"}, spConfig(&sp).AcsURL)
+			assertion, err := sp.ParseXMLResponse(context.Background(), []byte(tc.haveBody), []string{"id-request"}, spConfig(&sp).AcsURL)
 			require.NoError(t, privateError(err))
 
 			require.Len(t, assertion.Assertion().AttributeStatements, 1)

@@ -26,31 +26,37 @@ import (
 )
 
 func TestServeSSOKeepsLittleOfLongUntrustedValues(t *testing.T) {
-	for name, tc := range map[string]struct {
-		issuer      func(*IdentityProviderTest) string
-		destination string
-		storeErr    error
+	testCases := []struct {
+		name            string
+		haveIssuer      func(*IdentityProviderTest) string
+		haveDestination string
+		haveStoreErr    error
 	}{
-		"destination": {
-			issuer:      func(test *IdentityProviderTest) string { return spConfig(&test.SP).MetadataURL.String() },
-			destination: strings.Repeat("a", 15000),
+		{
+			name:            "Destination",
+			haveIssuer:      func(test *IdentityProviderTest) string { return spConfig(&test.SP).MetadataURL.String() },
+			haveDestination: strings.Repeat("a", 15000),
 		},
-		"unknown issuer": {
-			issuer:      func(*IdentityProviderTest) string { return strings.Repeat("b", 15000) },
-			destination: "https://idp.example.com/saml/sso",
+		{
+			name:            "UnknownIssuer",
+			haveIssuer:      func(*IdentityProviderTest) string { return strings.Repeat("b", 15000) },
+			haveDestination: "https://idp.example.com/saml/sso",
 		},
-		"issuer when the store fails": {
-			issuer:      func(*IdentityProviderTest) string { return strings.Repeat("c", 15000) },
-			destination: "https://idp.example.com/saml/sso",
-			storeErr:    errors.New("store unavailable"),
+		{
+			name:            "IssuerWhenTheStoreFails",
+			haveIssuer:      func(*IdentityProviderTest) string { return strings.Repeat("c", 15000) },
+			haveDestination: "https://idp.example.com/saml/sso",
+			haveStoreErr:    errors.New("store unavailable"),
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 
-			if tc.storeErr != nil {
+			if tc.haveStoreErr != nil {
 				test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
-					GetServiceProviderFunc: func(context.Context, string) (saml.RegisteredServiceProvider, error) { return nil, tc.storeErr },
+					GetServiceProviderFunc: func(context.Context, string) (saml.RegisteredServiceProvider, error) { return nil, tc.haveStoreErr },
 				}
 			}
 
@@ -58,7 +64,7 @@ func TestServeSSOKeepsLittleOfLongUntrustedValues(t *testing.T) {
 
 			test.Config().Observer = saml.ObserverFunc(func(_ context.Context, event saml.Event) { events = append(events, event) })
 
-			r := compressedAuthnRequest(t, test, tc.issuer(test), tc.destination)
+			r := compressedAuthnRequest(t, test, tc.haveIssuer(test), tc.haveDestination)
 			require.Less(t, len(r.URL.RawQuery), 512)
 
 			test.IDP.ServeSSO(httptest.NewRecorder(), r)

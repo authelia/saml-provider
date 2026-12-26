@@ -69,17 +69,19 @@ func TestSPEncryptionKeyRollover(t *testing.T) {
 	spConfig(&test.SP).EncryptionCertificate, spConfig(&test.SP).EncryptionKey = next.Certificate, next.Key
 	toNext := spEncryptedResponse(t, test, req)
 
-	for _, tc := range []struct {
-		name               string
-		published, further saml.DecryptionKey
+	testCases := []struct {
+		name                       string
+		havePublished, haveFurther saml.DecryptionKey
 	}{
-		{"before the switch", previous, next},
-		{"after the switch", next, previous},
-	} {
+		{"BeforeTheSwitch", previous, next},
+		{"AfterTheSwitch", next, previous},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, _ := encryptedPartsRequest(t)
-			spConfig(&test.SP).EncryptionCertificate, spConfig(&test.SP).EncryptionKey = tc.published.Certificate, tc.published.Key
-			spConfig(&test.SP).DecryptionKeys = []saml.DecryptionKey{tc.further}
+			spConfig(&test.SP).EncryptionCertificate, spConfig(&test.SP).EncryptionKey = tc.havePublished.Certificate, tc.havePublished.Key
+			spConfig(&test.SP).DecryptionKeys = []saml.DecryptionKey{tc.haveFurther}
 
 			for name, body := range map[string]string{"previous": toPrevious, "next": toNext} {
 				sp := *cloneSP(&test.SP)
@@ -89,7 +91,7 @@ func TestSPEncryptionKeyRollover(t *testing.T) {
 
 			descriptors := encryptionKeyDescriptors(test.SP.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors)
 			require.Len(t, descriptors, 1)
-			assert.Equal(t, certificateData(tc.published.Certificate), descriptors[0].KeyInfo.X509Data.X509Certificates[0].Data)
+			assert.Equal(t, certificateData(tc.havePublished.Certificate), descriptors[0].KeyInfo.X509Data.X509Certificates[0].Data)
 		})
 	}
 }
@@ -105,51 +107,53 @@ func TestSPCheckEncryptionKeys(t *testing.T) {
 		c.KeyUsage = x509.KeyUsageDigitalSignature
 	})
 
-	for _, tc := range []struct {
-		name string
-		set  func(sp *samlsp.Provider)
-		err  string
+	testCases := []struct {
+		name     string
+		have     func(sp *samlsp.Provider)
+		expected string
 	}{
-		{"certificate without key", func(sp *samlsp.Provider) { spConfig(sp).EncryptionCertificate = pair.Certificate }, "samlsp.Config.EncryptionCertificate and EncryptionKey must be set together"},
-		{"key without certificate", func(sp *samlsp.Provider) { spConfig(sp).EncryptionKey = pair.Key }, "samlsp.Config.EncryptionCertificate and EncryptionKey must be set together"},
-		{"typed nil key", func(sp *samlsp.Provider) {
+		{"CertificateWithoutKey", func(sp *samlsp.Provider) { spConfig(sp).EncryptionCertificate = pair.Certificate }, "samlsp.Config.EncryptionCertificate and EncryptionKey must be set together"},
+		{"KeyWithoutCertificate", func(sp *samlsp.Provider) { spConfig(sp).EncryptionKey = pair.Key }, "samlsp.Config.EncryptionCertificate and EncryptionKey must be set together"},
+		{"TypedNilKey", func(sp *samlsp.Provider) {
 			spConfig(sp).EncryptionCertificate, spConfig(sp).EncryptionKey = pair.Certificate, (*rsa.PrivateKey)(nil)
 		}, "must be set together"},
-		{"key of another certificate", func(sp *samlsp.Provider) {
+		{"KeyOfAnotherCertificate", func(sp *samlsp.Provider) {
 			spConfig(sp).EncryptionCertificate, spConfig(sp).EncryptionKey = pair.Certificate, other.Key
 		}, "samlsp.Config.EncryptionKey: the private key is not that of the certificate"},
-		{"small key", func(sp *samlsp.Provider) {
+		{"SmallKey", func(sp *samlsp.Provider) {
 			spConfig(sp).EncryptionCertificate, spConfig(sp).EncryptionKey = encryptionTestCertificate(t, smallKey, "small", nil), smallKey
 		}, "fewer than 2048"},
-		{"key usage", func(sp *samlsp.Provider) {
+		{"KeyUsage", func(sp *samlsp.Provider) {
 			spConfig(sp).EncryptionCertificate, spConfig(sp).EncryptionKey = signOnly, pair.Key
 		}, "key encipherment"},
-		{"signer that can't decrypt", func(sp *samlsp.Provider) {
+		{"SignerThatCantDecrypt", func(sp *samlsp.Provider) {
 			spConfig(sp).EncryptionCertificate, spConfig(sp).EncryptionKey = pair.Certificate, opaqueSigner{encryptionTestKeys()[0]}
 		}, "must be a crypto.Decrypter"},
-		{"elliptic curve key", func(sp *samlsp.Provider) {
+		{"EllipticCurveKey", func(sp *samlsp.Provider) {
 			spConfig(sp).EncryptionCertificate, spConfig(sp).EncryptionKey = ecCert, ecKey
 		}, "samlsp.Config.EncryptionCertificate: the certificate must have an RSA key"},
-		{"elliptic curve decryption key", func(sp *samlsp.Provider) {
+		{"EllipticCurveDecryptionKey", func(sp *samlsp.Provider) {
 			spConfig(sp).DecryptionKeys = []saml.DecryptionKey{{Certificate: ecCert, Key: ecKey}}
 		}, "samlsp.Config.DecryptionKeys[0]: the certificate must have an RSA key"},
-		{"decryption key without certificate", func(sp *samlsp.Provider) {
+		{"DecryptionKeyWithoutCertificate", func(sp *samlsp.Provider) {
 			spConfig(sp).DecryptionKeys = []saml.DecryptionKey{pair, {Key: other.Key}}
 		}, "samlsp.Config.DecryptionKeys[1]"},
-		{"too many decryption keys", func(sp *samlsp.Provider) {
+		{"TooManyDecryptionKeys", func(sp *samlsp.Provider) {
 			spConfig(sp).DecryptionKeys = []saml.DecryptionKey{pair, pair, pair, pair, pair}
 		}, "more than 4"},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
 			body := spEncryptedResponse(t, test, req)
-			tc.set(&test.SP)
+			tc.have(&test.SP)
 
-			require.ErrorContains(t, test.SP.CheckEncryptionKeys(context.Background()), tc.err)
+			require.ErrorContains(t, test.SP.CheckEncryptionKeys(context.Background()), tc.expected)
 			assert.Nil(t, encryptionKeyDescriptor(test.SP.Metadata(context.Background())))
 
 			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
-			require.ErrorContains(t, privateError(err), tc.err)
+			require.ErrorContains(t, privateError(err), tc.expected)
 		})
 	}
 }

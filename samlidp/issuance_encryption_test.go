@@ -41,82 +41,84 @@ func TestIssuanceEncryptionIsNegotiatedByDefault(t *testing.T) {
 func TestIssuanceEncryptionMethods(t *testing.T) {
 	defaults := negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA1}
 
-	for _, tc := range []struct {
-		name     string
-		issuance ServiceProviderIssuance
-		methods  []saml.EncryptionMethod
-		want     negotiated
+	testCases := []struct {
+		name         string
+		haveIssuance ServiceProviderIssuance
+		haveMethods  []saml.EncryptionMethod
+		expected     negotiated
 	}{
 		{
-			name:     "CBC for a service provider that lists nothing",
-			issuance: ServiceProviderIssuance{ContentEncryptionMethod: aes128CBC},
-			want:     negotiated{content: aes128CBC, keyTransport: rsaOAEP, digest: digestSHA1},
+			name:         "CBCForAServiceProviderThatListsNothing",
+			haveIssuance: ServiceProviderIssuance{ContentEncryptionMethod: aes128CBC},
+			expected:     negotiated{content: aes128CBC, keyTransport: rsaOAEP, digest: digestSHA1},
 		},
 		{
-			name:     "the choice replaces what the service provider lists",
-			issuance: ServiceProviderIssuance{ContentEncryptionMethod: aes128CBC},
-			methods:  []saml.EncryptionMethod{method(aes256GCM), method(rsaOAEP)},
-			want:     negotiated{content: aes128CBC, keyTransport: rsaOAEP, digest: digestSHA1},
+			name:         "TheChoiceReplacesWhatTheServiceProviderLists",
+			haveIssuance: ServiceProviderIssuance{ContentEncryptionMethod: aes128CBC},
+			haveMethods:  []saml.EncryptionMethod{method(aes256GCM), method(rsaOAEP)},
+			expected:     negotiated{content: aes128CBC, keyTransport: rsaOAEP, digest: digestSHA1},
 		},
 		{
-			name:     "the choice is used when nothing the service provider lists can be",
-			issuance: ServiceProviderIssuance{ContentEncryptionMethod: aes256GCM, KeyTransportMethod: rsaOAEP},
-			methods:  []saml.EncryptionMethod{method(tripleDES), method(rsaPKCS1v15)},
-			want:     negotiated{content: aes256GCM, keyTransport: rsaOAEP, digest: digestSHA1},
+			name:         "TheChoiceIsUsedWhenNothingTheServiceProviderListsCanBe",
+			haveIssuance: ServiceProviderIssuance{ContentEncryptionMethod: aes256GCM, KeyTransportMethod: rsaOAEP},
+			haveMethods:  []saml.EncryptionMethod{method(tripleDES), method(rsaPKCS1v15)},
+			expected:     negotiated{content: aes256GCM, keyTransport: rsaOAEP, digest: digestSHA1},
 		},
 		{
-			name:     "the key transport is still negotiated when only the content encryption is chosen",
-			issuance: ServiceProviderIssuance{ContentEncryptionMethod: aes192CBC},
-			methods:  []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA256)},
-			want:     negotiated{content: aes192CBC, keyTransport: rsaOAEP11, digest: digestSHA512, mgf: mgf1SHA256},
+			name:         "TheKeyTransportIsStillNegotiatedWhenOnlyTheContentEncryptionIsChosen",
+			haveIssuance: ServiceProviderIssuance{ContentEncryptionMethod: aes192CBC},
+			haveMethods:  []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA256)},
+			expected:     negotiated{content: aes192CBC, keyTransport: rsaOAEP11, digest: digestSHA512, mgf: mgf1SHA256},
 		},
 		{
-			name:     "the content encryption is still negotiated when only the key transport is chosen",
-			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11},
-			methods:  []saml.EncryptionMethod{method(aes256CBC), method(rsaOAEP)},
-			want:     negotiated{content: aes256CBC, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA1},
+			name:         "TheContentEncryptionIsStillNegotiatedWhenOnlyTheKeyTransportIsChosen",
+			haveIssuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11},
+			haveMethods:  []saml.EncryptionMethod{method(aes256CBC), method(rsaOAEP)},
+			expected:     negotiated{content: aes256CBC, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA1},
 		},
 		{
-			name:     "a digest for RSA-OAEP-MGF1P",
-			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportDigestMethod: digestSHA256},
-			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
+			name:         "ADigestForRSAOAEPMGF1P",
+			haveIssuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportDigestMethod: digestSHA256},
+			expected:     negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
 		},
 		{
-			name:     "the legacy identifier of a digest",
-			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportDigestMethod: digestLegacy256},
-			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
+			name:         "TheLegacyIdentifierOfADigest",
+			haveIssuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportDigestMethod: digestLegacy256},
+			expected:     negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
 		},
 		{
-			name:     "the xml encryption identifier of sha-384",
-			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestXMLEnc384, KeyTransportMGF: mgf1SHA384},
-			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestXMLEnc384, mgf: mgf1SHA384},
+			name:         "TheXMLEncryptionIdentifierOfSHA384",
+			haveIssuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestXMLEnc384, KeyTransportMGF: mgf1SHA384},
+			expected:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestXMLEnc384, mgf: mgf1SHA384},
 		},
 		{
-			name:     "a digest and its mask generation function",
-			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestSHA256, KeyTransportMGF: mgf1SHA256},
-			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA256},
+			name:         "ADigestAndItsMaskGenerationFunction",
+			haveIssuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestSHA256, KeyTransportMGF: mgf1SHA256},
+			expected:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA256},
 		},
 		{
-			name:     "a mask generation function of another hash than the digest",
-			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestSHA1, KeyTransportMGF: mgf1SHA512},
-			want:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA512},
+			name:         "AMaskGenerationFunctionOfAnotherHashThanTheDigest",
+			haveIssuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestSHA1, KeyTransportMGF: mgf1SHA512},
+			expected:     negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA512},
 		},
 		{
-			name:     "the mask generation function of RSA-OAEP-MGF1P may be named",
-			issuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportMGF: mgf1SHA1},
-			want:     defaults,
+			name:         "TheMaskGenerationFunctionOfRSAOAEPMGF1PMayBeNamed",
+			haveIssuance: ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportMGF: mgf1SHA1},
+			expected:     defaults,
 		},
 		{
-			name:     "all of it",
-			issuance: issuanceLegacyEncryption,
-			methods:  []saml.EncryptionMethod{method(aes128GCM), method(rsaOAEP)},
-			want:     issuanceLegacyEncrypted,
+			name:         "AllOfIt",
+			haveIssuance: issuanceLegacyEncryption,
+			haveMethods:  []saml.EncryptionMethod{method(aes128GCM), method(rsaOAEP)},
+			expected:     issuanceLegacyEncrypted,
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			encryptedData, err := negotiatedAssertion(t, issuanceEncryptionFor(tc.issuance), tc.methods...)
+			encryptedData, err := negotiatedAssertion(t, issuanceEncryptionFor(tc.haveIssuance), tc.haveMethods...)
 			require.NoError(t, err)
-			checkNegotiated(t, encryptedData, tc.want)
+			checkNegotiated(t, encryptedData, tc.expected)
 		})
 	}
 }
@@ -153,22 +155,22 @@ func TestIssuanceEncryptionMethodsOfCustomPolicy(t *testing.T) {
 func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 	gcmOnly := func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes128GCM, aes256GCM} }
 
-	for _, tc := range []struct {
-		name      string
-		issuance  ServiceProviderIssuance
-		configure func(*Provider)
-		reason    string
+	testCases := []struct {
+		name          string
+		haveIssuance  ServiceProviderIssuance
+		haveConfigure func(*Provider)
+		expected      string
 	}{
-		{"triple DES", ServiceProviderIssuance{ContentEncryptionMethod: tripleDES}, nil, "unsupported content encryption method"},
-		{"unknown content encryption", ServiceProviderIssuance{ContentEncryptionMethod: "urn:example:unknown"}, nil, "unsupported content encryption method"},
-		{"a key transport algorithm as content encryption", ServiceProviderIssuance{ContentEncryptionMethod: rsaOAEP}, nil, "unsupported content encryption method"},
-		{"content encryption the identity provider excludes", ServiceProviderIssuance{ContentEncryptionMethod: aes128CBC}, gcmOnly, "samlidp.Config.ContentEncryptionMethods"},
-		{"RSA PKCS#1 v1.5", ServiceProviderIssuance{KeyTransportMethod: rsaPKCS1v15}, nil, "unsupported key transport method"},
-		{"key agreement with a digest", ServiceProviderIssuance{KeyTransportMethod: ecdhES, KeyTransportDigestMethod: digestSHA256}, nil, "has no KeyTransportDigestMethod"},
-		{"key agreement with a mask generation function", ServiceProviderIssuance{KeyTransportMethod: ecdhES, KeyTransportMGF: mgf1SHA256}, nil, "has no KeyTransportDigestMethod"},
-		{"unknown key wrap", ServiceProviderIssuance{KeyWrapMethod: "http://www.w3.org/2001/04/xmlenc#kw-tripledes"}, nil, "unsupported key wrap method"},
+		{"TripleDES", ServiceProviderIssuance{ContentEncryptionMethod: tripleDES}, nil, "unsupported content encryption method"},
+		{"UnknownContentEncryption", ServiceProviderIssuance{ContentEncryptionMethod: "urn:example:unknown"}, nil, "unsupported content encryption method"},
+		{"AKeyTransportAlgorithmAsContentEncryption", ServiceProviderIssuance{ContentEncryptionMethod: rsaOAEP}, nil, "unsupported content encryption method"},
+		{"ContentEncryptionTheIdentityProviderExcludes", ServiceProviderIssuance{ContentEncryptionMethod: aes128CBC}, gcmOnly, "samlidp.Config.ContentEncryptionMethods"},
+		{"RSAPKCS1V15", ServiceProviderIssuance{KeyTransportMethod: rsaPKCS1v15}, nil, "unsupported key transport method"},
+		{"KeyAgreementWithADigest", ServiceProviderIssuance{KeyTransportMethod: ecdhES, KeyTransportDigestMethod: digestSHA256}, nil, "has no KeyTransportDigestMethod"},
+		{"KeyAgreementWithAMaskGenerationFunction", ServiceProviderIssuance{KeyTransportMethod: ecdhES, KeyTransportMGF: mgf1SHA256}, nil, "has no KeyTransportDigestMethod"},
+		{"UnknownKeyWrap", ServiceProviderIssuance{KeyWrapMethod: "http://www.w3.org/2001/04/xmlenc#kw-tripledes"}, nil, "unsupported key wrap method"},
 		{
-			"key wrap the identity provider excludes",
+			"KeyWrapTheIdentityProviderExcludes",
 			ServiceProviderIssuance{KeyWrapMethod: "http://www.w3.org/2001/04/xmlenc#kw-aes256"},
 			func(idp *Provider) {
 				idpConfig(idp).KeyWrapMethods = []string{"http://www.w3.org/2001/04/xmlenc#kw-aes128"}
@@ -176,7 +178,7 @@ func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 			"samlidp.Config.KeyWrapMethods",
 		},
 		{
-			"key wrap the identity provider doesn't support",
+			"KeyWrapTheIdentityProviderDoesntSupport",
 			ServiceProviderIssuance{KeyWrapMethod: "http://www.w3.org/2001/04/xmlenc#kw-aes256"},
 			func(idp *Provider) {
 				idpConfig(idp).KeyWrapMethods = []string{"http://www.w3.org/2001/04/xmlenc#kw-tripledes"}
@@ -184,16 +186,16 @@ func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 			"samlidp.Config.KeyWrapMethods",
 		},
 		{
-			"key transport the identity provider excludes",
+			"KeyTransportTheIdentityProviderExcludes",
 			ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11},
 			func(idp *Provider) { idpConfig(idp).KeyTransportMethods = []string{rsaOAEP} },
 			"samlidp.Config.KeyTransportMethods",
 		},
-		{"a digest without a key transport", ServiceProviderIssuance{KeyTransportDigestMethod: digestSHA256}, nil, "without a KeyTransportMethod"},
-		{"a mask generation function without a key transport", ServiceProviderIssuance{KeyTransportMGF: mgf1SHA256}, nil, "without a KeyTransportMethod"},
-		{"unknown digest", ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportDigestMethod: digestRIPEMD160}, nil, "unsupported key transport digest method"},
+		{"ADigestWithoutAKeyTransport", ServiceProviderIssuance{KeyTransportDigestMethod: digestSHA256}, nil, "without a KeyTransportMethod"},
+		{"AMaskGenerationFunctionWithoutAKeyTransport", ServiceProviderIssuance{KeyTransportMGF: mgf1SHA256}, nil, "without a KeyTransportMethod"},
+		{"UnknownDigest", ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportDigestMethod: digestRIPEMD160}, nil, "unsupported key transport digest method"},
 		{
-			"a digest the identity provider excludes",
+			"ADigestTheIdentityProviderExcludes",
 			ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportDigestMethod: digestSHA512},
 			func(idp *Provider) {
 				idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA1, digestSHA256}
@@ -201,38 +203,40 @@ func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 			"samlidp.Config.KeyTransportDigestMethods",
 		},
 		{
-			"the default digest, which the identity provider excludes",
+			"TheDefaultDigestWhichTheIdentityProviderExcludes",
 			ServiceProviderIssuance{KeyTransportMethod: rsaOAEP},
 			func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
 			"samlidp.Config.KeyTransportDigestMethods",
 		},
-		{"another mask generation function for RSA-OAEP-MGF1P", ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportMGF: mgf1SHA256}, nil, "mask generation function"},
-		{"unknown mask generation function", ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportMGF: mgf1SHA224}, nil, "unsupported key transport mask generation function"},
+		{"AnotherMaskGenerationFunctionForRSAOAEPMGF1P", ServiceProviderIssuance{KeyTransportMethod: rsaOAEP, KeyTransportMGF: mgf1SHA256}, nil, "mask generation function"},
+		{"UnknownMaskGenerationFunction", ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportMGF: mgf1SHA224}, nil, "unsupported key transport mask generation function"},
 		{
-			"a mask generation function the identity provider excludes",
+			"AMaskGenerationFunctionTheIdentityProviderExcludes",
 			ServiceProviderIssuance{KeyTransportMethod: rsaOAEP11, KeyTransportDigestMethod: digestSHA256, KeyTransportMGF: mgf1SHA512},
 			func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
 			"samlidp.Config.KeyTransportDigestMethods",
 		},
 		{
-			"algorithms of the identity provider that are not supported",
+			"AlgorithmsOfTheIdentityProviderThatAreNotSupported",
 			ServiceProviderIssuance{ContentEncryptionMethod: aes128CBC},
 			func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{tripleDES} },
 			"samlidp.Config.ContentEncryptionMethods",
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for _, encrypted := range []bool{true, false} {
 			name := tc.name
 			if !encrypted {
-				name += ", to a service provider with no encryption key"
+				name += "/ToAServiceProviderWithNoEncryptionKey"
 			}
 
 			t.Run(name, func(t *testing.T) {
 				test := issuanceTestIDP(t)
-				issuanceFor(test, tc.issuance)
+				issuanceFor(test, tc.haveIssuance)
 
-				if tc.configure != nil {
-					tc.configure(&test.IDP)
+				if tc.haveConfigure != nil {
+					tc.haveConfigure(&test.IDP)
 				}
 
 				if !encrypted {
@@ -246,10 +250,10 @@ func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 				assert.Equal(t, w.Code, http.StatusInternalServerError)
 				assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 				assert.Contains(t, logs.String(), "IssuancePolicy")
-				assert.Contains(t, logs.String(), tc.reason)
+				assert.Contains(t, logs.String(), tc.expected)
 
 				_, err := test.IDP.signingContextFor(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), test.SP.Metadata(context.Background()))
-				assert.ErrorContains(t, err, tc.reason)
+				assert.ErrorContains(t, err, tc.expected)
 			})
 		}
 	}
@@ -432,7 +436,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		issuanceAccept(t, &test.SP, responseXML, []string{id})
 	}
 
-	t.Run("off by default", func(t *testing.T) {
+	t.Run("OffByDefault", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		issuanceFor(test, ServiceProviderIssuance{Sign: saml.SignAssertion})
@@ -440,7 +444,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		plaintext(t, test)
 	})
 
-	t.Run("an assertion that is encrypted is sent", func(t *testing.T) {
+	t.Run("AnAssertionThatIsEncryptedIsSent", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &yes})
 
@@ -451,7 +455,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		issuanceAccept(t, &test.SP, responseXML, []string{id})
 	})
 
-	t.Run("for one service provider", func(t *testing.T) {
+	t.Run("ForOneServiceProvider", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &yes})
@@ -459,7 +463,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		refused(t, test)
 	})
 
-	t.Run("for every service provider", func(t *testing.T) {
+	t.Run("ForEveryServiceProvider", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: saml.RequireAssertionEncryption}
@@ -467,7 +471,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		refused(t, test)
 	})
 
-	t.Run("for every service provider, with an entry that says nothing of it", func(t *testing.T) {
+	t.Run("ForEveryServiceProviderWithAnEntryThatSaysNothingOfIt", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
@@ -478,7 +482,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		refused(t, test)
 	})
 
-	t.Run("for every service provider but one", func(t *testing.T) {
+	t.Run("ForEveryServiceProviderButOne", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
@@ -489,7 +493,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		plaintext(t, test)
 	})
 
-	t.Run("by a policy of the application", func(t *testing.T) {
+	t.Run("ByAPolicyOfTheApplication", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		test.Config().IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
@@ -502,7 +506,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		refused(t, test)
 	})
 
-	t.Run("initiated by the identity provider", func(t *testing.T) {
+	t.Run("InitiatedByTheIdentityProvider", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &yes})
@@ -517,7 +521,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		assert.Contains(t, logs.String(), "has no encryption key")
 	})
 
-	t.Run("the assertion of a query", func(t *testing.T) {
+	t.Run("TheAssertionOfAQuery", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 		issuanceMetadata(f.test, issuanceUnencrypted)
@@ -529,7 +533,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		assert.Contains(t, f.log.String(), "has no encryption key")
 	})
 
-	t.Run("an assertion that is requested by its ID", func(t *testing.T) {
+	t.Run("AnAssertionThatIsRequestedByItsID", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		issuanceMetadata(f.test, issuanceUnencrypted)
@@ -570,14 +574,14 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		issuanceAccept(t, &test.SP, responseXML, []string{id})
 	}
 
-	t.Run("for one service provider", func(t *testing.T) {
+	t.Run("ForOneServiceProvider", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
 		plaintext(t, test)
 	})
 
-	t.Run("not for another service provider", func(t *testing.T) {
+	t.Run("NotForAnotherServiceProvider", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 			"https://other.example.com/metadata": {AssertionEncryption: &none},
@@ -586,7 +590,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		encrypted(t, test)
 	})
 
-	t.Run("with only the Response signed", func(t *testing.T) {
+	t.Run("WithOnlyTheResponseSigned", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceWantAssertionsSigned(nil))
 		issuanceFor(test, ServiceProviderIssuance{Sign: saml.SignResponse, AssertionEncryption: &none})
@@ -600,14 +604,14 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		issuanceAccept(t, &test.SP, responseXML, []string{id})
 	})
 
-	t.Run("for every service provider", func(t *testing.T) {
+	t.Run("ForEveryServiceProvider", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{AssertionEncryption: saml.NoAssertionEncryption}
 
 		plaintext(t, test)
 	})
 
-	t.Run("for every service provider, with an entry that says nothing of it", func(t *testing.T) {
+	t.Run("ForEveryServiceProviderWithAnEntryThatSaysNothingOfIt", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: saml.NoAssertionEncryption,
@@ -617,7 +621,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		plaintext(t, test)
 	})
 
-	t.Run("for every service provider but one", func(t *testing.T) {
+	t.Run("ForEveryServiceProviderButOne", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: saml.NoAssertionEncryption,
@@ -627,7 +631,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		encrypted(t, test)
 	})
 
-	t.Run("for every service provider but one, which must be encrypted to", func(t *testing.T) {
+	t.Run("ForEveryServiceProviderButOneWhichMustBeEncryptedTo", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: saml.NoAssertionEncryption,
@@ -637,7 +641,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		encrypted(t, test)
 	})
 
-	t.Run("for one service provider where every other must be encrypted to", func(t *testing.T) {
+	t.Run("ForOneServiceProviderWhereEveryOtherMustBeEncryptedTo", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: saml.RequireAssertionEncryption,
@@ -647,7 +651,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		plaintext(t, test)
 	})
 
-	t.Run("by a policy of the application", func(t *testing.T) {
+	t.Run("ByAPolicyOfTheApplication", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = issuancePolicyFunc(func(req IssuanceRequest) (Issuance, error) {
 			issuance := req.Defaults
@@ -659,7 +663,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		plaintext(t, test)
 	})
 
-	t.Run("to a service provider with no encryption key", func(t *testing.T) {
+	t.Run("ToAServiceProviderWithNoEncryptionKey", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceMetadata(test, issuanceUnencrypted)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
@@ -667,7 +671,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		plaintext(t, test)
 	})
 
-	t.Run("initiated by the identity provider", func(t *testing.T) {
+	t.Run("InitiatedByTheIdentityProvider", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
@@ -680,7 +684,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		assert.NotNil(t, doc.Root().FindElement("./Assertion/Signature"))
 	})
 
-	t.Run("the Response of an ArtifactResponse", func(t *testing.T) {
+	t.Run("TheResponseOfAnArtifactResponse", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
@@ -695,7 +699,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		assert.NotNil(t, responseEl.FindElement("./Assertion/Signature"))
 	})
 
-	t.Run("the artifact binding end to end", func(t *testing.T) {
+	t.Run("TheArtifactBindingEndToEnd", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
@@ -706,7 +710,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 	none := saml.NoAssertionEncryption
 
-	t.Run("an EncryptedID that the NameIDPolicy asks for", func(t *testing.T) {
+	t.Run("AnEncryptedIDThatTheNameIDPolicyAsksFor", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		requestEncryptedID(req)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
@@ -739,7 +743,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
 	})
 
-	t.Run("an EncryptedID and EncryptedAttribute elements that the ElementEncryptionPolicy asks for", func(t *testing.T) {
+	t.Run("AnEncryptedIDAndEncryptedAttributeElementsThatTheElementEncryptionPolicyAsksFor", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
@@ -773,7 +777,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		assert.Equal(t, friendlyNames(req.Assertion.AttributeStatements), friendlyNames(assertion.Assertion().AttributeStatements))
 	})
 
-	t.Run("the parts are encrypted with what the policy chose", func(t *testing.T) {
+	t.Run("ThePartsAreEncryptedWithWhatThePolicyChose", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		requestEncryptedID(req)
 
@@ -785,7 +789,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		assert.Equal(t, issuanceEncryptionOf(t, assertionEl.FindElement("./Subject/EncryptedID")), issuanceLegacyEncrypted)
 	})
 
-	t.Run("a part can't be encrypted to a service provider with no encryption key", func(t *testing.T) {
+	t.Run("APartCantBeEncryptedToAServiceProviderWithNoEncryptionKey", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceUnencrypted(req.spSSODescriptor)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
@@ -814,7 +818,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 	none := saml.NoAssertionEncryption
 
-	t.Run("a refused certificate is not asked about when nothing is encrypted", func(t *testing.T) {
+	t.Run("ARefusedCertificateIsNotAskedAboutWhenNothingIsEncrypted", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
@@ -830,7 +834,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("a refused certificate over single sign-on", func(t *testing.T) {
+	t.Run("ARefusedCertificateOverSingleSignOn", func(t *testing.T) {
 		test := issuanceTestIDP(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 		refusingEncryptionCertificate(&test.IDP)
@@ -842,7 +846,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		issuanceAccept(t, &test.SP, responseXML, []string{id})
 	})
 
-	t.Run("a certificate that can't be parsed", func(t *testing.T) {
+	t.Run("ACertificateThatCantBeParsed", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
@@ -858,7 +862,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		plainAssertionElement(t, respond(t, req))
 	})
 
-	t.Run("a refused certificate stops an EncryptedID that the request asks for", func(t *testing.T) {
+	t.Run("ARefusedCertificateStopsAnEncryptedIDThatTheRequestAsksFor", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		requestEncryptedID(req)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
@@ -871,7 +875,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		assert.Equal(t, *asked, 1)
 	})
 
-	t.Run("a refused certificate stops an EncryptedAttribute that the policy asks for", func(t *testing.T) {
+	t.Run("ARefusedCertificateStopsAnEncryptedAttributeThatThePolicyAsksFor", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 		test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{spConfig(&test.SP).MetadataURL.String()}}
@@ -884,13 +888,18 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		assert.Equal(t, *asked, 1)
 	})
 
-	for name, encryption := range map[string]saml.AssertionEncryption{
-		"a refused certificate stops an assertion that is encrypted when possible": saml.EncryptAssertionWhenPossible,
-		"a refused certificate stops an assertion that must be encrypted":          saml.RequireAssertionEncryption,
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have saml.AssertionEncryption
+	}{
+		{name: "ARefusedCertificateStopsAnAssertionThatIsEncryptedWhenPossible", have: saml.EncryptAssertionWhenPossible},
+		{name: "ARefusedCertificateStopsAnAssertionThatMustBeEncrypted", have: saml.RequireAssertionEncryption},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
-			issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &encryption})
+			issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &tc.have})
 
 			asked := refusingEncryptionCertificate(&test.IDP)
 
@@ -927,7 +936,7 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 		assert.Equal(t, response.Encrypted, 0)
 	})
 
-	t.Run("a query whose Subject is an EncryptedID", func(t *testing.T) {
+	t.Run("AQueryWhoseSubjectIsAnEncryptedID", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 		issuanceFor(f.test, ServiceProviderIssuance{AssertionEncryption: &none})
@@ -953,7 +962,7 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 		assert.Equal(t, *decrypted, *nameID)
 	})
 
-	t.Run("a query to a service provider whose certificate is refused", func(t *testing.T) {
+	t.Run("AQueryToAServiceProviderWhoseCertificateIsRefused", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 		issuanceFor(f.test, ServiceProviderIssuance{AssertionEncryption: &none})
@@ -980,7 +989,7 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 		assert.Equal(t, *asked, 0)
 	})
 
-	t.Run("an AssertionIDRequest is still encrypted to by default", func(t *testing.T) {
+	t.Run("AnAssertionIDRequestIsStillEncryptedToByDefault", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
@@ -993,7 +1002,7 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 func TestIssuanceRefusesUnknownAssertionEncryption(t *testing.T) {
 	for _, encryption := range []saml.AssertionEncryption{saml.NoAssertionEncryption + 1, -1} {
 		for _, encrypted := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%d, encryption key %t", encryption, encrypted), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%d/EncryptionKey=%t", encryption, encrypted), func(t *testing.T) {
 				test := issuanceTestIDP(t)
 				issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &encryption})
 

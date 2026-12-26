@@ -30,204 +30,210 @@ func TestIDPNegotiatesEncryptionWithServiceProvider(t *testing.T) {
 		return n
 	}
 
-	for _, tc := range []struct {
-		name    string
-		methods []saml.EncryptionMethod
-		want    negotiated
+	testCases := []struct {
+		name     string
+		have     []saml.EncryptionMethod
+		expected negotiated
 	}{
-		{"nothing listed", nil, defaults},
-		{"only content listed", []saml.EncryptionMethod{method(aes256CBC)}, with(func(n *negotiated) { n.content = aes256CBC })},
-		{"only key transport listed", []saml.EncryptionMethod{method(rsaOAEP)}, defaults},
-		{"aes-256-gcm only", []saml.EncryptionMethod{method(aes256GCM)}, with(func(n *negotiated) { n.content = aes256GCM })},
-		{"aes-192-gcm preferred", []saml.EncryptionMethod{method(aes192GCM), method(aes128CBC)}, with(func(n *negotiated) { n.content = aes192GCM })},
-		{"unsupported content skipped", []saml.EncryptionMethod{method(tripleDES), method(camellia128CBC), method(aes128GCM)}, with(func(n *negotiated) { n.content = aes128GCM })},
-		{"unrecognised algorithm ignored", []saml.EncryptionMethod{method("urn:example:unknown"), method(rsaOAEP)}, defaults},
-		{"key size that cannot be skipped", []saml.EncryptionMethod{{Algorithm: aes256GCM, KeySize: 128}, method(aes192GCM)}, with(func(n *negotiated) { n.content = aes192GCM })},
-		{"key size that matches", []saml.EncryptionMethod{{Algorithm: aes256GCM, KeySize: 256}}, with(func(n *negotiated) { n.content = aes256GCM })},
-		{"mgf1p with sha-256", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
-		{"mgf1p with sha-384", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA384, "")}, with(func(n *negotiated) { n.digest = digestSHA384 })},
-		{"mgf1p with the xml encryption identifier of sha-384", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")}, with(func(n *negotiated) { n.digest = digestXMLEnc384 })},
-		{"mgf1p with sha-512", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA512, "")}, with(func(n *negotiated) { n.digest = digestSHA512 })},
-		{"mgf1p with explicit sha-1", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA1, "")}, defaults},
-		{"legacy digest identifier written as standard", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestLegacy256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
-		{"unsupported digest skipped", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestRIPEMD160, ""), oaepMethod(rsaOAEP, digestSHA256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
-		{"pkcs1 v1.5 skipped", []saml.EncryptionMethod{method(rsaPKCS1v15), method(rsaOAEP)}, defaults},
-		{"xmlenc11 rsa-oaep defaults", []saml.EncryptionMethod{method(rsaOAEP11)}, with(func(n *negotiated) { n.keyTransport, n.mgf = rsaOAEP11, mgf1SHA1 })},
-		{"xmlenc11 rsa-oaep preferred", []saml.EncryptionMethod{method(rsaOAEP11), method(rsaOAEP)}, with(func(n *negotiated) { n.keyTransport, n.mgf = rsaOAEP11, mgf1SHA1 })},
-		{"xmlenc11 rsa-oaep with sha-256", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA256, mgf1SHA256 })},
-		{"xmlenc11 rsa-oaep with sha-384", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA384, mgf1SHA384 })},
-		{"xmlenc11 rsa-oaep with the xml encryption identifier of sha-384", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestXMLEnc384, mgf1SHA384)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestXMLEnc384, mgf1SHA384 })},
-		{"xmlenc11 rsa-oaep with distinct mgf", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA1)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA512, mgf1SHA1 })},
-		{"xmlenc11 rsa-oaep with digest only", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, "")}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA256, mgf1SHA1 })},
-		{"unsupported mgf skipped", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA224), method(rsaOAEP)}, defaults},
-		{"oaep label skipped", []saml.EncryptionMethod{{Algorithm: rsaOAEP11, OAEPParams: "9lWu3Q=="}, method(rsaOAEP)}, defaults},
-		{"both listed", []saml.EncryptionMethod{method(aes256GCM), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256), method(aes128CBC), method(rsaOAEP)}, negotiated{content: aes256GCM, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA256}},
-	} {
+		{"NothingListed", nil, defaults},
+		{"OnlyContentListed", []saml.EncryptionMethod{method(aes256CBC)}, with(func(n *negotiated) { n.content = aes256CBC })},
+		{"OnlyKeyTransportListed", []saml.EncryptionMethod{method(rsaOAEP)}, defaults},
+		{"AES256GCMOnly", []saml.EncryptionMethod{method(aes256GCM)}, with(func(n *negotiated) { n.content = aes256GCM })},
+		{"AES192GCMPreferred", []saml.EncryptionMethod{method(aes192GCM), method(aes128CBC)}, with(func(n *negotiated) { n.content = aes192GCM })},
+		{"UnsupportedContentSkipped", []saml.EncryptionMethod{method(tripleDES), method(camellia128CBC), method(aes128GCM)}, with(func(n *negotiated) { n.content = aes128GCM })},
+		{"UnrecognisedAlgorithmIgnored", []saml.EncryptionMethod{method("urn:example:unknown"), method(rsaOAEP)}, defaults},
+		{"KeySizeThatCannotBeSkipped", []saml.EncryptionMethod{{Algorithm: aes256GCM, KeySize: 128}, method(aes192GCM)}, with(func(n *negotiated) { n.content = aes192GCM })},
+		{"KeySizeThatMatches", []saml.EncryptionMethod{{Algorithm: aes256GCM, KeySize: 256}}, with(func(n *negotiated) { n.content = aes256GCM })},
+		{"Mgf1pWithSHA256", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
+		{"Mgf1pWithSHA384", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA384, "")}, with(func(n *negotiated) { n.digest = digestSHA384 })},
+		{"Mgf1pWithTheXMLEncryptionIdentifierOfSHA384", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")}, with(func(n *negotiated) { n.digest = digestXMLEnc384 })},
+		{"Mgf1pWithSHA512", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA512, "")}, with(func(n *negotiated) { n.digest = digestSHA512 })},
+		{"Mgf1pWithExplicitSHA1", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA1, "")}, defaults},
+		{"LegacyDigestIdentifierWrittenAsStandard", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestLegacy256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
+		{"UnsupportedDigestSkipped", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestRIPEMD160, ""), oaepMethod(rsaOAEP, digestSHA256, "")}, with(func(n *negotiated) { n.digest = digestSHA256 })},
+		{"Pkcs1V15Skipped", []saml.EncryptionMethod{method(rsaPKCS1v15), method(rsaOAEP)}, defaults},
+		{"Xmlenc11RSAOAEPDefaults", []saml.EncryptionMethod{method(rsaOAEP11)}, with(func(n *negotiated) { n.keyTransport, n.mgf = rsaOAEP11, mgf1SHA1 })},
+		{"Xmlenc11RSAOAEPPreferred", []saml.EncryptionMethod{method(rsaOAEP11), method(rsaOAEP)}, with(func(n *negotiated) { n.keyTransport, n.mgf = rsaOAEP11, mgf1SHA1 })},
+		{"Xmlenc11RSAOAEPWithSHA256", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA256, mgf1SHA256 })},
+		{"Xmlenc11RSAOAEPWithSHA384", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA384, mgf1SHA384 })},
+		{"Xmlenc11RSAOAEPWithTheXMLEncryptionIdentifierOfSHA384", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestXMLEnc384, mgf1SHA384)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestXMLEnc384, mgf1SHA384 })},
+		{"Xmlenc11RSAOAEPWithDistinctMgf", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA1)}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA512, mgf1SHA1 })},
+		{"Xmlenc11RSAOAEPWithDigestOnly", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, "")}, with(func(n *negotiated) { n.keyTransport, n.digest, n.mgf = rsaOAEP11, digestSHA256, mgf1SHA1 })},
+		{"UnsupportedMgfSkipped", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA224), method(rsaOAEP)}, defaults},
+		{"OAEPLabelSkipped", []saml.EncryptionMethod{{Algorithm: rsaOAEP11, OAEPParams: "9lWu3Q=="}, method(rsaOAEP)}, defaults},
+		{"BothListed", []saml.EncryptionMethod{method(aes256GCM), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256), method(aes128CBC), method(rsaOAEP)}, negotiated{content: aes256GCM, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA256}},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			el, err := negotiatedAssertion(t, nil, tc.methods...)
+			el, err := negotiatedAssertion(t, nil, tc.have...)
 			require.NoError(t, err)
-			checkNegotiated(t, el, tc.want)
+			checkNegotiated(t, el, tc.expected)
 		})
 	}
 }
 
 func TestIDPRefusesToEncryptWithAnAlgorithmTheServiceProviderDoesNotList(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		methods []saml.EncryptionMethod
-		err     string
+	testCases := []struct {
+		name     string
+		have     []saml.EncryptionMethod
+		expected string
 	}{
-		{"only 3des", []saml.EncryptionMethod{method(tripleDES), method(rsaOAEP)}, "content encryption"},
-		{"only camellia", []saml.EncryptionMethod{method(camellia128CBC)}, "content encryption"},
-		{"key size that cannot be", []saml.EncryptionMethod{{Algorithm: aes256GCM, KeySize: 128}}, "content encryption"},
-		{"only pkcs1 v1.5", []saml.EncryptionMethod{method(aes128CBC), method(rsaPKCS1v15)}, "key transport"},
-		{"only key agreement", []saml.EncryptionMethod{method(ecdhES)}, "key transport"},
-		{"only an unsupported digest", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestRIPEMD160, "")}, "key transport"},
-		{"only an unsupported mgf", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, "", mgf1SHA224)}, "key transport"},
-		{"mgf1p with another mgf", []saml.EncryptionMethod{oaepMethod(rsaOAEP, "", mgf1SHA256)}, "key transport"},
-		{"only an oaep label", []saml.EncryptionMethod{{Algorithm: rsaOAEP, OAEPParams: "9lWu3Q=="}}, "key transport"},
-	} {
+		{"Only3des", []saml.EncryptionMethod{method(tripleDES), method(rsaOAEP)}, "content encryption"},
+		{"OnlyCamellia", []saml.EncryptionMethod{method(camellia128CBC)}, "content encryption"},
+		{"KeySizeThatCannotBe", []saml.EncryptionMethod{{Algorithm: aes256GCM, KeySize: 128}}, "content encryption"},
+		{"OnlyPkcs1V15", []saml.EncryptionMethod{method(aes128CBC), method(rsaPKCS1v15)}, "key transport"},
+		{"OnlyKeyAgreement", []saml.EncryptionMethod{method(ecdhES)}, "key transport"},
+		{"OnlyAnUnsupportedDigest", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestRIPEMD160, "")}, "key transport"},
+		{"OnlyAnUnsupportedMgf", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, "", mgf1SHA224)}, "key transport"},
+		{"Mgf1pWithAnotherMgf", []saml.EncryptionMethod{oaepMethod(rsaOAEP, "", mgf1SHA256)}, "key transport"},
+		{"OnlyAnOAEPLabel", []saml.EncryptionMethod{{Algorithm: rsaOAEP, OAEPParams: "9lWu3Q=="}}, "key transport"},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := negotiatedAssertion(t, nil, tc.methods...)
-			assert.ErrorContains(t, err, tc.err)
+			_, err := negotiatedAssertion(t, nil, tc.have...)
+			assert.ErrorContains(t, err, tc.expected)
 			assert.ErrorContains(t, err, "https://sp.example.com/saml2/metadata")
 		})
 	}
 }
 
 func TestIDPEncryptionAlgorithmConfiguration(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		configure func(*Provider)
-		methods   []saml.EncryptionMethod
-		want      negotiated
-		err       string
+	testCases := []struct {
+		name          string
+		haveConfigure func(*Provider)
+		haveMethods   []saml.EncryptionMethod
+		expected      negotiated
+		expectedErr   string
 	}{
 		{
-			name:      "first content method is the default",
-			configure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes256GCM, aes128CBC} },
-			want:      negotiated{content: aes256GCM, keyTransport: rsaOAEP, digest: digestSHA1},
+			name:          "FirstContentMethodIsTheDefault",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes256GCM, aes128CBC} },
+			expected:      negotiated{content: aes256GCM, keyTransport: rsaOAEP, digest: digestSHA1},
 		},
 		{
-			name:      "service provider order wins",
-			configure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes128GCM, aes256GCM} },
-			methods:   []saml.EncryptionMethod{method(aes256GCM), method(aes128GCM)},
-			want:      negotiated{content: aes256GCM, keyTransport: rsaOAEP, digest: digestSHA1},
+			name:          "ServiceProviderOrderWins",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes128GCM, aes256GCM} },
+			haveMethods:   []saml.EncryptionMethod{method(aes256GCM), method(aes128GCM)},
+			expected:      negotiated{content: aes256GCM, keyTransport: rsaOAEP, digest: digestSHA1},
 		},
 		{
-			name:      "content method not allowed",
-			configure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes256GCM} },
-			methods:   []saml.EncryptionMethod{method(aes128CBC)},
-			err:       "content encryption",
+			name:          "ContentMethodNotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes256GCM} },
+			haveMethods:   []saml.EncryptionMethod{method(aes128CBC)},
+			expectedErr:   "content encryption",
 		},
 		{
-			name:      "empty list means the defaults",
-			configure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{} },
-			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA1},
+			name:          "EmptyListMeansTheDefaults",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{} },
+			expected:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA1},
 		},
 		{
-			name:      "first key transport is the default",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportMethods = []string{rsaOAEP11} },
-			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA1},
+			name:          "FirstKeyTransportIsTheDefault",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportMethods = []string{rsaOAEP11} },
+			expected:      negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA1},
 		},
 		{
-			name:      "key transport not allowed",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportMethods = []string{rsaOAEP11} },
-			methods:   []saml.EncryptionMethod{method(rsaOAEP)},
-			err:       "key transport",
+			name:          "KeyTransportNotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportMethods = []string{rsaOAEP11} },
+			haveMethods:   []saml.EncryptionMethod{method(rsaOAEP)},
+			expectedErr:   "key transport",
 		},
 		{
-			name:      "first digest is the default",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
-			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
+			name:          "FirstDigestIsTheDefault",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
+			expected:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
 		},
 		{
-			name: "first digest is the default mgf",
-			configure: func(idp *Provider) {
+			name: "FirstDigestIsTheDefaultMgf",
+			haveConfigure: func(idp *Provider) {
 				idpConfig(idp).KeyTransportMethods = []string{rsaOAEP11}
 				idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256}
 			},
-			want: negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA256},
+			expected: negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA256, mgf: mgf1SHA256},
 		},
 		{
-			name: "listed key transport without a digest means sha-1",
-			configure: func(idp *Provider) {
+			name: "ListedKeyTransportWithoutADigestMeansSHA1",
+			haveConfigure: func(idp *Provider) {
 				idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256, digestSHA1}
 			},
-			methods: []saml.EncryptionMethod{method(rsaOAEP11)},
-			want:    negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA1},
+			haveMethods: []saml.EncryptionMethod{method(rsaOAEP11)},
+			expected:    negotiated{content: aes128GCM, keyTransport: rsaOAEP11, digest: digestSHA1, mgf: mgf1SHA1},
 		},
 		{
-			name:      "listed key transport without a digest when sha-1 is not allowed",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
-			methods:   []saml.EncryptionMethod{method(rsaOAEP)},
-			err:       "key transport",
+			name:          "ListedKeyTransportWithoutADigestWhenSHA1IsNotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
+			haveMethods:   []saml.EncryptionMethod{method(rsaOAEP)},
+			expectedErr:   "key transport",
 		},
 		{
-			name:      "listed key transport without an mgf when sha-1 is not allowed",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
-			methods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, "")},
-			err:       "key transport",
+			name:          "ListedKeyTransportWithoutAnMgfWhenSHA1IsNotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
+			haveMethods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, "")},
+			expectedErr:   "key transport",
 		},
 		{
-			name:      "legacy digest identifier in configuration",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestLegacy256} },
-			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
+			name:          "LegacyDigestIdentifierInConfiguration",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestLegacy256} },
+			expected:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA256},
 		},
 		{
-			name:      "xml encryption identifier of sha-384 in configuration",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestXMLEnc384} },
-			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA384},
+			name:          "XMLEncryptionIdentifierOfSHA384InConfiguration",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestXMLEnc384} },
+			expected:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA384},
 		},
 		{
-			name:      "one identifier of sha-384 in configuration allows the other",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA384} },
-			methods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")},
-			want:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestXMLEnc384},
+			name:          "OneIdentifierOfSHA384InConfigurationAllowsTheOther",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA384} },
+			haveMethods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")},
+			expected:      negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestXMLEnc384},
 		},
 		{
-			name:      "sha-384 not allowed",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
-			methods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")},
-			err:       "key transport",
+			name:          "SHA384NotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
+			haveMethods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")},
+			expectedErr:   "key transport",
 		},
 		{
-			name:      "digest not allowed",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
-			methods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA1, "")},
-			err:       "key transport",
+			name:          "DigestNotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
+			haveMethods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA1, "")},
+			expectedErr:   "key transport",
 		},
 		{
-			name:      "mgf not allowed",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
-			methods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA1)},
-			err:       "key transport",
+			name:          "MgfNotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestSHA256} },
+			haveMethods:   []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA1)},
+			expectedErr:   "key transport",
 		},
 		{
-			name:      "unsupported content method configured",
-			configure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{tripleDES} },
-			err:       "ContentEncryptionMethods",
+			name:          "UnsupportedContentMethodConfigured",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{tripleDES} },
+			expectedErr:   "ContentEncryptionMethods",
 		},
 		{
-			name:      "unsupported key transport configured",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportMethods = []string{rsaPKCS1v15} },
-			err:       "KeyTransportMethods",
+			name:          "UnsupportedKeyTransportConfigured",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportMethods = []string{rsaPKCS1v15} },
+			expectedErr:   "KeyTransportMethods",
 		},
 		{
-			name:      "unsupported digest configured",
-			configure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestRIPEMD160} },
-			err:       "KeyTransportDigestMethods",
+			name:          "UnsupportedDigestConfigured",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).KeyTransportDigestMethods = []string{digestRIPEMD160} },
+			expectedErr:   "KeyTransportDigestMethods",
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			el, err := negotiatedAssertion(t, tc.configure, tc.methods...)
-			if tc.err != "" {
-				assert.ErrorContains(t, err, tc.err)
+			el, err := negotiatedAssertion(t, tc.haveConfigure, tc.haveMethods...)
+			if tc.expectedErr != "" {
+				assert.ErrorContains(t, err, tc.expectedErr)
 				return
 			}
 
 			require.NoError(t, err)
-			checkNegotiated(t, el, tc.want)
+			checkNegotiated(t, el, tc.expected)
 		})
 	}
 }

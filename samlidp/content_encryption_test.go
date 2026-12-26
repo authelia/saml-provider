@@ -20,35 +20,37 @@ import (
 )
 
 func TestIDPChoosesContentEncryptionFromMetadata(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		methods []string
-		want    string
+	testCases := []struct {
+		name     string
+		have     []string
+		expected string
 	}{
-		{"nothing advertised", nil, aes128GCM},
-		{"only key transport advertised", []string{rsaOAEP}, aes128GCM},
-		{"gcm advertised", []string{aes128GCM, rsaOAEP}, aes128GCM},
-		{"gcm preferred", []string{aes128GCM, aes128CBC}, aes128GCM},
-		{"cbc preferred over gcm", []string{aes128CBC, aes128GCM}, aes128CBC},
-		{"larger cbc preferred", []string{aes256CBC, aes128CBC}, aes256CBC},
-		{"aes-192 cbc", []string{aes192CBC}, aes192CBC},
-		{"aes-256 gcm", []string{aes256GCM, aes128GCM}, aes256GCM},
-		{"unsupported skipped", []string{tripleDES, aes128GCM}, aes128GCM},
-		{"3des is not chosen", []string{tripleDES, aes128CBC}, aes128CBC},
-	} {
+		{"NothingAdvertised", nil, aes128GCM},
+		{"OnlyKeyTransportAdvertised", []string{rsaOAEP}, aes128GCM},
+		{"GCMAdvertised", []string{aes128GCM, rsaOAEP}, aes128GCM},
+		{"GCMPreferred", []string{aes128GCM, aes128CBC}, aes128GCM},
+		{"CBCPreferredOverGCM", []string{aes128CBC, aes128GCM}, aes128CBC},
+		{"LargerCBCPreferred", []string{aes256CBC, aes128CBC}, aes256CBC},
+		{"AES192CBC", []string{aes192CBC}, aes192CBC},
+		{"AES256GCM", []string{aes256GCM, aes128GCM}, aes256GCM},
+		{"UnsupportedSkipped", []string{tripleDES, aes128GCM}, aes128GCM},
+		{"N3desIsNotChosen", []string{tripleDES, aes128CBC}, aes128CBC},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			descriptor := saml.KeyDescriptor{Use: "encryption"}
 
 			descriptor.KeyInfo.X509Data.X509Certificates = []saml.X509Certificate{{Data: base64Certificate(test)}}
-			for _, method := range tc.methods {
+			for _, method := range tc.have {
 				descriptor.EncryptionMethods = append(descriptor.EncryptionMethods, saml.EncryptionMethod{Algorithm: method})
 			}
 
 			el := encryptedAssertionFor(t, test, []saml.KeyDescriptor{descriptor})
 			encryptedData := el.FindElement("./EncryptedData")
 			require.NotNil(t, encryptedData)
-			assert.Equal(t, tc.want, encryptedData.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expected, encryptedData.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
 			plaintext, err := xmlenc.Decrypt(test.SPKey, encryptedData)
 			require.NoError(t, err)

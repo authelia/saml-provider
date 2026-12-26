@@ -20,10 +20,10 @@ import (
 
 func TestServeIDPInitiatedChoosesACS(t *testing.T) {
 	testCases := []struct {
-		name     string
-		request  IDPInitiatedRequest
-		location string
-		binding  string
+		name             string
+		haveRequest      IDPInitiatedRequest
+		expectedLocation string
+		expected         string
 	}{
 		{"Default", IDPInitiatedRequest{}, tenantACSA, saml.HTTPPostBinding},
 		{"Index", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(2)}, tenantACSB, saml.HTTPPostBinding},
@@ -38,20 +38,20 @@ func TestServeIDPInitiatedChoosesACS(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test, events := idpInitiatedACSTestIDP(t)
 
-			w := idpInitiatedACSServe(test, tc.request)
+			w := idpInitiatedACSServe(test, tc.haveRequest)
 			require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
-			assert.Contains(t, w.Body.String(), `action="`+tc.location+`"`)
+			assert.Contains(t, w.Body.String(), `action="`+tc.expectedLocation+`"`)
 
 			doc, _ := postedResponse(t, w.Body.String())
-			assert.Equal(t, doc.Root().SelectAttrValue("Destination", ""), tc.location)
+			assert.Equal(t, doc.Root().SelectAttrValue("Destination", ""), tc.expectedLocation)
 			assert.Equal(t, doc.Root().SelectAttrValue("InResponseTo", ""), "")
 
 			require.Len(t, *events, 1)
 			assert.Equal(t, (*events)[0].Kind, saml.EventIDPInitiatedSSO)
 			assert.Nil(t, (*events)[0].Err)
 
-			if tc.binding == saml.HTTPPostSimpleSignBinding {
+			if tc.expected == saml.HTTPPostSimpleSignBinding {
 				assert.Contains(t, w.Body.String(), `name="Signature"`)
 			} else {
 				assert.NotContains(t, w.Body.String(), `name="Signature"`)
@@ -60,7 +60,7 @@ func TestServeIDPInitiatedChoosesACS(t *testing.T) {
 			responseXML, err := doc.WriteToBytes()
 			require.NoError(t, err)
 
-			acs, err := url.Parse(tc.location)
+			acs, err := url.Parse(tc.expectedLocation)
 			require.NoError(t, err)
 
 			spConfig(&test.SP).AcsURL, spConfig(&test.SP).AllowIDPInitiated = *acs, true
@@ -73,8 +73,8 @@ func TestServeIDPInitiatedChoosesACS(t *testing.T) {
 
 func TestServeIDPInitiatedRefusesACSThatCannotBeUsed(t *testing.T) {
 	testCases := []struct {
-		name    string
-		request IDPInitiatedRequest
+		name string
+		have IDPInitiatedRequest
 	}{
 		{"UnknownIndex", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(9)}},
 		{"NegativeIndex", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(-1)}},
@@ -97,7 +97,7 @@ func TestServeIDPInitiatedRefusesACSThatCannotBeUsed(t *testing.T) {
 			test, events := idpInitiatedACSTestIDP(t)
 			test.Config().AssertionMaker = refusingAssertionMaker{t}
 
-			w := idpInitiatedACSServe(test, tc.request)
+			w := idpInitiatedACSServe(test, tc.have)
 			assert.Equal(t, w.Code, http.StatusBadRequest)
 			assert.NotContains(t, w.Body.String(), "SAMLResponse")
 

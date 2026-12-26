@@ -47,44 +47,55 @@ func TestSPResolvesAnArtifactAtTheEndpointOfItsIndex(t *testing.T) {
 }
 
 func TestSPRefusesAnArtifactWithoutContactingTheIDP(t *testing.T) {
-	for name, tc := range map[string]struct {
-		artifact func(sp *Provider) string
-		err      string
+	testCases := []struct {
+		name     string
+		have     func(sp *Provider) string
+		expected string
 	}{
-		"not an artifact": {
+		{
+			"NotAnArtifact",
 			func(*Provider) string { return "http://169.254.169.254/latest/meta-data/" }, "44 bytes of base64",
 		},
-		"markup": {
+		{
+			"Markup",
 			func(*Provider) string { return "</samlp:Artifact><samlp:Artifact>forged" }, "44 bytes of base64",
 		},
-		"another type": {
+		{
+			"AnotherType",
 			func(sp *Provider) string { return "AAEA" + artifactFor(spStore(sp).IDPMetadata, 0, 1)[4:] }, "type 0x0004",
 		},
-		"another issuer": {
+		{
+			"AnotherIssuer",
 			func(*Provider) string {
 				return artifactFor(&saml.EntityDescriptor{EntityID: "https://other.example.com/"}, 0, 1)
 			}, "SourceID",
 		},
-		"unknown index": {
+		{
+			"UnknownIndex",
 			func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 1, 1) }, "index 1",
 		},
-		"endpoint of another binding": {
+		{
+			"EndpointOfAnotherBinding",
 			func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 3, 1) }, "index 3",
 		},
-		"plain http endpoint": {
+		{
+			"PlainHTTPEndpoint",
 			func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 4, 1) }, "not https",
 		},
-		"endpoint without a location": {
+		{
+			"EndpointWithoutALocation",
 			func(sp *Provider) string { return artifactFor(spStore(sp).IDPMetadata, 5, 1) }, "not https",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			sp, transport := artifactSP(t)
 			store := newRecordingReplayStore()
 			spStore(sp).ReplayStore = store
 
-			_, err := resolveArtifact(t, sp, tc.artifact(sp))
-			require.ErrorContains(t, privateError(err), tc.err)
+			_, err := resolveArtifact(t, sp, tc.have(sp))
+			require.ErrorContains(t, privateError(err), tc.expected)
 			assert.Empty(t, transport.requests)
 			assert.Equal(t, 0, store.calls())
 		})
@@ -92,28 +103,31 @@ func TestSPRefusesAnArtifactWithoutContactingTheIDP(t *testing.T) {
 }
 
 func TestSPResolvesAnArtifactOverHTTP(t *testing.T) {
-	for name, tc := range map[string]struct {
-		location string
-		allow    bool
-		contacts bool
+	testCases := []struct {
+		name         string
+		haveLocation string
+		haveAllow    bool
+		expected     bool
 	}{
-		"loopback":             {"http://127.0.0.1:8080/artifact", false, true},
-		"other host":           {"http://idp.example.com/artifact", false, false},
-		"other host, allowed":  {"http://idp.example.com/artifact", true, true},
-		"another scheme":       {"ftp://idp.example.com/artifact", true, false},
-		"relative location":    {"/artifact", true, false},
-		"https in upper case":  {"HTTPS://idp.example.com/artifact", false, true},
-		"https without a host": {"https:///artifact", true, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Loopback", "http://127.0.0.1:8080/artifact", false, true},
+		{"OtherHost", "http://idp.example.com/artifact", false, false},
+		{"OtherHostAllowed", "http://idp.example.com/artifact", true, true},
+		{"AnotherScheme", "ftp://idp.example.com/artifact", true, false},
+		{"RelativeLocation", "/artifact", true, false},
+		{"HTTPSInUpperCase", "HTTPS://idp.example.com/artifact", false, true},
+		{"HTTPSWithoutAHost", "https:///artifact", true, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			sp, transport := artifactSP(t)
-			spConfig(sp).AllowInsecureArtifactResolution = tc.allow
-			spStore(sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []saml.IndexedEndpoint{{Binding: saml.SOAPBinding, Location: tc.location}}
+			spConfig(sp).AllowInsecureArtifactResolution = tc.haveAllow
+			spStore(sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []saml.IndexedEndpoint{{Binding: saml.SOAPBinding, Location: tc.haveLocation}}
 
 			_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
 			require.Error(t, err)
-			assert.Equal(t, tc.contacts, len(transport.requests) == 1)
-			assert.Equal(t, !tc.contacts, errors.Is(err, saml.ErrInsecureEndpoint))
+			assert.Equal(t, tc.expected, len(transport.requests) == 1)
+			assert.Equal(t, !tc.expected, errors.Is(err, saml.ErrInsecureEndpoint))
 		})
 	}
 }
@@ -131,7 +145,7 @@ func TestSPAcceptsTheConfiguredArtifactSourceID(t *testing.T) {
 }
 
 func TestSPResolvesAnArtifactOnce(t *testing.T) {
-	t.Run("after a failure, whatever its index", func(t *testing.T) {
+	t.Run("AfterAFailureWhateverItsIndex", func(t *testing.T) {
 		sp, transport := artifactSP(t)
 
 		_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
@@ -149,7 +163,7 @@ func TestSPResolvesAnArtifactOnce(t *testing.T) {
 		assert.Len(t, transport.requests, 2)
 	})
 
-	t.Run("in the store that is set", func(t *testing.T) {
+	t.Run("InTheStoreThatIsSet", func(t *testing.T) {
 		sp, _ := artifactSP(t)
 		spConfig(sp).MaxIssueDelay, spConfig(sp).MaxClockSkew = 10*time.Minute, time.Minute
 
@@ -163,7 +177,7 @@ func TestSPResolvesAnArtifactOnce(t *testing.T) {
 		assert.Equal(t, testNow().Add(12*time.Minute), store.expiries[0])
 	})
 
-	t.Run("not when the store fails", func(t *testing.T) {
+	t.Run("NotWhenTheStoreFails", func(t *testing.T) {
 		sp, transport := artifactSP(t)
 		store := newRecordingReplayStore()
 		store.err = errors.New("the store is down")
@@ -192,21 +206,24 @@ func TestSPArtifactsDoNotFillTheReplayStoreOfAssertions(t *testing.T) {
 }
 
 func TestSPSignsAnArtifactResolve(t *testing.T) {
-	for name, tc := range map[string]struct {
-		method string
-		keyed  bool
-		signed string
+	testCases := []struct {
+		name       string
+		haveMethod string
+		haveKeyed  bool
+		expected   string
 	}{
-		"without a signature method": {"", true, dsig.RSASHA512SignatureMethod},
-		"with a signature method":    {dsig.RSASHA384SignatureMethod, true, dsig.RSASHA384SignatureMethod},
-		"without a key":              {"", false, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"WithoutASignatureMethod", "", true, dsig.RSASHA512SignatureMethod},
+		{"WithASignatureMethod", dsig.RSASHA384SignatureMethod, true, dsig.RSASHA384SignatureMethod},
+		{"WithoutAKey", "", false, ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			sp, _ := artifactSP(t)
-			spConfig(sp).SignatureMethod = tc.method
+			spConfig(sp).SignatureMethod = tc.haveMethod
 			spConfig(sp).SendUnsignedAuthnRequests = false
 
-			if !tc.keyed {
+			if !tc.haveKeyed {
 				spConfig(sp).Key = nil
 			}
 
@@ -214,14 +231,14 @@ func TestSPSignsAnArtifactResolve(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "https://idp.example.com/zero", resolve.Destination)
 
-			if tc.signed == "" {
+			if tc.expected == "" {
 				assert.Nil(t, resolve.Signature)
 
 				return
 			}
 
 			require.NotNil(t, resolve.Signature)
-			assert.Equal(t, tc.signed, resolve.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expected, resolve.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
 		})
 	}
 }
@@ -255,34 +272,37 @@ func TestSPWithoutSignatureMethodResolvesAnArtifactEndToEnd(t *testing.T) {
 func TestSPChecksTheEnvelopeOfAnArtifactResponse(t *testing.T) {
 	const header = `<soapenv:Header><x:a xmlns:x="urn:x" %s/></soapenv:Header>`
 
-	for name, tc := range map[string]struct {
-		header string
-		body   string
-		err    string
+	testCases := []struct {
+		name       string
+		haveHeader string
+		haveBody   string
+		expected   string
 	}{
-		"as it is":                          {},
-		"optional header":                   {header: ``},
-		"header that needn't be understood": {header: `soapenv:mustUnderstand="0"`},
-		"header for another actor":          {header: `soapenv:mustUnderstand="1" soapenv:actor="urn:other"`},
-		"header that must be understood":    {header: `soapenv:mustUnderstand="1"`, err: "must be understood"},
-		"header for the next actor":         {header: `soapenv:mustUnderstand="1" soapenv:actor="` + samlcore.SoapActorNext + `"`, err: "must be understood"},
-		"another element in the body":       {body: `<x:a xmlns:x="urn:x"/>`, err: "exactly one child"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "AsItIs"},
+		{name: "OptionalHeader", haveHeader: ``},
+		{name: "HeaderThatNeedntBeUnderstood", haveHeader: `soapenv:mustUnderstand="0"`},
+		{name: "HeaderForAnotherActor", haveHeader: `soapenv:mustUnderstand="1" soapenv:actor="urn:other"`},
+		{name: "HeaderThatMustBeUnderstood", haveHeader: `soapenv:mustUnderstand="1"`, expected: "must be understood"},
+		{name: "HeaderForTheNextActor", haveHeader: `soapenv:mustUnderstand="1" soapenv:actor="` + samlcore.SoapActorNext + `"`, expected: "must be understood"},
+		{name: "AnotherElementInTheBody", haveBody: `<x:a xmlns:x="urn:x"/>`, expected: "exactly one child"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
 			artifact, id := issueTestArtifact(t, test, &test.SP)
 			r, resolveID := artifactResolvePost(t, &test.SP, artifact, nil)
 			envelope := serveArtifactResolution(test, r).Body.String()
 
-			if name != "as it is" && tc.body == "" {
-				envelope = strings.Replace(envelope, "<soapenv:Body>", strings.Replace(header, "%s", tc.header, 1)+"<soapenv:Body>", 1)
+			if tc.name != "AsItIs" && tc.haveBody == "" {
+				envelope = strings.Replace(envelope, "<soapenv:Body>", strings.Replace(header, "%s", tc.haveHeader, 1)+"<soapenv:Body>", 1)
 			}
 
-			envelope = strings.Replace(envelope, "</soapenv:Body>", tc.body+"</soapenv:Body>", 1)
+			envelope = strings.Replace(envelope, "</soapenv:Body>", tc.haveBody+"</soapenv:Body>", 1)
 
 			assertion, err := test.SP.ParseXMLArtifactResponse(context.Background(), []byte(envelope), []string{id}, resolveID, spConfig(&test.SP).AcsURL)
-			if tc.err != "" {
-				require.ErrorContains(t, privateError(err), tc.err)
+			if tc.expected != "" {
+				require.ErrorContains(t, privateError(err), tc.expected)
 				assert.Nil(t, assertion)
 
 				return

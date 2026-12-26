@@ -25,27 +25,32 @@ func TestSPRejectsSubjectWithTwoIdentifiers(t *testing.T) {
 	encryptedID, err := encrypter.EncryptNameID(&testEncryptedNameID)
 	require.NoError(t, err)
 
-	for name, build := range map[string]func(subject *etree.Element){
-		"name id and encrypted id": func(subject *etree.Element) {
+	testCases := []struct {
+		name string
+		have func(subject *etree.Element)
+	}{
+		{name: "NameIDAndEncryptedID", have: func(subject *etree.Element) {
 			subject.AddChild((&saml.NameID{Value: "mallory"}).Element())
 			subject.AddChild(encryptedID.Copy())
-		},
-		"two encrypted ids": func(subject *etree.Element) {
+		}},
+		{name: "TwoEncryptedIDS", have: func(subject *etree.Element) {
 			subject.AddChild(encryptedID.Copy())
 			subject.AddChild(encryptedID.Copy())
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			assertion := etree.NewElement("saml:Assertion")
 			assertion.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
-			build(assertion.CreateElement("saml:Subject"))
+			tc.have(assertion.CreateElement("saml:Subject"))
 
 			err := test.SP.decryptAssertionParts(context.Background(), reparse(t, assertion))
 			assert.ErrorContains(t, err, "the Subject has more than one identifier")
 		})
 	}
 
-	t.Run("one encrypted id", func(t *testing.T) {
+	t.Run("OneEncryptedID", func(t *testing.T) {
 		assertion := etree.NewElement("saml:Assertion")
 		assertion.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 		assertion.CreateElement("saml:Subject").AddChild(encryptedID.Copy())

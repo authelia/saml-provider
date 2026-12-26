@@ -158,7 +158,7 @@ func TestMessageFormWriterWritesTheManageNameIDResponse(t *testing.T) {
 }
 
 func TestMessageFormWriterErrors(t *testing.T) {
-	t.Run("logout response not built", func(t *testing.T) {
+	t.Run("LogoutResponseNotBuilt", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		test.Config().MessageFormWriter = func(http.ResponseWriter, *http.Request, saml.MessageForm) error {
 			return fmt.Errorf("%w: no page", saml.ErrResponseNotBuilt)
@@ -178,7 +178,7 @@ func TestMessageFormWriterErrors(t *testing.T) {
 		assert.Equal(t, saml.OutcomeFailure, events[len(events)-1].Outcome)
 	})
 
-	t.Run("logout response after writing", func(t *testing.T) {
+	t.Run("LogoutResponseAfterWriting", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		test.Config().MessageFormWriter = func(w http.ResponseWriter, _ *http.Request, _ saml.MessageForm) error {
 			_, _ = w.Write([]byte("partial"))
@@ -192,7 +192,7 @@ func TestMessageFormWriterErrors(t *testing.T) {
 		assert.Equal(t, "partial", w.Body.String())
 	})
 
-	t.Run("logout request not built", func(t *testing.T) {
+	t.Run("LogoutRequestNotBuilt", func(t *testing.T) {
 		f := newPropagationFixture(t)
 		spConfig(f.a).LogoutBindings, spConfig(f.b).LogoutBindings = []string{saml.HTTPPostBinding}, []string{saml.HTTPPostBinding}
 
@@ -217,7 +217,7 @@ func TestMessageFormWriterErrors(t *testing.T) {
 		assert.Len(t, f.provider.states, 0)
 	})
 
-	t.Run("logout request after writing", func(t *testing.T) {
+	t.Run("LogoutRequestAfterWriting", func(t *testing.T) {
 		f := newPropagationFixture(t)
 		spConfig(f.a).LogoutBindings = []string{saml.HTTPPostBinding}
 

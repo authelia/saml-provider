@@ -36,91 +36,107 @@ func TestIDPSelectsSigningKey(t *testing.T) {
 		}
 	}
 
-	for name, tc := range map[string]struct {
-		issuance  ServiceProviderIssuance
-		configure func(keys []saml.SigningKey)
-		metadata  func(*saml.SPSSODescriptor)
-		key       string
-		method    string
-		err       string
+	testCases := []struct {
+		name           string
+		haveIssuance   ServiceProviderIssuance
+		haveConfigure  func(keys []saml.SigningKey)
+		haveMetadata   func(*saml.SPSSODescriptor)
+		haveKey        string
+		expectedMethod string
+		expectedErr    string
 	}{
-		"first key by default": {key: "rsa", method: dsig.RSASHA256SignatureMethod},
-		"first method of the first key": {
-			configure: func(keys []saml.SigningKey) {
+		{name: "FirstKeyByDefault", haveKey: "rsa", expectedMethod: dsig.RSASHA256SignatureMethod},
+		{
+			name: "FirstMethodOfTheFirstKey",
+			haveConfigure: func(keys []saml.SigningKey) {
 				keys[0].SignatureMethods = []string{dsig.RSASHA512SignatureMethod, dsig.RSASHA256SignatureMethod}
 			},
-			key: "rsa", method: dsig.RSASHA512SignatureMethod,
+			haveKey: "rsa", expectedMethod: dsig.RSASHA512SignatureMethod,
 		},
-		"key by id": {
-			issuance: ServiceProviderIssuance{SigningKeyID: "ecdsa"}, key: "ecdsa", method: dsig.ECDSASHA256SignatureMethod,
+		{
+			name:         "KeyByID",
+			haveIssuance: ServiceProviderIssuance{SigningKeyID: "ecdsa"}, haveKey: "ecdsa", expectedMethod: dsig.ECDSASHA256SignatureMethod,
 		},
-		"key by id negotiates its method": {
-			issuance: ServiceProviderIssuance{SigningKeyID: "ecdsa"},
-			metadata: only(signingMethods(dsig.RSASHA256SignatureMethod, dsig.ECDSASHA512SignatureMethod)...),
-			key:      "ecdsa", method: dsig.ECDSASHA512SignatureMethod,
+		{
+			name:         "KeyByIDNegotiatesItsMethod",
+			haveIssuance: ServiceProviderIssuance{SigningKeyID: "ecdsa"},
+			haveMetadata: only(signingMethods(dsig.RSASHA256SignatureMethod, dsig.ECDSASHA512SignatureMethod)...),
+			haveKey:      "ecdsa", expectedMethod: dsig.ECDSASHA512SignatureMethod,
 		},
-		"key by id is used although its method is not listed": {
-			issuance: ServiceProviderIssuance{SigningKeyID: "ecdsa"},
-			metadata: only(signingMethods(dsig.RSASHA512SignatureMethod)...),
-			key:      "ecdsa", method: dsig.ECDSASHA256SignatureMethod,
+		{
+			name:         "KeyByIDIsUsedAlthoughItsMethodIsNotListed",
+			haveIssuance: ServiceProviderIssuance{SigningKeyID: "ecdsa"},
+			haveMetadata: only(signingMethods(dsig.RSASHA512SignatureMethod)...),
+			haveKey:      "ecdsa", expectedMethod: dsig.ECDSASHA256SignatureMethod,
 		},
-		"key by id and its method": {
-			issuance: ServiceProviderIssuance{SigningKeyID: "ecdsa", SignatureMethod: dsig.ECDSASHA384SignatureMethod},
-			key:      "ecdsa", method: dsig.ECDSASHA384SignatureMethod,
+		{
+			name:         "KeyByIDAndItsMethod",
+			haveIssuance: ServiceProviderIssuance{SigningKeyID: "ecdsa", SignatureMethod: dsig.ECDSASHA384SignatureMethod},
+			haveKey:      "ecdsa", expectedMethod: dsig.ECDSASHA384SignatureMethod,
 		},
-		"key by id and a method of another key": {
-			issuance: ServiceProviderIssuance{SigningKeyID: "ecdsa", SignatureMethod: dsig.RSASHA256SignatureMethod},
-			err:      "can't be used with the signature method",
+		{
+			name:         "KeyByIDAndAMethodOfAnotherKey",
+			haveIssuance: ServiceProviderIssuance{SigningKeyID: "ecdsa", SignatureMethod: dsig.RSASHA256SignatureMethod},
+			expectedErr:  "can't be used with the signature method",
 		},
-		"unknown key id":      {issuance: ServiceProviderIssuance{SigningKeyID: "other"}, err: "is not the ID of a key"},
-		"published key by id": {issuance: ServiceProviderIssuance{SigningKeyID: "next"}, err: "is not the ID of a key"},
-		"key by method": {
-			issuance: ServiceProviderIssuance{SignatureMethod: dsig.ECDSASHA384SignatureMethod}, key: "ecdsa", method: dsig.ECDSASHA384SignatureMethod,
+		{name: "UnknownKeyID", haveIssuance: ServiceProviderIssuance{SigningKeyID: "other"}, expectedErr: "is not the ID of a key"},
+		{name: "PublishedKeyByID", haveIssuance: ServiceProviderIssuance{SigningKeyID: "next"}, expectedErr: "is not the ID of a key"},
+		{
+			name:         "KeyByMethod",
+			haveIssuance: ServiceProviderIssuance{SignatureMethod: dsig.ECDSASHA384SignatureMethod}, haveKey: "ecdsa", expectedMethod: dsig.ECDSASHA384SignatureMethod,
 		},
-		"method that a key lists in place of an earlier key that doesn't": {
-			configure: func(keys []saml.SigningKey) {
+		{
+			name: "MethodThatAKeyListsInPlaceOfAnEarlierKeyThatDoesnt",
+			haveConfigure: func(keys []saml.SigningKey) {
 				keys[0].SignatureMethods = []string{dsig.RSASHA256SignatureMethod}
 				keys[2].PublishOnly = false
 			},
-			issuance: ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod}, key: "next", method: dsig.RSASHA1SignatureMethod,
+			haveIssuance: ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod}, haveKey: "next", expectedMethod: dsig.RSASHA1SignatureMethod,
 		},
-		"method of no key": {
-			configure: func(keys []saml.SigningKey) { keys[1].PublishOnly = true },
-			issuance:  ServiceProviderIssuance{SignatureMethod: dsig.ECDSASHA256SignatureMethod},
-			err:       "has no signing key that can be used with the signature method",
+		{
+			name:          "MethodOfNoKey",
+			haveConfigure: func(keys []saml.SigningKey) { keys[1].PublishOnly = true },
+			haveIssuance:  ServiceProviderIssuance{SignatureMethod: dsig.ECDSASHA256SignatureMethod},
+			expectedErr:   "has no signing key that can be used with the signature method",
 		},
-		"key from metadata": {
-			metadata: only(signingMethods(dsig.ECDSASHA256SignatureMethod, dsig.RSASHA256SignatureMethod)...),
-			key:      "ecdsa", method: dsig.ECDSASHA256SignatureMethod,
+		{
+			name:         "KeyFromMetadata",
+			haveMetadata: only(signingMethods(dsig.ECDSASHA256SignatureMethod, dsig.RSASHA256SignatureMethod)...),
+			haveKey:      "ecdsa", expectedMethod: dsig.ECDSASHA256SignatureMethod,
 		},
-		"key of a size that metadata allows": {
-			configure: func(keys []saml.SigningKey) { keys[2].PublishOnly = false },
-			metadata:  only(saml.SigningMethod{Algorithm: dsig.RSASHA256SignatureMethod, MinKeySize: 2048}),
-			key:       "next", method: dsig.RSASHA256SignatureMethod,
+		{
+			name:          "KeyOfASizeThatMetadataAllows",
+			haveConfigure: func(keys []saml.SigningKey) { keys[2].PublishOnly = false },
+			haveMetadata:  only(saml.SigningMethod{Algorithm: dsig.RSASHA256SignatureMethod, MinKeySize: 2048}),
+			haveKey:       "next", expectedMethod: dsig.RSASHA256SignatureMethod,
 		},
-		"published key is not negotiated": {
-			metadata: only(saml.SigningMethod{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: 2048}),
-			key:      "rsa", method: dsig.RSASHA256SignatureMethod,
+		{
+			name:         "PublishedKeyIsNotNegotiated",
+			haveMetadata: only(saml.SigningMethod{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: 2048}),
+			haveKey:      "rsa", expectedMethod: dsig.RSASHA256SignatureMethod,
 		},
-		"method that the key is not used with is not negotiated": {
-			configure: func(keys []saml.SigningKey) {
+		{
+			name: "MethodThatTheKeyIsNotUsedWithIsNotNegotiated",
+			haveConfigure: func(keys []saml.SigningKey) {
 				keys[0].SignatureMethods = []string{dsig.RSASHA256SignatureMethod}
 				keys[1].PublishOnly = true
 			},
-			metadata: only(signingMethods(dsig.RSASHA512SignatureMethod)...),
-			key:      "rsa", method: dsig.RSASHA256SignatureMethod,
+			haveMetadata: only(signingMethods(dsig.RSASHA512SignatureMethod)...),
+			haveKey:      "rsa", expectedMethod: dsig.RSASHA256SignatureMethod,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			test := signingKeysTestIDP(t)
-			issuanceFor(test, tc.issuance)
+	}
 
-			if tc.configure != nil {
-				tc.configure(test.Config().SigningKeys)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := signingKeysTestIDP(t)
+			issuanceFor(test, tc.haveIssuance)
+
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(test.Config().SigningKeys)
 			}
 
-			if tc.metadata != nil {
-				issuanceMetadata(test, tc.metadata)
+			if tc.haveMetadata != nil {
+				issuanceMetadata(test, tc.haveMetadata)
 			}
 
 			require.NoError(t, test.IDP.CheckSigningKeys(context.Background()))
@@ -128,8 +144,8 @@ func TestIDPSelectsSigningKey(t *testing.T) {
 			exchange := &signingExchange{}
 
 			signingContext, err := test.IDP.exchangeSigningContext(httptest.NewRequest(http.MethodGet, "/", nil), mustGetServiceProvider(t, test), exchange)
-			if tc.err != "" {
-				assert.ErrorContains(t, err, tc.err)
+			if tc.expectedErr != "" {
+				assert.ErrorContains(t, err, tc.expectedErr)
 
 				w := serveSSO(test, replayPostRequest(signedPostBody(t, &test.SP, nil), nil))
 				assert.Equal(t, http.StatusInternalServerError, w.Code)
@@ -139,21 +155,21 @@ func TestIDPSelectsSigningKey(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tc.method, signingContext.GetSignatureMethodIdentifier())
+			assert.Equal(t, tc.expectedMethod, signingContext.GetSignatureMethodIdentifier())
 			assert.Empty(t, exchange.signedWith())
 
 			_, err = signingContext.SignString("message")
 			require.NoError(t, err)
-			assert.Equal(t, tc.key, exchange.signedWith())
+			assert.Equal(t, tc.haveKey, exchange.signedWith())
 
 			responseEl, responseXML, id := issuanceSSO(t, test)
 
-			expected := signingKeyCertificate(t, test, tc.key)
+			expected := signingKeyCertificate(t, test, tc.haveKey)
 			response, assertion, _ := issuanceSignatures(t, &test.SP, responseEl)
 
 			for _, signature := range []*etree.Element{response, assertion} {
 				assert.Equal(t, encodeCertificate(expected), signatureCertificate(t, signature))
-				assert.Equal(t, tc.method, signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
+				assert.Equal(t, tc.expectedMethod, signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
 			}
 
 			useIdentityProviderKeys(&test.SP, expected)
@@ -249,77 +265,90 @@ func TestIDPCheckSigningKeys(t *testing.T) {
 	ecdsaKey, ecdsaCertificate := newECDSATestKey(t, elliptic.P256())
 	_, shortCertificate := newECDSATestKey(t, elliptic.P224())
 
-	for name, tc := range map[string]struct {
-		configure func(keys []saml.SigningKey) []saml.SigningKey
-		err       string
+	testCases := []struct {
+		name     string
+		have     func(keys []saml.SigningKey) []saml.SigningKey
+		expected string
 	}{
-		"valid":                {configure: func(keys []saml.SigningKey) []saml.SigningKey { return keys }},
-		"ids that are empty":   {configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[0].ID, keys[1].ID = "", ""; return keys }},
-		"published with a key": {configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[0].PublishOnly = true; return keys }},
-		"no keys": {
-			configure: func([]saml.SigningKey) []saml.SigningKey { return nil },
-			err:       "SigningKeys has none that signs",
+		{name: "Valid", have: func(keys []saml.SigningKey) []saml.SigningKey { return keys }},
+		{name: "IDSThatAreEmpty", have: func(keys []saml.SigningKey) []saml.SigningKey { keys[0].ID, keys[1].ID = "", ""; return keys }},
+		{name: "PublishedWithAKey", have: func(keys []saml.SigningKey) []saml.SigningKey { keys[0].PublishOnly = true; return keys }},
+		{
+			name:     "NoKeys",
+			have:     func([]saml.SigningKey) []saml.SigningKey { return nil },
+			expected: "SigningKeys has none that signs",
 		},
-		"only published keys": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey { return keys[2:] },
-			err:       "SigningKeys has none that signs",
+		{
+			name:     "OnlyPublishedKeys",
+			have:     func(keys []saml.SigningKey) []saml.SigningKey { return keys[2:] },
+			expected: "SigningKeys has none that signs",
 		},
-		"repeated id": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[2].ID = "rsa"; return keys },
-			err:       `samlidp.Config.SigningKeys[2].ID: another key has the ID "rsa"`,
+		{
+			name:     "RepeatedID",
+			have:     func(keys []saml.SigningKey) []saml.SigningKey { keys[2].ID = "rsa"; return keys },
+			expected: `samlidp.Config.SigningKeys[2].ID: another key has the ID "rsa"`,
 		},
-		"no certificate": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[2].Certificate = nil; return keys },
-			err:       "samlidp.Config.SigningKeys[2].Certificate is not set",
+		{
+			name:     "NoCertificate",
+			have:     func(keys []saml.SigningKey) []saml.SigningKey { keys[2].Certificate = nil; return keys },
+			expected: "samlidp.Config.SigningKeys[2].Certificate is not set",
 		},
-		"no signer": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[1].Signer = (*ecdsa.PrivateKey)(nil); return keys },
-			err:       "samlidp.Config.SigningKeys[1].Signer is not set",
+		{
+			name:     "NoSigner",
+			have:     func(keys []saml.SigningKey) []saml.SigningKey { keys[1].Signer = (*ecdsa.PrivateKey)(nil); return keys },
+			expected: "samlidp.Config.SigningKeys[1].Signer is not set",
 		},
-		"signer of another certificate": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[1].Signer = ecdsaKey; return keys },
-			err:       "samlidp.Config.SigningKeys[1].Signer: the private key is not that of the certificate",
+		{
+			name:     "SignerOfAnotherCertificate",
+			have:     func(keys []saml.SigningKey) []saml.SigningKey { keys[1].Signer = ecdsaKey; return keys },
+			expected: "samlidp.Config.SigningKeys[1].Signer: the private key is not that of the certificate",
 		},
-		"signer of another certificate of a published key": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[2].Signer = ecdsaKey; return keys },
-			err:       "samlidp.Config.SigningKeys[2].Signer: the private key is not that of the certificate",
+		{
+			name:     "SignerOfAnotherCertificateOfAPublishedKey",
+			have:     func(keys []saml.SigningKey) []saml.SigningKey { keys[2].Signer = ecdsaKey; return keys },
+			expected: "samlidp.Config.SigningKeys[2].Signer: the private key is not that of the certificate",
 		},
-		"method of another type of key": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey {
+		{
+			name: "MethodOfAnotherTypeOfKey",
+			have: func(keys []saml.SigningKey) []saml.SigningKey {
 				keys[0].SignatureMethods = []string{dsig.ECDSASHA256SignatureMethod}
 				return keys
 			},
-			err: "is not a signature method of an RSA key",
+			expected: "is not a signature method of an RSA key",
 		},
-		"short key": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey { keys[2].Certificate = shortCertificate; return keys },
-			err:       "shorter than 256 bits",
+		{
+			name:     "ShortKey",
+			have:     func(keys []saml.SigningKey) []saml.SigningKey { keys[2].Certificate = shortCertificate; return keys },
+			expected: "shorter than 256 bits",
 		},
-		"nil intermediate": {
-			configure: func(keys []saml.SigningKey) []saml.SigningKey {
+		{
+			name: "NilIntermediate",
+			have: func(keys []saml.SigningKey) []saml.SigningKey {
 				keys[0].Intermediates = []*x509.Certificate{ecdsaCertificate, nil}
 				return keys
 			},
-			err: "samlidp.Config.SigningKeys[0].Intermediates[1] is nil",
+			expected: "samlidp.Config.SigningKeys[0].Intermediates[1] is nil",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signingKeysTestIDP(t)
-			test.Config().SigningKeys = tc.configure(test.Config().SigningKeys)
+			test.Config().SigningKeys = tc.have(test.Config().SigningKeys)
 
 			err := test.IDP.CheckSigningKeys(context.Background())
 
 			w := httptest.NewRecorder()
 			test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/metadata", nil))
 
-			if tc.err == "" {
+			if tc.expected == "" {
 				require.NoError(t, err)
 				assert.Equal(t, http.StatusOK, w.Code)
 
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
 		})
 	}
@@ -405,34 +434,34 @@ func TestEventsNameTheSigningKey(t *testing.T) {
 		return test
 	}
 
-	t.Run("single sign-on", func(t *testing.T) {
+	t.Run("SingleSignOn", func(t *testing.T) {
 		test := named(issuanceTestIDP(t))
 		issuanceSSO(t, test)
 		signedWith(t, test, saml.EventSSO)
 	})
 
-	t.Run("failed single sign-on", func(t *testing.T) {
+	t.Run("FailedSingleSignOn", func(t *testing.T) {
 		test := named(issuanceTestIDP(t))
 		test.Config().AssertionMaker = assertionMakerFunc(func(*AuthnRequest, *saml.Session) error { return errors.New("boom") })
 		serveSSO(test, replayPostRequest(signedPostBody(t, &test.SP, nil), nil))
 		signedWith(t, test, saml.EventSSO)
 	})
 
-	t.Run("query", func(t *testing.T) {
+	t.Run("Query", func(t *testing.T) {
 		f := newQueryFixture(t)
 		named(f.test)
 		f.queryAuthn(t, f.authnQuery())
 		signedWith(t, f.test, saml.EventAuthnQuery)
 	})
 
-	t.Run("name identifier management", func(t *testing.T) {
+	t.Run("NameIdentifierManagement", func(t *testing.T) {
 		test, _ := manageNameIDTestIDP(t)
 		named(test)
-		manageNameIDBindings["redirect"](t, test, manageNameIDOptions{})
+		manageNameIDBindings["Redirect"](t, test, manageNameIDOptions{})
 		signedWith(t, test, saml.EventNameIDManagement)
 	})
 
-	t.Run("artifact resolution", func(t *testing.T) {
+	t.Run("ArtifactResolution", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 		named(test)
 
@@ -443,7 +472,7 @@ func TestEventsNameTheSigningKey(t *testing.T) {
 	})
 
 	for binding, send := range encryptedLogoutBindings {
-		t.Run("logout over "+binding, func(t *testing.T) {
+		t.Run("LogoutOver/"+binding, func(t *testing.T) {
 			test, _ := soapLogoutTestIDP(t)
 			send(t, named(test), nil)
 			signedWith(t, test, saml.EventLogout)

@@ -125,8 +125,112 @@ func (o Observers) Observe(ctx context.Context, event Event) {
 // EventKind is what an Event is about: an operation of a profile, or something that went wrong within one.
 type EventKind string
 
+// The operations. An identity provider reports one event of these kinds for each request that it has finished
+// with: OutcomeSuccess when it was answered as asked, OutcomeFailure with the error otherwise, and
+// OutcomeWarning when it was answered with less than was asked, as a partial logout is. A request that is
+// handed to the SessionProvider, such as to show a login form, is not finished and reports nothing.
+const (
+	// EventSSO is an AuthnRequest at ServeSSO.
+	EventSSO EventKind = "sso"
+
+	// EventIDPInitiatedSSO is a response without a request, from ServeIDPInitiated.
+	EventIDPInitiatedSSO EventKind = "idp_initiated_sso"
+
+	// EventECP is an AuthnRequest at ServeECP.
+	EventECP EventKind = "ecp"
+
+	// EventLogout is a LogoutRequest of a service provider, at ServeSLO or ServeSOAPLogout, and a logout that
+	// the identity provider started with StartLogout, once it has ended.
+	EventLogout EventKind = "logout"
+
+	// EventLogoutPropagation is the logout of one session participant during a logout: its LogoutResponse at ServeSLO,
+	// or the exchange with it over SOAP. The samlsp.Provider is the participant.
+	EventLogoutPropagation EventKind = "logout_propagation"
+
+	// EventArtifactResolve is an ArtifactResolve at ServeArtifactResolution. An artifact that is not resolved is
+	// answered with success and no message, and is reported as OutcomeWarning with the reason.
+	EventArtifactResolve EventKind = "artifact_resolve"
+
+	// EventAttributeQuery is an AttributeQuery at ServeAttributeQuery.
+	EventAttributeQuery EventKind = "attribute_query"
+
+	// EventAuthnQuery is an AuthnQuery at ServeAuthnQuery.
+	EventAuthnQuery EventKind = "authn_query"
+
+	// EventAssertionIDRequest is an AssertionIDRequest at ServeAssertionIDRequest.
+	EventAssertionIDRequest EventKind = "assertion_id_request"
+
+	// EventAssertionURI is a request for an assertion by its ID at ServeAssertionURI, on the SAML URI binding.
+	EventAssertionURI EventKind = "assertion_uri"
+
+	// EventNameIDManagement is a ManageNameIDRequest at ServeManageNameID or ServeSOAPManageNameID.
+	EventNameIDManagement EventKind = "name_id_management"
+
+	// EventNameIDMapping is a NameIDMappingRequest at ServeNameIDMapping.
+	EventNameIDMapping EventKind = "name_id_mapping"
+
+	// EventMetadata is a request for the metadata of the identity provider at ServeMetadata, which is only
+	// reported when it fails.
+	EventMetadata EventKind = "metadata"
+
+	// EventMetadataRefresh is a refresh of a source of a samlidp.ServiceProviderMetadataResolver or of an
+	// samlsp.IdentityProviderMetadataResolver, or a request of a samlidp.ServiceProviderMetadataQuery, which is only
+	// reported when it fails.
+	EventMetadataRefresh EventKind = "metadata_refresh"
+)
+
+// The things that go wrong within an operation without failing it. They are reported with OutcomeWarning.
+const (
+	// EventAlgorithmFallback is a signature or an encryption for which no algorithm was negotiated with the
+	// service provider, so that a default was used.
+	EventAlgorithmFallback EventKind = "algorithm_fallback"
+
+	// EventSessionTermination is a session that the SessionProvider could not end during a logout.
+	EventSessionTermination EventKind = "session_termination"
+
+	// EventAttributeRelease is an attribute, or a subject identifier, that was left out of an assertion.
+	EventAttributeRelease EventKind = "attribute_release"
+
+	// EventPrincipalUnidentified is a request whose principal could not be identified, such as one with an
+	// EncryptedID that can't be decrypted, which is answered like one that names nobody.
+	EventPrincipalUnidentified EventKind = "principal_unidentified"
+
+	// EventStore is a failure to save or delete something that the operation could do without: a stored
+	// artifact or assertion, the state of a logout, or what a provider knows of a NameID.
+	EventStore EventKind = "store"
+
+	// EventMetadataExpired is a service provider whose metadata the ServiceProviderProvider returned although
+	// it has expired, which is then unknown.
+	EventMetadataExpired EventKind = "metadata_expired"
+
+	// EventMetadataMismatch is a service provider for which the ServiceProviderProvider returned the metadata of
+	// an entity with another entity ID, which is then unknown.
+	EventMetadataMismatch EventKind = "metadata_mismatch"
+
+	// EventStatusDetail is a child of the StatusDetail of an error that was left out of the response, as
+	// StatusError.WithStatusDetail describes.
+	EventStatusDetail EventKind = "status_detail"
+
+	// EventLogoutContext is a service provider that started a logout which could not be answered in the context that
+	// samlidp.Config.LogoutContext derives for it, as the identity provider has another entity ID there than the one it
+	// asked, and which is answered in the context of the request instead.
+	EventLogoutContext EventKind = "logout_context"
+)
+
 // Outcome is how what an Event reports ended.
 type Outcome string
+
+const (
+	// OutcomeSuccess is an operation that did what was asked.
+	OutcomeSuccess Outcome = "success"
+
+	// OutcomeWarning is an operation that did less than was asked, or something that went wrong without
+	// failing an operation.
+	OutcomeWarning Outcome = "warning"
+
+	// OutcomeFailure is an operation that failed.
+	OutcomeFailure Outcome = "failure"
+)
 
 // Event is what an Observer is told.
 type Event struct {

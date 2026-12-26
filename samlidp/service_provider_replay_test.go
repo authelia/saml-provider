@@ -29,10 +29,15 @@ import (
 )
 
 func TestSPRefusesReplayedAssertion(t *testing.T) {
-	for name, requestID := range map[string]string{"solicited": "id-request", "unsolicited": ""} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{{name: "Solicited", have: "id-request"}, {name: "Unsolicited", have: ""}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
-			body := f.response(t, requestID, nil)
+			body := f.response(t, tc.have, nil)
 
 			assertion, err := f.parse(body, "id-request")
 			require.NoError(t, err)
@@ -41,7 +46,7 @@ func TestSPRefusesReplayedAssertion(t *testing.T) {
 			assertion, err = f.parse(body, "id-request")
 			assertReplayed(t, assertion, err)
 
-			_, err = f.parse(f.response(t, requestID, nil), "id-request")
+			_, err = f.parse(f.response(t, tc.have, nil), "id-request")
 			assert.NoError(t, err)
 		})
 	}
@@ -106,27 +111,30 @@ func TestSPRefusesReplayUntilLastConfirmationExpires(t *testing.T) {
 }
 
 func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
-	for name, tc := range map[string]struct {
-		skew      time.Duration
-		notAfter  time.Duration
-		remaining time.Duration
+	testCases := []struct {
+		name         string
+		haveSkew     time.Duration
+		haveNotAfter time.Duration
+		expected     time.Duration
 	}{
-		"sooner NotOnOrAfter":  {skew: time.Minute, notAfter: 30 * time.Second, remaining: 30*time.Second + 2*time.Minute},
-		"later NotOnOrAfter":   {skew: time.Minute, notAfter: 24 * time.Hour, remaining: saml.DefaultMaxIssueDelay + 2*time.Minute},
-		"no clock skew":        {skew: -1, notAfter: 30 * time.Second, remaining: 30 * time.Second},
-		"default clock skew":   {notAfter: 30 * time.Second, remaining: 30*time.Second + 2*timeutil.DefaultMaxClockSkew},
-		"NotOnOrAfter in past": {notAfter: -time.Second, remaining: -time.Second + 2*timeutil.DefaultMaxClockSkew},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "SoonerNotOnOrAfter", haveSkew: time.Minute, haveNotAfter: 30 * time.Second, expected: 30*time.Second + 2*time.Minute},
+		{name: "LaterNotOnOrAfter", haveSkew: time.Minute, haveNotAfter: 24 * time.Hour, expected: saml.DefaultMaxIssueDelay + 2*time.Minute},
+		{name: "NoClockSkew", haveSkew: -1, haveNotAfter: 30 * time.Second, expected: 30 * time.Second},
+		{name: "DefaultClockSkew", haveNotAfter: 30 * time.Second, expected: 30*time.Second + 2*timeutil.DefaultMaxClockSkew},
+		{name: "NotOnOrAfterInPast", haveNotAfter: -time.Second, expected: -time.Second + 2*timeutil.DefaultMaxClockSkew},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
-			spConfig(f.sp).MaxClockSkew = tc.skew
+			spConfig(f.sp).MaxClockSkew = tc.haveSkew
 
 			store := newRecordingReplayStore()
 			spStore(f.sp).ReplayStore = store
 
 			issued := testNow()
 			body := f.response(t, "", func(a *saml.Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = saml.RelaxedTime{Time: issued.Add(tc.notAfter)}
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = saml.RelaxedTime{Time: issued.Add(tc.haveNotAfter)}
 			})
 
 			f.advance(10 * time.Second)
@@ -134,7 +142,7 @@ func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
 			_, err := f.parse(body)
 			require.NoError(t, err)
 			require.Len(t, store.expiries, 1)
-			assert.Equal(t, tc.remaining, store.expiries[0].Sub(issued))
+			assert.Equal(t, tc.expected, store.expiries[0].Sub(issued))
 			assert.True(t, strings.HasPrefix(store.keys[0], "assertion:"), store.keys[0])
 		})
 	}
@@ -143,16 +151,19 @@ func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
 func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 	const validity = 10 * time.Second
 
-	for name, tc := range map[string]struct {
-		setting time.Duration
-		skew    time.Duration
+	testCases := []struct {
+		name        string
+		haveSetting time.Duration
+		haveSkew    time.Duration
 	}{
-		"no clock skew":      {setting: -1},
-		"default clock skew": {skew: timeutil.DefaultMaxClockSkew},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "NoClockSkew", haveSetting: -1},
+		{name: "DefaultClockSkew", haveSkew: timeutil.DefaultMaxClockSkew},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
-			spConfig(f.sp).MaxClockSkew = tc.setting
+			spConfig(f.sp).MaxClockSkew = tc.haveSetting
 
 			store := &delayedReplayStore{ReplayStore: newTestReplayStore(0), delay: func() {}}
 			spStore(f.sp).ReplayStore = store
@@ -164,9 +175,9 @@ func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 			_, err := f.parse(body)
 			require.NoError(t, err)
 
-			f.advance(validity + tc.skew - time.Second)
+			f.advance(validity + tc.haveSkew - time.Second)
 
-			store.delay = func() { f.advance(tc.skew + time.Second) }
+			store.delay = func() { f.advance(tc.haveSkew + time.Second) }
 
 			assertion, err := f.parse(body)
 			require.Error(t, err, "the assertion was accepted twice")
@@ -201,17 +212,22 @@ func TestSPDoesNotRecordRefusedAssertion(t *testing.T) {
 }
 
 func TestSPFailsClosedWhenReplayStoreFails(t *testing.T) {
-	for name, storeErr := range map[string]error{"backend": errors.New("connection refused"), "full": saml.ErrReplayStoreFull} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have error
+	}{{name: "Backend", have: errors.New("connection refused")}, {name: "Full", have: saml.ErrReplayStoreFull}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
 			store := newRecordingReplayStore()
-			store.err = storeErr
+			store.err = tc.have
 			spStore(f.sp).ReplayStore = store
 
 			assertion, err := f.parse(f.response(t, "", nil))
 			require.Error(t, err)
 			assert.Nil(t, assertion)
-			assert.ErrorIs(t, err, storeErr)
+			assert.ErrorIs(t, err, tc.have)
 			assert.NotErrorIs(t, err, saml.ErrReplayed)
 		})
 	}
@@ -239,15 +255,11 @@ func TestSPConcurrentReplayIsAcceptedOnce(t *testing.T) {
 	)
 
 	for range 16 {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			if _, err := f.parse(body); err == nil {
 				accepted.Add(1)
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -266,17 +278,13 @@ func TestSPConcurrentFirstUseSharesDefaultReplayStore(t *testing.T) {
 		stores := make([]saml.ReplayStore, 16)
 
 		for i := range stores {
-			wg.Add(1)
-
-			go func() {
-				defer wg.Done()
-
+			wg.Go(func() {
 				<-start
 
 				if store, err := spCurrentReplayStore(context.Background(), sp); err == nil {
 					stores[i] = store
 				}
-			}()
+			})
 		}
 
 		close(start)

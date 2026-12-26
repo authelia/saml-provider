@@ -29,22 +29,25 @@ func TestServeSSOAcceptsSatisfiableNameIDPolicy(t *testing.T) {
 	requester := "https://sp.example.com/saml2/metadata"
 	yes := true
 
-	for name, tc := range map[string]struct {
-		sessionFormat string
-		policy        *saml.NameIDPolicy
+	testCases := []struct {
+		name              string
+		haveSessionFormat string
+		havePolicy        *saml.NameIDPolicy
 	}{
-		"no policy":       {"", nil},
-		"empty policy":    {"", &saml.NameIDPolicy{}},
-		"same format":     {"", &saml.NameIDPolicy{Format: &transient}},
-		"session format":  {email, &saml.NameIDPolicy{Format: &email}},
-		"unspecified 1.1": {email, &saml.NameIDPolicy{Format: &unspecified11}},
-		"unspecified 2.0": {email, &saml.NameIDPolicy{Format: &unspecified20}},
-		"own qualifier":   {"", &saml.NameIDPolicy{SPNameQualifier: &requester}},
-		"allow create":    {"", &saml.NameIDPolicy{AllowCreate: &yes}},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"NoPolicy", "", nil},
+		{"EmptyPolicy", "", &saml.NameIDPolicy{}},
+		{"SameFormat", "", &saml.NameIDPolicy{Format: &transient}},
+		{"SessionFormat", email, &saml.NameIDPolicy{Format: &email}},
+		{"Unspecified11", email, &saml.NameIDPolicy{Format: &unspecified11}},
+		{"Unspecified20", email, &saml.NameIDPolicy{Format: &unspecified20}},
+		{"OwnQualifier", "", &saml.NameIDPolicy{SPNameQualifier: &requester}},
+		{"AllowCreate", "", &saml.NameIDPolicy{AllowCreate: &yes}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			response := serveSSOWithPolicy(t, test, &saml.Session{ID: "s", NameID: "alice", NameIDFormat: tc.sessionFormat}, tc.policy)
+			response := serveSSOWithPolicy(t, test, &saml.Session{ID: "s", NameID: "alice", NameIDFormat: tc.haveSessionFormat}, tc.havePolicy)
 			assert.Equal(t, response.Status.StatusCode.Value, saml.StatusSuccess)
 		})
 	}
@@ -55,14 +58,19 @@ func TestServeSSORejectsUnsatisfiableNameIDPolicy(t *testing.T) {
 	persistent := string(saml.PersistentNameIDFormat)
 	other := "https://other.example.com/affiliation"
 
-	for name, policy := range map[string]*saml.NameIDPolicy{
-		"other format":    {Format: &email},
-		"persistent":      {Format: &persistent},
-		"other qualifier": {SPNameQualifier: &other},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have *saml.NameIDPolicy
+	}{
+		{name: "OtherFormat", have: &saml.NameIDPolicy{Format: &email}},
+		{name: "Persistent", have: &saml.NameIDPolicy{Format: &persistent}},
+		{name: "OtherQualifier", have: &saml.NameIDPolicy{SPNameQualifier: &other}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			assertInvalidNameIDPolicy(t, serveSSOWithPolicy(t, test, &saml.Session{ID: "s", NameID: "alice"}, policy))
+			assertInvalidNameIDPolicy(t, serveSSOWithPolicy(t, test, &saml.Session{ID: "s", NameID: "alice"}, tc.have))
 		})
 	}
 }
@@ -70,7 +78,7 @@ func TestServeSSORejectsUnsatisfiableNameIDPolicy(t *testing.T) {
 func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 	email := string(saml.EmailAddressNameIDFormat)
 
-	t.Run("accepts what the default would not", func(t *testing.T) {
+	t.Run("AcceptsWhatTheDefaultWouldNot", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = nameIDProviderFunc{f: func(_ *http.Request, req NameIDRequest, _ *saml.Session) (*saml.NameID, error) {
 			return &saml.NameID{Format: string(saml.PersistentNameIDFormat), SPNameQualifier: req.SPNameQualifier, Value: "alice"}, nil
@@ -80,7 +88,7 @@ func TestServeSSOUsesConfiguredNameIDPolicyEnforcer(t *testing.T) {
 		assert.Equal(t, response.Status.StatusCode.Value, saml.StatusSuccess)
 	})
 
-	t.Run("refuses per service provider", func(t *testing.T) {
+	t.Run("RefusesPerServiceProvider", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		var seen string
@@ -106,7 +114,7 @@ func TestServeSSODoesNotSendNameIDPolicyErrorText(t *testing.T) {
 func TestServeIDPInitiatedSkipsNameIDPolicyEnforcer(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().NameIDPolicyEnforcer = nameIDPolicyEnforcerFunc(func(*AuthnRequest, *saml.Session) error {
-		t.Error("the enforcer must not run")
+		assert.Fail(t, "the enforcer must not run")
 		return nil
 	})
 	w := httptest.NewRecorder()

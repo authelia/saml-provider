@@ -82,7 +82,7 @@ func TestIDPEncryptsToKeyValueKey(t *testing.T) {
 func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 	refusal := errors.New("this key is not allowed")
 
-	t.Run("custom enforcer", func(t *testing.T) {
+	t.Run("CustomEnforcer", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		useKeyValueMetadata(t, req)
 
@@ -106,27 +106,29 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 
 	rsa2048, rsa1024 := spCertTestKeys(t)
 
-	for _, tc := range []struct {
-		name     string
-		key      *rsa.PrivateKey
-		enforcer EncryptionKeyEnforcer
-		err      string
+	testCases := []struct {
+		name         string
+		haveKey      *rsa.PrivateKey
+		haveEnforcer EncryptionKeyEnforcer
+		expected     string
 	}{
-		{name: "RSA-2048 with the default enforcer", key: rsa2048, enforcer: DefaultEncryptionKeyEnforcer{}},
-		{name: "RSA-2048 with no enforcer", key: rsa2048},
-		{name: "RSA-1024 with the default enforcer", key: rsa1024, enforcer: DefaultEncryptionKeyEnforcer{}, err: "1024-bit"},
-		{name: "RSA-1024 with no enforcer", key: rsa1024, err: "1024-bit"},
-		{name: "RSA-1024 allowed", key: rsa1024, enforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 1024}},
-		{name: "RSA-2048 with a stricter minimum", key: rsa2048, enforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 3072}, err: "2048-bit"},
-	} {
+		{name: "RSA2048WithTheDefaultEnforcer", haveKey: rsa2048, haveEnforcer: DefaultEncryptionKeyEnforcer{}},
+		{name: "RSA2048WithNoEnforcer", haveKey: rsa2048},
+		{name: "RSA1024WithTheDefaultEnforcer", haveKey: rsa1024, haveEnforcer: DefaultEncryptionKeyEnforcer{}, expected: "1024-bit"},
+		{name: "RSA1024WithNoEnforcer", haveKey: rsa1024, expected: "1024-bit"},
+		{name: "RSA1024Allowed", haveKey: rsa1024, haveEnforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 1024}},
+		{name: "RSA2048WithAStricterMinimum", haveKey: rsa2048, haveEnforcer: DefaultEncryptionKeyEnforcer{MinimumRSAKeySize: 3072}, expected: "2048-bit"},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			idp := *cloneIDP(&test.IDP)
-			idpConfig(&idp).EncryptionKeyEnforcer = tc.enforcer
+			idpConfig(&idp).EncryptionKeyEnforcer = tc.haveEnforcer
 
-			descriptor := saml.SPSSODescriptor{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: []saml.KeyDescriptor{
-				{Use: "encryption", KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{saml.NewRSAKeyValue(&tc.key.PublicKey)}}},
-			}}}}
+			descriptor := saml.SPSSODescriptor{KeyDescriptors: []saml.KeyDescriptor{
+				{Use: "encryption", KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{saml.NewRSAKeyValue(&tc.haveKey.PublicKey)}}},
+			}}
 			req := &AuthnRequest{
 				IDP:                     &idp,
 				Now:                     testNow(),
@@ -135,15 +137,15 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 			}
 
 			key, err := req.spEncryptionKey(Issuance{})
-			if tc.err == "" {
+			if tc.expected == "" {
 				require.NoError(t, err)
 				assert.Nil(t, key.Certificate)
-				assert.True(t, tc.key.PublicKey.Equal(key.PublicKey))
+				assert.True(t, tc.haveKey.PublicKey.Equal(key.PublicKey))
 
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 			assert.False(t, errors.Is(err, os.ErrNotExist), "a refused key must not fall back to plaintext")
 			assert.Nil(t, key)
 		})
@@ -198,74 +200,76 @@ func TestIDPEncryptionKeySelection(t *testing.T) {
 		toKeyValue = "key value"
 	)
 
-	for _, tc := range []struct {
-		name        string
-		descriptors []saml.KeyDescriptor
-		want        string
-		key         *rsa.PublicKey
+	testCases := []struct {
+		name            string
+		haveDescriptors []saml.KeyDescriptor
+		expected        string
+		haveKey         *rsa.PublicKey
 	}{
-		{name: "whitespace then good, across descriptors", descriptors: []saml.KeyDescriptor{withCerts("encryption", " \n\t "), withCerts("encryption", certData)}, want: toCert},
-		{name: "empty then good, across descriptors", descriptors: []saml.KeyDescriptor{withCerts("encryption", ""), withCerts("encryption", certData)}, want: toCert},
-		{name: "whitespace then good, in one descriptor", descriptors: []saml.KeyDescriptor{withCerts("encryption", "\n  ", certData)}, want: toCert},
-		{name: "empty then good, in one descriptor", descriptors: []saml.KeyDescriptor{withCerts("encryption", "", certData)}, want: toCert},
-		{name: "whitespace then good with no use", descriptors: []saml.KeyDescriptor{withCerts("encryption", " "), withCerts("", certData)}, want: toCert},
-		{name: "whitespace with no use then good with no use", descriptors: []saml.KeyDescriptor{withCerts("", "\r\n"), withCerts("", certData)}, want: toCert},
-		{name: "whitespace only", descriptors: []saml.KeyDescriptor{withCerts("encryption", " \n ")}, want: failClosed},
-		{name: "empty only", descriptors: []saml.KeyDescriptor{withCerts("encryption", "")}, want: failClosed},
-		{name: "whitespace only with no use", descriptors: []saml.KeyDescriptor{withCerts("", " \n ")}, want: failClosed},
-		{name: "whitespace and signing", descriptors: []saml.KeyDescriptor{withCerts("encryption", " \n "), withCerts("signing", certData)}, want: failClosed},
-		{name: "whitespace for signing only", descriptors: []saml.KeyDescriptor{withCerts("signing", " \n ")}, want: plaintext},
-		{name: "certificate wrapped in whitespace", descriptors: []saml.KeyDescriptor{withCerts("encryption", wrapped)}, want: toCert},
+		{name: "WhitespaceThenGoodAcrossDescriptors", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", " \n\t "), withCerts("encryption", certData)}, expected: toCert},
+		{name: "EmptyThenGoodAcrossDescriptors", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", ""), withCerts("encryption", certData)}, expected: toCert},
+		{name: "WhitespaceThenGoodInOneDescriptor", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", "\n  ", certData)}, expected: toCert},
+		{name: "EmptyThenGoodInOneDescriptor", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", "", certData)}, expected: toCert},
+		{name: "WhitespaceThenGoodWithNoUse", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", " "), withCerts("", certData)}, expected: toCert},
+		{name: "WhitespaceWithNoUseThenGoodWithNoUse", haveDescriptors: []saml.KeyDescriptor{withCerts("", "\r\n"), withCerts("", certData)}, expected: toCert},
+		{name: "WhitespaceOnly", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", " \n ")}, expected: failClosed},
+		{name: "EmptyOnly", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", "")}, expected: failClosed},
+		{name: "WhitespaceOnlyWithNoUse", haveDescriptors: []saml.KeyDescriptor{withCerts("", " \n ")}, expected: failClosed},
+		{name: "WhitespaceAndSigning", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", " \n "), withCerts("signing", certData)}, expected: failClosed},
+		{name: "WhitespaceForSigningOnly", haveDescriptors: []saml.KeyDescriptor{withCerts("signing", " \n ")}, expected: plaintext},
+		{name: "CertificateWrappedInWhitespace", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", wrapped)}, expected: toCert},
 
-		{name: "certificate that is not base64", descriptors: []saml.KeyDescriptor{withCerts("encryption", "!!!"), withCerts("encryption", certData)}, want: broken},
-		{name: "certificate that is not a certificate", descriptors: []saml.KeyDescriptor{withCerts("encryption", "bm90IGEgY2VydGlmaWNhdGU="), withCerts("encryption", certData)}, want: broken},
-		{name: "certificate that is not a certificate with no use", descriptors: []saml.KeyDescriptor{withCerts("", "bm90IGEgY2VydGlmaWNhdGU=")}, want: broken},
-		{name: "good then one that is not a certificate", descriptors: []saml.KeyDescriptor{withCerts("encryption", certData), withCerts("encryption", "bm90IGEgY2VydGlmaWNhdGU=")}, want: toCert},
+		{name: "CertificateThatIsNotBase64", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", "!!!"), withCerts("encryption", certData)}, expected: broken},
+		{name: "CertificateThatIsNotACertificate", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", "bm90IGEgY2VydGlmaWNhdGU="), withCerts("encryption", certData)}, expected: broken},
+		{name: "CertificateThatIsNotACertificateWithNoUse", haveDescriptors: []saml.KeyDescriptor{withCerts("", "bm90IGEgY2VydGlmaWNhdGU=")}, expected: broken},
+		{name: "GoodThenOneThatIsNotACertificate", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", certData), withCerts("encryption", "bm90IGEgY2VydGlmaWNhdGU=")}, expected: toCert},
 
-		{name: "key value", descriptors: []saml.KeyDescriptor{withKeyValue("encryption", &rsa2048.PublicKey)}, want: toKeyValue, key: &rsa2048.PublicKey},
-		{name: "key value with no use", descriptors: []saml.KeyDescriptor{withKeyValue("", &rsa2048.PublicKey)}, want: toKeyValue, key: &rsa2048.PublicKey},
-		{name: "key value for signing only", descriptors: []saml.KeyDescriptor{withKeyValue("signing", &rsa2048.PublicKey)}, want: plaintext},
-		{name: "key value for encryption before one with no use", descriptors: []saml.KeyDescriptor{withCerts("", certData), withKeyValue("encryption", &rsa2048.PublicKey)}, want: toKeyValue, key: &rsa2048.PublicKey},
-		{name: "key name then key value", descriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "encryption"), withKeyValue("encryption", &rsa2048.PublicKey)}, want: toKeyValue, key: &rsa2048.PublicKey},
-		{name: "empty certificate beside a key value", descriptors: []saml.KeyDescriptor{{
+		{name: "KeyValue", haveDescriptors: []saml.KeyDescriptor{withKeyValue("encryption", &rsa2048.PublicKey)}, expected: toKeyValue, haveKey: &rsa2048.PublicKey},
+		{name: "KeyValueWithNoUse", haveDescriptors: []saml.KeyDescriptor{withKeyValue("", &rsa2048.PublicKey)}, expected: toKeyValue, haveKey: &rsa2048.PublicKey},
+		{name: "KeyValueForSigningOnly", haveDescriptors: []saml.KeyDescriptor{withKeyValue("signing", &rsa2048.PublicKey)}, expected: plaintext},
+		{name: "KeyValueForEncryptionBeforeOneWithNoUse", haveDescriptors: []saml.KeyDescriptor{withCerts("", certData), withKeyValue("encryption", &rsa2048.PublicKey)}, expected: toKeyValue, haveKey: &rsa2048.PublicKey},
+		{name: "KeyNameThenKeyValue", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "encryption"), withKeyValue("encryption", &rsa2048.PublicKey)}, expected: toKeyValue, haveKey: &rsa2048.PublicKey},
+		{name: "EmptyCertificateBesideAKeyValue", haveDescriptors: []saml.KeyDescriptor{{
 			Use:     "encryption",
 			KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{saml.NewRSAKeyValue(&rsa2048.PublicKey)}, X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: " "}}}},
-		}}, want: toKeyValue, key: &rsa2048.PublicKey},
-		{name: "certificate beside its key value", descriptors: []saml.KeyDescriptor{{
+		}}, expected: toKeyValue, haveKey: &rsa2048.PublicKey},
+		{name: "CertificateBesideItsKeyValue", haveDescriptors: []saml.KeyDescriptor{{
 			Use:     "encryption",
 			KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{saml.NewRSAKeyValue(certKey)}, X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: certData}}}},
-		}}, want: toCert},
-		{name: "key value that is not base64", descriptors: []saml.KeyDescriptor{
+		}}, expected: toCert},
+		{name: "KeyValueThatIsNotBase64", haveDescriptors: []saml.KeyDescriptor{
 			{Use: "encryption", KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{{RSAKeyValue: &saml.RSAKeyValue{Modulus: "!!!", Exponent: "AQAB"}}}}},
 			withCerts("encryption", certData),
-		}, want: broken},
-		{name: "key value with no modulus", descriptors: []saml.KeyDescriptor{
+		}, expected: broken},
+		{name: "KeyValueWithNoModulus", haveDescriptors: []saml.KeyDescriptor{
 			{Use: "encryption", KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{{RSAKeyValue: &saml.RSAKeyValue{Exponent: "AQAB"}}}}},
-		}, want: broken},
-		{name: "key value with no exponent", descriptors: []saml.KeyDescriptor{
+		}, expected: broken},
+		{name: "KeyValueWithNoExponent", haveDescriptors: []saml.KeyDescriptor{
 			{Use: "encryption", KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{{RSAKeyValue: &saml.RSAKeyValue{Modulus: saml.NewRSAKeyValue(certKey).RSAKeyValue.Modulus}}}}},
-		}, want: broken},
+		}, expected: broken},
 
-		{name: "EC key value for encryption", descriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "encryption")}, want: failClosed},
-		{name: "EC key value with no use", descriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "")}, want: failClosed},
-		{name: "EC key value for signing only", descriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "signing")}, want: plaintext},
-		{name: "DSA key value for encryption", descriptors: []saml.KeyDescriptor{parsed(keyValueTestDSAKeyDescriptor, "encryption")}, want: failClosed},
-		{name: "DSA key value for signing only", descriptors: []saml.KeyDescriptor{parsed(keyValueTestDSAKeyDescriptor, "signing")}, want: plaintext},
-		{name: "key name for encryption", descriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "encryption")}, want: failClosed},
-		{name: "key name with no use", descriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "")}, want: failClosed},
-		{name: "key name for signing only", descriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "signing")}, want: plaintext},
-		{name: "key name for encryption and a signing certificate", descriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "encryption"), withCerts("signing", certData)}, want: failClosed},
-		{name: "EC key value then certificate", descriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "encryption"), withCerts("encryption", certData)}, want: toCert},
-		{name: "EC key value then RSA key value", descriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "encryption"), withKeyValue("", &rsa2048.PublicKey)}, want: toKeyValue, key: &rsa2048.PublicKey},
+		{name: "ECKeyValueForEncryption", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "encryption")}, expected: failClosed},
+		{name: "ECKeyValueWithNoUse", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "")}, expected: failClosed},
+		{name: "ECKeyValueForSigningOnly", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "signing")}, expected: plaintext},
+		{name: "DSAKeyValueForEncryption", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestDSAKeyDescriptor, "encryption")}, expected: failClosed},
+		{name: "DSAKeyValueForSigningOnly", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestDSAKeyDescriptor, "signing")}, expected: plaintext},
+		{name: "KeyNameForEncryption", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "encryption")}, expected: failClosed},
+		{name: "KeyNameWithNoUse", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "")}, expected: failClosed},
+		{name: "KeyNameForSigningOnly", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "signing")}, expected: plaintext},
+		{name: "KeyNameForEncryptionAndASigningCertificate", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestKeyNameDescriptor, "encryption"), withCerts("signing", certData)}, expected: failClosed},
+		{name: "ECKeyValueThenCertificate", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "encryption"), withCerts("encryption", certData)}, expected: toCert},
+		{name: "ECKeyValueThenRSAKeyValue", haveDescriptors: []saml.KeyDescriptor{parsed(keyValueTestECKeyDescriptor, "encryption"), withKeyValue("", &rsa2048.PublicKey)}, expected: toKeyValue, haveKey: &rsa2048.PublicKey},
 
-		{name: "EC certificate", descriptors: []saml.KeyDescriptor{withCerts("encryption", ecData)}, want: toECCert},
-		{name: "EC certificate with no use", descriptors: []saml.KeyDescriptor{withCerts("", ecData)}, want: toECCert},
-		{name: "EC certificate then RSA certificate", descriptors: []saml.KeyDescriptor{withCerts("encryption", ecData), withCerts("encryption", certData)}, want: toECCert},
-		{name: "P-224 certificate", descriptors: []saml.KeyDescriptor{withCerts("encryption", p224Data)}, want: failClosed},
-		{name: "P-224 certificate then RSA certificate", descriptors: []saml.KeyDescriptor{withCerts("encryption", p224Data), withCerts("encryption", certData)}, want: toCert},
-	} {
+		{name: "ECCertificate", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", ecData)}, expected: toECCert},
+		{name: "ECCertificateWithNoUse", haveDescriptors: []saml.KeyDescriptor{withCerts("", ecData)}, expected: toECCert},
+		{name: "ECCertificateThenRSACertificate", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", ecData), withCerts("encryption", certData)}, expected: toECCert},
+		{name: "P224Certificate", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", p224Data)}, expected: failClosed},
+		{name: "P224CertificateThenRSACertificate", haveDescriptors: []saml.KeyDescriptor{withCerts("encryption", p224Data), withCerts("encryption", certData)}, expected: toCert},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			descriptor := saml.SPSSODescriptor{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: tc.descriptors}}}
+			descriptor := saml.SPSSODescriptor{KeyDescriptors: tc.haveDescriptors}
 			req := &AuthnRequest{
 				IDP:                     &test.IDP,
 				Now:                     now,
@@ -275,7 +279,7 @@ func TestIDPEncryptionKeySelection(t *testing.T) {
 
 			key, err := req.spEncryptionKey(Issuance{})
 
-			switch tc.want {
+			switch tc.expected {
 			case toCert:
 				require.NoError(t, err)
 				assert.True(t, test.SPCertificate.Equal(key.Certificate))
@@ -289,7 +293,7 @@ func TestIDPEncryptionKeySelection(t *testing.T) {
 			case toKeyValue:
 				require.NoError(t, err)
 				assert.Nil(t, key.Certificate)
-				assert.True(t, tc.key.Equal(key.PublicKey))
+				assert.True(t, tc.haveKey.Equal(key.PublicKey))
 				assert.NotNil(t, req.spEncryptionKeyDescriptor())
 			case plaintext:
 				assert.Equal(t, os.ErrNotExist, err)
@@ -312,27 +316,29 @@ func TestIDPEncryptionKeySelection(t *testing.T) {
 }
 
 func TestIDPKeyValueFailsClosed(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		template  string
-		use       string
-		plaintext bool
+	testCases := []struct {
+		name         string
+		haveTemplate string
+		haveUse      string
+		expected     bool
 	}{
-		{name: "EC key value for encryption", template: keyValueTestECKeyDescriptor, use: "encryption"},
-		{name: "EC key value with no use", template: keyValueTestECKeyDescriptor},
-		{name: "EC key value for signing", template: keyValueTestECKeyDescriptor, use: "signing", plaintext: true},
-		{name: "key name for encryption", template: keyValueTestKeyNameDescriptor, use: "encryption"},
-		{name: "key name with no use", template: keyValueTestKeyNameDescriptor},
-		{name: "key name for signing", template: keyValueTestKeyNameDescriptor, use: "signing", plaintext: true},
-	} {
+		{name: "ECKeyValueForEncryption", haveTemplate: keyValueTestECKeyDescriptor, haveUse: "encryption"},
+		{name: "ECKeyValueWithNoUse", haveTemplate: keyValueTestECKeyDescriptor},
+		{name: "ECKeyValueForSigning", haveTemplate: keyValueTestECKeyDescriptor, haveUse: "signing", expected: true},
+		{name: "KeyNameForEncryption", haveTemplate: keyValueTestKeyNameDescriptor, haveUse: "encryption"},
+		{name: "KeyNameWithNoUse", haveTemplate: keyValueTestKeyNameDescriptor},
+		{name: "KeyNameForSigning", haveTemplate: keyValueTestKeyNameDescriptor, haveUse: "signing", expected: true},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, req := encryptedPartsRequest(t)
-			req.spSSODescriptor.KeyDescriptors = []saml.KeyDescriptor{parsedKeyDescriptor(t, tc.template, tc.use)}
+			req.spSSODescriptor.KeyDescriptors = []saml.KeyDescriptor{parsedKeyDescriptor(t, tc.haveTemplate, tc.haveUse)}
 
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 
 			err := req.MakeResponse()
-			if !tc.plaintext {
+			if !tc.expected {
 				assert.ErrorContains(t, err, "allows encryption but has no usable key")
 				assert.Nil(t, req.assertionEl)
 				assert.Nil(t, req.responseEl)
@@ -351,18 +357,23 @@ func TestIDPKeyValueFailsClosed(t *testing.T) {
 func TestIDPEncryptsPastWhitespaceCertificate(t *testing.T) {
 	blank := saml.KeyDescriptor{Use: "encryption", KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: "\n      "}}}}}
 
-	for name, edit := range map[string]func(descriptor *saml.SPSSODescriptor){
-		"across descriptors": func(descriptor *saml.SPSSODescriptor) {
+	testCases := []struct {
+		name string
+		have func(descriptor *saml.SPSSODescriptor)
+	}{
+		{name: "AcrossDescriptors", have: func(descriptor *saml.SPSSODescriptor) {
 			descriptor.KeyDescriptors = append([]saml.KeyDescriptor{blank}, descriptor.KeyDescriptors...)
-		},
-		"in one descriptor": func(descriptor *saml.SPSSODescriptor) {
+		}},
+		{name: "InOneDescriptor", have: func(descriptor *saml.SPSSODescriptor) {
 			certificates := &descriptor.KeyDescriptors[0].KeyInfo.X509Data.X509Certificates
 			*certificates = append([]saml.X509Certificate{{Data: "\n      "}}, *certificates...)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
-			edit(req.spSSODescriptor)
+			tc.have(req.spSSODescriptor)
 
 			buf, err := xml.Marshal(req.serviceProviderMetadata)
 			require.NoError(t, err)

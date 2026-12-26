@@ -89,7 +89,7 @@ func TestSPCanProduceMetadataWithEncryptionCert(t *testing.T) {
 
 	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
-	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
+	golden.Assert(t, string(spMetadata), "sp/metadata_encryption_certificate.xml")
 }
 
 func TestSPCanProduceMetadataWithBothCerts(t *testing.T) {
@@ -102,7 +102,7 @@ func TestSPCanProduceMetadataWithBothCerts(t *testing.T) {
 
 	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
-	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
+	golden.Assert(t, string(spMetadata), "sp/metadata_both_certificates.xml")
 }
 
 func TestCanProduceMetadataNoCerts(t *testing.T) {
@@ -121,7 +121,7 @@ func TestCanProduceMetadataNoCerts(t *testing.T) {
 
 	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
-	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
+	golden.Assert(t, string(spMetadata), "sp/metadata_no_certificates.xml")
 }
 
 func TestCanProduceMetadataEntityID(t *testing.T) {
@@ -140,7 +140,7 @@ func TestCanProduceMetadataEntityID(t *testing.T) {
 
 	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
-	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
+	golden.Assert(t, string(spMetadata), "sp/metadata_entity_id.xml")
 }
 
 func TestSPCanProduceMetadataWithNoLougoutBindings(t *testing.T) {
@@ -150,7 +150,7 @@ func TestSPCanProduceMetadataWithNoLougoutBindings(t *testing.T) {
 
 	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
-	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
+	golden.Assert(t, string(spMetadata), "sp/metadata_no_logout_bindings.xml")
 }
 
 func TestSPCanProduceMetadataWithBothLougoutBindings(t *testing.T) {
@@ -161,7 +161,7 @@ func TestSPCanProduceMetadataWithBothLougoutBindings(t *testing.T) {
 
 	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
-	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
+	golden.Assert(t, string(spMetadata), "sp/metadata_both_logout_bindings.xml")
 }
 
 func TestSPCanProduceRedirectRequest(t *testing.T) {
@@ -178,7 +178,7 @@ func TestSPCanProduceRedirectRequest(t *testing.T) {
 		redirectURL.Host)
 	assert.Equal(t, "/idp/profile/SAML2/Redirect/SSO",
 		redirectURL.Path)
-	golden.Assert(t, string(decodedRequest), t.Name()+"_decoded_request")
+	golden.Assert(t, string(decodedRequest), "sp/authn_request_redirect.xml")
 }
 
 func TestSPCanProducePostRequest(t *testing.T) {
@@ -188,7 +188,7 @@ func TestSPCanProducePostRequest(t *testing.T) {
 
 	form, err := spPostAuthenticationRequest(context.Background(), &s, "relayState")
 	assert.NoError(t, err)
-	golden.Assert(t, string(form), t.Name()+"_form")
+	golden.Assert(t, string(form), "sp/authn_request_post.html")
 }
 
 func TestSPCanProduceSignedRequestRedirectBinding(t *testing.T) {
@@ -214,7 +214,7 @@ func TestSPCanProduceSignedRequestRedirectBinding(t *testing.T) {
 				dsig.RSASHA384SignatureMethod: x509.SHA384WithRSA,
 				dsig.RSASHA512SignatureMethod: x509.SHA512WithRSA,
 			}[alg], []byte(signed), signature))
-			golden.Assert(t, redirectURL.RawQuery, t.Name()+"_queryString")
+			golden.Assert(t, redirectURL.RawQuery, "sp/authn_request_redirect_"+strings.ReplaceAll(testName, "-", "_")+".query")
 
 			decodedRequest, err := testsaml.ParseRedirectRequest(redirectURL)
 			assert.NoError(t, err)
@@ -222,7 +222,7 @@ func TestSPCanProduceSignedRequestRedirectBinding(t *testing.T) {
 				redirectURL.Host)
 			assert.Equal(t, "/idp/profile/SAML2/Redirect/SSO",
 				redirectURL.Path)
-			golden.Assert(t, string(decodedRequest), t.Name()+"_decodedRequest")
+			golden.Assert(t, string(decodedRequest), "sp/authn_request_redirect.xml")
 		})
 	}
 }
@@ -242,7 +242,7 @@ func TestSPCanProduceSignedRequestPostBinding(t *testing.T) {
 
 	decodedRequest, err := base64.StdEncoding.DecodeString(html.UnescapeString(rs[1]))
 	assert.NoError(t, err)
-	golden.Assert(t, string(decodedRequest), t.Name()+"_decodedRequest")
+	golden.Assert(t, string(decodedRequest), "sp/authn_request_post_signed.xml")
 }
 
 func TestSPFailToProduceSignedRequestWithBogusSignatureMethod(t *testing.T) {
@@ -262,7 +262,7 @@ func TestSPCanProducePostLogoutRequest(t *testing.T) {
 
 	form, err := spPostLogoutRequest(context.Background(), &s, "ros@octolabs.io", "relayState")
 	assert.NoError(t, err)
-	golden.Assert(t, string(form), t.Name()+"_form")
+	golden.Assert(t, string(form), "sp/logout_request_post.html")
 }
 
 func TestSPCanProduceRedirectLogoutRequest(t *testing.T) {
@@ -279,7 +279,7 @@ func TestSPCanProduceRedirectLogoutRequest(t *testing.T) {
 		redirectURL.Host)
 	assert.Equal(t, "/idp/profile/SAML2/Redirect/SLO",
 		redirectURL.Path)
-	golden.Assert(t, string(decodedRequest), t.Name()+"_decodedRequest")
+	golden.Assert(t, string(decodedRequest), "sp/logout_request_redirect.xml")
 }
 
 func TestSPCanProducePostLogoutResponse(t *testing.T) {
@@ -289,7 +289,7 @@ func TestSPCanProducePostLogoutResponse(t *testing.T) {
 
 	form, err := spPostLogoutResponse(context.Background(), &s, "id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
 	assert.NoError(t, err)
-	golden.Assert(t, string(form), t.Name()+"_form")
+	golden.Assert(t, string(form), "sp/logout_response_post.html")
 }
 
 func TestSPCanProduceRedirectLogoutResponse(t *testing.T) {
@@ -302,15 +302,15 @@ func TestSPCanProduceRedirectLogoutResponse(t *testing.T) {
 
 	decodedResponse, err := testsaml.ParseRedirectResponse(redirectURL)
 	assert.NoError(t, err)
-	golden.Assert(t, string(decodedResponse), t.Name()+"_decodedResponse")
+	golden.Assert(t, string(decodedResponse), "sp/logout_response_redirect.xml")
 }
 
 func TestSPCanHandleOneloginResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2016, time.January, 5, 17, 53, 12, 0, time.UTC))
 
-	SamlResponse := golden.Get(t, "TestSPCanHandleOneloginResponse_response")
-	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOneloginResponse_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/onelogin/response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/onelogin/idp_metadata.xml")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
 	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
@@ -380,8 +380,8 @@ func TestSPCanHandleOneloginResponse(t *testing.T) {
 func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2020, time.March, 3, 19, 24, 28, 0, time.UTC))
-	SamlResponse := golden.Get(t, "TestSPCanHandleOktaSignedResponseEncryptedAssertion_response")
-	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOktaSignedResponseEncryptedAssertion_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/okta/signed_response_encrypted_assertion_response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/okta/idp_metadata.xml")
 	s := test.serviceProvider(t, test.IDPMetadata, "http://localhost:8000/saml/metadata", "http://localhost:8000/saml/acs")
 
 	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
@@ -407,8 +407,8 @@ func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2020, time.March, 3, 19, 31, 55, 0, time.UTC))
-	SamlResponse := golden.Get(t, "TestSPCanHandleOktaResponseEncryptedSignedAssertion_response")
-	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOktaResponseEncryptedSignedAssertion_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/okta/encrypted_signed_assertion_response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/okta/idp_metadata.xml")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "http://localhost:8000/saml/metadata", "http://localhost:8000/saml/acs")
 
@@ -427,8 +427,8 @@ func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
 func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2020, time.March, 3, 19, 40, 54, 0, time.UTC))
-	SamlResponse := golden.Get(t, "TestSPCanHandleOktaResponseEncryptedAssertionBothSigned_response")
-	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOktaResponseEncryptedAssertionBothSigned_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/okta/encrypted_assertion_both_signed_response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/okta/idp_metadata.xml")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "http://localhost:8000/saml/metadata", "http://localhost:8000/saml/acs")
 
@@ -455,8 +455,8 @@ func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
 func TestSPCanHandlePlaintextResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2016, time.January, 5, 16, 55, 39, 0, time.UTC))
-	SamlResponse := golden.Get(t, "TestSPCanHandlePlaintextResponse_response")
-	test.IDPMetadata = golden.Get(t, "TestSPCanHandlePlaintextResponse_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/google/response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/google/idp_metadata.xml")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
 
@@ -504,8 +504,8 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2016, time.January, 5, 16, 55, 39, 0, time.UTC))
 
-	SamlResponse := golden.Get(t, "TestSPRejectsInjectedComment_response")
-	test.IDPMetadata = golden.Get(t, "TestSPRejectsInjectedComment_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/google/response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/google/idp_metadata.xml")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
 	spStore(&s).ReplayStore = acceptingReplayStore{}
@@ -851,66 +851,66 @@ func TestSPInvalidAssertions(t *testing.T) {
 
 func TestSPValidateRequestIDAllowIDPInitiated(t *testing.T) {
 	testCases := []struct {
-		name               string
-		allowIDPInitiated  bool
-		validateRequestID  func(response saml.Response, possibleRequestIDs []string) error
-		inResponseTo       string
-		possibleRequestIDs []string
-		err                string
+		name                   string
+		haveAllowIDPInitiated  bool
+		haveValidateRequestID  func(response saml.Response, possibleRequestIDs []string) error
+		haveInResponseTo       string
+		havePossibleRequestIDs []string
+		expected               string
 	}{
 		{
-			name:               "unsolicited",
-			allowIDPInitiated:  true,
-			inResponseTo:       "",
-			possibleRequestIDs: []string{""},
+			name:                   "Unsolicited",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "",
+			havePossibleRequestIDs: []string{""},
 		},
 		{
-			name:               "unsolicited without possible request IDs",
-			allowIDPInitiated:  true,
-			inResponseTo:       "",
-			possibleRequestIDs: nil,
+			name:                   "UnsolicitedWithoutPossibleRequestIDs",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "",
+			havePossibleRequestIDs: nil,
 		},
 		{
-			name:               "solicited",
-			allowIDPInitiated:  true,
-			inResponseTo:       "id-expected",
-			possibleRequestIDs: []string{"", "id-expected"},
+			name:                   "Solicited",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "id-expected",
+			havePossibleRequestIDs: []string{"", "id-expected"},
 		},
 		{
-			name:               "solicited for another request",
-			allowIDPInitiated:  true,
-			inResponseTo:       "id-other",
-			possibleRequestIDs: []string{"", "id-expected"},
-			err:                "`InResponseTo` does not match any of the possible request IDs (expected [ id-expected])",
+			name:                   "SolicitedForAnotherRequest",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "id-other",
+			havePossibleRequestIDs: []string{"", "id-expected"},
+			expected:               "`InResponseTo` does not match any of the possible request IDs (expected [ id-expected])",
 		},
 		{
-			name:              "solicited for another request with ValidateRequestID",
-			allowIDPInitiated: true,
-			validateRequestID: func(saml.Response, []string) error {
+			name:                  "SolicitedForAnotherRequestWithValidateRequestID",
+			haveAllowIDPInitiated: true,
+			haveValidateRequestID: func(saml.Response, []string) error {
 				return nil
 			},
-			inResponseTo:       "id-other",
-			possibleRequestIDs: []string{"", "id-expected"},
+			haveInResponseTo:       "id-other",
+			havePossibleRequestIDs: []string{"", "id-expected"},
 		},
 		{
-			name:               "unsolicited when not allowed",
-			allowIDPInitiated:  false,
-			inResponseTo:       "",
-			possibleRequestIDs: []string{"id-expected"},
-			err:                "`InResponseTo` does not match any of the possible request IDs (expected [id-expected])",
+			name:                   "UnsolicitedWhenNotAllowed",
+			haveAllowIDPInitiated:  false,
+			haveInResponseTo:       "",
+			havePossibleRequestIDs: []string{"id-expected"},
+			expected:               "`InResponseTo` does not match any of the possible request IDs (expected [id-expected])",
 		},
 		{
-			name:               "solicited when not allowed",
-			allowIDPInitiated:  false,
-			inResponseTo:       "id-expected",
-			possibleRequestIDs: []string{"id-expected"},
+			name:                   "SolicitedWhenNotAllowed",
+			haveAllowIDPInitiated:  false,
+			haveInResponseTo:       "id-expected",
+			havePossibleRequestIDs: []string{"id-expected"},
 		},
 		{
-			name:               "solicited for another request when not allowed",
-			allowIDPInitiated:  false,
-			inResponseTo:       "id-other",
-			possibleRequestIDs: []string{"id-expected"},
-			err:                "`InResponseTo` does not match any of the possible request IDs (expected [id-expected])",
+			name:                   "SolicitedForAnotherRequestWhenNotAllowed",
+			haveAllowIDPInitiated:  false,
+			haveInResponseTo:       "id-other",
+			havePossibleRequestIDs: []string{"id-expected"},
+			expected:               "`InResponseTo` does not match any of the possible request IDs (expected [id-expected])",
 		},
 	}
 
@@ -918,13 +918,13 @@ func TestSPValidateRequestIDAllowIDPInitiated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := Provider{Store: &Store{}, Config: &Config{
 				Clock:             testClock{},
-				AllowIDPInitiated: tc.allowIDPInitiated,
-				ValidateRequestID: tc.validateRequestID,
+				AllowIDPInitiated: tc.haveAllowIDPInitiated,
+				ValidateRequestID: tc.haveValidateRequestID,
 			}}
 
-			err := s.validateRequestID(context.Background(), saml.Response{InResponseTo: tc.inResponseTo}, tc.possibleRequestIDs)
-			if tc.err != "" {
-				assert.EqualError(t, err, tc.err)
+			err := s.validateRequestID(context.Background(), saml.Response{InResponseTo: tc.haveInResponseTo}, tc.havePossibleRequestIDs)
+			if tc.expected != "" {
+				assert.EqualError(t, err, tc.expected)
 				return
 			}
 
@@ -935,56 +935,56 @@ func TestSPValidateRequestIDAllowIDPInitiated(t *testing.T) {
 
 func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 	testCases := []struct {
-		name               string
-		allowIDPInitiated  bool
-		inResponseTo       string
-		possibleRequestIDs []string
-		err                string
+		name                   string
+		haveAllowIDPInitiated  bool
+		haveInResponseTo       string
+		havePossibleRequestIDs []string
+		expected               string
 	}{
 		{
-			name:               "unsolicited",
-			allowIDPInitiated:  true,
-			inResponseTo:       "",
-			possibleRequestIDs: []string{""},
+			name:                   "Unsolicited",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "",
+			havePossibleRequestIDs: []string{""},
 		},
 		{
-			name:               "unsolicited without possible request IDs",
-			allowIDPInitiated:  true,
-			inResponseTo:       "",
-			possibleRequestIDs: nil,
+			name:                   "UnsolicitedWithoutPossibleRequestIDs",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "",
+			havePossibleRequestIDs: nil,
 		},
 		{
-			name:               "solicited",
-			allowIDPInitiated:  true,
-			inResponseTo:       "id-expected",
-			possibleRequestIDs: []string{"", "id-expected"},
+			name:                   "Solicited",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "id-expected",
+			havePossibleRequestIDs: []string{"", "id-expected"},
 		},
 		{
-			name:               "solicited for another request",
-			allowIDPInitiated:  true,
-			inResponseTo:       "id-other",
-			possibleRequestIDs: []string{"", "id-expected"},
-			err:                "assertion SubjectConfirmation one of the possible request IDs ([ id-expected])",
+			name:                   "SolicitedForAnotherRequest",
+			haveAllowIDPInitiated:  true,
+			haveInResponseTo:       "id-other",
+			havePossibleRequestIDs: []string{"", "id-expected"},
+			expected:               "assertion SubjectConfirmation one of the possible request IDs ([ id-expected])",
 		},
 		{
-			name:               "unsolicited when not allowed",
-			allowIDPInitiated:  false,
-			inResponseTo:       "",
-			possibleRequestIDs: []string{"id-expected"},
-			err:                "assertion SubjectConfirmation one of the possible request IDs ([id-expected])",
+			name:                   "UnsolicitedWhenNotAllowed",
+			haveAllowIDPInitiated:  false,
+			haveInResponseTo:       "",
+			havePossibleRequestIDs: []string{"id-expected"},
+			expected:               "assertion SubjectConfirmation one of the possible request IDs ([id-expected])",
 		},
 		{
-			name:               "solicited when not allowed",
-			allowIDPInitiated:  false,
-			inResponseTo:       "id-expected",
-			possibleRequestIDs: []string{"id-expected"},
+			name:                   "SolicitedWhenNotAllowed",
+			haveAllowIDPInitiated:  false,
+			haveInResponseTo:       "id-expected",
+			havePossibleRequestIDs: []string{"id-expected"},
 		},
 		{
-			name:               "solicited for another request when not allowed",
-			allowIDPInitiated:  false,
-			inResponseTo:       "id-other",
-			possibleRequestIDs: []string{"id-expected"},
-			err:                "assertion SubjectConfirmation one of the possible request IDs ([id-expected])",
+			name:                   "SolicitedForAnotherRequestWhenNotAllowed",
+			haveAllowIDPInitiated:  false,
+			haveInResponseTo:       "id-other",
+			havePossibleRequestIDs: []string{"id-expected"},
+			expected:               "assertion SubjectConfirmation one of the possible request IDs ([id-expected])",
 		},
 	}
 
@@ -999,7 +999,7 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 				Certificate:       test.Certificate,
 				MetadataURL:       mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
 				AcsURL:            mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-				AllowIDPInitiated: tc.allowIDPInitiated,
+				AllowIDPInitiated: tc.haveAllowIDPInitiated,
 			}}
 			require.NoError(t, xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata))
 
@@ -1015,11 +1015,11 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 
 			assertion := saml.Assertion{}
 			require.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
-			assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo = tc.inResponseTo
+			assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo = tc.haveInResponseTo
 
-			err = s.validateAssertion(context.Background(), &assertion, tc.possibleRequestIDs, testNow())
-			if tc.err != "" {
-				assert.EqualError(t, err, tc.err)
+			err = s.validateAssertion(context.Background(), &assertion, tc.havePossibleRequestIDs, testNow())
+			if tc.expected != "" {
+				assert.EqualError(t, err, tc.expected)
 				return
 			}
 
@@ -1030,56 +1030,56 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 
 func TestSPValidateAudienceRestriction(t *testing.T) {
 	testCases := []struct {
-		name                        string
-		audiences                   string
-		validateAudienceRestriction func(assertion *saml.Assertion) error
-		err                         string
+		name                            string
+		haveAudiences                   string
+		haveValidateAudienceRestriction func(assertion *saml.Assertion) error
+		expected                        string
 	}{
 		{
-			name:      "ours",
-			audiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
+			name:          "Ours",
+			haveAudiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
 		},
 		{
-			name:      "ours first of two",
-			audiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>`,
+			name:          "OursFirstOfTwo",
+			haveAudiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>`,
 		},
 		{
-			name:      "ours second of two",
-			audiences: `<saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
+			name:          "OursSecondOfTwo",
+			haveAudiences: `<saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
 		},
 		{
-			name:      "ours in every restriction",
-			audiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction><saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
+			name:          "OursInEveryRestriction",
+			haveAudiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction><saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
 		},
 		{
-			name:      "other",
-			audiences: `<saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>`,
-			err:       "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
+			name:          "Other",
+			haveAudiences: `<saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>`,
+			expected:      "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
 		},
 		{
-			name:      "ours then other restriction",
-			audiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction><saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>`,
-			err:       "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
+			name:          "OursThenOtherRestriction",
+			haveAudiences: `<saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction><saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction>`,
+			expected:      "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
 		},
 		{
-			name:      "other then ours restriction",
-			audiences: `<saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction><saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
-			err:       "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
+			name:          "OtherThenOursRestriction",
+			haveAudiences: `<saml:AudienceRestriction><saml:Audience>https://other.example.com/</saml:Audience></saml:AudienceRestriction><saml:AudienceRestriction><saml:Audience>https://sp.example.com/saml2/metadata</saml:Audience></saml:AudienceRestriction>`,
+			expected:      "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
 		},
 		{
-			name:      "empty restriction",
-			audiences: `<saml:AudienceRestriction></saml:AudienceRestriction>`,
-			err:       "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
+			name:          "EmptyRestriction",
+			haveAudiences: `<saml:AudienceRestriction></saml:AudienceRestriction>`,
+			expected:      "assertion Conditions AudienceRestriction does not contain \"https://sp.example.com/saml2/metadata\"",
 		},
 		{
-			name:      "no restriction",
-			audiences: ``,
-			err:       "assertion Conditions does not contain an AudienceRestriction",
+			name:          "NoRestriction",
+			haveAudiences: ``,
+			expected:      "assertion Conditions does not contain an AudienceRestriction",
 		},
 		{
-			name:      "no restriction with ValidateAudienceRestriction",
-			audiences: ``,
-			validateAudienceRestriction: func(*saml.Assertion) error {
+			name:          "NoRestrictionWithValidateAudienceRestriction",
+			haveAudiences: ``,
+			haveValidateAudienceRestriction: func(*saml.Assertion) error {
 				return nil
 			},
 		},
@@ -1090,15 +1090,15 @@ func TestSPValidateAudienceRestriction(t *testing.T) {
 			s := Provider{Store: &Store{}, Config: &Config{
 				Clock:                       testClock{},
 				MetadataURL:                 mustParseURL("https://sp.example.com/saml2/metadata"),
-				ValidateAudienceRestriction: tc.validateAudienceRestriction,
+				ValidateAudienceRestriction: tc.haveValidateAudienceRestriction,
 			}}
 
 			conditions := &saml.Conditions{}
-			require.NoError(t, xml.Unmarshal([]byte(`<saml:Conditions xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">`+tc.audiences+`</saml:Conditions>`), conditions))
+			require.NoError(t, xml.Unmarshal([]byte(`<saml:Conditions xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">`+tc.haveAudiences+`</saml:Conditions>`), conditions))
 
 			err := s.validateAudienceRestriction(context.Background(), &saml.Assertion{Conditions: conditions})
-			if tc.err != "" {
-				assert.EqualError(t, err, tc.err)
+			if tc.expected != "" {
+				assert.EqualError(t, err, tc.expected)
 				return
 			}
 
@@ -1109,17 +1109,17 @@ func TestSPValidateAudienceRestriction(t *testing.T) {
 
 func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 	testCases := []struct {
-		name                        string
-		validateAudienceRestriction func(assertion *saml.Assertion) error
-		err                         string
+		name     string
+		have     func(assertion *saml.Assertion) error
+		expected string
 	}{
 		{
-			name: "default",
-			err:  "assertion Conditions does not contain an AudienceRestriction",
+			name:     "Default",
+			expected: "assertion Conditions does not contain an AudienceRestriction",
 		},
 		{
-			name: "with ValidateAudienceRestriction",
-			validateAudienceRestriction: func(*saml.Assertion) error {
+			name: "WithValidateAudienceRestriction",
+			have: func(*saml.Assertion) error {
 				return nil
 			},
 		},
@@ -1136,7 +1136,7 @@ func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 				Certificate:                 test.Certificate,
 				MetadataURL:                 mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
 				AcsURL:                      mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-				ValidateAudienceRestriction: tc.validateAudienceRestriction,
+				ValidateAudienceRestriction: tc.have,
 			}}
 			require.NoError(t, xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata))
 
@@ -1155,8 +1155,8 @@ func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 			assertion.Conditions = nil
 
 			err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
-			if tc.err != "" {
-				assert.EqualError(t, err, tc.err)
+			if tc.expected != "" {
+				assert.EqualError(t, err, tc.expected)
 				return
 			}
 
@@ -1197,19 +1197,19 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name    string
-		subject func(subject *saml.Subject) *saml.Subject
-		err     string
+		name     string
+		have     func(subject *saml.Subject) *saml.Subject
+		expected string
 	}{
 		{
-			name: "bearer",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "Bearer",
+			have: func(subject *saml.Subject) *saml.Subject {
 				return subject
 			},
 		},
 		{
-			name: "bearer and holder-of-key for another recipient",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "BearerAndHolderOfKeyForAnotherRecipient",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{
 					confirmation(cm+"bearer", recipient),
 					confirmation(cm+"holder-of-key", "https://other.example.com/acs"),
@@ -1219,8 +1219,8 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 			},
 		},
 		{
-			name: "bearer for another recipient then ours",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "BearerForAnotherRecipientThenOurs",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{
 					confirmation(cm+"bearer", "https://other.example.com/acs"),
 					confirmation(cm+"bearer", recipient),
@@ -1230,8 +1230,8 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 			},
 		},
 		{
-			name: "bearer for other recipients",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "BearerForOtherRecipients",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{
 					confirmation(cm+"bearer", "https://other.example.com/acs"),
 					confirmation(cm+"bearer", "https://another.example.com/acs"),
@@ -1239,85 +1239,85 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 
 				return subject
 			},
-			err: "assertion SubjectConfirmation Recipient is not https://15661444.ngrok.io/saml2/acs",
+			expected: "assertion SubjectConfirmation Recipient is not https://15661444.ngrok.io/saml2/acs",
 		},
 		{
-			name: "expired bearer then valid",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "ExpiredBearerThenValid",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{expired(), confirmation(cm+"bearer", recipient)}
 				return subject
 			},
 		},
 		{
-			name: "bearer for another request then valid",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "BearerForAnotherRequestThenValid",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{otherRequest(), confirmation(cm+"bearer", recipient)}
 				return subject
 			},
 		},
 		{
-			name: "expired bearers",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "ExpiredBearers",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{expired(), expired()}
 				return subject
 			},
-			err: "assertion SubjectConfirmationData is expired",
+			expected: "assertion SubjectConfirmationData is expired",
 		},
 		{
-			name: "bearers failing for different reasons",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "BearersFailingForDifferentReasons",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{expired(), otherRequest(), expired()}
 				return subject
 			},
-			err: "assertion SubjectConfirmationData is expired; assertion SubjectConfirmation one of the possible request IDs ([id-9e61753d64e928af5a7a341a97f420c9])",
+			expected: "assertion SubjectConfirmationData is expired; assertion SubjectConfirmation one of the possible request IDs ([id-9e61753d64e928af5a7a341a97f420c9])",
 		},
 		{
-			name: "holder-of-key only",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "HolderOfKeyOnly",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{
 					confirmation(cm+"holder-of-key", recipient),
 				}
 
 				return subject
 			},
-			err: "assertion Subject does not contain a bearer SubjectConfirmation",
+			expected: "assertion Subject does not contain a bearer SubjectConfirmation",
 		},
 		{
-			name: "no subject confirmations",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "NoSubjectConfirmations",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = nil
 				return subject
 			},
-			err: "assertion Subject does not contain a bearer SubjectConfirmation",
+			expected: "assertion Subject does not contain a bearer SubjectConfirmation",
 		},
 		{
-			name: "no subject",
-			subject: func(*saml.Subject) *saml.Subject {
+			name: "NoSubject",
+			have: func(*saml.Subject) *saml.Subject {
 				return nil
 			},
-			err: "assertion Subject does not contain a bearer SubjectConfirmation",
+			expected: "assertion Subject does not contain a bearer SubjectConfirmation",
 		},
 		{
-			name: "bearer without subject confirmation data",
-			subject: func(subject *saml.Subject) *saml.Subject {
+			name: "BearerWithoutSubjectConfirmationData",
+			have: func(subject *saml.Subject) *saml.Subject {
 				subject.SubjectConfirmations = []saml.SubjectConfirmation{
 					{Method: cm + "bearer"},
 				}
 
 				return subject
 			},
-			err: "assertion SubjectConfirmation does not contain SubjectConfirmationData",
+			expected: "assertion SubjectConfirmation does not contain SubjectConfirmationData",
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			s, assertion := newTestAssertion(t)
-			assertion.Subject = tc.subject(assertion.Subject)
+			assertion.Subject = tc.have(assertion.Subject)
 
 			err := s.validateAssertion(context.Background(), assertion, []string{requestID}, testNow())
-			if tc.err != "" {
-				assert.EqualError(t, err, tc.err)
+			if tc.expected != "" {
+				assert.EqualError(t, err, tc.expected)
 				return
 			}
 
@@ -1328,22 +1328,22 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 
 func TestXswPermutationsAreRejected(t *testing.T) {
 	onelogin := xswPermutation{
-		metadata:  "TestSPCanHandleOneloginResponse_IDPMetadata",
+		metadata:  "responses/onelogin/idp_metadata.xml",
 		now:       time.Date(2016, time.January, 5, 17, 53, 12, 0, time.UTC),
 		base:      "https://29ee6d2e.ngrok.io/saml",
 		requestID: "id-d40c15c104b52691eccf0a2a5c8a15595be75423",
 	}
 	signedAssertions := xswPermutation{
-		metadata:  "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata",
+		metadata:  "responses/onelogin/signed_assertion_idp_metadata.xml",
 		now:       time.Date(2014, time.July, 17, 1, 2, 59, 0, time.UTC),
 		requestID: "ONELOGIN_4fee3b046395c4e751011e97f8900b5273d56685",
 	}
 
-	for _, tc := range []struct {
-		name           string
-		from           xswPermutation
-		ignoreValidity bool
-		err            string
+	testCases := []struct {
+		name               string
+		haveFrom           xswPermutation
+		haveIgnoreValidity bool
+		expected           string
 	}{
 		{"One", onelogin, false, "cannot validate signature on Response: Invalid Signature: the signature has no Reference to \"#_evil_response_ID\""},
 		{"Two", onelogin, false, "cannot validate signature on Response: Invalid Signature: the signature has no Reference to \"#_evil_response_ID\""},
@@ -1354,34 +1354,36 @@ func TestXswPermutationsAreRejected(t *testing.T) {
 		{"Seven", signedAssertions, true, "cannot validate signature on Assertion: crypto/rsa: verification error"},
 		{"Eight", signedAssertions, true, "cannot validate signature on Assertion: Invalid Signature: the signature has an Object"},
 		{"Nine", signedAssertions, false, "cannot validate signature on Assertion: Invalid Signature: the signature has no Reference to \"#spoofed_assertion_id\""},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			setTestNow(t, tc.from.now)
+			setTestNow(t, tc.haveFrom.now)
 
 			metadataURL, acsURL := "http://sp.example.com/demo1/metadata.php", "http://sp.example.com/demo1/index.php?acs"
-			if tc.from.base != "" {
-				metadataURL, acsURL = tc.from.base+"/metadata", tc.from.base+"/acs"
+			if tc.haveFrom.base != "" {
+				metadataURL, acsURL = tc.haveFrom.base+"/metadata", tc.haveFrom.base+"/acs"
 			}
 
-			s := test.serviceProvider(t, golden.Get(t, tc.from.metadata), metadataURL, acsURL)
+			s := test.serviceProvider(t, golden.Get(t, tc.haveFrom.metadata), metadataURL, acsURL)
 			spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
 			spConfig(&s).DigestMethods = sha1DigestFixtureMethods
-			spConfig(&s).IgnoreSigningCertificateValidityPeriod = tc.ignoreValidity
+			spConfig(&s).IgnoreSigningCertificateValidityPeriod = tc.haveIgnoreValidity
 
 			req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
-			req.PostForm.Set("SAMLResponse", string(golden.Get(t, "TestXswPermutation"+tc.name+"IsRejected_response")))
-			_, err := s.ParseResponse(&req, []string{tc.from.requestID})
-			assert.EqualError(t, privateError(err), tc.err)
+			req.PostForm.Set("SAMLResponse", string(golden.Get(t, "xsw/"+strings.ToLower(tc.name)+".b64")))
+			_, err := s.ParseResponse(&req, []string{tc.haveFrom.requestID})
+			assert.EqualError(t, privateError(err), tc.expected)
 		})
 	}
 }
 
 func TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert(t *testing.T) {
-	idpMetadata := golden.Get(t, "TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert_idp_metadata")
-	respStr := golden.Get(t, "TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert_response")
+	idpMetadata := golden.Get(t, "responses/secureworks/idp_metadata.xml")
+	respStr := golden.Get(t, "responses/secureworks/rsa_key_value_response.xml")
 	setTestNow(t, time.Date(2017, time.April, 21, 13, 12, 51, 0, time.UTC))
-	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "cert_2017.pem"))}
+	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "keys/sp_2017_key.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "keys/sp_2017_cert.pem"))}
 	s := test.serviceProvider(t, idpMetadata, "https://preview.docrocket-ross.test.octolabs.io/saml/metadata", "https://preview.docrocket-ross.test.octolabs.io/saml/acs")
 	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
 	spConfig(&s).DigestMethods = sha1DigestFixtureMethods
@@ -1398,12 +1400,12 @@ func TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert(t *testing.T) {
 }
 
 func TestSPRealWorldAssertionSignedNotResponse(t *testing.T) {
-	idpMetadata := golden.Get(t, "TestSPRealWorldAssertionSignedNotResponse_idp_metadata")
-	respStr := golden.Get(t, "TestSPRealWorldAssertionSignedNotResponse_response")
+	idpMetadata := golden.Get(t, "responses/secureworks/idp_metadata.xml")
+	respStr := golden.Get(t, "responses/secureworks/signed_assertion_response.xml")
 
 	setTestNow(t, time.Date(2017, time.April, 21, 13, 12, 51, 0, time.UTC))
 
-	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "cert_2017.pem"))}
+	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "keys/sp_2017_key.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "keys/sp_2017_cert.pem"))}
 	s := test.serviceProvider(t, idpMetadata, "https://preview.docrocket-ross.test.octolabs.io/saml/metadata", "https://preview.docrocket-ross.test.octolabs.io/saml/acs")
 	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
 	spConfig(&s).DigestMethods = sha1DigestFixtureMethods
@@ -1424,8 +1426,8 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 
 	setTestNow(t, time.Date(2014, time.July, 17, 1, 2, 59, 0, time.UTC))
 
-	SamlResponse := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_response")
-	test.IDPMetadata = golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/onelogin/signed_assertion_response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/onelogin/signed_assertion_idp_metadata.xml")
 	s := Provider{Store: &Store{
 		IDPMetadata: &saml.EntityDescriptor{},
 	}, Config: &Config{
@@ -1497,7 +1499,7 @@ func TestSPResponseWithNoIssuer(t *testing.T) {
 
 	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 
-	samlResponse := withGCMEncryptedAssertions(t, golden.Get(t, "TestSPResponseWithNoIssuer_response"), test.Key, test.Certificate)
+	samlResponse := withGCMEncryptedAssertions(t, golden.Get(t, "responses/testshib/response_without_issuer.xml"), test.Key, test.Certificate)
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(samlResponse))
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.NoError(t, err)
@@ -1505,7 +1507,7 @@ func TestSPResponseWithNoIssuer(t *testing.T) {
 
 func TestGetArtifactBindingLocation(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
+	test.IDPMetadata = golden.Get(t, "metadata/idp_samltest.xml")
 
 	sp := Provider{Store: &Store{
 		IDPMetadata: &saml.EntityDescriptor{},
@@ -1545,7 +1547,7 @@ func TestMakeArtifactResolveRequest(t *testing.T) {
 
 	x, err := xml.Marshal(req)
 	assert.NoError(t, err)
-	golden.Assert(t, string(x), t.Name())
+	golden.Assert(t, string(x), "sp/artifact_resolve.xml")
 }
 
 func TestMakeSignedArtifactResolveRequest(t *testing.T) {
@@ -1567,7 +1569,7 @@ func TestMakeSignedArtifactResolveRequest(t *testing.T) {
 
 	x, err := xml.Marshal(req)
 	assert.NoError(t, err)
-	golden.Assert(t, string(x), t.Name())
+	golden.Assert(t, string(x), "sp/artifact_resolve_signed.xml")
 }
 
 func TestMakeSignedArtifactResolveRequestWithBogusSignatureMethod(t *testing.T) {
@@ -1592,8 +1594,8 @@ func TestParseXMLArtifactResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2021, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-	samlResponse := golden.Get(t, "TestParseXMLArtifactResponse_response")
-	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
+	samlResponse := golden.Get(t, "sp/artifact_response.xml")
+	test.IDPMetadata = golden.Get(t, "metadata/idp_samltest.xml")
 
 	sp := Provider{Store: &Store{
 		IDPMetadata: &saml.EntityDescriptor{},
@@ -1617,15 +1619,15 @@ func TestParseXMLArtifactResponse(t *testing.T) {
 	x, err := xml.Marshal(assertion.Assertion())
 	assert.NoError(t, err)
 
-	golden.Assert(t, string(x), t.Name()+"_assertion")
+	golden.Assert(t, string(x), "sp/artifact_response_assertion.xml")
 }
 
 func TestParseBadXMLArtifactResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2021, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-	samlResponse := golden.Get(t, "TestParseXMLArtifactResponse_response")
-	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
+	samlResponse := golden.Get(t, "sp/artifact_response.xml")
+	test.IDPMetadata = golden.Get(t, "metadata/idp_samltest.xml")
 
 	possibleReqIDs := []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"}
 	reqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c7"
@@ -1687,7 +1689,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 		"`InResponseTo` does not match any of the possible request IDs (expected [id-f3c7bc7d626a4ededa6028b718e5252c6e770b95])")
 	assert.Nil(t, assertion)
 
-	spConfig(&sp).Key = mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey)
+	spConfig(&sp).Key = mustParsePrivateKey(golden.Get(t, "keys/sp_2017_key.pem")).(*rsa.PrivateKey)
 	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"failed to decrypt EncryptedAssertion: failed to decrypt key from response: certificate does not match provided key")
@@ -1730,10 +1732,10 @@ func TestParseBadXMLResponse(t *testing.T) {
 }
 
 func TestMultipleAssertions(t *testing.T) {
-	idpMetadata := golden.Get(t, "TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert_idp_metadata")
-	respStr := golden.Get(t, "TestSPMultipleAssertions")
+	idpMetadata := golden.Get(t, "responses/secureworks/idp_metadata.xml")
+	respStr := golden.Get(t, "responses/secureworks/multiple_assertions_response.xml")
 	setTestNow(t, time.Date(2017, time.April, 21, 13, 12, 51, 0, time.UTC))
-	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "cert_2017.pem"))}
+	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "keys/sp_2017_key.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "keys/sp_2017_cert.pem"))}
 	s := test.serviceProvider(t, idpMetadata, "https://preview.docrocket-ross.test.octolabs.io/saml/metadata", "https://preview.docrocket-ross.test.octolabs.io/saml/acs")
 	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
 	spConfig(&s).DigestMethods = sha1DigestFixtureMethods
@@ -1751,8 +1753,8 @@ func TestMultipleAssertions(t *testing.T) {
 func TestSPRejectsMalformedResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2016, time.January, 5, 16, 55, 39, 0, time.UTC))
-	SamlResponse := golden.Get(t, "TestSPRejectsMalformedResponse_response")
-	test.IDPMetadata = golden.Get(t, "TestSPRejectsMalformedResponse_IDPMetadata")
+	SamlResponse := golden.Get(t, "responses/google/response.b64")
+	test.IDPMetadata = golden.Get(t, "responses/google/idp_metadata.xml")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
 
@@ -1897,7 +1899,7 @@ func (tr *testRandomReader) Read(p []byte) (n int, err error) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 
-	for i := 0; i < len(p); i++ {
+	for i := range p {
 		p[i] = tr.Next
 		tr.Next += 2
 	}
@@ -1911,12 +1913,12 @@ func NewServiceProviderTest(t *testing.T) *ServiceProviderTest {
 	saml.RandReader = &testRandomReader{}
 
 	test := ServiceProviderTest{}
-	test.AuthnRequest = golden.Get(t, "SP_AuthnRequest")
-	test.CapturedSamlResponse = golden.Get(t, "SP_SamlResponse")
-	test.Key = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
-	test.Certificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
+	test.AuthnRequest = golden.Get(t, "responses/testshib/authn_request.url")
+	test.CapturedSamlResponse = golden.Get(t, "responses/testshib/response.xml")
+	test.Key = mustParsePrivateKey(golden.Get(t, "keys/sp_key.pem")).(*rsa.PrivateKey)
+	test.Certificate = mustParseCertificate(golden.Get(t, "keys/sp_cert.pem"))
 	test.SamlResponse = withGCMEncryptedAssertions(t, test.CapturedSamlResponse, test.Key, test.Certificate)
-	test.IDPMetadata = golden.Get(t, "SP_IDPMetadata")
+	test.IDPMetadata = golden.Get(t, "responses/testshib/idp_metadata.xml")
 
 	return &test
 }

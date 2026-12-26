@@ -41,7 +41,7 @@ func TestIDPSendsPlaintextAssertionToSPWithECDSACertificate(t *testing.T) {
 func TestIDPEncryptsToSPOfferingECDSACertificate(t *testing.T) {
 	key, ecdsaCert := newECDSATestKey(t, elliptic.P256())
 	for _, use := range []string{"encryption", ""} {
-		t.Run("use="+use, func(t *testing.T) {
+		t.Run("Use="+use, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 			require.NoError(t, err)

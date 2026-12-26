@@ -44,7 +44,7 @@ func TestIDPNilObserverLogs(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 
-	t.Run("unknown AttributeConsumingServiceIndex", func(t *testing.T) {
+	t.Run("UnknownAttributeConsumingServiceIndex", func(t *testing.T) {
 		logged := captureDefaultLog(t)
 
 		test := NewIdentityProviderTest(t, applyKey)
@@ -70,15 +70,20 @@ func TestUnauthenticatedIssuerCannotForgeALogLine(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().Observer = nil
 
-	for name, issuer := range map[string]string{
-		"line break":      "https://sp.example.com/x&#10;level=INFO msg=forged",
-		"carriage return": "https://sp.example.com/x&#13;level=INFO msg=forged",
-		"escape sequence": "https://sp.example.com/x&#x9b;2Jlevel=INFO msg=forged",
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "LineBreak", have: "https://sp.example.com/x&#10;level=INFO msg=forged"},
+		{name: "CarriageReturn", have: "https://sp.example.com/x&#13;level=INFO msg=forged"},
+		{name: "EscapeSequence", have: "https://sp.example.com/x&#x9b;2Jlevel=INFO msg=forged"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			logged := captureDefaultLog(t)
 			request := `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-1" Version="2.0" IssueInstant="` +
-				testNow().Format(time.RFC3339) + `"><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">` + issuer + `</Issuer></samlp:AuthnRequest>`
+				testNow().Format(time.RFC3339) + `"><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">` + tc.have + `</Issuer></samlp:AuthnRequest>`
 			body := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString([]byte(request))}}.Encode()
 			r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", strings.NewReader(body))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

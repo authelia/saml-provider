@@ -23,45 +23,55 @@ import (
 )
 
 func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
-	for name, tc := range map[string]struct{ document, refusal string }{
-		"empty":                  {"", "no root"},
-		"white space":            {" \n", "no root"},
-		"text":                   {"LogoutResponse", "no root"},
-		"comment":                {"<!-- nothing -->", "no root"},
-		"XML declaration":        {`<?xml version="1.0"?>`, "no root"},
-		"processing instruction": {"<?nothing?>", "no root"},
-		"document type":          {"<!DOCTYPE LogoutResponse>", xmlrv.ErrDirective.Error()},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name           string
+		have, expected string
+	}{
+		{"Empty", "", "no root"},
+		{"WhiteSpace", " \n", "no root"},
+		{"Text", "LogoutResponse", "no root"},
+		{"Comment", "<!-- nothing -->", "no root"},
+		{"XMLDeclaration", `<?xml version="1.0"?>`, "no root"},
+		{"ProcessingInstruction", "<?nothing?>", "no root"},
+		{"DocumentType", "<!DOCTYPE LogoutResponse>", xmlrv.ErrDirective.Error()},
+	}
+
+	for _, group := range testCases {
+		t.Run(group.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
 
 			var compressed bytes.Buffer
 
 			w, err := flate.NewWriter(&compressed, flate.BestCompression)
 			require.NoError(t, err)
-			_, err = w.Write([]byte(tc.document))
+			_, err = w.Write([]byte(group.have))
 			require.NoError(t, err)
 			require.NoError(t, w.Close())
 
 			message := base64.StdEncoding.EncodeToString(compressed.Bytes())
 
-			for binding, validate := range map[string]func() error{
-				"post": func() error {
-					return f.sp.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString([]byte(tc.document)), []string{"id-request"})
-				},
-				"redirect": func() error {
+			testCases := []struct {
+				name string
+				have func() error
+			}{
+				{name: "Post", have: func() error {
+					return f.sp.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString([]byte(group.have)), []string{"id-request"})
+				}},
+				{name: "Redirect", have: func() error {
 					return f.validate("SAMLResponse=" + url.QueryEscape(message))
-				},
-				"redirect signed in the query": func() error {
+				}},
+				{name: "RedirectSignedInTheQuery", have: func() error {
 					return f.validate(signQuery(t, f.key, dsig.RSASHA256SignatureMethod, message, ""))
-				},
-			} {
-				t.Run(binding, func(t *testing.T) {
+				}},
+			}
+
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
 					require.NotPanics(t, func() {
 						var invalid *InvalidResponseError
 
-						require.ErrorAs(t, validate(), &invalid)
-						assert.ErrorContains(t, invalid.PrivateErr, tc.refusal)
+						require.ErrorAs(t, tc.have(), &invalid)
+						assert.ErrorContains(t, invalid.PrivateErr, group.expected)
 					})
 				})
 			}
@@ -82,62 +92,72 @@ func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 	artifactResponse := `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><samlp:ArtifactResponse` +
 		attributes + ` InResponseTo="id-resolve">` + content + response + `</samlp:ArtifactResponse></soap:Body></soap:Envelope>`
 
-	for name, call := range map[string]func() error{
-		"ParseXMLResponse": func() error {
+	testCases := []struct {
+		name string
+		have func() error
+	}{
+		{name: "ParseXMLResponse", have: func() error {
 			_, err := sp.ParseXMLResponse(context.Background(), []byte(response), nil, spConfig(&sp).AcsURL)
 			return err
-		},
-		"ParseXMLArtifactResponse": func() error {
+		}},
+		{name: "ParseXMLArtifactResponse", have: func() error {
 			_, err := sp.ParseXMLArtifactResponse(context.Background(), []byte(artifactResponse), nil, "id-resolve", spConfig(&sp).AcsURL)
 			return err
-		},
-		"ParseResponse with an artifact": func() error {
+		}},
+		{name: "ParseResponseWithAnArtifact", have: func() error {
 			_, err := sp.ParseResponse(&http.Request{Form: url.Values{"SAMLart": {"artifact"}}}, nil)
 			return err
-		},
-		"MakeRedirectAuthenticationRequest": func() error {
+		}},
+		{name: "MakeRedirectAuthenticationRequest", have: func() error {
 			_, err := spRedirectAuthenticationRequest(context.Background(), &sp, "")
 			return err
-		},
-		"MakePostAuthenticationRequest": func() error {
+		}},
+		{name: "MakePostAuthenticationRequest", have: func() error {
 			_, err := spPostAuthenticationRequest(context.Background(), &sp, "")
 			return err
-		},
-		"MakeLogoutRequest": func() error {
+		}},
+		{name: "MakeLogoutRequest", have: func() error {
 			_, err := sp.MakeLogoutRequest(context.Background(), "https://idp.example.com/saml/slo", "alice")
 			return err
-		},
-		"MakeRedirectLogoutRequest": func() error {
+		}},
+		{name: "MakeRedirectLogoutRequest", have: func() error {
 			_, err := spRedirectLogoutRequest(context.Background(), &sp, "alice", "")
 			return err
-		},
-		"MakePostLogoutRequest": func() error {
+		}},
+		{name: "MakePostLogoutRequest", have: func() error {
 			_, err := spPostLogoutRequest(context.Background(), &sp, "alice", "")
 			return err
-		},
-		"MakeRedirectLogoutResponse": func() error {
+		}},
+		{name: "MakeRedirectLogoutResponse", have: func() error {
 			_, err := spRedirectLogoutResponse(context.Background(), &sp, "id-request", "")
 			return err
-		},
-		"MakePostLogoutResponse": func() error {
+		}},
+		{name: "MakePostLogoutResponse", have: func() error {
 			_, err := spPostLogoutResponse(context.Background(), &sp, "id-request", "")
 			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			require.NotPanics(t, func() {
-				assert.ErrorContains(t, privateError(call()), "samlsp.Store.IDPMetadata is not set")
+				assert.ErrorContains(t, privateError(tc.have()), "samlsp.Store.IDPMetadata is not set")
 			})
 		})
 	}
 
-	for name, location := range map[string]func(context.Context, string) string{
-		"GetSSOBindingLocation":      sp.GetSSOBindingLocation,
-		"GetSLOBindingLocation":      sp.GetSLOBindingLocation,
-		"GetArtifactBindingLocation": sp.GetArtifactBindingLocation,
-	} {
-		t.Run(name, func(t *testing.T) {
-			require.NotPanics(t, func() { assert.Empty(t, location(t.Context(), saml.HTTPPostBinding)) })
+	locationTestCases := []struct {
+		name string
+		have func(context.Context, string) string
+	}{
+		{name: "GetSSOBindingLocation", have: sp.GetSSOBindingLocation},
+		{name: "GetSLOBindingLocation", have: sp.GetSLOBindingLocation},
+		{name: "GetArtifactBindingLocation", have: sp.GetArtifactBindingLocation},
+	}
+
+	for _, tc := range locationTestCases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NotPanics(t, func() { assert.Empty(t, tc.have(t.Context(), saml.HTTPPostBinding)) })
 		})
 	}
 }

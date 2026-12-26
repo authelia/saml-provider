@@ -53,9 +53,8 @@ func TestSubContextSharesContextOfElementWithoutDeclarations(t *testing.T) {
 	el.CreateAttr("p0:attr", "value")
 
 	allocs := testing.AllocsPerRun(100, func() {
-		if _, err := ctx.SubContext(el); err != nil {
-			t.Fatal(err)
-		}
+		_, err := ctx.SubContext(el)
+		require.NoError(t, err)
 	})
 
 	require.Zero(t, allocs)
@@ -122,7 +121,7 @@ func nestedElement(t *testing.T, depth int) *etree.Element {
 	root.CreateAttr("xmlns", "http://example.org")
 
 	el := root
-	for i := 0; i < depth; i++ {
+	for range depth {
 		el = el.CreateElement("a")
 	}
 

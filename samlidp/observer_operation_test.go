@@ -22,61 +22,6 @@ import (
 	"authelia.com/provider/saml/internal/samlcore"
 )
 
-type operationKeyType struct{}
-
-type recordedOperation struct {
-	saml.Operation
-
-	results []saml.OperationResult
-	events  []saml.Event
-}
-
-// operationRecorder records the operations and, for each, the events that were observed with its context.
-type operationRecorder struct {
-	mu         sync.Mutex
-	operations []*recordedOperation
-	stray      []saml.Event
-}
-
-func (o *operationRecorder) StartOperation(ctx context.Context, operation saml.Operation) (context.Context, func(saml.OperationResult)) {
-	recorded := &recordedOperation{Operation: operation}
-
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.operations = append(o.operations, recorded)
-
-	return context.WithValue(ctx, operationKeyType{}, recorded), func(result saml.OperationResult) {
-		o.mu.Lock()
-		defer o.mu.Unlock()
-
-		recorded.results = append(recorded.results, result)
-	}
-}
-
-func (o *operationRecorder) Observe(ctx context.Context, event saml.Event) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	if recorded, ok := ctx.Value(operationKeyType{}).(*recordedOperation); ok {
-		recorded.events = append(recorded.events, event)
-
-		return
-	}
-
-	o.stray = append(o.stray, event)
-}
-
-func (o *operationRecorder) only(t *testing.T) *recordedOperation {
-	t.Helper()
-
-	require.Len(t, o.operations, 1)
-	require.Len(t, o.operations[0].results, 1, "the operation ends once")
-	assert.Empty(t, o.stray)
-
-	return o.operations[0]
-}
-
 func TestSSOOperation(t *testing.T) {
 	test := issuanceTestIDP(t)
 	recorder := &operationRecorder{}
@@ -123,7 +68,6 @@ func TestSSOOperation(t *testing.T) {
 	assert.True(t, session, "the session provider is given a request with the context of the operation")
 }
 
-// Every handler is an operation of its kind, and the event of a request that it refuses is what the operation ends with.
 func TestHandlerOperations(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().ArtifactResolutionURL = mustParseURL("https://idp.example.com/saml/artifact")
@@ -131,43 +75,46 @@ func TestHandlerOperations(t *testing.T) {
 	test.Store().AssertionStore = &testAssertionStore{}
 	test.Config().URIRequesterAuthenticator = operationURIRequesterAuthenticator{}
 
-	for name, tc := range map[string]struct {
-		serve http.HandlerFunc
-		kind  saml.EventKind
+	testCases := []struct {
+		name     string
+		have     http.HandlerFunc
+		expected saml.EventKind
 	}{
-		"ServeSSO":                {test.IDP.ServeSSO, saml.EventSSO},
-		"ServeECP":                {test.IDP.ServeECP, saml.EventECP},
-		"ServeSOAPLogout":         {test.IDP.ServeSOAPLogout, saml.EventLogout},
-		"ServeArtifactResolution": {test.IDP.ServeArtifactResolution, saml.EventArtifactResolve},
-		"ServeAttributeQuery":     {test.IDP.ServeAttributeQuery, saml.EventAttributeQuery},
-		"ServeAuthnQuery":         {test.IDP.ServeAuthnQuery, saml.EventAuthnQuery},
-		"ServeAssertionIDRequest": {test.IDP.ServeAssertionIDRequest, saml.EventAssertionIDRequest},
-		"ServeAssertionURI":       {test.IDP.ServeAssertionURI, saml.EventAssertionURI},
-		"ServeManageNameID":       {test.IDP.ServeManageNameID, saml.EventNameIDManagement},
-		"ServeSOAPManageNameID":   {test.IDP.ServeSOAPManageNameID, saml.EventNameIDManagement},
-		"ServeNameIDMapping":      {test.IDP.ServeNameIDMapping, saml.EventNameIDMapping},
-		"ServeSLO":                {test.IDP.ServeSLO, saml.EventLogout},
-		"ServeIDPInitiated": {func(w http.ResponseWriter, r *http.Request) {
+		{"ServeSSO", test.IDP.ServeSSO, saml.EventSSO},
+		{"ServeECP", test.IDP.ServeECP, saml.EventECP},
+		{"ServeSOAPLogout", test.IDP.ServeSOAPLogout, saml.EventLogout},
+		{"ServeArtifactResolution", test.IDP.ServeArtifactResolution, saml.EventArtifactResolve},
+		{"ServeAttributeQuery", test.IDP.ServeAttributeQuery, saml.EventAttributeQuery},
+		{"ServeAuthnQuery", test.IDP.ServeAuthnQuery, saml.EventAuthnQuery},
+		{"ServeAssertionIDRequest", test.IDP.ServeAssertionIDRequest, saml.EventAssertionIDRequest},
+		{"ServeAssertionURI", test.IDP.ServeAssertionURI, saml.EventAssertionURI},
+		{"ServeManageNameID", test.IDP.ServeManageNameID, saml.EventNameIDManagement},
+		{"ServeSOAPManageNameID", test.IDP.ServeSOAPManageNameID, saml.EventNameIDManagement},
+		{"ServeNameIDMapping", test.IDP.ServeNameIDMapping, saml.EventNameIDMapping},
+		{"ServeSLO", test.IDP.ServeSLO, saml.EventLogout},
+		{"ServeIDPInitiated", func(w http.ResponseWriter, r *http.Request) {
 			test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: "https://unknown.example.com"})
 		}, saml.EventIDPInitiatedSSO},
-		"MakeIDPInitiatedResponse": {func(_ http.ResponseWriter, r *http.Request) {
+		{"MakeIDPInitiatedResponse", func(_ http.ResponseWriter, r *http.Request) {
 			_, err := test.IDP.MakeIDPInitiatedResponse(r.Context(), IDPInitiatedRequest{ServiceProviderID: "https://unknown.example.com"}, &saml.Session{})
 			assert.Error(t, err)
 		}, saml.EventIDPInitiatedSSO},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			recorder := &operationRecorder{}
 			test.Config().Observer = recorder
 
-			tc.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "https://idp.example.com/", strings.NewReader("")))
+			tc.have(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "https://idp.example.com/", strings.NewReader("")))
 
 			operation := recorder.only(t)
-			assert.Equal(t, tc.kind, operation.Kind)
+			assert.Equal(t, tc.expected, operation.Kind)
 
 			result := operation.results[0]
 			assert.Equal(t, saml.OutcomeFailure, result.Outcome)
 			require.NotNil(t, result.Event)
-			assert.Equal(t, tc.kind, result.Event.Kind)
+			assert.Equal(t, tc.expected, result.Event.Kind)
 			assert.Same(t, result.Event.Err, result.Err)
 			require.Len(t, operation.events, 1)
 			assert.Equal(t, operation.events[0], *result.Event)
@@ -180,12 +127,6 @@ func TestHandlerOperations(t *testing.T) {
 	test.IDP.ServeMetadata(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://idp.example.com/", nil))
 	assert.Equal(t, saml.EventMetadata, recorder.only(t).Kind)
 	assert.Equal(t, []saml.OperationResult{{}}, recorder.operations[0].results, "metadata is only reported when it fails")
-}
-
-type operationURIRequesterAuthenticator struct{}
-
-func (operationURIRequesterAuthenticator) AuthenticateURIRequester(context.Context, *http.Request) (string, error) {
-	return "", errors.New("nobody")
 }
 
 func TestStartLogoutOperationHasTheReturnedError(t *testing.T) {
@@ -223,43 +164,6 @@ func TestMetadataRefreshOperation(t *testing.T) {
 	assert.Equal(t, saml.OutcomeFailure, operation.results[0].Outcome)
 	assert.ErrorIs(t, operation.results[0].Err, os.ErrNotExist)
 	assert.Empty(t, operation.events, "the caller has the error")
-}
-
-// contextConfig records whether each URL is asked for with the context of an operation.
-type contextConfig struct {
-	*Config
-
-	outside []string
-}
-
-func (c *contextConfig) check(ctx context.Context, name string) {
-	if ctx.Value(operationKeyType{}) == nil {
-		c.outside = append(c.outside, name)
-	}
-}
-
-func (c *contextConfig) GetSSOURL(ctx context.Context) url.URL {
-	c.check(ctx, "SSOURL")
-
-	return c.Config.GetSSOURL(ctx)
-}
-
-func (c *contextConfig) GetArtifactResolutionURL(ctx context.Context) url.URL {
-	c.check(ctx, "ArtifactResolutionURL")
-
-	return c.Config.GetArtifactResolutionURL(ctx)
-}
-
-func (c *contextConfig) GetAttributeServiceURL(ctx context.Context) url.URL {
-	c.check(ctx, "AttributeServiceURL")
-
-	return c.Config.GetAttributeServiceURL(ctx)
-}
-
-func (c *contextConfig) GetURIRequesterAuthenticator(ctx context.Context) URIRequesterAuthenticator {
-	c.check(ctx, "URIRequesterAuthenticator")
-
-	return c.Config.GetURIRequesterAuthenticator(ctx)
 }
 
 func TestOperationHasEveryLookupOfTheConfiguration(t *testing.T) {
@@ -310,28 +214,129 @@ func TestLogoutResponseOperation(t *testing.T) {
 	assert.Equal(t, saml.EventLogoutPropagation, operation.results[0].Event.Kind)
 	assert.ErrorIs(t, operation.results[0].Err, saml.ErrNotImplemented)
 
-	for name, tc := range map[string]struct {
-		events []saml.Event
-		want   saml.Event
+	testCases := []struct {
+		name     string
+		have     []saml.Event
+		expected saml.Event
 	}{
-		"the first is that of the response": {
+		{
+			"TheFirstIsThatOfTheResponse",
 			[]saml.Event{{Kind: saml.EventLogoutPropagation, RequestID: "1"}, {Kind: saml.EventLogoutPropagation, RequestID: "2"}},
 			saml.Event{Kind: saml.EventLogoutPropagation, RequestID: "1"},
 		},
-		"the logout is completed": {
+		{
+			"TheLogoutIsCompleted",
 			[]saml.Event{{Kind: saml.EventLogoutPropagation, RequestID: "1"}, {Kind: saml.EventLogout, RequestID: "2"}, {Kind: saml.EventLogoutPropagation, RequestID: "3"}},
 			saml.Event{Kind: saml.EventLogout, RequestID: "2"},
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			state := &samlcore.OperationState{Kind: saml.EventLogout}
 			samlcore.CompletesOtherwise(context.WithValue(t.Context(), samlcore.OperationContextKey{}, state), saml.EventLogoutPropagation)
 
-			for _, event := range tc.events {
+			for _, event := range tc.have {
 				state.Observed(event)
 			}
 
-			assert.Equal(t, &tc.want, state.Result(nil, false).Event)
+			assert.Equal(t, &tc.expected, state.Result(nil, false).Event)
 		})
 	}
+}
+
+type operationKeyType struct{}
+
+type recordedOperation struct {
+	saml.Operation
+
+	results []saml.OperationResult
+	events  []saml.Event
+}
+
+type operationRecorder struct {
+	mu         sync.Mutex
+	operations []*recordedOperation
+	stray      []saml.Event
+}
+
+func (o *operationRecorder) StartOperation(ctx context.Context, operation saml.Operation) (context.Context, func(saml.OperationResult)) {
+	recorded := &recordedOperation{Operation: operation}
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.operations = append(o.operations, recorded)
+
+	return context.WithValue(ctx, operationKeyType{}, recorded), func(result saml.OperationResult) {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+
+		recorded.results = append(recorded.results, result)
+	}
+}
+
+func (o *operationRecorder) Observe(ctx context.Context, event saml.Event) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	if recorded, ok := ctx.Value(operationKeyType{}).(*recordedOperation); ok {
+		recorded.events = append(recorded.events, event)
+
+		return
+	}
+
+	o.stray = append(o.stray, event)
+}
+
+func (o *operationRecorder) only(t *testing.T) *recordedOperation {
+	t.Helper()
+
+	require.Len(t, o.operations, 1)
+	require.Len(t, o.operations[0].results, 1, "the operation ends once")
+	assert.Empty(t, o.stray)
+
+	return o.operations[0]
+}
+
+type operationURIRequesterAuthenticator struct{}
+
+func (operationURIRequesterAuthenticator) AuthenticateURIRequester(context.Context, *http.Request) (string, error) {
+	return "", errors.New("nobody")
+}
+
+type contextConfig struct {
+	*Config
+
+	outside []string
+}
+
+func (c *contextConfig) check(ctx context.Context, name string) {
+	if ctx.Value(operationKeyType{}) == nil {
+		c.outside = append(c.outside, name)
+	}
+}
+
+func (c *contextConfig) GetSSOURL(ctx context.Context) url.URL {
+	c.check(ctx, "SSOURL")
+
+	return c.Config.GetSSOURL(ctx)
+}
+
+func (c *contextConfig) GetArtifactResolutionURL(ctx context.Context) url.URL {
+	c.check(ctx, "ArtifactResolutionURL")
+
+	return c.Config.GetArtifactResolutionURL(ctx)
+}
+
+func (c *contextConfig) GetAttributeServiceURL(ctx context.Context) url.URL {
+	c.check(ctx, "AttributeServiceURL")
+
+	return c.Config.GetAttributeServiceURL(ctx)
+}
+
+func (c *contextConfig) GetURIRequesterAuthenticator(ctx context.Context) URIRequesterAuthenticator {
+	c.check(ctx, "URIRequesterAuthenticator")
+
+	return c.Config.GetURIRequesterAuthenticator(ctx)
 }

@@ -29,29 +29,6 @@ type SignatureMethod struct {
 	Algorithm x509.SignatureAlgorithm
 }
 
-// signatureMethods is every signature method, those for an RSA key and then those for an ECDSA key, each from the
-// weakest hash, and then those for an ML-DSA key from the weakest parameter set.
-var signatureMethods = []SignatureMethod{
-	{RSASHA1SignatureMethod, x509.RSA, crypto.SHA1, x509.SHA1WithRSA},
-	{RSASHA256SignatureMethod, x509.RSA, crypto.SHA256, x509.SHA256WithRSA},
-	{RSASHA384SignatureMethod, x509.RSA, crypto.SHA384, x509.SHA384WithRSA},
-	{RSASHA512SignatureMethod, x509.RSA, crypto.SHA512, x509.SHA512WithRSA},
-	{ECDSASHA1SignatureMethod, x509.ECDSA, crypto.SHA1, x509.ECDSAWithSHA1},
-	{ECDSASHA256SignatureMethod, x509.ECDSA, crypto.SHA256, x509.ECDSAWithSHA256},
-	{ECDSASHA384SignatureMethod, x509.ECDSA, crypto.SHA384, x509.ECDSAWithSHA384},
-	{ECDSASHA512SignatureMethod, x509.ECDSA, crypto.SHA512, x509.ECDSAWithSHA512},
-	{MLDSA44SignatureMethod, x509.MLDSA, 0, x509.MLDSA44},
-	{MLDSA65SignatureMethod, x509.MLDSA, 0, x509.MLDSA65},
-	{MLDSA87SignatureMethod, x509.MLDSA, 0, x509.MLDSA87},
-}
-
-// mldsaParameters is the parameter set of the keys that each signature method of ML-DSA is for.
-var mldsaParameters = map[string]mldsa.Parameters{
-	MLDSA44SignatureMethod: mldsa.MLDSA44(),
-	MLDSA65SignatureMethod: mldsa.MLDSA65(),
-	MLDSA87SignatureMethod: mldsa.MLDSA87(),
-}
-
 // MLDSASignatureMethod returns the identifier of the one signature method of an ML-DSA key.
 func MLDSASignatureMethod(public *mldsa.PublicKey) string {
 	method, _ := lookupSignatureMethod(func(method SignatureMethod) bool { return method.IsFor(public) })

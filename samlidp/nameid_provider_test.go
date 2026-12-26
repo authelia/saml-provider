@@ -65,7 +65,7 @@ func TestResolveNameIDEntityHasNoQualifiers(t *testing.T) {
 	entity := string(saml.EntityNameIDFormat)
 	want := &saml.NameID{Format: entity, Value: "https://principal.example.com"}
 
-	t.Run("session format", func(t *testing.T) {
+	t.Run("SessionFormat", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		req := nameIDTestRequest(test, &saml.NameIDPolicy{Format: &entity})
 
@@ -74,7 +74,7 @@ func TestResolveNameIDEntityHasNoQualifiers(t *testing.T) {
 		assert.Equal(t, nameID, want)
 	})
 
-	t.Run("provider sets qualifiers", func(t *testing.T) {
+	t.Run("ProviderSetsQualifiers", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = nameIDProviderFunc{
 			formats: []string{entity},
@@ -97,7 +97,7 @@ func TestDefaultNameIDProviderRefusesPersistent(t *testing.T) {
 	persistent := string(saml.PersistentNameIDFormat)
 	session := &saml.Session{ID: "s", NameID: "alice@example.com", NameIDFormat: persistent}
 
-	t.Run("requested", func(t *testing.T) {
+	t.Run("Requested", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		req := nameIDTestRequest(test, &saml.NameIDPolicy{Format: &persistent})
 
@@ -105,7 +105,7 @@ func TestDefaultNameIDProviderRefusesPersistent(t *testing.T) {
 		assert.True(t, errors.Is(err, saml.ErrInvalidNameIDPolicy), "error: %v", err)
 	})
 
-	t.Run("open format falls back to transient", func(t *testing.T) {
+	t.Run("OpenFormatFallsBackToTransient", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		req := nameIDTestRequest(test, nil)
 
@@ -119,7 +119,7 @@ func TestDefaultNameIDProviderRefusesPersistent(t *testing.T) {
 func TestResolveNameIDSessionWithoutNameID(t *testing.T) {
 	transient, email := string(saml.TransientNameIDFormat), string(saml.EmailAddressNameIDFormat)
 
-	t.Run("transient", func(t *testing.T) {
+	t.Run("Transient", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		nameID, err := nameIDTestRequest(test, &saml.NameIDPolicy{Format: &transient}).resolveNameID(&saml.Session{ID: "s"})
@@ -127,7 +127,7 @@ func TestResolveNameIDSessionWithoutNameID(t *testing.T) {
 		assert.True(t, nameID.Value != "")
 	})
 
-	t.Run("session format", func(t *testing.T) {
+	t.Run("SessionFormat", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		_, err := nameIDTestRequest(test, nil).resolveNameID(&saml.Session{ID: "s", NameIDFormat: email})
@@ -136,7 +136,7 @@ func TestResolveNameIDSessionWithoutNameID(t *testing.T) {
 		assert.False(t, errors.Is(err, saml.ErrInvalidNameIDPolicy), "error: %v", err)
 	})
 
-	t.Run("provider returns an empty value", func(t *testing.T) {
+	t.Run("ProviderReturnsAnEmptyValue", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = nameIDProviderFunc{
 			formats: []string{transient},
@@ -185,32 +185,38 @@ func TestResolveNameID(t *testing.T) {
 		spNameQualifier string
 	}
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		setup    func(*IdentityProviderTest)
 		session  *saml.Session
 		policy   *saml.NameIDPolicy
 		expected expected
 	}{
-		"no policy": {
+		{
+			name:     "NoPolicy",
 			session:  plainSession,
 			expected: expected{format: transient, spNameQualifier: requester},
 		},
-		"explicit email, session email": {
+		{
+			name:     "ExplicitEmailSessionEmail",
 			session:  emailSession,
 			policy:   &saml.NameIDPolicy{Format: &email},
 			expected: expected{format: email, value: "alice@example.com"},
 		},
-		"explicit persistent, session email": {
+		{
+			name:     "ExplicitPersistentSessionEmail",
 			session:  emailSession,
 			policy:   &saml.NameIDPolicy{Format: &persistent},
 			expected: expected{invalid: true},
 		},
-		"encrypted asks for no particular format": {
+		{
+			name:     "EncryptedAsksForNoParticularFormat",
 			session:  plainSession,
 			policy:   &saml.NameIDPolicy{Format: &encrypted},
 			expected: expected{format: transient, spNameQualifier: requester},
 		},
-		"encrypted uses the formats of the SP metadata": {
+		{
+			name: "EncryptedUsesTheFormatsOfTheSPMetadata",
 			setup: func(test *IdentityProviderTest) {
 				withSPNameIDFormats(test, saml.EmailAddressNameIDFormat)
 				test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{email, transient}}
@@ -219,7 +225,8 @@ func TestResolveNameID(t *testing.T) {
 			policy:   &saml.NameIDPolicy{Format: &encrypted},
 			expected: expected{format: email, value: "alice@example.com"},
 		},
-		"open format, SP metadata lists email": {
+		{
+			name: "OpenFormatSPMetadataListsEmail",
 			setup: func(test *IdentityProviderTest) {
 				withSPNameIDFormats(test, saml.EmailAddressNameIDFormat)
 				test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{email, transient}}
@@ -227,23 +234,27 @@ func TestResolveNameID(t *testing.T) {
 			session:  emailSession,
 			expected: expected{format: email, value: "alice@example.com"},
 		},
-		"ShouldQualifyEmailWhenRequested": {
+		{
+			name:     "ShouldQualifyEmailWhenRequested",
 			session:  emailSession,
 			policy:   &saml.NameIDPolicy{Format: &email, SPNameQualifier: &requester},
 			expected: expected{format: email, value: "alice@example.com", spNameQualifier: requester},
 		},
-		"SPNameQualifier is the SP entity ID": {
+		{
+			name:     "SPNameQualifierIsTheSPEntityID",
 			session:  plainSession,
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &requester},
 			expected: expected{format: transient, spNameQualifier: requester},
 		},
-		"affiliation member": {
+		{
+			name:     "AffiliationMember",
 			setup:    func(test *IdentityProviderTest) { withAffiliation(test, nil) },
 			session:  plainSession,
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &affiliation},
 			expected: expected{format: transient, spNameQualifier: affiliation},
 		},
-		"not a member": {
+		{
+			name: "NotAMember",
 			setup: func(test *IdentityProviderTest) {
 				inner := test.Store().ServiceProviderProvider
 				test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
@@ -263,7 +274,8 @@ func TestResolveNameID(t *testing.T) {
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &other},
 			expected: expected{invalid: true},
 		},
-		"expired affiliation": {
+		{
+			name: "ExpiredAffiliation",
 			setup: func(test *IdentityProviderTest) {
 				withAffiliation(test, func(entity *saml.EntityDescriptor) {
 					entity.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
@@ -273,7 +285,8 @@ func TestResolveNameID(t *testing.T) {
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &affiliation},
 			expected: expected{invalid: true},
 		},
-		"expired affiliation descriptor": {
+		{
+			name: "ExpiredAffiliationDescriptor",
 			setup: func(test *IdentityProviderTest) {
 				withAffiliation(test, func(entity *saml.EntityDescriptor) {
 					expired := saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
@@ -284,7 +297,8 @@ func TestResolveNameID(t *testing.T) {
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &affiliation},
 			expected: expected{invalid: true},
 		},
-		"not an affiliation": {
+		{
+			name: "NotAnAffiliation",
 			setup: func(test *IdentityProviderTest) {
 				withAffiliation(test, func(entity *saml.EntityDescriptor) { entity.AffiliationDescriptor = nil })
 			},
@@ -292,13 +306,16 @@ func TestResolveNameID(t *testing.T) {
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &affiliation},
 			expected: expected{invalid: true},
 		},
-		"unknown affiliation": {
+		{
+			name:     "UnknownAffiliation",
 			session:  plainSession,
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &affiliation},
 			expected: expected{invalid: true},
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			if tc.setup != nil {
 				tc.setup(test)
@@ -376,16 +393,19 @@ func TestResolveNameIDPrefersServiceProviderFormats(t *testing.T) {
 	persistent := string(saml.PersistentNameIDFormat)
 	transient := string(saml.TransientNameIDFormat)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name      string
 		spFormats []saml.NameIDFormat
 		expected  string
 	}{
-		"SP lists email":                {[]saml.NameIDFormat{saml.EmailAddressNameIDFormat}, email},
-		"SP lists transient then email": {[]saml.NameIDFormat{saml.TransientNameIDFormat, saml.EmailAddressNameIDFormat}, transient},
-		"SP lists email then transient": {[]saml.NameIDFormat{saml.EmailAddressNameIDFormat, saml.TransientNameIDFormat}, email},
-		"SP lists nothing supported":    {[]saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, persistent},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"SPListsEmail", []saml.NameIDFormat{saml.EmailAddressNameIDFormat}, email},
+		{"SPListsTransientThenEmail", []saml.NameIDFormat{saml.TransientNameIDFormat, saml.EmailAddressNameIDFormat}, transient},
+		{"SPListsEmailThenTransient", []saml.NameIDFormat{saml.EmailAddressNameIDFormat, saml.TransientNameIDFormat}, email},
+		{"SPListsNothingSupported", []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, persistent},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			withSPNameIDFormats(test, tc.spFormats...)
 
@@ -431,7 +451,8 @@ func TestResolveNameIDUnspecifiedFormat(t *testing.T) {
 	email := string(saml.EmailAddressNameIDFormat)
 	issues := DefaultNameIDProvider{Formats: []string{transient, unspecified}}
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name          string
 		provider      NameIDProvider
 		spFormats     []saml.NameIDFormat
 		registered    []string
@@ -439,20 +460,22 @@ func TestResolveNameIDUnspecifiedFormat(t *testing.T) {
 		policy        *saml.NameIDPolicy
 		expected      string
 	}{
-		"SP lists unspecified":                   {issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, nil, unspecified},
-		"SP lists the 2.0 unspecified":           {issues, []saml.NameIDFormat{saml.NameIDFormat(unspecified20)}, nil, unspecified, nil, unspecified},
-		"SP registered with unspecified":         {issues, []saml.NameIDFormat{saml.TransientNameIDFormat}, []string{unspecified}, unspecified, nil, unspecified},
-		"session format":                         {issues, nil, nil, unspecified, nil, unspecified},
-		"session format 2.0":                     {issues, nil, nil, unspecified20, nil, unspecified},
-		"policy unspecified is open":             {issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, &saml.NameIDPolicy{Format: &unspecified}, unspecified},
-		"policy 2.0 unspecified is open":         {issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, &saml.NameIDPolicy{Format: &unspecified20}, unspecified},
-		"SP prefers transient":                   {issues, []saml.NameIDFormat{saml.TransientNameIDFormat, saml.UnspecifiedNameIDFormat}, nil, unspecified, nil, transient},
-		"provider does not list unspecified":     {DefaultNameIDProvider{}, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, nil, transient},
-		"session of another format":              {issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, email, nil, email},
-		"session without a format":               {issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, "", nil, transient},
-		"policy names the format of the session": {issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, &saml.NameIDPolicy{Format: &transient}, transient},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"SPListsUnspecified", issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, nil, unspecified},
+		{"SPListsThe20Unspecified", issues, []saml.NameIDFormat{saml.NameIDFormat(unspecified20)}, nil, unspecified, nil, unspecified},
+		{"SPRegisteredWithUnspecified", issues, []saml.NameIDFormat{saml.TransientNameIDFormat}, []string{unspecified}, unspecified, nil, unspecified},
+		{"SessionFormat", issues, nil, nil, unspecified, nil, unspecified},
+		{"SessionFormat20", issues, nil, nil, unspecified20, nil, unspecified},
+		{"PolicyUnspecifiedIsOpen", issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, &saml.NameIDPolicy{Format: &unspecified}, unspecified},
+		{"Policy20UnspecifiedIsOpen", issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, &saml.NameIDPolicy{Format: &unspecified20}, unspecified},
+		{"SPPrefersTransient", issues, []saml.NameIDFormat{saml.TransientNameIDFormat, saml.UnspecifiedNameIDFormat}, nil, unspecified, nil, transient},
+		{"ProviderDoesNotListUnspecified", DefaultNameIDProvider{}, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, nil, transient},
+		{"SessionOfAnotherFormat", issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, email, nil, email},
+		{"SessionWithoutAFormat", issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, "", nil, transient},
+		{"PolicyNamesTheFormatOfTheSession", issues, []saml.NameIDFormat{saml.UnspecifiedNameIDFormat}, nil, unspecified, &saml.NameIDPolicy{Format: &transient}, transient},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().NameIDProvider = tc.provider
 
@@ -493,14 +516,17 @@ func TestResolveNameIDNamedFormatIsNeverUnspecified(t *testing.T) {
 }
 
 func TestResolveNameIDUnspecifiedSubjectFormat(t *testing.T) {
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		formats  []string
 		expected string
 	}{
-		"listed":     {[]string{string(saml.TransientNameIDFormat), string(saml.UnspecifiedNameIDFormat)}, string(saml.UnspecifiedNameIDFormat)},
-		"not listed": {[]string{string(saml.TransientNameIDFormat)}, string(saml.TransientNameIDFormat)},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Listed", []string{string(saml.TransientNameIDFormat), string(saml.UnspecifiedNameIDFormat)}, string(saml.UnspecifiedNameIDFormat)},
+		{"NotListed", []string{string(saml.TransientNameIDFormat)}, string(saml.TransientNameIDFormat)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().NameIDProvider = DefaultNameIDProvider{Formats: tc.formats}
 
@@ -533,19 +559,22 @@ func TestDefaultNameIDProviderUnspecifiedFormat(t *testing.T) {
 	unspecified := string(saml.UnspecifiedNameIDFormat)
 	req := NameIDRequest{Format: unspecified, SPNameQualifier: "https://sp.example.com/saml2/metadata"}
 
-	for name, tc := range map[string]struct {
-		sessionFormat string
-		err           bool
+	testCases := []struct {
+		name     string
+		have     string
+		expected bool
 	}{
-		"1.1":     {unspecified, false},
-		"2.0":     {unspecifiedNameIDFormat20, false},
-		"none":    {"", true},
-		"another": {string(saml.EmailAddressNameIDFormat), true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			nameID, err := DefaultNameIDProvider{}.NameID(context.Background(), nil, req, &saml.Session{NameID: "alice", NameIDFormat: tc.sessionFormat})
+		{"Unspecified11", unspecified, false},
+		{"Unspecified20", unspecifiedNameIDFormat20, false},
+		{"None", "", true},
+		{"Another", string(saml.EmailAddressNameIDFormat), true},
+	}
 
-			if tc.err {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			nameID, err := DefaultNameIDProvider{}.NameID(context.Background(), nil, req, &saml.Session{NameID: "alice", NameIDFormat: tc.have})
+
+			if tc.expected {
 				assert.True(t, errors.Is(err, saml.ErrInvalidNameIDPolicy), "%v", err)
 
 				return
@@ -560,14 +589,17 @@ func TestDefaultNameIDProviderUnspecifiedFormat(t *testing.T) {
 func TestResolveNameIDPassesAllowCreate(t *testing.T) {
 	yes := true
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		policy   *saml.NameIDPolicy
 		expected bool
 	}{
-		"allow create":     {&saml.NameIDPolicy{AllowCreate: &yes}, true},
-		"attribute absent": {&saml.NameIDPolicy{}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"AllowCreate", &saml.NameIDPolicy{AllowCreate: &yes}, true},
+		{"AttributeAbsent", &saml.NameIDPolicy{}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 
 			var seen *bool
@@ -602,14 +634,17 @@ func TestDefaultNameIDProviderTransientSessionFormat(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	transient := string(saml.TransientNameIDFormat)
 
-	for name, tc := range map[string]struct {
-		policy *saml.NameIDPolicy
+	testCases := []struct {
+		name string
+		have *saml.NameIDPolicy
 	}{
-		"explicit transient": {&saml.NameIDPolicy{Format: &transient}},
-		"open format":        {nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			req := nameIDTestRequest(test, tc.policy)
+		{"ExplicitTransient", &saml.NameIDPolicy{Format: &transient}},
+		{"OpenFormat", nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := nameIDTestRequest(test, tc.have)
 
 			nameID, err := req.resolveNameID(&saml.Session{ID: "s", NameID: "opaque-session-id", NameIDFormat: transient})
 			require.NoError(t, err)
@@ -640,38 +675,46 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 		}
 	}
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name         string
 		participants []SessionParticipant
 		policy       *saml.NameIDPolicy
 		expected     string
 	}{
-		"no participants": {},
-		"same service provider": {
+		{name: "NoParticipants"},
+		{
+			name:         "SameServiceProvider",
 			participants: []SessionParticipant{participant(requester, transient, requester, "earlier", 0)},
 			expected:     "earlier",
 		},
-		"most recent": {
+		{
+			name: "MostRecent",
 			participants: []SessionParticipant{
 				participant(requester, transient, requester, "latest", 2*time.Second),
 				participant(requester, transient, requester, "earlier", time.Second),
 			},
 			expected: "latest",
 		},
-		"explicit transient": {
+		{
+			name:         "ExplicitTransient",
 			participants: []SessionParticipant{participant(requester, transient, requester, "earlier", 0)},
 			policy:       &saml.NameIDPolicy{Format: &transient},
 			expected:     "earlier",
 		},
-		"another service provider": {
+		{
+			name:         "AnotherServiceProvider",
 			participants: []SessionParticipant{participant("https://other-sp.example.com", transient, requester, "other", 0)},
 		},
-		"another format": {
+		{
+			name:         "AnotherFormat",
 			participants: []SessionParticipant{participant(requester, persistent, requester, "persistent", 0)},
 		},
-		"another SPNameQualifier": {
+		{
+			name:         "AnotherSPNameQualifier",
 			participants: []SessionParticipant{participant(requester, transient, affiliation, "affiliated", 0)},
 		},
-		"affiliation": {
+		{
+			name: "Affiliation",
 			participants: []SessionParticipant{
 				participant(requester, transient, requester, "plain", 0),
 				participant(requester, transient, affiliation, "affiliated", 0),
@@ -679,8 +722,10 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 			policy:   &saml.NameIDPolicy{SPNameQualifier: &affiliation},
 			expected: "affiliated",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			withAffiliation(test, nil)
 			useSessionProvider(&test.IDP, &fixedParticipantProvider{participants: tc.participants})
@@ -706,7 +751,7 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 		})
 	}
 
-	t.Run("participants error", func(t *testing.T) {
+	t.Run("ParticipantsError", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		boom := errors.New("boom")
 		useSessionProvider(&test.IDP, &fixedParticipantProvider{err: boom})
@@ -716,7 +761,7 @@ func TestResolveNameIDReusesTransientParticipant(t *testing.T) {
 		assert.False(t, errors.Is(err, saml.ErrInvalidNameIDPolicy), "%v", err)
 	})
 
-	t.Run("participants error is a Responder status", func(t *testing.T) {
+	t.Run("ParticipantsErrorIsAResponderStatus", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider := &fixedParticipantProvider{err: errors.New("boom")}
 		provider.GetSessionFunc = func(http.ResponseWriter, *http.Request, *AuthnRequest) *saml.Session {

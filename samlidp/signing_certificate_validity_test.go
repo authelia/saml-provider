@@ -77,30 +77,33 @@ func TestIdentityProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 }
 
 func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
-	pins := map[string]func(*samlsp.Provider, *x509.Certificate){
-		"metadata": func(*samlsp.Provider, *x509.Certificate) {},
-		"IDPCertificate": func(sp *samlsp.Provider, cert *x509.Certificate) {
+	testCases := []struct {
+		name string
+		have func(*samlsp.Provider, *x509.Certificate)
+	}{
+		{name: "Metadata", have: func(*samlsp.Provider, *x509.Certificate) {}},
+		{name: "IDPCertificate", have: func(sp *samlsp.Provider, cert *x509.Certificate) {
 			data := base64.StdEncoding.EncodeToString(cert.Raw)
 			spConfig(sp).IDPCertificate = &data
-		},
-		"IDPCertificateFingerprint": func(sp *samlsp.Provider, cert *x509.Certificate) {
+		}},
+		{name: "IDPCertificateFingerprint", have: func(sp *samlsp.Provider, cert *x509.Certificate) {
 			sum, algorithm := dsigFingerprintForTest(cert), dsig.SHA256DigestMethod
 			spConfig(sp).IDPCertificateFingerprint, spConfig(sp).IDPCertificateFingerprintAlgorithm = &sum, &algorithm
-		},
-		"SignatureVerifier": func(sp *samlsp.Provider, _ *x509.Certificate) {
+		}},
+		{name: "SignatureVerifier", have: func(sp *samlsp.Provider, _ *x509.Certificate) {
 			spConfig(sp).SignatureVerifier = recordingVerifier{}
-		},
+		}},
 	}
 
-	for pin, configure := range pins {
+	for _, tc := range testCases {
 		for name, outside := range outsideValidityPeriod {
-			t.Run("enveloped/"+pin+"/"+name, func(t *testing.T) {
+			t.Run("Enveloped/"+tc.name+"/"+name, func(t *testing.T) {
 				test, body := signedResponseForSP(t)
 				holdCertificatesToValidity(test)
 
 				spConfig(&test.SP).MaxClockSkew = 100 * 365 * 24 * time.Hour
 
-				configure(&test.SP, test.Certificate)
+				tc.have(&test.SP, test.Certificate)
 				require.NoError(t, parseSignedResponse(&test.SP, body))
 
 				setTestNow(t, outside(test.Certificate))
@@ -112,13 +115,13 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 				assert.NoError(t, parseSignedResponse(&test.SP, body))
 			})
 
-			t.Run("redirect/"+pin+"/"+name, func(t *testing.T) {
+			t.Run("Redirect/"+tc.name+"/"+name, func(t *testing.T) {
 				f := newLogoutResponseFixture(t)
 				setTestNow(t, f.cert.NotBefore.Add(time.Hour))
 				spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
 				spConfig(&f.sp).MaxClockSkew = 100 * 365 * 24 * time.Hour
 
-				configure(&f.sp, f.cert)
+				tc.have(&f.sp, f.cert)
 				require.NoError(t, f.validate(f.signed(t, "")))
 
 				setTestNow(t, outside(f.cert))

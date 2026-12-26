@@ -18,25 +18,27 @@ import (
 )
 
 func TestElementEncrypterNameIDRoundTrip(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		methods []saml.EncryptionMethod
-		content string
-		key     string
+	testCases := []struct {
+		name            string
+		have            []saml.EncryptionMethod
+		expectedContent string
+		expectedKey     string
 	}{
-		{"defaults", nil, aes128GCM, rsaOAEP},
-		{"aes-128-gcm", []saml.EncryptionMethod{method(aes128GCM)}, aes128GCM, rsaOAEP},
-		{"aes-192-gcm", []saml.EncryptionMethod{method(aes192GCM)}, aes192GCM, rsaOAEP},
-		{"aes-256-gcm", []saml.EncryptionMethod{method(aes256GCM)}, aes256GCM, rsaOAEP},
-		{"aes-192-cbc", []saml.EncryptionMethod{method(aes192CBC)}, aes192CBC, rsaOAEP},
-		{"aes-256-cbc", []saml.EncryptionMethod{method(aes256CBC)}, aes256CBC, rsaOAEP},
-		{"oaep 1.1 sha-256", []saml.EncryptionMethod{method(aes128GCM), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)}, aes128GCM, rsaOAEP11},
-		{"oaep 1.1 sha-384", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)}, aes128GCM, rsaOAEP11},
-		{"oaep mgf1p xml encryption sha-384", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")}, aes128GCM, rsaOAEP},
-		{"oaep mgf1p sha-512", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA512, "")}, aes128GCM, rsaOAEP},
-	} {
+		{"Defaults", nil, aes128GCM, rsaOAEP},
+		{"AES128GCM", []saml.EncryptionMethod{method(aes128GCM)}, aes128GCM, rsaOAEP},
+		{"AES192GCM", []saml.EncryptionMethod{method(aes192GCM)}, aes192GCM, rsaOAEP},
+		{"AES256GCM", []saml.EncryptionMethod{method(aes256GCM)}, aes256GCM, rsaOAEP},
+		{"AES192CBC", []saml.EncryptionMethod{method(aes192CBC)}, aes192CBC, rsaOAEP},
+		{"AES256CBC", []saml.EncryptionMethod{method(aes256CBC)}, aes256CBC, rsaOAEP},
+		{"OAEP11SHA256", []saml.EncryptionMethod{method(aes128GCM), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)}, aes128GCM, rsaOAEP11},
+		{"OAEP11SHA384", []saml.EncryptionMethod{oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)}, aes128GCM, rsaOAEP11},
+		{"OAEPMgf1pXMLEncryptionSHA384", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestXMLEnc384, "")}, aes128GCM, rsaOAEP},
+		{"OAEPMgf1pSHA512", []saml.EncryptionMethod{oaepMethod(rsaOAEP, digestSHA512, "")}, aes128GCM, rsaOAEP},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			encryptedID, err := testElementEncrypter(t, tc.methods...).EncryptNameID(&testEncryptedNameID)
+			encryptedID, err := testElementEncrypter(t, tc.have...).EncryptNameID(&testEncryptedNameID)
 			require.NoError(t, err)
 
 			encryptedID = reparse(t, encryptedID)
@@ -46,12 +48,12 @@ func TestElementEncrypterNameIDRoundTrip(t *testing.T) {
 			data := encryptedID.FindElement("./EncryptedData")
 			require.NotNil(t, data)
 			assert.Equal(t, XmlencElementType, data.SelectAttrValue("Type", ""))
-			assert.Equal(t, tc.content, data.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expectedContent, data.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
 			key := data.FindElement("./KeyInfo/EncryptedKey")
 			require.NotNil(t, key)
 			assert.Equal(t, encryptedElementRecipient, key.SelectAttrValue("Recipient", ""))
-			assert.Equal(t, tc.key, key.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expectedKey, key.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
 			assert.False(t, strings.Contains(ElementToString(encryptedID), testEncryptedNameID.Value))
 
@@ -165,7 +167,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		return key
 	}
 
-	t.Run("referenced key", func(t *testing.T) {
+	t.Run("ReferencedKey", func(t *testing.T) {
 		el := encrypt(t)
 		siblingKey(t, el)
 
@@ -174,7 +176,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
-	t.Run("key for this recipient among others", func(t *testing.T) {
+	t.Run("KeyForThisRecipientAmongOthers", func(t *testing.T) {
 		el := encrypt(t)
 		key := siblingKey(t, el)
 		el.RemoveChild(key)
@@ -199,7 +201,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
-	t.Run("first key understood is used", func(t *testing.T) {
+	t.Run("FirstKeyUnderstoodIsUsed", func(t *testing.T) {
 		el := encrypt(t)
 		key := siblingKey(t, el)
 		el.RemoveChild(key)
@@ -216,7 +218,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
-	t.Run("key inside the data after that of another recipient", func(t *testing.T) {
+	t.Run("KeyInsideTheDataAfterThatOfAnotherRecipient", func(t *testing.T) {
 		el := encrypt(t)
 		keyInfo := el.FindElement("./EncryptedData/KeyInfo")
 		keyInfo.InsertChildAt(0, decoy(t, "https://other.example.com/"))
@@ -227,7 +229,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
-	t.Run("key beside the data that has the key of another recipient", func(t *testing.T) {
+	t.Run("KeyBesideTheDataThatHasTheKeyOfAnotherRecipient", func(t *testing.T) {
 		el := encrypt(t)
 		siblingKey(t, el)
 		el.FindElement("./EncryptedData/KeyInfo").AddChild(decoy(t, "https://other.example.com/"))
@@ -237,7 +239,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
-	t.Run("referenced key after that of another recipient", func(t *testing.T) {
+	t.Run("ReferencedKeyAfterThatOfAnotherRecipient", func(t *testing.T) {
 		el := encrypt(t)
 		siblingKey(t, el)
 
@@ -254,7 +256,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
-	t.Run("escaped reference beside that of another recipient", func(t *testing.T) {
+	t.Run("EscapedReferenceBesideThatOfAnotherRecipient", func(t *testing.T) {
 		el := encrypt(t)
 		key := siblingKey(t, el)
 		key.CreateAttr("Id", "own-key")
@@ -275,7 +277,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
 	})
 
-	t.Run("too many keys inside the data", func(t *testing.T) {
+	t.Run("TooManyKeysInsideTheData", func(t *testing.T) {
 		el := encrypt(t)
 		keyInfo := el.FindElement("./EncryptedData/KeyInfo")
 		keyInfo.FindElement("./EncryptedKey").RemoveAttr("Recipient")
@@ -288,7 +290,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.ErrorContains(t, err, "failed to decrypt key from response")
 	})
 
-	t.Run("too many keys", func(t *testing.T) {
+	t.Run("TooManyKeys", func(t *testing.T) {
 		el := encrypt(t)
 		key := siblingKey(t, el)
 		el.RemoveChild(key)
@@ -307,7 +309,7 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		assert.ErrorContains(t, err, "failed to decrypt key from response")
 	})
 
-	t.Run("no key", func(t *testing.T) {
+	t.Run("NoKey", func(t *testing.T) {
 		el := encrypt(t)
 		el.RemoveChild(siblingKey(t, el))
 

@@ -46,106 +46,106 @@ func TestServeQueryRejects(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name           string
-		request        func(*testing.T, *queryFixture, queryService) *http.Request
-		top, second    string
-		noInResponseTo bool
+		name                        string
+		have                        func(*testing.T, *queryFixture, queryService) *http.Request
+		expectedTop, expectedSecond string
+		expectedNoInResponseTo      bool
 	}{
 		{
-			name: "unsigned",
-			request: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
+			name: "Unsigned",
+			have: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
 				return queryPost(t, service.url, service.message(f))
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "signed by another key",
-			request: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
+			name: "SignedByAnotherKey",
+			have: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
 				other := *cloneSP(&f.test.SP)
 				spConfig(&other).Key, spConfig(&other).Certificate = propagationServiceProviderKey(t)
 
 				return queryPost(t, service.url, signQueryElement(t, &other, service.message(f)))
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "signature over altered content",
-			request: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
+			name: "SignatureOverAlteredContent",
+			have: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
 				signed := signQueryElement(t, &f.test.SP, service.message(f))
 				signed.CreateAttr("Consent", "urn:oasis:names:tc:SAML:2.0:consent:obtained")
 
 				return queryPost(t, service.url, signed)
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "unknown service provider",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "UnknownServiceProvider",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.FindElement("./Issuer").SetText(queryTestUnknownIssuerID)
 			}),
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "service provider lookup fails",
-			request: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
+			name: "ServiceProviderLookupFails",
+			have: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
 				f.providerErr = errors.New("storage unavailable")
 
 				return queryPost(t, service.url, signQueryElement(t, &f.test.SP, service.message(f)))
 			},
-			top: saml.StatusResponder,
+			expectedTop: saml.StatusResponder,
 		},
 		{
-			name: "no issuer",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "NoIssuer",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.RemoveChild(message.FindElement("./Issuer"))
 			}),
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "invalid ID",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "InvalidID",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.CreateAttr("ID", "1 not an NCName")
 			}),
-			top: saml.StatusRequester, second: saml.StatusRequestDenied, noInResponseTo: true,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied, expectedNoInResponseTo: true,
 		},
 		{
-			name: "another destination",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "AnotherDestination",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.CreateAttr("Destination", "https://idp.example.com/saml/sso")
 			}),
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "version too low",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "VersionTooLow",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.CreateAttr("Version", "1.1")
 			}),
-			top: saml.StatusVersionMismatch, second: saml.StatusRequestVersionTooLow,
+			expectedTop: saml.StatusVersionMismatch, expectedSecond: saml.StatusRequestVersionTooLow,
 		},
 		{
-			name: "version too high",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "VersionTooHigh",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.CreateAttr("Version", "3.0")
 			}),
-			top: saml.StatusVersionMismatch, second: saml.StatusRequestVersionTooHigh,
+			expectedTop: saml.StatusVersionMismatch, expectedSecond: saml.StatusRequestVersionTooHigh,
 		},
 		{
-			name: "expired",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "Expired",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.CreateAttr("IssueInstant", testNow().Add(-saml.DefaultMaxIssueDelay-timeutil.DefaultMaxClockSkew).Format(timeutil.TimeFormat))
 			}),
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "issued in the future",
-			request: mutated(func(_ *queryFixture, message *etree.Element) {
+			name: "IssuedInTheFuture",
+			have: mutated(func(_ *queryFixture, message *etree.Element) {
 				message.CreateAttr("IssueInstant", testNow().Add(timeutil.DefaultMaxClockSkew+time.Second).Format(timeutil.TimeFormat))
 			}),
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "another message",
-			request: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
+			name: "AnotherMessage",
+			have: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
 				request, err := f.test.SP.MakeLogoutRequest(context.Background(), service.url, "alice")
 				require.NoError(t, err)
 
@@ -154,7 +154,7 @@ func TestServeQueryRejects(t *testing.T) {
 
 				return queryPost(t, service.url, el)
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestUnsupported,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestUnsupported,
 		},
 	}
 
@@ -167,15 +167,15 @@ func TestServeQueryRejects(t *testing.T) {
 					queryTestStoredAssertionID: {ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: etree.NewElement("saml:Assertion")},
 				}
 
-				response := f.answer(t, f.serve(service, tc.request(t, f, service)))
+				response := f.answer(t, f.serve(service, tc.have(t, f, service)))
 				id := f.lastID
 
-				assertQueryStatus(t, response, tc.top, tc.second)
+				assertQueryStatus(t, response, tc.expectedTop, tc.expectedSecond)
 				assert.Equal(t, response.Response.Destination, "")
 				require.NotNil(t, response.Response.Issuer)
 				assert.Equal(t, response.Response.Issuer.Value, f.test.Config().MetadataURL.String())
 
-				if tc.noInResponseTo {
+				if tc.expectedNoInResponseTo {
 					assert.Equal(t, response.Response.InResponseTo, "")
 				} else {
 					assert.Equal(t, response.Response.InResponseTo, id)
@@ -191,7 +191,7 @@ func TestServeQueryRejects(t *testing.T) {
 
 func TestServeQuerySOAPErrors(t *testing.T) {
 	for _, service := range queryServices {
-		t.Run(service.name+"/not a POST", func(t *testing.T) {
+		t.Run(service.name+"/NotAPOST", func(t *testing.T) {
 			f := newQueryFixture(t)
 
 			w := f.serve(service, httptest.NewRequest(http.MethodGet, service.url, nil))
@@ -199,7 +199,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 			assert.Equal(t, w.Header().Get("Allow"), http.MethodPost)
 		})
 
-		t.Run(service.name+"/not text/xml", func(t *testing.T) {
+		t.Run(service.name+"/NotTextXML", func(t *testing.T) {
 			f := newQueryFixture(t)
 
 			r := queryPost(t, service.url, signQueryElement(t, &f.test.SP, service.message(f)))
@@ -208,7 +208,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 			assert.Equal(t, soapFaultCode(t, f.serve(service, r)), "soapenv:Client")
 		})
 
-		t.Run(service.name+"/not an envelope", func(t *testing.T) {
+		t.Run(service.name+"/NotAnEnvelope", func(t *testing.T) {
 			f := newQueryFixture(t)
 
 			doc := etree.NewDocument()
@@ -222,7 +222,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 			assert.Equal(t, soapFaultCode(t, f.serve(service, r)), "soapenv:Client")
 		})
 
-		t.Run(service.name+"/too large", func(t *testing.T) {
+		t.Run(service.name+"/TooLarge", func(t *testing.T) {
 			f := newQueryFixture(t)
 
 			message := service.message(f)
@@ -233,7 +233,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 			assert.Equal(t, soapFaultCode(t, f.serve(service, r)), "soapenv:Client")
 		})
 
-		t.Run(service.name+"/header that must be understood", func(t *testing.T) {
+		t.Run(service.name+"/HeaderThatMustBeUnderstood", func(t *testing.T) {
 			f := newQueryFixture(t)
 
 			doc, envelope := xmlutil.NewSOAPEnvelope()
@@ -251,7 +251,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 			assert.Equal(t, soapFaultCode(t, f.serve(service, r)), "soapenv:MustUnderstand")
 		})
 
-		t.Run(service.name+"/cannot sign the response", func(t *testing.T) {
+		t.Run(service.name+"/CannotSignTheResponse", func(t *testing.T) {
 			f := newQueryFixture(t)
 			f.test.Config().SigningKeys[0].Signer = nil
 
@@ -365,77 +365,77 @@ func TestServeAttributeQueryNarrows(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name     string
-		ceiling  []saml.RequestedAttribute
-		query    []saml.Attribute
-		released map[string][]string
+		name        string
+		haveCeiling []saml.RequestedAttribute
+		haveQuery   []saml.Attribute
+		expected    map[string][]string
 	}{
 		{
-			name:     "no attributes named asks for all that are allowed",
-			ceiling:  everything,
-			released: map[string][]string{uidAttributeName: {"alice"}, mailAttributeName: {"alice@example.com"}, affiliationAttributeName: {"Users", "Administrators"}},
+			name:        "NoAttributesNamedAsksForAllThatAreAllowed",
+			haveCeiling: everything,
+			expected:    map[string][]string{uidAttributeName: {"alice"}, mailAttributeName: {"alice@example.com"}, affiliationAttributeName: {"Users", "Administrators"}},
 		},
 		{
-			name:     "by name",
-			ceiling:  everything,
-			query:    []saml.Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}},
-			released: map[string][]string{mailAttributeName: {"alice@example.com"}},
+			name:        "ByName",
+			haveCeiling: everything,
+			haveQuery:   []saml.Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}},
+			expected:    map[string][]string{mailAttributeName: {"alice@example.com"}},
 		},
 		{
-			name:     "a missing name format is unspecified, which matches any",
-			ceiling:  everything,
-			query:    []saml.Attribute{{Name: mailAttributeName}},
-			released: map[string][]string{mailAttributeName: {"alice@example.com"}},
+			name:        "AMissingNameFormatIsUnspecifiedWhichMatchesAny",
+			haveCeiling: everything,
+			haveQuery:   []saml.Attribute{{Name: mailAttributeName}},
+			expected:    map[string][]string{mailAttributeName: {"alice@example.com"}},
 		},
 		{
-			name:    "another name format",
-			ceiling: everything,
-			query:   []saml.Attribute{{Name: mailAttributeName, NameFormat: basicAttrNameFormat}},
+			name:        "AnotherNameFormat",
+			haveCeiling: everything,
+			haveQuery:   []saml.Attribute{{Name: mailAttributeName, NameFormat: basicAttrNameFormat}},
 		},
 		{
-			name:    "the friendly name does not name an attribute",
-			ceiling: everything,
-			query:   []saml.Attribute{{Name: "mail", FriendlyName: "mail"}},
+			name:        "TheFriendlyNameDoesNotNameAnAttribute",
+			haveCeiling: everything,
+			haveQuery:   []saml.Attribute{{Name: "mail", FriendlyName: "mail"}},
 		},
 		{
-			name:     "by value",
-			ceiling:  everything,
-			query:    []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []saml.AttributeValue{{Type: "xs:string", Value: "Administrators"}, {Type: "xs:string", Value: "Auditors"}}}},
-			released: map[string][]string{affiliationAttributeName: {"Administrators"}},
+			name:        "ByValue",
+			haveCeiling: everything,
+			haveQuery:   []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []saml.AttributeValue{{Type: "xs:string", Value: "Administrators"}, {Type: "xs:string", Value: "Auditors"}}}},
+			expected:    map[string][]string{affiliationAttributeName: {"Administrators"}},
 		},
 		{
-			name:    "by a value the principal does not have",
-			ceiling: everything,
-			query:   []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []saml.AttributeValue{{Type: "xs:string", Value: "Auditors"}}}},
+			name:        "ByAValueThePrincipalDoesNotHave",
+			haveCeiling: everything,
+			haveQuery:   []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []saml.AttributeValue{{Type: "xs:string", Value: "Auditors"}}}},
 		},
 		{
-			name:    "an attribute that single sign-on would not state",
-			ceiling: []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat)},
-			query:   []saml.Attribute{{Name: queryTestSurnameAttribute, NameFormat: uriAttrNameFormat}},
+			name:        "AnAttributeThatSingleSignOnWouldNotState",
+			haveCeiling: []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat)},
+			haveQuery:   []saml.Attribute{{Name: queryTestSurnameAttribute, NameFormat: uriAttrNameFormat}},
 		},
 		{
-			name:     "only the part that single sign-on would state",
-			ceiling:  []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat), requested(affiliationAttributeName, uriAttrNameFormat, "Users")},
-			query:    []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat}, {Name: queryTestSurnameAttribute, NameFormat: uriAttrNameFormat}},
-			released: map[string][]string{affiliationAttributeName: {"Users"}},
+			name:        "OnlyThePartThatSingleSignOnWouldState",
+			haveCeiling: []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat), requested(affiliationAttributeName, uriAttrNameFormat, "Users")},
+			haveQuery:   []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat}, {Name: queryTestSurnameAttribute, NameFormat: uriAttrNameFormat}},
+			expected:    map[string][]string{affiliationAttributeName: {"Users"}},
 		},
 		{
-			name:    "a value that single sign-on would not state",
-			ceiling: []saml.RequestedAttribute{requested(affiliationAttributeName, uriAttrNameFormat, "Users")},
-			query:   []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []saml.AttributeValue{{Type: "xs:string", Value: "Administrators"}}}},
+			name:        "AValueThatSingleSignOnWouldNotState",
+			haveCeiling: []saml.RequestedAttribute{requested(affiliationAttributeName, uriAttrNameFormat, "Users")},
+			haveQuery:   []saml.Attribute{{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []saml.AttributeValue{{Type: "xs:string", Value: "Administrators"}}}},
 		},
 		{
-			name:     "an attribute under the name the service provider chose",
-			ceiling:  []saml.RequestedAttribute{requested("email", basicAttrNameFormat)},
-			query:    []saml.Attribute{{Name: "email", NameFormat: basicAttrNameFormat}},
-			released: map[string][]string{"email": {"alice@example.com"}},
+			name:        "AnAttributeUnderTheNameTheServiceProviderChose",
+			haveCeiling: []saml.RequestedAttribute{requested("email", basicAttrNameFormat)},
+			haveQuery:   []saml.Attribute{{Name: "email", NameFormat: basicAttrNameFormat}},
+			expected:    map[string][]string{"email": {"alice@example.com"}},
 		},
 		{
-			name: "nothing without an AttributeConsumingService",
+			name: "NothingWithoutAnAttributeConsumingService",
 		},
 		{
-			name:  "nothing named without an AttributeConsumingService",
-			query: []saml.Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}},
+			name:      "NothingNamedWithoutAnAttributeConsumingService",
+			haveQuery: []saml.Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}},
 		},
 	}
 
@@ -443,14 +443,14 @@ func TestServeAttributeQueryNarrows(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
 
-			if tc.ceiling != nil {
-				f.requestAttributes(tc.ceiling...)
+			if tc.haveCeiling != nil {
+				f.requestAttributes(tc.haveCeiling...)
 			}
 
-			response := f.queryAttributes(t, f.attributeQuery(tc.query...))
+			response := f.queryAttributes(t, f.attributeQuery(tc.haveQuery...))
 			assertQueryStatus(t, response, saml.StatusSuccess, "")
 
-			if len(tc.released) == 0 {
+			if len(tc.expected) == 0 {
 				assert.Len(t, response.Assertions, 0)
 				assert.Len(t, f.store.saved, 0)
 
@@ -465,7 +465,7 @@ func TestServeAttributeQueryNarrows(t *testing.T) {
 				released[attribute.Name] = queryAttributeValues(attribute)
 			}
 
-			assert.Equal(t, released, tc.released)
+			assert.Equal(t, released, tc.expected)
 		})
 	}
 }
@@ -490,7 +490,7 @@ func TestServeAttributeQueryUsesDefaultAttributeConsumingService(t *testing.T) {
 func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 	queried := saml.Attribute{Name: affiliationAttributeName, NameFormat: uriAttrNameFormat, Values: []saml.AttributeValue{{Type: "xs:string", Value: "Users"}}}
 
-	t.Run("gets the query, its attributes and the ceiling", func(t *testing.T) {
+	t.Run("GetsTheQueryItsAttributesAndTheCeiling", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 
@@ -526,7 +526,7 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 		assert.Equal(t, queryAttributeValues(response.Assertions[0].AttributeStatements[0].Attributes[0]), []string{"Users"})
 	})
 
-	t.Run("cannot release what the query does not name", func(t *testing.T) {
+	t.Run("CannotReleaseWhatTheQueryDoesNotName", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *saml.Session, []saml.Attribute) ([]saml.Attribute, error) {
 			return []saml.Attribute{
@@ -545,7 +545,7 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 		assert.Equal(t, queryAttributeValues(attributes[0]), []string{"Users"})
 	})
 
-	t.Run("refuses", func(t *testing.T) {
+	t.Run("Refuses", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.test.Config().AttributeReleasePolicy = attributeReleasePolicyFunc(func(AttributeReleaseRequest, *saml.Session, []saml.Attribute) ([]saml.Attribute, error) {
 			return nil, errors.New("policy store unavailable")
@@ -556,7 +556,7 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 }
 
 func TestServeAttributeQueryPrincipal(t *testing.T) {
-	t.Run("unknown", func(t *testing.T) {
+	t.Run("Unknown", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 		f.provider.subject = nil
@@ -567,7 +567,7 @@ func TestServeAttributeQueryPrincipal(t *testing.T) {
 		assert.Equal(t, response.Encrypted, 0)
 	})
 
-	t.Run("lookup fails", func(t *testing.T) {
+	t.Run("LookupFails", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 		f.provider.subjectErr = errors.New("directory unavailable")
@@ -577,7 +577,7 @@ func TestServeAttributeQueryPrincipal(t *testing.T) {
 		assert.Contains(t, f.log.String(), "directory unavailable")
 	})
 
-	t.Run("no QuerySessionProvider", func(t *testing.T) {
+	t.Run("NoQuerySessionProvider", func(t *testing.T) {
 		f := newQueryFixture(t)
 		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
 
@@ -642,21 +642,26 @@ func TestServeQueryAffiliationLookupFails(t *testing.T) {
 }
 
 func TestServeAttributeQueryInvalidAttributes(t *testing.T) {
-	for name, attributes := range map[string][]saml.Attribute{
-		"no name":     {{NameFormat: uriAttrNameFormat}},
-		"named twice": {{Name: mailAttributeName, NameFormat: uriAttrNameFormat}, {Name: mailAttributeName, NameFormat: uriAttrNameFormat}},
-		"twice, where a missing format is unspecified": {{Name: mailAttributeName}, {Name: mailAttributeName, NameFormat: unspecifiedAttrNameFormat}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have []saml.Attribute
+	}{
+		{name: "NoName", have: []saml.Attribute{{NameFormat: uriAttrNameFormat}}},
+		{name: "NamedTwice", have: []saml.Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}, {Name: mailAttributeName, NameFormat: uriAttrNameFormat}}},
+		{name: "TwiceWhereAMissingFormatIsUnspecified", have: []saml.Attribute{{Name: mailAttributeName}, {Name: mailAttributeName, NameFormat: unspecifiedAttrNameFormat}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
 			f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 
-			assertQueryStatus(t, f.queryAttributes(t, f.attributeQuery(attributes...)), saml.StatusRequester, saml.StatusInvalidAttrNameOrValue)
+			assertQueryStatus(t, f.queryAttributes(t, f.attributeQuery(tc.have...)), saml.StatusRequester, saml.StatusInvalidAttrNameOrValue)
 			assert.Len(t, f.provider.nameIDs, 0)
 		})
 	}
 
-	t.Run("the same name in two formats is two attributes", func(t *testing.T) {
+	t.Run("TheSameNameInTwoFormatsIsTwoAttributes", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 
@@ -670,7 +675,7 @@ func TestServeAttributeQueryInvalidAttributes(t *testing.T) {
 }
 
 func TestServeQueryEncryption(t *testing.T) {
-	t.Run("signed and not encrypted without an encryption key", func(t *testing.T) {
+	t.Run("SignedAndNotEncryptedWithoutAnEncryptionKey", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.metadata = func(metadata *saml.EntityDescriptor) {
 			descriptor := &metadata.SPSSODescriptors[0]
@@ -692,7 +697,7 @@ func TestServeQueryEncryption(t *testing.T) {
 		assert.Equal(t, response.Encrypted, 0)
 	})
 
-	t.Run("never in plaintext when the encryption certificate is refused", func(t *testing.T) {
+	t.Run("NeverInPlaintextWhenTheEncryptionCertificateIsRefused", func(t *testing.T) {
 		for _, service := range queryServices {
 			t.Run(service.name, func(t *testing.T) {
 				f := newQueryFixture(t)
@@ -707,7 +712,7 @@ func TestServeQueryEncryption(t *testing.T) {
 		}
 	})
 
-	t.Run("the enforcer gets the service provider", func(t *testing.T) {
+	t.Run("TheEnforcerGetsTheServiceProvider", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 
@@ -768,51 +773,51 @@ func TestServeAuthnQueryFilters(t *testing.T) {
 	ranked := saml.DefaultAuthnContextEnforcer{Strength: map[string]int{weakClass: 1, transportClass: 2, strongClass: 3}}
 
 	testCases := []struct {
-		name         string
-		sessionIndex string
-		requested    *saml.RequestedAuthnContext
-		enforcer     saml.AuthnContextEnforcer
-		indexes      []string
+		name             string
+		haveSessionIndex string
+		haveRequested    *saml.RequestedAuthnContext
+		haveEnforcer     saml.AuthnContextEnforcer
+		expected         []string
 	}{
-		{name: "session index", sessionIndex: "index-two", indexes: []string{"index-two"}},
-		{name: "unknown session index", sessionIndex: "index-three"},
-		{name: "exact class", requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, indexes: []string{"index-two"}},
-		{name: "the default class", requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}}, indexes: []string{"index-one"}},
-		{name: "either class, in any order", requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass, transportClass}}, indexes: []string{"index-one", "index-two"}},
-		{name: "no session of the class", requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}},
-		{name: "declaration", requested: &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}},
+		{name: "SessionIndex", haveSessionIndex: "index-two", expected: []string{"index-two"}},
+		{name: "UnknownSessionIndex", haveSessionIndex: "index-three"},
+		{name: "ExactClass", haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, expected: []string{"index-two"}},
+		{name: "TheDefaultClass", haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{transportClass}}, expected: []string{"index-one"}},
+		{name: "EitherClassInAnyOrder", haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass, transportClass}}, expected: []string{"index-one", "index-two"}},
+		{name: "NoSessionOfTheClass", haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}},
+		{name: "Declaration", haveRequested: &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{testDeclRef}}},
 		{
-			name:      "minimum with the configured enforcer",
-			requested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}},
-			enforcer:  ranked,
-			indexes:   []string{"index-one", "index-two"},
+			name:          "MinimumWithTheConfiguredEnforcer",
+			haveRequested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}},
+			haveEnforcer:  ranked,
+			expected:      []string{"index-one", "index-two"},
 		},
 		{
-			name:      "better with the configured enforcer",
-			requested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonBetter, AuthnContextClassRefs: []string{transportClass}},
-			enforcer:  ranked,
-			indexes:   []string{"index-two"},
+			name:          "BetterWithTheConfiguredEnforcer",
+			haveRequested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonBetter, AuthnContextClassRefs: []string{transportClass}},
+			haveEnforcer:  ranked,
+			expected:      []string{"index-two"},
 		},
 		{
-			name:         "session index and class of different sessions",
-			sessionIndex: "index-one",
-			requested:    &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}},
+			name:             "SessionIndexAndClassOfDifferentSessions",
+			haveSessionIndex: "index-one",
+			haveRequested:    &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
-			f.test.Config().AuthnContextEnforcer = tc.enforcer
+			f.test.Config().AuthnContextEnforcer = tc.haveEnforcer
 
 			query := f.authnQuery()
-			query.SessionIndex = tc.sessionIndex
-			query.RequestedAuthnContext = tc.requested
+			query.SessionIndex = tc.haveSessionIndex
+			query.RequestedAuthnContext = tc.haveRequested
 
 			response := f.queryAuthn(t, query)
 			assertQueryStatus(t, response, saml.StatusSuccess, "")
 
-			if len(tc.indexes) == 0 {
+			if len(tc.expected) == 0 {
 				assert.Len(t, response.Assertions, 0)
 
 				return
@@ -825,7 +830,7 @@ func TestServeAuthnQueryFilters(t *testing.T) {
 				indexes = append(indexes, statement.SessionIndex)
 			}
 
-			assert.Equal(t, indexes, tc.indexes)
+			assert.Equal(t, indexes, tc.expected)
 		})
 	}
 }
@@ -853,7 +858,7 @@ func TestServeAuthnQueryDeclRef(t *testing.T) {
 }
 
 func TestServeAuthnQueryPrincipal(t *testing.T) {
-	t.Run("no session", func(t *testing.T) {
+	t.Run("NoSession", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.provider.sessions = nil
 
@@ -863,14 +868,14 @@ func TestServeAuthnQueryPrincipal(t *testing.T) {
 		assert.Len(t, f.store.saved, 0)
 	})
 
-	t.Run("lookup fails", func(t *testing.T) {
+	t.Run("LookupFails", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.provider.sessionsErr = errors.New("session store unavailable")
 
 		assertQueryStatus(t, f.queryAuthn(t, f.authnQuery()), saml.StatusResponder, "")
 	})
 
-	t.Run("no QuerySessionProvider", func(t *testing.T) {
+	t.Run("NoQuerySessionProvider", func(t *testing.T) {
 		f := newQueryFixture(t)
 		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
 
@@ -904,51 +909,51 @@ func TestServeAssertionIDRequest(t *testing.T) {
 
 func TestServeAssertionIDRequestSelects(t *testing.T) {
 	testCases := []struct {
-		name   string
-		refs   []string
-		setup  func(*queryFixture)
-		found  []string
-		top    string
-		second string
+		name           string
+		haveRefs       []string
+		haveSetup      func(*queryFixture)
+		expectedFound  []string
+		expectedTop    string
+		expectedSecond string
 	}{
-		{name: "unknown", refs: []string{"id-unknown"}, top: saml.StatusSuccess},
-		{name: "issued to another service provider", refs: []string{"id-other"}, top: saml.StatusSuccess},
-		{name: "known and unknown", refs: []string{"id-unknown", queryTestStoredAssertionID, "id-other"}, found: []string{queryTestStoredAssertionID}, top: saml.StatusSuccess},
-		{name: "several", refs: []string{"id-second", queryTestStoredAssertionID}, found: []string{"id-second", queryTestStoredAssertionID}, top: saml.StatusSuccess},
-		{name: "named twice", refs: []string{queryTestStoredAssertionID, queryTestStoredAssertionID}, found: []string{queryTestStoredAssertionID}, top: saml.StatusSuccess},
-		{name: "whitespace around the reference", refs: []string{"\n  " + queryTestStoredAssertionID + "\n"}, found: []string{queryTestStoredAssertionID}, top: saml.StatusSuccess},
-		{name: "empty reference", refs: []string{""}, top: saml.StatusSuccess},
-		{name: "no reference", top: saml.StatusRequester},
+		{name: "Unknown", haveRefs: []string{"id-unknown"}, expectedTop: saml.StatusSuccess},
+		{name: "IssuedToAnotherServiceProvider", haveRefs: []string{"id-other"}, expectedTop: saml.StatusSuccess},
+		{name: "KnownAndUnknown", haveRefs: []string{"id-unknown", queryTestStoredAssertionID, "id-other"}, expectedFound: []string{queryTestStoredAssertionID}, expectedTop: saml.StatusSuccess},
+		{name: "Several", haveRefs: []string{"id-second", queryTestStoredAssertionID}, expectedFound: []string{"id-second", queryTestStoredAssertionID}, expectedTop: saml.StatusSuccess},
+		{name: "NamedTwice", haveRefs: []string{queryTestStoredAssertionID, queryTestStoredAssertionID}, expectedFound: []string{queryTestStoredAssertionID}, expectedTop: saml.StatusSuccess},
+		{name: "WhitespaceAroundTheReference", haveRefs: []string{"\n  " + queryTestStoredAssertionID + "\n"}, expectedFound: []string{queryTestStoredAssertionID}, expectedTop: saml.StatusSuccess},
+		{name: "EmptyReference", haveRefs: []string{""}, expectedTop: saml.StatusSuccess},
+		{name: "NoReference", expectedTop: saml.StatusRequester},
 		{
-			name: "the store returns another assertion",
-			refs: []string{"id-alias"},
-			setup: func(f *queryFixture) {
+			name:     "TheStoreReturnsAnotherAssertion",
+			haveRefs: []string{"id-alias"},
+			haveSetup: func(f *queryFixture) {
 				f.store.assertions["id-alias"] = f.store.assertions[queryTestStoredAssertionID]
 			},
-			top: saml.StatusSuccess,
+			expectedTop: saml.StatusSuccess,
 		},
 		{
-			name: "the store returns something that is not an assertion",
-			refs: []string{"id-response"},
-			setup: func(f *queryFixture) {
+			name:     "TheStoreReturnsSomethingThatIsNotAnAssertion",
+			haveRefs: []string{"id-response"},
+			haveSetup: func(f *queryFixture) {
 				el := etree.NewElement("samlp:Response")
 				el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 				el.CreateAttr("ID", "id-response")
 				f.store.assertions["id-response"] = &StoredAssertion{ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: el}
 			},
-			top: saml.StatusSuccess,
+			expectedTop: saml.StatusSuccess,
 		},
 		{
-			name:  "the store fails",
-			refs:  []string{queryTestStoredAssertionID},
-			setup: func(f *queryFixture) { f.store.getErr = errors.New("storage unavailable") },
-			top:   saml.StatusResponder,
+			name:        "TheStoreFails",
+			haveRefs:    []string{queryTestStoredAssertionID},
+			haveSetup:   func(f *queryFixture) { f.store.getErr = errors.New("storage unavailable") },
+			expectedTop: saml.StatusResponder,
 		},
 		{
-			name:  "no AssertionStore",
-			refs:  []string{queryTestStoredAssertionID},
-			setup: func(f *queryFixture) { f.test.Store().AssertionStore = nil },
-			top:   saml.StatusResponder, second: saml.StatusRequestUnsupported,
+			name:        "NoAssertionStore",
+			haveRefs:    []string{queryTestStoredAssertionID},
+			haveSetup:   func(f *queryFixture) { f.test.Store().AssertionStore = nil },
+			expectedTop: saml.StatusResponder, expectedSecond: saml.StatusRequestUnsupported,
 		},
 	}
 
@@ -959,19 +964,19 @@ func TestServeAssertionIDRequestSelects(t *testing.T) {
 			f.storeAssertion(t, "id-second", spConfig(&f.test.SP).MetadataURL.String())
 			f.storeAssertion(t, "id-other", queryTestOtherProviderID)
 
-			if tc.setup != nil {
-				tc.setup(f)
+			if tc.haveSetup != nil {
+				tc.haveSetup(f)
 			}
 
-			response := f.requestAssertions(t, f.assertionIDRequest(tc.refs...))
-			assertQueryStatus(t, response, tc.top, tc.second)
+			response := f.requestAssertions(t, f.assertionIDRequest(tc.haveRefs...))
+			assertQueryStatus(t, response, tc.expectedTop, tc.expectedSecond)
 
 			var found []string
 			for _, assertion := range response.Assertions {
 				found = append(found, assertion.ID)
 			}
 
-			assert.Equal(t, found, tc.found)
+			assert.Equal(t, found, tc.expectedFound)
 		})
 	}
 }
@@ -1000,34 +1005,34 @@ func TestServeAssertionIDRequestKeepsEncryption(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name      string
-		sent      bool
-		setup     []func(*queryFixture)
-		top       string
-		encrypted int
+		name              string
+		haveSent          bool
+		haveSetup         []func(*queryFixture)
+		expectedTop       string
+		expectedEncrypted int
 	}{
-		{name: "sent in plaintext, now no assertion encryption", setup: []func(*queryFixture){noEncryption}, top: saml.StatusSuccess},
-		{name: "sent encrypted, now no assertion encryption", sent: true, setup: []func(*queryFixture){noEncryption}, top: saml.StatusSuccess, encrypted: 1},
-		{name: "sent in plaintext, now without a key", setup: []func(*queryFixture){noKey}, top: saml.StatusSuccess},
-		{name: "sent encrypted, now without a key", sent: true, setup: []func(*queryFixture){noKey}, top: saml.StatusResponder},
+		{name: "SentInPlaintextNowNoAssertionEncryption", haveSetup: []func(*queryFixture){noEncryption}, expectedTop: saml.StatusSuccess},
+		{name: "SentEncryptedNowNoAssertionEncryption", haveSent: true, haveSetup: []func(*queryFixture){noEncryption}, expectedTop: saml.StatusSuccess, expectedEncrypted: 1},
+		{name: "SentInPlaintextNowWithoutAKey", haveSetup: []func(*queryFixture){noKey}, expectedTop: saml.StatusSuccess},
+		{name: "SentEncryptedNowWithoutAKey", haveSent: true, haveSetup: []func(*queryFixture){noKey}, expectedTop: saml.StatusResponder},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
 			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
-			f.store.assertions[queryTestStoredAssertionID].Encrypted = tc.sent
+			f.store.assertions[queryTestStoredAssertionID].Encrypted = tc.haveSent
 
-			for _, setup := range tc.setup {
+			for _, setup := range tc.haveSetup {
 				setup(f)
 			}
 
 			response := f.requestAssertions(t, f.assertionIDRequest(queryTestStoredAssertionID))
-			assertQueryStatus(t, response, tc.top, "")
+			assertQueryStatus(t, response, tc.expectedTop, "")
 
-			if tc.top == saml.StatusSuccess {
+			if tc.expectedTop == saml.StatusSuccess {
 				require.Len(t, response.Assertions, 1)
-				assert.Equal(t, tc.encrypted, response.Encrypted)
+				assert.Equal(t, tc.expectedEncrypted, response.Encrypted)
 			}
 		})
 	}
@@ -1122,7 +1127,7 @@ func TestQueryMetadata(t *testing.T) {
 		return []saml.Endpoint{{Binding: saml.SOAPBinding, Location: location}}
 	}
 
-	t.Run("nothing without the URLs", func(t *testing.T) {
+	t.Run("NothingWithoutTheURLs", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.test.Config().AttributeServiceURL, f.test.Config().AuthnQueryServiceURL, f.test.Config().AssertionIDRequestServiceURL = url.URL{}, url.URL{}, url.URL{}
 
@@ -1132,7 +1137,7 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Len(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, 0)
 	})
 
-	t.Run("nothing without the interfaces", func(t *testing.T) {
+	t.Run("NothingWithoutTheInterfaces", func(t *testing.T) {
 		f := newQueryFixture(t)
 		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
 		f.test.Store().AssertionStore = nil
@@ -1143,7 +1148,7 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Len(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, 0)
 	})
 
-	t.Run("everything", func(t *testing.T) {
+	t.Run("Everything", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(saml.PersistentNameIDFormat), string(saml.TransientNameIDFormat)}}
 
@@ -1172,7 +1177,7 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Equal(t, metadata.IDPSSODescriptors[0].KeyDescriptors, authn.KeyDescriptors)
 	})
 
-	t.Run("queries without an AssertionStore", func(t *testing.T) {
+	t.Run("QueriesWithoutAnAssertionStore", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.test.Store().AssertionStore = nil
 
@@ -1184,7 +1189,7 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Len(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, 0)
 	})
 
-	t.Run("an AssertionStore without queries", func(t *testing.T) {
+	t.Run("AnAssertionStoreWithoutQueries", func(t *testing.T) {
 		f := newQueryFixture(t)
 		useSessionProvider(&f.test.IDP, &f.provider.mockSessionProvider)
 
@@ -1194,7 +1199,7 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Equal(t, metadata.IDPSSODescriptors[0].AssertionIDRequestServices, soap(assertionIDRequestTestURL))
 	})
 
-	t.Run("one query service", func(t *testing.T) {
+	t.Run("OneQueryService", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.test.Config().AuthnQueryServiceURL = url.URL{}
 
@@ -1203,7 +1208,7 @@ func TestQueryMetadata(t *testing.T) {
 		assert.Len(t, metadata.AuthnAuthorityDescriptors, 0)
 	})
 
-	t.Run("it is valid metadata that parses back", func(t *testing.T) {
+	t.Run("ItIsValidMetadataThatParsesBack", func(t *testing.T) {
 		f := newQueryFixture(t)
 
 		w := httptest.NewRecorder()
@@ -1243,7 +1248,7 @@ func TestHandlerServesQueries(t *testing.T) {
 				continue
 			}
 
-			t.Run(service.name+" refuses "+other.name, func(t *testing.T) {
+			t.Run(service.name+"/Refuses/"+other.name, func(t *testing.T) {
 				message := other.message(f)
 				message.CreateAttr("Destination", service.url)
 
@@ -1255,7 +1260,7 @@ func TestHandlerServesQueries(t *testing.T) {
 		}
 	}
 
-	t.Run("not served without the URLs", func(t *testing.T) {
+	t.Run("NotServedWithoutTheURLs", func(t *testing.T) {
 		f := newQueryFixture(t)
 		f.test.Config().AttributeServiceURL, f.test.Config().AuthnQueryServiceURL, f.test.Config().AssertionIDRequestServiceURL = url.URL{}, url.URL{}, url.URL{}
 
@@ -1590,7 +1595,7 @@ func parseQueryResponse(t *testing.T, sp *samlsp.Provider, code int, header http
 	require.Equal(t, message.Tag, "Response")
 	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
-	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}
+	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}
 
 	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	require.NoError(t, err)
@@ -1619,7 +1624,7 @@ func parseQueryResponse(t *testing.T, sp *samlsp.Provider, code int, header http
 			assertionEl, err = spDecryptElement(context.Background(), sp, child)
 			require.NoError(t, err)
 		default:
-			t.Fatalf("unexpected %s in the response", child.Tag)
+			require.Failf(t, "unexpected element", "unexpected %s in the response", child.Tag)
 		}
 
 		require.Equal(t, assertionEl.Tag, "Assertion")

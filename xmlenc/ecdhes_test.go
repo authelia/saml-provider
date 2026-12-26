@@ -23,25 +23,31 @@ import (
 )
 
 func TestAESKeyWrapVectors(t *testing.T) {
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name               string
 		wrap               AESKeyWrap
 		kek, key, expected string
 	}{
-		"128-bit key with a 128-bit kek": {
+		{
+			"N128BitKeyWithA128BitKek",
 			AES128KW, "000102030405060708090A0B0C0D0E0F", "00112233445566778899AABBCCDDEEFF",
 			"1FA68B0A8112B447 AEF34BD8FB5A7B82 9D3E862371D2CFE5",
 		},
-		"128-bit key with a 256-bit kek": {
+		{
+			"N128BitKeyWithA256BitKek",
 			AES256KW, "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F", "00112233445566778899AABBCCDDEEFF",
 			"64E8C3F9CE0F5BA2 63E9777905818A2A 93C8191E7D6E8AE7",
 		},
-		"256-bit key with a 256-bit kek": {
+		{
+			"N256BitKeyWithA256BitKek",
 			AES256KW, "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",
 			"00112233445566778899AABBCCDDEEFF000102030405060708090A0B0C0D0E0F",
 			"28C9F404C4B810F4 CBCCB35CFB87F826 3F5786E2D80ED326 CBC7F0E71A99F43B FB988B9B7A02DD21",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			kek, key, expected := mustHex(t, tc.kek), mustHex(t, tc.key), mustHex(t, tc.expected)
 
 			wrapped, err := tc.wrap.Wrap(kek, key)
@@ -76,10 +82,25 @@ func TestKDFParamEncoding(t *testing.T) {
 	assert.Equal(t, encodeKDFParam(nil), "00")
 	assert.Equal(t, encodeKDFParam([]byte{0xD8}), "00D8")
 
-	for value, want := range map[string][]byte{"": nil, " ": nil, "\t\r\n ": nil, "00": {}, "00d8": {0xD8}, " 00d8\n": {0xD8}} {
-		got, err := decodeKDFParam("AlgorithmID", value)
-		require.NoError(t, err)
-		assert.Equal(t, got, want, value)
+	testCases := []struct {
+		name     string
+		have     string
+		expected []byte
+	}{
+		{"Empty", "", nil},
+		{"Space", " ", nil},
+		{"Whitespace", "\t\r\n ", nil},
+		{"NoOctets", "00", []byte{}},
+		{"Octet", "00d8", []byte{0xD8}},
+		{"SurroundingWhitespace", " 00d8\n", []byte{0xD8}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := decodeKDFParam("AlgorithmID", tc.have)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, got)
+		})
 	}
 
 	_, err := decodeKDFParam("PartyUInfo", "03D8")
@@ -94,11 +115,16 @@ func TestECDHESRoundTrip(t *testing.T) {
 
 	plaintext := []byte(`<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">alice</saml:NameID>`)
 
-	for name, curve := range map[string]elliptic.Curve{"P-256": elliptic.P256(), "P-384": elliptic.P384(), "P-521": elliptic.P521()} {
+	testCases := []struct {
+		name string
+		have elliptic.Curve
+	}{{name: "P256", have: elliptic.P256()}, {name: "P384", have: elliptic.P384()}, {name: "P521", have: elliptic.P521()}}
+
+	for _, tc := range testCases {
 		for _, wrap := range []AESKeyWrap{AES128KW, AES192KW, AES256KW} {
 			for _, cipher := range []BlockCipher{AES128GCM, AES256GCM, AES256CBC} {
-				t.Run(name+" "+wrap.Algorithm()+" "+cipher.Algorithm(), func(t *testing.T) {
-					key, cert := ecTestCertificate(t, curve)
+				t.Run(tc.name+"/"+wrap.Algorithm()+"/"+cipher.Algorithm(), func(t *testing.T) {
+					key, cert := ecTestCertificate(t, tc.have)
 
 					e := ECDHES{BlockCipher: cipher, KeyWrap: wrap}
 
@@ -185,47 +211,50 @@ func TestECDHESDecryptFailures(t *testing.T) {
 	other, _ := ecTestCertificate(t, elliptic.P256())
 	p384, _ := ecTestCertificate(t, elliptic.P384())
 
-	for name, tc := range map[string]struct {
-		key    any
-		mutate func(el, encryptedKey *etree.Element)
-		err    string
+	testCases := []struct {
+		name       string
+		haveKey    any
+		haveMutate func(el, encryptedKey *etree.Element)
+		expected   string
 	}{
-		"another key":         {other, func(_, _ *etree.Element) {}, "integrity"},
-		"another curve":       {p384, func(_, _ *etree.Element) {}, "not that of the private key"},
-		"rsa key":             {&rsa.PrivateKey{}, func(_, _ *etree.Element) {}, "expected key"},
-		"unsupported key":     {"key", func(_, _ *etree.Element) {}, "expected key"},
-		"no agreement method": {key, func(_, k *etree.Element) { k.RemoveChild(k.FindElement("./KeyInfo")) }, "AgreementMethod"},
-		"other agreement": {key, func(_, k *etree.Element) {
+		{"AnotherKey", other, func(_, _ *etree.Element) {}, "integrity"},
+		{"AnotherCurve", p384, func(_, _ *etree.Element) {}, "not that of the private key"},
+		{"RSAKey", &rsa.PrivateKey{}, func(_, _ *etree.Element) {}, "expected key"},
+		{"UnsupportedKey", "key", func(_, _ *etree.Element) {}, "expected key"},
+		{"NoAgreementMethod", key, func(_, k *etree.Element) { k.RemoveChild(k.FindElement("./KeyInfo")) }, "AgreementMethod"},
+		{"OtherAgreement", key, func(_, k *etree.Element) {
 			k.FindElement("./KeyInfo/AgreementMethod").CreateAttr("Algorithm", "http://www.w3.org/2009/xmlenc11#dh-es")
 		}, "not implemented"},
-		"other derivation": {key, func(_, k *etree.Element) {
+		{"OtherDerivation", key, func(_, k *etree.Element) {
 			k.FindElement("./KeyInfo/AgreementMethod/KeyDerivationMethod").CreateAttr("Algorithm", "http://www.w3.org/2009/xmlenc11#pbkdf2")
 		}, "not implemented"},
-		"supplementary info": {key, func(_, k *etree.Element) {
+		{"SupplementaryInfo", key, func(_, k *etree.Element) {
 			k.FindElement("./KeyInfo/AgreementMethod/KeyDerivationMethod/ConcatKDFParams").CreateAttr("SuppPubInfo", "00")
 		}, "SuppPubInfo"},
-		"changed algorithm id": {key, func(_, k *etree.Element) {
+		{"ChangedAlgorithmID", key, func(_, k *etree.Element) {
 			k.FindElement("./KeyInfo/AgreementMethod/KeyDerivationMethod/ConcatKDFParams").CreateAttr("AlgorithmID", "00")
 		}, "integrity"},
-		"unknown digest": {key, func(_, k *etree.Element) {
+		{"UnknownDigest", key, func(_, k *etree.Element) {
 			k.FindElement("./KeyInfo/AgreementMethod/KeyDerivationMethod/ConcatKDFParams/DigestMethod").CreateAttr("Algorithm", "urn:example:digest")
 		}, "not implemented"},
-		"unknown curve": {key, func(_, k *etree.Element) {
+		{"UnknownCurve", key, func(_, k *etree.Element) {
 			k.FindElement("./KeyInfo/AgreementMethod/OriginatorKeyInfo/KeyValue/ECKeyValue/NamedCurve").CreateAttr("URI", "urn:oid:1.3.132.0.33")
 		}, "not implemented"},
-		"point off the curve": {key, func(_, k *etree.Element) {
+		{"PointOffTheCurve", key, func(_, k *etree.Element) {
 			publicKey := k.FindElement("./KeyInfo/AgreementMethod/OriginatorKeyInfo/KeyValue/ECKeyValue/PublicKey")
 			point, _ := base64.StdEncoding.DecodeString(publicKey.Text())
 			point[len(point)-1] ^= 1
 			publicKey.SetText(base64.StdEncoding.EncodeToString(point))
 		}, "not on curve"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			el, encryptedKey := ecdhesEncrypted(t, key)
-			tc.mutate(el, encryptedKey)
+	}
 
-			_, err := Decrypt(tc.key, el)
-			assert.ErrorContains(t, err, tc.err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			el, encryptedKey := ecdhesEncrypted(t, key)
+			tc.haveMutate(el, encryptedKey)
+
+			_, err := Decrypt(tc.haveKey, el)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }
@@ -244,6 +273,26 @@ func TestAESKeyWrapDecryptWithKeyEncryptionKey(t *testing.T) {
 	got, err := Decrypt(kek, el)
 	require.NoError(t, err)
 	assert.Equal(t, got, cek)
+}
+
+func TestECDHESDecryptsBlankPartyInfoAsEmpty(t *testing.T) {
+	RandReader = rand.Reader
+
+	key, cert := ecTestCertificate(t, elliptic.P256())
+
+	for _, name := range []string{"PartyUInfo", "PartyVInfo"} {
+		t.Run(name, func(t *testing.T) {
+			el, err := ECDH_ES().Encrypt(cert, []byte("<a/>"), nil)
+			require.NoError(t, err)
+
+			params := el.FindElement(".//ConcatKDFParams")
+			params.CreateAttr(name, " ")
+
+			plaintext, err := Decrypt(key, el)
+			require.NoError(t, err)
+			assert.Equal(t, plaintext, []byte("<a/>"))
+		})
+	}
 }
 
 func mustHex(t *testing.T, s string) []byte {
@@ -270,24 +319,4 @@ func ecdhesEncrypted(t *testing.T, key *ecdsa.PrivateKey) (*etree.Element, *etre
 	require.NoError(t, err)
 
 	return el, el.FindElement("./KeyInfo/EncryptedKey")
-}
-
-func TestECDHESDecryptsBlankPartyInfoAsEmpty(t *testing.T) {
-	RandReader = rand.Reader
-
-	key, cert := ecTestCertificate(t, elliptic.P256())
-
-	for _, name := range []string{"PartyUInfo", "PartyVInfo"} {
-		t.Run(name, func(t *testing.T) {
-			el, err := ECDH_ES().Encrypt(cert, []byte("<a/>"), nil)
-			require.NoError(t, err)
-
-			params := el.FindElement(".//ConcatKDFParams")
-			params.CreateAttr(name, " ")
-
-			plaintext, err := Decrypt(key, el)
-			require.NoError(t, err)
-			assert.Equal(t, plaintext, []byte("<a/>"))
-		})
-	}
 }

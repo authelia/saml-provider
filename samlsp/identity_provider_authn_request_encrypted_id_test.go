@@ -40,15 +40,20 @@ func TestServeSSOEncryptedSubjectOfOtherPrincipal(t *testing.T) {
 
 func TestServeSSOUnsignedEncryptedSubjectIsUnsupported(t *testing.T) {
 	for _, binding := range encryptedSubjectBindings {
-		for name, encrypter := range map[string]func(*testing.T, *IdentityProviderTest) *samlcore.ElementEncrypter{
-			"valid":       idpEncrypter,
-			"another key": otherKeyEncrypter,
-		} {
-			t.Run(binding.name+"/"+name, func(t *testing.T) {
+		testCases := []struct {
+			name string
+			have func(*testing.T, *IdentityProviderTest) *samlcore.ElementEncrypter
+		}{
+			{name: "Valid", have: idpEncrypter},
+			{name: "AnotherKey", have: otherKeyEncrypter},
+		}
+
+		for _, tc := range testCases {
+			t.Run(binding.name+"/"+tc.name, func(t *testing.T) {
 				f := newEncryptedSubjectFixture(t)
 				f.allowUnsigned()
 
-				encryptedID, err := encrypter(t, f.test).EncryptNameID(f.alice())
+				encryptedID, err := tc.have(t, f.test).EncryptNameID(f.alice())
 				require.NoError(t, err)
 
 				w := binding.serve(f, t, f.requestElement(t, binding.name, encryptedID), false)
@@ -84,44 +89,44 @@ func TestServeSSOEncryptedSubjectWithoutEncryptionKey(t *testing.T) {
 func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 	const other = "https://other.example.com/metadata"
 
-	cases := []struct {
-		name    string
-		encrypt func(*encryptedSubjectFixture, *testing.T) *etree.Element
-		reason  string
+	testCases := []struct {
+		name     string
+		have     func(*encryptedSubjectFixture, *testing.T) *etree.Element
+		expected string
 	}{
 		{
-			name: "encrypted to another key",
-			encrypt: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
+			name: "EncryptedToAnotherKey",
+			have: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
 				encryptedID, err := otherKeyEncrypter(t, f.test).EncryptNameID(f.alice())
 				require.NoError(t, err)
 
 				return encryptedID
 			},
-			reason: "cannot decrypt the EncryptedID",
+			expected: "cannot decrypt the EncryptedID",
 		},
 		{
-			name: "SPNameQualifier of another service provider",
-			encrypt: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
+			name: "SPNameQualifierOfAnotherServiceProvider",
+			have: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
 				nameID := f.alice()
 				nameID.SPNameQualifier = other
 
 				return f.encrypted(t, nameID)
 			},
-			reason: "SPNameQualifier of another service provider",
+			expected: "SPNameQualifier of another service provider",
 		},
 		{
-			name: "NameQualifier of another identity provider",
-			encrypt: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
+			name: "NameQualifierOfAnotherIdentityProvider",
+			have: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
 				return f.encrypted(t, &saml.NameID{Format: string(saml.PersistentNameIDFormat), NameQualifier: other, Value: "alice"})
 			},
-			reason: "NameQualifier of another identity provider",
+			expected: "NameQualifier of another identity provider",
 		},
 		{
-			name: "encrypted format",
-			encrypt: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
+			name: "EncryptedFormat",
+			have: func(f *encryptedSubjectFixture, t *testing.T) *etree.Element {
 				return f.encrypted(t, &saml.NameID{Format: string(saml.EncryptedNameIDFormat), Value: "alice"})
 			},
-			reason: "encrypted format",
+			expected: "encrypted format",
 		},
 	}
 
@@ -132,7 +137,7 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 		assertAuthnFailed(t, mismatch)
 		require.Len(t, baseline.requests, 1)
 
-		for _, tc := range cases {
+		for _, tc := range testCases {
 			t.Run(binding.name+"/"+tc.name, func(t *testing.T) {
 				f := newEncryptedSubjectFixture(t)
 
@@ -143,7 +148,7 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 					return nil
 				})
 
-				w := binding.serve(f, t, f.requestElement(t, binding.name, tc.encrypt(f, t)), true)
+				w := binding.serve(f, t, f.requestElement(t, binding.name, tc.have(f, t)), true)
 
 				response := subjectResponse(t, w)
 				assertAuthnFailed(t, response)
@@ -157,7 +162,7 @@ func TestServeSSOUnidentifiedEncryptedSubject(t *testing.T) {
 
 				reasons := f.unidentified()
 				require.Len(t, reasons, 1)
-				assert.Contains(t, reasons[0], tc.reason)
+				assert.Contains(t, reasons[0], tc.expected)
 
 				var log strings.Builder
 
@@ -192,19 +197,23 @@ func TestServeSSOSubjectIdentifierRules(t *testing.T) {
 					f.allowUnsigned()
 				}
 
-				for _, tc := range []struct {
-					name        string
-					identifiers []*etree.Element
-					second      string
+				testCases := []struct {
+					name     string
+					have     []*etree.Element
+					expected string
 				}{
-					{"EncryptedID beside NameID", []*etree.Element{f.alice().Element(), f.encrypted(t, f.alice())}, saml.StatusRequestDenied},
-					{"two EncryptedIDs", []*etree.Element{f.encrypted(t, f.alice()), f.encrypted(t, f.alice())}, saml.StatusRequestDenied},
-					{"two NameIDs", []*etree.Element{f.alice().Element(), f.alice().Element()}, saml.StatusRequestDenied},
-					{"BaseID beside NameID", []*etree.Element{baseID(), f.alice().Element()}, saml.StatusRequestDenied},
+					{"EncryptedIDBesideNameID", []*etree.Element{f.alice().Element(), f.encrypted(t, f.alice())}, saml.StatusRequestDenied},
+					{"TwoEncryptedIDs", []*etree.Element{f.encrypted(t, f.alice()), f.encrypted(t, f.alice())}, saml.StatusRequestDenied},
+					{"TwoNameIDs", []*etree.Element{f.alice().Element(), f.alice().Element()}, saml.StatusRequestDenied},
+					{"BaseIDBesideNameID", []*etree.Element{baseID(), f.alice().Element()}, saml.StatusRequestDenied},
 					{"BaseID", []*etree.Element{baseID()}, saml.StatusRequestUnsupported},
-				} {
-					w := binding.serve(f, t, f.requestElement(t, binding.name, tc.identifiers...), signed)
-					assertSubjectStatus(t, w, saml.StatusRequester, tc.second)
+				}
+
+				for _, tc := range testCases {
+					t.Run(tc.name, func(t *testing.T) {
+						w := binding.serve(f, t, f.requestElement(t, binding.name, tc.have...), signed)
+						assertSubjectStatus(t, w, saml.StatusRequester, tc.expected)
+					})
 				}
 
 				assert.Len(t, f.requests, 0)

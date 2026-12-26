@@ -38,22 +38,25 @@ func TestStartAuthFlowIsNotCached(t *testing.T) {
 }
 
 func TestStartAuthFlowRelayStateLimit(t *testing.T) {
-	for name, tc := range map[string]struct {
-		length int
-		allow  bool
-		sent   bool
+	testCases := []struct {
+		name       string
+		haveLength int
+		haveAllow  bool
+		expected   bool
 	}{
-		"at the limit":       {length: 80, sent: true},
-		"over the limit":     {length: 81},
-		"over, when allowed": {length: 81, allow: true, sent: true},
-	} {
-		for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
-			relayState := strings.Repeat("r", tc.length)
+		{name: "AtTheLimit", haveLength: 80, expected: true},
+		{name: "OverTheLimit", haveLength: 81},
+		{name: "OverWhenAllowed", haveLength: 81, haveAllow: true, expected: true},
+	}
 
-			t.Run(name+" "+binding, func(t *testing.T) {
+	for _, tc := range testCases {
+		for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
+			relayState := strings.Repeat("r", tc.haveLength)
+
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				test := NewMiddlewareTest(t)
 				test.Middleware.Binding = binding
-				test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowLongRelayState = tc.allow
+				test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowLongRelayState = tc.haveAllow
 
 				tracker, ok := test.Middleware.RequestTracker.(CookieRequestTracker)
 				require.True(t, ok)
@@ -63,21 +66,21 @@ func TestStartAuthFlowRelayStateLimit(t *testing.T) {
 
 				w := httptest.NewRecorder()
 				test.Middleware.HandleStartAuthFlow(w, httptest.NewRequest(http.MethodGet, "/frob", nil))
-				assert.Equal(t, tc.sent, w.Code != http.StatusInternalServerError)
-				assert.Equal(t, tc.sent, w.Header().Get("Set-Cookie") != "")
-				assert.Equal(t, tc.sent, strings.Contains(w.Body.String()+w.Header().Get("Location"), relayState))
+				assert.Equal(t, tc.expected, w.Code != http.StatusInternalServerError)
+				assert.Equal(t, tc.expected, w.Header().Get("Set-Cookie") != "")
+				assert.Equal(t, tc.expected, strings.Contains(w.Body.String()+w.Header().Get("Location"), relayState))
 			})
 
-			t.Run(name+" of another tracker "+binding, func(t *testing.T) {
+			t.Run(tc.name+"/OfAnotherTracker/"+binding, func(t *testing.T) {
 				test := NewMiddlewareTest(t)
 				test.Middleware.Binding = binding
-				test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowLongRelayState = tc.allow
+				test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowLongRelayState = tc.haveAllow
 				test.Middleware.RequestTracker = fixedRequestTracker{RequestTracker: test.Middleware.RequestTracker, index: relayState}
 
 				w := httptest.NewRecorder()
 				test.Middleware.HandleStartAuthFlow(w, httptest.NewRequest(http.MethodGet, "/frob", nil))
-				assert.Equal(t, tc.sent, w.Code != http.StatusInternalServerError)
-				assert.Equal(t, tc.sent, strings.Contains(w.Body.String()+w.Header().Get("Location"), relayState))
+				assert.Equal(t, tc.expected, w.Code != http.StatusInternalServerError)
+				assert.Equal(t, tc.expected, strings.Contains(w.Body.String()+w.Header().Get("Location"), relayState))
 			})
 		}
 	}

@@ -86,8 +86,8 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 	saml.RandReader = &testRandomReader{}
 	xmlenc.RandReader = rand.New(rand.NewSource(0)) //nolint:gosec  // deterministic random numbers for tests
 
-	test.SPKey = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
-	test.SPCertificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
+	test.SPKey = mustParsePrivateKey(golden.Get(t, "keys/sp_key.pem")).(*rsa.PrivateKey)
+	test.SPCertificate = mustParseCertificate(golden.Get(t, "keys/sp_cert.pem"))
 	test.SP = Provider{Store: &Store{
 		IDPMetadata: &saml.EntityDescriptor{},
 	}, Config: &Config{
@@ -100,7 +100,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		IgnoreSigningCertificateValidityPeriod: true,
 	}}
 
-	test.Certificate = mustParseCertificate(golden.Get(t, "idp_cert.pem"))
+	test.Certificate = mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))
 
 	test.Encryption = encryptionTestPair(t, 3, "idp encryption")
 

@@ -62,47 +62,43 @@ func TestIDPCanProduceMetadata(t *testing.T) {
 		},
 		IDPSSODescriptors: []saml.IDPSSODescriptor{
 			{
-				SSODescriptor: saml.SSODescriptor{
-					RoleDescriptor: saml.RoleDescriptor{
-						ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-						KeyDescriptors: []saml.KeyDescriptor{
-							{
-								Use: "signing",
-								KeyInfo: saml.KeyInfo{
-									XMLName: xml.Name{},
-									X509Data: saml.X509Data{
-										X509Certificates: []saml.X509Certificate{
-											{Data: "MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UECAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoXDTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28xEjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTvSPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gfnqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90DvTLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ=="},
-										},
-									},
-								},
-								EncryptionMethods: nil,
-							},
-							{
-								Use: "encryption",
-								KeyInfo: saml.KeyInfo{
-									XMLName: xml.Name{},
-									X509Data: saml.X509Data{
-										X509Certificates: []saml.X509Certificate{
-											{Data: encodeCertificate(test.Encryption.Certificate)},
-										},
-									},
-								},
-								EncryptionMethods: []saml.EncryptionMethod{
-									{Algorithm: "http://www.w3.org/2009/xmlenc11#aes128-gcm"},
-									{Algorithm: "http://www.w3.org/2009/xmlenc11#aes192-gcm"},
-									{Algorithm: "http://www.w3.org/2009/xmlenc11#aes256-gcm"},
-									{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes128-cbc"},
-									{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes192-cbc"},
-									{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"},
-									{Algorithm: "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"},
-									{Algorithm: "http://www.w3.org/2009/xmlenc11#rsa-oaep"},
+				ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+				KeyDescriptors: []saml.KeyDescriptor{
+					{
+						Use: "signing",
+						KeyInfo: saml.KeyInfo{
+							XMLName: xml.Name{},
+							X509Data: saml.X509Data{
+								X509Certificates: []saml.X509Certificate{
+									{Data: "MIIB7zCCAVgCCQDFzbKIp7b3MTANBgkqhkiG9w0BAQUFADA8MQswCQYDVQQGEwJVUzELMAkGA1UECAwCR0ExDDAKBgNVBAoMA2ZvbzESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTEzMTAwMjAwMDg1MVoXDTE0MTAwMjAwMDg1MVowPDELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkdBMQwwCgYDVQQKDANmb28xEjAQBgNVBAMMCWxvY2FsaG9zdDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEA1PMHYmhZj308kWLhZVT4vOulqx/9ibm5B86fPWwUKKQ2i12MYtz07tzukPymisTDhQaqyJ8Kqb/6JjhmeMnEOdTvSPmHO8m1ZVveJU6NoKRn/mP/BD7FW52WhbrUXLSeHVSKfWkNk6S4hk9MV9TswTvyRIKvRsw0X/gfnqkroJcCAwEAATANBgkqhkiG9w0BAQUFAAOBgQCMMlIO+GNcGekevKgkakpMdAqJfs24maGb90DvTLbRZRD7Xvn1MnVBBS9hzlXiFLYOInXACMW5gcoRFfeTQLSouMM8o57h0uKjfTmuoWHLQLi6hnF+cvCsEFiJZ4AbF+DgmO6TarJ8O05t8zvnOwJlNCASPZRH/JmF8tX0hoHuAQ=="},
 								},
 							},
 						},
+						EncryptionMethods: nil,
 					},
-					NameIDFormats: []saml.NameIDFormat{saml.NameIDFormat("urn:oasis:names:tc:SAML:2.0:nameid-format:transient")},
+					{
+						Use: "encryption",
+						KeyInfo: saml.KeyInfo{
+							XMLName: xml.Name{},
+							X509Data: saml.X509Data{
+								X509Certificates: []saml.X509Certificate{
+									{Data: encodeCertificate(test.Encryption.Certificate)},
+								},
+							},
+						},
+						EncryptionMethods: []saml.EncryptionMethod{
+							{Algorithm: "http://www.w3.org/2009/xmlenc11#aes128-gcm"},
+							{Algorithm: "http://www.w3.org/2009/xmlenc11#aes192-gcm"},
+							{Algorithm: "http://www.w3.org/2009/xmlenc11#aes256-gcm"},
+							{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes128-cbc"},
+							{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes192-cbc"},
+							{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"},
+							{Algorithm: "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"},
+							{Algorithm: "http://www.w3.org/2009/xmlenc11#rsa-oaep"},
+						},
+					},
 				},
+				NameIDFormats: []saml.NameIDFormat{saml.NameIDFormat("urn:oasis:names:tc:SAML:2.0:nameid-format:transient")},
 				SingleSignOnServices: []saml.Endpoint{
 					{
 						Binding:  "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect",
@@ -153,13 +149,13 @@ func TestIDPCanHandleRequestWithNewSession(t *testing.T) {
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
 	assert.NoError(t, err)
-	golden.Assert(t, string(decodedRequest), "idp_authn_request.xml")
+	golden.Assert(t, string(decodedRequest), "idp/authn_request.xml")
 	assert.Equal(t, "ThisIsTheRelayState", requestURL.Query().Get("RelayState"))
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)
 	test.IDP.ServeSSO(w, r)
 	assert.Equal(t, 200, w.Code)
-	golden.Assert(t, w.Body.String(), t.Name()+"_http_response_body")
+	golden.Assert(t, w.Body.String(), "idp/login_page.txt")
 }
 
 func TestIDPCanHandleRequestWithExistingSession(t *testing.T) {
@@ -180,12 +176,12 @@ func TestIDPCanHandleRequestWithExistingSession(t *testing.T) {
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
 	assert.NoError(t, err)
-	golden.Assert(t, string(decodedRequest), t.Name()+"_decodedRequest")
+	golden.Assert(t, string(decodedRequest), "idp/authn_request.xml")
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)
 	test.IDP.ServeSSO(w, r)
 	assert.Equal(t, 200, w.Code)
-	golden.Assert(t, w.Body.String(), t.Name()+"_http_response_body")
+	golden.Assert(t, w.Body.String(), "idp/response_page.html")
 }
 
 func TestIDPCanHandlePostRequestWithExistingSession(t *testing.T) {
@@ -216,7 +212,7 @@ func TestIDPCanHandlePostRequestWithExistingSession(t *testing.T) {
 
 	test.IDP.ServeSSO(w, r)
 	assert.Equal(t, 200, w.Code)
-	golden.Assert(t, w.Body.String(), t.Name()+"_http_response_body")
+	golden.Assert(t, w.Body.String(), "idp/response_page.html")
 }
 
 func TestIDPRejectsInvalidRequest(t *testing.T) {
@@ -624,7 +620,7 @@ func TestIDPMarshalAssertion(t *testing.T) {
 	doc.SetRoot(req.assertionEl)
 	assertionBuffer, err := doc.WriteToBytes()
 	assert.NoError(t, err)
-	golden.Assert(t, string(assertionBuffer), t.Name()+"_encrypted_assertion")
+	golden.Assert(t, string(assertionBuffer), "idp/encrypted_assertion.xml")
 }
 
 func TestIDPMakeResponsePrivateKey(t *testing.T) {
@@ -645,7 +641,7 @@ func TestIDPWriteResponse(t *testing.T) {
 		Now:           testNow(),
 		IDP:           &test.IDP,
 		RelayState:    "THIS_IS_THE_RELAY_STATE",
-		RequestBuffer: golden.Get(t, "TestIDPWriteResponse_RequestBuffer.xml"),
+		RequestBuffer: golden.Get(t, "idp/make_response_request.xml"),
 		responseEl:    etree.NewElement("THIS_IS_THE_SAML_RESPONSE"),
 	}
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
@@ -656,7 +652,7 @@ func TestIDPWriteResponse(t *testing.T) {
 	err = req.WriteResponse(w)
 	assert.NoError(t, err)
 	assert.Equal(t, 200, w.Code)
-	golden.Assert(t, w.Body.String(), t.Name()+"response.html")
+	golden.Assert(t, w.Body.String(), "idp/write_response_page.html")
 }
 
 func TestIDPIDPInitiatedNewSession(t *testing.T) {
@@ -693,7 +689,7 @@ func TestIDPIDPInitiatedExistingSession(t *testing.T) {
 	r, _ := http.NewRequest("GET", "https://idp.example.com/services/sp/whoami", nil)
 	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
 	assert.Equal(t, 200, w.Code)
-	golden.Assert(t, w.Body.String(), t.Name()+"_response")
+	golden.Assert(t, w.Body.String(), "idp/idp_initiated_response_page.html")
 }
 
 func TestIDPIDPInitiatedBadServiceProvider(t *testing.T) {
@@ -724,7 +720,7 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 
 	metadata := saml.EntityDescriptor{}
 	err := xml.Unmarshal(
-		golden.Get(t, "TestIDPCanHandleUnencryptedResponse_idp_metadata.xml"),
+		golden.Get(t, "idp/sp_metadata_without_encryption.xml"),
 		&metadata)
 	assert.NoError(t, err)
 
@@ -741,7 +737,7 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 	req := AuthnRequest{
 		Now:           testNow(),
 		IDP:           &test.IDP,
-		RequestBuffer: golden.Get(t, "TestIDPCanHandleUnencryptedResponse_request"),
+		RequestBuffer: golden.Get(t, "idp/unencrypted_response_request.xml"),
 	}
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err = req.Validate()
@@ -762,13 +758,13 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 	doc.SetRoot(req.responseEl)
 	doc.Indent(2)
 	responseStr, _ := doc.WriteToString()
-	golden.Assert(t, responseStr, t.Name()+"_response")
+	golden.Assert(t, responseStr, "idp/unencrypted_response.xml")
 }
 
 func TestIDPRequestedAttributes(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	metadata := saml.EntityDescriptor{}
-	err := xml.Unmarshal(golden.Get(t, "TestIDPRequestedAttributes_idp_metadata.xml"), &metadata)
+	err := xml.Unmarshal(golden.Get(t, "idp/sp_metadata_requested_attributes.xml"), &metadata)
 	assert.NoError(t, err)
 
 	requestURL, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "ThisIsTheRelayState")
@@ -852,7 +848,7 @@ func TestIDPNoDestination(t *testing.T) {
 	}
 
 	metadata := saml.EntityDescriptor{}
-	err := xml.Unmarshal(golden.Get(t, "TestIDPNoDestination_idp_metadata.xml"), &metadata)
+	err := xml.Unmarshal(golden.Get(t, "idp/sp_metadata_without_encryption.xml"), &metadata)
 	assert.NoError(t, err)
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
@@ -868,7 +864,7 @@ func TestIDPNoDestination(t *testing.T) {
 	req := AuthnRequest{
 		Now:           testNow(),
 		IDP:           &test.IDP,
-		RequestBuffer: golden.Get(t, "TestIDPNoDestination_request"),
+		RequestBuffer: golden.Get(t, "idp/request_without_destination.xml"),
 	}
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err = req.Validate()
@@ -1021,8 +1017,8 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 	saml.RandReader = &testRandomReader{}
 	xmlenc.RandReader = rand.New(rand.NewSource(0)) //nolint:gosec  // deterministic random numbers for tests
 
-	test.SPKey = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
-	test.SPCertificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
+	test.SPKey = mustParsePrivateKey(golden.Get(t, "keys/sp_key.pem")).(*rsa.PrivateKey)
+	test.SPCertificate = mustParseCertificate(golden.Get(t, "keys/sp_cert.pem"))
 	test.SP = samlsp.Provider{Store: &samlsp.Store{
 		IDPMetadata: &saml.EntityDescriptor{},
 	}, Config: &samlsp.Config{
@@ -1035,7 +1031,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		IgnoreSigningCertificateValidityPeriod: true,
 	}}
 
-	test.Certificate = mustParseCertificate(golden.Get(t, "idp_cert.pem"))
+	test.Certificate = mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))
 
 	test.Encryption = encryptionTestPair(t, 3, "idp encryption")
 
@@ -1110,7 +1106,7 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 	req := AuthnRequest{
 		Now:           testNow(),
 		IDP:           &test.IDP,
-		RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
+		RequestBuffer: golden.Get(t, "idp/make_response_request.xml"),
 	}
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err := req.Validate()
@@ -1147,7 +1143,7 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 	doc.Indent(2)
 	responseStr, err := doc.WriteToString()
 	assert.NoError(t, err)
-	golden.Assert(t, responseStr, "TestIDPMakeResponse_response.xml")
+	golden.Assert(t, responseStr, "idp/make_response.xml")
 }
 
 func useSessionProvider(idp *Provider, provider SessionProvider) {

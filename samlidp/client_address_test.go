@@ -16,23 +16,26 @@ import (
 )
 
 func TestAssertionAddressIsClientIP(t *testing.T) {
-	for name, tc := range map[string]struct {
-		remoteAddr, sessionAddress, asserted string
+	testCases := []struct {
+		name                                       string
+		expectedRemoteAddr, have, expectedAsserted string
 	}{
-		"ipv4":                        {remoteAddr: "192.0.2.1:1234", asserted: "192.0.2.1"},
-		"ipv6":                        {remoteAddr: "[2001:db8::1]:1234", asserted: "2001:db8::1"},
-		"ipv6 zone":                   {remoteAddr: "[fe80::1%eth0]:1234", asserted: "fe80::1"},
-		"ShouldWriteMappedIPv4AsIPv4": {remoteAddr: "[::ffff:192.0.2.1]:1234", asserted: "192.0.2.1"},
-		"no port":                     {remoteAddr: "192.0.2.1", asserted: "192.0.2.1"},
-		"not an address":              {remoteAddr: "@", asserted: ""},
-		"empty":                       {remoteAddr: "", asserted: ""},
-		"from the session":            {remoteAddr: "198.51.100.7:1234", sessionAddress: "192.0.2.1", asserted: "192.0.2.1"},
-		"invalid from session":        {remoteAddr: "198.51.100.7:1234", sessionAddress: "192.0.2.1:1234", asserted: ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			confirmation, locality := assertedAddresses(t, tc.remoteAddr, &saml.Session{ID: "s", NameID: "alice", ClientAddress: tc.sessionAddress})
-			assert.Equal(t, confirmation, tc.asserted)
-			assert.Equal(t, locality, tc.asserted)
+		{name: "Ipv4", expectedRemoteAddr: "192.0.2.1:1234", expectedAsserted: "192.0.2.1"},
+		{name: "Ipv6", expectedRemoteAddr: "[2001:db8::1]:1234", expectedAsserted: "2001:db8::1"},
+		{name: "Ipv6Zone", expectedRemoteAddr: "[fe80::1%eth0]:1234", expectedAsserted: "fe80::1"},
+		{name: "ShouldWriteMappedIPv4AsIPv4", expectedRemoteAddr: "[::ffff:192.0.2.1]:1234", expectedAsserted: "192.0.2.1"},
+		{name: "NoPort", expectedRemoteAddr: "192.0.2.1", expectedAsserted: "192.0.2.1"},
+		{name: "NotAnAddress", expectedRemoteAddr: "@", expectedAsserted: ""},
+		{name: "Empty", expectedRemoteAddr: "", expectedAsserted: ""},
+		{name: "FromTheSession", expectedRemoteAddr: "198.51.100.7:1234", have: "192.0.2.1", expectedAsserted: "192.0.2.1"},
+		{name: "InvalidFromSession", expectedRemoteAddr: "198.51.100.7:1234", have: "192.0.2.1:1234", expectedAsserted: ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			confirmation, locality := assertedAddresses(t, tc.expectedRemoteAddr, &saml.Session{ID: "s", NameID: "alice", ClientAddress: tc.have})
+			assert.Equal(t, confirmation, tc.expectedAsserted)
+			assert.Equal(t, locality, tc.expectedAsserted)
 		})
 	}
 }

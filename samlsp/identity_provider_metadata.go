@@ -194,8 +194,8 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 	}
 
 	source := samlcore.MetadataLoaderSource{
-		MetadataSource: saml.MetadataSource{MaxValidity: opts.MaxValidity, AllowMissingValidUntil: opts.MaxValidity == 0},
-		Skew:           timeutil.NewSkew(opts.MaxClockSkew),
+		MaxValidity: opts.MaxValidity, AllowMissingValidUntil: opts.MaxValidity == 0,
+		Skew: timeutil.NewSkew(opts.MaxClockSkew),
 	}
 
 	if opts.Verifier != nil {

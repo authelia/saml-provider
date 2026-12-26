@@ -20,12 +20,17 @@ func TestGCMRoundTrip(t *testing.T) {
 	key := bytes.Repeat([]byte{7}, AES128GCM.KeySize())
 	plaintext := []byte("<saml:Assertion>secret</saml:Assertion>")
 
-	for name, nonce := range map[string][]byte{
-		"generated nonce": nil,
-		"supplied nonce":  bytes.Repeat([]byte{9}, 12),
-	} {
-		t.Run(name, func(t *testing.T) {
-			el, err := AES128GCM.Encrypt(key, plaintext, nonce)
+	testCases := []struct {
+		name string
+		have []byte
+	}{
+		{name: "GeneratedNonce", have: nil},
+		{name: "SuppliedNonce", have: bytes.Repeat([]byte{9}, 12)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			el, err := AES128GCM.Encrypt(key, plaintext, tc.have)
 			require.NoError(t, err)
 
 			decrypted, err := AES128GCM.Decrypt(key, el)
@@ -89,15 +94,12 @@ func TestGCMDecryptRejectsShortCiphertext(t *testing.T) {
 	key := make([]byte, AES128GCM.KeySize())
 	for _, size := range []int{0, 1, 11, 12, 27} {
 		el, err := AES128GCM.Encrypt(key, []byte("plaintext"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 
 		el.FindElement("./CipherData/CipherValue").SetText(base64.StdEncoding.EncodeToString(make([]byte, size)))
 
-		if _, err = AES128GCM.Decrypt(key, el); err == nil {
-			t.Errorf("expected an error for a ciphertext of %d bytes", size)
-		}
+		_, err = AES128GCM.Decrypt(key, el)
+		assert.Error(t, err, "a ciphertext of %d bytes", size)
 	}
 }
 

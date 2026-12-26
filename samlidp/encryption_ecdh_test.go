@@ -25,39 +25,45 @@ import (
 )
 
 func TestIDPNegotiatesECDHWithServiceProvider(t *testing.T) {
-	for name, tc := range map[string]struct {
-		methods          []saml.EncryptionMethod
-		content, keyWrap string
+	testCases := []struct {
+		name                             string
+		haveMethods                      []saml.EncryptionMethod
+		expectedContent, expectedKeyWrap string
 	}{
-		"nothing listed":                    {nil, aes128GCM, kwAES256},
-		"key agreement listed":              {[]saml.EncryptionMethod{method(ecdhES)}, aes128GCM, kwAES256},
-		"key wrap listed":                   {[]saml.EncryptionMethod{method(kwAES128)}, aes128GCM, kwAES128},
-		"everything listed":                 {[]saml.EncryptionMethod{method(aes256GCM), method(ecdhES), method(kwAES192)}, aes256GCM, kwAES192},
-		"first key wrap that is allowed":    {[]saml.EncryptionMethod{method(kwTripleDES), method(kwAES128), method(kwAES256)}, aes128GCM, kwAES128},
-		"key agreement among transports":    {[]saml.EncryptionMethod{method(rsaOAEP), method(ecdhES)}, aes128GCM, kwAES256},
-		"key size of the key wrap":          {[]saml.EncryptionMethod{{Algorithm: kwAES256, KeySize: 256}}, aes128GCM, kwAES256},
-		"content and key wrap in any order": {[]saml.EncryptionMethod{method(kwAES128), method(aes256CBC)}, aes256CBC, kwAES128},
-	} {
-		t.Run(name, func(t *testing.T) {
-			encryptedData, err := ecdhNegotiatedAssertion(t, nil, nil, tc.methods...)
+		{"NothingListed", nil, aes128GCM, kwAES256},
+		{"KeyAgreementListed", []saml.EncryptionMethod{method(ecdhES)}, aes128GCM, kwAES256},
+		{"KeyWrapListed", []saml.EncryptionMethod{method(kwAES128)}, aes128GCM, kwAES128},
+		{"EverythingListed", []saml.EncryptionMethod{method(aes256GCM), method(ecdhES), method(kwAES192)}, aes256GCM, kwAES192},
+		{"FirstKeyWrapThatIsAllowed", []saml.EncryptionMethod{method(kwTripleDES), method(kwAES128), method(kwAES256)}, aes128GCM, kwAES128},
+		{"KeyAgreementAmongTransports", []saml.EncryptionMethod{method(rsaOAEP), method(ecdhES)}, aes128GCM, kwAES256},
+		{"KeySizeOfTheKeyWrap", []saml.EncryptionMethod{{Algorithm: kwAES256, KeySize: 256}}, aes128GCM, kwAES256},
+		{"ContentAndKeyWrapInAnyOrder", []saml.EncryptionMethod{method(kwAES128), method(aes256CBC)}, aes256CBC, kwAES128},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			encryptedData, err := ecdhNegotiatedAssertion(t, nil, nil, tc.haveMethods...)
 			require.NoError(t, err)
-			checkECDHNegotiated(t, encryptedData, tc.content, tc.keyWrap)
+			checkECDHNegotiated(t, encryptedData, tc.expectedContent, tc.expectedKeyWrap)
 		})
 	}
 }
 
 func TestIDPRefusesECDHWithAnAlgorithmTheServiceProviderDoesNotList(t *testing.T) {
-	for name, tc := range map[string]struct {
-		methods []saml.EncryptionMethod
-		err     string
+	testCases := []struct {
+		name     string
+		have     []saml.EncryptionMethod
+		expected string
 	}{
-		"only key transport":         {[]saml.EncryptionMethod{method(rsaOAEP)}, "lists no key agreement algorithm"},
-		"only an unsupported wrap":   {[]saml.EncryptionMethod{method(kwTripleDES)}, "lists no key wrap algorithm"},
-		"another key size of a wrap": {[]saml.EncryptionMethod{{Algorithm: kwAES256, KeySize: 128}}, "lists no key wrap algorithm"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := ecdhNegotiatedAssertion(t, nil, nil, tc.methods...)
-			assert.ErrorContains(t, err, tc.err)
+		{"OnlyKeyTransport", []saml.EncryptionMethod{method(rsaOAEP)}, "lists no key agreement algorithm"},
+		{"OnlyAnUnsupportedWrap", []saml.EncryptionMethod{method(kwTripleDES)}, "lists no key wrap algorithm"},
+		{"AnotherKeySizeOfAWrap", []saml.EncryptionMethod{{Algorithm: kwAES256, KeySize: 128}}, "lists no key wrap algorithm"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ecdhNegotiatedAssertion(t, nil, nil, tc.have...)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

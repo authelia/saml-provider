@@ -37,12 +37,12 @@ func TestEnvelopedSignatureMethods(t *testing.T) {
 				}
 			})
 
-			t.Run(path+"/"+tc.name+" with sha-1 allowed", func(t *testing.T) {
+			t.Run(path+"/"+tc.name+"/WithSHA1Allowed", func(t *testing.T) {
 				assert.NoError(t, verify(t, allowSHA1, tc.signature, tc.digest))
 			})
 		}
 
-		t.Run(path+"/only the listed methods are accepted", func(t *testing.T) {
+		t.Run(path+"/OnlyTheListedMethodsAreAccepted", func(t *testing.T) {
 			err := verify(t, func(idp *Provider) {
 				idpConfig(idp).SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 			}, dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod)
@@ -82,16 +82,19 @@ func TestEnvelopedSignatureRefusesSHA1DigestOfAnotherReference(t *testing.T) {
 }
 
 func TestRedirectSignatureMethods(t *testing.T) {
-	paths := map[string]func(t *testing.T, configure func(*Provider), signature string) error{
-		"AuthnRequest": func(t *testing.T, configure func(*Provider), signature string) error {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, configure func(*Provider), signature string) error
+	}{
+		{name: "AuthnRequest", have: func(t *testing.T, configure func(*Provider), signature string) error {
 			test := signatureTestIDP(t)
 			configure(&test.IDP)
 			spConfig(&test.SP).SignatureMethod = signature
 			spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 			return validateURL(t, test, signedRedirectURL(t, test).String())
-		},
-		"LogoutRequest": func(t *testing.T, configure func(*Provider), signature string) error {
+		}},
+		{name: "LogoutRequest", have: func(t *testing.T, configure func(*Provider), signature string) error {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
 			spConfig(&test.SP).SignatureMethod = signature
@@ -103,8 +106,8 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			require.NoError(t, err)
 
 			return req.Validate()
-		},
-		"LogoutResponse": func(t *testing.T, configure func(*Provider), signature string) error {
+		}},
+		{name: "LogoutResponse", have: func(t *testing.T, configure func(*Provider), signature string) error {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
 			spConfig(&test.SP).SignatureMethod = signature
@@ -114,8 +117,8 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			_, err := validateLogoutResponse(test, r, logoutResponseState(test))
 
 			return err
-		},
-		"front channel requester": func(t *testing.T, configure func(*Provider), signature string) error {
+		}},
+		{name: "FrontChannelRequester", have: func(t *testing.T, configure func(*Provider), signature string) error {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
 			spConfig(&test.SP).SignatureMethod = signature
@@ -127,42 +130,42 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			_, _, err := test.IDP.verifyFrontChannelRequester(r, root, samlcore.DetachedSignature{RedirectQuery: r.URL.RawQuery}, spConfig(&test.SP).MetadataURL.String())
 
 			return err
-		},
+		}},
 	}
 
-	for path, verify := range paths {
-		t.Run(path+"/sha-256", func(t *testing.T) {
-			assert.NoError(t, verify(t, func(*Provider) {}, dsig.RSASHA256SignatureMethod))
+	for _, tc := range testCases {
+		t.Run(tc.name+"/SHA256", func(t *testing.T) {
+			assert.NoError(t, tc.have(t, func(*Provider) {}, dsig.RSASHA256SignatureMethod))
 		})
 
-		t.Run(path+"/sha-1", func(t *testing.T) {
-			err := verify(t, func(*Provider) {}, dsig.RSASHA1SignatureMethod)
+		t.Run(tc.name+"/SHA1", func(t *testing.T) {
+			err := tc.have(t, func(*Provider) {}, dsig.RSASHA1SignatureMethod)
 			assert.Contains(t, errorText(err), "signature: signature method "+dsig.RSASHA1SignatureMethod+" is not allowed")
 		})
 
-		t.Run(path+"/sha-1 allowed", func(t *testing.T) {
-			assert.NoError(t, verify(t, allowSHA1, dsig.RSASHA1SignatureMethod))
+		t.Run(tc.name+"/SHA1Allowed", func(t *testing.T) {
+			assert.NoError(t, tc.have(t, allowSHA1, dsig.RSASHA1SignatureMethod))
 		})
 
-		t.Run(path+"/sha-1 signature allowed without its digest", func(t *testing.T) {
-			assert.NoError(t, verify(t, func(idp *Provider) {
+		t.Run(tc.name+"/SHA1SignatureAllowedWithoutItsDigest", func(t *testing.T) {
+			assert.NoError(t, tc.have(t, func(idp *Provider) {
 				idpConfig(idp).SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
 			}, dsig.RSASHA1SignatureMethod))
 		})
 
-		t.Run(path+"/only the listed methods are accepted", func(t *testing.T) {
-			err := verify(t, func(idp *Provider) {
+		t.Run(tc.name+"/OnlyTheListedMethodsAreAccepted", func(t *testing.T) {
+			err := tc.have(t, func(idp *Provider) {
 				idpConfig(idp).SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 			}, dsig.RSASHA256SignatureMethod)
 			assert.Contains(t, errorText(err), "is not allowed")
 		})
 
-		t.Run(path+"/sha-1 allowed for the service provider", func(t *testing.T) {
-			assert.NoError(t, verify(t, allowSHA1For(testServiceProviderEntityID), dsig.RSASHA1SignatureMethod))
+		t.Run(tc.name+"/SHA1AllowedForTheServiceProvider", func(t *testing.T) {
+			assert.NoError(t, tc.have(t, allowSHA1For(testServiceProviderEntityID), dsig.RSASHA1SignatureMethod))
 		})
 
-		t.Run(path+"/sha-1 allowed for another service provider", func(t *testing.T) {
-			err := verify(t, allowSHA1For(persistentTestOther), dsig.RSASHA1SignatureMethod)
+		t.Run(tc.name+"/SHA1AllowedForAnotherServiceProvider", func(t *testing.T) {
+			err := tc.have(t, allowSHA1For(persistentTestOther), dsig.RSASHA1SignatureMethod)
 			assert.Contains(t, errorText(err), "is not allowed")
 		})
 	}
@@ -170,21 +173,21 @@ func TestRedirectSignatureMethods(t *testing.T) {
 
 func TestSignatureMethodsDependOnServiceProvider(t *testing.T) {
 	for path, verify := range envelopedSignaturePaths {
-		if path == "metadata" {
+		if path == "Metadata" {
 			continue
 		}
 
-		t.Run(path+"/allowed for the service provider", func(t *testing.T) {
+		t.Run(path+"/AllowedForTheServiceProvider", func(t *testing.T) {
 			assert.NoError(t, verify(t, allowSHA1For(testServiceProviderEntityID), dsig.RSASHA1SignatureMethod, dsig.SHA1DigestMethod))
 		})
 
-		t.Run(path+"/allowed for another service provider", func(t *testing.T) {
+		t.Run(path+"/AllowedForAnotherServiceProvider", func(t *testing.T) {
 			err := verify(t, allowSHA1For(persistentTestOther), dsig.RSASHA1SignatureMethod, dsig.SHA1DigestMethod)
 			assert.Contains(t, errorText(err), "is not allowed")
 		})
 	}
 
-	t.Run("metadata states the lists without a service provider", func(t *testing.T) {
+	t.Run("MetadataStatesTheListsWithoutAServiceProvider", func(t *testing.T) {
 		idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}
 		allowSHA1For(testServiceProviderEntityID)(idp)
 
@@ -194,7 +197,7 @@ func TestSignatureMethodsDependOnServiceProvider(t *testing.T) {
 		assert.NotContains(t, ed.Extensions.SigningMethods, saml.SigningMethod{Algorithm: dsig.RSASHA1SignatureMethod})
 	})
 
-	t.Run("the context carries nothing else", func(t *testing.T) {
+	t.Run("TheContextCarriesNothingElse", func(t *testing.T) {
 		assert.Nil(t, ServiceProviderFromContext(context.Background()))
 	})
 }
@@ -225,7 +228,7 @@ func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
 func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 	const dsaSHA1 = "http://www.w3.org/2000/09/xmldsig#dsa-sha1"
 
-	t.Run("signature method", func(t *testing.T) {
+	t.Run("SignatureMethod", func(t *testing.T) {
 		test := signatureTestIDP(t)
 		test.Config().SignatureMethods = []string{dsig.RSASHA256SignatureMethod, dsaSHA1}
 
@@ -233,7 +236,7 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 		assert.Contains(t, errorText(err), `samlidp.Config.SignatureMethods: unsupported algorithm "`+dsaSHA1+`"`)
 	})
 
-	t.Run("digest method", func(t *testing.T) {
+	t.Run("DigestMethod", func(t *testing.T) {
 		test := signatureTestIDP(t)
 		test.Config().DigestMethods = []string{dsig.RSASHA256SignatureMethod}
 
@@ -256,7 +259,7 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 		assert.Equal(t, statusErr.TopLevelField, saml.StatusResponder)
 	})
 
-	t.Run("metadata verifier", func(t *testing.T) {
+	t.Run("MetadataVerifier", func(t *testing.T) {
 		test, verifier := metadataSigningTest(t)
 		signed, err := test.IDP.SignedMetadata(context.Background())
 		require.NoError(t, err)

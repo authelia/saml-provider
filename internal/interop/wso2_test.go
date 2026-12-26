@@ -971,14 +971,10 @@ func (w *wso2) addIDP(t *testing.T, idp *liveIDP, sp *liveSP, config map[string]
 	acs := w.base + "/commonauth"
 
 	idp.sp = &saml.EntityDescriptor{EntityID: wso2ServiceProvider, SPSSODescriptors: []saml.SPSSODescriptor{{
-		SSODescriptor: saml.SSODescriptor{
-			RoleDescriptor: saml.RoleDescriptor{
-				ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-				KeyDescriptors:             w.metadata(t).IDPSSODescriptors[0].KeyDescriptors,
-			},
-			SingleLogoutServices: []saml.Endpoint{{Binding: saml.HTTPPostBinding, Location: slo, ResponseLocation: acs}},
-		},
-		AssertionConsumerServices: []saml.IndexedEndpoint{{Binding: saml.HTTPPostBinding, Location: acs, Index: 1}},
+		ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+		KeyDescriptors:             w.metadata(t).IDPSSODescriptors[0].KeyDescriptors,
+		SingleLogoutServices:       []saml.Endpoint{{Binding: saml.HTTPPostBinding, Location: slo, ResponseLocation: acs}},
+		AssertionConsumerServices:  []saml.IndexedEndpoint{{Binding: saml.HTTPPostBinding, Location: acs, Index: 1}},
 	}}}
 }
 

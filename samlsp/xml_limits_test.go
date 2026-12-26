@@ -40,9 +40,9 @@ func TestSPArtifactResponseRefusedOverXMLLimits(t *testing.T) {
 				MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
 				AcsURL:      mustParseURL("http://localhost:8000/saml/acs"),
 			}}
-			require.NoError(t, xml.Unmarshal(golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata"), &spStore(&sp).IDPMetadata))
+			require.NoError(t, xml.Unmarshal(golden.Get(t, "metadata/idp_samltest.xml"), &spStore(&sp).IDPMetadata))
 
-			body := m.mutate(t, golden.Get(t, "TestParseXMLArtifactResponse_response"), "ArtifactResponse")
+			body := m.mutate(t, golden.Get(t, "sp/artifact_response.xml"), "ArtifactResponse")
 
 			_, err := sp.ParseXMLArtifactResponse(context.Background(), body, []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"},
 				"id-218eb155248f7db7c85fe4e2709a3f17a70d09c7", spConfig(&sp).AcsURL)

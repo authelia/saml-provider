@@ -45,66 +45,69 @@ func TestSPDoesNotSendNameIDItCannotEncrypt(t *testing.T) {
 	_, rsaCertificate := negotiationKey()
 	_, ecdsaCertificate := newECDSATestKey(t, elliptic.P224())
 
-	for name, tc := range map[string]struct {
-		metadata *saml.EntityDescriptor
-		err      string
-		content  string
+	testCases := []struct {
+		name            string
+		have            *saml.EntityDescriptor
+		expectedErr     string
+		expectedContent string
 	}{
-		"no metadata": {nil, "cannot encrypt to the identity provider without its metadata", ""},
-		"signing key only": {
-			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{
-				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("signing", rsaCertificate.Raw)},
-			}}}}},
+		{"NoMetadata", nil, "cannot encrypt to the identity provider without its metadata", ""},
+		{
+			"SigningKeyOnly",
+			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{
+				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("signing", rsaCertificate.Raw)}}}},
 			`the identity provider "https://idp.example.com" has no encryption key in its metadata that can be encrypted to`, "",
 		},
-		"ecdsa key on another curve": {
-			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{
-				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("encryption", ecdsaCertificate.Raw), keyDescriptor("", ecdsaCertificate.Raw)},
-			}}}}},
+		{
+			"ECDSAKeyOnAnotherCurve",
+			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{
+				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("encryption", ecdsaCertificate.Raw), keyDescriptor("", ecdsaCertificate.Raw)}}}},
 			"has no encryption key in its metadata that can be encrypted to", "",
 		},
-		"only algorithms that are not supported": {
-			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{
-				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("encryption", rsaCertificate.Raw, method(tripleDES))},
-			}}}}},
+		{
+			"OnlyAlgorithmsThatAreNotSupported",
+			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{
+				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("encryption", rsaCertificate.Raw, method(tripleDES))}}}},
 			"the encryption key lists no content encryption algorithm", "",
 		},
-		"key with no use": {
-			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{
-				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("signing", rsaCertificate.Raw), keyDescriptor("", rsaCertificate.Raw)},
-			}}}}},
+		{
+			"KeyWithNoUse",
+			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{
+				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("signing", rsaCertificate.Raw), keyDescriptor("", rsaCertificate.Raw)}}}},
 			"", aes128GCM,
 		},
-		"encryption key is preferred to one with no use": {
-			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{
-				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("", rsaCertificate.Raw), keyDescriptor("encryption", rsaCertificate.Raw, method(aes256GCM))},
-			}}}}},
+		{
+			"EncryptionKeyIsPreferredToOneWithNoUse",
+			&saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{
+				KeyDescriptors: []saml.KeyDescriptor{keyDescriptor("", rsaCertificate.Raw), keyDescriptor("encryption", rsaCertificate.Raw, method(aes256GCM))}}}},
 			"", aes256GCM,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			spConfig(&test.SP).EncryptNameID = true
-			spStore(&test.SP).IDPMetadata = tc.metadata
+			spStore(&test.SP).IDPMetadata = tc.have
 
-			if tc.metadata == nil {
+			if tc.have == nil {
 				_, err := test.SP.idpElementEncrypter(context.Background())
-				assert.ErrorContains(t, err, tc.err)
+				assert.ErrorContains(t, err, tc.expectedErr)
 
 				return
 			}
 
 			request, err := test.SP.MakeLogoutRequest(context.Background(), "https://idp.example.com/slo", "alice")
-			if tc.err != "" {
+			if tc.expectedErr != "" {
 				assert.Nil(t, request)
-				assert.ErrorContains(t, err, tc.err)
+				assert.ErrorContains(t, err, tc.expectedErr)
 
 				return
 			}
 
 			require.NoError(t, err)
 			assert.Nil(t, request.NameID)
-			assert.Equal(t, tc.content, request.EncryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expectedContent, request.EncryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
 			nameID, err := testElementDecrypter().DecryptNameID(reparse(t, request.EncryptedID))
 			require.NoError(t, err)
