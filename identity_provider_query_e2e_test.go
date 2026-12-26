@@ -156,6 +156,7 @@ func TestQueryEndToEnd(t *testing.T) {
 	t.Run("an unsigned query is refused", func(t *testing.T) {
 		unsigned := *sp
 		unsigned.SignatureMethod = ""
+		unsigned.SendUnsignedAuthnRequests = true
 
 		query := f.attributeQuery()
 		query.Destination, query.Subject = e.attributeService, subject
@@ -259,6 +260,7 @@ func TestSPQueriesEndToEnd(t *testing.T) {
 	t.Run("an unsigned request is refused", func(t *testing.T) {
 		unsigned := *sp
 		unsigned.Key, unsigned.SignatureMethod = nil, ""
+		unsigned.SendUnsignedAuthnRequests = true
 
 		_, err := unsigned.RequestAssertions(context.Background(), issued.ID)
 		require.ErrorIs(t, err, ErrReceivedStatus)

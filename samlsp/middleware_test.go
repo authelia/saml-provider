@@ -147,6 +147,7 @@ func TestMiddlewareStartsTheAuthFlowOnSimpleSign(t *testing.T) {
 			test := NewMiddlewareTest(t)
 			test.Middleware.Binding = tc.binding
 			test.Middleware.ServiceProvider.SignatureMethod = tc.method
+			test.Middleware.ServiceProvider.SendUnsignedAuthnRequests = tc.method == ""
 			test.Middleware.ServiceProvider.ScriptNonce = func(*http.Request) string { return "nonce" }
 
 			services := make([]saml.Endpoint, 0, len(tc.services))

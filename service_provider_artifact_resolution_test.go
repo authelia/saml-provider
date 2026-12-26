@@ -202,6 +202,7 @@ func TestSPSignsAnArtifactResolve(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sp, _ := artifactSP(t)
 			sp.SignatureMethod = tc.method
+			sp.SendUnsignedAuthnRequests = false
 
 			if !tc.keyed {
 				sp.Key = nil
@@ -227,6 +228,7 @@ func TestSPWithoutSignatureMethodResolvesAnArtifactEndToEnd(t *testing.T) {
 	test, logs := artifactTestIDP(t)
 	signed := test.SP
 	test.SP.SignatureMethod = ""
+	test.SP.SendUnsignedAuthnRequests = true
 
 	metadata := test.SP.Metadata()
 	require.False(t, *metadata.SPSSODescriptors[0].AuthnRequestsSigned)

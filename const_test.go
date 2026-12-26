@@ -1422,6 +1422,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 	"AuthnRequest on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
 		unsigned := test.SP
 		unsigned.SignatureMethod = ""
+		unsigned.SendUnsignedAuthnRequests = true
 
 		request, err := unsigned.MakeAuthenticationRequest("https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
 		require.NoError(t, err)
@@ -1443,6 +1444,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 	"LogoutResponse on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
 		unsigned := test.SP
 		unsigned.SignatureMethod = ""
+		unsigned.SendUnsignedAuthnRequests = true
 
 		response, err := unsigned.MakeLogoutResponse("https://idp.example.com/slo", "id-request")
 		require.NoError(t, err)

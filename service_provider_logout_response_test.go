@@ -90,6 +90,7 @@ func TestLogoutRequestIDCanBeTrackedAcrossBindings(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	sp := f.sp
 	sp.SignatureMethod = ""
+	sp.SendUnsignedAuthnRequests = true
 
 	request, err := sp.MakeLogoutRequest("https://idp.example.com/slo", "alice")
 	require.NoError(t, err)

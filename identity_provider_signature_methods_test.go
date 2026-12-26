@@ -86,6 +86,7 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			test := signatureTestIDP(t)
 			configure(&test.IDP)
 			test.SP.SignatureMethod = signature
+			test.SP.SendUnsignedAuthnRequests = false
 
 			return validateURL(t, test, signedRedirectURL(t, test).String())
 		},
@@ -93,6 +94,7 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
 			test.SP.SignatureMethod = signature
+			test.SP.SendUnsignedAuthnRequests = false
 
 			r, _ := redirectLogoutRequest(t, &test.SP, nil)
 
@@ -105,6 +107,7 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
 			test.SP.SignatureMethod = signature
+			test.SP.SendUnsignedAuthnRequests = false
 
 			r := signedLogoutResponse(t, HTTPRedirectBinding, &test.SP, &test.SP, nil)
 			_, err := validateLogoutResponse(test, r, logoutResponseState(test))
@@ -115,6 +118,7 @@ func TestRedirectSignatureMethods(t *testing.T) {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
 			test.SP.SignatureMethod = signature
+			test.SP.SendUnsignedAuthnRequests = false
 
 			r, _ := redirectLogoutRequest(t, &test.SP, nil)
 			root := unsignedTestLogoutRequest(t, test, logoutTestSLOURL)
@@ -198,6 +202,7 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 	t.Run("ServeSSO", func(t *testing.T) {
 		test := signatureTestIDP(t)
 		test.SP.SignatureMethod = dsig.RSASHA1SignatureMethod
+		test.SP.SendUnsignedAuthnRequests = false
 
 		w := httptest.NewRecorder()
 		test.IDP.ServeSSO(w, httptest.NewRequest(http.MethodGet, signedRedirectURL(t, test).String(), nil))
@@ -207,6 +212,7 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 	t.Run("ServeSLO", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		test.SP.SignatureMethod = dsig.RSASHA1SignatureMethod
+		test.SP.SendUnsignedAuthnRequests = false
 
 		for _, request := range []func(*testing.T, *ServiceProvider, func(*LogoutRequest)) (*http.Request, string){redirectLogoutRequest, postLogoutRequest} {
 			r, _ := request(t, &test.SP, nil)
@@ -219,6 +225,7 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 	t.Run("ServeSOAPLogout", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		test.SP.SignatureMethod = dsig.RSASHA1SignatureMethod
+		test.SP.SendUnsignedAuthnRequests = false
 
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
 		response := soapLogoutResponse(t, serveSOAPLogout(test, r))

@@ -25,11 +25,8 @@ func TestDefaultServiceProviderSigningMethodWithRSA(t *testing.T) {
 
 	for name, signer := range map[string]crypto.Signer{"key": key, "opaque signer": opaqueSigner{key}} {
 		t.Run(name, func(t *testing.T) {
-			sp := DefaultServiceProvider(Options{URL: *u, Key: signer, SignRequest: true})
+			sp := DefaultServiceProvider(Options{URL: *u, Key: signer})
 			assert.Equal(t, dsig.RSASHA256SignatureMethod, sp.SignatureMethod)
-
-			sp = DefaultServiceProvider(Options{URL: *u, Key: signer})
-			assert.Equal(t, "", sp.SignatureMethod)
 		})
 	}
 }

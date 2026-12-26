@@ -109,6 +109,7 @@ func TestIDPAcceptsDERSignatureOnlyWhenConfigured(t *testing.T) {
 				key := ecdsaServiceProvider(t, test)
 				test.SP.Key = key
 				test.SP.SignatureMethod = dsig.ECDSASHA256SignatureMethod
+				test.SP.SendUnsignedAuthnRequests = false
 
 				useServiceProviderMetadata(test, test.SP.Metadata())
 

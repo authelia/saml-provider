@@ -74,6 +74,7 @@ func TestServeECPSuccess(t *testing.T) {
 func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	test.Config().WantAuthnRequestsSigned = true
 
 	w, id := serveECP(t, test, func(r *AuthnRequest) {
@@ -95,6 +96,7 @@ func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
 func TestServeECPSignedRequestErrorIsReportedAuthenticated(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 
 	w, id := serveECP(t, test, func(r *AuthnRequest) { r.Version = "3.0" })
 	response := assertECPStatus(t, w, id, StatusVersionMismatch, StatusRequestVersionTooHigh)
@@ -253,6 +255,7 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 			name: "signed by another key",
 			idp: func(test *IdentityProviderTest) {
 				test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+				test.SP.SendUnsignedAuthnRequests = false
 				key, err := rsa.GenerateKey(rand.Reader, 2048)
 				require.NoError(t, err)
 
@@ -318,6 +321,7 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 func TestServeECPInvalidSignatureIsFault(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 
 	el := ecpAuthnRequest(t, &test.SP, nil).Element()
 	el.CreateAttr("ForceAuthn", "true")
@@ -847,6 +851,7 @@ func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProvider
 
 	test := signatureTestIDP(t)
 	test.SP.SignatureMethod = ""
+	test.SP.SendUnsignedAuthnRequests = true
 	test.Config().ECPURL = mustParseURL(ecpTestURL)
 	test.Config().Observer = logObserver(io.Discard)
 
@@ -883,6 +888,7 @@ func ecpAuthnRequest(t *testing.T, sp *ServiceProvider, mutate func(*AuthnReques
 
 	unsigned := *sp
 	unsigned.SignatureMethod = ""
+	unsigned.SendUnsignedAuthnRequests = true
 	request, err := unsigned.MakeAuthenticationRequest("", SOAPBinding, PAOSBinding)
 	require.NoError(t, err)
 

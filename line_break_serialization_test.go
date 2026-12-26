@@ -168,6 +168,7 @@ func lineBreakIDP(t *testing.T) *IdentityProviderTest {
 
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 
 	return test
 }
@@ -212,6 +213,7 @@ func lineBreakLogoutRequest(t *testing.T, test *IdentityProviderTest) *LogoutReq
 
 	unsigned := test.SP
 	unsigned.SignatureMethod = ""
+	unsigned.SendUnsignedAuthnRequests = true
 
 	request, err := unsigned.MakeLogoutRequest("https://idp.example.com/slo", lineBreakText)
 	require.NoError(t, err)

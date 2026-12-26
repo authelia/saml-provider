@@ -78,6 +78,7 @@ func TestValidateLogoutResponseRejectsDestinationInUnusedDeclaration(t *testing.
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	test.SP.MetadataURL = test.Config().MetadataURL
 
 	sign := func(destination string) string {
@@ -186,6 +187,7 @@ func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	test.SP.MetadataURL = test.Config().MetadataURL
 
 	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
@@ -442,6 +444,7 @@ func logoutResponseWithDeclarationUsedInSignature(t *testing.T) (*IdentityProvid
 	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
 	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	test.SP.MetadataURL = test.Config().MetadataURL
 
 	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")

@@ -87,6 +87,7 @@ func TestSPSignedMetadataSignatureMethod(t *testing.T) {
 		{"rsa default", ServiceProvider{Key: rsaKey, Certificate: rsaCert}, dsig.RSASHA256SignatureMethod},
 		{"p-256 default", ServiceProvider{Key: p256Key, Certificate: p256Cert}, dsig.ECDSASHA256SignatureMethod},
 		{"p-384 default", ServiceProvider{Key: p384Key, Certificate: p384Cert}, dsig.ECDSASHA384SignatureMethod},
+		{"rsa default, unsigned requests", ServiceProvider{Key: rsaKey, Certificate: rsaCert, SendUnsignedAuthnRequests: true}, dsig.RSASHA256SignatureMethod},
 		{"configured", ServiceProvider{Key: rsaKey, Certificate: rsaCert, SignatureMethod: dsig.RSASHA512SignatureMethod}, dsig.RSASHA512SignatureMethod},
 	}
 
@@ -100,7 +101,7 @@ func TestSPSignedMetadataSignatureMethod(t *testing.T) {
 			assert.Equal(t, tc.expected, doc.Root().FindElement("./Signature/SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
 
 			signsRequests := doc.Root().FindElement("./SPSSODescriptor").SelectAttrValue("AuthnRequestsSigned", "")
-			assert.Equal(t, tc.sp.SignatureMethod != "", signsRequests == "true")
+			assert.Equal(t, !tc.sp.SendUnsignedAuthnRequests, signsRequests == "true")
 		})
 	}
 }
@@ -148,6 +149,7 @@ func TestXMLSec1VerifiesSPSignedMetadata(t *testing.T) {
 func TestSPMetadataPublishesOneCertificateForEachKey(t *testing.T) {
 	test, _ := spMetadataSigningTest(t)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	_, issuer := newECDSATestKey(t, elliptic.P256())
 	test.SP.Intermediates = []*x509.Certificate{issuer}
 
@@ -169,6 +171,7 @@ func TestSPMetadataPublishesOneCertificateForEachKey(t *testing.T) {
 func TestSPSignaturesCarryTheIntermediates(t *testing.T) {
 	test, verifier := spMetadataSigningTest(t)
 	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+	test.SP.SendUnsignedAuthnRequests = false
 	_, issuer := newECDSATestKey(t, elliptic.P256())
 	_, root := newECDSATestKey(t, elliptic.P384())
 	test.SP.Intermediates = []*x509.Certificate{issuer, root}

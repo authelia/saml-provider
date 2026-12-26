@@ -96,6 +96,7 @@ func TestSPMakesAuthnQuery(t *testing.T) {
 	assert.NotNil(t, query.Signature)
 
 	f.sp.Key, f.sp.SignatureMethod = nil, ""
+	f.sp.SendUnsignedAuthnRequests = true
 
 	query, err = f.sp.MakeAuthnQuery(f.nameID, "", nil)
 	require.NoError(t, err)
@@ -107,6 +108,7 @@ func TestSPSignsAuthnQuery(t *testing.T) {
 	f := newAuthnQueryFixture(t)
 	key := f.sp.Key
 	f.sp.Key, f.sp.SignatureMethod = nil, ""
+	f.sp.SendUnsignedAuthnRequests = true
 
 	query, err := f.sp.MakeAuthnQuery(f.nameID, "", nil)
 	require.NoError(t, err)

@@ -300,6 +300,7 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 
 		if signed {
 			test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
+			test.SP.SendUnsignedAuthnRequests = false
 		}
 
 		if encryptionKey {
@@ -427,6 +428,7 @@ func (f *encryptedSubjectFixture) requestElement(t *testing.T, binding string, i
 
 	unsigned := f.test.SP
 	unsigned.SignatureMethod = ""
+	unsigned.SendUnsignedAuthnRequests = true
 
 	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, binding, HTTPPostBinding)
 	require.NoError(t, err)
@@ -500,6 +502,7 @@ func (f *encryptedSubjectFixture) redirect(t *testing.T, el *etree.Element, sign
 	sp := f.test.SP
 	if !signed {
 		sp.SignatureMethod = ""
+		sp.SendUnsignedAuthnRequests = true
 	}
 
 	u, err := redirectURL(signatureTestSSOURL, el, "relay", &sp)

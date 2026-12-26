@@ -239,6 +239,7 @@ func TestIDPLimitsTheReplayStoreOfOneServiceProvider(t *testing.T) {
 
 				test.Config().NameIDProvider = nil
 				test.SP.SignatureMethod = ""
+				test.SP.SendUnsignedAuthnRequests = true
 				useSession(test)
 
 				w, id := serveSSOModified(t, test, func(request *AuthnRequest) { request.ID = "id-login" })

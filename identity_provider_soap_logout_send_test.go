@@ -51,6 +51,7 @@ func TestSendSOAPLogoutRequestSuccess(t *testing.T) {
 func TestSendSOAPLogoutRequestUnsignedResponseAccepted(t *testing.T) {
 	f, _, _ := newSOAPLogoutFixture(t, nil)
 	f.b.SignatureMethod = ""
+	f.b.SendUnsignedAuthnRequests = true
 
 	state := f.sendToB(t)
 	assert.Equal(t, state.Participants[0].Outcome, LogoutOutcomeSuccess)
@@ -75,6 +76,7 @@ func TestSendSOAPLogoutRequestOverHTTP(t *testing.T) {
 
 			if tc.unsigned {
 				f.b.SignatureMethod = ""
+				f.b.SendUnsignedAuthnRequests = true
 			}
 
 			state := f.sendToB(t)

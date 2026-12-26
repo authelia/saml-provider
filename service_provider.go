@@ -350,7 +350,9 @@ type ServiceProvider struct {
 	// encryption.
 	DigestMethods []string
 
-	// SignatureMethod, if non-empty, authentication requests will be signed.
+	// SignatureMethod is the signature algorithm for what the service provider signs: its authentication requests, logout
+	// messages, artifact resolution requests, queries and metadata. If it is empty the default for Key is used, which is
+	// RSA-SHA256, or ECDSA with the hash that matches the curve. An ML-DSA key has no default.
 	//
 	// The method specified here must be consistent with the type of Key.
 	//
@@ -362,6 +364,13 @@ type ServiceProvider struct {
 	// dsig.ECDSASHA256SignatureMethod, dsig.ECDSASHA384SignatureMethod, or
 	// dsig.ECDSASHA512SignatureMethod.
 	SignatureMethod string
+
+	// SendUnsignedAuthnRequests sends an AuthnRequest without a signature, although SAMLCore §3.4.1 says that it SHOULD be
+	// signed, and makes the metadata say that they aren't. Without it each is signed if Key is set. Only set it for an
+	// identity provider that refuses a signed request, for example as it can't be given Certificate. Without a signature
+	// anybody can make a request that is taken for one of this service provider, and can change what one asks for, such
+	// as ForceAuthn or the RequestedAuthnContext, on its way through the browser. It doesn't apply to other messages.
+	SendUnsignedAuthnRequests bool
 
 	// LogoutBindings are the bindings that the metadata lists a SingleLogoutService at SloURL for. If it is empty the
 	// metadata lists none. HandleLogoutRequest serves HTTPRedirectBinding, HTTPPostBinding,
@@ -453,7 +462,7 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 		validDuration = sp.MetadataValidDuration
 	}
 
-	authnRequestsSigned := len(sp.SignatureMethod) > 0
+	authnRequestsSigned := sp.signsAuthnRequests()
 	wantAssertionsSigned := true
 	validUntil := RelaxedTime{Time: sp.now().Add(validDuration)}
 
@@ -604,9 +613,9 @@ func (r *AuthnRequest) Redirect(relayState string, sp *ServiceProvider) (*url.UR
 func redirectURL(destination string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
 	var signingContext *dsig.SigningContext
 
-	if sp != nil && len(sp.SignatureMethod) > 0 {
+	if sp != nil && sp.signsAuthnRequests() {
 		var err error
-		if signingContext, err = GetSigningContext(sp); err != nil {
+		if signingContext, err = sp.defaultSigningContext(); err != nil {
 			return nil, err
 		}
 	}
@@ -934,7 +943,7 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 	}
 
 	// We don't need to sign the XML document if the IDP uses HTTP-Redirect binding.
-	if len(sp.SignatureMethod) > 0 && (binding == HTTPPostBinding || binding == HTTPPostSimpleSignBinding) {
+	if sp.signsAuthnRequests() && (binding == HTTPPostBinding || binding == HTTPPostSimpleSignBinding) {
 		if err := sp.SignAuthnRequest(&req); err != nil {
 			return nil, err
 		}
@@ -950,9 +959,13 @@ func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
 	return sp.signingContextWith(sp.SignatureMethod)
 }
 
-// defaultSigningContext returns a context which signs with SignatureMethod, or the default for the key if that is empty, as
-// a service provider that doesn't sign its authentication requests still signs its metadata, an ArtifactResolve and its
-// logout messages.
+// signsAuthnRequests returns whether the service provider signs an AuthnRequest, which it does whenever it can, as SAMLCore
+// §3.4.1 recommends, unless SendUnsignedAuthnRequests is set.
+func (sp *ServiceProvider) signsAuthnRequests() bool {
+	return !sp.SendUnsignedAuthnRequests && (sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key))
+}
+
+// defaultSigningContext returns a context which signs with SignatureMethod, or the default for the key if that is empty.
 func (sp *ServiceProvider) defaultSigningContext() (*dsig.SigningContext, error) {
 	if sp.SignatureMethod != "" || isNilPrivateKey(sp.Key) {
 		return sp.signingContextWith(sp.SignatureMethod)
@@ -1033,7 +1046,7 @@ func (sp *ServiceProvider) SignArtifactResolve(req *ArtifactResolve) error {
 
 // SignAuthnRequest adds the `Signature` element to the `AuthnRequest`.
 func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
-	signingContext, err := GetSigningContext(sp)
+	signingContext, err := sp.defaultSigningContext()
 	if err != nil {
 		return err
 	}
