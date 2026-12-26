@@ -39,14 +39,14 @@ func TestSPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
 			test.SP.EncryptionCertificate, test.SP.EncryptionKey = pair.Certificate, pair.Key
 
 			descriptors := test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors
-			require.Equal(t, []string{"encryption", "signing"}, keyDescriptorUses(descriptors))
-			assert.Equal(t, []X509Certificate{{Data: certificateData(pair.Certificate)}}, descriptors[0].KeyInfo.X509Data.X509Certificates)
-			assert.Equal(t, []X509Certificate{{Data: certificateData(test.SP.Certificate)}}, descriptors[1].KeyInfo.X509Data.X509Certificates)
-			assert.NotEmpty(t, descriptors[0].EncryptionMethods)
+			require.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
+			assert.Equal(t, []X509Certificate{{Data: certificateData(pair.Certificate)}}, descriptors[1].KeyInfo.X509Data.X509Certificates)
+			assert.Equal(t, []X509Certificate{{Data: certificateData(test.SP.Certificate)}}, descriptors[0].KeyInfo.X509Data.X509Certificates)
+			assert.NotEmpty(t, descriptors[1].EncryptionMethods)
 
 			test.SP.Intermediates = []*x509.Certificate{issuer}
 			descriptors = test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors
-			assert.Equal(t, []X509Certificate{{Data: certificateData(pair.Certificate)}}, descriptors[0].KeyInfo.X509Data.X509Certificates)
+			assert.Equal(t, []X509Certificate{{Data: certificateData(pair.Certificate)}}, descriptors[1].KeyInfo.X509Data.X509Certificates)
 		})
 	}
 

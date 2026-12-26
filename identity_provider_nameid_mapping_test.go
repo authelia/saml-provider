@@ -172,7 +172,7 @@ func TestNameIDMappingDenied(t *testing.T) {
 					}
 
 					descriptor := &metadata.SPSSODescriptors[0]
-					descriptor.KeyDescriptors = descriptor.KeyDescriptors[1:]
+					descriptor.KeyDescriptors = descriptor.KeyDescriptors[:1]
 				}, f.a, f.b, f.c)
 			},
 		},

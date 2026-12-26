@@ -503,12 +503,8 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 
 	var keyDescriptors []KeyDescriptor
 
-	if descriptor, ok := sp.encryptionKeyDescriptor(); ok {
-		keyDescriptors = append(keyDescriptors, descriptor)
-	}
-
-	// The key is published even if SignatureMethod is empty, as an ArtifactResolve and logout messages are signed with it all
-	// the same.
+	// The signing key is first, as WSO2 Identity Server only imports the first key, and only if it is for signing. The key is
+	// published even if SignatureMethod is empty, as an ArtifactResolve and logout messages are signed with it all the same.
 	if sp.Certificate != nil && (sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key)) {
 		keyDescriptors = append(keyDescriptors, KeyDescriptor{
 			Use: "signing",
@@ -520,6 +516,10 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 				},
 			},
 		})
+	}
+
+	if descriptor, ok := sp.encryptionKeyDescriptor(); ok {
+		keyDescriptors = append(keyDescriptors, descriptor)
 	}
 
 	sloEndpoints := make([]Endpoint, len(sp.LogoutBindings))

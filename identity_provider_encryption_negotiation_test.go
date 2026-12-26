@@ -254,7 +254,7 @@ func TestSPOfThisLibraryNegotiatesWithIDPOfThisLibrary(t *testing.T) {
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
 	}
-	el, err := negotiatedAssertion(t, nil, sp.Metadata().SPSSODescriptors[0].KeyDescriptors[0].EncryptionMethods...)
+	el, err := negotiatedAssertion(t, nil, sp.Metadata().SPSSODescriptors[0].KeyDescriptors[1].EncryptionMethods...)
 	require.NoError(t, err)
 	checkNegotiated(t, el, negotiated{content: aes128GCM, keyTransport: rsaOAEP, digest: digestSHA1})
 }

@@ -154,7 +154,7 @@ func TestSPMetadataPublishesOneCertificateForEachKey(t *testing.T) {
 	test.SP.Intermediates = []*x509.Certificate{issuer}
 
 	descriptors := test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors
-	require.Equal(t, []string{"encryption", "signing"}, keyDescriptorUses(descriptors))
+	require.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
 
 	for _, descriptor := range descriptors {
 		require.Len(t, descriptor.KeyInfo.X509Data.X509Certificates, 1)
