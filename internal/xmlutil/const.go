@@ -53,3 +53,15 @@ var nameStartChars = &unicode.RangeTable{
 		{Lo: 0x10000, Hi: 0xEFFFF, Stride: 1},
 	},
 }
+
+// XSNamespace is the namespace of XML Schema.
+const XSNamespace = "http://www.w3.org/2001/XMLSchema"
+
+// XSINamespace is the namespace of the attributes of XML Schema in an instance document, such as xsi:type.
+const XSINamespace = "http://www.w3.org/2001/XMLSchema-instance"
+
+// XMLNamespace is the namespace of the xml prefix, such as that of xml:lang.
+const XMLNamespace = "http://www.w3.org/XML/1998/namespace"
+
+// AttributeExtNamespace is the namespace of the XML attributes of the SAML V2.0 Attribute Extensions.
+const AttributeExtNamespace = "urn:oasis:names:tc:SAML:attribute:ext"

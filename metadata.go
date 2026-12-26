@@ -261,7 +261,7 @@ type ExtensionRoleDescriptor struct {
 func (m ExtensionRoleDescriptor) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if m.Type.Space != "" && m.Type.Local != "" {
 		start.Attr = append(start.Attr,
-			xml.Attr{Name: xml.Name{Local: "xmlns:xsi"}, Value: xsiNamespace},
+			xml.Attr{Name: xml.Name{Local: "xmlns:xsi"}, Value: xmlutil.XSINamespace},
 			xml.Attr{Name: xml.Name{Local: "xmlns:role"}, Value: m.Type.Space},
 			xml.Attr{Name: xml.Name{Local: "xsi:type"}, Value: "role:" + m.Type.Local})
 	}
@@ -276,7 +276,7 @@ func (m *ExtensionRoleDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartEl
 	}
 
 	for _, attr := range start.Attr {
-		if attr.Name.Space == xsiNamespace && attr.Name.Local == "type" {
+		if attr.Name.Space == xmlutil.XSINamespace && attr.Name.Local == "type" {
 			m.unresolvedType = xmlutil.TrimXMLSpace(attr.Value)
 		}
 	}

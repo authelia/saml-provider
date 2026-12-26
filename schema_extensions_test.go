@@ -190,7 +190,7 @@ func TestProtocolExtensionsCheck(t *testing.T) {
 func TestProtocolExtensionsCheckAcceptsValidNames(t *testing.T) {
 	extensions := &ProtocolExtensions{Elements: []ExtensionElement{{
 		XMLName:  xml.Name{Space: extensionsTestNamespace, Local: "_Hint-1.é"},
-		Attrs:    []xml.Attr{{Name: xml.Name{Space: xmlNamespace, Local: "lang"}, Value: "en"}},
+		Attrs:    []xml.Attr{{Name: xml.Name{Space: xmlutil.XMLNamespace, Local: "lang"}, Value: "en"}},
 		Children: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Value"}}},
 	}}}
 
@@ -222,7 +222,7 @@ func TestAttributeExtensionsInvalidLastModifiedIsKept(t *testing.T) {
 	assert.True(t, attribute.LastModified.IsZero())
 	assert.Equal(t, attribute.Attrs, []xml.Attr{
 		{Name: xml.Name{Space: x500Namespace, Local: "Encoding"}, Value: "LDAP"},
-		{Name: xml.Name{Space: attributeExtNamespace, Local: "LastModified"}, Value: "yesterday"},
+		{Name: xml.Name{Space: xmlutil.AttributeExtNamespace, Local: "LastModified"}, Value: "yesterday"},
 	})
 }
 
@@ -238,7 +238,7 @@ func TestAttributeExtensionsElement(t *testing.T) {
 	require.NoError(t, err)
 
 	el := doc.Root()
-	assert.Equal(t, el.SelectAttrValue("xmlns:ext", ""), attributeExtNamespace)
+	assert.Equal(t, el.SelectAttrValue("xmlns:ext", ""), xmlutil.AttributeExtNamespace)
 	assert.Equal(t, el.SelectAttrValue("ext:OriginalIssuer", ""), "https://idp.example.com/saml")
 	assert.Equal(t, el.SelectAttrValue("ext:LastModified", ""), "2008-10-31T12:46:02Z")
 

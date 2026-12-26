@@ -277,7 +277,7 @@ func TestServeSLOUsesSignedContent(t *testing.T) {
 	body, err := base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLRequest"))
 	require.NoError(t, err)
 
-	now := testNow().UTC().Format(timeFormat)
+	now := testNow().UTC().Format(timeutil.TimeFormat)
 	end := bytes.IndexByte(body, '>')
 	smuggled := append(append(append([]byte{}, body[:end]...), []byte(` xmlns:IssueInstant="`+now+`"`)...), body[end:]...)
 	require.False(t, bytes.Equal(body, smuggled))

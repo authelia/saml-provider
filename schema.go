@@ -1115,14 +1115,14 @@ func (a AttributeValue) MarshalXML(e *xml.Encoder, start xml.StartElement) error
 
 	if xsType != "" {
 		start.Attr = append(start.Attr,
-			extAttr("xmlns:xsi", xsiNamespace),
+			extAttr("xmlns:xsi", xmlutil.XSINamespace),
 			extAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema"),
 			extAttr("xsi:type", xsType))
 	}
 
 	if a.Nil {
 		if xsType == "" {
-			start.Attr = append(start.Attr, extAttr("xmlns:xsi", xsiNamespace))
+			start.Attr = append(start.Attr, extAttr("xmlns:xsi", xmlutil.XSINamespace))
 		}
 
 		start.Attr = append(start.Attr, extAttr("xsi:nil", "true"))

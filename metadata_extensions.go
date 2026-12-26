@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // Extensions represents the SAML element Extensions, which holds what other specifications add to metadata. The
@@ -128,7 +130,7 @@ func (m *Logo) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	m.Lang = ""
 
 	for _, attr := range start.Attr {
-		if attr.Name.Space == xmlNamespace && attr.Name.Local == "lang" {
+		if attr.Name.Space == xmlutil.XMLNamespace && attr.Name.Local == "lang" {
 			m.Lang = attr.Value
 		}
 	}
@@ -456,7 +458,7 @@ func (m *EntityAttributes) write(w *extensionWriter) {
 		return
 	}
 
-	w.open("mdattr:EntityAttributes", extAttr("xmlns:mdattr", mdattrNamespace), extAttr("xmlns:saml", samlNamespace))
+	w.open("mdattr:EntityAttributes", extAttr("xmlns:mdattr", mdattrNamespace), extAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace))
 
 	for _, attribute := range m.Attributes {
 		attrs := []xml.Attr{extAttr("Name", attribute.Name)}
@@ -481,7 +483,7 @@ func (m *EntityAttributes) write(w *extensionWriter) {
 			}
 
 			if len(attrs) == 0 {
-				attrs = append(attrs, extAttr("xmlns:xsi", xsiNamespace))
+				attrs = append(attrs, extAttr("xmlns:xsi", xmlutil.XSINamespace))
 			}
 
 			w.leaf("saml:AttributeValue", "", append(attrs, extAttr("xsi:nil", "true"))...)
@@ -502,7 +504,7 @@ func attributeValueTypeAttrs(valueType string) []xml.Attr {
 		return nil
 	}
 
-	return []xml.Attr{extAttr("xmlns:"+prefix, xsNamespace), extAttr("xmlns:xsi", xsiNamespace), extAttr("xsi:type", valueType)}
+	return []xml.Attr{extAttr("xmlns:"+prefix, xmlutil.XSNamespace), extAttr("xmlns:xsi", xmlutil.XSINamespace), extAttr("xsi:type", valueType)}
 }
 
 func (m *UIInfo) write(w *extensionWriter) {

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestResponseErrorsCanBeToldApart(t *testing.T) {
@@ -476,7 +477,7 @@ func responseOfUnsignedAssertion(t *testing.T) (*IdentityProviderTest, *etree.El
 }
 
 func testInstant(offset time.Duration) string {
-	return fixtureNow.Add(offset).Format(timeFormat)
+	return fixtureNow.Add(offset).Format(timeutil.TimeFormat)
 }
 
 func setResponse(path, attribute, value string) func(*ServiceProvider, *etree.Element) {

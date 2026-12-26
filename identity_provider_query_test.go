@@ -129,14 +129,14 @@ func TestServeQueryRejects(t *testing.T) {
 		{
 			name: "expired",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", testNow().Add(-DefaultMaxIssueDelay-timeutil.DefaultMaxClockSkew).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(-DefaultMaxIssueDelay-timeutil.DefaultMaxClockSkew).Format(timeutil.TimeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		{
 			name: "issued in the future",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", testNow().Add(timeutil.DefaultMaxClockSkew+time.Second).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(timeutil.DefaultMaxClockSkew+time.Second).Format(timeutil.TimeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -1274,7 +1274,7 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 
 			issued := testNow().Add(-10 * time.Second)
 			message := service.message(f)
-			message.CreateAttr("IssueInstant", issued.Format(timeFormat))
+			message.CreateAttr("IssueInstant", issued.Format(timeutil.TimeFormat))
 
 			assertQueryStatus(t, f.answer(t, f.serve(service, queryPost(t, service.url, message))), StatusRequester, StatusRequestDenied)
 			assert.Equal(t, store.calls(), 0)

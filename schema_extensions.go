@@ -78,7 +78,7 @@ func checkProtocolExtensions(m *ProtocolExtensions) error {
 		switch extension.XMLName.Space {
 		case "":
 			return fmt.Errorf("protocol extension %q is in no namespace", extension.XMLName.Local)
-		case samlNamespace, xmlutil.SAMLProtocolNS:
+		case xmlutil.SAMLAssertionNamespace, xmlutil.SAMLProtocolNS:
 			return fmt.Errorf("protocol extension %q is in the SAML namespace %q", extension.XMLName.Local, extension.XMLName.Space)
 		}
 
@@ -218,7 +218,7 @@ func setNamespacedAttrs(el *etree.Element, attrs []xml.Attr) {
 		switch attr.Name.Space {
 		case "":
 			el.CreateAttr(attr.Name.Local, attr.Value)
-		case xmlNamespace:
+		case xmlutil.XMLNamespace:
 			el.CreateAttr("xml:"+attr.Name.Local, attr.Value)
 		default:
 			prefix, ok := prefixes[attr.Name.Space]
@@ -250,7 +250,7 @@ func (a *Attribute) attributeExtensionAttrs(declare bool) []xml.Attr {
 	var attrs []xml.Attr
 
 	if declare {
-		attrs = append(attrs, extAttr("xmlns:"+attributeExtPrefix, attributeExtNamespace))
+		attrs = append(attrs, extAttr("xmlns:"+attributeExtPrefix, xmlutil.AttributeExtNamespace))
 	}
 
 	if a.OriginalIssuer != "" {
@@ -317,9 +317,9 @@ func (a *Attribute) unmarshalXML(d *xml.Decoder, start xml.StartElement, content
 			a.Name = attr.Value
 		case xml.Name{Local: "NameFormat"}:
 			a.NameFormat = attr.Value
-		case xml.Name{Space: attributeExtNamespace, Local: "OriginalIssuer"}:
+		case xml.Name{Space: xmlutil.AttributeExtNamespace, Local: "OriginalIssuer"}:
 			a.OriginalIssuer = attr.Value
-		case xml.Name{Space: attributeExtNamespace, Local: "LastModified"}:
+		case xml.Name{Space: xmlutil.AttributeExtNamespace, Local: "LastModified"}:
 			lastModified := strings.TrimSpace(attr.Value)
 			if lastModified == "" {
 				continue

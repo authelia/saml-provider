@@ -11,6 +11,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestParsedMetadataIsWrittenWithoutItsSignatures(t *testing.T) {
@@ -50,7 +52,7 @@ func TestMetadataAttributesRoundTrip(t *testing.T) {
 		valueType := values[1].SelectAttr("xsi:type")
 		require.NotNil(t, valueType)
 		assert.Equal(t, "xs:string", valueType.Value)
-		assert.Equal(t, xsiNamespace, valueType.NamespaceURI())
+		assert.Equal(t, xmlutil.XSINamespace, valueType.NamespaceURI())
 		assert.Equal(t, "http://www.w3.org/2001/XMLSchema", values[1].SelectAttrValue("xmlns:xs", ""))
 	}
 

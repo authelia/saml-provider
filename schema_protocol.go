@@ -114,7 +114,7 @@ func newProtocolElement(tag string, xmlSchema bool) *etree.Element {
 		// xsi:type of an AttributeValue, which the canonicalizer would strip it from if it were declared there. Its
 		// declaration here keeps the XML in canonical form without a prefix list, which some libraries don't
 		// implement correctly.
-		el.CreateAttr("xmlns:xs", xsNamespace)
+		el.CreateAttr("xmlns:xs", xmlutil.XSNamespace)
 	}
 
 	return el

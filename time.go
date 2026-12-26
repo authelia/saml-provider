@@ -11,6 +11,7 @@ import (
 	"encoding/xml"
 	"time"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -62,7 +63,7 @@ func (m *RelaxedTime) UnmarshalJSON(data []byte) error {
 
 // String implements [fmt.Stringer].
 func (m RelaxedTime) String() string {
-	return m.Round(time.Millisecond).UTC().Format(timeFormat)
+	return m.Round(time.Millisecond).UTC().Format(timeutil.TimeFormat)
 }
 
 // UnmarshalText implements [encoding.TextUnmarshaler]. White space around the time is ignored, as xs:dateTime

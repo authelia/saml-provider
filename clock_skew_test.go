@@ -140,7 +140,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 		sites[service.name] = func(t *testing.T, issueInstant time.Time) bool {
 			f := newQueryFixture(t)
 			message := service.message(f)
-			message.CreateAttr("IssueInstant", issueInstant.Format(timeFormat))
+			message.CreateAttr("IssueInstant", issueInstant.Format(timeutil.TimeFormat))
 
 			return status(f.query(t, service, message).Response.Status)
 		}
@@ -298,7 +298,7 @@ func TestSPAllowsClockSkewOnArtifactResponse(t *testing.T) {
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(`<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><samlp:ArtifactResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-response" InResponseTo="id-resolve" Version="2.0" IssueInstant="`+
-				now.Add(tc.offset(timeutil.DefaultMaxClockSkew)).Format(timeFormat)+`"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://other.example.com</saml:Issuer></samlp:ArtifactResponse></soapenv:Body></soapenv:Envelope>`))
+				now.Add(tc.offset(timeutil.DefaultMaxClockSkew)).Format(timeutil.TimeFormat)+`"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://other.example.com</saml:Issuer></samlp:ArtifactResponse></soapenv:Body></soapenv:Envelope>`))
 
 			setTestNow(t, now)
 

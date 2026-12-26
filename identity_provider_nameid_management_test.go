@@ -1235,7 +1235,7 @@ func smuggledIssueInstant(t *testing.T, el *etree.Element) []byte {
 	require.NoError(t, err)
 
 	end := bytes.IndexByte(body, '>')
-	now := testNow().UTC().Format(timeFormat)
+	now := testNow().UTC().Format(timeutil.TimeFormat)
 
 	return append(append(append([]byte{}, body[:end]...), []byte(` xmlns:IssueInstant="`+now+`"`)...), body[end:]...)
 }

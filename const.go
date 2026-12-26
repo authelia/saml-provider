@@ -870,10 +870,7 @@ const (
 	mdattrNamespace = "urn:oasis:names:tc:SAML:metadata:attribute"
 	mdrpiNamespace  = "urn:oasis:names:tc:SAML:metadata:rpi"
 	shibmdNamespace = "urn:mace:shibboleth:metadata:1.0"
-	samlNamespace   = "urn:oasis:names:tc:SAML:2.0:assertion"
-	xsNamespace     = "http://www.w3.org/2001/XMLSchema"
-	xsiNamespace    = "http://www.w3.org/2001/XMLSchema-instance"
-	xmlNamespace    = "http://www.w3.org/XML/1998/namespace"
+
 	refedsNamespace = "http://refeds.org/metadata"
 	algNamespace    = "urn:oasis:names:tc:SAML:metadata:algsupport"
 )
@@ -1182,12 +1179,9 @@ const (
 	AuthnContextClassUnspecified = "urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified"
 )
 
-// attributeExtNamespace is the namespace of the XML attributes of the SAML V2.0 Attribute Extensions, and
-// attributeExtPrefix the prefix they are marshalled with, which is the one their specification uses.
-const (
-	attributeExtNamespace = "urn:oasis:names:tc:SAML:attribute:ext"
-	attributeExtPrefix    = "ext"
-)
+// attributeExtPrefix is the prefix that the XML attributes of the SAML V2.0 Attribute Extensions are marshalled with,
+// which is the one their specification uses.
+const attributeExtPrefix = "ext"
 
 // Name ID formats.
 const (
@@ -1781,8 +1775,6 @@ const StatusDetailDebugNamespace = "urn:authelia:saml:2.0:status-detail"
 
 // statusCodePrefix is the prefix of the status codes of SAMLCore, which the formatted error leaves out.
 const statusCodePrefix = "urn:oasis:names:tc:SAML:2.0:status:"
-
-const timeFormat = "2006-01-02T15:04:05.999Z07:00"
 
 // RandReader is the [io.Reader] that produces cryptographically random
 // bytes when they are need by the library. The default value is

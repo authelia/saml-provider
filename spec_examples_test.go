@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSpecExampleIsWrittenAsItWasRead(t *testing.T) {
@@ -238,7 +239,7 @@ func specWritten(t *testing.T, message any) *etree.Element {
 	require.NoError(t, err)
 
 	if el.SelectAttr("xmlns:saml") == nil {
-		el.CreateAttr("xmlns:saml", samlNamespace)
+		el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 	}
 
 	return mustRootElement(elementBytes(t, el))

@@ -1501,12 +1501,12 @@ const (
 )
 
 var specNamespacePrefixes = map[string]string{
-	samlNamespace:                          "saml",
-	"urn:oasis:names:tc:SAML:2.0:protocol": "samlp",
-	xmlutil.MetadataNamespace:              "md",
-	xmlutil.XMLDSigNamespace:               "ds",
-	xsNamespace:                            "xs",
-	xsiNamespace:                           "xsi",
+	xmlutil.SAMLAssertionNamespace:                       "saml",
+	"urn:oasis:names:tc:SAML:2.0:protocol":               "samlp",
+	xmlutil.MetadataNamespace:                            "md",
+	xmlutil.XMLDSigNamespace:                             "ds",
+	xmlutil.XSNamespace:                                  "xs",
+	xmlutil.XSINamespace:                                 "xsi",
 	"urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE": "dce",
 	"urn:oasis:names:tc:SAML:metadata:X509:query":        "query",
 }

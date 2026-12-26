@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -431,7 +432,7 @@ func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, 
 	el.CreateAttr("ID", "id-artifact-response")
 	el.CreateAttr("InResponseTo", "id-resolve")
 	el.CreateAttr("Version", "2.0")
-	el.CreateAttr("IssueInstant", testNow().UTC().Format(timeFormat))
+	el.CreateAttr("IssueInstant", testNow().UTC().Format(timeutil.TimeFormat))
 	el.CreateElement("saml:Issuer").SetText(test.IDP.Metadata(context.Background()).EntityID)
 	el.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", StatusSuccess)
 	el.AddChild(responseDoc.Root())
