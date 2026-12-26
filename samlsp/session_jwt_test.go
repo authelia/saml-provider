@@ -64,7 +64,7 @@ func TestJWTSessionCodecDecodeRejects(t *testing.T) {
 		{
 			name: "tracked request",
 			encode: func(t *testing.T, codec JWTSessionCodec) string {
-				token, err := JWTTrackedRequestCodec(codec).Encode(TrackedRequest{Index: "alice", SAMLRequestID: "id-1", URI: "/"})
+				token, err := JWTTrackedRequestCodec{SigningMethod: codec.SigningMethod, Audience: codec.Audience, Issuer: codec.Issuer, MaxAge: codec.MaxAge, Key: codec.Key, Clock: codec.Clock}.Encode(TrackedRequest{Index: "alice", SAMLRequestID: "id-1", URI: "/"})
 				require.NoError(t, err)
 
 				return token

@@ -45,7 +45,7 @@ func TestJWTTrackedRequestCodecDecodeRejects(t *testing.T) {
 		{
 			name: "session",
 			encode: func(t *testing.T, codec JWTTrackedRequestCodec) string {
-				return encodeTestSession(t, JWTSessionCodec(codec))
+				return encodeTestSession(t, JWTSessionCodec{SigningMethod: codec.SigningMethod, Audience: codec.Audience, Issuer: codec.Issuer, MaxAge: codec.MaxAge, Key: codec.Key, Clock: codec.Clock})
 			},
 			err: "expected saml-authn-request",
 		},
