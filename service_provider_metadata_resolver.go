@@ -166,7 +166,7 @@ type metadataLoaderOptions struct {
 // ServiceProviderMetadataResolver, a ServiceProviderMetadataQuery, which adds a source for each entity that is asked for,
 // and an IdentityProviderMetadataResolver, whose only source has the metadata of an identity provider.
 type metadataLoader struct {
-	sources  []*metadataSource
+	sources  []*metadataLoaderSource
 	client   *http.Client
 	clock    MetadataClock
 	observer Observer
@@ -189,9 +189,9 @@ type metadataLoader struct {
 	wg      sync.WaitGroup
 }
 
-// metadataSource is a source and what was loaded from it. Its MinRefreshInterval, MaxRefreshInterval, RefreshJitter,
+// metadataLoaderSource is a source and what was loaded from it. Its MinRefreshInterval, MaxRefreshInterval, RefreshJitter,
 // FetchTimeout and MaxSize are those that apply to it, and a RefreshJitter of zero is none.
-type metadataSource struct {
+type metadataLoaderSource struct {
 	MetadataSource
 
 	name string
@@ -413,12 +413,12 @@ func (r *metadataLoader) setDefaults() {
 }
 
 // newMetadataSource returns the state of the source at index, or an error if the source can't be used.
-func (r *metadataLoader) newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration) (*metadataSource, error) {
+func (r *metadataLoader) newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration) (*metadataLoaderSource, error) {
 	if (source.URL == "") == (source.File == "") {
 		return nil, fmt.Errorf("metadata source %d must have either a URL or a File", index)
 	}
 
-	s := &metadataSource{MetadataSource: source, name: metadataSourceName(index, source), skew: timeutil.NewSkew(maxClockSkew)}
+	s := &metadataLoaderSource{MetadataSource: source, name: metadataSourceName(index, source), skew: timeutil.NewSkew(maxClockSkew)}
 
 	if source.MaxValidity < 0 {
 		return nil, fmt.Errorf("metadata source %s has a negative MaxValidity", s.name)
@@ -452,7 +452,7 @@ func (r *metadataLoader) newMetadataSource(index int, source MetadataSource, max
 // inheritSettings replaces each of MinRefreshInterval, MaxRefreshInterval, RefreshJitter, FetchTimeout and MaxSize of
 // the source that is zero with that of the resolver, and a negative RefreshJitter with zero, or returns an error if
 // what applies to the source can't be used.
-func (r *metadataLoader) inheritSettings(s *metadataSource) error {
+func (r *metadataLoader) inheritSettings(s *metadataLoaderSource) error {
 	if s.MinRefreshInterval < 0 || s.MaxRefreshInterval < 0 || s.FetchTimeout < 0 || s.MaxSize < 0 {
 		return fmt.Errorf("metadata source %s has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize", s.name)
 	}
@@ -565,7 +565,7 @@ func (r *metadataLoader) Refresh(ctx context.Context) error {
 
 	for i, s := range r.sources {
 		wg.Go(func() {
-			errs[i] = r.operate(ctx, s, func(ctx context.Context) error { return r.refresh(ctx, s) })
+			errs[i] = r.operate(ctx, s, func(ctx context.Context) error { return r.refreshSource(ctx, s) })
 		})
 	}
 
@@ -645,7 +645,7 @@ func (r *metadataLoader) Status() []MetadataSourceStatus {
 }
 
 // run refreshes the source when it is due, until ctx is done.
-func (r *metadataLoader) run(ctx context.Context, s *metadataSource) {
+func (r *metadataLoader) run(ctx context.Context, s *metadataLoaderSource) {
 	for ctx.Err() == nil {
 		// The wait is worked out again when it is over, as a call to Refresh in the meantime moves the time
 		// that the source is due.
@@ -666,11 +666,11 @@ func (r *metadataLoader) run(ctx context.Context, s *metadataSource) {
 }
 
 // refreshInBackground refreshes the source, and gives a failure to the Observer, as there is nobody to return it to.
-func (r *metadataLoader) refreshInBackground(ctx context.Context, s *metadataSource) {
+func (r *metadataLoader) refreshInBackground(ctx context.Context, s *metadataLoaderSource) {
 	serviceProvider := s.serviceProvider()
 
 	_ = r.operate(ctx, s, func(ctx context.Context) error {
-		err := r.refresh(ctx, s)
+		err := r.refreshSource(ctx, s)
 		if err != nil && ctx.Err() == nil {
 			// The text of the error has the URL or the file of the source, and what the source answered.
 			event := requestState{serviceProvider: serviceProvider, verified: serviceProvider != ""}.event(EventMetadataRefresh,
@@ -685,14 +685,14 @@ func (r *metadataLoader) refreshInBackground(ctx context.Context, s *metadataSou
 }
 
 // operate does the refresh of the source with the function do, as an operation.
-func (r *metadataLoader) operate(ctx context.Context, s *metadataSource, do func(ctx context.Context) error) error {
+func (r *metadataLoader) operate(ctx context.Context, s *metadataLoaderSource, do func(ctx context.Context) error) error {
 	return operate(ctx, r.observer, Operation{Kind: EventMetadataRefresh, MetadataSource: s.name}, do)
 }
 
 // serviceProvider returns the entity ID of the service provider that the source had when it was last loaded, if it
 // had exactly one, as Event.MetadataSource describes, and otherwise an empty string. It is still that once what was
 // loaded has expired and is no longer served.
-func (s *metadataSource) serviceProvider() string {
+func (s *metadataLoaderSource) serviceProvider() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -701,7 +701,7 @@ func (s *metadataSource) serviceProvider() string {
 
 // onlyServiceProvider returns the entity ID of the only service provider of snapshot, or an empty string if it has
 // another number of them or the source has the metadata of an identity provider.
-func (s *metadataSource) onlyServiceProvider(snapshot *metadataSnapshot) string {
+func (s *metadataLoaderSource) onlyServiceProvider(snapshot *metadataSnapshot) string {
 	if s.identityProvider || snapshot == nil || len(snapshot.entities) != 1 {
 		return ""
 	}
@@ -715,7 +715,7 @@ func (s *metadataSource) onlyServiceProvider(snapshot *metadataSnapshot) string 
 
 // untilRefresh returns how long it is until the source is due, which is not positive if it is. A source that was
 // never tried is due. A refresh always schedules the next one at least the minimum interval ahead.
-func (r *metadataLoader) untilRefresh(s *metadataSource) time.Duration {
+func (r *metadataLoader) untilRefresh(s *metadataLoaderSource) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -726,8 +726,8 @@ func (r *metadataLoader) untilRefresh(s *metadataSource) time.Duration {
 	return s.nextRefresh.Sub(r.clock.Now())
 }
 
-// refresh loads the source, replaces what it serves if that succeeds, and schedules the next refresh.
-func (r *metadataLoader) refresh(ctx context.Context, s *metadataSource) error {
+// refreshSource loads the source, replaces what it serves if that succeeds, and schedules the next refreshSource.
+func (r *metadataLoader) refreshSource(ctx context.Context, s *metadataLoaderSource) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -766,7 +766,7 @@ func (r *metadataLoader) refresh(ctx context.Context, s *metadataSource) error {
 
 // load returns the document of the source, which is the one that is served already if the source says that it
 // has not changed, and what identifies it.
-func (r *metadataLoader) load(ctx context.Context, s *metadataSource, now time.Time) (*metadataSnapshot, metadataValidators, error) {
+func (r *metadataLoader) load(ctx context.Context, s *metadataLoaderSource, now time.Time) (*metadataSnapshot, metadataValidators, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.FetchTimeout)
 	defer cancel()
 
@@ -906,7 +906,7 @@ func readMetadataFile(path string, maxSize int64, previous metadataValidators) (
 
 // parse verifies the signature of the document if the source has a verifier, checks the validity of what the
 // signature covers, and returns the service providers in it.
-func (s *metadataSource) parse(data []byte, now time.Time) (*metadataSnapshot, error) {
+func (s *metadataLoaderSource) parse(data []byte, now time.Time) (*metadataSnapshot, error) {
 	if s.Verifier != nil {
 		// From here on data is the element that the signature covers, and nothing else of what was received
 		// is used.
@@ -952,7 +952,7 @@ func (s *metadataSource) parse(data []byte, now time.Time) (*metadataSnapshot, e
 // checkValidUntil returns an error if the validUntil of the root element is missing, unless the source allows
 // that, or has passed, or is further than MaxValidity after now if that is set (SAML2Int SDP-MD03), allowing
 // for MaxClockSkew in both directions (SAML2Int SDP-G01).
-func (s *metadataSource) checkValidUntil(validUntil, now time.Time) error {
+func (s *metadataLoaderSource) checkValidUntil(validUntil, now time.Time) error {
 	switch {
 	case validUntil.IsZero():
 		if s.AllowMissingValidUntil {
@@ -1026,7 +1026,7 @@ func snapshotCacheLimit(d XSDDuration) (time.Duration, bool) {
 // to have changed, at now: its cacheDuration (SAMLMeta §2.3.1, and §4.3.1 as changed by errata E94), and no more than
 // three quarters of the time until its validUntil, so that a refresh that fails can be tried again before the document
 // expires, less the jitter, and within the minimum and the maximum interval of the source.
-func (s *metadataSource) refreshInterval(snapshot *metadataSnapshot, now time.Time) time.Duration {
+func (s *metadataLoaderSource) refreshInterval(snapshot *metadataSnapshot, now time.Time) time.Duration {
 	interval := s.MaxRefreshInterval
 
 	if limit, ok := snapshotCacheLimit(snapshot.cacheDuration); ok {
@@ -1048,7 +1048,7 @@ func (s *metadataSource) refreshInterval(snapshot *metadataSnapshot, now time.Ti
 
 // retryInterval returns the time until the next attempt after a number of failures in a row: the minimum
 // interval of the source, doubled for each failure after the first, up to its maximum interval.
-func (s *metadataSource) retryInterval(failures int) time.Duration {
+func (s *metadataLoaderSource) retryInterval(failures int) time.Duration {
 	interval := s.MinRefreshInterval
 
 	for range failures - 1 {

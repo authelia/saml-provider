@@ -113,7 +113,7 @@ type ServiceProviderMetadataQuery struct {
 // metadataQueryEntry is an entity ID that was looked up.
 type metadataQueryEntry struct {
 	entityID string
-	source   *metadataSource
+	source   *metadataLoaderSource
 
 	// list is the list that element is in.
 	list    *list.List
@@ -296,7 +296,7 @@ func (q *ServiceProviderMetadataQuery) lookup(ctx context.Context, entityID stri
 
 		entry = &metadataQueryEntry{
 			entityID: entityID,
-			source:   &metadataSource{MetadataSource: source, name: redactedURL(source.URL), skew: q.resolver.skew},
+			source:   &metadataLoaderSource{MetadataSource: source, name: redactedURL(source.URL), skew: q.resolver.skew},
 		}
 		q.entries[entityID] = entry
 	}
@@ -416,7 +416,7 @@ func (q *ServiceProviderMetadataQuery) fetch(ctx context.Context, entry *metadat
 
 	source := entry.source
 
-	err := q.resolver.refresh(ctx, source)
+	err := q.resolver.refreshSource(ctx, source)
 	if errors.Is(err, errMetadataNotFound) {
 		source.snapshot.Store(nil)
 

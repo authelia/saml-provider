@@ -193,7 +193,7 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 		return nil, errors.New("MaxValidity must not be negative")
 	}
 
-	source := metadataSource{
+	source := metadataLoaderSource{
 		MetadataSource: MetadataSource{MaxValidity: opts.MaxValidity, AllowMissingValidUntil: opts.MaxValidity == 0},
 		skew:           timeutil.NewSkew(opts.MaxClockSkew),
 	}
