@@ -70,6 +70,14 @@ variable is `SAML_INTEROP_WSO2`, and has to be the URL that the server has in it
 administrator must be `admin` with the password `admin`. The tests make a user `alice`, and applications and a connection whose names
 start with `wso2-`, and replace any that have those names.
 
+### Shibboleth
+
+`shibboleth.sh` builds an image of Shibboleth IdP 5.3.0 and one of Shibboleth SP 3.6.1, as there are no official ones, which
+takes a few minutes the first time and downloads both. It starts them on the ports 18082 and 18083. `SAML_INTEROP_PORT`
+can't change those, as the metadata has them. The variables are `SAML_INTEROP_SHIBBOLETH_IDP` and
+`SAML_INTEROP_SHIBBOLETH_SP`, and the tests of one run without the other. The tests register themselves by writing their
+metadata to `/metadata/` on the server, and use a new entity ID each time, except for a few that `shibboleth2.xml` names.
+
 ## Adding a product
 
 Write `<product>.sh` in the same way as `keycloak.sh`: it names the product and the image, starts the containers with

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Authelia
+
+SPDX-License-Identifier: BSD-2-Clause
+-->
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:util="http://www.springframework.org/schema/util"
+       xmlns:p="http://www.springframework.org/schema/p"
+       xmlns:c="http://www.springframework.org/schema/c"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd
+                           http://www.springframework.org/schema/util http://www.springframework.org/schema/util/spring-util.xsd"
+       default-init-method="initialize">
+
+    <util:list id="shibboleth.SAML2NameIDGenerators">
+        <ref bean="shibboleth.SAML2TransientGenerator" />
+        <ref bean="shibboleth.SAML2PersistentGenerator" />
+        <bean parent="shibboleth.SAML2AttributeSourcedGenerator"
+            p:omitQualifiers="true"
+            p:format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
+            p:attributeSourceIds="#{ {'mail'} }" />
+    </util:list>
+
+    <util:list id="shibboleth.SAML1NameIdentifierGenerators" />
+
+</beans>

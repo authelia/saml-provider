@@ -1,0 +1,19 @@
+
+# SPDX-FileCopyrightText: 2026 Authelia
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+# The tests use plain http, for which a browser doesn't send back a secure cookie.
+idp.cookie.secure = false
+idp.session.cookieName = shib_idp_session
+idp.session.StorageService = shibboleth.StorageService
+
+idp.signing.key = %{idp.home}/credentials/idp-signing-rsa.key
+idp.signing.cert = %{idp.home}/credentials/idp-signing-rsa.crt
+idp.encryption.key = %{idp.home}/credentials/idp-rsa.key
+idp.encryption.cert = %{idp.home}/credentials/idp-rsa.crt
+idp.signing.config = interop.SigningConfiguration
+
+idp.persistentId.sourceAttribute = uid
+idp.updateCheck.enable = false
+idp.loglevel.messages = DEBUG

@@ -36,3 +36,22 @@ const (
 	wso2ClassRef        = "urn:oasis:names:tc:SAML:2.0:ac:classes:"
 	wso2ServiceProvider = "https://wso2-federated.example.com/wso2"
 )
+
+const (
+	shibbolethUser           = "alice"
+	shibbolethSPEntityID     = "https://shibboleth-sp.example.org/shibboleth"
+	shibbolethPAOS           = "application/vnd.paos+xml"
+	shibbolethProfileSetting = "http://shibboleth.net/ns/profiles/"
+	shibbolethURI            = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+
+	shibbolethSHA256      = "http://www.w3.org/2001/04/xmlenc#sha256"
+	shibbolethSHA512      = "http://www.w3.org/2001/04/xmlenc#sha512"
+	shibbolethRSASHA256   = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+	shibbolethRSASHA512   = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"
+	shibbolethECDSASHA256 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"
+	shibbolethAES256CBC   = "http://www.w3.org/2001/04/xmlenc#aes256-cbc"
+	shibbolethAES256GCM   = "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+	shibbolethOAEP        = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
+)
+
+var shibbolethFrame = regexp.MustCompile(`(?is)<iframe\b[^>]*\bsrc="([^"]*)"`)

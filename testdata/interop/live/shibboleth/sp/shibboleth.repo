@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Authelia
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[shibboleth]
+name=Shibboleth
+mirrorlist=https://shibboleth.net/cgi-bin/mirrorlist.cgi/rockylinux9
+gpgcheck=1
+gpgkey=https://shibboleth.net/downloads/service-provider/RPMS/repomd.xml.key
+       https://shibboleth.net/downloads/service-provider/RPMS/cantor.repomd.xml.key
