@@ -117,6 +117,13 @@ type Options struct {
 	// than saml.MaxRelayStateLength bytes.
 	AllowLongRelayState bool
 
+	// AllowUnsignedLogoutResponse sets the saml.ServiceProvider field of the same name, which accepts a LogoutResponse that
+	// isn't signed, against the profile.
+	AllowUnsignedLogoutResponse bool
+
+	// AcceptDERSignatures sets the saml.ServiceProvider field of the same name, which accepts ECDSA signatures in DER.
+	AcceptDERSignatures bool
+
 	// MetadataPath, AcsPath and SloPath are the paths that the middleware serves the metadata, the AssertionConsumerService
 	// and the SingleLogoutService at. Each is relative to URL, or replaces its path if it begins with a slash, and they must
 	// differ. AcsPath and SloPath must not have a semicolon, which the path of a cookie can't have. They default to
@@ -348,6 +355,8 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
 		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
 		AllowLongRelayState:                    opts.AllowLongRelayState,
+		AllowUnsignedLogoutResponse:            opts.AllowUnsignedLogoutResponse,
+		AcceptDERSignatures:                    opts.AcceptDERSignatures,
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,
 	}
 }

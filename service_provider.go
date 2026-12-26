@@ -155,6 +155,25 @@ type ServiceProvider struct {
 	// RelayState of its request whatever its length, as §3.1.1 requires.
 	AllowLongRelayState bool
 
+	// AllowUnsignedLogoutResponse accepts a LogoutResponse on the front channel that has no signature, which SAMLProf
+	// §4.4.3.4 requires on the HTTP-Redirect and HTTP-POST bindings. It is for an identity provider that can't be made to
+	// sign it, such as Keycloak when Sign documents is off for the client and its administrator won't turn it on.
+	//
+	// Anyone who knows the ID of the LogoutRequest, such as the user, can then make the answer. All that it can do is say
+	// that the logout which was asked for succeeded, or that it didn't, so end the session at the service provider before
+	// the LogoutRequest is sent, as samlsp does. A LogoutResponse that has a signature is still refused if that isn't valid.
+	// A LogoutRequest must always be signed.
+	AllowUnsignedLogoutResponse bool
+
+	// AcceptDERSignatures accepts an ECDSA signature of the identity provider whose value is the DER encoding of r and s,
+	// as well as one that is r||s. It applies to every signature the service provider verifies, except one that a
+	// SignatureVerifier does.
+	//
+	// XML Signature 1.1 §6.4.3 requires r||s, so unset, a signature in DER is refused. Some implementations write DER all
+	// the same, among them OpenSAML on the HTTP-Redirect and HTTP-POST-SimpleSign bindings. The encoding doesn't change
+	// which keys and algorithms are accepted. What the service provider signs is always r||s.
+	AcceptDERSignatures bool
+
 	// MetadataURL is the full URL to the metadata endpoint on this host,
 	// i.e. https://example.com/saml/metadata
 	MetadataURL url.URL
@@ -2176,6 +2195,7 @@ func (sp *ServiceProvider) signaturePolicy() (*signaturePolicy, error) {
 	}
 
 	policy.ignoreCertificateValidityPeriod = sp.IgnoreSigningCertificateValidityPeriod
+	policy.acceptDERSignatures = sp.AcceptDERSignatures
 	policy.clock = sp.Clock
 
 	return policy, nil
@@ -2679,7 +2699,7 @@ func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleR
 
 	switch {
 	case err == nil:
-	case err == errSignatureElementNotPresent && detached.present():
+	case err == errSignatureElementNotPresent && (detached.present() || sp.AllowUnsignedLogoutResponse):
 		// The signature in the form covers the whole message.
 		verifiedEl = responseEl
 	default:
@@ -2771,8 +2791,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	// A signature in the query covers the whole message, so all of it is verified content.
 	if !signedInQuery {
-		verifiedEl, err = sp.verifySignature(verifiedEl)
-		if err != nil {
+		if verifiedEl, err = sp.verifyLogoutResponseSignature(verifiedEl); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
@@ -2790,6 +2809,17 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 	}
 
 	return nil
+}
+
+// verifyLogoutResponseSignature returns the content that the signature embedded in a LogoutResponse covers, or all of el
+// if it has none and AllowUnsignedLogoutResponse is set.
+func (sp *ServiceProvider) verifyLogoutResponseSignature(el *etree.Element) (*etree.Element, error) {
+	signedEl, err := sp.verifySignature(el)
+	if err == errSignatureElementNotPresent && sp.AllowUnsignedLogoutResponse {
+		return el, nil
+	}
+
+	return signedEl, err
 }
 
 // rootElement parses buf, which xmlrv must have validated, and returns its root element. The parser and xmlrv both

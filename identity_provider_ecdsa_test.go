@@ -156,7 +156,7 @@ func TestIDPMetadataListsTheEncryptionMethodsItAccepts(t *testing.T) {
 	})
 }
 
-func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
+func TestSPAcceptsDERSignatureOnlyWhenConfigured(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P256())
 	test := NewIdentityProviderTest(t)
 	test.Config().SigningKeys[0].Signer = key
@@ -187,6 +187,10 @@ func TestSPAcceptsDERSignatureOnlyWithSignatureVerifier(t *testing.T) {
 	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: test.IDP.Metadata(context.Background())}
 	assert.ErrorContains(t, sp.validateSignature(parsed.Root().Copy()), "invalid ECDSA signature length")
 
+	sp.AcceptDERSignatures = true
+	assert.NoError(t, sp.validateSignature(parsed.Root().Copy()))
+
+	sp.AcceptDERSignatures = false
 	sp.SignatureVerifier = derSignatureVerifier{}
 	assert.NoError(t, sp.validateSignature(parsed.Root().Copy()))
 }

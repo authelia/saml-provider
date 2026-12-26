@@ -86,6 +86,28 @@ func TestOptionsAllowLongRelayState(t *testing.T) {
 	assert.True(t, DefaultServiceProvider(Options{AllowLongRelayState: true}).AllowLongRelayState)
 }
 
+func TestOptionsCompatibility(t *testing.T) {
+	testCases := []struct {
+		name        string
+		have        Options
+		unsigned    bool
+		acceptedDER bool
+	}{
+		{name: "ShouldBeStrictByDefault"},
+		{name: "ShouldAllowUnsignedLogoutResponse", have: Options{AllowUnsignedLogoutResponse: true}, unsigned: true},
+		{name: "ShouldAcceptDERSignatures", have: Options{AcceptDERSignatures: true}, acceptedDER: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual := DefaultServiceProvider(tc.have)
+
+			assert.Equal(t, tc.unsigned, actual.AllowUnsignedLogoutResponse)
+			assert.Equal(t, tc.acceptedDER, actual.AcceptDERSignatures)
+		})
+	}
+}
+
 type fixedRequestTracker struct {
 	RequestTracker
 	index string
