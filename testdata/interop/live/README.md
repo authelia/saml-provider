@@ -55,6 +55,14 @@ SAML_INTEROP_KEYCLOAK=http://127.0.0.1:18080 go test -count=1 -v -run '^TestInte
 `SAML_INTEROP_KEYCLOAK`. The administrator must be `admin` with the password `admin`. The tests make realms whose names
 start with `interop-`, and replace any that have those names.
 
+### SimpleSAMLphp
+
+`simplesamlphp.sh` builds an image with SimpleSAMLphp 2.5.6, from the release and the official image of PHP, and starts it on port 18081. The
+build downloads both. The variable is `SAML_INTEROP_SIMPLESAMLPHP`, without the path `/simplesaml`. SimpleSAMLphp is configured
+with PHP files and has no API for them, so `simplesamlphp/interop.php` adds one to the image. It has no authentication, and whoever reaches
+it can change the configuration, so the image is for these tests only, and they need it: another installation doesn't do. Each test replaces
+the whole configuration, so run one at a time.
+
 ## Adding a product
 
 Write `<product>.sh` in the same way as `keycloak.sh`: it names the product and the image, starts the containers with
