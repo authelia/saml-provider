@@ -15,6 +15,7 @@ import (
 	"authelia.com/provider/jose/jwt"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/rsakey"
 )
 
 // JWTSessionCodec implements SessionCoded to encode and decode Sessions from
@@ -188,6 +189,10 @@ func (a Attributes) Get(key string) string {
 }
 
 func signJWT(alg jose.SignatureAlgorithm, key crypto.Signer, claims any) (string, error) {
+	if err := rsakey.Check(key.Public()); err != nil {
+		return "", err
+	}
+
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: cryptosigner.Opaque(key)}, (&jose.SignerOptions{}).WithType("JWT"))
 	if err != nil {
 		return "", err
@@ -197,6 +202,10 @@ func signJWT(alg jose.SignatureAlgorithm, key crypto.Signer, claims any) (string
 }
 
 func verifyJWT(now time.Time, signed string, alg jose.SignatureAlgorithm, key crypto.Signer, audience, issuer string, dest any, claims *jwt.Claims) error {
+	if err := rsakey.Check(key.Public()); err != nil {
+		return err
+	}
+
 	token, err := jwt.ParseSigned(signed, []jose.SignatureAlgorithm{alg})
 	if err != nil {
 		return err

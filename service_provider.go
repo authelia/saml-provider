@@ -33,6 +33,7 @@ import (
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/rsakey"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -856,6 +857,10 @@ func signingCertsOf(keyDescriptors []KeyDescriptor) ([]*x509.Certificate, error)
 			return nil, err
 		}
 
+		if err = rsakey.Check(parsedCert.PublicKey); err != nil {
+			return nil, fmt.Errorf("cannot use certificate: %w", err)
+		}
+
 		certs[i] = parsedCert
 	}
 
@@ -903,6 +908,10 @@ func parseCert(x509Data string) (*x509.Certificate, error) {
 	parsedCert, err := x509.ParseCertificate(certBytes)
 	if err != nil {
 		return nil, fmt.Errorf("parse cert, cannot parse certificate: %w", err)
+	}
+
+	if err = rsakey.Check(parsedCert.PublicKey); err != nil {
+		return nil, fmt.Errorf("parse cert, cannot use certificate: %w", err)
 	}
 
 	return parsedCert, nil

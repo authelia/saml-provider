@@ -14,6 +14,8 @@ import (
 	"math/big"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/rsakey"
 )
 
 // RSA implements Encrypter and Decrypter using RSA public key encryption.
@@ -103,7 +105,8 @@ func decryptOAEP(e RSA, privKey crypto.Decrypter, ciphertext []byte) ([]byte, er
 	return privKey.Decrypt(nil, ciphertext, opts)
 }
 
-// rsaRecipient returns the RSA public key that recipient is, and the certificate that holds it if it is one.
+// rsaRecipient returns the RSA public key that recipient is, and the certificate that holds it if it is one. A key
+// longer than rsakey.MaximumSize is not encrypted to.
 func rsaRecipient(recipient interface{}) (*x509.Certificate, *rsa.PublicKey, error) {
 	switch k := recipient.(type) {
 	case *x509.Certificate:
@@ -116,10 +119,18 @@ func rsaRecipient(recipient interface{}) (*x509.Certificate, *rsa.PublicKey, err
 			return nil, nil, ErrIncorrectKeyType("x.509 certificate with an RSA public key")
 		}
 
+		if err := rsakey.Check(pubKey); err != nil {
+			return nil, nil, err
+		}
+
 		return k, pubKey, nil
 	case *rsa.PublicKey:
 		if k == nil || k.N == nil {
 			return nil, nil, ErrIncorrectKeyType("RSA public key")
+		}
+
+		if err := rsakey.Check(k); err != nil {
+			return nil, nil, err
 		}
 
 		return nil, k, nil

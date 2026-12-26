@@ -15,6 +15,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/base64binary"
+	"authelia.com/provider/saml/internal/rsakey"
 )
 
 // ErrAlgorithmNotImplemented is returned when encryption used is not
@@ -129,7 +130,8 @@ func getCiphertext(encryptedKey *etree.Element) ([]byte, error) {
 
 // validateRSAKeyIfPresent returns key as the RSA private key to decrypt encryptedKey with, and its public key. The
 // key is an *[rsa.PrivateKey], or any other [crypto.Decrypter] whose public key is an *[rsa.PublicKey], such as a
-// key in a hardware security module.
+// key in a hardware security module. A key longer than rsakey.MaximumSize is refused, as is a certificate of the
+// EncryptedKey which holds one.
 func validateRSAKeyIfPresent(key interface{}, encryptedKey *etree.Element) (crypto.Decrypter, error) {
 	// A nil *rsa.PrivateKey in the interface has no public key to ask for.
 	if nilKey, ok := key.(*rsa.PrivateKey); ok && nilKey == nil {
@@ -144,6 +146,10 @@ func validateRSAKeyIfPresent(key interface{}, encryptedKey *etree.Element) (cryp
 	rsaPubKey, ok := rsaKey.Public().(*rsa.PublicKey)
 	if !ok {
 		return nil, errors.New("expected key to be a *rsa.PrivateKey")
+	}
+
+	if err := rsakey.Check(rsaPubKey); err != nil {
+		return nil, err
 	}
 
 	// extract and verify that the public key matches the certificate
@@ -169,6 +175,10 @@ func validateRSAKeyIfPresent(key interface{}, encryptedKey *etree.Element) (cryp
 		pubKey, ok := cert.PublicKey.(*rsa.PublicKey)
 		if !ok {
 			return nil, fmt.Errorf("expected certificate to be an *rsa.PublicKey")
+		}
+
+		if err = rsakey.Check(pubKey); err != nil {
+			return nil, err
 		}
 
 		if rsaPubKey.N.Cmp(pubKey.N) != 0 || rsaPubKey.E != pubKey.E {

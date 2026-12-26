@@ -37,6 +37,7 @@ import (
 
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/rsakey"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -936,8 +937,13 @@ func (idp *IdentityProvider) checkEntityID(ctx context.Context) error {
 }
 
 // checkSigningKeySize returns an error if public is an ECDSA key on a curve of fewer than 256 bits, such as
-// P-224, which SAML2Int SDP-MD07 does not allow. The size of an RSA key is not checked.
+// P-224, which SAML2Int SDP-MD07 does not allow, or an RSA key longer than MaximumRSAKeySize. An RSA key is not
+// checked for being too short.
 func checkSigningKeySize(public crypto.PublicKey) error {
+	if err := rsakey.Check(public); err != nil {
+		return fmt.Errorf("the signing key of the identity provider can't be used: %w", err)
+	}
+
 	if key, ok := public.(*ecdsa.PublicKey); ok && key.Curve != nil {
 		if size := key.Curve.Params().BitSize; size < minimumECKeySize {
 			return fmt.Errorf("the ECDSA signing key of the identity provider has %d bits, which is shorter than %d bits", size, minimumECKeySize)
@@ -3491,7 +3497,7 @@ func hasKeyUsageExtension(cert *x509.Certificate) bool {
 }
 
 // DefaultEncryptionKeyEnforcer is the default EncryptionKeyEnforcer. With no options set it refuses an RSA key
-// shorter than DefaultMinimumRSAKeySize, an elliptic curve key on a curve of fewer than DefaultMinimumECKeySize
+// shorter than DefaultMinimumRSAKeySize or, whatever is set, longer than MaximumRSAKeySize, an elliptic curve key on a curve of fewer than DefaultMinimumECKeySize
 // bits, and a certificate which is expired or not yet valid at the time of the request, allowing the MaxClockSkew
 // of the identity provider either way, or which has a KeyUsage extension that doesn't assert keyEncipherment for an
 // RSA or ML-KEM key or keyAgreement for an elliptic curve key. A certificate without a KeyUsage extension is not restricted, as RFC 5280
@@ -3578,6 +3584,10 @@ func (e DefaultEncryptionKeyEnforcer) enforceRSAKey(public *rsa.PublicKey, cert 
 
 	if size := public.N.BitLen(); size < minimum {
 		return fmt.Errorf("the RSA key is %d-bit, shorter than the minimum of %d bits", size, minimum)
+	}
+
+	if err := rsakey.Check(public); err != nil {
+		return err
 	}
 
 	// RFC 5280 §4.2.1.3: when the extension is present, keyEncipherment is asserted when the key is

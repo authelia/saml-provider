@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"authelia.com/provider/saml/internal/rsakey"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -871,6 +872,10 @@ func checkEncryptionKeyPair(cert *x509.Certificate, key crypto.PrivateKey, certi
 func checkRSAEncryptionKeyPair(cert *x509.Certificate, public *rsa.PublicKey, key crypto.PrivateKey, certificateField, keyField string) error {
 	if bits := public.N.BitLen(); bits < minimumEncryptionKeySize {
 		return fmt.Errorf("%s: the RSA key has %d bits, which is fewer than %d", certificateField, bits, minimumEncryptionKeySize)
+	}
+
+	if err := rsakey.Check(public); err != nil {
+		return fmt.Errorf("%s: %w", certificateField, err)
 	}
 
 	if !allowsKeyEncipherment(cert) {
