@@ -409,13 +409,57 @@ func TestReplayKey(t *testing.T) {
 	}
 }
 
+func TestMemoryReplayStoreWithClock(t *testing.T) {
+	now := testNow()
+
+	testCases := []struct {
+		name     string
+		have     Clock
+		expected int
+	}{
+		{
+			name:     "ShouldRecordForClockBeforeExpiry",
+			have:     FixedClock(now),
+			expected: 1,
+		},
+		{
+			name: "ShouldNotRecordForClockAfterExpiry",
+			have: FixedClock(now.Add(time.Hour)),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewMemoryReplayStore(4)
+			store.Clock = FixedClock(now.Add(-time.Hour))
+
+			view := store.WithClock(tc.have)
+
+			require.NoError(t, view.Consume(context.Background(), "key", now.Add(time.Minute)))
+
+			assert.Equal(t, tc.expected, store.Len())
+
+			_, principal := view.(PrincipalReplayStore)
+			_, serviceProvider := view.(ServiceProviderReplayStore)
+
+			assert.True(t, principal)
+			assert.True(t, serviceProvider)
+
+			if tc.expected != 0 {
+				assert.ErrorIs(t, store.Consume(context.Background(), "key", now.Add(time.Minute)), ErrReplayed)
+				assert.ErrorIs(t, view.Consume(context.Background(), "key", now.Add(time.Minute)), ErrReplayed)
+			}
+		})
+	}
+}
+
 func TestIdentityProviderDefaultReplayStore(t *testing.T) {
 	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
 
 	store := idp.replayStore(context.Background())
 	require.NotNil(t, store)
 	assert.True(t, store == idp.replayStore(context.Background()))
-	assert.Equal(t, store.(defaultReplayStore).store.capacity, DefaultMemoryReplayStoreCapacity)
+	assert.Equal(t, store.(clockedMemoryReplayStore).store.capacity, DefaultMemoryReplayStoreCapacity)
 
 	duplicate := *cloneIDP(idp)
 	assert.True(t, duplicate.replayStore(context.Background()) == store)
