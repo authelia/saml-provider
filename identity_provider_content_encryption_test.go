@@ -83,7 +83,7 @@ func TestSPOfThisLibraryReceivesAndDecryptsGCM(t *testing.T) {
 	el := encryptedAssertionFor(t, test, metadata.SPSSODescriptors[0].KeyDescriptors)
 	assert.Equal(t, aes128GCM, el.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
-	assertion, err := sp.decryptElement(context.Background(), el)
+	assertion, err := spDecryptElement(context.Background(), &sp, el)
 	require.NoError(t, err)
 	assert.Equal(t, sessionFor, assertion.FindElement("./Subject/NameID").Text())
 }

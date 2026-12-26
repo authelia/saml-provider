@@ -332,7 +332,7 @@ func (k *countingSPKey) Decrypt(rand io.Reader, msg []byte, opts crypto.Decrypte
 	return k.PrivateKey.Decrypt(rand, msg, opts)
 }
 
-func (sp *ServiceProvider) decryptElement(ctx context.Context, encryptedEl *etree.Element) (*etree.Element, error) {
+func spDecryptElement(ctx context.Context, sp *ServiceProvider, encryptedEl *etree.Element) (*etree.Element, error) {
 	decrypter, err := sp.elementDecrypter(ctx, true)
 	if err != nil {
 		return nil, err

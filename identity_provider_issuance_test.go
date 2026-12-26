@@ -670,7 +670,7 @@ func issuanceSignatures(t *testing.T, sp *ServiceProvider, responseEl *etree.Ele
 
 		encrypted = true
 
-		assertionEl, err = sp.decryptElement(context.Background(), encryptedEl)
+		assertionEl, err = spDecryptElement(context.Background(), sp, encryptedEl)
 		require.NoError(t, err)
 	}
 

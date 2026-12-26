@@ -319,7 +319,7 @@ func TestServeSLOWithoutPropagationInterfacesUnchanged(t *testing.T) {
 func TestServeSLOResponseUnknownState(t *testing.T) {
 	f := newPropagationFixture(t)
 
-	u, err := f.a.makeRedirectLogoutResponse(context.Background(), "id-unknown", "unknown-state")
+	u, err := spRedirectLogoutResponse(context.Background(), f.a, "id-unknown", "unknown-state")
 	require.NoError(t, err)
 
 	w := serveSLO(f.test, httptest.NewRequest(http.MethodGet, u.String(), nil))
@@ -804,7 +804,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 	var u *url.URL
 
 	if code.Value == StatusSuccess && code.StatusCode == nil {
-		u, err = sp.makeRedirectLogoutResponse(context.Background(), request.ID, relayState)
+		u, err = spRedirectLogoutResponse(context.Background(), sp, request.ID, relayState)
 		require.NoError(t, err)
 	} else {
 		response, err := sp.MakeLogoutResponse(context.Background(), sp.GetSLOBindingLocation(context.Background(), HTTPRedirectBinding), request.ID)

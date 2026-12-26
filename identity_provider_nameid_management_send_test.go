@@ -420,7 +420,7 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 	}
 
 	if newEncryptedID := verified.FindElement("./NewEncryptedID"); newEncryptedID != nil {
-		el, err := sp.decryptElement(context.Background(), newEncryptedID)
+		el, err := spDecryptElement(context.Background(), sp, newEncryptedID)
 		if err != nil {
 			return nil, err
 		}

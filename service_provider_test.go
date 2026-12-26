@@ -167,7 +167,7 @@ func TestSPCanProduceRedirectRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	redirectURL, err := s.makeRedirectAuthenticationRequest(context.Background(), "relayState")
+	redirectURL, err := spRedirectAuthenticationRequest(context.Background(), &s, "relayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(redirectURL)
@@ -184,7 +184,7 @@ func TestSPCanProducePostRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 0, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	form, err := s.makePostAuthenticationRequest(context.Background(), "relayState")
+	form, err := spPostAuthenticationRequest(context.Background(), &s, "relayState")
 	assert.NoError(t, err)
 	golden.Assert(t, string(form), t.Name()+"_form")
 }
@@ -203,7 +203,7 @@ func TestSPCanProduceSignedRequestRedirectBinding(t *testing.T) {
 			s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 			spConfig(&s).SignatureMethod = alg
 
-			redirectURL, err := s.makeRedirectAuthenticationRequest(context.Background(), "relayState")
+			redirectURL, err := spRedirectAuthenticationRequest(context.Background(), &s, "relayState")
 			require.NoError(t, err)
 			signed, signature := signedRedirectQuery(t, redirectURL.RawQuery)
 			assert.NoError(t, test.Certificate.CheckSignature(map[string]x509.SignatureAlgorithm{
@@ -231,7 +231,7 @@ func TestSPCanProduceSignedRequestPostBinding(t *testing.T) {
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 	spConfig(&s).SignatureMethod = dsig.RSASHA1SignatureMethod
 
-	htmlForm, err := s.makePostAuthenticationRequest(context.Background(), "relayState")
+	htmlForm, err := spPostAuthenticationRequest(context.Background(), &s, "relayState")
 	assert.NoError(t, err)
 
 	rgx := regexp.MustCompile(`\"SAMLRequest\" value=\"(.*?)\" /><input`)
@@ -249,7 +249,7 @@ func TestSPFailToProduceSignedRequestWithBogusSignatureMethod(t *testing.T) {
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 	spConfig(&s).SignatureMethod = "bogus"
 
-	_, err := s.makeRedirectAuthenticationRequest(context.Background(), "relayState")
+	_, err := spRedirectAuthenticationRequest(context.Background(), &s, "relayState")
 	assert.ErrorContains(t, err, "invalid signing method bogus")
 }
 
@@ -258,7 +258,7 @@ func TestSPCanProducePostLogoutRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 0, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	form, err := s.makePostLogoutRequest(context.Background(), "ros@octolabs.io", "relayState")
+	form, err := spPostLogoutRequest(context.Background(), &s, "ros@octolabs.io", "relayState")
 	assert.NoError(t, err)
 	golden.Assert(t, string(form), t.Name()+"_form")
 }
@@ -268,7 +268,7 @@ func TestSPCanProduceRedirectLogoutRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	redirectURL, err := s.makeRedirectLogoutRequest(context.Background(), "ross@octolabs.io", "relayState")
+	redirectURL, err := spRedirectLogoutRequest(context.Background(), &s, "ross@octolabs.io", "relayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(redirectURL)
@@ -285,7 +285,7 @@ func TestSPCanProducePostLogoutResponse(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 0, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	form, err := s.makePostLogoutResponse(context.Background(), "id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
+	form, err := spPostLogoutResponse(context.Background(), &s, "id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
 	assert.NoError(t, err)
 	golden.Assert(t, string(form), t.Name()+"_form")
 }
@@ -295,7 +295,7 @@ func TestSPCanProduceRedirectLogoutResponse(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	redirectURL, err := s.makeRedirectLogoutResponse(context.Background(), "id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
+	redirectURL, err := spRedirectLogoutResponse(context.Background(), &s, "id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
 	assert.NoError(t, err)
 
 	decodedResponse, err := testsaml.ParseRedirectResponse(redirectURL)
@@ -794,7 +794,7 @@ func TestSPInvalidAssertions(t *testing.T) {
 		doc := etree.NewDocument()
 		assert.NoError(t, doc.ReadFromBytes(test.SamlResponse))
 		encryptedEL := doc.Root().FindElement("//EncryptedAssertion")
-		assertionEl, err := s.decryptElement(context.Background(), encryptedEL)
+		assertionEl, err := spDecryptElement(context.Background(), &s, encryptedEL)
 		assert.NoError(t, err)
 
 		doc = etree.NewDocument()
@@ -1030,7 +1030,7 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromBytes(test.SamlResponse))
-			assertionEl, err := s.decryptElement(context.Background(), doc.Root().FindElement("//EncryptedAssertion"))
+			assertionEl, err := spDecryptElement(context.Background(), &s, doc.Root().FindElement("//EncryptedAssertion"))
 			require.NoError(t, err)
 
 			doc = etree.NewDocument()
@@ -1167,7 +1167,7 @@ func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromBytes(test.SamlResponse))
-			assertionEl, err := s.decryptElement(context.Background(), doc.Root().FindElement("//EncryptedAssertion"))
+			assertionEl, err := spDecryptElement(context.Background(), &s, doc.Root().FindElement("//EncryptedAssertion"))
 			require.NoError(t, err)
 
 			doc = etree.NewDocument()
@@ -1895,7 +1895,7 @@ func withGCMEncryptedAssertions(t *testing.T, response []byte, key *rsa.PrivateK
 	encrypter.BlockCipher = xmlenc.AES128GCM
 
 	for _, encryptedEl := range doc.Root().FindElements("./EncryptedAssertion") {
-		assertionEl, err := sp.decryptElement(context.Background(), encryptedEl)
+		assertionEl, err := spDecryptElement(context.Background(), &sp, encryptedEl)
 		require.NoError(t, err)
 
 		reencrypted, err := (&elementEncrypter{certificate: cert, encrypter: encrypter}).encrypt("EncryptedAssertion", assertionEl)
@@ -2011,7 +2011,7 @@ func newTestAssertion(t *testing.T) (*ServiceProvider, *Assertion) {
 
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(test.SamlResponse))
-	assertionEl, err := s.decryptElement(context.Background(), doc.Root().FindElement("//EncryptedAssertion"))
+	assertionEl, err := spDecryptElement(context.Background(), s, doc.Root().FindElement("//EncryptedAssertion"))
 	require.NoError(t, err)
 
 	doc = etree.NewDocument()
@@ -2039,7 +2039,7 @@ func cloneSP(sp *ServiceProvider) *ServiceProvider {
 	return NewServiceProvider(&store, &config)
 }
 
-func (sp *ServiceProvider) makeRedirectAuthenticationRequest(ctx context.Context, relayState string) (*url.URL, error) {
+func spRedirectAuthenticationRequest(ctx context.Context, sp *ServiceProvider, relayState string) (*url.URL, error) {
 	req, err := sp.MakeAuthenticationRequestForBinding(ctx, HTTPRedirectBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
@@ -2048,7 +2048,7 @@ func (sp *ServiceProvider) makeRedirectAuthenticationRequest(ctx context.Context
 	return sp.RedirectURL(ctx, req, relayState)
 }
 
-func (sp *ServiceProvider) makePostAuthenticationRequest(ctx context.Context, relayState string) ([]byte, error) {
+func spPostAuthenticationRequest(ctx context.Context, sp *ServiceProvider, relayState string) ([]byte, error) {
 	req, err := sp.MakeAuthenticationRequestForBinding(ctx, HTTPPostBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
@@ -2057,7 +2057,7 @@ func (sp *ServiceProvider) makePostAuthenticationRequest(ctx context.Context, re
 	return sp.PostForm(ctx, req, relayState, "")
 }
 
-func (sp *ServiceProvider) makePostSimpleSignAuthenticationRequest(ctx context.Context, relayState string) ([]byte, error) {
+func spPostSimpleSignAuthenticationRequest(ctx context.Context, sp *ServiceProvider, relayState string) ([]byte, error) {
 	req, err := sp.MakeAuthenticationRequestForBinding(ctx, HTTPPostSimpleSignBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
@@ -2066,7 +2066,7 @@ func (sp *ServiceProvider) makePostSimpleSignAuthenticationRequest(ctx context.C
 	return sp.PostSimpleSignForm(ctx, req, relayState, "")
 }
 
-func (sp *ServiceProvider) makeRedirectLogoutRequest(ctx context.Context, nameID, relayState string) (*url.URL, error) {
+func spRedirectLogoutRequest(ctx context.Context, sp *ServiceProvider, nameID, relayState string) (*url.URL, error) {
 	req, err := sp.MakeLogoutRequestForBinding(ctx, HTTPRedirectBinding, nameID)
 	if err != nil {
 		return nil, err
@@ -2075,7 +2075,7 @@ func (sp *ServiceProvider) makeRedirectLogoutRequest(ctx context.Context, nameID
 	return sp.RedirectURL(ctx, req, relayState)
 }
 
-func (sp *ServiceProvider) makePostLogoutRequest(ctx context.Context, nameID, relayState string) ([]byte, error) {
+func spPostLogoutRequest(ctx context.Context, sp *ServiceProvider, nameID, relayState string) ([]byte, error) {
 	req, err := sp.MakeLogoutRequestForBinding(ctx, HTTPPostBinding, nameID)
 	if err != nil {
 		return nil, err
@@ -2084,7 +2084,7 @@ func (sp *ServiceProvider) makePostLogoutRequest(ctx context.Context, nameID, re
 	return sp.PostForm(ctx, req, relayState, "")
 }
 
-func (sp *ServiceProvider) makePostSimpleSignLogoutRequest(ctx context.Context, nameID, relayState string) ([]byte, error) {
+func spPostSimpleSignLogoutRequest(ctx context.Context, sp *ServiceProvider, nameID, relayState string) ([]byte, error) {
 	req, err := sp.MakeLogoutRequestForBinding(ctx, HTTPPostSimpleSignBinding, nameID)
 	if err != nil {
 		return nil, err
@@ -2093,7 +2093,7 @@ func (sp *ServiceProvider) makePostSimpleSignLogoutRequest(ctx context.Context, 
 	return sp.PostSimpleSignForm(ctx, req, relayState, "")
 }
 
-func (sp *ServiceProvider) makeRedirectLogoutResponse(ctx context.Context, logoutRequestID, relayState string) (*url.URL, error) {
+func spRedirectLogoutResponse(ctx context.Context, sp *ServiceProvider, logoutRequestID, relayState string) (*url.URL, error) {
 	resp, err := sp.MakeLogoutResponseForBinding(ctx, HTTPRedirectBinding, logoutRequestID)
 	if err != nil {
 		return nil, err
@@ -2102,7 +2102,7 @@ func (sp *ServiceProvider) makeRedirectLogoutResponse(ctx context.Context, logou
 	return sp.RedirectURL(ctx, resp, relayState)
 }
 
-func (sp *ServiceProvider) makePostLogoutResponse(ctx context.Context, logoutRequestID, relayState string) ([]byte, error) {
+func spPostLogoutResponse(ctx context.Context, sp *ServiceProvider, logoutRequestID, relayState string) ([]byte, error) {
 	resp, err := sp.MakeLogoutResponseForBinding(ctx, HTTPPostBinding, logoutRequestID)
 	if err != nil {
 		return nil, err
@@ -2111,7 +2111,7 @@ func (sp *ServiceProvider) makePostLogoutResponse(ctx context.Context, logoutReq
 	return sp.PostForm(ctx, resp, relayState, "")
 }
 
-func (sp *ServiceProvider) makePostSimpleSignLogoutResponse(ctx context.Context, logoutRequestID, relayState string) ([]byte, error) {
+func spPostSimpleSignLogoutResponse(ctx context.Context, sp *ServiceProvider, logoutRequestID, relayState string) ([]byte, error) {
 	resp, err := sp.MakeLogoutResponseForBinding(ctx, HTTPPostSimpleSignBinding, logoutRequestID)
 	if err != nil {
 		return nil, err

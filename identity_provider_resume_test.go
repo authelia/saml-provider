@@ -24,7 +24,7 @@ func TestResumeFormValues(t *testing.T) {
 		},
 	}
 
-	requestURL, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
+	requestURL, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "ThisIsTheRelayState")
 	require.NoError(t, err)
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)

@@ -517,7 +517,7 @@ func sentAssertionElement(t *testing.T, test *IdentityProviderTest, body string)
 	encryptedAssertion := doc.Root().FindElement("./EncryptedAssertion")
 	require.True(t, encryptedAssertion != nil, "the assertion is not encrypted: %s", body)
 
-	el, err := test.SP.decryptElement(context.Background(), encryptedAssertion)
+	el, err := spDecryptElement(context.Background(), &test.SP, encryptedAssertion)
 	require.NoError(t, err)
 
 	return el

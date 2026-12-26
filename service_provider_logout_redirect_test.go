@@ -40,10 +40,10 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 		redirect  func(*ServiceProvider) (*url.URL, error)
 	}{
 		"request": {"SAMLRequest", func(s *ServiceProvider) (*url.URL, error) {
-			return s.makeRedirectLogoutRequest(context.Background(), "alice", "relay state&more")
+			return spRedirectLogoutRequest(context.Background(), s, "alice", "relay state&more")
 		}},
 		"response": {"SAMLResponse", func(s *ServiceProvider) (*url.URL, error) {
-			return s.makeRedirectLogoutResponse(context.Background(), "id-request", "relay state&more")
+			return spRedirectLogoutResponse(context.Background(), s, "id-request", "relay state&more")
 		}},
 	}
 	decode := func(t *testing.T, parameter string, u *url.URL) []byte {

@@ -1349,24 +1349,24 @@ const (
 
 var messagesToTheIDP = map[string]func(*ServiceProvider) (string, error){
 	"AuthnRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.makeRedirectAuthenticationRequest(context.Background(), "relay"))
+		return redirectString(spRedirectAuthenticationRequest(context.Background(), sp, "relay"))
 	},
 	"AuthnRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.makePostAuthenticationRequest(context.Background(), "relay")
+		form, err := spPostAuthenticationRequest(context.Background(), sp, "relay")
 		return string(form), err
 	},
 	"LogoutRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.makeRedirectLogoutRequest(context.Background(), "alice", "relay"))
+		return redirectString(spRedirectLogoutRequest(context.Background(), sp, "alice", "relay"))
 	},
 	"LogoutRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.makePostLogoutRequest(context.Background(), "alice", "relay")
+		form, err := spPostLogoutRequest(context.Background(), sp, "alice", "relay")
 		return string(form), err
 	},
 	"LogoutResponse on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.makeRedirectLogoutResponse(context.Background(), "id-request", "relay"))
+		return redirectString(spRedirectLogoutResponse(context.Background(), sp, "id-request", "relay"))
 	},
 	"LogoutResponse on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.makePostLogoutResponse(context.Background(), "id-request", "relay")
+		form, err := spPostLogoutResponse(context.Background(), sp, "id-request", "relay")
 		return string(form), err
 	},
 }

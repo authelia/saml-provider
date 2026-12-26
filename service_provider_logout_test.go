@@ -380,7 +380,7 @@ func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 				assert.True(t, strings.HasPrefix(w.Header().Get("Location"), location+"?"))
 			}
 
-			redirect, err := test.SP.makeRedirectLogoutResponse(context.Background(), "id-request", "")
+			redirect, err := spRedirectLogoutResponse(context.Background(), &test.SP, "id-request", "")
 			if tc.binding == HTTPRedirectBinding {
 				require.NoError(t, err)
 				assert.True(t, strings.HasPrefix(redirect.String(), location+"?"))

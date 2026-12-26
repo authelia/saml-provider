@@ -1096,7 +1096,7 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 	posted, response := postedResponse(t, w.Body.String())
 	require.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 
-	assertionEl, err := f.test.SP.decryptElement(context.Background(), posted.FindElement("//EncryptedAssertion"))
+	assertionEl, err := spDecryptElement(context.Background(), &f.test.SP, posted.FindElement("//EncryptedAssertion"))
 	require.NoError(t, err)
 
 	id := assertionEl.SelectAttrValue("ID", "")
@@ -1611,7 +1611,7 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 		case "EncryptedAssertion":
 			out.Encrypted++
 
-			assertionEl, err = sp.decryptElement(context.Background(), child)
+			assertionEl, err = spDecryptElement(context.Background(), sp, child)
 			require.NoError(t, err)
 		default:
 			t.Fatalf("unexpected %s in the response", child.Tag)

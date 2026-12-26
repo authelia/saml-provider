@@ -303,7 +303,7 @@ func TestIssuanceEncryptionOfParts(t *testing.T) {
 	for _, encryptedAttribute := range encryptedAttributes {
 		assert.Equal(t, issuanceEncryptionOf(t, encryptedAttribute), issuanceLegacyEncrypted)
 
-		_, err = test.SP.decryptElement(context.Background(), reparse(t, encryptedAttribute))
+		_, err = spDecryptElement(context.Background(), &test.SP, reparse(t, encryptedAttribute))
 		assert.NoError(t, err)
 	}
 
@@ -324,7 +324,7 @@ func TestIssuanceEncryptionArtifact(t *testing.T) {
 		encryptedAssertion := envelope.FindElement("./Body/ArtifactResponse/Response/EncryptedAssertion")
 		assert.Equal(t, issuanceEncryptionOf(t, encryptedAssertion), issuanceLegacyEncrypted)
 
-		_, err := test.SP.decryptElement(context.Background(), reparse(t, encryptedAssertion))
+		_, err := spDecryptElement(context.Background(), &test.SP, reparse(t, encryptedAssertion))
 		assert.NoError(t, err)
 	})
 
@@ -784,7 +784,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		require.True(t, len(encryptedAttributes) > 0)
 
 		for _, encryptedAttribute := range encryptedAttributes {
-			_, err := test.SP.decryptElement(context.Background(), reparse(t, encryptedAttribute))
+			_, err := spDecryptElement(context.Background(), &test.SP, reparse(t, encryptedAttribute))
 			assert.NoError(t, err)
 		}
 
