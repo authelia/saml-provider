@@ -2519,10 +2519,8 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 				AuthnInstant:        RelaxedTime{Time: session.CreateTime},
 				SessionIndex:        session.Index,
 				SessionNotOnOrAfter: sessionNotOnOrAfter,
-				SubjectLocality: &SubjectLocality{
-					Address: address,
-				},
-				AuthnContext: sessionAuthnContext(session),
+				SubjectLocality:     subjectLocality(address),
+				AuthnContext:        sessionAuthnContext(session),
 			},
 		},
 	}
@@ -2824,6 +2822,16 @@ func clientAddress(r *http.Request, session *Session) string {
 
 	// SAMLCore §2.4.1.2 has an IPv4 address in dotted decimal, and not as ::ffff:192.0.2.1.
 	return ip.Unmap().WithZone("").String()
+}
+
+// subjectLocality returns the SubjectLocality of address, or nil if there is none: both attributes of the element are
+// optional (SAMLCore §2.7.2.1), but it says nothing without one, and OpenSAML refuses an assertion that has one so.
+func subjectLocality(address string) *SubjectLocality {
+	if address == "" {
+		return nil
+	}
+
+	return &SubjectLocality{Address: address}
 }
 
 // MakeAssertionEl sets `AssertionEl` to a signed, possibly encrypted, version of `Assertion`. The assertion is

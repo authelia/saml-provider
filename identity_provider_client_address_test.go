@@ -59,7 +59,13 @@ func assertedAddresses(t *testing.T, remoteAddr string, session *Session) (strin
 	require.Len(t, confirmations, 1)
 	require.NotNil(t, confirmations[0].SubjectConfirmationData)
 	require.Len(t, req.Assertion.AuthnStatements, 1)
-	require.NotNil(t, req.Assertion.AuthnStatements[0].SubjectLocality)
 
-	return confirmations[0].SubjectConfirmationData.Address, req.Assertion.AuthnStatements[0].SubjectLocality.Address
+	locality := req.Assertion.AuthnStatements[0].SubjectLocality
+	if locality == nil {
+		return confirmations[0].SubjectConfirmationData.Address, ""
+	}
+
+	require.NotEmpty(t, locality.Address, "a SubjectLocality without an address must be omitted")
+
+	return confirmations[0].SubjectConfirmationData.Address, locality.Address
 }
