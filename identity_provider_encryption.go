@@ -91,11 +91,32 @@ func (policy *encryptionPolicy) allowsKeyEncapsulation(algorithm string) bool {
 	return slices.Contains(policy.keyEncapsulations, algorithm) && slices.ContainsFunc(policy.content, isMLKEMContentEncryption)
 }
 
-// allowsKeyEncapsulation returns whether what the issuance chooses, if it chooses anything, is what is encrypted with to
-// an ML-KEM key of the algorithm.
-func (issuance Issuance) allowsKeyEncapsulation(algorithm string) bool {
-	return (issuance.KeyTransportMethod == "" || issuance.KeyTransportMethod == algorithm) &&
-		(issuance.ContentEncryptionMethod == "" || issuance.ContentEncryptionMethod == xmlenc.AES256GCM.Algorithm())
+// encryptionChoice is the algorithms that are chosen for one that is encrypted to, where an empty one is not chosen:
+// those of an Issuance, for what the identity provider encrypts, and none, for what the service provider does.
+type encryptionChoice struct {
+	ContentEncryptionMethod  string
+	KeyTransportMethod       string
+	KeyWrapMethod            string
+	KeyTransportDigestMethod string
+	KeyTransportMGF          string
+}
+
+// encryptionChoiceOf returns the algorithms that issuance chooses to encrypt with.
+func encryptionChoiceOf(issuance Issuance) encryptionChoice {
+	return encryptionChoice{
+		ContentEncryptionMethod:  issuance.ContentEncryptionMethod,
+		KeyTransportMethod:       issuance.KeyTransportMethod,
+		KeyWrapMethod:            issuance.KeyWrapMethod,
+		KeyTransportDigestMethod: issuance.KeyTransportDigestMethod,
+		KeyTransportMGF:          issuance.KeyTransportMGF,
+	}
+}
+
+// allowsKeyEncapsulation returns whether what is chosen, if anything is, is what is encrypted with to an ML-KEM key of
+// the algorithm.
+func (choice encryptionChoice) allowsKeyEncapsulation(algorithm string) bool {
+	return (choice.KeyTransportMethod == "" || choice.KeyTransportMethod == algorithm) &&
+		(choice.ContentEncryptionMethod == "" || choice.ContentEncryptionMethod == xmlenc.AES256GCM.Algorithm())
 }
 
 // isMLKEMContentEncryption returns whether cipher is the one that content is encrypted with for an ML-KEM key.
@@ -233,7 +254,7 @@ func (req *IdpAuthnRequest) assertionEncrypter(issuance Issuance, key crypto.Pub
 		methods = keyDescriptor.EncryptionMethods
 	}
 
-	encrypter, err := policy.encrypterFor(methods, issuance, key)
+	encrypter, err := policy.encrypterFor(methods, encryptionChoiceOf(issuance), key)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", req.serviceProviderMetadata.EntityID, err)
 	}
@@ -242,25 +263,25 @@ func (req *IdpAuthnRequest) assertionEncrypter(issuance Issuance, key crypto.Pub
 }
 
 // encrypterFor returns the encrypter for key, whose KeyDescriptor lists methods, with the content encryption, the
-// key transport and the key wrap that issuance chooses, and those that it doesn't choose negotiated from methods
+// key transport and the key wrap that choice has, and those that it doesn't choose negotiated from methods
 // as encrypter does. A key transport is used for an RSA key, ECDH-ES with a key wrap for an elliptic curve key, and key
 // encapsulation for an ML-KEM key.
-// It returns an error if what issuance chooses is not supported, the policy doesn't allow it, or it can't be used
-// with the key. A nil key checks only what issuance chooses.
-func (policy *encryptionPolicy) encrypterFor(methods []EncryptionMethod, issuance Issuance, key crypto.PublicKey) (xmlenc.Encrypter, error) {
+// It returns an error if what choice has is not supported, the policy doesn't allow it, or it can't be used
+// with the key. A nil key checks only what choice has.
+func (policy *encryptionPolicy) encrypterFor(methods []EncryptionMethod, choice encryptionChoice, key crypto.PublicKey) (xmlenc.Encrypter, error) {
 	// Every choice is checked before anything is negotiated, so that what is refused doesn't depend on the
 	// metadata of the service provider or the type of its key.
-	chosen, err := policy.chosenEncryption(issuance)
+	chosen, err := policy.chosenEncryption(choice)
 	if err != nil {
 		return nil, err
 	}
 
 	if algorithm, ok := xmlenc.MLKEMAlgorithm(key); ok {
-		return policy.keyEncapsulation(methods, issuance, algorithm)
+		return policy.keyEncapsulation(methods, choice, algorithm)
 	}
 
-	if key != nil && slices.Contains(mlkemAlgorithms, issuance.KeyTransportMethod) {
-		return nil, fmt.Errorf("the key encapsulation method %q needs an ML-KEM key", issuance.KeyTransportMethod)
+	if key != nil && slices.Contains(mlkemAlgorithms, choice.KeyTransportMethod) {
+		return nil, fmt.Errorf("the key encapsulation method %q needs an ML-KEM key", choice.KeyTransportMethod)
 	}
 
 	content := chosen.content
@@ -270,12 +291,12 @@ func (policy *encryptionPolicy) encrypterFor(methods []EncryptionMethod, issuanc
 		}
 	}
 
-	agreement := issuance.KeyTransportMethod == algorithmECDHES
+	agreement := choice.KeyTransportMethod == algorithmECDHES
 
 	switch key.(type) {
 	case *ecdsa.PublicKey:
-		if issuance.KeyTransportMethod != "" && !agreement {
-			return nil, fmt.Errorf("the key transport method %q can't encrypt to an elliptic curve key", issuance.KeyTransportMethod)
+		if choice.KeyTransportMethod != "" && !agreement {
+			return nil, fmt.Errorf("the key transport method %q can't encrypt to an elliptic curve key", choice.KeyTransportMethod)
 		}
 
 		return policy.keyAgreement(methods, agreement, content, chosen.keyWrap)
@@ -303,14 +324,14 @@ func (policy *encryptionPolicy) encrypterFor(methods []EncryptionMethod, issuanc
 }
 
 // keyEncapsulation returns the encrypter for an ML-KEM key of the algorithm, whose KeyDescriptor lists methods. It has no
-// choice of algorithms, so it returns an error if issuance chooses others, if the policy doesn't allow them, or if methods
+// choice of algorithms, so it returns an error if choice has others, if the policy doesn't allow them, or if methods
 // lists some of their type but not them (Metadata Profile for Algorithm Support §2.5).
-func (policy *encryptionPolicy) keyEncapsulation(methods []EncryptionMethod, issuance Issuance, algorithm string) (xmlenc.Encrypter, error) {
+func (policy *encryptionPolicy) keyEncapsulation(methods []EncryptionMethod, choice encryptionChoice, algorithm string) (xmlenc.Encrypter, error) {
 	content := xmlenc.AES256GCM.Algorithm()
 
-	if !issuance.allowsKeyEncapsulation(algorithm) {
+	if !choice.allowsKeyEncapsulation(algorithm) {
 		return nil, fmt.Errorf("the key transport method %q and content encryption method %q can't encrypt to an ML-KEM key, which needs %q and %q",
-			issuance.KeyTransportMethod, issuance.ContentEncryptionMethod, algorithm, content)
+			choice.KeyTransportMethod, choice.ContentEncryptionMethod, algorithm, content)
 	}
 
 	if !policy.allowsKeyEncapsulation(algorithm) {
@@ -343,58 +364,58 @@ type chosenEncryption struct {
 	keyTransport *xmlenc.RSA
 }
 
-// chosenEncryption returns the algorithms that issuance chooses, or an error which says what of them is not
+// chosenEncryption returns the algorithms that choice has, or an error which says what of them is not
 // supported or not allowed.
-func (policy *encryptionPolicy) chosenEncryption(issuance Issuance) (chosen chosenEncryption, err error) {
-	if issuance.ContentEncryptionMethod != "" {
-		if chosen.content, err = policy.chosenContentEncryption(issuance.ContentEncryptionMethod); err != nil {
+func (policy *encryptionPolicy) chosenEncryption(choice encryptionChoice) (chosen chosenEncryption, err error) {
+	if choice.ContentEncryptionMethod != "" {
+		if chosen.content, err = policy.chosenContentEncryption(choice.ContentEncryptionMethod); err != nil {
 			return chosen, err
 		}
 	}
 
-	if issuance.KeyWrapMethod != "" {
-		if chosen.keyWrap, err = policy.chosenKeyWrap(issuance.KeyWrapMethod); err != nil {
+	if choice.KeyWrapMethod != "" {
+		if chosen.keyWrap, err = policy.chosenKeyWrap(choice.KeyWrapMethod); err != nil {
 			return chosen, err
 		}
 	}
 
-	if issuance.KeyTransportMethod == algorithmECDHES && (issuance.KeyTransportDigestMethod != "" || issuance.KeyTransportMGF != "") {
+	if choice.KeyTransportMethod == algorithmECDHES && (choice.KeyTransportDigestMethod != "" || choice.KeyTransportMGF != "") {
 		return chosen, fmt.Errorf("the key agreement method %q has no KeyTransportDigestMethod or KeyTransportMGF", algorithmECDHES)
 	}
 
-	if slices.Contains(mlkemAlgorithms, issuance.KeyTransportMethod) {
-		if issuance.KeyTransportDigestMethod != "" || issuance.KeyTransportMGF != "" {
-			return chosen, fmt.Errorf("the key encapsulation method %q has no KeyTransportDigestMethod or KeyTransportMGF", issuance.KeyTransportMethod)
+	if slices.Contains(mlkemAlgorithms, choice.KeyTransportMethod) {
+		if choice.KeyTransportDigestMethod != "" || choice.KeyTransportMGF != "" {
+			return chosen, fmt.Errorf("the key encapsulation method %q has no KeyTransportDigestMethod or KeyTransportMGF", choice.KeyTransportMethod)
 		}
 
-		if !policy.allowsKeyEncapsulation(issuance.KeyTransportMethod) {
+		if !policy.allowsKeyEncapsulation(choice.KeyTransportMethod) {
 			return chosen, fmt.Errorf("the key encapsulation method %q is not one of IdentityProviderConfig.KeyTransportMethods, or its content encryption %q not one of ContentEncryptionMethods",
-				issuance.KeyTransportMethod, xmlenc.AES256GCM.Algorithm())
+				choice.KeyTransportMethod, xmlenc.AES256GCM.Algorithm())
 		}
 
 		return chosen, nil
 	}
 
-	chosen.keyTransport, err = policy.chosenRSAKeyTransport(issuance)
+	chosen.keyTransport, err = policy.chosenRSAKeyTransport(choice)
 
 	return chosen, err
 }
 
-// chosenRSAKeyTransport returns the encrypter for the RSA key transport that issuance chooses, nil if it chooses
+// chosenRSAKeyTransport returns the encrypter for the RSA key transport that choice has, nil if it has
 // none or ECDH-ES, or an error which says what of it is not supported or not allowed.
-func (policy *encryptionPolicy) chosenRSAKeyTransport(issuance Issuance) (*xmlenc.RSA, error) {
-	switch issuance.KeyTransportMethod {
+func (policy *encryptionPolicy) chosenRSAKeyTransport(choice encryptionChoice) (*xmlenc.RSA, error) {
+	switch choice.KeyTransportMethod {
 	case algorithmECDHES:
 		return nil, nil
 	case "":
-		if issuance.KeyTransportDigestMethod != "" || issuance.KeyTransportMGF != "" {
+		if choice.KeyTransportDigestMethod != "" || choice.KeyTransportMGF != "" {
 			return nil, errors.New("a KeyTransportDigestMethod or KeyTransportMGF without a KeyTransportMethod")
 		}
 
 		return nil, nil
 	}
 
-	encrypter, err := policy.chosenKeyTransport(issuance)
+	encrypter, err := policy.chosenKeyTransport(choice)
 	if err != nil {
 		return nil, err
 	}
@@ -484,10 +505,10 @@ func (policy *encryptionPolicy) chosenContentEncryption(algorithm string) (xmlen
 	return nil, fmt.Errorf("the content encryption method %q is not one of IdentityProviderConfig.ContentEncryptionMethods", algorithm)
 }
 
-// chosenKeyTransport returns an encrypter for the key transport of issuance, which is read as the EncryptionMethod
+// chosenKeyTransport returns an encrypter for the key transport of choice, which is read as the EncryptionMethod
 // of a key that names the same is, or an error which says what of it is not supported or not allowed.
-func (policy *encryptionPolicy) chosenKeyTransport(issuance Issuance) (xmlenc.RSA, error) {
-	method := EncryptionMethod{Algorithm: issuance.KeyTransportMethod}
+func (policy *encryptionPolicy) chosenKeyTransport(choice encryptionChoice) (xmlenc.RSA, error) {
+	method := EncryptionMethod{Algorithm: choice.KeyTransportMethod}
 
 	if !slices.Contains(keyTransportAlgorithms, method.Algorithm) {
 		return xmlenc.RSA{}, fmt.Errorf("unsupported key transport method %q", method.Algorithm)
@@ -499,8 +520,8 @@ func (policy *encryptionPolicy) chosenKeyTransport(issuance Issuance) (xmlenc.RS
 
 	digestAlgorithm := keyTransportDigests[0].method.Algorithm()
 
-	if issuance.KeyTransportDigestMethod != "" {
-		digestAlgorithm = issuance.KeyTransportDigestMethod
+	if choice.KeyTransportDigestMethod != "" {
+		digestAlgorithm = choice.KeyTransportDigestMethod
 		method.DigestMethod = &DigestMethod{Algorithm: digestAlgorithm}
 	}
 
@@ -514,8 +535,8 @@ func (policy *encryptionPolicy) chosenKeyTransport(issuance Issuance) (xmlenc.RS
 
 	mgfAlgorithm := keyTransportDigests[0].mgf
 
-	if issuance.KeyTransportMGF != "" {
-		mgfAlgorithm = issuance.KeyTransportMGF
+	if choice.KeyTransportMGF != "" {
+		mgfAlgorithm = choice.KeyTransportMGF
 		method.MGF = &MGF{Algorithm: mgfAlgorithm}
 	}
 

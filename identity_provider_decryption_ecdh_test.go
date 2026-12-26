@@ -391,7 +391,7 @@ func encrypterToIDPKey(t *testing.T, test *IdentityProviderTest, cert *x509.Cert
 	policy, err := test.IDP.encryptionPolicy(context.Background())
 	require.NoError(t, err)
 
-	encrypter, err := policy.encrypterFor(nil, Issuance{}, cert.PublicKey)
+	encrypter, err := policy.encrypterFor(nil, encryptionChoice{}, cert.PublicKey)
 	require.NoError(t, err)
 
 	return &elementEncrypter{certificate: cert, publicKey: cert.PublicKey, encrypter: encrypter, recipient: test.IDP.entityID(context.Background())}

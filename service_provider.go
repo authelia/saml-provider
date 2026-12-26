@@ -1673,7 +1673,7 @@ func encrypterTo(entityID string, keyDescriptors []KeyDescriptor) (*elementEncry
 				continue
 			}
 
-			encrypter, err := policy.encrypterFor(keyDescriptor.EncryptionMethods, Issuance{}, cert.PublicKey)
+			encrypter, err := policy.encrypterFor(keyDescriptor.EncryptionMethods, encryptionChoice{}, cert.PublicKey)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", entityID, err)
 			}

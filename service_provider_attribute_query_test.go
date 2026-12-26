@@ -883,7 +883,7 @@ func (f *attributeQueryFixture) encryptAssertion(t *testing.T, assertionEl *etre
 	policy, err := newEncryptionPolicy("IdentityProviderConfig", false, nil, nil, nil, nil)
 	require.NoError(t, err)
 
-	encrypter, err := policy.encrypterFor([]EncryptionMethod{{Algorithm: method}}, Issuance{}, spConfig(f.sp).Certificate.PublicKey)
+	encrypter, err := policy.encrypterFor([]EncryptionMethod{{Algorithm: method}}, encryptionChoice{}, spConfig(f.sp).Certificate.PublicKey)
 	require.NoError(t, err)
 
 	encryptedEl, err := (&elementEncrypter{certificate: spConfig(f.sp).Certificate, encrypter: encrypter, recipient: spConfig(f.sp).MetadataURL.String()}).encryptAssertion(assertionEl)

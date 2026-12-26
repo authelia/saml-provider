@@ -3441,7 +3441,7 @@ func (req *IdpAuthnRequest) selectSPEncryptionKey(issuance Issuance) (*KeyDescri
 			}
 
 			if algorithm, encapsulates := xmlenc.MLKEMAlgorithm(key.PublicKey); encapsulates {
-				if issuance.allowsKeyEncapsulation(algorithm) && req.allowsKeyEncapsulation(algorithm) {
+				if encryptionChoiceOf(issuance).allowsKeyEncapsulation(algorithm) && req.allowsKeyEncapsulation(algorithm) {
 					return keyDescriptor, key, nil
 				}
 

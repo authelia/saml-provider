@@ -584,7 +584,7 @@ func (idp *IdentityProvider) checkIssuanceEncryption(ctx context.Context, issuan
 		return err
 	}
 
-	_, err = policy.encrypterFor(nil, issuance, nil)
+	_, err = policy.encrypterFor(nil, encryptionChoiceOf(issuance), nil)
 
 	return err
 }
