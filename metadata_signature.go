@@ -17,6 +17,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // SignedMetadata returns the metadata of the identity provider as an XML document whose EntityDescriptor has an
@@ -176,7 +177,7 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 	}
 
 	root := doc.Root()
-	if root == nil || root.NamespaceURI() != metadataNamespace || (root.Tag != "EntityDescriptor" && root.Tag != "EntitiesDescriptor") {
+	if root == nil || root.NamespaceURI() != xmlutil.MetadataNamespace || (root.Tag != "EntityDescriptor" && root.Tag != "EntitiesDescriptor") {
 		return nil, errors.New("metadata must be an EntityDescriptor or an EntitiesDescriptor")
 	}
 

@@ -17,6 +17,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestIdentityProviderReadsRequestExtensions(t *testing.T) {
@@ -115,7 +117,7 @@ func TestIssuanceRefusesInvalidResponseExtensions(t *testing.T) {
 	for name, extensions := range map[string]*ProtocolExtensions{
 		"empty":        {},
 		"no namespace": {Elements: []ExtensionElement{{XMLName: xml.Name{Local: "Hint"}}}},
-		"saml":         {Elements: []ExtensionElement{{XMLName: xml.Name{Space: samlProtocolNS, Local: "Hint"}}}},
+		"saml":         {Elements: []ExtensionElement{{XMLName: xml.Name{Space: xmlutil.SAMLProtocolNS, Local: "Hint"}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := issuanceTestIDP(t)

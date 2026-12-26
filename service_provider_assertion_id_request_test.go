@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPRequestsAssertions(t *testing.T) {
@@ -67,7 +69,7 @@ func TestSPSendsAssertionIDRequestOnSOAP(t *testing.T) {
 
 	_, _, message, err := parseSOAPEnvelope(f.bodies[0])
 	require.NoError(t, err)
-	assert.Equal(t, samlProtocolNS, message.NamespaceURI())
+	assert.Equal(t, xmlutil.SAMLProtocolNS, message.NamespaceURI())
 	assert.Equal(t, "AssertionIDRequest", message.Tag)
 	assert.Equal(t, assertionIDRequestTestURL, message.SelectAttrValue("Destination", ""))
 	assert.Equal(t, []string{"Issuer", "Signature", "AssertionIDRef", "AssertionIDRef"}, childTags(message))

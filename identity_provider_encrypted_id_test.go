@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -363,7 +364,7 @@ func TestSPRejectsSubjectWithTwoIdentifiers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertion := etree.NewElement("saml:Assertion")
-			assertion.CreateAttr("xmlns:saml", samlAssertionNamespace)
+			assertion.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 			build(assertion.CreateElement("saml:Subject"))
 
 			err := test.SP.decryptAssertionParts(context.Background(), reparse(t, assertion))
@@ -373,7 +374,7 @@ func TestSPRejectsSubjectWithTwoIdentifiers(t *testing.T) {
 
 	t.Run("one encrypted id", func(t *testing.T) {
 		assertion := etree.NewElement("saml:Assertion")
-		assertion.CreateAttr("xmlns:saml", samlAssertionNamespace)
+		assertion.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 		assertion.CreateElement("saml:Subject").AddChild(encryptedID.Copy())
 
 		el := reparse(t, assertion)

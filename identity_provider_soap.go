@@ -16,6 +16,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // soapFault is a SOAP 1.1 Fault.
@@ -132,6 +133,7 @@ func writeSOAPBytes(w http.ResponseWriter, status int, buf []byte) error {
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 	w.WriteHeader(status)
 
+	//nolint:gosec // G705: the body is serialized XML, whose values are escaped, and the media type is not one of a page.
 	_, err := w.Write(buf)
 
 	return err
@@ -139,12 +141,12 @@ func writeSOAPBytes(w http.ResponseWriter, status int, buf []byte) error {
 
 // writeSOAPResponse writes a 200 SOAP envelope carrying the header blocks, if any, and the message.
 func writeSOAPResponse(w http.ResponseWriter, headers []*etree.Element, message *etree.Element) error {
-	return writeSOAPDocument(w, http.StatusOK, newSOAPMessage(headers, message))
+	return writeSOAPDocument(w, http.StatusOK, xmlutil.NewSOAPMessage(headers, message))
 }
 
 // writeSOAPFault writes a 500 SOAP envelope carrying the fault.
 func writeSOAPFault(w http.ResponseWriter, fault *soapFault) {
-	doc, envelope := newSOAPEnvelope()
+	doc, envelope := xmlutil.NewSOAPEnvelope()
 
 	el := envelope.CreateElement("soapenv:Body").CreateElement("soapenv:Fault")
 	el.CreateElement("faultcode").SetText("soapenv:" + fault.Code)

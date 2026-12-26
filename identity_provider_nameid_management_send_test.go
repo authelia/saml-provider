@@ -17,6 +17,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSendManageNameIDRequestNewID(t *testing.T) {
@@ -64,7 +66,7 @@ func TestSendManageNameIDRequestEncrypted(t *testing.T) {
 
 	newEncryptedID := sp.elements[0].FindElement("./NewEncryptedID")
 	require.NotNil(t, newEncryptedID)
-	assert.Equal(t, newEncryptedID.NamespaceURI(), samlProtocolNS)
+	assert.Equal(t, newEncryptedID.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
 	assert.Equal(t, *sp.nameIDs[0], *testNameID(test, &test.SP))
 	assert.Equal(t, sp.newIDs[0], "p-alice-2")
@@ -421,7 +423,7 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 			return nil, err
 		}
 
-		if el.Tag != "NewID" || el.NamespaceURI() != samlProtocolNS {
+		if el.Tag != "NewID" || el.NamespaceURI() != xmlutil.SAMLProtocolNS {
 			return nil, errors.New("the NewEncryptedID does not hold a NewID")
 		}
 

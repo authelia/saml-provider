@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestManageNameIDNewID(t *testing.T) {
@@ -162,7 +163,7 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 		},
 		"holds a NewID with a processing instruction": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			plaintext := etree.NewElement("samlp:NewID")
-			plaintext.CreateAttr("xmlns:samlp", samlProtocolNS)
+			plaintext.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 			plaintext.CreateText("sp-alias")
 			plaintext.CreateProcInst("x", "y")
 			plaintext.CreateText("-other")
@@ -171,7 +172,7 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 			require.NoError(t, err)
 
 			el.Space = "samlp"
-			el.CreateAttr("xmlns:samlp", samlProtocolNS)
+			el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 
 			return el
 		},
@@ -1106,7 +1107,7 @@ func nameIDTestSOAPMessage(t *testing.T, w *httptest.ResponseRecorder, tag strin
 
 	message := detachSOAPBodyChild(body.ChildElements()[0])
 	require.Equal(t, message.Tag, tag)
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
 	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)

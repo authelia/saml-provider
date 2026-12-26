@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestServeSOAPLogoutSuccess(t *testing.T) {
@@ -432,7 +433,7 @@ func soapLogoutRequestElement(t *testing.T, sp *ServiceProvider, mutate func(*Lo
 func soapLogoutEnvelope(t *testing.T, message *etree.Element) []byte {
 	t.Helper()
 
-	doc, envelope := newSOAPEnvelope()
+	doc, envelope := xmlutil.NewSOAPEnvelope()
 	envelope.CreateElement("soapenv:Body").AddChild(message)
 
 	buf, err := doc.WriteToBytes()
@@ -473,7 +474,7 @@ func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *LogoutRespo
 	var body *etree.Element
 
 	for _, child := range envelope.ChildElements() {
-		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
+		if child.Tag == "Body" && child.NamespaceURI() == xmlutil.SOAPEnvelopeNS {
 			body = child
 		}
 	}
@@ -549,7 +550,7 @@ func soapLogoutServiceProviderB(t *testing.T, test *IdentityProviderTest) *Servi
 func soapLogoutInheritedNamespaces(t *testing.T, el *etree.Element) *http.Request {
 	t.Helper()
 
-	doc, envelope := newSOAPEnvelope()
+	doc, envelope := xmlutil.NewSOAPEnvelope()
 
 	for _, prefix := range []string{"samlp", "saml"} {
 		attr := el.SelectAttr("xmlns:" + prefix)

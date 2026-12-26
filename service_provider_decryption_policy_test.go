@@ -14,6 +14,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPRefusesCBCEncryptedAssertionInUnsignedResponse(t *testing.T) {
@@ -299,7 +301,7 @@ func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
 
 func TestAuthenticatedEncryptionIsOfTheEncryptedDataThatIsDecrypted(t *testing.T) {
 	el := etree.NewElement("saml:EncryptedID")
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	decoy := el.CreateElement("decoy:EncryptedData")
 	decoy.CreateAttr("xmlns:decoy", "urn:example:decoy")
@@ -424,8 +426,8 @@ func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, 
 	require.NoError(t, responseDoc.ReadFromString(body))
 
 	el := etree.NewElement("samlp:ArtifactResponse")
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 	el.CreateAttr("ID", "id-artifact-response")
 	el.CreateAttr("InResponseTo", "id-resolve")
 	el.CreateAttr("Version", "2.0")

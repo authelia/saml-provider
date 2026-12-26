@@ -17,6 +17,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestIssuanceEncryptionIsNegotiatedByDefault(t *testing.T) {
@@ -392,7 +394,7 @@ func TestIssuanceEncryptionLogoutRequest(t *testing.T) {
 	el := sentLogoutRequestElement(t, f.a, sentLogoutRequest(t, f.startLogout(t)))
 	assert.Nil(t, el.FindElement("./NameID"))
 
-	encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
+	encryptedID, err := xmlutil.FindOneChild(el, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 	require.NoError(t, err)
 	assert.Equal(t, issuanceEncryptionOf(t, encryptedID), issuanceLegacyEncrypted)
 

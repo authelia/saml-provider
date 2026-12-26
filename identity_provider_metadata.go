@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // IdentityProviderMetadataProvider gives a ServiceProvider the metadata of its identity provider. An
@@ -283,12 +284,12 @@ func parseIdentityProviders(data []byte) ([]*EntityDescriptor, error) {
 	group := &EntitiesDescriptor{}
 
 	switch root.XMLName {
-	case xml.Name{Space: metadataNamespace, Local: "EntityDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntityDescriptor"}:
 		group.EntityDescriptors = make([]EntityDescriptor, 1)
 		if err := xml.Unmarshal(data, &group.EntityDescriptors[0]); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}
-	case xml.Name{Space: metadataNamespace, Local: "EntitiesDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntitiesDescriptor"}:
 		if err := xml.Unmarshal(data, group); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}

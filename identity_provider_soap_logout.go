@@ -14,6 +14,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // httpClient returns a client which follows no redirects: a copy of HTTPClient, with the 10 second timeout if its
@@ -182,7 +183,7 @@ func (idp *IdentityProvider) failSOAPLogoutRequest(r *http.Request, state *Logou
 func (idp *IdentityProvider) postSOAPMessage(r *http.Request, serviceProvider, location string, el *etree.Element, kind string) ([]byte, bool, error) {
 	idp.traceSent(r, SOAPBinding, serviceProvider, el, nil)
 
-	buf, err := newSOAPMessage(nil, el).WriteToBytes()
+	buf, err := xmlutil.NewSOAPMessage(nil, el).WriteToBytes()
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot serialize the %s request: %w", kind, err)
 	}
@@ -255,7 +256,7 @@ func (idp *IdentityProvider) serveSOAPLogout(w http.ResponseWriter, r *http.Requ
 
 	req := newSOAPLogoutRequest(idp, r, soap)
 
-	if soap.Message.Tag != "LogoutRequest" || soap.Message.NamespaceURI() != samlProtocolNS {
+	if soap.Message.Tag != "LogoutRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// MakeResponse answers it only if the ID is valid.
 		req.Request.ID = soap.Message.SelectAttrValue("ID", "")
 

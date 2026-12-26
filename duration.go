@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // Duration is a [time.Duration] that uses the xsd:duration format for text
@@ -59,11 +61,6 @@ func (d Duration) MarshalText() ([]byte, error) {
 	return []byte(out), nil
 }
 
-// trimXMLSpace returns s without the white space around it.
-func trimXMLSpace(s string) string {
-	return strings.Trim(s, xmlWhiteSpace)
-}
-
 // UnmarshalText implements the [encoding.TextUnmarshaler] interface. White space around the duration is ignored. An
 // xsd:duration has no limits, so one that is too long for a Duration is read as the longest there is, and digits of
 // the seconds beyond the nanoseconds are dropped.
@@ -73,7 +70,7 @@ func (d *Duration) UnmarshalText(text []byte) error {
 		return nil
 	}
 
-	match := durationRegexp.FindStringSubmatch(trimXMLSpace(string(text)))
+	match := durationRegexp.FindStringSubmatch(xmlutil.TrimXMLSpace(string(text)))
 	if match == nil || strings.Join(match[2:6], "") == "" {
 		return fmt.Errorf("invalid duration (%s)", text)
 	}
@@ -152,7 +149,7 @@ func (d *XSDDuration) UnmarshalText(text []byte) error {
 		return err
 	}
 
-	*d = XSDDuration(trimXMLSpace(string(text)))
+	*d = XSDDuration(xmlutil.TrimXMLSpace(string(text)))
 
 	return nil
 }

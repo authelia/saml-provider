@@ -32,6 +32,7 @@ import (
 	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 const encryptedElementRecipient = "https://sp.example.com/saml2/metadata"
@@ -1500,8 +1501,8 @@ const (
 var specNamespacePrefixes = map[string]string{
 	samlNamespace:                          "saml",
 	"urn:oasis:names:tc:SAML:2.0:protocol": "samlp",
-	metadataNamespace:                      "md",
-	xmldsigNamespace:                       "ds",
+	xmlutil.MetadataNamespace:              "md",
+	xmlutil.XMLDSigNamespace:               "ds",
 	xsNamespace:                            "xs",
 	xsiNamespace:                           "xsi",
 	"urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE": "dce",

@@ -18,6 +18,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // sessionMatchError is an error of MatchesSession that wraps ErrCannotMatchSession, and unwraps to its cause alone,
@@ -677,7 +678,7 @@ func (req *IdpLogoutRequest) identifyPrincipal() error {
 	)
 
 	if req.verifiedEl != nil {
-		if encryptedIDEl, err = findChild(req.verifiedEl, samlAssertionNamespace, "EncryptedID"); err != nil {
+		if encryptedIDEl, err = findChild(req.verifiedEl, xmlutil.SAMLAssertionNamespace, "EncryptedID"); err != nil {
 			return err
 		}
 	}

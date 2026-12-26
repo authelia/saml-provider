@@ -10,6 +10,8 @@ import (
 	"net/http"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // postSOAP sends envelope to location on the SOAP binding (SAMLBind §3.2) with HTTPClient, and returns the body of the
@@ -53,8 +55,8 @@ func parseSOAPResponse(buf []byte, tag string) (*etree.Element, error) {
 		return nil, responseFailure(ErrMalformedRequest, err)
 	}
 
-	if message.Tag != tag || message.NamespaceURI() != samlProtocolNS {
-		return nil, responseFailure(ErrMalformedRequest, fmt.Errorf("cannot find %s:%s element", samlProtocolNS, tag))
+	if message.Tag != tag || message.NamespaceURI() != xmlutil.SAMLProtocolNS {
+		return nil, responseFailure(ErrMalformedRequest, fmt.Errorf("cannot find %s:%s element", xmlutil.SAMLProtocolNS, tag))
 	}
 
 	return message, nil

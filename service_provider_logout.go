@@ -14,6 +14,7 @@ import (
 
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // receivedLogoutRequest is a LogoutRequest that the service provider received.
@@ -143,7 +144,7 @@ func (req *receivedLogoutRequest) validate(ctx context.Context) error {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
-	if root.Tag != "LogoutRequest" || root.NamespaceURI() != samlProtocolNS {
+	if root.Tag != "LogoutRequest" || root.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		req.request.ID = root.SelectAttrValue("ID", "")
 
 		return ErrRequestUnsupported.WithDebug("the message is not a LogoutRequest")
@@ -261,7 +262,7 @@ func (req *receivedLogoutRequest) identifyPrincipal(ctx context.Context) error {
 		return ErrRequestDenied.WithDebugError(err)
 	}
 
-	encryptedID, err := findChild(req.verified, samlAssertionNamespace, "EncryptedID")
+	encryptedID, err := findChild(req.verified, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 	if err != nil {
 		return ErrRequestDenied.WithDebugError(err)
 	}

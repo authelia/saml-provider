@@ -12,10 +12,10 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"authelia.com/provider/saml/internal/base64binary"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // unqualified returns start with only the attributes that are in no namespace, which are all of those that SAML and
@@ -130,7 +130,7 @@ func (m *AdditionalMetadataLocation) UnmarshalXML(d *xml.Decoder, start xml.Star
 		return err
 	}
 
-	m.Namespace, m.Location = trimXMLSpace(m.Namespace), trimXMLSpace(m.Location)
+	m.Namespace, m.Location = xmlutil.TrimXMLSpace(m.Namespace), xmlutil.TrimXMLSpace(m.Location)
 
 	return nil
 }
@@ -267,7 +267,7 @@ func (m *ExtensionRoleDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartEl
 
 	for _, attr := range start.Attr {
 		if attr.Name.Space == xsiNamespace && attr.Name.Local == "type" {
-			m.unresolvedType = trimXMLSpace(attr.Value)
+			m.unresolvedType = xmlutil.TrimXMLSpace(attr.Value)
 		}
 	}
 
@@ -521,7 +521,7 @@ type Endpoint struct {
 // checkEndpointLocation returns the location of an endpoint with the binding, without the white space around it, which
 // the anyURI type of XML Schema collapses, or an error if it isn't one that the binding can have.
 func checkEndpointLocation(binding string, location string) (string, error) {
-	location = trimXMLSpace(location)
+	location = xmlutil.TrimXMLSpace(location)
 
 	// Within the SAML standard, the complex type EndpointType describes a
 	// SAML protocol binding endpoint at which a SAML entity can be sent
@@ -582,7 +582,7 @@ func (m *Endpoint) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		return err
 	}
 
-	m.Binding = trimXMLSpace(m.Binding)
+	m.Binding = xmlutil.TrimXMLSpace(m.Binding)
 
 	var err error
 
@@ -629,7 +629,7 @@ func (m *IndexedEndpoint) UnmarshalXML(d *xml.Decoder, start xml.StartElement) e
 		return err
 	}
 
-	m.Binding = trimXMLSpace(m.Binding)
+	m.Binding = xmlutil.TrimXMLSpace(m.Binding)
 
 	var err error
 
@@ -746,7 +746,7 @@ func checkIndex(start xml.StartElement) error {
 			continue
 		}
 
-		if _, err := parseUnsignedShort(attr.Value); err != nil {
+		if _, err := xmlutil.ParseUnsignedShort(attr.Value); err != nil {
 			return fmt.Errorf("the index %q of the %s is not an unsigned short", attr.Value, start.Name.Local)
 		}
 
@@ -754,14 +754,6 @@ func checkIndex(start xml.StartElement) error {
 	}
 
 	return fmt.Errorf("the %s has no index", start.Name.Local)
-}
-
-// parseUnsignedShort returns the value of an xs:unsignedShort, in which "01" and " 1 " are 1. The plus sign is only in
-// the lexical space of XSD 1.1, and not of the XSD 1.0 that SAML uses, but there is only one number "+1" can mean.
-func parseUnsignedShort(value string) (int, error) {
-	number, err := strconv.ParseUint(strings.TrimPrefix(trimXMLSpace(value), "+"), 10, 16)
-
-	return int(number), err
 }
 
 // AttributeConsumingService represents the SAML AttributeConsumingService object.

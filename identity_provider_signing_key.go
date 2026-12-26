@@ -18,6 +18,7 @@ import (
 	"slices"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // SigningKey is a key that the identity provider signs with, or only publishes, together with what belongs to it, so
@@ -435,7 +436,7 @@ func (idp *IdentityProvider) issuanceSigningContext(ctx context.Context, issuanc
 		return nil, err
 	}
 
-	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(canonicalizerPrefixList)
+	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(xmlutil.CanonicalizerPrefixList)
 	if err := signingContext.SetSignatureMethod(issuance.SignatureMethod); err != nil {
 		return nil, err
 	}

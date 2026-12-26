@@ -27,6 +27,7 @@ import (
 
 	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestServeQueryRejects(t *testing.T) {
@@ -230,7 +231,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 		t.Run(service.name+"/header that must be understood", func(t *testing.T) {
 			f := newQueryFixture(t)
 
-			doc, envelope := newSOAPEnvelope()
+			doc, envelope := xmlutil.NewSOAPEnvelope()
 			header := envelope.CreateElement("soapenv:Header").CreateElement("x:Unknown")
 			header.CreateAttr("xmlns:x", "urn:example:unknown")
 			header.CreateAttr("soapenv:mustUnderstand", "1")
@@ -926,7 +927,7 @@ func TestServeAssertionIDRequestSelects(t *testing.T) {
 			refs: []string{"id-response"},
 			setup: func(f *queryFixture) {
 				el := etree.NewElement("samlp:Response")
-				el.CreateAttr("xmlns:samlp", samlProtocolNS)
+				el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 				el.CreateAttr("ID", "id-response")
 				f.store.assertions["id-response"] = &StoredAssertion{ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: el}
 			},
@@ -1580,7 +1581,7 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 	require.NoError(t, err)
 	assert.Len(t, headers, 0)
 	require.Equal(t, message.Tag, "Response")
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
 	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}
 

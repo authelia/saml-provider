@@ -11,6 +11,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"time"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // RelaxedTime is a time of a SAML document, an xs:dateTime. It is a [time.Time], whose methods it has, which is written
@@ -67,7 +69,7 @@ func (m RelaxedTime) String() string {
 // UnmarshalText implements [encoding.TextUnmarshaler]. White space around the time is ignored, as xs:dateTime
 // collapses it.
 func (m *RelaxedTime) UnmarshalText(text []byte) error {
-	text = bytes.Trim(text, xmlWhiteSpace)
+	text = bytes.Trim(text, xmlutil.XMLWhiteSpace)
 
 	if len(text) == 0 {
 		*m = RelaxedTime{}

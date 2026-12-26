@@ -39,6 +39,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -2258,7 +2259,7 @@ func (req *IdpAuthnRequest) useRequestedACSEndpoint(bindings []string, index, lo
 
 	if index != "" {
 		var err error
-		if number, err = parseUnsignedShort(index); err != nil {
+		if number, err = xmlutil.ParseUnsignedShort(index); err != nil {
 			return fmt.Errorf("the AssertionConsumerServiceIndex %q is not an unsigned short: %w", index, os.ErrNotExist)
 		}
 	}

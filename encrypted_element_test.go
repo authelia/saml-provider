@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -43,7 +44,7 @@ func TestElementEncrypterNameIDRoundTrip(t *testing.T) {
 
 			encryptedID = reparse(t, encryptedID)
 			assert.Equal(t, "EncryptedID", encryptedID.Tag)
-			assert.Equal(t, samlAssertionNamespace, encryptedID.NamespaceURI())
+			assert.Equal(t, xmlutil.SAMLAssertionNamespace, encryptedID.NamespaceURI())
 
 			data := encryptedID.FindElement("./EncryptedData")
 			require.NotNil(t, data)
@@ -158,7 +159,7 @@ func TestElementDecrypterRejects(t *testing.T) {
 			name: "plaintext is not a name id", content: aes128GCM,
 			plaintext: func() *etree.Element {
 				el := etree.NewElement("saml:Issuer")
-				el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.SetText("p-1234")
 
 				return el
@@ -169,7 +170,7 @@ func TestElementDecrypterRejects(t *testing.T) {
 			name: "cbc plaintext is not a name id", content: aes128CBC,
 			plaintext: func() *etree.Element {
 				el := etree.NewElement("saml:Issuer")
-				el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.SetText("p-1234")
 
 				return el
@@ -201,7 +202,7 @@ func TestElementDecrypterRejects(t *testing.T) {
 			name: "name id has no value", content: aes128GCM,
 			plaintext: func() *etree.Element {
 				el := etree.NewElement("saml:NameID")
-				el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 				return el
 			}(),
@@ -211,7 +212,7 @@ func TestElementDecrypterRejects(t *testing.T) {
 			name: "name id has the encrypted format", content: aes128GCM,
 			plaintext: func() *etree.Element {
 				el := etree.NewElement("saml:NameID")
-				el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+				el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.CreateAttr("Format", string(EncryptedNameIDFormat))
 				el.SetText("p-1234")
 
@@ -256,7 +257,7 @@ func TestElementDecrypterRejects(t *testing.T) {
 
 func TestElementDecrypterTamperedCBCPadding(t *testing.T) {
 	el := testEncryptedNameID.Element()
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	doc := etree.NewDocument()
 	doc.SetRoot(el)
@@ -506,7 +507,7 @@ func TestEncryptedIDReplacesNameIDWhenSerialized(t *testing.T) {
 
 func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
 	nameID := testEncryptedNameID.Element()
-	nameID.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	nameID.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	doc := etree.NewDocument()
 	doc.SetRoot(nameID)
@@ -608,7 +609,7 @@ func TestElementDecrypterCBCFailuresIgnoreForeignElements(t *testing.T) {
 	}
 
 	issuer := etree.NewElement("saml:Issuer")
-	issuer.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	issuer.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 	issuer.SetText("p-1234")
 
 	el, err := testElementEncrypter(t, method(aes128GCM)).encrypt("EncryptedID", issuer)
@@ -702,7 +703,7 @@ func encryptRawCBC(t *testing.T, tag string, plaintext []byte) *etree.Element {
 	encryptedDataEl.CreateAttr("Type", xmlencElementType)
 
 	el := etree.NewElement("saml:" + tag)
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 	el.AddChild(encryptedDataEl)
 
 	return reparse(t, el)

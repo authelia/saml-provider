@@ -20,6 +20,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // QuerySessionProvider is set in IdentityProviderStore.QuerySessionProvider, and is required to serve an
@@ -245,7 +246,7 @@ func (idp *IdentityProvider) answerQuery(w http.ResponseWriter, r *http.Request,
 		err        error
 	)
 
-	if soap.Message.Tag != message || soap.Message.NamespaceURI() != samlProtocolNS {
+	if soap.Message.Tag != message || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// The response answers it only if the ID is valid.
 		req.id = soap.Message.SelectAttrValue("ID", "")
 		err = ErrRequestUnsupported.WithDebugf("the message is not an %s", message)

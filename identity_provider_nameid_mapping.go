@@ -17,6 +17,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // NameIDMappingProvider is an optional interface of a NameIDProvider, which is required to serve a
@@ -210,7 +211,7 @@ func (req *IdpNameIDMappingRequest) verifyRequester(root *etree.Element) error {
 // readNameIDPolicy assigns Format and AllowCreate from the NameIDPolicy of the verified request, which SAMLCore
 // §3.8.1 requires.
 func (req *IdpNameIDMappingRequest) readNameIDPolicy() error {
-	policies, err := findChildren(req.verifiedEl, samlProtocolNS, "NameIDPolicy")
+	policies, err := xmlutil.FindChildren(req.verifiedEl, xmlutil.SAMLProtocolNS, "NameIDPolicy")
 	if err != nil || len(policies) != 1 || req.Request.NameIDPolicy == nil {
 		return ErrRequestDenied.WithDebug("request does not have exactly one NameIDPolicy")
 	}
@@ -300,7 +301,7 @@ func (idp *IdentityProvider) serveNameIDMapping(w http.ResponseWriter, r *http.R
 		err      error
 	)
 
-	if soap.Message.Tag != "NameIDMappingRequest" || soap.Message.NamespaceURI() != samlProtocolNS {
+	if soap.Message.Tag != "NameIDMappingRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// MakeResponse answers it only if the ID is valid.
 		req.Request.ID = soap.Message.SelectAttrValue("ID", "")
 		err = ErrRequestUnsupported.WithDebug("failed to handle name identifier mapping request: the message is not a NameIDMappingRequest")

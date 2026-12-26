@@ -24,6 +24,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPQueriesAttributes(t *testing.T) {
@@ -84,7 +85,7 @@ func TestSPSendsAttributeQueryOnSOAP(t *testing.T) {
 
 	_, _, message, err := parseSOAPEnvelope(f.bodies[0])
 	require.NoError(t, err)
-	assert.Equal(t, samlProtocolNS, message.NamespaceURI())
+	assert.Equal(t, xmlutil.SAMLProtocolNS, message.NamespaceURI())
 	assert.Equal(t, "AttributeQuery", message.Tag)
 	assert.Equal(t, attributeServiceTestURL, message.SelectAttrValue("Destination", ""))
 
@@ -653,13 +654,13 @@ func TestSPRefusesAttributeQueryAnswerEnvelope(t *testing.T) {
 			return envelope[strings.Index(envelope, "<samlp:Response"):strings.Index(envelope, "</soapenv:Body>")]
 		},
 		"another envelope namespace": func(envelope string) string {
-			return strings.ReplaceAll(envelope, soapEnvelopeNS, "http://www.w3.org/2003/05/soap-envelope")
+			return strings.ReplaceAll(envelope, xmlutil.SOAPEnvelopeNS, "http://www.w3.org/2003/05/soap-envelope")
 		},
 		"another element beside it": func(envelope string) string {
 			return strings.Replace(envelope, "</soapenv:Body>", "<other/></soapenv:Body>", 1)
 		},
 		"another message": func(string) string {
-			return `<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Body><soapenv:Fault/></soapenv:Body></soapenv:Envelope>`
+			return `<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"><soapenv:Body><soapenv:Fault/></soapenv:Body></soapenv:Envelope>`
 		},
 		"two headers": func(envelope string) string {
 			return strings.Replace(envelope, "<soapenv:Body>", "<soapenv:Header/><soapenv:Header/><soapenv:Body>", 1)
@@ -865,7 +866,7 @@ func (a *attributeAnswer) element(t *testing.T, f *attributeQueryFixture) *etree
 func (a *attributeAnswer) bytes(t *testing.T, f *attributeQueryFixture) []byte {
 	t.Helper()
 
-	buf, err := newSOAPMessage(nil, a.element(t, f)).WriteToBytes()
+	buf, err := xmlutil.NewSOAPMessage(nil, a.element(t, f)).WriteToBytes()
 	require.NoError(t, err)
 
 	return buf

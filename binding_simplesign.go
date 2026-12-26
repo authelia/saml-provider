@@ -17,6 +17,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // SimpleSignature is the signature of a message on the HTTP-POST-SimpleSign binding, which is over the octets of the
@@ -147,7 +148,7 @@ func checkNothingAroundRoot(message []byte) error {
 		case *etree.Element:
 			roots++
 		case *etree.CharData:
-			if strings.Trim(token.Data, xmlWhiteSpace) != "" {
+			if strings.Trim(token.Data, xmlutil.XMLWhiteSpace) != "" {
 				return errors.New("the message has text outside its root element")
 			}
 		}

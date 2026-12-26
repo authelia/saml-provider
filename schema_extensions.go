@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // ProtocolExtensions represents the samlp:Extensions element of a request or a response, which holds extensions
@@ -78,7 +78,7 @@ func (m *ProtocolExtensions) check() error {
 		switch extension.XMLName.Space {
 		case "":
 			return fmt.Errorf("protocol extension %q is in no namespace", extension.XMLName.Local)
-		case samlNamespace, samlProtocolNS:
+		case samlNamespace, xmlutil.SAMLProtocolNS:
 			return fmt.Errorf("protocol extension %q is in the SAML namespace %q", extension.XMLName.Local, extension.XMLName.Space)
 		}
 
@@ -94,12 +94,12 @@ func (m *ProtocolExtensions) check() error {
 // that Element can write, which is an NCName, or if an attribute in no namespace is named xmlns, which Element
 // declares itself.
 func (m ExtensionElement) checkNames() error {
-	if !isNCName(m.XMLName.Local) {
+	if !xmlutil.IsNCName(m.XMLName.Local) {
 		return fmt.Errorf("the element name %q is not a valid XML name", m.XMLName.Local)
 	}
 
 	for _, attr := range m.Attrs {
-		if !isNCName(attr.Name.Local) {
+		if !xmlutil.IsNCName(attr.Name.Local) {
 			return fmt.Errorf("the attribute name %q of the element %q is not a valid XML name", attr.Name.Local, m.XMLName.Local)
 		}
 
@@ -115,34 +115,6 @@ func (m ExtensionElement) checkNames() error {
 	}
 
 	return nil
-}
-
-// isNCName reports whether s is a name without a colon, as the NCName production of Namespaces in XML 1.0 defines
-// it.
-func isNCName(s string) bool {
-	// Ranging over invalid UTF-8 yields U+FFFD, which is a NameStartChar, so the bytes are checked first.
-	if s == "" || !utf8.ValidString(s) {
-		return false
-	}
-
-	for i, r := range s {
-		if !isNameStartChar(r) && (i == 0 || !isNameChar(r)) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// isNameStartChar reports whether r is a NameStartChar of XML 1.0 §2.3, but for the colon.
-func isNameStartChar(r rune) bool {
-	return unicode.Is(nameStartChars, r)
-}
-
-// isNameChar reports whether r is a NameChar of XML 1.0 §2.3 that is not a NameStartChar.
-func isNameChar(r rune) bool {
-	return r == '-' || r == '.' || ('0' <= r && r <= '9') || r == 0xB7 ||
-		(0x300 <= r && r <= 0x36F) || (0x203F <= r && r <= 0x2040)
 }
 
 // UnmarshalXML implements [xml.Unmarshaler]. Unlike an element of metadata Extensions, the text of each extension
@@ -427,7 +399,7 @@ func (m *RequestedAttribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 		name := content.Unknown[0].XMLName
 
 		return fmt.Errorf("the RequestedAttribute %q has an element %s of the namespace %q, and may only have an AttributeValue of the namespace %q",
-			m.Name, name.Local, name.Space, samlAssertionNamespace)
+			m.Name, name.Local, name.Space, xmlutil.SAMLAssertionNamespace)
 	}
 
 	return nil

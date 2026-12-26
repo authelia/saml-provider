@@ -11,6 +11,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestManageNameIDRequestElement(t *testing.T) {
@@ -28,7 +30,7 @@ func TestManageNameIDRequestElement(t *testing.T) {
 	}
 
 	el := request.Element()
-	assert.Equal(t, el.NamespaceURI(), samlProtocolNS)
+	assert.Equal(t, el.NamespaceURI(), xmlutil.SAMLProtocolNS)
 	assert.Equal(t, childTags(el), []string{"Issuer", "NameID", "NewID"})
 
 	var parsed ManageNameIDRequest

@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -426,7 +427,7 @@ func TestIssuanceArtifactResponse(t *testing.T) {
 	assert.Equal(t, signatureMethod, dsig.RSASHA1SignatureMethod)
 	assert.Equal(t, digestMethod, issuanceSHA1Digest)
 
-	responseEl, err := findChild(artifactResponseEl, samlProtocolNS, "Response")
+	responseEl, err := findChild(artifactResponseEl, xmlutil.SAMLProtocolNS, "Response")
 	require.NoError(t, err)
 	require.NotNil(t, responseEl)
 

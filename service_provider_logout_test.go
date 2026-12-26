@@ -24,6 +24,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/xhtml"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
@@ -305,7 +306,7 @@ func TestSPRefusesLogoutRequestWithoutOneKnownIdentifier(t *testing.T) {
 			}
 
 			for _, child := range added {
-				child.CreateAttr("xmlns:saml", samlAssertionNamespace)
+				child.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.AddChild(child)
 			}
 

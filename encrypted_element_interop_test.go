@@ -17,6 +17,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestXMLSec1DecryptsEncryptedElements(t *testing.T) {
@@ -96,7 +98,7 @@ func TestDecryptsElementsEncryptedByXMLSec1(t *testing.T) {
 			require.NoError(t, encrypted.ReadFromBytes(out))
 
 			encryptedID := etree.NewElement("saml:EncryptedID")
-			encryptedID.CreateAttr("xmlns:saml", samlAssertionNamespace)
+			encryptedID.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 			encryptedID.AddChild(encrypted.Root())
 
 			decrypter := testElementDecrypter()

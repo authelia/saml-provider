@@ -18,6 +18,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPRequestsEncryptedNameID(t *testing.T) {
@@ -73,7 +75,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		assert.Nil(t, el.FindElement("./NameID"))
 		assert.False(t, strings.Contains(elementToString(el), "alice"))
 
-		encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
+		encryptedID, err := xmlutil.FindOneChild(el, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 		require.NoError(t, err)
 
 		assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))

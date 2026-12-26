@@ -13,6 +13,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestProtocolExtensionsRoundTripOnEveryMessage(t *testing.T) {
@@ -153,7 +155,7 @@ func TestProtocolExtensionsCheck(t *testing.T) {
 		"empty":               {&ProtocolExtensions{}, "at least one element"},
 		"no namespace":        {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Local: "Hint"}}}}, "in no namespace"},
 		"assertion namespace": {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: samlAssertionNS, Local: "Hint"}}}}, "SAML namespace"},
-		"protocol namespace":  {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: samlProtocolNS, Local: "Hint"}}}}, "SAML namespace"},
+		"protocol namespace":  {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: xmlutil.SAMLProtocolNS, Local: "Hint"}}}}, "SAML namespace"},
 		"empty name":          {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace}}}}, "not a valid XML name"},
 		"invalid name":        {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "1Hint"}}}}, "not a valid XML name"},
 		"invalid UTF-8 name":  {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "\xff"}}}}, "not a valid XML name"},
@@ -230,7 +232,7 @@ func TestAttributeExtensionsElement(t *testing.T) {
 	doc := etree.NewDocument()
 	doc.SetRoot(attribute.Element())
 
-	doc.Root().CreateAttr("xmlns:saml", samlAssertionNamespace)
+	doc.Root().CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	buf, err := doc.WriteToBytes()
 	require.NoError(t, err)

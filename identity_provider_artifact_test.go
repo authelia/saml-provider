@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -1473,7 +1474,7 @@ func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*ArtifactResp
 	var body *etree.Element
 
 	for _, child := range envelope.ChildElements() {
-		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
+		if child.Tag == "Body" && child.NamespaceURI() == xmlutil.SOAPEnvelopeNS {
 			body = child
 		}
 	}

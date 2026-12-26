@@ -16,6 +16,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
@@ -248,7 +250,7 @@ func handlerAnswer(t *testing.T, w *httptest.ResponseRecorder) *etree.Element {
 
 	_, _, message, err := parseSOAPEnvelope(w.Body.Bytes())
 	require.NoError(t, err)
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
 	return message
 }

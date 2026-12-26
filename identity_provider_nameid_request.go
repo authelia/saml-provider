@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // checkRequestTrust makes the checks on the identity of a request that are needed before its issuer can be looked up,
@@ -167,7 +169,7 @@ func parseRequestRoot(buf []byte, tag string) (*etree.Element, error) {
 		return nil, errors.New("request has no root element")
 	}
 
-	if root.Tag != tag || root.NamespaceURI() != samlProtocolNS {
+	if root.Tag != tag || root.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		return nil, fmt.Errorf("request is not a %s", tag)
 	}
 
@@ -297,7 +299,7 @@ func (idp *IdentityProvider) identifySubject(r *http.Request, verified *etree.El
 	var count [3]int
 
 	for i, tag := range []string{"NameID", "EncryptedID", "BaseID"} {
-		els, err := findChildren(verified, samlAssertionNamespace, tag)
+		els, err := xmlutil.FindChildren(verified, xmlutil.SAMLAssertionNamespace, tag)
 		if err != nil {
 			return requestSubject{}, ErrRequestDenied.WithDebugError(err)
 		}
@@ -317,7 +319,7 @@ func (idp *IdentityProvider) identifySubject(r *http.Request, verified *etree.El
 	var reason error
 
 	if subject.Encrypted {
-		encryptedIDEl, err := findOneChild(verified, samlAssertionNamespace, "EncryptedID")
+		encryptedIDEl, err := xmlutil.FindOneChild(verified, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 		if err != nil {
 			return requestSubject{}, ErrRequestDenied.WithDebugError(err)
 		}
@@ -391,7 +393,7 @@ func (idp *IdentityProvider) checkSubjectNameID(r *http.Request, nameID *NameID,
 // is found as elementDecrypter.decrypt finds it, by its namespace, so that it is the one which is decrypted and not
 // an element of another namespace with the same name before it.
 func isAuthenticatedEncryption(encryptedEl *etree.Element) bool {
-	encryptedDataEl, err := findOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
+	encryptedDataEl, err := xmlutil.FindOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
 
 	return err == nil && isAuthenticatedEncryptionData(encryptedDataEl)
 }

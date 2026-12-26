@@ -18,7 +18,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-	"unicode"
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
@@ -43,13 +42,8 @@ var (
 	durationTimeRegexp = regexp.MustCompile(`^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.(\d+))?S)?$`)
 )
 
-// xmlWhiteSpace is the white space of XML, which XML Schema collapses in a value of any type but a string, so that
-// around the value is not part of it.
-const xmlWhiteSpace = " \t\r\n"
-
 const (
-	samlAssertionNamespace = "urn:oasis:names:tc:SAML:2.0:assertion"
-	xmlencNamespace        = "http://www.w3.org/2001/04/xmlenc#"
+	xmlencNamespace = "http://www.w3.org/2001/04/xmlenc#"
 
 	// xmlencElementType is the Type of an EncryptedData which replaces an element, the only one SAMLCore §6.1
 	// allows.
@@ -67,7 +61,6 @@ const (
 const EncryptedNameIDFormat NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted"
 
 const (
-	xmldsigNamespace   = "http://www.w3.org/2000/09/xmldsig#"
 	xmldsig11Namespace = "http://www.w3.org/2009/xmldsig11#"
 )
 
@@ -141,10 +134,6 @@ const encryptedNameIDFormat = string(EncryptedNameIDFormat)
 // nonAlphanumeric matches the characters which are ignored in a name recognised by
 // requestedNameAttributes.
 var nonAlphanumeric = regexp.MustCompile("[^A-Za-z0-9]+")
-
-// The Canonicalizer prefix list MUST be empty. Various implementations
-// (maybe ours?) do not appear to support non-empty prefix lists in XML C14N.
-const canonicalizerPrefixList = ""
 
 // errNoAssertion is returned when an assertion element or a response is to be made for an IdpAuthnRequest whose
 // Assertion is not set, because no AssertionMaker was called for it.
@@ -765,7 +754,6 @@ var (
 )
 
 const (
-	soapEnvelopeNS     = "http://schemas.xmlsoap.org/soap/envelope/"
 	soapActorNext      = "http://schemas.xmlsoap.org/soap/actor/next"
 	soapMaxMessageSize = 64 << 10
 	soapActionSAML     = "http://www.oasis-open.org/committees/security"
@@ -789,9 +777,6 @@ var (
 	errSOAPMustUnderstand = errors.New("a header block that must be understood is not")
 	errSOAPSerialize      = errors.New("the message could not be serialized")
 )
-
-// samlProtocolNS is the namespace of the SAML protocol messages.
-const samlProtocolNS = "urn:oasis:names:tc:SAML:2.0:protocol"
 
 // defaultHTTPClientTimeout is the timeout of the client that httpClient returns when HTTPClient is not set.
 const defaultHTTPClientTimeout = 10 * time.Second
@@ -935,9 +920,6 @@ const (
 // REFEDSSecurityContactType is the ContactPerson.REFEDSContactType of the security contact that the REFEDS Security
 // Contact Metadata Extension defines, and Sirtfi requires. Its ContactType is other.
 const REFEDSSecurityContactType = "http://refeds.org/metadata/contactType/security"
-
-// metadataNamespace is the namespace of the elements of SAML metadata.
-const metadataNamespace = "urn:oasis:names:tc:SAML:2.0:metadata"
 
 // The operations. An identity provider reports one event of these kinds for each request that it has finished
 // with: OutcomeSuccess when it was answered as asked, OutcomeFailure with the error otherwise, and
@@ -1245,29 +1227,6 @@ const (
 	attributeExtNamespace = "urn:oasis:names:tc:SAML:attribute:ext"
 	attributeExtPrefix    = "ext"
 )
-
-// nameStartChars are the NameStartChar of XML 1.0 §2.3, but for the colon.
-var nameStartChars = &unicode.RangeTable{
-	R16: []unicode.Range16{
-		{Lo: 'A', Hi: 'Z', Stride: 1},
-		{Lo: '_', Hi: '_', Stride: 1},
-		{Lo: 'a', Hi: 'z', Stride: 1},
-		{Lo: 0xC0, Hi: 0xD6, Stride: 1},
-		{Lo: 0xD8, Hi: 0xF6, Stride: 1},
-		{Lo: 0xF8, Hi: 0x2FF, Stride: 1},
-		{Lo: 0x370, Hi: 0x37D, Stride: 1},
-		{Lo: 0x37F, Hi: 0x1FFF, Stride: 1},
-		{Lo: 0x200C, Hi: 0x200D, Stride: 1},
-		{Lo: 0x2070, Hi: 0x218F, Stride: 1},
-		{Lo: 0x2C00, Hi: 0x2FEF, Stride: 1},
-		{Lo: 0x3001, Hi: 0xD7FF, Stride: 1},
-		{Lo: 0xF900, Hi: 0xFDCF, Stride: 1},
-		{Lo: 0xFDF0, Hi: 0xFFFD, Stride: 1},
-	},
-	R32: []unicode.Range32{
-		{Lo: 0x10000, Hi: 0xEFFFF, Stride: 1},
-	},
-}
 
 // Name ID formats.
 const (

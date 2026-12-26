@@ -11,6 +11,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // Handler returns an [http.Handler] that serves the metadata and SSO URLs, and each of the other URLs that is set:
@@ -188,7 +190,7 @@ func (route *handlerRoute) soapService(r *http.Request) http.HandlerFunc {
 	}
 
 	_, _, message, err := parseSOAPEnvelope(buf)
-	if err != nil || message.NamespaceURI() != samlProtocolNS {
+	if err != nil || message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		return fallback
 	}
 

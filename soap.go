@@ -14,8 +14,8 @@ import (
 
 	"github.com/beevik/etree"
 
-	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // postSOAP posts the SOAP envelope buf to location with client on the SOAP binding (SAMLBind §3.2), and returns the
@@ -75,7 +75,7 @@ func soapAnswerMessage(buf []byte) (*etree.Element, error) {
 		}
 	}
 
-	if message.Tag == "Fault" && message.NamespaceURI() == soapEnvelopeNS {
+	if message.Tag == "Fault" && message.NamespaceURI() == xmlutil.SOAPEnvelopeNS {
 		return nil, errSOAPFault
 	}
 
@@ -99,14 +99,14 @@ func parseSOAPEnvelope(buf []byte) (*etree.Document, []*etree.Element, *etree.El
 
 	root := doc.Root()
 
-	if root == nil || root.Tag != "Envelope" || root.NamespaceURI() != soapEnvelopeNS {
+	if root == nil || root.Tag != "Envelope" || root.NamespaceURI() != xmlutil.SOAPEnvelopeNS {
 		return nil, nil, nil, errSOAPNotEnvelope
 	}
 
 	var header, body *etree.Element
 
 	for i, child := range root.ChildElements() {
-		if child.NamespaceURI() != soapEnvelopeNS {
+		if child.NamespaceURI() != xmlutil.SOAPEnvelopeNS {
 			continue
 		}
 
@@ -211,7 +211,7 @@ func soapHeaderMustBeUnderstood(header *etree.Element, understood []xml.Name) bo
 
 func soapHeaderAttr(header *etree.Element, local string) string {
 	for _, attr := range header.Attr {
-		if attr.Key == local && attr.Space != "" && attr.Space != "xmlns" && attr.NamespaceURI() == soapEnvelopeNS {
+		if attr.Key == local && attr.Space != "" && attr.Space != "xmlns" && attr.NamespaceURI() == xmlutil.SOAPEnvelopeNS {
 			return attr.Value
 		}
 	}
@@ -223,30 +223,4 @@ func soapHeaderAttrIsTrue(header *etree.Element, local string) bool {
 	v := soapHeaderAttr(header, local)
 
 	return v == "1" || v == "true"
-}
-
-func newSOAPEnvelope() (*etree.Document, *etree.Element) {
-	doc := etreeutils.NewDocument()
-
-	envelope := doc.CreateElement("soapenv:Envelope")
-	envelope.CreateAttr("xmlns:soapenv", soapEnvelopeNS)
-
-	return doc, envelope
-}
-
-// newSOAPMessage returns a SOAP envelope carrying the header blocks, if any, and a copy of the message.
-func newSOAPMessage(headers []*etree.Element, message *etree.Element) *etree.Document {
-	doc, envelope := newSOAPEnvelope()
-
-	if len(headers) != 0 {
-		header := envelope.CreateElement("soapenv:Header")
-
-		for _, h := range headers {
-			header.AddChild(h.Copy())
-		}
-	}
-
-	envelope.CreateElement("soapenv:Body").AddChild(message.Copy())
-
-	return doc
 }

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // queryKind is a kind of request of the assertion query and request protocol (SAMLCore §3.3) that the service provider
@@ -347,13 +349,13 @@ func (sp *ServiceProvider) openQueriedAssertion(ctx context.Context, assertionEl
 		return nil, err
 	}
 
-	subjectEls, err := findChildren(assertionEl, samlAssertionNS, "Subject")
+	subjectEls, err := xmlutil.FindChildren(assertionEl, samlAssertionNS, "Subject")
 	if err != nil {
 		return nil, responseFailure(ErrMalformedRequest, err)
 	}
 
 	for _, subjectEl := range subjectEls {
-		confirmationEls, err := findChildren(subjectEl, samlAssertionNS, "SubjectConfirmation")
+		confirmationEls, err := xmlutil.FindChildren(subjectEl, samlAssertionNS, "SubjectConfirmation")
 		if err != nil {
 			return nil, responseFailure(ErrMalformedRequest, err)
 		}

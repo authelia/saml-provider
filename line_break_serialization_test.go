@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSignedMessagesWithLineBreaksVerifyOnceParsed(t *testing.T) {
@@ -95,7 +96,7 @@ func TestSOAPMessageWithLineBreaksIsVerifiedAsItWasSent(t *testing.T) {
 	test, _ := soapLogoutTestIDP(t)
 
 	el, _ := soapLogoutRequestElement(t, &test.SP, func(request *LogoutRequest) { request.Extensions = lineBreakExtensions() })
-	doc, envelope := newSOAPEnvelope()
+	doc, envelope := xmlutil.NewSOAPEnvelope()
 	doc.WriteSettings = etree.WriteSettings{CanonicalText: true, CanonicalAttrVal: true}
 
 	envelope.CreateElement("soapenv:Body").AddChild(el)

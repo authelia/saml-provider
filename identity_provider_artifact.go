@@ -24,6 +24,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // Artifact is a SAML V2.0 artifact, of type 0x0004 (SAMLBind §3.6.4.2): a reference to a protocol message that
@@ -635,7 +636,7 @@ func (idp *IdentityProvider) serveArtifactResolution(w http.ResponseWriter, r *h
 		event   Event
 	)
 
-	if soap.Message.Tag != "ArtifactResolve" || soap.Message.NamespaceURI() != samlProtocolNS {
+	if soap.Message.Tag != "ArtifactResolve" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		err := ErrRequestUnsupported.WithDebug("failed to handle artifact resolution request: the message is not an ArtifactResolve")
 
 		status, event = idp.status(r, err, req.state()), req.state().event(EventArtifactResolve, err)

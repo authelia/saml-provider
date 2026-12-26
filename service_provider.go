@@ -34,6 +34,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/rsakey"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // NameIDFormat is the format of the id.
@@ -687,7 +688,7 @@ func (sp *ServiceProvider) signingContextWith(ctx context.Context, signatureMeth
 		return nil, err
 	}
 
-	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(canonicalizerPrefixList)
+	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(xmlutil.CanonicalizerPrefixList)
 	if err := signingContext.SetSignatureMethod(signatureMethod); err != nil {
 		return nil, err
 	}
@@ -976,13 +977,13 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 		}
 	}
 
-	responseEl, err := findOneChild(artifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
+	responseEl, err := xmlutil.FindOneChild(artifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrInvalidResponse, err)
 		return nil, retErr
 	}
 
-	receivedResponseEl, err := findOneChild(receivedArtifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
+	receivedResponseEl, err := xmlutil.FindOneChild(receivedArtifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrInvalidResponse, err)
 		return nil, retErr
@@ -1146,12 +1147,12 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 		}
 	}
 
-	encryptedAssertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
+	encryptedAssertionEls, err := xmlutil.FindChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
 	if err != nil {
 		return nil, responseFailure(ErrMalformedRequest, err)
 	}
 
-	assertionEls, receivedAssertionEls, err := receivedChildren(responseEl, receivedEl, samlAssertionNamespace, "Assertion")
+	assertionEls, receivedAssertionEls, err := receivedChildren(responseEl, receivedEl, xmlutil.SAMLAssertionNamespace, "Assertion")
 	if err != nil {
 		return nil, responseFailure(ErrMalformedRequest, err)
 	}
@@ -1420,12 +1421,12 @@ func (sp *ServiceProvider) parseAssertion(ctx context.Context, assertionEl, rece
 
 // hasEncryptedNameID returns whether the Subject of assertionEl, whose parts are not decrypted yet, has an EncryptedID.
 func hasEncryptedNameID(assertionEl *etree.Element) bool {
-	subjectEl, err := findChild(assertionEl, samlAssertionNamespace, "Subject")
+	subjectEl, err := findChild(assertionEl, xmlutil.SAMLAssertionNamespace, "Subject")
 	if err != nil || subjectEl == nil {
 		return false
 	}
 
-	encryptedEl, err := findChild(subjectEl, samlAssertionNamespace, "EncryptedID")
+	encryptedEl, err := findChild(subjectEl, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 
 	return err == nil && encryptedEl != nil
 }
@@ -1512,7 +1513,7 @@ func (sp *ServiceProvider) openAssertion(ctx context.Context, assertionEl *etree
 //
 // It must only be given an assertion that a verified signature covers, as parseAssertion does.
 func (sp *ServiceProvider) decryptAssertionParts(ctx context.Context, assertionEl *etree.Element) error {
-	subjectEls, err := findChildren(assertionEl, samlAssertionNamespace, "Subject")
+	subjectEls, err := xmlutil.FindChildren(assertionEl, xmlutil.SAMLAssertionNamespace, "Subject")
 	if err != nil {
 		return responseFailure(ErrMalformedRequest, err)
 	}
@@ -1523,7 +1524,7 @@ func (sp *ServiceProvider) decryptAssertionParts(ctx context.Context, assertionE
 	}
 
 	for _, subjectEl := range subjectEls {
-		confirmationEls, err := findChildren(subjectEl, samlAssertionNamespace, "SubjectConfirmation")
+		confirmationEls, err := xmlutil.FindChildren(subjectEl, xmlutil.SAMLAssertionNamespace, "SubjectConfirmation")
 		if err != nil {
 			return responseFailure(ErrMalformedRequest, err)
 		}
@@ -1539,7 +1540,7 @@ func (sp *ServiceProvider) decryptAssertionParts(ctx context.Context, assertionE
 		}
 	}
 
-	statementEls, err := findChildren(assertionEl, samlAssertionNamespace, "AttributeStatement")
+	statementEls, err := xmlutil.FindChildren(assertionEl, xmlutil.SAMLAssertionNamespace, "AttributeStatement")
 	if err != nil {
 		return responseFailure(ErrMalformedRequest, err)
 	}
@@ -1562,7 +1563,7 @@ func checkIdentifier(parentEl *etree.Element) error {
 	var found []string
 
 	for _, tag := range []string{"BaseID", "NameID", "EncryptedID"} {
-		els, err := findChildren(parentEl, samlAssertionNamespace, tag)
+		els, err := xmlutil.FindChildren(parentEl, xmlutil.SAMLAssertionNamespace, tag)
 		if err != nil {
 			return err
 		}
@@ -1586,7 +1587,7 @@ func checkIdentifier(parentEl *etree.Element) error {
 // the element named tag that it holds. A parentEl with nothing to decrypt is accepted whether or not the
 // encryptionPolicy is valid.
 func (sp *ServiceProvider) decryptChildElements(ctx context.Context, parentEl *etree.Element, encryptedTag, tag string) error {
-	encryptedEls, err := findChildren(parentEl, samlAssertionNamespace, encryptedTag)
+	encryptedEls, err := xmlutil.FindChildren(parentEl, xmlutil.SAMLAssertionNamespace, encryptedTag)
 	if err != nil || len(encryptedEls) == 0 {
 		return responseFailure(ErrMalformedRequest, err)
 	}
@@ -2518,52 +2519,6 @@ func firstSet(a, b string) string {
 	return a
 }
 
-// findChildren returns all the elements matching childNS/childTag that are direct children of parentEl.
-func findChildren(parentEl *etree.Element, childNS string, childTag string) ([]*etree.Element, error) {
-	var (
-		rv        []*etree.Element
-		parentCtx *etreeutils.NSContext
-	)
-
-	for _, childEl := range parentEl.ChildElements() {
-		if childEl.Tag != childTag {
-			continue
-		}
-
-		// The context of parentEl is the same for every child, so it is built once, for the first that may match.
-		if parentCtx == nil {
-			ctx, err := etreeutils.NSBuildParentContext(parentEl)
-			if err != nil {
-				return nil, err
-			}
-
-			if ctx, err = ctx.SubContext(parentEl); err != nil {
-				return nil, err
-			}
-
-			parentCtx = &ctx
-		}
-
-		ctx, err := parentCtx.SubContext(childEl)
-		if err != nil {
-			return nil, err
-		}
-
-		ns, err := ctx.LookupPrefix(childEl.Space)
-		if err != nil {
-			return nil, fmt.Errorf("[%s]:%s cannot find prefix %s: %v", childNS, childTag, childEl.Space, err)
-		}
-
-		if ns != childNS {
-			continue
-		}
-
-		rv = append(rv, childEl)
-	}
-
-	return rv, nil
-}
-
 // receivedChildren returns the children of coveredEl with the namespace and tag, and the same elements as they were
 // received. coveredEl is receivedEl, or the content of it that a signature covers.
 //
@@ -2572,11 +2527,11 @@ func findChildren(parentEl *etree.Element, childNS string, childTag string) ([]*
 // may cover one that is declared outside the child, with inclusive canonicalization or a PrefixList (Exclusive XML
 // Canonicalization §3). Canonicalization keeps every element and their order, so the children match by position.
 func receivedChildren(coveredEl, receivedEl *etree.Element, childNS, childTag string) (covered, received []*etree.Element, err error) {
-	if covered, err = findChildren(coveredEl, childNS, childTag); err != nil {
+	if covered, err = xmlutil.FindChildren(coveredEl, childNS, childTag); err != nil {
 		return nil, nil, err
 	}
 
-	if received, err = findChildren(receivedEl, childNS, childTag); err != nil {
+	if received, err = xmlutil.FindChildren(receivedEl, childNS, childTag); err != nil {
 		return nil, nil, err
 	}
 
@@ -2587,26 +2542,9 @@ func receivedChildren(coveredEl, receivedEl *etree.Element, childNS, childTag st
 	return covered, received, nil
 }
 
-// findOneChild finds the specified child element. Returns an error if the element doesn't exist.
-func findOneChild(parentEl *etree.Element, childNS string, childTag string) (*etree.Element, error) {
-	children, err := findChildren(parentEl, childNS, childTag)
-	if err != nil {
-		return nil, err
-	}
-
-	switch len(children) {
-	case 0:
-		return nil, fmt.Errorf("cannot find %s:%s element", childNS, childTag)
-	case 1:
-		return children[0], nil
-	default:
-		return nil, fmt.Errorf("expected exactly one %s:%s element", childNS, childTag)
-	}
-}
-
 // findChild finds the specified child element. Returns (nil, nil) of the element doesn't exist.
 func findChild(parentEl *etree.Element, childNS string, childTag string) (*etree.Element, error) {
-	children, err := findChildren(parentEl, childNS, childTag)
+	children, err := xmlutil.FindChildren(parentEl, childNS, childTag)
 	if err != nil {
 		return nil, err
 	}

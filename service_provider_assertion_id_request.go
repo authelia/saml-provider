@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // AssertionIDRequestResult is the answer of the identity provider to an AssertionIDRequest: the assertions that it
@@ -68,7 +70,7 @@ func (sp *ServiceProvider) MakeAssertionIDRequest(ctx context.Context, ids ...st
 	refs := make([]AssertionIDRef, 0, len(ids))
 
 	for _, id := range ids {
-		if !isNCName(id) {
+		if !xmlutil.IsNCName(id) {
 			return nil, fmt.Errorf("cannot make an AssertionIDRequest: the assertion ID %q is not an NCName", id)
 		}
 

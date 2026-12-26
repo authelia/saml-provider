@@ -21,6 +21,7 @@ import (
 
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // signaturePolicy is the algorithms that a signature is accepted with, and whether its canonicalization must be
@@ -109,12 +110,12 @@ func newSignaturePolicy(owner string, signatureMethods, digestMethods []string, 
 // signature, and the DigestMethod of each of its References. It is for a signature that is verified by other means
 // than dsig, which holds a ValidationContext to the policy itself.
 func (policy *signaturePolicy) acceptsSignatureAlgorithms(sigEl *etree.Element) error {
-	signedInfoEl, err := findOneChild(sigEl, xmldsigNamespace, "SignedInfo")
+	signedInfoEl, err := xmlutil.FindOneChild(sigEl, xmlutil.XMLDSigNamespace, "SignedInfo")
 	if err != nil {
 		return err
 	}
 
-	methodEl, err := findOneChild(signedInfoEl, xmldsigNamespace, "SignatureMethod")
+	methodEl, err := xmlutil.FindOneChild(signedInfoEl, xmlutil.XMLDSigNamespace, "SignatureMethod")
 	if err != nil {
 		return err
 	}
@@ -123,13 +124,13 @@ func (policy *signaturePolicy) acceptsSignatureAlgorithms(sigEl *etree.Element) 
 		return fmt.Errorf("signature method %s is not allowed", algorithm)
 	}
 
-	referenceEls, err := findChildren(signedInfoEl, xmldsigNamespace, "Reference")
+	referenceEls, err := xmlutil.FindChildren(signedInfoEl, xmlutil.XMLDSigNamespace, "Reference")
 	if err != nil {
 		return err
 	}
 
 	for _, referenceEl := range referenceEls {
-		digestEl, err := findOneChild(referenceEl, xmldsigNamespace, "DigestMethod")
+		digestEl, err := xmlutil.FindOneChild(referenceEl, xmlutil.XMLDSigNamespace, "DigestMethod")
 		if err != nil {
 			return err
 		}

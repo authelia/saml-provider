@@ -15,6 +15,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // NameIDChange is a change to the identifier of a principal that the identity provider tells a service provider
@@ -190,7 +191,7 @@ func (idp *IdentityProvider) encryptManageNameIDRequest(ctx context.Context, req
 // NewID before the request that contains it is signed (SAMLCore §6.2).
 func (e *elementEncrypter) encryptNewID(newID string) (*etree.Element, error) {
 	plaintext := etree.NewElement("samlp:NewID")
-	plaintext.CreateAttr("xmlns:samlp", samlProtocolNS)
+	plaintext.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 	plaintext.SetText(newID)
 
 	el, err := e.encrypt("NewEncryptedID", plaintext)
@@ -201,7 +202,7 @@ func (e *elementEncrypter) encryptNewID(newID string) (*etree.Element, error) {
 	// encrypt names its element in the assertion namespace, and this one is of the protocol namespace.
 	el.Space = "samlp"
 	el.RemoveAttr("xmlns:saml")
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
+	el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 
 	return el, nil
 }

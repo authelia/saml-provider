@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // expiredMetadataError is the error of a service provider whose metadata has expired. It wraps
@@ -150,14 +151,14 @@ func ParseServiceProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
 	}
 
 	switch root.XMLName {
-	case xml.Name{Space: metadataNamespace, Local: "EntityDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntityDescriptor"}:
 		metadata := &EntityDescriptor{}
 		if err := xml.Unmarshal(data, metadata); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}
 
 		return []*EntityDescriptor{metadata}, nil
-	case xml.Name{Space: metadataNamespace, Local: "EntitiesDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntitiesDescriptor"}:
 		group := &EntitiesDescriptor{}
 		if err := xml.Unmarshal(data, group); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
