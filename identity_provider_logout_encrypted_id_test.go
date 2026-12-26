@@ -301,6 +301,7 @@ func encryptedLogoutIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProv
 
 	test, provider := soapLogoutTestIDP(t)
 	test.SP.EncryptNameID = true
+	test.SP.AuthnNameIDFormat = TransientNameIDFormat
 
 	return test, provider
 }

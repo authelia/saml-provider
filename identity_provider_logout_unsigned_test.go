@@ -260,6 +260,7 @@ func newUnsignedLogoutFixture(t *testing.T) (*unsignedLogoutFixture, *browserLog
 
 func unsignedLogoutSP(sp *ServiceProvider) *ServiceProvider {
 	unsigned := *sp
+	unsigned.AuthnNameIDFormat = TransientNameIDFormat
 	unsigned.SignatureMethod, unsigned.Key = "", nil
 
 	return &unsigned

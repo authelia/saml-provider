@@ -30,35 +30,42 @@ import (
 	"authelia.com/provider/saml/xmlenc"
 )
 
-func TestSPCanSetAuthenticationNameIDFormat(t *testing.T) {
-	test := NewServiceProviderTest(t)
-
-	s := ServiceProvider{
-		Clock:       testClock{},
-		Key:         test.Key,
-		Certificate: test.Certificate,
-		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
-		AcsURL:      mustParseURL("https://15661444.ngrok.io/saml2/acs"),
+func TestServiceProviderNameIDPolicy(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     NameIDFormat
+		encrypt  bool
+		expected string
+		metadata []NameIDFormat
+	}{
+		// SAML2Int SDP-SP04.
+		{name: "ShouldNotRequestFormatByDefault", expected: `<samlp:NameIDPolicy AllowCreate="true"/>`},
+		{name: "ShouldNotRequestUnspecifiedFormat", have: UnspecifiedNameIDFormat, expected: `<samlp:NameIDPolicy AllowCreate="true"/>`, metadata: []NameIDFormat{UnspecifiedNameIDFormat}},
+		{name: "ShouldRequestFormat", have: EmailAddressNameIDFormat, expected: `<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress" AllowCreate="true"/>`, metadata: []NameIDFormat{EmailAddressNameIDFormat}},
+		// SAMLCore §3.4.1.1 (errata E14).
+		{name: "ShouldNotAllowCreateOfTransient", have: TransientNameIDFormat, expected: `<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:2.0:nameid-format:transient"/>`, metadata: []NameIDFormat{TransientNameIDFormat}},
+		{name: "ShouldRequestEncryptedFormat", have: TransientNameIDFormat, encrypt: true, expected: `<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted" AllowCreate="true"/>`, metadata: []NameIDFormat{TransientNameIDFormat}},
 	}
 
-	req, err := s.MakeAuthenticationRequest("", HTTPRedirectBinding, HTTPPostBinding)
-	assert.NoError(t, err)
-	assert.Equal(t, string(TransientNameIDFormat), *req.NameIDPolicy.Format)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := NewServiceProviderTest(t)
+			sp := ServiceProvider{
+				Clock:             testClock{},
+				Key:               test.Key,
+				Certificate:       test.Certificate,
+				MetadataURL:       mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
+				AcsURL:            mustParseURL("https://15661444.ngrok.io/saml2/acs"),
+				AuthnNameIDFormat: tc.have,
+				EncryptNameID:     tc.encrypt,
+			}
 
-	s.AuthnNameIDFormat = TransientNameIDFormat
-	req, err = s.MakeAuthenticationRequest("", HTTPRedirectBinding, HTTPPostBinding)
-	assert.NoError(t, err)
-	assert.Equal(t, string(TransientNameIDFormat), *req.NameIDPolicy.Format)
-
-	s.AuthnNameIDFormat = UnspecifiedNameIDFormat
-	req, err = s.MakeAuthenticationRequest("", HTTPRedirectBinding, HTTPPostBinding)
-	assert.NoError(t, err)
-	assert.Equal(t, "", *req.NameIDPolicy.Format)
-
-	s.AuthnNameIDFormat = EmailAddressNameIDFormat
-	req, err = s.MakeAuthenticationRequest("", HTTPRedirectBinding, HTTPPostBinding)
-	assert.NoError(t, err)
-	assert.Equal(t, string(EmailAddressNameIDFormat), *req.NameIDPolicy.Format)
+			request, err := sp.MakeAuthenticationRequest("", HTTPRedirectBinding, HTTPPostBinding)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, string(elementBytes(t, request.NameIDPolicy.Element())))
+			assert.Equal(t, tc.metadata, sp.Metadata().SPSSODescriptors[0].NameIDFormats)
+		})
+	}
 }
 
 func TestSPCanProduceMetadataWithEncryptionCert(t *testing.T) {
