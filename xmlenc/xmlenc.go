@@ -100,3 +100,15 @@ type BlockCipher interface {
 	Decrypter
 	KeySize() int
 }
+
+// embedEncryptedKey inserts keyInfoEl, a ds:KeyInfo which holds the EncryptedKey that encryptedDataEl is encrypted with,
+// into encryptedDataEl. The EncryptedKey gets a ReferenceList which refers back to it, as errata E43 of SAMLCore §6.2 says
+// it SHOULD have.
+func embedEncryptedKey(encryptedDataEl, keyInfoEl *etree.Element) {
+	if id := encryptedDataEl.SelectAttrValue("Id", ""); id != "" {
+		referenceEl := keyInfoEl.FindElement("./EncryptedKey").CreateElement("xenc:ReferenceList").CreateElement("xenc:DataReference")
+		referenceEl.CreateAttr("URI", "#"+id)
+	}
+
+	encryptedDataEl.InsertChildAt(encryptedDataEl.FindElement("./CipherData").Index(), keyInfoEl)
+}

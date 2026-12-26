@@ -110,7 +110,7 @@ func (e MLKEM) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*
 		return nil, err
 	}
 
-	encryptedDataEl.InsertChildAt(encryptedDataEl.FindElement("./CipherData").Index(), keyInfoEl)
+	embedEncryptedKey(encryptedDataEl, keyInfoEl)
 
 	return encryptedDataEl, nil
 }

@@ -13,6 +13,9 @@
 			<xenc:CipherData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#">
 				<xenc:CipherValue>R9aHQv2U2ZZSuvRaL4/X8TXpm2/1so2IiOz/+NsAzEKoLAg8Sj87Nj5oMrYY2HF5DPQm/N/3+v6wOU9dX62spTzoSWocVzQU+GdTG2DiIIiAAvQwZo1FyUDKS1Fs5voWzgKvs8G43nj68147T96sXY9SyeUBBdhQtXRsEsmKiAs=</xenc:CipherValue>
 			</xenc:CipherData>
+			<xenc:ReferenceList>
+				<xenc:DataReference URI="#_e285ece1511455780875d64ee2d3d0d0"/>
+			</xenc:ReferenceList>
 		</xenc:EncryptedKey>
 	</ds:KeyInfo>
 	<xenc:CipherData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#">
