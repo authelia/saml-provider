@@ -18,6 +18,7 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 	const (
 		transient  = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
 		persistent = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+		email      = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
 	)
 
 	test := NewIdentityProviderTest(t)
@@ -64,6 +65,12 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 		{name: "unspecified 2.0 format", nameID: full(unspecifiedNameIDFormat), valueOnlyMatch: true},
 		{name: "unspecified 1.1 format with 2.0 session", nameID: full(string(UnspecifiedNameIDFormat)), sessionFormat: unspecifiedNameIDFormat, match: true, valueOnlyMatch: true},
 		{name: "unspecified 2.0 format with 1.1 session", nameID: full(unspecifiedNameIDFormat), sessionFormat: string(UnspecifiedNameIDFormat), match: true, valueOnlyMatch: true},
+		// SAMLCore §2.2.2.
+		{name: "ShouldMatchEmailWithoutQualifiers", nameID: &NameID{Format: email, Value: "alice@example.com"}, sessionFormat: email, match: true, valueOnlyMatch: true},
+		{name: "ShouldMatchEmailWithImpliedQualifiers", nameID: full(email), sessionFormat: email, match: true, valueOnlyMatch: true},
+		{name: "ShouldNotMatchEmailWithOtherNameQualifier", nameID: with(full(email), func(n *NameID) { n.NameQualifier = "https://other.example.com" }), sessionFormat: email, valueOnlyMatch: true},
+		{name: "ShouldNotMatchEmailWithOtherSPNameQualifier", nameID: with(full(email), func(n *NameID) { n.SPNameQualifier = "https://other-sp.example.com" }), sessionFormat: email, valueOnlyMatch: true},
+		{name: "ShouldNotMatchPersistentWithoutQualifiers", nameID: &NameID{Format: persistent, Value: "alice@example.com"}, sessionFormat: persistent, valueOnlyMatch: true},
 		{name: "omitted name qualifier", nameID: with(full(transient), func(n *NameID) { n.NameQualifier = "" }), valueOnlyMatch: true},
 		{name: "other name qualifier", nameID: with(full(transient), func(n *NameID) { n.NameQualifier = "https://other.example.com" }), valueOnlyMatch: true},
 		{name: "omitted sp name qualifier", nameID: with(full(transient), func(n *NameID) { n.SPNameQualifier = "" }), valueOnlyMatch: true},

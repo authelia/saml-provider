@@ -109,10 +109,8 @@ func TestNameIDMappingToRequester(t *testing.T) {
 	nameID, err := f.a.DecryptNameID(reparse(t, result.Element.FindElement("./EncryptedID")))
 	require.NoError(t, err)
 	assert.Equal(t, *nameID, NameID{
-		Format:          string(EmailAddressNameIDFormat),
-		NameQualifier:   f.test.Config().MetadataURL.String(),
-		SPNameQualifier: f.a.MetadataURL.String(),
-		Value:           "alice@example.com",
+		Format: string(EmailAddressNameIDFormat),
+		Value:  "alice@example.com",
 	})
 }
 

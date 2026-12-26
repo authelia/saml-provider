@@ -53,10 +53,8 @@ func TestDefaultNameIDProviderSessionFormat(t *testing.T) {
 	nameID, err := req.resolveNameID(&Session{ID: "s", NameID: "alice@example.com", NameIDFormat: email})
 	require.NoError(t, err)
 	assert.Equal(t, nameID, &NameID{
-		Format:          email,
-		NameQualifier:   "https://idp.example.com/saml/metadata",
-		SPNameQualifier: "https://sp.example.com/saml2/metadata",
-		Value:           "alice@example.com",
+		Format: email,
+		Value:  "alice@example.com",
 	})
 }
 
@@ -197,7 +195,7 @@ func TestResolveNameID(t *testing.T) {
 		"explicit email, session email": {
 			session:  emailSession,
 			policy:   &NameIDPolicy{Format: &email},
-			expected: expected{format: email, value: "alice@example.com", spNameQualifier: requester},
+			expected: expected{format: email, value: "alice@example.com"},
 		},
 		"explicit persistent, session email": {
 			session:  emailSession,
@@ -216,7 +214,7 @@ func TestResolveNameID(t *testing.T) {
 			},
 			session:  emailSession,
 			policy:   &NameIDPolicy{Format: &encrypted},
-			expected: expected{format: email, value: "alice@example.com", spNameQualifier: requester},
+			expected: expected{format: email, value: "alice@example.com"},
 		},
 		"open format, SP metadata lists email": {
 			setup: func(test *IdentityProviderTest) {
@@ -224,6 +222,11 @@ func TestResolveNameID(t *testing.T) {
 				test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{email, transient}}
 			},
 			session:  emailSession,
+			expected: expected{format: email, value: "alice@example.com"},
+		},
+		"ShouldQualifyEmailWhenRequested": {
+			session:  emailSession,
+			policy:   &NameIDPolicy{Format: &email, SPNameQualifier: &requester},
 			expected: expected{format: email, value: "alice@example.com", spNameQualifier: requester},
 		},
 		"SPNameQualifier is the SP entity ID": {
@@ -310,11 +313,13 @@ func TestResolveNameID(t *testing.T) {
 			require.NotNil(t, nameID)
 			assert.Equal(t, nameID.Format, tc.expected.format)
 			assert.Equal(t, nameID.SPNameQualifier, tc.expected.spNameQualifier)
-			assert.Equal(t, nameID.NameQualifier, "https://idp.example.com/saml/metadata")
 
 			if tc.expected.value != "" {
+				// SAMLCore §2.2.2.
+				assert.Empty(t, nameID.NameQualifier)
 				assert.Equal(t, nameID.Value, tc.expected.value)
 			} else {
+				assert.Equal(t, nameID.NameQualifier, "https://idp.example.com/saml/metadata")
 				assert.True(t, nameID.Value != tc.session.NameID)
 				assert.True(t, len(nameID.Value) >= 22, nameID.Value)
 			}
@@ -461,10 +466,8 @@ func TestResolveNameIDUnspecifiedFormat(t *testing.T) {
 				assert.True(t, nameID.Value != "alice")
 			} else {
 				assert.Equal(t, nameID, &NameID{
-					Format:          tc.expected,
-					NameQualifier:   "https://idp.example.com/saml/metadata",
-					SPNameQualifier: "https://sp.example.com/saml2/metadata",
-					Value:           "alice",
+					Format: tc.expected,
+					Value:  "alice",
 				})
 			}
 		})
@@ -544,7 +547,7 @@ func TestDefaultNameIDProviderUnspecifiedFormat(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, nameID, &NameID{Format: unspecified, SPNameQualifier: "https://sp.example.com/saml2/metadata", Value: "alice"})
+			assert.Equal(t, nameID, &NameID{Format: unspecified, Value: "alice"})
 		})
 	}
 }

@@ -29,7 +29,7 @@ func TestQueryEndToEnd(t *testing.T) {
 	issued := e.sso(t)
 	require.True(t, issued.Subject != nil && issued.Subject.NameID != nil)
 	require.Len(t, issued.AuthnStatements, 1)
-	assert.Equal(t, issued.Subject.NameID.SPNameQualifier, sp.MetadataURL.String())
+	assert.Empty(t, issued.Subject.NameID.SPNameQualifier)
 
 	subject := &Subject{NameID: issued.Subject.NameID}
 
@@ -140,8 +140,11 @@ func TestQueryEndToEnd(t *testing.T) {
 	})
 
 	t.Run("another service provider cannot query the NameID", func(t *testing.T) {
+		qualified := *subject.NameID
+		qualified.SPNameQualifier = sp.MetadataURL.String()
+
 		query := f.attributeQuery()
-		query.Destination, query.Subject, query.Issuer = e.attributeService, subject, otherIssuer
+		query.Destination, query.Subject, query.Issuer = e.attributeService, &Subject{NameID: &qualified}, otherIssuer
 
 		assertQueryStatus(t, e.post(t, &other, e.attributeService, query.Element()), StatusRequester, StatusRequestDenied)
 	})
@@ -282,7 +285,7 @@ func (p *queryE2ESessionProvider) GetSession(context.Context, http.ResponseWrite
 
 func (p *queryE2ESessionProvider) matches(req *IdpQueryRequest, nameID *NameID) bool {
 	return nameID.Value == p.session.NameID && nameID.Format == p.session.NameIDFormat &&
-		nameID.SPNameQualifier == req.ServiceProviderMetadata.EntityID
+		firstSet(nameID.SPNameQualifier, req.ServiceProviderMetadata.EntityID) == req.ServiceProviderMetadata.EntityID
 }
 
 func (p *queryE2ESessionProvider) GetQuerySubject(_ context.Context, _ *http.Request, req *IdpQueryRequest, nameID *NameID) (*Session, error) {

@@ -2262,7 +2262,7 @@ type DefaultSubjectEnforcer struct {
 // must have the value of the asserted NameID. Its format, unless left unspecified, and any qualifier
 // or SPProvidedID it has must also be the same. If the request has SubjectConfirmation elements, the
 // assertion must have a bearer confirmation which meets the conditions of one of them.
-func (DefaultSubjectEnforcer) EnforceSubject(_ context.Context, req *IdpAuthnRequest, _ *Session) error {
+func (DefaultSubjectEnforcer) EnforceSubject(ctx context.Context, req *IdpAuthnRequest, _ *Session) error {
 	requested := req.Request.Subject.NameID
 	if requested == nil || requested.Value == "" {
 		return fmt.Errorf("the request Subject has no NameID")
@@ -2282,13 +2282,22 @@ func (DefaultSubjectEnforcer) EnforceSubject(_ context.Context, req *IdpAuthnReq
 		return fmt.Errorf("the NameID format is %q and the request names %q", asserted.Format, requested.Format)
 	}
 
-	for _, qualifier := range []struct{ name, requested, asserted string }{
-		{"NameQualifier", requested.NameQualifier, asserted.NameQualifier},
-		{"SPNameQualifier", requested.SPNameQualifier, asserted.SPNameQualifier},
-		{"SPProvidedID", requested.SPProvidedID, asserted.SPProvidedID},
+	identityProvider, serviceProvider := req.IDP.entityID(ctx), req.ServiceProviderMetadata.EntityID
+
+	// A requested format that is left open is that of the assertion, so that the same qualifiers are implied by both.
+	resolved := *requested
+	resolved.Format = asserted.Format
+
+	implied := resolved.withoutImpliedQualifiers(identityProvider, serviceProvider)
+	stated := asserted.withoutImpliedQualifiers(identityProvider, serviceProvider)
+
+	for _, qualifier := range []struct{ name, named, requested, asserted string }{
+		{"NameQualifier", requested.NameQualifier, implied.NameQualifier, stated.NameQualifier},
+		{"SPNameQualifier", requested.SPNameQualifier, implied.SPNameQualifier, stated.SPNameQualifier},
+		{"SPProvidedID", requested.SPProvidedID, requested.SPProvidedID, asserted.SPProvidedID},
 	} {
-		if qualifier.requested != "" && qualifier.requested != qualifier.asserted {
-			return fmt.Errorf("the NameID %s is %q and the request names %q", qualifier.name, qualifier.asserted, qualifier.requested)
+		if qualifier.named != "" && qualifier.requested != qualifier.asserted {
+			return fmt.Errorf("the NameID %s is %q and the request names %q", qualifier.name, qualifier.asserted, qualifier.named)
 		}
 	}
 

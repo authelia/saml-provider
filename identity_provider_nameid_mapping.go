@@ -443,7 +443,8 @@ func (idp *IdentityProvider) nameIDMappingTarget(r *http.Request, req *IdpNameID
 
 // completeMappedNameID returns a copy of the NameID that the provider mapped to, with an empty Format,
 // SPNameQualifier or NameQualifier filled with the requested format, the entity ID of the target or that of the
-// identity provider, as IdpAuthnRequest.completeNameID does for an assertion. It returns an error for an
+// identity provider if the format defines them, or with the SPNameQualifier alone if the NameIDPolicy of the request
+// names one, as IdpAuthnRequest.completeNameID does for an assertion. It returns an error for an
 // identifier that is not what was requested and allowed: one with no value, of another format than the request
 // names, or in the namespace of another service provider than the target.
 func (req *IdpNameIDMappingRequest) completeMappedNameID(nameID *NameID) (*NameID, error) {
@@ -468,13 +469,21 @@ func (req *IdpNameIDMappingRequest) completeMappedNameID(nameID *NameID) (*NameI
 		return &mapped, nil
 	}
 
-	if mapped.SPNameQualifier == "" {
-		mapped.SPNameQualifier = req.TargetMetadata.EntityID
-	}
-
-	if mapped.SPNameQualifier != req.TargetMetadata.EntityID {
+	if mapped.SPNameQualifier != "" && mapped.SPNameQualifier != req.TargetMetadata.EntityID {
 		return nil, errors.New("the provider returned a NameID in the namespace of another service provider than the target")
 	}
+
+	// The namespace of the target is only implied by the format if it defines the qualifiers (SAMLCore §2.2.2), and is
+	// otherwise only stated if the NameIDPolicy of the request names it.
+	if !nameIDFormatDefinesQualifiers(mapped.Format) {
+		if policy := req.Request.NameIDPolicy; policy != nil && policy.SPNameQualifier != nil && *policy.SPNameQualifier != "" {
+			mapped.SPNameQualifier = req.TargetMetadata.EntityID
+		}
+
+		return &mapped, nil
+	}
+
+	mapped.SPNameQualifier = req.TargetMetadata.EntityID
 
 	if mapped.NameQualifier == "" {
 		mapped.NameQualifier = req.IDP.entityID(requestContext(req.HTTPRequest))
