@@ -9,6 +9,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+
+	"authelia.com/provider/saml/internal/rsakey"
 )
 
 // ServiceProviderSigningKey is a key of a service provider that the identity provider is about to verify a signature
@@ -42,7 +44,8 @@ type SigningKeyEnforcer interface {
 // DefaultSigningKeyEnforcer is the default SigningKeyEnforcer. With no options set it refuses an RSA key shorter than
 // DefaultMinimumRSAKeySize and an elliptic curve key on a curve of fewer than DefaultMinimumECKeySize bits, which are the
 // smallest that SAML2Int allows a deployment to use (SDP-MD06 and SDP-MD07), whether the metadata gives the key as a
-// certificate or as a ds:KeyValue. Whoever finds the private key of a weak one can sign as the service provider.
+// certificate or as a ds:KeyValue. Whoever finds the private key of a weak one can sign as the service provider. It
+// also refuses an RSA key longer than MaximumRSAKeySize, which no option changes.
 //
 // A smaller key is only trusted if the option for its type is set lower, which is for every service provider. To trust
 // the key of one service provider only, write a SigningKeyEnforcer that asks a DefaultSigningKeyEnforcer with that option
@@ -65,6 +68,8 @@ func (e DefaultSigningKeyEnforcer) EnforceSigningKey(_ context.Context, _ *Entit
 		if size, minimum := public.N.BitLen(), e.minimumKeySize(x509.RSA); size < minimum {
 			return fmt.Errorf("the RSA key is %d-bit, shorter than the minimum of %d bits", size, minimum)
 		}
+
+		return rsakey.Check(public)
 	case *ecdsa.PublicKey:
 		if size, minimum := public.Curve.Params().BitSize, e.minimumKeySize(x509.ECDSA); size < minimum {
 			return fmt.Errorf("the elliptic curve key is on a %d-bit curve, smaller than the minimum of %d bits", size, minimum)

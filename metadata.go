@@ -466,7 +466,7 @@ func NewRSAKeyValue(key *rsa.PublicKey) KeyValue {
 }
 
 // PublicKey returns the RSA public key that v holds, or an error if either number is not a ds:CryptoBinary, the
-// modulus is zero, or the exponent is not one an RSA public key can have. Whitespace in the encoding is ignored,
+// modulus is zero or longer than MaximumRSAKeySize, or the exponent is not one an RSA public key can have. Whitespace in the encoding is ignored,
 // as that of a long value is wrapped.
 func (v RSAKeyValue) PublicKey() (*rsa.PublicKey, error) {
 	modulus, err := base64binary.Decode(v.Modulus)
@@ -483,6 +483,10 @@ func (v RSAKeyValue) PublicKey() (*rsa.PublicKey, error) {
 
 	if n.Sign() == 0 {
 		return nil, errors.New("the RSAKeyValue has no Modulus")
+	}
+
+	if size := n.BitLen(); size > MaximumRSAKeySize {
+		return nil, fmt.Errorf("the RSAKeyValue has a Modulus of %d bits, which is longer than the maximum of %d bits", size, MaximumRSAKeySize)
 	}
 
 	// The bounds are those of crypto/rsa, which refuses an exponent that doesn't fit in 31 bits.

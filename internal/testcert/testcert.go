@@ -77,6 +77,45 @@ func New(tb testing.TB, key crypto.Signer, options ...Option) *x509.Certificate 
 	return certificate
 }
 
+// NewFor is New for a certificate of public, which is not the key of signer, who signs it. It is for a key that has
+// no private key, such as that of RSAPublicKeyOfSize.
+func NewFor(tb testing.TB, public crypto.PublicKey, signer crypto.Signer, options ...Option) *x509.Certificate {
+	tb.Helper()
+
+	now := time.Now()
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "test"},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(time.Hour),
+	}
+
+	for _, option := range options {
+		option(template)
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, signer)
+	if err != nil {
+		tb.Fatalf("testcert: %v", err)
+	}
+
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		tb.Fatalf("testcert: %v", err)
+	}
+
+	return certificate
+}
+
+// RSAPublicKeyOfSize returns an RSA public key whose modulus has that many bits. Nobody has its private key, and it
+// takes no time to make, which a real key of thousands of bits does.
+func RSAPublicKeyOfSize(bits int) *rsa.PublicKey {
+	n := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))
+
+	return &rsa.PublicKey{N: n.SetBit(n, 0, 1), E: 65537}
+}
+
 // RSA returns a new 2048-bit RSA key, and fails the test if it can't be made.
 func RSA(tb testing.TB) *rsa.PrivateKey {
 	tb.Helper()

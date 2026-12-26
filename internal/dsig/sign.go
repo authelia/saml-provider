@@ -23,6 +23,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/rsakey"
 )
 
 type SigningContext struct {
@@ -170,6 +171,10 @@ func (ctx *SigningContext) signDigest(digest []byte) ([]byte, error) {
 			return nil, err
 		}
 
+		if err = rsakey.CheckPrivate(key); err != nil {
+			return nil, err
+		}
+
 		rawSignature, err := rsa.SignPKCS1v15(rand.Reader, key, ctx.Hash, digest)
 		if err != nil {
 			return nil, err
@@ -177,6 +182,10 @@ func (ctx *SigningContext) signDigest(digest []byte) ([]byte, error) {
 
 		return rawSignature, nil
 	} else {
+		if err := rsakey.Check(ctx.signer.Public()); err != nil {
+			return nil, err
+		}
+
 		rawSignature, err := ctx.signer.Sign(rand.Reader, digest, ctx.Hash)
 		if err != nil {
 			return nil, err

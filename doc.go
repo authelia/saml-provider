@@ -1377,9 +1377,9 @@
 //
 // Validation: [IdentityProvider.CheckSigningKeys] requires a key that signs, the first of which is not an ML-DSA key,
 // IDs that differ, the private key of each certificate, and methods for its type of key. An ECDSA key on a curve of
-// fewer than 256 bits, such as P-224, is refused (SAML2Int SDP-MD07). The size of an RSA signing key and the validity
-// period of a certificate are not checked. Call it at startup. If it fails, nothing is signed and ServeMetadata answers
-// 500.
+// fewer than 256 bits, such as P-224, is refused (SAML2Int SDP-MD07), as is an RSA key longer than
+// [MaximumRSAKeySize]. Whether an RSA signing key is too short and the validity period of a certificate are not
+// checked. Call it at startup. If it fails, nothing is signed and ServeMetadata answers 500.
 //
 // Events: [Event.SigningKeyID] is the ID of the key that the answer to a request was signed with, which shows whether
 // an old key is still used. A key that fails to sign is not named.
@@ -1532,8 +1532,17 @@
 // [TLSClientCertificateAuthenticator] has a SigningKeyEnforcer of its own, as it trusts the same keys.
 //
 // What this doesn't cover is up to the application: the size of the RSA keys in SigningKeys, which the IdP signs with,
-// and the [MetadataVerifier.Certificates] that metadata is trusted by. A [ServiceProvider] doesn't check the size of the
-// key of its IdP.
+// and the [MetadataVerifier.Certificates] that metadata is trusted by. A [ServiceProvider] doesn't check whether the
+// key of its IdP is too short.
+//
+// An RSA key longer than [MaximumRSAKeySize], which is 16384 bits, is never used, by an IdP or an SP, whether it is the
+// key of the entity or of another, public or private, and in a certificate or a ds:KeyValue. Nothing is signed,
+// verified, encrypted or decrypted with it, the session and request tracking tokens of samlsp included, and no option
+// or enforcer allows it. An operation with an RSA key costs in proportion to the square of its size and crypto/rsa has
+// no limit, so a key of a million bits in the metadata of a peer would cost seconds of processing for each message. A
+// signature that such a key would verify is refused as one that is invalid, an assertion is not encrypted to it, a
+// ds:RSAKeyValue that holds it is metadata that can't be read, and CheckSigningKeys and CheckEncryptionKeys refuse it
+// as a key of the entity.
 //
 // # Identity Provider: Signing key rollover
 //

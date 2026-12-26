@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/rsakey"
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -193,6 +194,13 @@ var oidExtensionKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
 // accepts unless its MinimumRSAKeySize is set. It follows NIST SP 800-131A, which disallows RSA keys
 // shorter than 2048 bits for key transport.
 const DefaultMinimumRSAKeySize = 2048
+
+// MaximumRSAKeySize is the longest RSA key that is used, in bits, whether it is public or private, the key of this
+// entity or of another, and in a certificate or a ds:KeyValue. Nothing is signed, verified, encrypted or decrypted with
+// a longer one, and no option allows it. The cost of an operation with an RSA key grows with the square of its size,
+// crypto/rsa has no limit of its own, and metadata can hold a key of millions of bits, with which a single operation
+// takes seconds or more.
+const MaximumRSAKeySize = rsakey.MaximumSize
 
 // DefaultMinimumECKeySize is the size in bits of the smallest curve of an elliptic curve key that
 // DefaultEncryptionKeyEnforcer accepts unless its MinimumECKeySize is set. It is that of P-256, the smallest curve

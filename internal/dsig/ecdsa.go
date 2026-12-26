@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+
+	"authelia.com/provider/saml/internal/rsakey"
 )
 
 // ecdsaSignature is the DER structure crypto.Signer and x509.Certificate.CheckSignature use.
@@ -89,7 +91,8 @@ func VerifyECDSA(public *ecdsa.PublicKey, digest, signature []byte, acceptDER bo
 // that is trusted without a certificate, such as the key of a ds:KeyValue. The signature algorithm must be one for
 // the type of the key: RSASSA-PKCS1-v1_5 for an RSA key (XML Signature §6.4.2), and ECDSA for an elliptic curve
 // key, whose signature is r||s (XML Signature 1.1 §6.4.3), or as well in DER if acceptDER is set. An ML-DSA key must be of
-// the parameter set of the algorithm, and its signature is over signed itself with an empty context string.
+// the parameter set of the algorithm, and its signature is over signed itself with an empty context string. An RSA
+// key longer than rsakey.MaximumSize verifies nothing.
 func Verify(public crypto.PublicKey, method SignatureMethod, signed, signature []byte, acceptDER bool) error {
 	algorithm, hash := method.Algorithm, method.Hash
 
@@ -115,6 +118,11 @@ func Verify(public crypto.PublicKey, method SignatureMethod, signed, signature [
 
 	switch public := public.(type) {
 	case *rsa.PublicKey:
+		// crypto/rsa works in proportion to the square of the size of the key before it looks at the signature.
+		if err := rsakey.Check(public); err != nil {
+			return fmt.Errorf("cannot verify signature: %w", err)
+		}
+
 		return rsa.VerifyPKCS1v15(public, hash, digest, signature)
 	case *ecdsa.PublicKey:
 		return VerifyECDSA(public, digest, signature, acceptDER)
