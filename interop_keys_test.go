@@ -18,6 +18,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/golden"
 )
 
 func TestInteropKeys(t *testing.T) {
@@ -50,7 +52,7 @@ func interopKey(tb testing.TB, name string) (crypto.Signer, *x509.Certificate) {
 	tb.Helper()
 
 	read := func(ext string) *pem.Block {
-		data, err := os.ReadFile(filepath.Join("testdata", "interop", "keys", name+ext))
+		data, err := os.ReadFile(golden.Path(filepath.Join("interop", "keys", name+ext)))
 		require.NoError(tb, err)
 
 		block, _ := pem.Decode(data)

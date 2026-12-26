@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -281,7 +282,7 @@ func TestIDPMLKEMConfigurationNeedsRSA(t *testing.T) {
 
 func TestMLKEMCertificate(t *testing.T) {
 	// Made by OpenSSL 4.1.1 with x509 -new -force_pubkey, with keyEncipherment as its key usage.
-	buf, err := os.ReadFile("testdata/mlkem_768_sp_cert.pem")
+	buf, err := os.ReadFile(golden.Path("mlkem_768_sp_cert.pem"))
 	require.NoError(t, err)
 
 	block, _ := pem.Decode(buf)

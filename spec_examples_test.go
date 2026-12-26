@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -269,7 +270,7 @@ func mustRootElement(data []byte) *etree.Element {
 func specExample(t *testing.T, name string) []byte {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join("testdata", "spec", name))
+	data, err := os.ReadFile(golden.Path(filepath.Join("spec", name)))
 	require.NoError(t, err)
 
 	return data

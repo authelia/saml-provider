@@ -21,6 +21,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/golden"
 )
 
 func TestInteropMessagesMetadata(t *testing.T) {
@@ -350,7 +352,7 @@ func emitInteropMessage(t *testing.T, name, message string) {
 func requireInteropRecorded(t *testing.T, name, actual string) {
 	t.Helper()
 
-	path := filepath.Join("testdata", "interop", name)
+	path := golden.Path(filepath.Join("interop", name))
 
 	if os.Getenv("SAML_INTEROP_UPDATE") == "1" {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -363,7 +365,7 @@ func requireInteropRecorded(t *testing.T, name, actual string) {
 func readInteropFile(t *testing.T, name string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join("testdata", "interop", name))
+	data, err := os.ReadFile(golden.Path(filepath.Join("interop", name)))
 	require.NoError(t, err)
 
 	return string(data)
