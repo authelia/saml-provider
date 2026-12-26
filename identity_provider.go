@@ -3757,13 +3757,26 @@ func (req *IdpAuthnRequest) newResponse(status Status) *Response {
 	}
 }
 
+// isEncryptedWithCBC returns whether assertionEl, which may be nil, is an EncryptedAssertion whose content is encrypted
+// with a block cipher that doesn't protect the integrity of the ciphertext (SAMLProf §4.1.3.5, errata E93).
+func isEncryptedWithCBC(assertionEl *etree.Element) bool {
+	if assertionEl == nil || assertionEl.Tag != "EncryptedAssertion" {
+		return false
+	}
+
+	encryptedDataEl := assertionEl.FindElement("./EncryptedData")
+
+	return encryptedDataEl == nil || !isAuthenticatedEncryptionData(encryptedDataEl)
+}
+
 // signResponse returns the element for response, which contains assertionEl if it is not nil. The assertionEl is
 // either an EncryptedAssertion or an Assertion element, which MakeAssertionEl has signed if it is to be.
 //
 // The response is signed unless the IssuancePolicy of the identity provider has only the Assertion signed for
 // this service provider. A response without an assertion is always signed, as nothing else in it is: it reports
 // an error, which the service provider could otherwise be sent by anyone. So is one with extensions, which the
-// signature of the assertion doesn't cover.
+// signature of the assertion doesn't cover, and one whose assertion is encrypted in CBC mode, unless
+// Issuance.AllowUnsignedCBC is set.
 func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.Element) (*etree.Element, error) {
 	issuance, err := req.Issuance(req.Session)
 	if err != nil {
@@ -3782,7 +3795,9 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 	}
 
 	// The entity ID is the Issuer, and an invalid one is refused where the response is signed.
-	if assertionEl != nil && issuance.Sign == SignAssertion && response.Extensions == nil {
+	unsignedCBC := !issuance.AllowUnsignedCBC && isEncryptedWithCBC(assertionEl)
+
+	if assertionEl != nil && issuance.Sign == SignAssertion && response.Extensions == nil && !unsignedCBC {
 		if err = req.IDP.checkEntityID(requestContext(req.HTTPRequest)); err != nil {
 			return nil, err
 		}

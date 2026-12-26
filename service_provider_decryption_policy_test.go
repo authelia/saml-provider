@@ -350,7 +350,7 @@ func decryptionPolicyResponse(t *testing.T, sign ResponseSigning, content string
 
 	test.Config().IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {
 		issuance := r.Defaults
-		issuance.Sign = sign
+		issuance.Sign, issuance.AllowUnsignedCBC = sign, true
 		issuance.ContentEncryptionMethod = content
 
 		if plaintextAssertion {
