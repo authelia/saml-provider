@@ -144,6 +144,28 @@ type MetadataSourceStatus struct {
 //
 // Refresh loads every source once. Start refreshes them in the background, until Close.
 type ServiceProviderMetadataResolver struct {
+	// loader has the settings and the sources, and loads them.
+	loader *metadataLoader
+}
+
+// metadataLoaderOptions are the settings of a metadataLoader, which are those of ServiceProviderMetadataResolverOptions.
+type metadataLoaderOptions struct {
+	Sources            []MetadataSource
+	HTTPClient         *http.Client
+	Clock              MetadataClock
+	Observer           Observer
+	MinRefreshInterval time.Duration
+	MaxRefreshInterval time.Duration
+	RefreshJitter      float64
+	FetchTimeout       time.Duration
+	MaxSize            int64
+	MaxClockSkew       time.Duration
+}
+
+// metadataLoader loads metadata from sources and keeps it fresh, for whoever serves what it loaded: a
+// ServiceProviderMetadataResolver, a ServiceProviderMetadataQuery, which adds a source for each entity that is asked for,
+// and an IdentityProviderMetadataResolver, whose only source has the metadata of an identity provider.
+type metadataLoader struct {
 	sources  []*metadataSource
 	client   *http.Client
 	clock    MetadataClock
@@ -261,7 +283,59 @@ func (t realTimer) Chan() <-chan time.Time {
 // NewServiceProviderMetadataResolver returns a resolver for the sources of opts, or an error if opts can't be
 // used. It doesn't load anything: call Refresh to load the sources once, and Start to keep them fresh.
 func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOptions) (*ServiceProviderMetadataResolver, error) {
-	r := &ServiceProviderMetadataResolver{
+	loader, err := newMetadataLoader(metadataLoaderOptions(opts))
+	if err != nil {
+		return nil, err
+	}
+
+	return &ServiceProviderMetadataResolver{loader: loader}, nil
+}
+
+// GetServiceProvider returns the metadata of the service provider from the first source that has it and has not
+// expired, which it has MaxClockSkew after its validUntil, or [os.ErrNotExist]. If only a source whose metadata has
+// expired has it, which is invalid and must not be used (SAMLMeta §4.3.2, errata E94), the error also wraps
+// ErrServiceProviderMetadataExpired. The metadata is shared with every other caller and must not be changed.
+func (r *ServiceProviderMetadataResolver) GetServiceProvider(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
+	metadata, err := r.loader.entity(serviceProviderID)
+	if err != nil {
+		return nil, err
+	}
+
+	return metadata, nil
+}
+
+// Refresh loads every source now, whether or not it is due, and returns when all have answered. The error names
+// each source that failed; the others were loaded, and what a failed source had before is still served until it
+// expires. It can be used before Start to wait for the first load and to decide what to do if it fails, and
+// without Start by an application that has a schedule of its own. The Observer is told of each as an operation, whose result
+// has the error, and is given no event.
+func (r *ServiceProviderMetadataResolver) Refresh(ctx context.Context) error {
+	return r.loader.Refresh(ctx)
+}
+
+// Start begins to refresh the sources in the background, each when it is due, and a source that was never loaded
+// at once. It returns without waiting for them. The refreshing ends when ctx is done or Close is called. It is an
+// error to start a resolver twice, or after Close.
+func (r *ServiceProviderMetadataResolver) Start(ctx context.Context) error {
+	return r.loader.Start(ctx)
+}
+
+// Close ends the refreshing that Start began, including a request that is being made, and waits until it has
+// ended. What was loaded is still served until it expires. Close can be called more than once, and always returns
+// nil.
+func (r *ServiceProviderMetadataResolver) Close() error {
+	return r.loader.Close()
+}
+
+// Status returns the state of each source, in the order of the sources.
+func (r *ServiceProviderMetadataResolver) Status() []MetadataSourceStatus {
+	return r.loader.Status()
+}
+
+// newMetadataLoader returns a loader for the sources of opts, or an error if opts can't be used. It doesn't load
+// anything.
+func newMetadataLoader(opts metadataLoaderOptions) (*metadataLoader, error) {
+	r := &metadataLoader{
 		client:      opts.HTTPClient,
 		clock:       opts.Clock,
 		observer:    opts.Observer,
@@ -305,7 +379,7 @@ func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOpti
 }
 
 // setDefaults replaces each setting that is zero with its default.
-func (r *ServiceProviderMetadataResolver) setDefaults() {
+func (r *metadataLoader) setDefaults() {
 	if r.client == nil {
 		r.client = &http.Client{}
 	}
@@ -339,7 +413,7 @@ func (r *ServiceProviderMetadataResolver) setDefaults() {
 }
 
 // newMetadataSource returns the state of the source at index, or an error if the source can't be used.
-func (r *ServiceProviderMetadataResolver) newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration) (*metadataSource, error) {
+func (r *metadataLoader) newMetadataSource(index int, source MetadataSource, maxClockSkew time.Duration) (*metadataSource, error) {
 	if (source.URL == "") == (source.File == "") {
 		return nil, fmt.Errorf("metadata source %d must have either a URL or a File", index)
 	}
@@ -378,7 +452,7 @@ func (r *ServiceProviderMetadataResolver) newMetadataSource(index int, source Me
 // inheritSettings replaces each of MinRefreshInterval, MaxRefreshInterval, RefreshJitter, FetchTimeout and MaxSize of
 // the source that is zero with that of the resolver, and a negative RefreshJitter with zero, or returns an error if
 // what applies to the source can't be used.
-func (r *ServiceProviderMetadataResolver) inheritSettings(s *metadataSource) error {
+func (r *metadataLoader) inheritSettings(s *metadataSource) error {
 	if s.MinRefreshInterval < 0 || s.MaxRefreshInterval < 0 || s.FetchTimeout < 0 || s.MaxSize < 0 {
 		return fmt.Errorf("metadata source %s has a negative MinRefreshInterval, MaxRefreshInterval, FetchTimeout or MaxSize", s.name)
 	}
@@ -453,11 +527,10 @@ func checkMetadataSourceURL(source MetadataSource, name string) error {
 	return nil
 }
 
-// GetServiceProvider returns the metadata of the service provider from the first source that has it and has not
-// expired, which it has MaxClockSkew after its validUntil, or [os.ErrNotExist]. If only a source whose metadata has
-// expired has it, which is invalid and must not be used (SAMLMeta §4.3.2, errata E94), the error also wraps
-// ErrServiceProviderMetadataExpired. The metadata is shared with every other caller and must not be changed.
-func (r *ServiceProviderMetadataResolver) GetServiceProvider(ctx context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
+// entity returns the metadata of the entity from the first source that has it and has not expired, which it has the
+// clock skew after its validUntil, or [os.ErrNotExist]. If only a source whose metadata has expired has it, the error
+// also wraps ErrServiceProviderMetadataExpired.
+func (r *metadataLoader) entity(entityID string) (*EntityDescriptor, error) {
 	now := r.clock.Now()
 
 	err := os.ErrNotExist
@@ -468,13 +541,13 @@ func (r *ServiceProviderMetadataResolver) GetServiceProvider(ctx context.Context
 			continue
 		}
 
-		metadata, ok := snapshot.entities[serviceProviderID]
+		metadata, ok := snapshot.entities[entityID]
 
 		switch {
 		case !ok:
 			continue
 		case r.skew.ExpiredAt(snapshot.validUntil, now):
-			err = &expiredMetadataError{serviceProviderID: serviceProviderID}
+			err = &expiredMetadataError{serviceProviderID: entityID}
 		default:
 			return metadata, nil
 		}
@@ -483,12 +556,9 @@ func (r *ServiceProviderMetadataResolver) GetServiceProvider(ctx context.Context
 	return nil, err
 }
 
-// Refresh loads every source now, whether or not it is due, and returns when all have answered. The error names
-// each source that failed; the others were loaded, and what a failed source had before is still served until it
-// expires. It can be used before Start to wait for the first load and to decide what to do if it fails, and
-// without Start by an application that has a schedule of its own. The Observer is told of each as an operation, whose result
-// has the error, and is given no event.
-func (r *ServiceProviderMetadataResolver) Refresh(ctx context.Context) error {
+// Refresh loads every source now, whether or not it is due, and returns when all have answered, as
+// ServiceProviderMetadataResolver.Refresh describes.
+func (r *metadataLoader) Refresh(ctx context.Context) error {
 	errs := make([]error, len(r.sources))
 
 	var wg sync.WaitGroup
@@ -504,10 +574,8 @@ func (r *ServiceProviderMetadataResolver) Refresh(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Start begins to refresh the sources in the background, each when it is due, and a source that was never loaded
-// at once. It returns without waiting for them. The refreshing ends when ctx is done or Close is called. It is an
-// error to start a resolver twice, or after Close.
-func (r *ServiceProviderMetadataResolver) Start(ctx context.Context) error {
+// Start begins to refresh the sources in the background, as ServiceProviderMetadataResolver.Start describes.
+func (r *metadataLoader) Start(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -531,10 +599,8 @@ func (r *ServiceProviderMetadataResolver) Start(ctx context.Context) error {
 	return nil
 }
 
-// Close ends the refreshing that Start began, including a request that is being made, and waits until it has
-// ended. What was loaded is still served until it expires. Close can be called more than once, and always returns
-// nil.
-func (r *ServiceProviderMetadataResolver) Close() error {
+// Close ends the refreshing that Start began, and waits until it has ended.
+func (r *metadataLoader) Close() error {
 	r.mu.Lock()
 
 	r.closed = true
@@ -551,7 +617,7 @@ func (r *ServiceProviderMetadataResolver) Close() error {
 }
 
 // Status returns the state of each source, in the order of the sources.
-func (r *ServiceProviderMetadataResolver) Status() []MetadataSourceStatus {
+func (r *metadataLoader) Status() []MetadataSourceStatus {
 	status := make([]MetadataSourceStatus, 0, len(r.sources))
 
 	for _, s := range r.sources {
@@ -579,7 +645,7 @@ func (r *ServiceProviderMetadataResolver) Status() []MetadataSourceStatus {
 }
 
 // run refreshes the source when it is due, until ctx is done.
-func (r *ServiceProviderMetadataResolver) run(ctx context.Context, s *metadataSource) {
+func (r *metadataLoader) run(ctx context.Context, s *metadataSource) {
 	for ctx.Err() == nil {
 		// The wait is worked out again when it is over, as a call to Refresh in the meantime moves the time
 		// that the source is due.
@@ -600,7 +666,7 @@ func (r *ServiceProviderMetadataResolver) run(ctx context.Context, s *metadataSo
 }
 
 // refreshInBackground refreshes the source, and gives a failure to the Observer, as there is nobody to return it to.
-func (r *ServiceProviderMetadataResolver) refreshInBackground(ctx context.Context, s *metadataSource) {
+func (r *metadataLoader) refreshInBackground(ctx context.Context, s *metadataSource) {
 	serviceProvider := s.serviceProvider()
 
 	_ = r.operate(ctx, s, func(ctx context.Context) error {
@@ -619,7 +685,7 @@ func (r *ServiceProviderMetadataResolver) refreshInBackground(ctx context.Contex
 }
 
 // operate does the refresh of the source with the function do, as an operation.
-func (r *ServiceProviderMetadataResolver) operate(ctx context.Context, s *metadataSource, do func(ctx context.Context) error) error {
+func (r *metadataLoader) operate(ctx context.Context, s *metadataSource, do func(ctx context.Context) error) error {
 	return operate(ctx, r.observer, Operation{Kind: EventMetadataRefresh, MetadataSource: s.name}, do)
 }
 
@@ -649,7 +715,7 @@ func (s *metadataSource) onlyServiceProvider(snapshot *metadataSnapshot) string 
 
 // untilRefresh returns how long it is until the source is due, which is not positive if it is. A source that was
 // never tried is due. A refresh always schedules the next one at least the minimum interval ahead.
-func (r *ServiceProviderMetadataResolver) untilRefresh(s *metadataSource) time.Duration {
+func (r *metadataLoader) untilRefresh(s *metadataSource) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -661,7 +727,7 @@ func (r *ServiceProviderMetadataResolver) untilRefresh(s *metadataSource) time.D
 }
 
 // refresh loads the source, replaces what it serves if that succeeds, and schedules the next refresh.
-func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metadataSource) error {
+func (r *metadataLoader) refresh(ctx context.Context, s *metadataSource) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -700,7 +766,7 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 
 // load returns the document of the source, which is the one that is served already if the source says that it
 // has not changed, and what identifies it.
-func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataSource, now time.Time) (*metadataSnapshot, metadataValidators, error) {
+func (r *metadataLoader) load(ctx context.Context, s *metadataSource, now time.Time) (*metadataSnapshot, metadataValidators, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.FetchTimeout)
 	defer cancel()
 
@@ -749,7 +815,7 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 
 // fetchURL returns the document at location, which is no larger than maxSize, and what identifies it, or no document if
 // previous still does.
-func (r *ServiceProviderMetadataResolver) fetchURL(ctx context.Context, location string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
+func (r *metadataLoader) fetchURL(ctx context.Context, location string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
 	// The location is configured, but for the entity ID of a metadata query, which is escaped as one segment of its path.

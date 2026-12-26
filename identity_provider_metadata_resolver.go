@@ -51,7 +51,7 @@ type IdentityProviderMetadataResolverOptions struct {
 // Refresh loads the metadata once. Start refreshes it in the background, until Close.
 type IdentityProviderMetadataResolver struct {
 	// resolver has the settings, and loads the metadata as it does that of its only source.
-	resolver *ServiceProviderMetadataResolver
+	resolver *metadataLoader
 }
 
 // NewIdentityProviderMetadataResolver returns a resolver, or an error if opts can't be used. It doesn't load anything:
@@ -59,7 +59,7 @@ type IdentityProviderMetadataResolver struct {
 func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOptions) (*IdentityProviderMetadataResolver, error) {
 	unsigned := opts.URL != "" && opts.Verifier == nil
 
-	resolver, err := NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{
+	resolver, err := newMetadataLoader(metadataLoaderOptions{
 		Sources: []MetadataSource{{
 			URL:           opts.URL,
 			File:          opts.File,

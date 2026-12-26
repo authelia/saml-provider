@@ -415,9 +415,9 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			assert.Equal(t, timeutil.NewSkew(tc.resolver), r.skew)
-			assert.Equal(t, timeutil.NewSkew(tc.resolver), r.sources[0].skew)
-			assert.Equal(t, tc.expected, r.sources[0].Verifier.MaxClockSkew)
+			assert.Equal(t, timeutil.NewSkew(tc.resolver), r.loader.skew)
+			assert.Equal(t, timeutil.NewSkew(tc.resolver), r.loader.sources[0].skew)
+			assert.Equal(t, tc.expected, r.loader.sources[0].Verifier.MaxClockSkew)
 			assert.Equal(t, tc.verifier, verifier.MaxClockSkew)
 		})
 	}

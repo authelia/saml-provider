@@ -92,7 +92,7 @@ type ServiceProviderMetadataQueryOptions struct {
 // It is safe for concurrent use, and has nothing to close.
 type ServiceProviderMetadataQuery struct {
 	// resolver has the settings, and loads the metadata of each entity as it does that of a source.
-	resolver *ServiceProviderMetadataResolver
+	resolver *metadataLoader
 
 	source      MetadataSource
 	filter      func(metadata *EntityDescriptor) bool
@@ -162,7 +162,7 @@ func NewServiceProviderMetadataQuery(opts ServiceProviderMetadataQueryOptions) (
 		opts.MaxRequests = DefaultMetadataQueryMaxRequests
 	}
 
-	resolver, err := NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{
+	resolver, err := newMetadataLoader(metadataLoaderOptions{
 		Sources: []MetadataSource{{
 			URL:                    opts.URL,
 			Verifier:               opts.Verifier,

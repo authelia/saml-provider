@@ -88,10 +88,10 @@ func TestMetadataResolverLoadsAFile(t *testing.T) {
 	isServed(t, resolver, sp1)
 	isNotExist(t, resolver, sp2)
 
-	loaded := resolver.sources[0].snapshot.Load()
+	loaded := resolver.loader.sources[0].snapshot.Load()
 
 	require.NoError(t, resolver.Refresh(context.Background()))
-	assert.True(t, loaded == resolver.sources[0].snapshot.Load())
+	assert.True(t, loaded == resolver.loader.sources[0].snapshot.Load())
 
 	require.NoError(t, os.WriteFile(path, []byte(testGroup(rt.in(24*time.Hour), sp1, sp2)), 0o600))
 	require.NoError(t, os.Chtimes(path, time.Now().Add(time.Minute), time.Now().Add(time.Minute)))
@@ -414,7 +414,7 @@ func TestMetadataResolverConditionalGet(t *testing.T) {
 			require.NoError(t, resolver.Refresh(context.Background()))
 			assert.Equal(t, "", server.headers[0].Get(tc.header))
 
-			loaded := resolver.sources[0].snapshot.Load()
+			loaded := resolver.loader.sources[0].snapshot.Load()
 
 			rt.clock.Advance(time.Hour)
 			require.NoError(t, resolver.Refresh(context.Background()))
@@ -424,7 +424,7 @@ func TestMetadataResolverConditionalGet(t *testing.T) {
 			assert.Equal(t, 1, notModified)
 			assert.Equal(t, tc.value, server.headers[1].Get(tc.header))
 
-			assert.True(t, loaded == resolver.sources[0].snapshot.Load())
+			assert.True(t, loaded == resolver.loader.sources[0].snapshot.Load())
 			isServed(t, resolver, sp1)
 
 			status := resolver.Status()[0]
@@ -517,7 +517,7 @@ func TestMetadataResolverKeepsTheLastGoodCopyUntilItExpires(t *testing.T) {
 
 			assert.NotNil(t, resolver.Refresh(context.Background()))
 			assert.Equal(t, 0, resolver.Status()[0].Entities)
-			assert.Nil(t, resolver.sources[0].snapshot.Load())
+			assert.Nil(t, resolver.loader.sources[0].snapshot.Load())
 		})
 	}
 }
