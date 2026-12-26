@@ -1010,6 +1010,18 @@ func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration XSDD
 	}
 }
 
+// snapshotCacheLimit returns how long a snapshot with the cacheDuration d is kept before its source is asked again, and
+// false if d states no limit, as it is absent or isn't an xsd:duration. A cacheDuration of zero is one (SAMLMeta
+// §4.3.1), and one that is negative is taken as zero.
+func snapshotCacheLimit(d XSDDuration) (time.Duration, bool) {
+	var duration Duration
+	if d == "" || duration.UnmarshalText([]byte(d)) != nil {
+		return 0, false
+	}
+
+	return max(time.Duration(duration), 0), true
+}
+
 // refreshInterval returns the time until the next refresh of a document of the source that was loaded, or found not
 // to have changed, at now: its cacheDuration (SAMLMeta §2.3.1, and §4.3.1 as changed by errata E94), and no more than
 // three quarters of the time until its validUntil, so that a refresh that fails can be tried again before the document
@@ -1017,7 +1029,7 @@ func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration XSDD
 func (s *metadataSource) refreshInterval(snapshot *metadataSnapshot, now time.Time) time.Duration {
 	interval := s.MaxRefreshInterval
 
-	if limit, ok := cacheLimitOf(snapshot.cacheDuration); ok {
+	if limit, ok := snapshotCacheLimit(snapshot.cacheDuration); ok {
 		interval = min(interval, limit)
 	}
 

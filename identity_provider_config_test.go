@@ -177,7 +177,7 @@ func TestServiceProviderNameIDFormats(t *testing.T) {
 	assert.Equal(t, []string{string(EmailAddressNameIDFormat)}, serviceProviderNameIDFormats(metadata))
 
 	registered := &registeredTestServiceProvider{metadata: metadata}
-	metadata.registration = registered
+	metadata = metadata.WithRegistration(registered)
 	assert.Equal(t, []string{string(EmailAddressNameIDFormat)}, serviceProviderNameIDFormats(metadata))
 
 	registered.formats = []string{string(PersistentNameIDFormat)}

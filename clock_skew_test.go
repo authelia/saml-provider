@@ -421,9 +421,11 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 			assert.Equal(t, tc.verifier, verifier.MaxClockSkew)
 		})
 	}
+}
 
+func TestMetadataVerifierMaxClockSkew(t *testing.T) {
 	for name, tc := range clockSkewSettings {
-		t.Run("verifier, "+name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			setTestNow(t, fixtureNow)
 
 			v := &MetadataVerifier{Clock: testClock{}, MaxValidity: time.Hour, MaxClockSkew: tc.setting}

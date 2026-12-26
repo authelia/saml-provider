@@ -682,11 +682,20 @@ const DefaultMemoryReplayStorePrincipalLimit = 256
 var ErrReplayServiceProviderLimit = errors.New("the replay store holds as many keys as it allows for the service provider")
 
 const (
-	// replayPrincipalPrefix is the prefix of what a PrincipalReplayStore knows a principal by.
+	// replayPrincipalPrefix is the prefix of what a MemoryReplayStore counts the keys of a principal by.
 	replayPrincipalPrefix = "principal"
 
-	// replayServiceProviderPrefix is the prefix of what a ServiceProviderReplayStore knows a service provider by.
+	// replayServiceProviderPrefix is the prefix of what a MemoryReplayStore counts the keys of a service provider by.
 	replayServiceProviderPrefix = "serviceprovider"
+)
+
+const (
+	// replayKindPrincipal is the kind of the key that an identity provider gives a PrincipalReplayStore for a principal.
+	replayKindPrincipal = "principal"
+
+	// replayKindServiceProvider is the kind of the key that an identity provider gives a ServiceProviderReplayStore for
+	// a service provider.
+	replayKindServiceProvider = "serviceprovider"
 )
 
 // The kinds of value which a provider records in its ReplayStore, each the prefix of a key. The service provider

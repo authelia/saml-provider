@@ -460,7 +460,7 @@ func TestIdentityProviderDefaultReplayStore(t *testing.T) {
 	store := idp.replayStore(context.Background())
 	require.NotNil(t, store)
 	assert.True(t, store == idp.replayStore(context.Background()))
-	assert.Equal(t, store.(clockedMemoryReplayStore).store.capacity, DefaultMemoryReplayStoreCapacity)
+	assert.Equal(t, DefaultMemoryReplayStoreCapacity, (*MemoryReplayStore)(idp.Store.(*IdentityProviderStore).defaultReplayStore).Capacity())
 
 	duplicate := *cloneIDP(idp)
 	assert.True(t, duplicate.replayStore(context.Background()) == store)

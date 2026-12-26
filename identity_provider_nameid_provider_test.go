@@ -455,7 +455,7 @@ func TestResolveNameIDUnspecifiedFormat(t *testing.T) {
 			req.serviceProviderMetadata.SPSSODescriptors[0].NameIDFormats = tc.spFormats
 
 			if tc.registered != nil {
-				req.serviceProviderMetadata.registration = &registeredTestServiceProvider{metadata: req.serviceProviderMetadata, formats: tc.registered}
+				req.serviceProviderMetadata = req.serviceProviderMetadata.WithRegistration(&registeredTestServiceProvider{metadata: req.serviceProviderMetadata, formats: tc.registered})
 			}
 
 			nameID, err := req.resolveNameID(&Session{ID: "s", NameID: "alice", NameIDFormat: tc.sessionFormat})

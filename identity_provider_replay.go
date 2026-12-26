@@ -217,7 +217,7 @@ func (idp *IdentityProvider) serviceProviderReplayStore(ctx context.Context, ent
 	store := idp.replayStore(ctx)
 
 	if limited, ok := store.(ServiceProviderReplayStore); ok {
-		return serviceProviderReplayStore{store: limited, serviceProvider: replayKey(replayServiceProviderPrefix, idp.entityID(ctx), entityID)}
+		return serviceProviderReplayStore{store: limited, serviceProvider: replayKey(replayKindServiceProvider, idp.entityID(ctx), entityID)}
 	}
 
 	return store
@@ -274,7 +274,7 @@ func (idp *IdentityProvider) replayPrincipal(ctx context.Context, session *Sessi
 		{"ID", session.ID},
 	} {
 		if identifier.value != "" {
-			return replayKey(replayPrincipalPrefix, idp.entityID(ctx), identifier.name, identifier.value)
+			return replayKey(replayKindPrincipal, idp.entityID(ctx), identifier.name, identifier.value)
 		}
 	}
 
@@ -513,6 +513,11 @@ func (s *MemoryReplayStore) release(entry memoryReplayEntry) {
 	if s.shares[entry.owner]--; s.shares[entry.owner] == 0 {
 		delete(s.shares, entry.owner)
 	}
+}
+
+// Capacity returns the most keys that the store holds, which NewMemoryReplayStore was given.
+func (s *MemoryReplayStore) Capacity() int {
+	return s.capacity
 }
 
 // Len returns the number of keys that the store holds, which may include keys that have expired since the last

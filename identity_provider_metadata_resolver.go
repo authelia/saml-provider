@@ -116,8 +116,13 @@ func identityProviderValidUntil(metadata *EntityDescriptor, skew timeutil.Skew, 
 	validUntil := metadata.ValidUntil
 
 	for _, descriptor := range metadata.IDPSSODescriptors {
-		if !skew.ExpiredAt(descriptor.ValidUntil.Time, now) {
-			validUntil = earliestValidUntil(validUntil, descriptor.ValidUntil)
+		if skew.ExpiredAt(descriptor.ValidUntil.Time, now) || descriptor.ValidUntil.IsZero() {
+			continue
+		}
+
+		// The zero time counts as no validUntil.
+		if validUntil.IsZero() || descriptor.ValidUntil.Before(validUntil.Time) {
+			validUntil = descriptor.ValidUntil
 		}
 	}
 
