@@ -87,9 +87,9 @@ func (m SigningMethod) write(w *extensionWriter) {
 	w.close("alg:SigningMethod")
 }
 
-// allows reports whether a key of that many bits is within the sizes that the entity supports with the
+// signingMethodAllows reports whether a key of that many bits is within the sizes that the entity supports with the
 // algorithm.
-func (m SigningMethod) allows(bits int) bool {
+func signingMethodAllows(m SigningMethod, bits int) bool {
 	return (m.MinKeySize <= 0 || bits >= m.MinKeySize) && (m.MaxKeySize <= 0 || bits <= m.MaxKeySize)
 }
 

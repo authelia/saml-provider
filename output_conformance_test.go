@@ -307,9 +307,9 @@ func TestNullAttributeValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(metadata), `<saml:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">`)
 
-	assert.True(t, AttributeValue{Nil: true}.equal(AttributeValue{Nil: true}))
-	assert.False(t, AttributeValue{Nil: true}.equal(AttributeValue{}))
-	assert.False(t, AttributeValue{NameID: &NameID{Value: "a"}}.equal(AttributeValue{Nil: true, NameID: &NameID{Value: "a"}}))
+	assert.True(t, attributeValuesEqual(AttributeValue{Nil: true}, AttributeValue{Nil: true}))
+	assert.False(t, attributeValuesEqual(AttributeValue{Nil: true}, AttributeValue{}))
+	assert.False(t, attributeValuesEqual(AttributeValue{NameID: &NameID{Value: "a"}}, AttributeValue{Nil: true, NameID: &NameID{Value: "a"}}))
 }
 
 func TestScopedAffiliationHasTheNameOfTheAttributeType(t *testing.T) {

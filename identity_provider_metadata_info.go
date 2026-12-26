@@ -96,7 +96,7 @@ func (m MetadataInfo) Validate() error {
 			return fmt.Errorf("MetadataInfo.ContactPeople[%d]: unknown contact type %q", i, contact.ContactType)
 		}
 
-		if contact.empty() {
+		if contactPersonEmpty(contact) {
 			return fmt.Errorf("MetadataInfo.ContactPeople[%d]: no name, company, email address or telephone number", i)
 		}
 	}
@@ -120,9 +120,9 @@ func (m MetadataInfo) Validate() error {
 	return nil
 }
 
-// empty returns whether there is nothing in the contact, which SHOULD have at least one element (SAMLMeta §2.3.2.2,
+// contactPersonEmpty returns whether there is nothing in the contact, which SHOULD have at least one element (SAMLMeta §2.3.2.2,
 // errata E82).
-func (c ContactPerson) empty() bool {
+func contactPersonEmpty(c ContactPerson) bool {
 	return c.Extensions == nil && c.Company == "" && c.GivenName == "" && c.SurName == "" && len(c.EmailAddresses) == 0 && len(c.TelephoneNumbers) == 0
 }
 
@@ -305,10 +305,10 @@ func (idp *IdentityProvider) describeMetadata(ctx context.Context, ed *EntityDes
 	idp.describeAlgorithmSupport(ctx, ed)
 
 	if len(info.EntityAttributes) != 0 {
-		ed.extensions().EntityAttributes = &EntityAttributes{Attributes: cloneAttributes(info.EntityAttributes)}
+		entityExtensions(ed).EntityAttributes = &EntityAttributes{Attributes: cloneAttributes(info.EntityAttributes)}
 	}
 
-	ed.Organization = info.Organization.clone()
+	ed.Organization = cloneOrganization(info.Organization)
 
 	for _, contact := range info.ContactPeople {
 		contact.EmailAddresses = slices.Clone(contact.EmailAddresses)
@@ -327,16 +327,16 @@ func (idp *IdentityProvider) describeMetadata(ctx context.Context, ed *EntityDes
 		role := &ed.IDPSSODescriptors[i].RoleDescriptor
 		role.ErrorURL = info.ErrorURL
 
-		if ui := info.UIInfo.clone(); !ui.isEmpty() {
-			role.extensions().UIInfo = ui
+		if ui := cloneUIInfo(info.UIInfo); !ui.isEmpty() {
+			extensionsOfRole(role).UIInfo = ui
 		}
 
-		if hints := info.DiscoHints.clone(); !hints.isEmpty() {
-			role.extensions().DiscoHints = hints
+		if hints := cloneDiscoHints(info.DiscoHints); !hints.isEmpty() {
+			extensionsOfRole(role).DiscoHints = hints
 		}
 
 		if len(scopes) != 0 {
-			role.extensions().Scopes = slices.Clone(scopes)
+			extensionsOfRole(role).Scopes = slices.Clone(scopes)
 		}
 	}
 
@@ -344,7 +344,7 @@ func (idp *IdentityProvider) describeMetadata(ctx context.Context, ed *EntityDes
 	// provider looks for the scopes in the role that it received them from.
 	for i := range ed.AttributeAuthorityDescriptors {
 		if len(scopes) != 0 {
-			ed.AttributeAuthorityDescriptors[i].extensions().Scopes = slices.Clone(scopes)
+			extensionsOfRole(&ed.AttributeAuthorityDescriptors[i].RoleDescriptor).Scopes = slices.Clone(scopes)
 		}
 	}
 
@@ -353,8 +353,8 @@ func (idp *IdentityProvider) describeMetadata(ctx context.Context, ed *EntityDes
 	}
 }
 
-// extensions returns the Extensions of the entity, which it makes if there is none.
-func (m *EntityDescriptor) extensions() *Extensions {
+// entityExtensions returns the Extensions of the entity, which it makes if there is none.
+func entityExtensions(m *EntityDescriptor) *Extensions {
 	if m.Extensions == nil {
 		m.Extensions = &Extensions{}
 	}
@@ -362,8 +362,8 @@ func (m *EntityDescriptor) extensions() *Extensions {
 	return m.Extensions
 }
 
-// extensions returns the Extensions of the role, which it makes if there is none.
-func (m *RoleDescriptor) extensions() *Extensions {
+// extensionsOfRole returns the Extensions of the role, which it makes if there is none.
+func extensionsOfRole(m *RoleDescriptor) *Extensions {
 	if m.Extensions == nil {
 		m.Extensions = &Extensions{}
 	}
@@ -380,7 +380,7 @@ func cloneAttributes(attributes []Attribute) []Attribute {
 	return cloned
 }
 
-func (m *UIInfo) clone() *UIInfo {
+func cloneUIInfo(m *UIInfo) *UIInfo {
 	if m == nil {
 		return nil
 	}
@@ -401,7 +401,7 @@ func (m *UIInfo) clone() *UIInfo {
 	return cloned
 }
 
-func (m *DiscoHints) clone() *DiscoHints {
+func cloneDiscoHints(m *DiscoHints) *DiscoHints {
 	if m == nil {
 		return nil
 	}
@@ -413,7 +413,7 @@ func (m *DiscoHints) clone() *DiscoHints {
 	}
 }
 
-func (m *Organization) clone() *Organization {
+func cloneOrganization(m *Organization) *Organization {
 	if m == nil {
 		return nil
 	}

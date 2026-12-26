@@ -145,8 +145,8 @@ func TestProtocolExtensionsElementDeclaresNamespaces(t *testing.T) {
 
 func TestProtocolExtensionsCheck(t *testing.T) {
 	var none *ProtocolExtensions
-	assert.NoError(t, none.check())
-	assert.NoError(t, extensionsTestValue().check())
+	assert.NoError(t, checkProtocolExtensions(none))
+	assert.NoError(t, checkProtocolExtensions(extensionsTestValue()))
 
 	for name, tc := range map[string]struct {
 		extensions *ProtocolExtensions
@@ -182,7 +182,7 @@ func TestProtocolExtensionsCheck(t *testing.T) {
 		}}}, "namespace declaration"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.ErrorContains(t, tc.extensions.check(), tc.err)
+			assert.ErrorContains(t, checkProtocolExtensions(tc.extensions), tc.err)
 		})
 	}
 }
@@ -194,12 +194,12 @@ func TestProtocolExtensionsCheckAcceptsValidNames(t *testing.T) {
 		Children: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Value"}}},
 	}}}
 
-	assert.NoError(t, extensions.check())
+	assert.NoError(t, checkProtocolExtensions(extensions))
 }
 
 func TestProtocolExtensionsCloneSharesNothing(t *testing.T) {
 	original := extensionsTestValue()
-	clone := original.clone()
+	clone := cloneProtocolExtensions(original)
 	assert.Equal(t, clone, original)
 
 	clone.Elements[0].Attrs[0].Value = "changed"

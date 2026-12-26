@@ -201,7 +201,7 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 	if opts.Verifier != nil {
 		// From here on data is the element that the signature covers, and nothing else of what was received is used.
 		var err error
-		if data, err = opts.Verifier.withDefaults(opts.MaxClockSkew, FixedClock(now)).Verify(data); err != nil {
+		if data, err = metadataVerifierWithDefaults(opts.Verifier, opts.MaxClockSkew, FixedClock(now)).Verify(data); err != nil {
 			return nil, err
 		}
 	}
@@ -334,8 +334,8 @@ func identityProvidersOf(group *EntitiesDescriptor, validUntil RelaxedTime, cach
 // shortestCacheDuration returns the shorter of a and b, where one that isn't there, or isn't an xsd:duration, counts as
 // no cacheDuration.
 func shortestCacheDuration(a, b XSDDuration) XSDDuration {
-	limitA, okA := a.cacheLimit()
-	limitB, okB := b.cacheLimit()
+	limitA, okA := cacheLimitOf(a)
+	limitB, okB := cacheLimitOf(b)
 
 	switch {
 	case okA && (!okB || limitA <= limitB):

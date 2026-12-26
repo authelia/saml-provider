@@ -37,7 +37,7 @@ func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *E
 		enforcer, sized = *pointer, true
 	}
 
-	ed.describeSignaturePolicy(policy)
+	describeEntitySignaturePolicy(ed, policy)
 
 	if !sized {
 		return
@@ -50,9 +50,9 @@ func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *E
 	}
 }
 
-// describeSignaturePolicy lists the algorithms of policy in the Extensions of the entity.
-func (m *EntityDescriptor) describeSignaturePolicy(policy *sigverify.Policy) {
-	extensions := m.extensions()
+// describeEntitySignaturePolicy lists the algorithms of policy in the Extensions of the entity.
+func describeEntitySignaturePolicy(m *EntityDescriptor, policy *sigverify.Policy) {
+	extensions := entityExtensions(m)
 
 	extensions.DigestMethods = make([]DigestMethod, 0, len(policy.DigestMethods))
 	for _, algorithm := range policy.DigestMethods {
@@ -124,7 +124,7 @@ func (idp *IdentityProvider) negotiateAlgorithms(req IssuanceRequest, defaults I
 
 	if listed := metadata.DigestMethods(role); len(listed) != 0 {
 		// The digest that the signature method of the identity provider has is one it uses, even if it is SHA-1.
-		sha1 := len(keys) != 0 && slices.Contains(sigverify.SHA1SignatureMethods, keys[defaults.signingKey].methods()[0])
+		sha1 := len(keys) != 0 && slices.Contains(sigverify.SHA1SignatureMethods, signingKeyMethods(keys[defaults.signingKey])[0])
 
 		i := slices.IndexFunc(listed, func(method DigestMethod) bool {
 			return slices.Contains(negotiatedDigestMethods, method.Algorithm) || (sha1 && method.Algorithm == dsig.SHA1DigestMethod)
@@ -155,7 +155,7 @@ func describeSigningFallback(listed []SigningMethod, keys []SigningKey, used str
 	}
 
 	for _, key := range keys {
-		sizes = append(sizes, strconv.Itoa(key.bits()))
+		sizes = append(sizes, strconv.Itoa(signingKeyBits(key)))
 	}
 
 	return fmt.Sprintf("none of its alg:SigningMethod elements (%s) is a method the identity provider can sign with using its %s of %s bits, so %s is used",

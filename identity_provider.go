@@ -2599,7 +2599,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 					Audiences: audiences,
 				},
 			},
-			ProxyRestriction: issuance.ProxyRestriction.clone(),
+			ProxyRestriction: cloneProxyRestriction(issuance.ProxyRestriction),
 			OneTimeUse:       oneTimeUse(issuance),
 		},
 		AuthnStatements: []AuthnStatement{
@@ -2843,7 +2843,7 @@ func narrowAttribute(wanted []Attribute, candidate Attribute) (Attribute, bool) 
 
 	attribute.Values = nil
 	for _, value := range candidate.Values {
-		if slices.ContainsFunc(values, value.equal) {
+		if slices.ContainsFunc(values, func(other AttributeValue) bool { return attributeValuesEqual(value, other) }) {
 			attribute.Values = append(attribute.Values, value)
 		}
 	}
@@ -2851,10 +2851,10 @@ func narrowAttribute(wanted []Attribute, candidate Attribute) (Attribute, bool) 
 	return attribute, len(attribute.Values) != 0
 }
 
-// equal returns true if a and b are the same value. A NameID value is compared by its content and
+// attributeValuesEqual returns true if a and b are the same value. A NameID value is compared by its content and
 // qualifiers, since the text of its AttributeValue is only the whitespace around the NameID. A null value only
 // equals another.
-func (a AttributeValue) equal(b AttributeValue) bool {
+func attributeValuesEqual(a AttributeValue, b AttributeValue) bool {
 	if a.Nil || b.Nil {
 		return a.Nil && b.Nil
 	}
@@ -3874,7 +3874,7 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 		return nil, err
 	}
 
-	response.Extensions = issuance.ResponseExtensions.clone()
+	response.Extensions = cloneProtocolExtensions(issuance.ResponseExtensions)
 
 	responseEl, err := response.Element()
 	if err != nil {

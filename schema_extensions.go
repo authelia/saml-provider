@@ -63,9 +63,9 @@ func (m *ProtocolExtensions) Element() *etree.Element {
 	return el
 }
 
-// check returns an error if m can't be sent: SAMLCore §3.2.1 requires each element to be in a namespace that SAML
+// checkProtocolExtensions returns an error if m can't be sent: SAMLCore §3.2.1 requires each element to be in a namespace that SAML
 // doesn't define, and the schema requires there to be one.
-func (m *ProtocolExtensions) check() error {
+func checkProtocolExtensions(m *ProtocolExtensions) error {
 	if m == nil {
 		return nil
 	}
@@ -82,7 +82,7 @@ func (m *ProtocolExtensions) check() error {
 			return fmt.Errorf("protocol extension %q is in the SAML namespace %q", extension.XMLName.Local, extension.XMLName.Space)
 		}
 
-		if err := extension.checkNames(); err != nil {
+		if err := checkExtensionElementNames(extension); err != nil {
 			return fmt.Errorf("protocol extension %q: %w", extension.XMLName.Local, err)
 		}
 	}
@@ -90,10 +90,10 @@ func (m *ProtocolExtensions) check() error {
 	return nil
 }
 
-// checkNames returns an error if the local name of m, of one of its attributes or of an element in it is not one
+// checkExtensionElementNames returns an error if the local name of m, of one of its attributes or of an element in it is not one
 // that Element can write, which is an NCName, or if an attribute in no namespace is named xmlns, which Element
 // declares itself.
-func (m ExtensionElement) checkNames() error {
+func checkExtensionElementNames(m ExtensionElement) error {
 	if !xmlutil.IsNCName(m.XMLName.Local) {
 		return fmt.Errorf("the element name %q is not a valid XML name", m.XMLName.Local)
 	}
@@ -109,7 +109,7 @@ func (m ExtensionElement) checkNames() error {
 	}
 
 	for _, child := range m.Children {
-		if err := child.checkNames(); err != nil {
+		if err := checkExtensionElementNames(child); err != nil {
 			return err
 		}
 	}
@@ -156,29 +156,29 @@ func (m protocolExtensionElement) extensionElement() ExtensionElement {
 	return out
 }
 
-// clone returns a copy of m that shares nothing with it.
-func (m *ProtocolExtensions) clone() *ProtocolExtensions {
+// cloneProtocolExtensions returns a copy of m that shares nothing with it.
+func cloneProtocolExtensions(m *ProtocolExtensions) *ProtocolExtensions {
 	if m == nil {
 		return nil
 	}
 
 	out := &ProtocolExtensions{Elements: make([]ExtensionElement, len(m.Elements))}
 	for i, extension := range m.Elements {
-		out.Elements[i] = extension.clone()
+		out.Elements[i] = cloneExtensionElement(extension)
 	}
 
 	return out
 }
 
-// clone returns a copy of m that shares nothing with it.
-func (m ExtensionElement) clone() ExtensionElement {
+// cloneExtensionElement returns a copy of m that shares nothing with it.
+func cloneExtensionElement(m ExtensionElement) ExtensionElement {
 	out := m
 	out.Attrs = slices.Clone(m.Attrs)
 
 	if m.Children != nil {
 		out.Children = make([]ExtensionElement, len(m.Children))
 		for i, child := range m.Children {
-			out.Children[i] = child.clone()
+			out.Children[i] = cloneExtensionElement(child)
 		}
 	}
 

@@ -471,7 +471,7 @@ func (idp *IdentityProvider) resolveIssuance(req IssuanceRequest) (Issuance, []n
 	// Keys that are not valid only matter when something is signed, which then fails with keysErr.
 	keys, keysErr := exchangeOf(&req.signing).signingKeys(requestContext(req.HTTPRequest), idp)
 	if keysErr == nil {
-		defaults.SignatureMethod = keys[0].methods()[0]
+		defaults.SignatureMethod = signingKeyMethods(keys[0])[0]
 	}
 
 	own := defaults
@@ -686,7 +686,7 @@ func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
 	// Only the Response of single sign-on, which reports success or an error, carries the extensions, so a query
 	// is not refused for extensions it doesn't send.
 	if issuanceRequest.ACSEndpoint != nil {
-		if err = issuance.ResponseExtensions.check(); err != nil {
+		if err = checkProtocolExtensions(issuance.ResponseExtensions); err != nil {
 			return Issuance{}, fmt.Errorf("IssuancePolicy: ResponseExtensions: %w", err)
 		}
 	}

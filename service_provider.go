@@ -183,7 +183,7 @@ func (sp *ServiceProvider) Metadata(ctx context.Context) *EntityDescriptor {
 	// Metadata Profile for Algorithm Support §2.4. Nothing is listed when the lists can't be used, as every signed message
 	// is then refused.
 	if policy, err := sp.signaturePolicy(ctx); err == nil {
-		metadata.describeSignaturePolicy(policy)
+		describeEntitySignaturePolicy(metadata, policy)
 	}
 
 	return metadata

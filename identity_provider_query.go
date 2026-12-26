@@ -933,7 +933,7 @@ func (req *IdpQueryRequest) issueAssertion(assertion *Assertion, encryptedID boo
 	}
 
 	if assertion.Conditions != nil {
-		assertion.Conditions.ProxyRestriction = issuance.ProxyRestriction.clone()
+		assertion.Conditions.ProxyRestriction = cloneProxyRestriction(issuance.ProxyRestriction)
 		assertion.Conditions.OneTimeUse = oneTimeUse(issuance)
 	}
 

@@ -437,7 +437,7 @@ func (r *metadataLoader) newMetadataSource(index int, source MetadataSource, max
 	}
 
 	if source.Verifier != nil {
-		s.Verifier = source.Verifier.withDefaults(maxClockSkew, r.clock)
+		s.Verifier = metadataVerifierWithDefaults(source.Verifier, maxClockSkew, r.clock)
 	}
 
 	if source.URL != "" {
@@ -1017,7 +1017,7 @@ func metadataRootValidity(data []byte) (validUntil time.Time, cacheDuration XSDD
 func (s *metadataSource) refreshInterval(snapshot *metadataSnapshot, now time.Time) time.Duration {
 	interval := s.MaxRefreshInterval
 
-	if limit, ok := snapshot.cacheDuration.cacheLimit(); ok {
+	if limit, ok := cacheLimitOf(snapshot.cacheDuration); ok {
 		interval = min(interval, limit)
 	}
 

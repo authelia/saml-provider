@@ -132,9 +132,9 @@ type MetadataVerifier struct {
 	RequireExclusiveCanonicalization bool
 }
 
-// withDefaults returns a copy of v with the MaxClockSkew and the Clock if it has none of its own, as v belongs to the
+// metadataVerifierWithDefaults returns a copy of v with the MaxClockSkew and the Clock if it has none of its own, as v belongs to the
 // caller.
-func (v *MetadataVerifier) withDefaults(maxClockSkew time.Duration, clock Clock) *MetadataVerifier {
+func metadataVerifierWithDefaults(v *MetadataVerifier, maxClockSkew time.Duration, clock Clock) *MetadataVerifier {
 	verifier := *v
 
 	if verifier.MaxClockSkew == 0 {

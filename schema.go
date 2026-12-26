@@ -849,8 +849,8 @@ func (a *ProxyRestriction) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 	return nil
 }
 
-// clone returns a copy of the restriction which shares nothing with it, or nil for nil.
-func (a *ProxyRestriction) clone() *ProxyRestriction {
+// cloneProxyRestriction returns a copy of the restriction which shares nothing with it, or nil for nil.
+func cloneProxyRestriction(a *ProxyRestriction) *ProxyRestriction {
 	if a == nil {
 		return nil
 	}
