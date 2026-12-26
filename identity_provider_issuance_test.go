@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
@@ -488,7 +489,7 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	issuanceMetadata(f.test, issuanceWantAssertionsSigned(nil))
 	issuanceFor(f.test, ServiceProviderIssuance{Sign: SignResponse, SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: dsig.SHA1DigestMethod})
 
-	spConfig(sp).SignatureMethods, spConfig(sp).DigestMethods = supportedSignatureMethods, supportedDigestMethods
+	spConfig(sp).SignatureMethods, spConfig(sp).DigestMethods = sigverify.SupportedSignatureMethods, sigverify.SupportedDigestMethods
 
 	issued := e.sso(t)
 
@@ -595,7 +596,7 @@ func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
 
 	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
 
-	spConfig(&test.SP).SignatureMethods, spConfig(&test.SP).DigestMethods = supportedSignatureMethods, supportedDigestMethods
+	spConfig(&test.SP).SignatureMethods, spConfig(&test.SP).DigestMethods = sigverify.SupportedSignatureMethods, sigverify.SupportedDigestMethods
 
 	return test
 }

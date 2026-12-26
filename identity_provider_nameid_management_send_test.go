@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -400,7 +401,7 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 		return nil, err
 	}
 
-	verified, err := verifyEnvelopedSignature(message.Message, certificateVerificationKeys(certificates), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message.Message, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	if err != nil {
 		return nil, err
 	}

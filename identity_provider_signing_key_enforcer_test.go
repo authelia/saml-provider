@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/testcert"
 )
 
@@ -177,7 +178,7 @@ func TestVerifyEnvelopedSignatureWithoutKey(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString("<a/>"))
 
-	verified, err := verifyEnvelopedSignature(doc.Root(), nil, &signaturePolicy{})
+	verified, err := sigverify.VerifyEnveloped(doc.Root(), nil, &sigverify.Policy{})
 	assert.Nil(t, verified)
 	assert.EqualError(t, err, "no key is allowed to verify the signature")
 }

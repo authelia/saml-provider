@@ -83,11 +83,11 @@ func (a TLSClientCertificateAuthenticator) AuthenticateSOAPRequester(ctx context
 	now := timeutil.Now(a.Clock)
 
 	for _, key := range keys {
-		if (!a.IgnoreCertificateValidityPeriod && !key.validAt(now)) || !presented.Equal(key.publicKey) {
+		if (!a.IgnoreCertificateValidityPeriod && !key.ValidAt(now)) || !presented.Equal(key.PublicKey) {
 			continue
 		}
 
-		if enforcer.EnforceSigningKey(ctx, serviceProvider, key.serviceProviderKey()) == nil {
+		if enforcer.EnforceSigningKey(ctx, serviceProvider, serviceProviderKeyOf(key)) == nil {
 			return true, nil
 		}
 	}

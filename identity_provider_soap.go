@@ -16,6 +16,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -207,7 +208,7 @@ func (idp *IdentityProvider) verifySOAPRequester(r *http.Request, message *etree
 		return nil, nil, ErrServerError.WithDebugError(err)
 	}
 
-	verified, err := verifyEnvelopedSignature(message, keys, policy)
+	verified, err := sigverify.VerifyEnveloped(message, keys, policy)
 	if err != nil {
 		return nil, nil, ErrInvalidSignature.WithDebugf("invalid message signature: %s", err).WithWrap(err)
 	}

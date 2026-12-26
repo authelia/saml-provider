@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -99,7 +100,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
 
-		verified, err := verifyEnvelopedSignature(reparse(t, request.Element()), keys, anySignaturePolicy)
+		verified, err := sigverify.VerifyEnveloped(reparse(t, request.Element()), keys, anySignaturePolicy)
 		require.NoError(t, err)
 		check(t, verified)
 	})

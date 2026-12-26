@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 // describeAlgorithmSupport lists the signature and digest algorithms that the identity provider accepts on what
@@ -50,16 +51,16 @@ func (idp *IdentityProvider) describeAlgorithmSupport(ctx context.Context, ed *E
 }
 
 // describeSignaturePolicy lists the algorithms of policy in the Extensions of the entity.
-func (m *EntityDescriptor) describeSignaturePolicy(policy *signaturePolicy) {
+func (m *EntityDescriptor) describeSignaturePolicy(policy *sigverify.Policy) {
 	extensions := m.extensions()
 
-	extensions.DigestMethods = make([]DigestMethod, 0, len(policy.digestMethods))
-	for _, algorithm := range policy.digestMethods {
+	extensions.DigestMethods = make([]DigestMethod, 0, len(policy.DigestMethods))
+	for _, algorithm := range policy.DigestMethods {
 		extensions.DigestMethods = append(extensions.DigestMethods, DigestMethod{Algorithm: algorithm})
 	}
 
-	extensions.SigningMethods = make([]SigningMethod, 0, len(policy.signatureMethods))
-	for _, algorithm := range policy.signatureMethods {
+	extensions.SigningMethods = make([]SigningMethod, 0, len(policy.SignatureMethods))
+	for _, algorithm := range policy.SignatureMethods {
 		extensions.SigningMethods = append(extensions.SigningMethods, SigningMethod{Algorithm: algorithm})
 	}
 }
@@ -123,7 +124,7 @@ func (idp *IdentityProvider) negotiateAlgorithms(req IssuanceRequest, defaults I
 
 	if listed := metadata.DigestMethods(role); len(listed) != 0 {
 		// The digest that the signature method of the identity provider has is one it uses, even if it is SHA-1.
-		sha1 := len(keys) != 0 && slices.Contains(sha1SignatureMethods, keys[defaults.signingKey].methods()[0])
+		sha1 := len(keys) != 0 && slices.Contains(sigverify.SHA1SignatureMethods, keys[defaults.signingKey].methods()[0])
 
 		i := slices.IndexFunc(listed, func(method DigestMethod) bool {
 			return slices.Contains(negotiatedDigestMethods, method.Algorithm) || (sha1 && method.Algorithm == dsig.SHA1DigestMethod)

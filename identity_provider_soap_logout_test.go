@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -486,7 +487,7 @@ func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *LogoutRespo
 	message := detachSOAPBodyChild(body.ChildElements()[0])
 	assert.Equal(t, message.Tag, "LogoutResponse")
 
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &LogoutResponse{}

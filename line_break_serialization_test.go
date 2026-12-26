@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -40,9 +41,9 @@ func TestSignedMessagesWithLineBreaksVerifyOnceParsed(t *testing.T) {
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(normalizedByXMLParser(message)))
 
-			certificates := certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate, spConfig(&test.SP).Certificate})
+			certificates := sigverify.CertificateKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate, spConfig(&test.SP).Certificate})
 
-			verified, err := verifyEnvelopedSignature(doc.Root(), certificates, anySignaturePolicy)
+			verified, err := sigverify.VerifyEnveloped(doc.Root(), certificates, anySignaturePolicy)
 			require.NoError(t, err)
 
 			assert.Contains(t, lineBreakValues(verified), lineBreakText)
@@ -113,7 +114,7 @@ func TestSOAPMessageWithLineBreaksIsVerifiedAsItWasSent(t *testing.T) {
 	parsed := etree.NewDocument()
 	require.NoError(t, parsed.ReadFromString(normalizedByXMLParser(string(message))))
 
-	_, err = verifyEnvelopedSignature(parsed.Root(), certificateVerificationKeys([]*x509.Certificate{spConfig(&test.SP).Certificate}), anySignaturePolicy)
+	_, err = sigverify.VerifyEnveloped(parsed.Root(), sigverify.CertificateKeys([]*x509.Certificate{spConfig(&test.SP).Certificate}), anySignaturePolicy)
 	assert.NoError(t, err)
 }
 

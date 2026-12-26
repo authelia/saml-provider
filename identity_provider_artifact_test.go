@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
@@ -823,7 +824,7 @@ func TestServeArtifactResolution(t *testing.T) {
 	r, id := artifactResolvePost(t, &test.SP, artifact, nil)
 	message := assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 
-	_, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	_, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 	assert.Equal(t, message.SelectAttrValue("Destination", ""), "https://sp.example.com/saml2/acs")
 
@@ -1494,7 +1495,7 @@ func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*ArtifactResp
 	require.True(t, len(names) >= 3)
 	assert.Equal(t, names[:3], []string{"Issuer", "Signature", "Status"})
 
-	verified, err := verifyEnvelopedSignature(el, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(el, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &ArtifactResponse{}

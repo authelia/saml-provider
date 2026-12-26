@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/testcert"
 )
 
@@ -122,7 +123,7 @@ func TestIDPAcceptsMLDSAOnlyFromServiceProviderThatRegisteredIt(t *testing.T) {
 		policy, err := test.IDP.signaturePolicy(ctx, metadata)
 		require.NoError(t, err)
 
-		return policy.signatureMethods
+		return policy.SignatureMethods
 	}
 
 	_, first := mldsaTestKey(t, mldsa.MLDSA87())
@@ -137,11 +138,11 @@ func TestIDPAcceptsMLDSAOnlyFromServiceProviderThatRegisteredIt(t *testing.T) {
 	none := test.SP.Metadata(ctx)
 	none.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(test.SPCertificate)
 
-	assert.Equal(t, append(slices.Clone(defaultSignatureMethods), dsig.MLDSA65SignatureMethod), accepted(registered))
-	assert.Equal(t, append(slices.Clone(defaultSignatureMethods), dsig.MLDSA87SignatureMethod), accepted(several))
-	assert.Equal(t, defaultSignatureMethods, accepted(encryption))
-	assert.Equal(t, defaultSignatureMethods, accepted(none))
-	assert.Equal(t, defaultSignatureMethods, accepted(nil))
+	assert.Equal(t, append(slices.Clone(sigverify.DefaultSignatureMethods), dsig.MLDSA65SignatureMethod), accepted(registered))
+	assert.Equal(t, append(slices.Clone(sigverify.DefaultSignatureMethods), dsig.MLDSA87SignatureMethod), accepted(several))
+	assert.Equal(t, sigverify.DefaultSignatureMethods, accepted(encryption))
+	assert.Equal(t, sigverify.DefaultSignatureMethods, accepted(none))
+	assert.Equal(t, sigverify.DefaultSignatureMethods, accepted(nil))
 }
 
 func TestServiceProviderMLDSAKeyNeedsSignatureMethod(t *testing.T) {

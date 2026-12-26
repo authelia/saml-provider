@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -1110,7 +1111,7 @@ func nameIDTestSOAPMessage(t *testing.T, w *httptest.ResponseRecorder, tag strin
 	require.Equal(t, message.Tag, tag)
 	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	return verified
@@ -1141,7 +1142,7 @@ func frontChannelManageNameIDResult(t *testing.T, w *httptest.ResponseRecorder, 
 		location, err := url.Parse(w.Header().Get("Location"))
 		require.NoError(t, err)
 
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLResponse", certificateVerificationKeys(certificates), anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLResponse", sigverify.CertificateKeys(certificates), anySignaturePolicy))
 
 		compressed, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLResponse"))
 		require.NoError(t, err)
@@ -1174,7 +1175,7 @@ func frontChannelManageNameIDResult(t *testing.T, w *httptest.ResponseRecorder, 
 		doc := etree.NewDocument()
 		require.NoError(t, doc.ReadFromBytes(buf))
 
-		verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
+		verified, err := sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys(certificates), anySignaturePolicy)
 		require.NoError(t, err)
 
 		result.Response = &ManageNameIDResponse{}

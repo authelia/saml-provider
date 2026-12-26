@@ -16,6 +16,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
@@ -159,14 +160,14 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 		return nil, errors.New("no certificates to verify the metadata with")
 	}
 
-	policy, err := newSignaturePolicy("MetadataVerifier", v.SignatureMethods, v.DigestMethods, v.RequireExclusiveCanonicalization)
+	policy, err := sigverify.NewPolicy("MetadataVerifier", v.SignatureMethods, v.DigestMethods, v.RequireExclusiveCanonicalization)
 	if err != nil {
 		return nil, err
 	}
 
 	// The signature and the validUntil are checked at one time.
 	now := timeutil.Now(v.Clock)
-	policy.clock = FixedClock(now)
+	policy.Clock = FixedClock(now)
 
 	if err := xmlrv.Validate(data); err != nil {
 		return nil, err
@@ -184,7 +185,7 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 
 	// The signature is held to SAMLMeta §3.1 by dsig, as every signature is: it must be the only one that is a
 	// child of the root, with a single Reference, to the ID of the root.
-	verified, err := verifyEnvelopedSignature(root, certificateVerificationKeys(v.Certificates), policy)
+	verified, err := sigverify.VerifyEnveloped(root, sigverify.CertificateKeys(v.Certificates), policy)
 	if errors.Is(err, dsig.ErrMissingSignature) {
 		return nil, fmt.Errorf("metadata is not signed: %w", err)
 	} else if err != nil {

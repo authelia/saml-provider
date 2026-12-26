@@ -38,6 +38,7 @@ import (
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
@@ -1854,10 +1855,10 @@ func readRedirectRequest(rawQuery string) (buf []byte, relayState, signedQuery s
 // readRedirectMessage returns the decoded message of the parameter and the RelayState from the query string of the
 // HTTP-Redirect binding, and the query string itself if it carries a signature.
 func readRedirectMessage(rawQuery, parameter string) (buf []byte, relayState, signedQuery string, err error) {
-	// The parameters are split as verifyRedirectSignature splits them, so that what is used is what is signed.
+	// The parameters are split as sigverify.VerifyRedirect splits them, so that what is used is what is signed.
 	// url.ParseQuery drops a pair with a semicolon, which a URL may have unencoded, and with it a RelayState that must be
 	// returned exactly (SAMLBind §3.1.1).
-	parameters, err := redirectParameters(rawQuery)
+	parameters, err := sigverify.RedirectParameters(rawQuery)
 	if err != nil {
 		return nil, "", "", err
 	}

@@ -33,6 +33,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
@@ -1884,15 +1885,15 @@ func (sp *ServiceProvider) validateAudienceRestriction(ctx context.Context, asse
 
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
 // exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
-func (sp *ServiceProvider) signaturePolicy(ctx context.Context) (*signaturePolicy, error) {
-	policy, err := newSignaturePolicy("ServiceProviderConfig", sp.Config.GetSignatureMethods(ctx), sp.Config.GetDigestMethods(ctx), sp.Config.GetRequireExclusiveCanonicalization(ctx))
+func (sp *ServiceProvider) signaturePolicy(ctx context.Context) (*sigverify.Policy, error) {
+	policy, err := sigverify.NewPolicy("ServiceProviderConfig", sp.Config.GetSignatureMethods(ctx), sp.Config.GetDigestMethods(ctx), sp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
 		return nil, err
 	}
 
-	policy.ignoreCertificateValidityPeriod = sp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
-	policy.acceptDERSignatures = sp.Config.GetAcceptDERSignatures(ctx)
-	policy.clock = sp.Config.GetClock(ctx)
+	policy.IgnoreCertificateValidityPeriod = sp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
+	policy.AcceptDERSignatures = sp.Config.GetAcceptDERSignatures(ctx)
+	policy.Clock = sp.Config.GetClock(ctx)
 
 	return policy, nil
 }
@@ -1970,7 +1971,7 @@ func (sp *ServiceProvider) verifySignatureOfRole(ctx context.Context, el *etree.
 		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
-	validationContext, detached, err := signatureValidationContext(el, certs, policy)
+	validationContext, detached, err := sigverify.ValidationContext(el, certs, policy)
 	if err != nil {
 		return nil, responseFailure(ErrInvalidSignature, err)
 	}
@@ -1982,7 +1983,7 @@ func (sp *ServiceProvider) verifySignatureOfRole(ctx context.Context, el *etree.
 		}
 
 		// A SignatureVerifier may not look at the algorithms of the context, so they are held to here.
-		if err := policy.acceptsSignatureAlgorithms(sigEl); err != nil {
+		if err := policy.AcceptsSignatureAlgorithms(sigEl); err != nil {
 			return nil, responseFailure(ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 
@@ -1999,55 +2000,6 @@ func (sp *ServiceProvider) verifySignatureOfRole(ctx context.Context, el *etree.
 	}
 
 	return verified, nil
-}
-
-// signatureValidationContext returns the context for validating the signature on el with the given
-// certificates and the algorithms of the policy, and the element to pass to it.
-func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, policy *signaturePolicy) (*dsig.ValidationContext, *etree.Element, error) {
-	certificateStore := dsig.MemoryX509CertificateStore{
-		Roots: certs,
-	}
-
-	validationContext := dsig.NewDefaultValidationContext(&certificateStore)
-
-	validationContext.IdAttribute = "ID"
-	validationContext.SignatureMethods = policy.signatureMethods
-	validationContext.DigestMethods = policy.digestMethods
-	validationContext.RequireExclusiveCanonicalization = policy.requireExclusiveCanonicalization
-	validationContext.IgnoreCertificateValidityPeriod = policy.ignoreCertificateValidityPeriod
-	validationContext.AcceptDERSignatures = policy.acceptDERSignatures
-	validationContext.Clock = dsig.NewFakeClockAt(timeutil.Now(policy.clock))
-
-	// Some messages have a KeyInfo with no certificate, such as one with an RSAKeyValue. Validate doesn't use the
-	// KeyInfo, but a SignatureVerifier may, and one that expects a certificate there should fall back to the
-	// trusted certificates instead.
-	if el.FindElement("./Signature/KeyInfo/X509Data/X509Certificate") == nil {
-		if sigEl := el.FindElement("./Signature"); sigEl != nil {
-			if keyInfo := sigEl.FindElement("KeyInfo"); keyInfo != nil {
-				sigEl.RemoveChild(keyInfo)
-			}
-		}
-	}
-
-	ctx, err := etreeutils.NSBuildParentContext(el)
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
-	}
-
-	ctx, err = ctx.SubContext(el)
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
-	}
-
-	// A message may have any number of elements: SAMLCore §2.7.3.1 has no limit to the values of an Attribute, for
-	// one. The copy made here takes time linear in the size of the message, as parsing it did, and dsig still limits
-	// the elements of the SignedInfo, which it verifies before it canonicalizes the message.
-	detached, err := etreeutils.NSDetatch(ctx.WithoutLimit(), el)
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
-	}
-
-	return validationContext, detached, nil
 }
 
 // SignLogoutRequest adds the `Signature` element to the `LogoutRequest`. It replaces the one that is there, and signs
@@ -2208,7 +2160,7 @@ func (sp *ServiceProvider) nameIDFormat(ctx context.Context) string {
 func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, possibleRequestIDs []string) error {
 	ctx := req.Context()
 
-	parameters, err := redirectParameters(req.URL.RawQuery)
+	parameters, err := sigverify.RedirectParameters(req.URL.RawQuery)
 	if err != nil {
 		return &InvalidResponseError{Now: sp.now(ctx), PrivateErr: responseFailure(ErrMalformedRequest, err)}
 	}
@@ -2320,7 +2272,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(ctx context.Context, u
 		Now: sp.now(ctx),
 	}
 
-	parameters, err := redirectParameters(u.RawQuery)
+	parameters, err := sigverify.RedirectParameters(u.RawQuery)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return retErr

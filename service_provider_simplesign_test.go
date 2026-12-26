@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 func TestSPSimpleSignResponse(t *testing.T) {
@@ -285,7 +286,7 @@ func TestSPSendsSimpleSignLogoutMessages(t *testing.T) {
 
 			root, err := rootElement(message)
 			require.NoError(t, err)
-			_, err = verifyEnvelopedSignature(root, keys, anySignaturePolicy)
+			_, err = sigverify.VerifyEnveloped(root, keys, anySignaturePolicy)
 			require.NoError(t, err)
 			assert.Contains(t, form, `action="`+root.SelectAttrValue("Destination", "")+`"`)
 		}

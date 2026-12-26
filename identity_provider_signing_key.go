@@ -18,6 +18,7 @@ import (
 	"slices"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -86,12 +87,12 @@ func (k SigningKey) methods() []string {
 
 	public, ok := k.Certificate.PublicKey.(*ecdsa.PublicKey)
 	if !ok {
-		return negotiatedRSASignatureMethods
+		return sigverify.NegotiatedRSASignatureMethods
 	}
 
 	preferred := dsig.DefaultECDSASignatureMethod(public)
 
-	return append([]string{preferred}, slices.DeleteFunc(slices.Clone(negotiatedECDSASignatureMethods), func(method string) bool {
+	return append([]string{preferred}, slices.DeleteFunc(slices.Clone(sigverify.NegotiatedECDSASignatureMethods), func(method string) bool {
 		return method == preferred
 	})...)
 }

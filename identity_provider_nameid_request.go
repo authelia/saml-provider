@@ -16,6 +16,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -149,7 +150,7 @@ func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *
 	}
 
 	if signatureEl != nil {
-		if verified, err = verifyEnvelopedSignature(root, keys, policy); err != nil {
+		if verified, err = sigverify.VerifyEnveloped(root, keys, policy); err != nil {
 			return nil, nil, ErrInvalidSignature.WithDebugf("invalid request signature: %s", err).WithWrap(err)
 		}
 	}

@@ -17,6 +17,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -105,8 +106,8 @@ func signSimple(signingContext *dsig.SigningContext, parameter string, message [
 }
 
 // verifySimpleSignature verifies the signature of a message on the HTTP-POST-SimpleSign binding, with the RelayState that
-// came with it, as verifyRedirectSignature does for the HTTP-Redirect binding.
-func verifySimpleSignature(signature *SimpleSignature, parameter string, message []byte, relayState string, keys []signatureVerificationKey, policy *signaturePolicy) error {
+// came with it, as sigverify.VerifyRedirect does for the HTTP-Redirect binding.
+func verifySimpleSignature(signature *SimpleSignature, parameter string, message []byte, relayState string, keys []sigverify.Key, policy *sigverify.Policy) error {
 	if signature.SigAlg == "" || signature.Signature == "" {
 		return errors.New("missing SigAlg or Signature")
 	}
@@ -117,13 +118,13 @@ func verifySimpleSignature(signature *SimpleSignature, parameter string, message
 
 	signed := simpleSignedString(parameter, message, relayState, signature.SigAlg)
 
-	err := verifyDetachedSignature(signed, signature.SigAlg, signature.Signature, keys, policy)
+	err := sigverify.VerifyDetached(signed, signature.SigAlg, signature.Signature, keys, policy)
 	if err != nil && relayState == "" {
 		// The RelayState is signed if it is present. A field that is there and empty can't be told from one that a
 		// login form added to a request that had none, and both mean that there is no RelayState.
 		signed = parameter + "=" + string(message) + "&RelayState=&SigAlg=" + signature.SigAlg
 
-		return verifyDetachedSignature(signed, signature.SigAlg, signature.Signature, keys, policy)
+		return sigverify.VerifyDetached(signed, signature.SigAlg, signature.Signature, keys, policy)
 	}
 
 	return err
@@ -179,9 +180,9 @@ func (s detachedSignature) present() bool {
 }
 
 // verify returns an error if there is a signature and it isn't valid. The parameter is that of the message.
-func (s detachedSignature) verify(parameter string, keys []signatureVerificationKey, policy *signaturePolicy) error {
+func (s detachedSignature) verify(parameter string, keys []sigverify.Key, policy *sigverify.Policy) error {
 	if s.redirectQuery != "" {
-		return verifyRedirectSignature(s.redirectQuery, parameter, keys, policy)
+		return sigverify.VerifyRedirect(s.redirectQuery, parameter, keys, policy)
 	}
 
 	if s.simple != nil {

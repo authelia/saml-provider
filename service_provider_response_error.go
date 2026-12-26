@@ -16,6 +16,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 )
 
@@ -105,16 +106,16 @@ func (sp *ServiceProvider) verifyDetachedSignature(ctx context.Context, detached
 		return responseFailure(ErrServerError, err)
 	}
 
-	keys := certificateVerificationKeys(certs)
+	keys := sigverify.CertificateKeys(certs)
 
 	err = detached.verify(messageParameter, keys, policy)
 	if err == nil {
 		return nil
 	}
 
-	if !policy.ignoreCertificateValidityPeriod && slices.ContainsFunc(certs, outsideValidityPeriodAt(timeutil.Now(policy.clock))) {
+	if !policy.IgnoreCertificateValidityPeriod && slices.ContainsFunc(certs, outsideValidityPeriodAt(timeutil.Now(policy.Clock))) {
 		relaxed := *policy
-		relaxed.ignoreCertificateValidityPeriod = true
+		relaxed.IgnoreCertificateValidityPeriod = true
 
 		if detached.verify(messageParameter, keys, &relaxed) == nil {
 			err = responseFailure(ErrCertificateNotCurrent, err)

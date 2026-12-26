@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
@@ -349,7 +350,7 @@ func TestServeAttributeQuery(t *testing.T) {
 	assert.Equal(t, saved.Assertion.Tag, "Assertion")
 	assert.True(t, saved.Encrypted, "it was sent encrypted")
 
-	_, err := verifyEnvelopedSignature(saved.Assertion, certificateVerificationKeys([]*x509.Certificate{f.test.Certificate}), anySignaturePolicy)
+	_, err := sigverify.VerifyEnveloped(saved.Assertion, sigverify.CertificateKeys([]*x509.Certificate{f.test.Certificate}), anySignaturePolicy)
 	assert.NoError(t, err)
 }
 
@@ -1586,7 +1587,7 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 
 	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}
 
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys(certificates), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	require.NoError(t, err)
 
 	children := message.ChildElements()
@@ -1618,7 +1619,7 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 
 		require.Equal(t, assertionEl.Tag, "Assertion")
 
-		verifiedAssertion, err := verifyEnvelopedSignature(assertionEl, certificateVerificationKeys(certificates), anySignaturePolicy)
+		verifiedAssertion, err := sigverify.VerifyEnveloped(assertionEl, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 		require.NoError(t, err)
 
 		assertion := &Assertion{}

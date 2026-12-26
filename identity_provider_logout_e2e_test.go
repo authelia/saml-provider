@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -779,7 +780,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 	var request LogoutRequest
 
 	if location.Query().Has("SigAlg") {
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys(certificates), anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLRequest", sigverify.CertificateKeys(certificates), anySignaturePolicy))
 
 		buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(encoded)))
 		require.NoError(t, err)
@@ -787,7 +788,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 	} else {
 		doc := etree.NewDocument()
 		require.NoError(t, doc.ReadFromBytes(encoded))
-		verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
+		verified, err := sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys(certificates), anySignaturePolicy)
 		require.NoError(t, err)
 		require.NoError(t, unmarshalElement(verified, &request))
 	}

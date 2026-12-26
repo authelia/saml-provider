@@ -17,6 +17,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -1146,7 +1147,7 @@ func (req *IdpLogoutRequest) verifySignature() error {
 	}
 
 	if signatureEl != nil {
-		verified, err := verifyEnvelopedSignature(doc.Root(), keys, policy)
+		verified, err := sigverify.VerifyEnveloped(doc.Root(), keys, policy)
 		if err != nil {
 			return fmt.Errorf("invalid request signature: %w", err)
 		}

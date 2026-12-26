@@ -7,7 +7,6 @@ package saml
 import (
 	"crypto"
 	"crypto/rand"
-	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base32"
 	"encoding/xml"
@@ -21,6 +20,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -196,23 +196,13 @@ const MaximumRSAKeySize = rsakey.MaximumSize
 // that the SAML V2.0 Deployment Profile for Federation Interoperability allows (SDP-MD07).
 const DefaultMinimumECKeySize = 256
 
-// The signature methods that are negotiated with a service provider, for each type of key, and the digests. Those
-// of SHA-1 are not among them: the Metadata Profile for Algorithm Support §2.6 warns that metadata can be used to
-// step down to a weaker algorithm than the parties support, so a service provider is only signed for with SHA-1
-// when the operator chose it, in the SignatureMethods of a SigningKey or in an IssuancePolicy.
-var (
-	negotiatedRSASignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool {
-		return method.PublicKeyAlgorithm == x509.RSA && method.Hash != crypto.SHA1
-	})
-	negotiatedECDSASignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool {
-		return method.PublicKeyAlgorithm == x509.ECDSA && method.Hash != crypto.SHA1
-	})
-	negotiatedDigestMethods = []string{
-		dsig.SHA256DigestMethod,
-		dsig.SHA384DigestMethod,
-		dsig.SHA512DigestMethod,
-	}
-)
+// negotiatedDigestMethods are the digests that are negotiated with a service provider, as the signature methods of
+// package sigverify are. SHA-1 is not among them, for the reason given there.
+var negotiatedDigestMethods = []string{
+	dsig.SHA256DigestMethod,
+	dsig.SHA384DigestMethod,
+	dsig.SHA512DigestMethod,
+}
 
 const (
 	// artifactTypeCode is the type code of the one artifact format of SAML V2.0 (SAMLBind §3.6.4.2). No other
@@ -717,40 +707,11 @@ const (
 // defaultStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
 var defaultStoreMu sync.Mutex
 
-// defaultSignatureMethods are the signature algorithms the identity provider accepts on what it receives when
-// IdentityProviderConfig.SignatureMethods is empty: all that it can verify but those of SHA-1.
-var defaultSignatureMethods = slices.Concat(negotiatedRSASignatureMethods, negotiatedECDSASignatureMethods)
-
-// defaultDigestMethods are the digest algorithms the identity provider accepts in the signature of what it
-// receives when IdentityProviderConfig.DigestMethods is empty: all that it can verify but SHA-1.
-var defaultDigestMethods = []string{
-	dsig.SHA256DigestMethod,
-	dsig.SHA384DigestMethod,
-	dsig.SHA512DigestMethod,
-}
-
-// sha1SignatureMethods and sha1DigestMethods can be verified, and are only accepted when they are listed.
-var (
-	sha1SignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool { return method.Hash == crypto.SHA1 })
-	sha1DigestMethods    = []string{dsig.SHA1DigestMethod}
-)
-
-// mldsaSignatureMethods can be verified, and are only accepted when they are listed or from a service provider whose
-// metadata has such a key.
-var mldsaSignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool { return method.PublicKeyAlgorithm == x509.MLDSA })
-
-// supportedSignatureMethods and supportedDigestMethods are every algorithm that can be verified, which a list
-// that is configured may name.
-var (
-	supportedSignatureMethods = slices.Concat(defaultSignatureMethods, sha1SignatureMethods, mldsaSignatureMethods)
-	supportedDigestMethods    = slices.Concat(defaultDigestMethods, sha1DigestMethods)
-)
-
 // rsaSignatureMethods and ecdsaSignatureMethods are every signature method that each type of key can sign with. Those
 // of SHA-1 are only used when they are chosen.
 var (
-	rsaSignatureMethods   = slices.Concat(negotiatedRSASignatureMethods, []string{dsig.RSASHA1SignatureMethod})
-	ecdsaSignatureMethods = slices.Concat(negotiatedECDSASignatureMethods, []string{dsig.ECDSASHA1SignatureMethod})
+	rsaSignatureMethods   = slices.Concat(sigverify.NegotiatedRSASignatureMethods, []string{dsig.RSASHA1SignatureMethod})
+	ecdsaSignatureMethods = slices.Concat(sigverify.NegotiatedECDSASignatureMethods, []string{dsig.ECDSASHA1SignatureMethod})
 )
 
 const (

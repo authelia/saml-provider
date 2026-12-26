@@ -14,6 +14,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
@@ -212,7 +213,7 @@ func (e *elementEncrypter) encryptNewID(newID string) (*etree.Element, error) {
 // provider to the request with the ID requestID. Its status is not checked. A signature is verified when it is
 // present, and is required unless the response came back over TLS on the connection to the service provider,
 // which authenticates it (SAMLProfiles §4.5.3.2, SAMLBind §3.2.4).
-func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, metadata *EntityDescriptor, policy *signaturePolicy, skew timeutil.Skew, maxAge time.Duration, now time.Time) (*ManageNameIDResponse, error) {
+func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, metadata *EntityDescriptor, policy *sigverify.Policy, skew timeutil.Skew, maxAge time.Duration, now time.Time) (*ManageNameIDResponse, error) {
 	if err := checkAuthnRequestSize(buf); err != nil {
 		return nil, err
 	}
@@ -270,7 +271,7 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 // verifyManageNameIDResponseSignature returns response, which was unmarshalled from root, if root is not signed
 // and came back over TLS, or the response that the signature of root covers if it is signed by the service
 // provider with the algorithms of the policy.
-func verifyManageNameIDResponseSignature(root *etree.Element, response *ManageNameIDResponse, overTLS bool, metadata *EntityDescriptor, policy *signaturePolicy) (*ManageNameIDResponse, error) {
+func verifyManageNameIDResponseSignature(root *etree.Element, response *ManageNameIDResponse, overTLS bool, metadata *EntityDescriptor, policy *sigverify.Policy) (*ManageNameIDResponse, error) {
 	signatureEl, err := findChild(root, "http://www.w3.org/2000/09/xmldsig#", "Signature")
 	if err != nil {
 		return nil, err
@@ -293,7 +294,7 @@ func verifyManageNameIDResponseSignature(root *etree.Element, response *ManageNa
 		return nil, errors.New("response is signed but the service provider has no signing key")
 	}
 
-	verified, err := verifyEnvelopedSignature(root, keys, policy)
+	verified, err := sigverify.VerifyEnveloped(root, keys, policy)
 	if err != nil {
 		return nil, fmt.Errorf("invalid response signature: %w", err)
 	}

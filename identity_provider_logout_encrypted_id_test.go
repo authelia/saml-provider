@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -335,7 +336,7 @@ func sentLogoutRequestElement(t *testing.T, sp *ServiceProvider, location *url.U
 	doc := etree.NewDocument()
 
 	if location.Query().Has("SigAlg") {
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys(certificates), anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLRequest", sigverify.CertificateKeys(certificates), anySignaturePolicy))
 
 		buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(encoded)))
 		require.NoError(t, err)
@@ -346,7 +347,7 @@ func sentLogoutRequestElement(t *testing.T, sp *ServiceProvider, location *url.U
 
 	require.NoError(t, doc.ReadFromBytes(encoded))
 
-	verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	require.NoError(t, err)
 
 	return verified

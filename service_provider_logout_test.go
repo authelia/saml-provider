@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -480,7 +481,7 @@ func TestSigningALogoutMessageAgainReplacesItsSignature(t *testing.T) {
 		root, err := rootElement([]byte(elementXML(t, el)))
 		require.NoError(t, err)
 
-		_, err = verifyEnvelopedSignature(root, keys, anySignaturePolicy)
+		_, err = sigverify.VerifyEnveloped(root, keys, anySignaturePolicy)
 		assert.NoError(t, err)
 	}
 }
@@ -586,7 +587,7 @@ func answeredLogoutResponse(t *testing.T, test *IdentityProviderTest, binding st
 
 		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLResponse", keys, anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLResponse", keys, anySignaturePolicy))
 
 		return response
 	}
@@ -602,7 +603,7 @@ func answeredLogoutResponse(t *testing.T, test *IdentityProviderTest, binding st
 
 	keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
-	verified, err := verifyEnvelopedSignature(root, keys, anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(root, keys, anySignaturePolicy)
 	require.NoError(t, err)
 
 	var response LogoutResponse

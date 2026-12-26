@@ -30,6 +30,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
@@ -1097,10 +1098,10 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 	},
 }
 
-var anySignaturePolicy = &signaturePolicy{
-	signatureMethods: supportedSignatureMethods,
+var anySignaturePolicy = &sigverify.Policy{
+	SignatureMethods: sigverify.SupportedSignatureMethods,
 
-	ignoreCertificateValidityPeriod: true,
+	IgnoreCertificateValidityPeriod: true,
 }
 
 var (
