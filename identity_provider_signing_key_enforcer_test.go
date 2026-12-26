@@ -10,7 +10,6 @@ import (
 	"authelia.com/provider/saml/internal/sigverify"
 )
 
-// No key must never be taken for a valid signature.
 func TestVerifyEnvelopedSignatureWithoutKey(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString("<a/>"))

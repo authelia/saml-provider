@@ -19,17 +19,22 @@ import (
 )
 
 func TestIDPMakeAssertionElReturnsCanonicalizationError(t *testing.T) {
-	for name, sign := range map[string]saml.ResponseSigning{"assertion signed": saml.SignAssertion, "response signed": saml.SignResponse} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have saml.ResponseSigning
+	}{{name: "AssertionSigned", have: saml.SignAssertion}, {name: "ResponseSigned", have: saml.SignResponse}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().IssuancePolicy = issuancePolicyFunc(func(_ IssuanceRequest) (Issuance, error) {
-				return Issuance{Sign: sign, AssertionEncryption: saml.NoAssertionEncryption}, nil
+				return Issuance{Sign: tc.have, AssertionEncryption: saml.NoAssertionEncryption}, nil
 			})
 
 			req := AuthnRequest{
 				Now:           testNow(),
 				IDP:           &test.IDP,
-				RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
+				RequestBuffer: golden.Get(t, "idp/make_response_request.xml"),
 				HTTPRequest:   httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil),
 			}
 			require.NoError(t, req.Validate())

@@ -94,12 +94,12 @@ func postedArtifact(t *testing.T, w *httptest.ResponseRecorder) url.Values {
 	for _, name := range []string{"SAMLart", "RelayState"} {
 		marker := `<input type="hidden" name="` + name + `" value="`
 
-		start := strings.Index(body, marker)
-		if start < 0 {
+		_, after, ok := strings.Cut(body, marker)
+		if !ok {
 			continue
 		}
 
-		value, _, _ := strings.Cut(body[start+len(marker):], `"`)
+		value, _, _ := strings.Cut(after, `"`)
 		form.Set(name, html.UnescapeString(value))
 	}
 
@@ -184,7 +184,7 @@ func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*saml.Artifac
 	require.True(t, len(names) >= 3)
 	assert.Equal(t, names[:3], []string{"Issuer", "Signature", "Status"})
 
-	verified, err := sigverify.VerifyEnveloped(el, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(el, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &saml.ArtifactResponse{}
@@ -263,7 +263,7 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 	assertion, err := test.SP.ParseResponse(acs, []string{request.ID})
 	if err != nil {
 		if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
-			t.Fatalf("the service provider refused the response: %v\nidentity provider log: %s", invalid.PrivateErr, logs)
+			require.NoError(t, invalid.PrivateErr, "the service provider refused the response\nidentity provider log: %s", logs)
 		}
 	}
 

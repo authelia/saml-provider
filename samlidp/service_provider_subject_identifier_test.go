@@ -46,40 +46,43 @@ func TestSPAcceptsOneIdentifierItUnderstands(t *testing.T) {
 		}
 	}
 
-	for name, tc := range map[string]struct {
-		parent string
-		tags   []string
-		err    string
+	testCases := []struct {
+		name         string
+		haveParent   string
+		expectedTags []string
+		expected     string
 	}{
-		"subject without an identifier":                 {parent: "Subject"},
-		"subject with a NameID":                         {parent: "Subject", tags: []string{"NameID"}},
-		"subject with an EncryptedID":                   {parent: "Subject", tags: []string{"EncryptedID"}},
-		"subject with a BaseID":                         {parent: "Subject", tags: []string{"BaseID"}, err: baseID},
-		"subject with two NameIDs":                      {parent: "Subject", tags: []string{"NameID", "NameID"}, err: multiple},
-		"subject with a NameID and an EncryptedID":      {parent: "Subject", tags: []string{"NameID", "EncryptedID"}, err: multiple},
-		"subject with a BaseID and a NameID":            {parent: "Subject", tags: []string{"BaseID", "NameID"}, err: multiple},
-		"subject with a BaseID and an EncryptedID":      {parent: "Subject", tags: []string{"BaseID", "EncryptedID"}, err: multiple},
-		"confirmation with a NameID":                    {parent: "Subject/SubjectConfirmation", tags: []string{"NameID"}},
-		"confirmation with an EncryptedID":              {parent: "Subject/SubjectConfirmation", tags: []string{"EncryptedID"}},
-		"confirmation with a BaseID":                    {parent: "Subject/SubjectConfirmation", tags: []string{"BaseID"}, err: baseID},
-		"confirmation with two NameIDs":                 {parent: "Subject/SubjectConfirmation", tags: []string{"NameID", "NameID"}, err: multiple},
-		"confirmation with a BaseID and an EncryptedID": {parent: "Subject/SubjectConfirmation", tags: []string{"BaseID", "EncryptedID"}, err: multiple},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "SubjectWithoutAnIdentifier", haveParent: "Subject"},
+		{name: "SubjectWithANameID", haveParent: "Subject", expectedTags: []string{"NameID"}},
+		{name: "SubjectWithAnEncryptedID", haveParent: "Subject", expectedTags: []string{"EncryptedID"}},
+		{name: "SubjectWithABaseID", haveParent: "Subject", expectedTags: []string{"BaseID"}, expected: baseID},
+		{name: "SubjectWithTwoNameIDs", haveParent: "Subject", expectedTags: []string{"NameID", "NameID"}, expected: multiple},
+		{name: "SubjectWithANameIDAndAnEncryptedID", haveParent: "Subject", expectedTags: []string{"NameID", "EncryptedID"}, expected: multiple},
+		{name: "SubjectWithABaseIDAndANameID", haveParent: "Subject", expectedTags: []string{"BaseID", "NameID"}, expected: multiple},
+		{name: "SubjectWithABaseIDAndAnEncryptedID", haveParent: "Subject", expectedTags: []string{"BaseID", "EncryptedID"}, expected: multiple},
+		{name: "ConfirmationWithANameID", haveParent: "Subject/SubjectConfirmation", expectedTags: []string{"NameID"}},
+		{name: "ConfirmationWithAnEncryptedID", haveParent: "Subject/SubjectConfirmation", expectedTags: []string{"EncryptedID"}},
+		{name: "ConfirmationWithABaseID", haveParent: "Subject/SubjectConfirmation", expectedTags: []string{"BaseID"}, expected: baseID},
+		{name: "ConfirmationWithTwoNameIDs", haveParent: "Subject/SubjectConfirmation", expectedTags: []string{"NameID", "NameID"}, expected: multiple},
+		{name: "ConfirmationWithABaseIDAndAnEncryptedID", haveParent: "Subject/SubjectConfirmation", expectedTags: []string{"BaseID", "EncryptedID"}, expected: multiple},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, req := encryptedPartsRequest(t)
 
 			assertion, err := parseAssertionChangedBeforeSigning(t, test, req, func(assertionEl *etree.Element) {
-				parentEl := assertionEl.FindElement("./" + tc.parent)
+				parentEl := assertionEl.FindElement("./" + tc.haveParent)
 				if nameIDEl := parentEl.SelectElement("NameID"); nameIDEl != nil {
 					parentEl.RemoveChild(nameIDEl)
 				}
 
-				for i, tag := range tc.tags {
+				for i, tag := range tc.expectedTags {
 					parentEl.InsertChildAt(i, element(t, req, tag))
 				}
 			})
-			if tc.err != "" {
-				require.ErrorContains(t, privateError(err), tc.err)
+			if tc.expected != "" {
+				require.ErrorContains(t, privateError(err), tc.expected)
 				assert.Nil(t, assertion)
 
 				return
@@ -88,9 +91,9 @@ func TestSPAcceptsOneIdentifierItUnderstands(t *testing.T) {
 			require.NoError(t, privateError(err))
 
 			switch {
-			case tc.parent != "Subject":
+			case tc.haveParent != "Subject":
 				assert.Equal(t, "mallory", assertion.Subject.SubjectConfirmations[0].NameID.Value)
-			case len(tc.tags) == 0:
+			case len(tc.expectedTags) == 0:
 				assert.Nil(t, assertion.Subject.NameID)
 			default:
 				assert.Equal(t, "mallory", assertion.Subject.NameID.Value)

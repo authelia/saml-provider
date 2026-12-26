@@ -24,15 +24,23 @@ import (
 func TestMetadataQueryURL(t *testing.T) {
 	q := &ServiceProviderMetadataQuery{base: "http://example.org/mdq/"}
 
-	for entityID, expected := range map[string]string{
-		"foo":                    "http://example.org/mdq/entities/foo",
-		"blue/green+light blue":  "http://example.org/mdq/entities/blue%2Fgreen+light%20blue",
-		"http://example.org/idp": "http://example.org/mdq/entities/http:%2F%2Fexample.org%2Fidp",
-		"a?b#c%2F":               "http://example.org/mdq/entities/a%3Fb%23c%252F",
-		"{sha1}00":               "http://example.org/mdq/entities/%7Bsha1%7D00",
-		"../é":                   "http://example.org/mdq/entities/..%2F%C3%A9",
-	} {
-		assert.Equal(t, expected, q.entityURL(entityID))
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
+	}{
+		{"Word", "foo", "http://example.org/mdq/entities/foo"},
+		{"SlashAndSpace", "blue/green+light blue", "http://example.org/mdq/entities/blue%2Fgreen+light%20blue"},
+		{"URL", "http://example.org/idp", "http://example.org/mdq/entities/http:%2F%2Fexample.org%2Fidp"},
+		{"QueryAndFragment", "a?b#c%2F", "http://example.org/mdq/entities/a%3Fb%23c%252F"},
+		{"Hash", "{sha1}00", "http://example.org/mdq/entities/%7Bsha1%7D00"},
+		{"DotSegment", "../é", "http://example.org/mdq/entities/..%2F%C3%A9"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, q.entityURL(tc.have))
+		})
 	}
 }
 

@@ -73,71 +73,77 @@ func TestValidateSyntaxError(t *testing.T) {
 
 func TestValidateUnstableToken(t *testing.T) {
 	testCases := []struct {
-		doc          string
-		line, column int64
+		name                         string
+		have                         string
+		expectedLine, expectedColumn int64
 	}{
-		{"<a><!>DOCTYPE a=></a>", 1, 4},
-		{"<a>\n  </b:--d></a>", 2, 3},
-		{"<a><![CDATA[]]></a>", 1, 4},
-		{"<a>\n<b>\n<![CDATA[]]></b></a>", 3, 1},
-		{"<a>\r\n<b>\r\n  <![CDATA[]]></b></a>", 3, 3},
-		{"<a>\r<b>\r  <![CDATA[]]></b></a>", 3, 3},
-		{"<a>\r\r\n\n<![CDATA[]]></a>", 4, 1},
+		{"Directive", "<a><!>DOCTYPE a=></a>", 1, 4},
+		{"EndElement", "<a>\n  </b:--d></a>", 2, 3},
+		{"EmptyCDATA", "<a><![CDATA[]]></a>", 1, 4},
+		{"EmptyCDATAOnAnotherLine", "<a>\n<b>\n<![CDATA[]]></b></a>", 3, 1},
+		{"EmptyCDATAAfterCRLF", "<a>\r\n<b>\r\n  <![CDATA[]]></b></a>", 3, 3},
+		{"EmptyCDATAAfterCR", "<a>\r<b>\r  <![CDATA[]]></b></a>", 3, 3},
+		{"EmptyCDATAAfterEmptyLines", "<a>\r\r\n\n<![CDATA[]]></a>", 4, 1},
 	}
 
 	for _, tc := range testCases {
-		validationErr, ok := errors.AsType[ValidationError](Validate([]byte(tc.doc)))
-
-		if assert.True(t, ok, "doc: %q", tc.doc) {
-			assert.Equal(t, tc.line, validationErr.Line, "doc: %q", tc.doc)
-			assert.Equal(t, tc.column, validationErr.Column, "doc: %q", tc.doc)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			validationErr, ok := errors.AsType[ValidationError](Validate([]byte(tc.have)))
+			require.True(t, ok)
+			assert.Equal(t, tc.expectedLine, validationErr.Line)
+			assert.Equal(t, tc.expectedColumn, validationErr.Column)
+		})
 	}
 }
 
 func TestValidateDocumentShape(t *testing.T) {
 	testCases := []struct {
-		doc          string
-		err          error
-		line, column int64
+		name                         string
+		have                         string
+		expected                     error
+		expectedLine, expectedColumn int64
 	}{
-		{"<!DOCTYPE a><a/>", ErrDirective, 1, 1},
-		{"<?xml version=\"1.0\"?>\n<!DOCTYPE a [<!ENTITY b SYSTEM \"file:///etc/passwd\">]><a>&b;</a>", ErrDirective, 2, 1},
-		{"<a/><!DOCTYPE a>", ErrDirective, 1, 5},
-		{"<a><!b></a>", ErrDirective, 1, 4},
-		{`<! ">" <X/>>`, ErrDirective, 1, 1},
-		{`<!name <!-- comment --><nesting <more nesting>>>`, ErrDirective, 1, 1},
-		{"<Root><! <<!-- -->!-- x --> y></Root>", ErrDirective, 1, 7},
-		{"<a/><a/>", ErrSecondRoot, 1, 5},
-		{"<a><b/></a>\n<!-- comment --><b>", ErrSecondRoot, 2, 17},
+		{"Doctype", "<!DOCTYPE a><a/>", ErrDirective, 1, 1},
+		{"ExternalEntity", "<?xml version=\"1.0\"?>\n<!DOCTYPE a [<!ENTITY b SYSTEM \"file:///etc/passwd\">]><a>&b;</a>", ErrDirective, 2, 1},
+		{"DoctypeAfterTheRoot", "<a/><!DOCTYPE a>", ErrDirective, 1, 5},
+		{"DirectiveWithinTheRoot", "<a><!b></a>", ErrDirective, 1, 4},
+		{"DirectiveWithQuotes", `<! ">" <X/>>`, ErrDirective, 1, 1},
+		{"NestedDirective", `<!name <!-- comment --><nesting <more nesting>>>`, ErrDirective, 1, 1},
+		{"DirectiveWithComments", "<Root><! <<!-- -->!-- x --> y></Root>", ErrDirective, 1, 7},
+		{"SecondRoot", "<a/><a/>", ErrSecondRoot, 1, 5},
+		{"SecondRootAfterAComment", "<a><b/></a>\n<!-- comment --><b>", ErrSecondRoot, 2, 17},
 	}
 
 	for _, tc := range testCases {
-		err := Validate([]byte(tc.doc))
-		require.ErrorIs(t, err, tc.err, "doc: %q", tc.doc)
+		t.Run(tc.name, func(t *testing.T) {
+			err := Validate([]byte(tc.have))
+			require.ErrorIs(t, err, tc.expected)
 
-		var validationErr ValidationError
-
-		require.ErrorAs(t, err, &validationErr, "doc: %q", tc.doc)
-		assert.Equal(t, tc.line, validationErr.Line, "doc: %q", tc.doc)
-		assert.Equal(t, tc.column, validationErr.Column, "doc: %q", tc.doc)
+			validationErr, ok := errors.AsType[ValidationError](err)
+			require.True(t, ok)
+			assert.Equal(t, tc.expectedLine, validationErr.Line)
+			assert.Equal(t, tc.expectedColumn, validationErr.Column)
+		})
 	}
 }
 
 func TestValidateAllocationsBoundedByInputSize(t *testing.T) {
 	const maxBytesPerInputByte = 300
 
-	docs := map[string]string{
-		"empty elements": "<r>" + strings.Repeat("<a/>", 50000) + "</r>",
-		"elements":       "<r>" + strings.Repeat("<a>x</a>", 50000) + "</r>",
-		"attributes":     "<r>" + strings.Repeat(`<s:a xmlns:s="u" s:b="c" d="e"/>`, 10000) + "</r>",
-		"comments":       "<r>" + strings.Repeat("<!---->", 50000) + "</r>",
-		"text":           "<r>" + strings.Repeat("x", 200000) + "</r>",
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "EmptyElements", have: "<r>" + strings.Repeat("<a/>", 50000) + "</r>"},
+		{name: "Elements", have: "<r>" + strings.Repeat("<a>x</a>", 50000) + "</r>"},
+		{name: "Attributes", have: "<r>" + strings.Repeat(`<s:a xmlns:s="u" s:b="c" d="e"/>`, 10000) + "</r>"},
+		{name: "Comments", have: "<r>" + strings.Repeat("<!---->", 50000) + "</r>"},
+		{name: "Text", have: "<r>" + strings.Repeat("x", 200000) + "</r>"},
 	}
 
-	for name, doc := range docs {
-		t.Run(name, func(t *testing.T) {
-			data := []byte(doc)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(tc.have)
 
 			var before, after runtime.MemStats
 
@@ -155,41 +161,45 @@ func TestValidateAllocationsBoundedByInputSize(t *testing.T) {
 }
 
 func TestValidateRoundtripError(t *testing.T) {
-	testCases := map[string]struct {
-		doc          string
-		source       string
-		line, column int64
+	testCases := []struct {
+		name                         string
+		haveDoc                      string
+		haveSource                   string
+		expectedLine, expectedColumn int64
 	}{
-		"first line": {
-			doc:    `<a><![CDATA[]]></a>`,
-			source: `<![CDATA[]]>`,
-			line:   1, column: 4,
+		{
+			name:         "FirstLine",
+			haveDoc:      `<a><![CDATA[]]></a>`,
+			haveSource:   `<![CDATA[]]>`,
+			expectedLine: 1, expectedColumn: 4,
 		},
-		"nested": {
-			doc:    "<Root>\r\n  <a><![CDATA[]]></a>\r\n</Root>",
-			source: `<![CDATA[]]>`,
-			line:   2, column: 6,
+		{
+			name:         "Nested",
+			haveDoc:      "<Root>\r\n  <a><![CDATA[]]></a>\r\n</Root>",
+			haveSource:   `<![CDATA[]]>`,
+			expectedLine: 2, expectedColumn: 6,
 		},
-		"after text": {
-			doc:    "<Root>\n\ntext<![CDATA[]]></Root>",
-			source: `<![CDATA[]]>`,
-			line:   3, column: 5,
+		{
+			name:         "AfterText",
+			haveDoc:      "<Root>\n\ntext<![CDATA[]]></Root>",
+			haveSource:   `<![CDATA[]]>`,
+			expectedLine: 3, expectedColumn: 5,
 		},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			validationErr, ok := errors.AsType[ValidationError](Validate([]byte(tc.doc)))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			validationErr, ok := errors.AsType[ValidationError](Validate([]byte(tc.haveDoc)))
 
 			require.True(t, ok)
-			assert.Equal(t, tc.line, validationErr.Line)
-			assert.Equal(t, tc.column, validationErr.Column)
-			assert.Equal(t, tc.source, tc.doc[validationErr.Start:validationErr.End])
+			assert.Equal(t, tc.expectedLine, validationErr.Line)
+			assert.Equal(t, tc.expectedColumn, validationErr.Column)
+			assert.Equal(t, tc.haveSource, tc.haveDoc[validationErr.Start:validationErr.End])
 
 			roundtripErr, ok := errors.AsType[RoundtripError](validationErr)
 
 			require.True(t, ok)
-			assert.Equal(t, tokenize(t, tc.source), roundtripErr.Expected)
+			assert.Equal(t, tokenize(t, tc.haveSource), roundtripErr.Expected)
 		})
 	}
 }
@@ -302,7 +312,7 @@ func FuzzFixNamespacePrefixes(f *testing.F) {
 		}
 
 		if !startElementEquals(before, after) {
-			t.Fatalf("%q is read back as %#v", element, after)
+			require.Failf(t, "not a round trip", "%q is read back as %#v", element, after)
 		}
 	})
 }

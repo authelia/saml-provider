@@ -22,13 +22,18 @@ import (
 func TestDefaultOnErrorDoesNotAllowForgedLogLines(t *testing.T) {
 	const forged = "x\nERROR: forged log line\r\n"
 
-	for name, err := range map[string]error{
-		"response": &samlsp.InvalidResponseError{Response: forged, Now: time.Unix(0, 0), PrivateErr: errors.New("reason")},
-		"private":  &samlsp.InvalidResponseError{Response: "response", Now: time.Unix(0, 0), PrivateErr: errors.New(forged)},
-		"other":    errors.New(forged),
-	} {
-		t.Run(name, func(t *testing.T) {
-			output := captureDefaultOnError(t, err)
+	testCases := []struct {
+		name     string
+		expected error
+	}{
+		{name: "Response", expected: &samlsp.InvalidResponseError{Response: forged, Now: time.Unix(0, 0), PrivateErr: errors.New("reason")}},
+		{name: "Private", expected: &samlsp.InvalidResponseError{Response: "response", Now: time.Unix(0, 0), PrivateErr: errors.New(forged)}},
+		{name: "Other", expected: errors.New(forged)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			output := captureDefaultOnError(t, tc.expected)
 			assert.Equal(t, 1, strings.Count(output, "\n"), output)
 			assert.False(t, strings.Contains(output, "\r"), output)
 			assert.True(t, strings.Contains(output, `x\nERROR: forged log line`), output)

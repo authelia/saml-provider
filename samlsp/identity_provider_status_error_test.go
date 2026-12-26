@@ -21,95 +21,97 @@ import (
 )
 
 func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		modify      func(test *IdentityProviderTest, request *saml.AuthnRequest)
-		err         *saml.StatusError
-		respondable bool
-		httpStatus  int
+	testCases := []struct {
+		name                string
+		haveModify          func(test *IdentityProviderTest, request *saml.AuthnRequest)
+		expectedErr         *saml.StatusError
+		expectedRespondable bool
+		expectedHTTPStatus  int
 
-		silent bool
+		expectedSilent bool
 	}{
 		{
-			name:   "malformed",
-			modify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) { request.ID = "bad id " + hostileMarker },
-			err:    saml.ErrMalformedRequest, httpStatus: http.StatusBadRequest, silent: true,
+			name:        "Malformed",
+			haveModify:  func(_ *IdentityProviderTest, request *saml.AuthnRequest) { request.ID = "bad id " + hostileMarker },
+			expectedErr: saml.ErrMalformedRequest, expectedHTTPStatus: http.StatusBadRequest, expectedSilent: true,
 		},
 		{
-			name: "unknown service provider",
-			modify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
+			name: "UnknownServiceProvider",
+			haveModify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
 				request.Issuer.Value = "https://" + hostileMarker + ".example.com/\nforged"
 			},
-			err: saml.ErrUnknownServiceProvider, httpStatus: http.StatusBadRequest,
+			expectedErr: saml.ErrUnknownServiceProvider, expectedHTTPStatus: http.StatusBadRequest,
 		},
 		{
-			name: "service provider lookup fails",
-			modify: func(test *IdentityProviderTest, _ *saml.AuthnRequest) {
+			name: "ServiceProviderLookupFails",
+			haveModify: func(test *IdentityProviderTest, _ *saml.AuthnRequest) {
 				test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 					GetServiceProviderFunc: func(context.Context, string) (saml.RegisteredServiceProvider, error) {
 						return nil, errors.New("database " + hostileMarker + " is down")
 					},
 				}
 			},
-			err: saml.ErrServerError, httpStatus: http.StatusInternalServerError,
+			expectedErr: saml.ErrServerError, expectedHTTPStatus: http.StatusInternalServerError,
 		},
 		{
-			name:   "signature required",
-			modify: func(test *IdentityProviderTest, _ *saml.AuthnRequest) { test.Config().WantAuthnRequestsSigned = true },
-			err:    saml.ErrSignatureRequired, httpStatus: http.StatusBadRequest, silent: true,
+			name:        "SignatureRequired",
+			haveModify:  func(test *IdentityProviderTest, _ *saml.AuthnRequest) { test.Config().WantAuthnRequestsSigned = true },
+			expectedErr: saml.ErrSignatureRequired, expectedHTTPStatus: http.StatusBadRequest, expectedSilent: true,
 		},
 		{
-			name: "no endpoint",
-			modify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
+			name: "NoEndpoint",
+			haveModify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
 				request.AssertionConsumerServiceURL = "https://" + hostileMarker + ".example.com/acs"
 			},
-			err: saml.ErrNoResponseEndpoint, httpStatus: http.StatusBadRequest, silent: true,
+			expectedErr: saml.ErrNoResponseEndpoint, expectedHTTPStatus: http.StatusBadRequest, expectedSilent: true,
 		},
 		{
-			name: "destination",
-			modify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
+			name: "Destination",
+			haveModify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
 				request.Destination = "https://" + hostileMarker + ".example.com/sso"
 			},
-			err: saml.ErrDestinationMismatch, respondable: true,
+			expectedErr: saml.ErrDestinationMismatch, expectedRespondable: true,
 		},
 		{
-			name:   "version",
-			modify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) { request.Version = "3." + hostileMarker },
-			err:    saml.ErrVersionMismatch, respondable: true,
+			name:        "Version",
+			haveModify:  func(_ *IdentityProviderTest, request *saml.AuthnRequest) { request.Version = "3." + hostileMarker },
+			expectedErr: saml.ErrVersionMismatch, expectedRespondable: true,
 		},
 		{
-			name: "binding",
-			modify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
+			name: "Binding",
+			haveModify: func(_ *IdentityProviderTest, request *saml.AuthnRequest) {
 				request.ProtocolBinding = "urn:" + hostileMarker
 				request.AssertionConsumerServiceURL = ""
 			},
-			err: saml.ErrUnsupportedBinding, respondable: true,
+			expectedErr: saml.ErrUnsupportedBinding, expectedRespondable: true,
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for _, exposeDebug := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/expose debug %v", tc.name, exposeDebug), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/ExposeDebug=%v", tc.name, exposeDebug), func(t *testing.T) {
 				test := NewIdentityProviderTest(t, applyKey)
 				test.Config().ExposeDebug = exposeDebug
 
 				request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", saml.HTTPPostBinding, saml.HTTPPostBinding)
 				require.NoError(t, err)
 
-				tc.modify(test, request)
+				tc.haveModify(test, request)
 
 				w := serveSSO(test, postAuthnRequest(t, request))
 
 				event := lastEvent(t, test)
 				assert.Equal(t, event.Kind, saml.EventSSO)
 				assert.Equal(t, event.Outcome, saml.OutcomeFailure)
-				assert.True(t, errors.Is(event.Err, tc.err), "%+v", event.Err)
+				assert.True(t, errors.Is(event.Err, tc.expectedErr), "%+v", event.Err)
 				assert.False(t, event.Verified)
-				assert.Equal(t, strings.Contains(event.Err.Debug()+event.ServiceProvider, hostileMarker), !tc.silent)
+				assert.Equal(t, strings.Contains(event.Err.Debug()+event.ServiceProvider, hostileMarker), !tc.expectedSilent)
 				assert.False(t, strings.Contains(event.Err.Error(), hostileMarker))
 				assert.False(t, strings.ContainsAny(event.String(), "\n\r"))
 
-				if !tc.respondable {
-					assert.Equal(t, w.Code, tc.httpStatus)
-					assert.Equal(t, w.Body.String(), http.StatusText(tc.httpStatus)+"\n")
+				if !tc.expectedRespondable {
+					assert.Equal(t, w.Code, tc.expectedHTTPStatus)
+					assert.Equal(t, w.Body.String(), http.StatusText(tc.expectedHTTPStatus)+"\n")
 
 					return
 				}
@@ -119,9 +121,9 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 				doc, response := postedResponse(t, w.Body.String())
 
 				top, second := statusCodes(response.Status)
-				assert.Equal(t, top, tc.err.TopLevelField)
-				assert.Equal(t, second, tc.err.SecondLevelField)
-				assert.Equal(t, response.Status.StatusMessage.Value, tc.err.StatusMessageField)
+				assert.Equal(t, top, tc.expectedErr.TopLevelField)
+				assert.Equal(t, second, tc.expectedErr.SecondLevelField)
+				assert.Equal(t, response.Status.StatusMessage.Value, tc.expectedErr.StatusMessageField)
 				assert.Nil(t, response.Assertion)
 
 				written, err := doc.WriteToString()
@@ -192,7 +194,7 @@ func TestSessionProviderWritesStatusError(t *testing.T) {
 }
 
 func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
+	t.Run("Success", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 
 		r, id := redirectLogoutRequest(t, &test.SP, nil)
@@ -206,7 +208,7 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 		assert.Equal(t, event.RequestID, id)
 	})
 
-	t.Run("not respondable", func(t *testing.T) {
+	t.Run("NotRespondable", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 
 		unsigned := *cloneSP(&test.SP)
@@ -226,7 +228,7 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 	})
 
 	for _, exposeDebug := range []bool{false, true} {
-		t.Run(fmt.Sprintf("respondable/expose debug %v", exposeDebug), func(t *testing.T) {
+		t.Run(fmt.Sprintf("Respondable/ExposeDebug=%v", exposeDebug), func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
 			test.Config().ExposeDebug = exposeDebug
 
@@ -249,7 +251,7 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 		})
 	}
 
-	t.Run("partial logout", func(t *testing.T) {
+	t.Run("PartialLogout", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		provider.err = saml.ErrPartialLogout
 
@@ -264,7 +266,7 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 		assert.True(t, errors.Is(event.Err, saml.ErrPartialLogout))
 	})
 
-	t.Run("session not ended", func(t *testing.T) {
+	t.Run("SessionNotEnded", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		provider.err = errors.New("the session store is down")
 

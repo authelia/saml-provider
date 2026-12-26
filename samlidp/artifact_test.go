@@ -123,26 +123,29 @@ func TestMemoryArtifactStoreLimits(t *testing.T) {
 func TestMemoryArtifactStoreLimitDefaultsAndOff(t *testing.T) {
 	replayTestClock(t)
 
-	for name, tc := range map[string]struct {
-		principal                 string
-		principalLimit, anonymous int
-		accepted                  int
+	testCases := []struct {
+		name                              string
+		havePrincipal                     string
+		havePrincipalLimit, haveAnonymous int
+		expected                          int
 	}{
-		"principal default": {"a", 0, -1, saml.DefaultMemoryArtifactStorePrincipalLimit},
-		"principal off":     {"a", -1, 1, 400},
-		"anonymous default": {"", -1, 0, 100},
-		"anonymous set":     {"", 1, 7, 7},
-		"anonymous off":     {"", 1, -1, 400},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"PrincipalDefault", "a", 0, -1, saml.DefaultMemoryArtifactStorePrincipalLimit},
+		{"PrincipalOff", "a", -1, 1, 400},
+		{"AnonymousDefault", "", -1, 0, 100},
+		{"AnonymousSet", "", 1, 7, 7},
+		{"AnonymousOff", "", 1, -1, 400},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			store := newTestArtifactStore(400)
-			store.PrincipalLimit, store.AnonymousLimit = tc.principalLimit, tc.anonymous
+			store.PrincipalLimit, store.AnonymousLimit = tc.havePrincipalLimit, tc.haveAnonymous
 
 			for i := range 450 {
-				_ = store.SaveArtifact(context.Background(), fmt.Sprintf("key%d", i), ArtifactEntry{Principal: tc.principal, Expires: testNow().Add(time.Minute)})
+				_ = store.SaveArtifact(context.Background(), fmt.Sprintf("key%d", i), ArtifactEntry{Principal: tc.havePrincipal, Expires: testNow().Add(time.Minute)})
 			}
 
-			assert.Equal(t, store.Len(), tc.accepted)
+			assert.Equal(t, store.Len(), tc.expected)
 		})
 	}
 }
@@ -158,8 +161,11 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 		}}
 	}
 
-	for name, fill := range map[string]func(t *testing.T, test *IdentityProviderTest) int{
-		"one user": func(_ *testing.T, test *IdentityProviderTest) int {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, test *IdentityProviderTest) int
+	}{
+		{name: "OneUser", have: func(_ *testing.T, test *IdentityProviderTest) int {
 			useSessionProvider(&test.IDP, session("mallory"))
 
 			w := httptest.NewRecorder()
@@ -168,8 +174,8 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 			})
 
 			return w.Code
-		},
-		"nobody logged in": func(t *testing.T, test *IdentityProviderTest) int {
+		}},
+		{name: "NobodyLoggedIn", have: func(t *testing.T, test *IdentityProviderTest) int {
 			useSessionProvider(&test.IDP, session(""))
 
 			spConfig(&test.SP).SignatureMethod = ""
@@ -181,9 +187,11 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 			})
 
 			return w.Code
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
 			signatureMethod := spConfig(&test.SP).SignatureMethod
 
@@ -193,7 +201,7 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 
 			codes := map[int]int{}
 			for range 20 {
-				codes[fill(t, test)]++
+				codes[tc.have(t, test)]++
 			}
 
 			assert.Equal(t, codes, map[int]int{http.StatusOK: 2, http.StatusInternalServerError: 18})
@@ -218,11 +226,7 @@ func TestMemoryArtifactStoreConcurrentUse(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range 16 {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			key := strconv.Itoa(i)
 
 			for range 100 {
@@ -235,7 +239,7 @@ func TestMemoryArtifactStoreConcurrentUse(t *testing.T) {
 
 				store.Len()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -360,164 +364,166 @@ func TestArtifactACSSelection(t *testing.T) {
 		refused, unsupported bool
 	}
 
-	for _, tc := range []struct {
-		name      string
-		endpoints []saml.IndexedEndpoint
-		mutate    func(*saml.AuthnRequest)
-		enabled   want
-		disabled  want
+	testCases := []struct {
+		name             string
+		haveEndpoints    []saml.IndexedEndpoint
+		haveMutate       func(*saml.AuthnRequest)
+		expectedEnabled  want
+		expectedDisabled want
 	}{
 		{
-			name:      "ProtocolBinding and URL",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "ProtocolBindingAndURL",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPArtifactBinding, artifact
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
-			disabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
 		},
 		{
-			name:      "ProtocolBinding and a URL with both bindings",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "ProtocolBindingAndAURLWithBothBindings",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPArtifactBinding, shared
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: shared},
-			disabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: shared},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
 		},
 		{
-			name:      "ProtocolBinding HTTP-POST and a URL with both bindings",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "ProtocolBindingHTTPPOSTAndAURLWithBothBindings",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPPostBinding, shared
 			},
-			enabled:  want{binding: saml.HTTPPostBinding, location: shared},
-			disabled: want{binding: saml.HTTPPostBinding, location: shared},
+			expectedEnabled:  want{binding: saml.HTTPPostBinding, location: shared},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: shared},
 		},
 		{
-			name:      "ProtocolBinding HTTP-POST and the URL of an artifact endpoint",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "ProtocolBindingHTTPPOSTAndTheURLOfAnArtifactEndpoint",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPPostBinding, artifact
 			},
-			enabled:  want{refused: true},
-			disabled: want{refused: true},
+			expectedEnabled:  want{refused: true},
+			expectedDisabled: want{refused: true},
 		},
 		{
-			name:      "ProtocolBinding alone",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "ProtocolBindingAlone",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPArtifactBinding, ""
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
-			disabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
 		},
 		{
-			name:      "ProtocolBinding and a URL that is not in the metadata",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "ProtocolBindingAndAURLThatIsNotInTheMetadata",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPArtifactBinding, unregistered
 			},
-			enabled:  want{refused: true},
-			disabled: want{refused: true},
+			expectedEnabled:  want{refused: true},
+			expectedDisabled: want{refused: true},
 		},
 		{
-			name:      "index of an artifact endpoint",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "IndexOfAnArtifactEndpoint",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL, r.AssertionConsumerServiceIndex = "", "", "2"
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
-			disabled: want{refused: true},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
+			expectedDisabled: want{refused: true},
 		},
 		{
-			name:      "URL of an artifact endpoint",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "URLOfAnArtifactEndpoint",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = "", artifact
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
-			disabled: want{refused: true},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
+			expectedDisabled: want{refused: true},
 		},
 		{
-			name:      "URL with both bindings uses the first in the metadata",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "URLWithBothBindingsUsesTheFirstInTheMetadata",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = "", shared
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: shared},
-			disabled: want{binding: saml.HTTPPostBinding, location: shared},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: shared},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: shared},
 		},
 		{
-			name:      "no endpoint named and HTTP-POST first",
-			endpoints: both,
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "NoEndpointNamedAndHTTPPOSTFirst",
+			haveEndpoints: both,
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = "", ""
 			},
-			enabled:  want{binding: saml.HTTPPostBinding, location: post},
-			disabled: want{binding: saml.HTTPPostBinding, location: post},
+			expectedEnabled:  want{binding: saml.HTTPPostBinding, location: post},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: post},
 		},
 		{
-			name: "no endpoint named and an artifact endpoint is the default",
-			endpoints: []saml.IndexedEndpoint{
+			name: "NoEndpointNamedAndAnArtifactEndpointIsTheDefault",
+			haveEndpoints: []saml.IndexedEndpoint{
 				{Binding: saml.HTTPPostBinding, Location: post, Index: 1, IsDefault: &notDefault},
 				{Binding: saml.HTTPArtifactBinding, Location: artifact, Index: 2, IsDefault: &isDefault},
 			},
-			mutate: func(r *saml.AuthnRequest) {
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = "", ""
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
-			disabled: want{binding: saml.HTTPPostBinding, location: post},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: post},
 		},
 		{
-			name:      "only an artifact endpoint",
-			endpoints: []saml.IndexedEndpoint{{Binding: saml.HTTPArtifactBinding, Location: artifact, Index: 1}},
-			mutate: func(r *saml.AuthnRequest) {
+			name:          "OnlyAnArtifactEndpoint",
+			haveEndpoints: []saml.IndexedEndpoint{{Binding: saml.HTTPArtifactBinding, Location: artifact, Index: 1}},
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = "", ""
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
-			disabled: want{refused: true},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
+			expectedDisabled: want{refused: true},
 		},
 		{
-			name: "an insecure artifact endpoint that is named",
-			endpoints: []saml.IndexedEndpoint{
+			name: "AnInsecureArtifactEndpointThatIsNamed",
+			haveEndpoints: []saml.IndexedEndpoint{
 				{Binding: saml.HTTPPostBinding, Location: post, Index: 1},
 				{Binding: saml.HTTPArtifactBinding, Location: insecure, Index: 2},
 			},
-			mutate: func(r *saml.AuthnRequest) {
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPArtifactBinding, insecure
 			},
-			enabled:  want{refused: true},
-			disabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
+			expectedEnabled:  want{refused: true},
+			expectedDisabled: want{binding: saml.HTTPPostBinding, location: post, unsupported: true},
 		},
 		{
-			name: "an insecure artifact endpoint that is the default",
-			endpoints: []saml.IndexedEndpoint{
+			name: "AnInsecureArtifactEndpointThatIsTheDefault",
+			haveEndpoints: []saml.IndexedEndpoint{
 				{Binding: saml.HTTPArtifactBinding, Location: insecure, Index: 1, IsDefault: &isDefault},
 				{Binding: saml.HTTPArtifactBinding, Location: artifact, Index: 2},
 			},
-			mutate: func(r *saml.AuthnRequest) {
+			haveMutate: func(r *saml.AuthnRequest) {
 				r.ProtocolBinding, r.AssertionConsumerServiceURL = saml.HTTPArtifactBinding, ""
 			},
-			enabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
-			disabled: want{refused: true},
+			expectedEnabled:  want{binding: saml.HTTPArtifactBinding, location: artifact},
+			expectedDisabled: want{refused: true},
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for _, enabled := range []bool{true, false} {
-			name, expected := tc.name+"/enabled", tc.enabled
+			name, expected := tc.name+"/Enabled", tc.expectedEnabled
 			if !enabled {
-				name, expected = tc.name+"/disabled", tc.disabled
+				name, expected = tc.name+"/Disabled", tc.expectedDisabled
 			}
 
 			t.Run(name, func(t *testing.T) {
 				test, _ := artifactTestIDP(t)
-				artifactACSMetadata(test, tc.endpoints...)
+				artifactACSMetadata(test, tc.haveEndpoints...)
 
 				if !enabled {
 					test.Config().ArtifactResolutionURL = url.URL{}
 				}
 
-				body := signedPostBody(t, &test.SP, tc.mutate)
+				body := signedPostBody(t, &test.SP, tc.haveMutate)
 
 				req, err := NewAuthnRequest(&test.IDP, replayPostRequest(body, nil))
 				require.NoError(t, err)
@@ -644,10 +650,10 @@ func TestServeSSODeliversResponseByArtifactForm(t *testing.T) {
 
 	const marker = `<input type="hidden" name="SAMLart" value="`
 
-	start := strings.Index(body, marker)
-	require.True(t, start >= 0)
+	_, after, ok := strings.Cut(body, marker)
+	require.True(t, ok)
 
-	value, _, _ := strings.Cut(body[start+len(marker):], `"`)
+	value, _, _ := strings.Cut(after, `"`)
 
 	artifact, err := saml.ParseArtifact(html.UnescapeString(value))
 	require.NoError(t, err)
@@ -769,7 +775,7 @@ func TestServeArtifactResolution(t *testing.T) {
 	r, id := artifactResolvePost(t, &test.SP, artifact, nil)
 	message := assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 
-	_, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	_, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 	assert.Equal(t, message.SelectAttrValue("Destination", ""), "https://sp.example.com/saml2/acs")
 
@@ -851,13 +857,9 @@ func TestServeArtifactResolutionConcurrentResolvesGiveOneMessage(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range requests {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			recorders[i] = serveArtifactResolution(test, requests[i])
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -897,15 +899,18 @@ func TestServeArtifactResolutionRefusesAnotherServiceProvider(t *testing.T) {
 }
 
 func TestServeArtifactResolutionExpiredArtifact(t *testing.T) {
-	for name, tc := range map[string]struct {
-		store func() ArtifactStore
+	testCases := []struct {
+		name string
+		have func() ArtifactStore
 	}{
-		"store forgets": {store: func() ArtifactStore { return newTestArtifactStore(0) }},
-		"store keeps":   {store: func() ArtifactStore { return &keepingArtifactStore{entries: map[string]ArtifactEntry{}} }},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "StoreForgets", have: func() ArtifactStore { return newTestArtifactStore(0) }},
+		{name: "StoreKeeps", have: func() ArtifactStore { return &keepingArtifactStore{entries: map[string]ArtifactEntry{}} }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
-			test.Store().ArtifactStore = tc.store()
+			test.Store().ArtifactStore = tc.have()
 
 			advance := replayTestClock(t)
 
@@ -934,27 +939,31 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 	otherIssuer := saml.Artifact{SourceID: saml.ArtifactSourceID("https://other-idp.example.com/metadata")}
 	unknown := saml.Artifact{SourceID: saml.ArtifactSourceID("https://idp.example.com/saml/metadata"), MessageHandle: [20]byte{1, 2, 3}}
 
-	for name, tc := range map[string]struct {
-		request func(t *testing.T, f *fixture) (*http.Request, string)
-		usable  bool
-		logged  string
+	testCases := []struct {
+		name           string
+		have           func(t *testing.T, f *fixture) (*http.Request, string)
+		expectedUsable bool
+		expectedLogged string
 	}{
-		"unknown artifact": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "UnknownArtifact",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, unknown.String(), nil)
 			},
-			usable: true,
-			logged: "unknown, expired or already resolved",
+			expectedUsable: true,
+			expectedLogged: "unknown, expired or already resolved",
 		},
-		"artifact of another issuer": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "ArtifactOfAnotherIssuer",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, otherIssuer.String(), nil)
 			},
-			usable: true,
-			logged: "this identity provider did not issue",
+			expectedUsable: true,
+			expectedLogged: "this identity provider did not issue",
 		},
-		"artifact with another endpoint index": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "ArtifactWithAnotherEndpointIndex",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				artifact, err := saml.ParseArtifact(f.artifact)
 				require.NoError(t, err)
 
@@ -962,46 +971,51 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 
 				return artifactResolvePost(t, &f.test.SP, artifact.String(), nil)
 			},
-			usable: true,
-			logged: "this identity provider did not issue",
+			expectedUsable: true,
+			expectedLogged: "this identity provider did not issue",
 		},
-		"malformed artifact": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "MalformedArtifact",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, "AAQAAA==", nil)
 			},
-			usable: true,
-			logged: "malformed artifact",
+			expectedUsable: true,
+			expectedLogged: "malformed artifact",
 		},
-		"no artifact": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "NoArtifact",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, "", nil)
 			},
-			usable: true,
-			logged: "malformed artifact",
+			expectedUsable: true,
+			expectedLogged: "malformed artifact",
 		},
-		"unsigned": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "Unsigned",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				unsigned := *cloneSP(&f.test.SP)
 				spConfig(&unsigned).SignatureMethod = ""
 				spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
 				return artifactResolvePost(t, &unsigned, f.artifact, nil)
 			},
-			usable: true,
-			logged: "the requester is not authenticated: the message is not signed",
+			expectedUsable: true,
+			expectedLogged: "the requester is not authenticated: the message is not signed",
 		},
-		"signed with another key": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "SignedWithAnotherKey",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				forger := *cloneSP(&f.test.SP)
 				spConfig(&forger).Key, spConfig(&forger).Certificate = propagationServiceProviderKey(t)
 
 				return artifactResolvePost(t, &forger, f.artifact, nil)
 			},
-			usable: true,
-			logged: "the requester is not authenticated: invalid message signature",
+			expectedUsable: true,
+			expectedLogged: "the requester is not authenticated: invalid message signature",
 		},
-		"changed after it was signed": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "ChangedAfterItWasSigned",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				request, err := f.test.SP.MakeArtifactResolveRequest(context.Background(), "", unknown.String())
 				require.NoError(t, err)
 
@@ -1010,48 +1024,54 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 
 				return artifactSOAPPost(soapLogoutEnvelope(t, el)), request.ID
 			},
-			usable: true,
-			logged: "the requester is not authenticated: invalid message signature",
+			expectedUsable: true,
+			expectedLogged: "the requester is not authenticated: invalid message signature",
 		},
-		"unknown issuer": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "UnknownIssuer",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				stranger := *cloneSP(&f.test.SP)
 				spConfig(&stranger).MetadataURL = mustParseURL("https://stranger.example.com/metadata")
 
 				return artifactResolvePost(t, &stranger, f.artifact, nil)
 			},
-			usable: true,
-			logged: "the requester is not authenticated: the service provider is unknown",
+			expectedUsable: true,
+			expectedLogged: "the requester is not authenticated: the service provider is unknown",
 		},
-		"expired request": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "ExpiredRequest",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *saml.ArtifactResolve) {
 					request.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 				})
 			},
-			usable: true,
-			logged: "expired at",
+			expectedUsable: true,
+			expectedLogged: "expired at",
 		},
-		"request from the future": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "RequestFromTheFuture",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *saml.ArtifactResolve) {
 					request.IssueInstant = saml.RelaxedTime{Time: testNow().Add(timeutil.DefaultMaxClockSkew + time.Second)}
 				})
 			},
-			usable: true,
-			logged: "issued in the future",
+			expectedUsable: true,
+			expectedLogged: "issued in the future",
 		},
-		"another destination": {
-			request: func(t *testing.T, f *fixture) (*http.Request, string) {
+		{
+			name: "AnotherDestination",
+			have: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *saml.ArtifactResolve) {
 					request.Destination = "https://idp.example.com/saml/slo/soap"
 				})
 			},
-			usable: true,
-			logged: "has the destination",
+			expectedUsable: true,
+			expectedLogged: "has the destination",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, logs := artifactTestIDP(t)
 
 			replay := newRecordingReplayStore()
@@ -1060,16 +1080,16 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 			artifact, authnRequestID := issueTestArtifact(t, test, &test.SP)
 			recorded := replay.calls()
 
-			r, id := tc.request(t, &fixture{test: test, artifact: artifact})
+			r, id := tc.have(t, &fixture{test: test, artifact: artifact})
 
 			assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
-			assert.Contains(t, logs.String(), tc.logged)
+			assert.Contains(t, logs.String(), tc.expectedLogged)
 
 			assert.Equal(t, replay.calls(), recorded)
 
 			r, id = artifactResolvePost(t, &test.SP, artifact, nil)
 
-			if tc.usable {
+			if tc.expectedUsable {
 				assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 			} else {
 				assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
@@ -1079,7 +1099,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 }
 
 func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
-	t.Run("not an ArtifactResolve", func(t *testing.T) {
+	t.Run("NotAnArtifactResolve", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
 		el, id := soapLogoutRequestElement(t, &test.SP, nil)
@@ -1088,26 +1108,29 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assertArtifactResponseStatus(t, w, id, saml.StatusRequester, saml.StatusRequestUnsupported)
 	})
 
-	for _, tc := range []struct {
-		version, second string
+	testCases := []struct {
+		name           string
+		have, expected string
 	}{
-		{"3.0", saml.StatusRequestVersionTooHigh},
-		{"1.1", saml.StatusRequestVersionTooLow},
-		{"2.1", ""},
-	} {
-		t.Run("version "+tc.version, func(t *testing.T) {
+		{"TooHigh", "3.0", saml.StatusRequestVersionTooHigh},
+		{"TooLow", "1.1", saml.StatusRequestVersionTooLow},
+		{"UnknownMinor", "2.1", ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
 			artifact, authnRequestID := issueTestArtifact(t, test, &test.SP)
 
-			r, id := artifactResolvePost(t, &test.SP, artifact, func(request *saml.ArtifactResolve) { request.Version = tc.version })
-			assertArtifactResponseStatus(t, serveArtifactResolution(test, r), id, saml.StatusVersionMismatch, tc.second)
+			r, id := artifactResolvePost(t, &test.SP, artifact, func(request *saml.ArtifactResolve) { request.Version = tc.have })
+			assertArtifactResponseStatus(t, serveArtifactResolution(test, r), id, saml.StatusVersionMismatch, tc.expected)
 
 			r, id = artifactResolvePost(t, &test.SP, artifact, nil)
 			assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 		})
 	}
 
-	t.Run("no issuer", func(t *testing.T) {
+	t.Run("NoIssuer", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		artifact, _ := issueTestArtifact(t, test, &test.SP)
 
@@ -1118,7 +1141,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assert.False(t, strings.Contains(logs.String(), artifact))
 	})
 
-	t.Run("issuer of another format", func(t *testing.T) {
+	t.Run("IssuerOfAnotherFormat", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 		artifact, _ := issueTestArtifact(t, test, &test.SP)
 
@@ -1128,7 +1151,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assertArtifactResponseStatus(t, serveArtifactResolution(test, r), id, saml.StatusRequester, "")
 	})
 
-	t.Run("invalid ID", func(t *testing.T) {
+	t.Run("InvalidID", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		artifact, _ := issueTestArtifact(t, test, &test.SP)
 
@@ -1138,14 +1161,14 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assert.False(t, strings.Contains(logs.String(), "an id"))
 	})
 
-	t.Run("too large", func(t *testing.T) {
+	t.Run("TooLarge", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
 		r, id := artifactResolvePost(t, &test.SP, strings.Repeat("A", samlcore.MaxAuthnRequestSize), nil)
 		assertArtifactResponseStatus(t, serveArtifactResolution(test, r), id, saml.StatusRequester, "")
 	})
 
-	t.Run("service provider lookup fails", func(t *testing.T) {
+	t.Run("ServiceProviderLookupFails", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		artifact, _ := issueTestArtifact(t, test, &test.SP)
 
@@ -1163,7 +1186,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assert.Contains(t, logs.String(), "database down")
 	})
 
-	t.Run("artifact store fails", func(t *testing.T) {
+	t.Run("ArtifactStoreFails", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
 		store := &failingArtifactStore{MemoryArtifactStore: newTestArtifactStore(0)}
@@ -1184,7 +1207,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 	})
 
-	t.Run("replay store fails", func(t *testing.T) {
+	t.Run("ReplayStoreFails", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
 		replay := newRecordingReplayStore()
@@ -1200,7 +1223,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		assert.False(t, strings.Contains(w.Body.String(), "replay store down"))
 	})
 
-	t.Run("stored message is not XML", func(t *testing.T) {
+	t.Run("StoredMessageIsNotXML", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 
 		artifact := saml.Artifact{SourceID: saml.ArtifactSourceID(test.Config().MetadataURL.String()), MessageHandle: [20]byte{9}}
@@ -1239,20 +1262,20 @@ func TestServeArtifactResolutionFaults(t *testing.T) {
 }
 
 func TestArtifactEndToEnd(t *testing.T) {
-	t.Run("form, encrypted assertion", func(t *testing.T) {
+	t.Run("FormEncryptedAssertion", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 
 		artifactEndToEnd(t, test, logs)
 	})
 
-	t.Run("redirect, encrypted assertion", func(t *testing.T) {
+	t.Run("RedirectEncryptedAssertion", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		test.Config().ArtifactRedirectEncoding = true
 
 		artifactEndToEnd(t, test, logs)
 	})
 
-	t.Run("form, signed assertion", func(t *testing.T) {
+	t.Run("FormSignedAssertion", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 
 		sp := &test.SP
@@ -1350,12 +1373,12 @@ func postedArtifact(t *testing.T, w *httptest.ResponseRecorder) url.Values {
 	for _, name := range []string{"SAMLart", "RelayState"} {
 		marker := `<input type="hidden" name="` + name + `" value="`
 
-		start := strings.Index(body, marker)
-		if start < 0 {
+		_, after, ok := strings.Cut(body, marker)
+		if !ok {
 			continue
 		}
 
-		value, _, _ := strings.Cut(body[start+len(marker):], `"`)
+		value, _, _ := strings.Cut(after, `"`)
 		form.Set(name, html.UnescapeString(value))
 	}
 
@@ -1440,7 +1463,7 @@ func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*saml.Artifac
 	require.True(t, len(names) >= 3)
 	assert.Equal(t, names[:3], []string{"Issuer", "Signature", "Status"})
 
-	verified, err := sigverify.VerifyEnveloped(el, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(el, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &saml.ArtifactResponse{}
@@ -1631,7 +1654,7 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 	assertion, err := test.SP.ParseResponse(acs, []string{request.ID})
 	if err != nil {
 		if invalid, ok := errors.AsType[*samlsp.InvalidResponseError](err); ok {
-			t.Fatalf("the service provider refused the response: %v\nidentity provider log: %s", invalid.PrivateErr, logs)
+			require.NoError(t, invalid.PrivateErr, "the service provider refused the response\nidentity provider log: %s", logs)
 		}
 	}
 

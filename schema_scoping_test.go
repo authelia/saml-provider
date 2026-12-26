@@ -21,23 +21,23 @@ func TestScopingElement(t *testing.T) {
 		scoping  Scoping
 		expected string
 	}{
-		{"empty", Scoping{}, `<samlp:Scoping/>`},
-		{"proxy count zero", Scoping{ProxyCount: scopingInt(0)}, `<samlp:Scoping ProxyCount="0"/>`},
-		{"proxy count", Scoping{ProxyCount: scopingInt(2)}, `<samlp:Scoping ProxyCount="2"/>`},
+		{"Empty", Scoping{}, `<samlp:Scoping/>`},
+		{"ProxyCountZero", Scoping{ProxyCount: new(0)}, `<samlp:Scoping ProxyCount="0"/>`},
+		{"ProxyCount", Scoping{ProxyCount: new(2)}, `<samlp:Scoping ProxyCount="2"/>`},
 		{
-			"requester IDs",
+			"RequesterIDs",
 			Scoping{RequesterIDs: []string{"https://sp.example.com/", "https://proxy.example.com/"}},
 			`<samlp:Scoping><samlp:RequesterID>https://sp.example.com/</samlp:RequesterID><samlp:RequesterID>https://proxy.example.com/</samlp:RequesterID></samlp:Scoping>`,
 		},
 		{
-			"IDP list",
+			"IDPList",
 			Scoping{IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: "https://idp.example.com/"}}}},
 			`<samlp:Scoping><samlp:IDPList><samlp:IDPEntry ProviderID="https://idp.example.com/"/></samlp:IDPList></samlp:Scoping>`,
 		},
 		{
-			"everything, in the order of the schema",
+			"EverythingInTheOrderOfTheSchema",
 			Scoping{
-				ProxyCount: scopingInt(1),
+				ProxyCount: new(1),
 				IDPList: &IDPList{
 					IDPEntries: []IDPEntry{
 						{ProviderID: "https://idp.example.com/", Name: "Example", Loc: "https://idp.example.com/sso"},
@@ -77,7 +77,7 @@ func TestScopingUnmarshalAnyPrefix(t *testing.T) {
 		</RequesterID></Scoping>`)
 	require.NoError(t, err)
 	assert.Equal(t, scoping, Scoping{
-		ProxyCount: scopingInt(3),
+		ProxyCount: new(3),
 		IDPList: &IDPList{
 			IDPEntries:  []IDPEntry{{ProviderID: "https://idp.example.com/", Name: "An IdP"}},
 			GetComplete: "https://sp.example.com/list",
@@ -104,33 +104,33 @@ func TestScopingUnmarshalRejectsMalformed(t *testing.T) {
 	entry := `<samlp:IDPEntry ProviderID="https://idp.example.com/"/>`
 
 	testCases := []struct {
-		name string
-		xml  string
-		err  string
+		name     string
+		have     string
+		expected string
 	}{
-		{"negative count", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="-1"/>`, "ProxyCount"},
-		{"negative zero count", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="-0"/>`, "ProxyCount"},
-		{"empty count", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount=""/>`, "ProxyCount"},
-		{"sign only", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="+"/>`, "ProxyCount"},
-		{"fraction", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="1.0"/>`, "ProxyCount"},
-		{"hexadecimal", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="0x1"/>`, "ProxyCount"},
-		{"word", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="one"/>`, "ProxyCount"},
-		{"count with a space inside", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="1 0"/>`, "ProxyCount"},
-		{"two lists", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList>` + entry + `</samlp:IDPList><samlp:IDPList>` + entry + `</samlp:IDPList></samlp:Scoping>`, "more than one IDPList"},
-		{"empty list", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList/></samlp:Scoping>`, "no IDPEntry"},
-		{"list of only GetComplete", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList><samlp:GetComplete>https://sp.example.com/</samlp:GetComplete></samlp:IDPList></samlp:Scoping>`, "no IDPEntry"},
-		{"entry without ProviderID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList><samlp:IDPEntry Name="x"/></samlp:IDPList></samlp:Scoping>`, "ProviderID"},
-		{"entry with blank ProviderID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList><samlp:IDPEntry ProviderID=" "/></samlp:IDPList></samlp:Scoping>`, "ProviderID"},
-		{"two GetComplete", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList>` + entry + `<samlp:GetComplete>https://a.example.com/</samlp:GetComplete><samlp:GetComplete>https://b.example.com/</samlp:GetComplete></samlp:IDPList></samlp:Scoping>`, "more than one GetComplete"},
-		{"empty GetComplete", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList>` + entry + `<samlp:GetComplete/></samlp:IDPList></samlp:Scoping>`, "GetComplete"},
-		{"empty RequesterID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:RequesterID/></samlp:Scoping>`, "RequesterID"},
-		{"blank RequesterID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:RequesterID>https://sp.example.com/</samlp:RequesterID><samlp:RequesterID> </samlp:RequesterID></samlp:Scoping>`, "RequesterID"},
+		{"NegativeCount", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="-1"/>`, "ProxyCount"},
+		{"NegativeZeroCount", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="-0"/>`, "ProxyCount"},
+		{"EmptyCount", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount=""/>`, "ProxyCount"},
+		{"SignOnly", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="+"/>`, "ProxyCount"},
+		{"Fraction", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="1.0"/>`, "ProxyCount"},
+		{"Hexadecimal", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="0x1"/>`, "ProxyCount"},
+		{"Word", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="one"/>`, "ProxyCount"},
+		{"CountWithASpaceInside", `<samlp:Scoping` + scopingProtocolNS + ` ProxyCount="1 0"/>`, "ProxyCount"},
+		{"TwoLists", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList>` + entry + `</samlp:IDPList><samlp:IDPList>` + entry + `</samlp:IDPList></samlp:Scoping>`, "more than one IDPList"},
+		{"EmptyList", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList/></samlp:Scoping>`, "no IDPEntry"},
+		{"ListOfOnlyGetComplete", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList><samlp:GetComplete>https://sp.example.com/</samlp:GetComplete></samlp:IDPList></samlp:Scoping>`, "no IDPEntry"},
+		{"EntryWithoutProviderID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList><samlp:IDPEntry Name="x"/></samlp:IDPList></samlp:Scoping>`, "ProviderID"},
+		{"EntryWithBlankProviderID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList><samlp:IDPEntry ProviderID=" "/></samlp:IDPList></samlp:Scoping>`, "ProviderID"},
+		{"TwoGetComplete", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList>` + entry + `<samlp:GetComplete>https://a.example.com/</samlp:GetComplete><samlp:GetComplete>https://b.example.com/</samlp:GetComplete></samlp:IDPList></samlp:Scoping>`, "more than one GetComplete"},
+		{"EmptyGetComplete", `<samlp:Scoping` + scopingProtocolNS + `><samlp:IDPList>` + entry + `<samlp:GetComplete/></samlp:IDPList></samlp:Scoping>`, "GetComplete"},
+		{"EmptyRequesterID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:RequesterID/></samlp:Scoping>`, "RequesterID"},
+		{"BlankRequesterID", `<samlp:Scoping` + scopingProtocolNS + `><samlp:RequesterID>https://sp.example.com/</samlp:RequesterID><samlp:RequesterID> </samlp:RequesterID></samlp:Scoping>`, "RequesterID"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := scopingParse(tc.xml)
-			assert.ErrorContains(t, err, tc.err)
+			_, err := scopingParse(tc.have)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }
@@ -159,7 +159,7 @@ func TestAuthnRequestScopingXMLRoundTrip(t *testing.T) {
 			AuthnContextClassRefs: []string{"urn:oasis:names:tc:SAML:2.0:ac:classes:Password"},
 		},
 		Scoping: &Scoping{
-			ProxyCount:   scopingInt(0),
+			ProxyCount:   new(0),
 			IDPList:      &IDPList{IDPEntries: []IDPEntry{{ProviderID: "https://idp.example.com/"}}},
 			RequesterIDs: []string{"https://first.example.com/", "https://second.example.com/"},
 		},
@@ -190,15 +190,15 @@ func TestProxyRestrictionXMLRoundTrip(t *testing.T) {
 		restriction ProxyRestriction
 		expected    string
 	}{
-		{"empty", ProxyRestriction{}, `<saml:ProxyRestriction/>`},
-		{"count zero", ProxyRestriction{Count: scopingInt(0)}, `<saml:ProxyRestriction Count="0"/>`},
+		{"Empty", ProxyRestriction{}, `<saml:ProxyRestriction/>`},
+		{"CountZero", ProxyRestriction{Count: new(0)}, `<saml:ProxyRestriction Count="0"/>`},
 		{
-			"count and audiences",
-			ProxyRestriction{Count: scopingInt(2), Audiences: []Audience{{Value: "https://a.example.com/"}, {Value: "https://b.example.com/"}}},
+			"CountAndAudiences",
+			ProxyRestriction{Count: new(2), Audiences: []Audience{{Value: "https://a.example.com/"}, {Value: "https://b.example.com/"}}},
 			`<saml:ProxyRestriction Count="2"><saml:Audience>https://a.example.com/</saml:Audience><saml:Audience>https://b.example.com/</saml:Audience></saml:ProxyRestriction>`,
 		},
 		{
-			"audiences",
+			"Audiences",
 			ProxyRestriction{Audiences: []Audience{{Value: "https://a.example.com/"}}},
 			`<saml:ProxyRestriction><saml:Audience>https://a.example.com/</saml:Audience></saml:ProxyRestriction>`,
 		},
@@ -223,7 +223,7 @@ func TestConditionsProxyRestrictionXMLRoundTrip(t *testing.T) {
 		NotBefore:            RelaxedTime{Time: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)},
 		NotOnOrAfter:         RelaxedTime{Time: time.Date(2026, 11, 18, 12, 5, 0, 0, time.UTC)},
 		AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: "https://sp.example.com/"}}}},
-		ProxyRestriction:     &ProxyRestriction{Count: scopingInt(1), Audiences: []Audience{{Value: "https://sp.example.com/"}}},
+		ProxyRestriction:     &ProxyRestriction{Count: new(1), Audiences: []Audience{{Value: "https://sp.example.com/"}}},
 	}
 
 	el := expected.Element()
@@ -246,8 +246,6 @@ func TestProxyRestrictionUnmarshalRejectsMalformedCount(t *testing.T) {
 		assert.ErrorContains(t, err, "Count", "Count=%q", count)
 	}
 }
-
-func scopingInt(v int) *int { return &v }
 
 func scopingXML(t *testing.T, el *etree.Element) string {
 	t.Helper()

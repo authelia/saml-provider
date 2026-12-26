@@ -48,15 +48,20 @@ func TestNameIDMappingWithEncryptedIDToEachKey(t *testing.T) {
 }
 
 func TestServeLogoutRequestUndecryptableWithSeveralKeys(t *testing.T) {
-	for name, hint := range map[string]bool{"with the certificate": true, "without a hint": false} {
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "WithTheCertificate", have: true}, {name: "WithoutAHint", have: false}}
+
+	for _, tc := range testCases {
 		for binding, send := range encryptedLogoutBindings {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				unknownTest, unknownProvider := soapLogoutTestIDP(t)
 				unknownProvider.sessions = nil
 				unknown := send(t, unknownTest, nil)
 
 				test, provider := encryptedLogoutIDP(t)
-				encryptionKeyConfigurations["decryption key"](t, test)
+				encryptionKeyConfigurations["DecryptionKey"](t, test)
 
 				stranger := encryptionTestCertificate(t, encryptionTestKeys()[2], "stranger", nil)
 				test.Config().DecryptionKeys = test.Config().DecryptionKeys[1:]
@@ -65,7 +70,7 @@ func TestServeLogoutRequestUndecryptableWithSeveralKeys(t *testing.T) {
 					encryptedID, err := encrypterToCertificate(t, test, stranger).EncryptNameID(&saml.NameID{Value: "alice"})
 					require.NoError(t, err)
 
-					if !hint {
+					if !tc.have {
 						keyInfo := encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey/KeyInfo")
 						keyInfo.Parent().RemoveChild(keyInfo)
 					}
@@ -106,7 +111,7 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 		t.Helper()
 
 		before := len(provider.lookups)
-		status := encryptedLogoutBindings["post"](t, test, func(request *saml.LogoutRequest) {
+		status := encryptedLogoutBindings["Post"](t, test, func(request *saml.LogoutRequest) {
 			require.NotNil(t, request.EncryptedID)
 		})
 		assert.Equal(t, saml.StatusSuccess, status.StatusCode.Value)

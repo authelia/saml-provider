@@ -224,14 +224,8 @@ func (e *IDPEntry) Element() *etree.Element {
 // worded to follow the name of what was parsed.
 func parseNonNegativeInteger(s string) (int, error) {
 	digits := strings.TrimPrefix(strings.TrimSpace(s), "+")
-	if digits == "" {
+	if digits == "" || strings.ContainsFunc(digits, func(r rune) bool { return r < '0' || r > '9' }) {
 		return 0, errors.New("not a non-negative integer")
-	}
-
-	for i := 0; i < len(digits); i++ {
-		if digits[i] < '0' || digits[i] > '9' {
-			return 0, errors.New("not a non-negative integer")
-		}
 	}
 
 	value, err := strconv.ParseUint(digits, 10, 64)

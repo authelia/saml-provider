@@ -285,7 +285,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 		sp.requireLogin(b)
 	})
 
-	refused := []struct {
+	testCases := []struct {
 		name     string
 		settings map[string]any
 		have     func(sp *liveSP)
@@ -302,7 +302,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 		}, expected: "ssertion"},
 	}
 
-	for _, tc := range refused {
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, sp, b := setup(t, tc.settings, tc.have)
 			request, err := sp.MakeAuthenticationRequest(context.Background(), sp.GetSSOBindingLocation(context.Background(), saml.HTTPRedirectBinding), saml.HTTPRedirectBinding, saml.HTTPPostBinding)
@@ -738,7 +738,7 @@ func (c *crewjam) newIDP(t *testing.T, have func(t *testing.T, idp *liveIDP)) *l
 
 	idp.sp.SPSSODescriptors[0].AttributeConsumingServices = []saml.AttributeConsumingService{{
 		ServiceNames:        []saml.LocalizedName{{Lang: "en", Value: "crewjam"}},
-		RequestedAttributes: []saml.RequestedAttribute{{Attribute: saml.Attribute{Name: crewjamCommonName, NameFormat: shibbolethURI}}},
+		RequestedAttributes: []saml.RequestedAttribute{{Name: crewjamCommonName, NameFormat: shibbolethURI}},
 	}}
 
 	if have != nil {

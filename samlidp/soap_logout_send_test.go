@@ -126,9 +126,9 @@ func TestSendSOAPLogoutRequestIgnoresDestination(t *testing.T) {
 
 func TestSendSOAPLogoutRequestStatus(t *testing.T) {
 	testCases := []struct {
-		name   string
-		code   saml.StatusCode
-		reason string
+		name     string
+		have     saml.StatusCode
+		expected string
 	}{
 		{"ShouldFailResponder", saml.StatusCode{Value: saml.StatusResponder}, saml.StatusResponder},
 		{"ShouldFailPartialLogout", saml.StatusCode{Value: saml.StatusSuccess, StatusCode: &saml.StatusCode{Value: saml.StatusPartialLogout}}, saml.StatusPartialLogout},
@@ -137,65 +137,65 @@ func TestSendSOAPLogoutRequestStatus(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f, _, _ := newSOAPLogoutFixture(t, func(_ http.ResponseWriter, _ *saml.LogoutRequest, response *saml.LogoutResponse) bool {
-				response.Status.StatusCode = tc.code
+				response.Status.StatusCode = tc.have
 
 				return true
 			})
 
 			state := f.sendToB(t)
 			assert.Equal(t, state.Participants[0].Outcome, saml.LogoutOutcomeFailed)
-			assert.Equal(t, state.Participants[0].Reason, tc.reason)
+			assert.Equal(t, state.Participants[0].Reason, tc.expected)
 		})
 	}
 }
 
 func TestSendSOAPLogoutRequestFails(t *testing.T) {
 	testCases := []struct {
-		name    string
-		reason  string
-		handler soapLogoutSPHandler
-		setup   func(t *testing.T, f *propagationFixture, server *httptest.Server)
-		check   func(t *testing.T, received []soapLogoutSPReceived)
+		name        string
+		expected    string
+		haveHandler soapLogoutSPHandler
+		haveSetup   func(t *testing.T, f *propagationFixture, server *httptest.Server)
+		haveCheck   func(t *testing.T, received []soapLogoutSPReceived)
 	}{
 		{
-			name:   "ShouldFailOnTimeout",
-			reason: "Client.Timeout exceeded",
-			handler: func(http.ResponseWriter, *saml.LogoutRequest, *saml.LogoutResponse) bool {
+			name:     "ShouldFailOnTimeout",
+			expected: "Client.Timeout exceeded",
+			haveHandler: func(http.ResponseWriter, *saml.LogoutRequest, *saml.LogoutResponse) bool {
 				time.Sleep(200 * time.Millisecond)
 
 				return true
 			},
-			setup: func(_ *testing.T, f *propagationFixture, server *httptest.Server) {
+			haveSetup: func(_ *testing.T, f *propagationFixture, server *httptest.Server) {
 				f.test.Config().HTTPClient = &http.Client{Transport: server.Client().Transport, Timeout: 50 * time.Millisecond}
 			},
 		},
 		{
-			name:   "ShouldFailOnRedirect",
-			reason: "HTTP status 302",
-			handler: func(w http.ResponseWriter, _ *saml.LogoutRequest, _ *saml.LogoutResponse) bool {
+			name:     "ShouldFailOnRedirect",
+			expected: "HTTP status 302",
+			haveHandler: func(w http.ResponseWriter, _ *saml.LogoutRequest, _ *saml.LogoutResponse) bool {
 				w.Header().Set("Location", "/other")
 				w.WriteHeader(http.StatusFound)
 
 				return false
 			},
-			check: func(t *testing.T, received []soapLogoutSPReceived) {
+			haveCheck: func(t *testing.T, received []soapLogoutSPReceived) {
 				require.Len(t, received, 1)
 				assert.Equal(t, received[0].Path, "/saml2/slo")
 			},
 		},
 		{
-			name:   "ShouldFailOnNon200",
-			reason: "HTTP status 500",
-			handler: func(w http.ResponseWriter, _ *saml.LogoutRequest, _ *saml.LogoutResponse) bool {
+			name:     "ShouldFailOnNon200",
+			expected: "HTTP status 500",
+			haveHandler: func(w http.ResponseWriter, _ *saml.LogoutRequest, _ *saml.LogoutResponse) bool {
 				samlcore.WriteSOAPFault(w, &samlcore.SoapFault{Code: "Server", String: samlcore.SoapFaultStringProcessing})
 
 				return false
 			},
 		},
 		{
-			name:   "ShouldFailOnOversizedResponse",
-			reason: "larger than 65536 bytes",
-			handler: func(w http.ResponseWriter, _ *saml.LogoutRequest, response *saml.LogoutResponse) bool {
+			name:     "ShouldFailOnOversizedResponse",
+			expected: "larger than 65536 bytes",
+			haveHandler: func(w http.ResponseWriter, _ *saml.LogoutRequest, response *saml.LogoutResponse) bool {
 				w.Header().Set("Content-Type", "text/xml")
 				w.WriteHeader(http.StatusOK)
 				_, _ = io.WriteString(w, soapTestEnvelope("", strings.Repeat(" ", samlcore.SoapMaxMessageSize)+`<samlp:LogoutResponse xmlns:samlp="`+soapTestProtocolNS+`" InResponseTo="`+response.InResponseTo+`"/>`))
@@ -204,9 +204,9 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 			},
 		},
 		{
-			name:   "ShouldFailOnFaultWithStatus200",
-			reason: "SOAP Fault",
-			handler: func(w http.ResponseWriter, _ *saml.LogoutRequest, _ *saml.LogoutResponse) bool {
+			name:     "ShouldFailOnFaultWithStatus200",
+			expected: "SOAP Fault",
+			haveHandler: func(w http.ResponseWriter, _ *saml.LogoutRequest, _ *saml.LogoutResponse) bool {
 				w.Header().Set("Content-Type", "text/xml")
 				w.WriteHeader(http.StatusOK)
 				_, _ = io.WriteString(w, soapTestEnvelope("", `<soapenv:Fault><faultcode>soapenv:Server</faultcode><faultstring>failed</faultstring></soapenv:Fault>`))
@@ -215,9 +215,9 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 			},
 		},
 		{
-			name:   "ShouldFailOnResponseNotAnEnvelope",
-			reason: "not a SOAP 1.1 Envelope",
-			handler: func(w http.ResponseWriter, _ *saml.LogoutRequest, response *saml.LogoutResponse) bool {
+			name:     "ShouldFailOnResponseNotAnEnvelope",
+			expected: "not a SOAP 1.1 Envelope",
+			haveHandler: func(w http.ResponseWriter, _ *saml.LogoutRequest, response *saml.LogoutResponse) bool {
 				w.Header().Set("Content-Type", "text/xml")
 				w.WriteHeader(http.StatusOK)
 				_, _ = io.WriteString(w, `<samlp:LogoutResponse xmlns:samlp="`+soapTestProtocolNS+`" Version="2.0" InResponseTo="`+response.InResponseTo+`"/>`)
@@ -226,35 +226,35 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 			},
 		},
 		{
-			name:   "ShouldFailOnWrongInResponseTo",
-			reason: "not to the outstanding logout request",
-			handler: func(_ http.ResponseWriter, _ *saml.LogoutRequest, response *saml.LogoutResponse) bool {
+			name:     "ShouldFailOnWrongInResponseTo",
+			expected: "not to the outstanding logout request",
+			haveHandler: func(_ http.ResponseWriter, _ *saml.LogoutRequest, response *saml.LogoutResponse) bool {
 				response.InResponseTo = "id-other"
 
 				return true
 			},
 		},
 		{
-			name:   "ShouldFailOnWrongIssuer",
-			reason: "not from the service provider",
-			setup: func(_ *testing.T, f *propagationFixture, _ *httptest.Server) {
+			name:     "ShouldFailOnWrongIssuer",
+			expected: "not from the service provider",
+			haveSetup: func(_ *testing.T, f *propagationFixture, _ *httptest.Server) {
 				spConfig(f.b).EntityID = spConfig(f.a).MetadataURL.String()
 			},
 		},
 		{
-			name:   "ShouldFailOnBadSignature",
-			reason: "invalid response signature",
-			setup: func(t *testing.T, f *propagationFixture, _ *httptest.Server) {
+			name:     "ShouldFailOnBadSignature",
+			expected: "invalid response signature",
+			haveSetup: func(t *testing.T, f *propagationFixture, _ *httptest.Server) {
 				spConfig(f.b).Key, _ = propagationServiceProviderKey(t)
 			},
 		},
 		{
-			name:   "ShouldFailOnConnectionRefused",
-			reason: "connection refused",
-			setup: func(_ *testing.T, _ *propagationFixture, server *httptest.Server) {
+			name:     "ShouldFailOnConnectionRefused",
+			expected: "connection refused",
+			haveSetup: func(_ *testing.T, _ *propagationFixture, server *httptest.Server) {
 				server.Close()
 			},
-			check: func(t *testing.T, received []soapLogoutSPReceived) {
+			haveCheck: func(t *testing.T, received []soapLogoutSPReceived) {
 				assert.Len(t, received, 0)
 			},
 		},
@@ -262,13 +262,13 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			f, server, recorder := newSOAPLogoutFixture(t, tc.handler)
+			f, server, recorder := newSOAPLogoutFixture(t, tc.haveHandler)
 
 			endpoint, err := f.test.IDP.logoutRequestEndpoint(context.Background(), f.b.Metadata(context.Background()), backChannelLogoutBindings...)
 			require.NoError(t, err)
 
-			if tc.setup != nil {
-				tc.setup(t, f, server)
+			if tc.haveSetup != nil {
+				tc.haveSetup(t, f, server)
 			}
 
 			state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], spConfig(f.a).MetadataURL.String())
@@ -279,12 +279,12 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 			f.test.IDP.sendSOAPLogoutRequests(r, state, []*soapLogoutExchange{{participant: 0, request: r, metadata: f.b.Metadata(context.Background()), endpoint: endpoint}})
 
 			assert.Equal(t, state.Participants[0].Outcome, saml.LogoutOutcomeFailed)
-			assert.Contains(t, state.Participants[0].Reason, tc.reason)
+			assert.Contains(t, state.Participants[0].Reason, tc.expected)
 			assert.Equal(t, outstandingIndex(state), -1)
 			assert.Equal(t, outstandingRequestID(state), "")
 
-			if tc.check != nil {
-				tc.check(t, recorder.Received())
+			if tc.haveCheck != nil {
+				tc.haveCheck(t, recorder.Received())
 			}
 		})
 	}
@@ -530,7 +530,7 @@ func soapLogoutSP(t *testing.T, sp *samlsp.Provider, handler soapLogoutSPHandler
 		recorder.add(received)
 
 		if err != nil {
-			t.Errorf("the service provider could not read the logout request: %v", err)
+			assert.NoError(t, err, "the service provider could not read the logout request")
 			samlcore.WriteSOAPFault(w, &samlcore.SoapFault{Code: "Client", String: samlcore.SoapFaultStringEnvelope})
 
 			return
@@ -538,7 +538,7 @@ func soapLogoutSP(t *testing.T, sp *samlsp.Provider, handler soapLogoutSPHandler
 
 		response, err := sp.MakeLogoutResponse(context.Background(), "", request.ID)
 		if err != nil {
-			t.Errorf("the service provider could not make the logout response: %v", err)
+			assert.NoError(t, err, "the service provider could not make the logout response")
 			samlcore.WriteSOAPFault(w, &samlcore.SoapFault{Code: "Server", String: samlcore.SoapFaultStringProcessing})
 
 			return
@@ -552,16 +552,14 @@ func soapLogoutSP(t *testing.T, sp *samlsp.Provider, handler soapLogoutSPHandler
 
 		if spConfig(sp).SignatureMethod != "" {
 			if err = sp.SignLogoutResponse(context.Background(), response); err != nil {
-				t.Errorf("the service provider could not sign the logout response: %v", err)
+				assert.NoError(t, err, "the service provider could not sign the logout response")
 				samlcore.WriteSOAPFault(w, &samlcore.SoapFault{Code: "Server", String: samlcore.SoapFaultStringProcessing})
 
 				return
 			}
 		}
 
-		if err = samlcore.WriteSOAPResponse(w, nil, response.Element()); err != nil {
-			t.Errorf("the service provider could not write the logout response: %v", err)
-		}
+		assert.NoError(t, samlcore.WriteSOAPResponse(w, nil, response.Element()), "the service provider could not write the logout response")
 	}))
 	server.StartTLS()
 

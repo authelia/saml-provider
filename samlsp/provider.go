@@ -149,16 +149,12 @@ func (sp *Provider) Metadata(ctx context.Context) *saml.EntityDescriptor {
 
 		SPSSODescriptors: []saml.SPSSODescriptor{
 			{
-				SSODescriptor: saml.SSODescriptor{
-					RoleDescriptor: saml.RoleDescriptor{
-						ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-						KeyDescriptors:             keyDescriptors,
-					},
-					SingleLogoutServices: sloEndpoints,
-					NameIDFormats:        nameIDFormats,
-				},
-				AuthnRequestsSigned:  &authnRequestsSigned,
-				WantAssertionsSigned: &wantAssertionsSigned,
+				ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+				KeyDescriptors:             keyDescriptors,
+				SingleLogoutServices:       sloEndpoints,
+				NameIDFormats:              nameIDFormats,
+				AuthnRequestsSigned:        &authnRequestsSigned,
+				WantAssertionsSigned:       &wantAssertionsSigned,
 
 				AssertionConsumerServices: sp.assertionConsumerServices(ctx),
 			},
@@ -944,6 +940,15 @@ func (sp *Provider) parseXMLResponse(ctx context.Context, decodedResponseXML []b
 }
 
 type signatureRequirement int
+
+const (
+	signatureRequired signatureRequirement = iota
+	signatureNotRequired
+
+	// signatureOfBinding is that the signature of the binding has verified, and covers the whole Response as one of its
+	// own does.
+	signatureOfBinding
+)
 
 // validateXMLResponse validates the SAML IDP response and returns
 // the verified assertion.

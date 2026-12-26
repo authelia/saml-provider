@@ -22,15 +22,18 @@ func TestMLKEMEncrypt(t *testing.T) {
 	key1024, err := mlkem.GenerateKey1024()
 	require.NoError(t, err)
 
-	for _, tc := range []struct {
-		key       crypto.Decapsulator
-		algorithm string
+	testCases := []struct {
+		name     string
+		have     crypto.Decapsulator
+		expected string
 	}{
-		{key768, "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768"},
-		{key1024, "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024"},
-	} {
-		t.Run(tc.algorithm, func(t *testing.T) {
-			el, err := MLKEM{}.Encrypt(tc.key.Encapsulator(), []byte("hello"), nil)
+		{"MLKEM768", key768, "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768"},
+		{"MLKEM1024", key1024, "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			el, err := MLKEM{}.Encrypt(tc.have.Encapsulator(), []byte("hello"), nil)
 			require.NoError(t, err)
 
 			doc := etree.NewDocument()
@@ -45,7 +48,7 @@ func TestMLKEMEncrypt(t *testing.T) {
 			require.NotNil(t, keyEl)
 
 			assert.Equal(t, "http://www.w3.org/2009/xmlenc11#aes256-gcm", dataEl.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
-			assert.Equal(t, tc.algorithm, keyEl.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expected, keyEl.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
 			derivationEl := keyEl.FindElement("./EncryptionMethod/KeyDerivationMethod")
 			require.NotNil(t, derivationEl)
@@ -57,12 +60,12 @@ func TestMLKEMEncrypt(t *testing.T) {
 
 			info, err := base64.StdEncoding.DecodeString(derivationEl.FindElement("./HKDFParams/Info").Text())
 			require.NoError(t, err)
-			assert.Equal(t, "github.com/crewjam/saml/xmlenc experimental ML-KEM 1\x00"+tc.algorithm+"\x00http://www.w3.org/2009/xmlenc11#aes256-gcm", string(info))
+			assert.Equal(t, "github.com/crewjam/saml/xmlenc experimental ML-KEM 1\x00"+tc.expected+"\x00http://www.w3.org/2009/xmlenc11#aes256-gcm", string(info))
 
 			ciphertext, err := base64.StdEncoding.DecodeString(keyEl.FindElement("./CipherData/CipherValue").Text())
 			require.NoError(t, err)
 
-			shared, err := tc.key.Decapsulate(ciphertext)
+			shared, err := tc.have.Decapsulate(ciphertext)
 			require.NoError(t, err)
 
 			contentKey, err := hkdf.Key(sha512.New384, shared, nil, string(info), 32)
@@ -74,8 +77,7 @@ func TestMLKEMEncrypt(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "hello", string(plaintext))
 
-			// Each message has its own shared secret, and so its own key.
-			other, err := MLKEM{}.Encrypt(tc.key.Encapsulator(), []byte("hello"), nil)
+			other, err := MLKEM{}.Encrypt(tc.have.Encapsulator(), []byte("hello"), nil)
 			require.NoError(t, err)
 			assert.NotEqual(t, base64.StdEncoding.EncodeToString(ciphertext), other.FindElement("./KeyInfo/EncryptedKey/CipherData/CipherValue").Text())
 		})

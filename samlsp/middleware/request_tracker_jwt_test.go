@@ -27,27 +27,27 @@ func TestJWTTrackedRequestCodecRoundTrip(t *testing.T) {
 
 func TestJWTTrackedRequestCodecDecodeRejects(t *testing.T) {
 	testCases := []struct {
-		name   string
-		encode func(t *testing.T, codec JWTTrackedRequestCodec) string
-		err    string
+		name     string
+		have     func(t *testing.T, codec JWTTrackedRequestCodec) string
+		expected string
 	}{
 		{
 			name: "RS512",
-			encode: func(t *testing.T, codec JWTTrackedRequestCodec) string {
+			have: func(t *testing.T, codec JWTTrackedRequestCodec) string {
 				codec.SigningMethod = jose.RS512
 				token, err := codec.Encode(TrackedRequest{Index: "idx", SAMLRequestID: "id-1", URI: "/"})
 				require.NoError(t, err)
 
 				return token
 			},
-			err: `unexpected signature algorithm "RS512"; expected ["RS256"]`,
+			expected: `unexpected signature algorithm "RS512"; expected ["RS256"]`,
 		},
 		{
-			name: "session",
-			encode: func(t *testing.T, codec JWTTrackedRequestCodec) string {
+			name: "Session",
+			have: func(t *testing.T, codec JWTTrackedRequestCodec) string {
 				return encodeTestSession(t, JWTSessionCodec{SigningMethod: codec.SigningMethod, Audience: codec.Audience, Issuer: codec.Issuer, MaxAge: codec.MaxAge, Key: codec.Key, Clock: codec.Clock})
 			},
-			err: "expected saml-authn-request",
+			expected: "expected saml-authn-request",
 		},
 	}
 
@@ -55,8 +55,8 @@ func TestJWTTrackedRequestCodecDecodeRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			codec := newTestTrackedRequestCodec(t)
 
-			_, err := codec.Decode(tc.encode(t, codec))
-			assert.EqualError(t, err, tc.err)
+			_, err := codec.Decode(tc.have(t, codec))
+			assert.EqualError(t, err, tc.expected)
 		})
 	}
 }

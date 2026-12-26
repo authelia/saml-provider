@@ -24,19 +24,22 @@ import (
 )
 
 func TestServeSSOVersionMismatch(t *testing.T) {
-	for _, tc := range []struct {
-		version string
-		second  string
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
 	}{
-		{"3.0", saml.StatusRequestVersionTooHigh},
-		{"1.1", saml.StatusRequestVersionTooLow},
-		{"2.1", ""},
-		{"x", ""},
-	} {
-		t.Run(tc.version, func(t *testing.T) {
+		{"TooHigh", "3.0", saml.StatusRequestVersionTooHigh},
+		{"TooLow", "1.1", saml.StatusRequestVersionTooLow},
+		{"UnknownMinor", "2.1", ""},
+		{"X", "x", ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			w, id := serveSSOModified(t, test, func(r *saml.AuthnRequest) { r.Version = tc.version })
-			assertRequestStatus(t, w, id, saml.StatusVersionMismatch, tc.second)
+			w, id := serveSSOModified(t, test, func(r *saml.AuthnRequest) { r.Version = tc.have })
+			assertRequestStatus(t, w, id, saml.StatusVersionMismatch, tc.expected)
 		})
 	}
 }
@@ -64,14 +67,19 @@ func TestServeSSOWrongDestinationDenied(t *testing.T) {
 }
 
 func TestServeSSOUnsupportedProtocolBinding(t *testing.T) {
-	for name, binding := range map[string]string{
-		"artifact": saml.HTTPArtifactBinding,
-		"redirect": saml.HTTPRedirectBinding,
-		"paos":     "urn:oasis:names:tc:SAML:2.0:bindings:PAOS",
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Artifact", have: saml.HTTPArtifactBinding},
+		{name: "Redirect", have: saml.HTTPRedirectBinding},
+		{name: "PAOS", have: "urn:oasis:names:tc:SAML:2.0:bindings:PAOS"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			w, id := serveSSOModified(t, test, func(r *saml.AuthnRequest) { r.ProtocolBinding = binding })
+			w, id := serveSSOModified(t, test, func(r *saml.AuthnRequest) { r.ProtocolBinding = tc.have })
 			assertRequestStatus(t, w, id, saml.StatusResponder, saml.StatusUnsupportedBinding)
 
 			_, response := postedResponse(t, w.Body.String())
@@ -100,15 +108,18 @@ func TestServeSSOInvalidRequestIDStays400(t *testing.T) {
 }
 
 func TestServeSSOSignedRequestFailsRequestStage(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mutate func(*saml.AuthnRequest)
-		top    string
-		second string
+	testCases := []struct {
+		name           string
+		have           func(*saml.AuthnRequest)
+		expectedTop    string
+		expectedSecond string
 	}{
-		"version":     {func(r *saml.AuthnRequest) { r.Version = "3.0" }, saml.StatusVersionMismatch, saml.StatusRequestVersionTooHigh},
-		"destination": {func(r *saml.AuthnRequest) { r.Destination = "https://idp.example.com/other" }, saml.StatusRequester, saml.StatusRequestDenied},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"Version", func(r *saml.AuthnRequest) { r.Version = "3.0" }, saml.StatusVersionMismatch, saml.StatusRequestVersionTooHigh},
+		{"Destination", func(r *saml.AuthnRequest) { r.Destination = "https://idp.example.com/other" }, saml.StatusRequester, saml.StatusRequestDenied},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 
 			var id string
@@ -116,7 +127,7 @@ func TestServeSSOSignedRequestFailsRequestStage(t *testing.T) {
 			body := signedPostBody(t, &test.SP, func(r *saml.AuthnRequest) {
 				id = r.ID
 
-				tc.mutate(r)
+				tc.have(r)
 			})
 
 			form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
@@ -126,7 +137,7 @@ func TestServeSSOSignedRequestFailsRequestStage(t *testing.T) {
 			w := httptest.NewRecorder()
 			test.IDP.ServeSSO(w, r)
 
-			assertRequestStatus(t, w, id, tc.top, tc.second)
+			assertRequestStatus(t, w, id, tc.expectedTop, tc.expectedSecond)
 		})
 	}
 }
@@ -175,19 +186,22 @@ func TestServeSSOInvalidNameIDPolicyFromAssertionMaker(t *testing.T) {
 func TestErrorStatusCodes(t *testing.T) {
 	idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}
 
-	for name, tc := range map[string]struct {
-		err         error
-		top, second string
+	testCases := []struct {
+		name                        string
+		expectedErr                 error
+		expectedTop, expectedSecond string
 	}{
-		"request stage":         {saml.ErrRequestNotCurrent.WithDebug("expired"), saml.StatusRequester, saml.StatusRequestDenied},
-		"wrapped request stage": {fmt.Errorf("validate: %w", saml.ErrVersionMismatch), saml.StatusVersionMismatch, ""},
-		"name id policy":        {fmt.Errorf("cannot issue a NameID: %w", saml.ErrInvalidNameIDPolicy), saml.StatusRequester, saml.StatusInvalidNameIDPolicy},
-		"other":                 {errors.New("cannot find service provider"), saml.StatusResponder, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			top, second := statusCodes(idp.ErrorStatus(nil, tc.err))
-			assert.Equal(t, top, tc.top)
-			assert.Equal(t, second, tc.second)
+		{"RequestStage", saml.ErrRequestNotCurrent.WithDebug("expired"), saml.StatusRequester, saml.StatusRequestDenied},
+		{"WrappedRequestStage", fmt.Errorf("validate: %w", saml.ErrVersionMismatch), saml.StatusVersionMismatch, ""},
+		{"NameIDPolicy", fmt.Errorf("cannot issue a NameID: %w", saml.ErrInvalidNameIDPolicy), saml.StatusRequester, saml.StatusInvalidNameIDPolicy},
+		{"Other", errors.New("cannot find service provider"), saml.StatusResponder, ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			top, second := statusCodes(idp.ErrorStatus(nil, tc.expectedErr))
+			assert.Equal(t, top, tc.expectedTop)
+			assert.Equal(t, second, tc.expectedSecond)
 		})
 	}
 }

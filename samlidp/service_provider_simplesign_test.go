@@ -31,44 +31,47 @@ func TestSPSimpleSignResponse(t *testing.T) {
 		return func(_ *testing.T, _ *samlsp.Provider, form url.Values) { form.Del(field) }
 	}
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name       string
 		relayState string
 		response   func(sp *samlsp.Provider, response *etree.Element)
 		form       func(t *testing.T, signer *samlsp.Provider, form url.Values)
 		expected   *saml.StatusError
 	}{
-		"with a RelayState":      {relayState: "relay & more"},
-		"without a RelayState":   {},
-		"an empty RelayState":    {form: set("RelayState", "")},
-		"another RelayState":     {relayState: "relay", form: set("RelayState", "other"), expected: saml.ErrInvalidSignature},
-		"the RelayState is gone": {relayState: "relay", form: remove("RelayState"), expected: saml.ErrInvalidSignature},
-		"a RelayState is added":  {form: set("RelayState", "other"), expected: saml.ErrInvalidSignature},
-		"another algorithm":      {form: set("SigAlg", dsig.RSASHA512SignatureMethod), expected: saml.ErrInvalidSignature},
-		"an unknown algorithm":   {form: set("SigAlg", "none"), expected: saml.ErrInvalidSignature},
-		"no SigAlg":              {form: remove("SigAlg"), expected: saml.ErrInvalidSignature},
-		"no Signature":           {form: remove("Signature"), expected: saml.ErrInvalidSignature},
-		"an empty Signature":     {form: set("Signature", ""), expected: saml.ErrInvalidSignature},
-		"no Destination":         {response: setResponse(".", "Destination", ""), expected: saml.ErrDestinationMismatch},
-		"another Destination":    {response: setResponse(".", "Destination", "https://other.example.com/acs"), expected: saml.ErrDestinationMismatch},
-		"another status":         {response: setResponse("./Status/StatusCode", "Value", saml.StatusResponder), expected: saml.ErrReceivedStatus},
-		"another message": {form: func(t *testing.T, _ *samlsp.Provider, form url.Values) {
+		{name: "WithARelayState", relayState: "relay & more"},
+		{name: "WithoutARelayState"},
+		{name: "AnEmptyRelayState", form: set("RelayState", "")},
+		{name: "AnotherRelayState", relayState: "relay", form: set("RelayState", "other"), expected: saml.ErrInvalidSignature},
+		{name: "TheRelayStateIsGone", relayState: "relay", form: remove("RelayState"), expected: saml.ErrInvalidSignature},
+		{name: "ARelayStateIsAdded", form: set("RelayState", "other"), expected: saml.ErrInvalidSignature},
+		{name: "AnotherAlgorithm", form: set("SigAlg", dsig.RSASHA512SignatureMethod), expected: saml.ErrInvalidSignature},
+		{name: "AnUnknownAlgorithm", form: set("SigAlg", "none"), expected: saml.ErrInvalidSignature},
+		{name: "NoSigAlg", form: remove("SigAlg"), expected: saml.ErrInvalidSignature},
+		{name: "NoSignature", form: remove("Signature"), expected: saml.ErrInvalidSignature},
+		{name: "AnEmptySignature", form: set("Signature", ""), expected: saml.ErrInvalidSignature},
+		{name: "NoDestination", response: setResponse(".", "Destination", ""), expected: saml.ErrDestinationMismatch},
+		{name: "AnotherDestination", response: setResponse(".", "Destination", "https://other.example.com/acs"), expected: saml.ErrDestinationMismatch},
+		{name: "AnotherStatus", response: setResponse("./Status/StatusCode", "Value", saml.StatusResponder), expected: saml.ErrReceivedStatus},
+		{name: "AnotherMessage", form: func(t *testing.T, _ *samlsp.Provider, form url.Values) {
 			message, err := base64.StdEncoding.DecodeString(form.Get("SAMLResponse"))
 			require.NoError(t, err)
 			form.Set("SAMLResponse", base64.StdEncoding.EncodeToString(append(message, '\n')))
 		}, expected: saml.ErrInvalidSignature},
-		"signed as a request": {form: func(t *testing.T, signer *samlsp.Provider, form url.Values) {
+		{name: "SignedAsARequest", form: func(t *testing.T, signer *samlsp.Provider, form url.Values) {
 			message, err := base64.StdEncoding.DecodeString(form.Get("SAMLResponse"))
 			require.NoError(t, err)
 			form.Set("Signature", simpleSignedForm(t, signer, "SAMLRequest", string(message), "").Get("Signature"))
 		}, expected: saml.ErrInvalidSignature},
-		"the RelayState is in the message": {relayState: "relay", form: func(t *testing.T, _ *samlsp.Provider, form url.Values) {
+		{name: "TheRelayStateIsInTheMessage", relayState: "relay", form: func(t *testing.T, _ *samlsp.Provider, form url.Values) {
 			message, err := base64.StdEncoding.DecodeString(form.Get("SAMLResponse"))
 			require.NoError(t, err)
 			form.Set("SAMLResponse", base64.StdEncoding.EncodeToString(append(message, "&RelayState=relay;"...)))
 			form.Del("RelayState")
 		}, expected: saml.ErrMalformedRequest},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, response := responseOfUnsignedAssertion(t)
 			if tc.response != nil {
 				tc.response(&test.SP, response)
@@ -139,21 +142,22 @@ func TestSPSimpleSignResponseOfAnExpiredCertificate(t *testing.T) {
 func TestSPSimpleSignResponseWithEnvelopedSignatures(t *testing.T) {
 	change := func(el *etree.Element) { el.CreateAttr("Consent", "urn:example:consent") }
 
-	for name, tc := range map[string]struct {
-		message func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element
-		form    func(form url.Values)
-		valid   bool
+	testCases := []struct {
+		name        string
+		haveMessage func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element
+		haveForm    func(form url.Values)
+		expected    bool
 	}{
-		"of the response": {message: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
+		{name: "OfTheResponse", haveMessage: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
 			return signedByIDP(t, &test.IDP, response)
-		}, valid: true},
-		"of the response and not valid": {message: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
+		}, expected: true},
+		{name: "OfTheResponseAndNotValid", haveMessage: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
 			signed := signedByIDP(t, &test.IDP, response)
 			change(signed)
 
 			return signed
 		}},
-		"of the assertion and not valid": {message: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
+		{name: "OfTheAssertionAndNotValid", haveMessage: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
 			assertion := response.SelectElement("Assertion")
 			signed := signedByIDP(t, &test.IDP, assertion)
 			signed.SelectElement("Subject").SelectElement("NameID").SetText("mallory")
@@ -162,24 +166,26 @@ func TestSPSimpleSignResponseWithEnvelopedSignatures(t *testing.T) {
 
 			return response
 		}},
-		"but none in the form that is valid": {message: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
+		{name: "ButNoneInTheFormThatIsValid", haveMessage: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
 			return signedByIDP(t, &test.IDP, response)
-		}, form: func(form url.Values) { form.Set("RelayState", "other") }},
-		"but an algorithm alone in the form": {message: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
+		}, haveForm: func(form url.Values) { form.Set("RelayState", "other") }},
+		{name: "ButAnAlgorithmAloneInTheForm", haveMessage: func(t *testing.T, test *IdentityProviderTest, response *etree.Element) *etree.Element {
 			return signedByIDP(t, &test.IDP, response)
-		}, form: func(form url.Values) { form.Del("Signature") }},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}, haveForm: func(form url.Values) { form.Del("Signature") }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, response := responseOfUnsignedAssertion(t)
-			message := tc.message(t, test, response)
+			message := tc.haveMessage(t, test, response)
 			form := simpleSignedForm(t, identityProviderAsPeer(test), "SAMLResponse", string(receivedXML(t, message)), "relay")
 
-			if tc.form != nil {
-				tc.form(form)
+			if tc.haveForm != nil {
+				tc.haveForm(form)
 			}
 
 			_, err := parsePostedResponse(t, &test.SP, form)
-			if tc.valid {
+			if tc.expected {
 				require.NoError(t, privateError(err))
 
 				return

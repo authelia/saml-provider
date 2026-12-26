@@ -19,23 +19,23 @@ import (
 func TestPKCS1v15DecryptRequiresOptIn(t *testing.T) {
 	testCases := []struct {
 		name     string
-		register bool
-		err      string
+		have     bool
+		expected string
 	}{
 		{
-			name:     "default",
-			register: false,
-			err:      "algorithm is not implemented: http://www.w3.org/2001/04/xmlenc#rsa-1_5",
+			name:     "Default",
+			have:     false,
+			expected: "algorithm is not implemented: http://www.w3.org/2001/04/xmlenc#rsa-1_5",
 		},
 		{
-			name:     "registered",
-			register: true,
+			name: "Registered",
+			have: true,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.register {
+			if tc.have {
 				RegisterDecrypter(PKCS1v15())
 				t.Cleanup(func() {
 					delete(decrypters, PKCS1v15().Algorithm())
@@ -58,8 +58,8 @@ func TestPKCS1v15DecryptRequiresOptIn(t *testing.T) {
 			doc.SetRoot(el)
 
 			actual, err := Decrypt(key, doc.Root())
-			if tc.err != "" {
-				assert.EqualError(t, err, tc.err)
+			if tc.expected != "" {
+				assert.EqualError(t, err, tc.expected)
 				return
 			}
 

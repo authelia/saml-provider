@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/xml"
 	"html"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -34,83 +35,91 @@ import (
 func TestSimpleSignAuthnRequest(t *testing.T) {
 	wrapped := func(value string) string { return value[:64] + "\r\n" + value[64:] + "\n" }
 
-	for name, tc := range map[string]struct {
-		relayState string
-		request    func(*saml.AuthnRequest)
-		form       func(t *testing.T, test *IdentityProviderTest, form url.Values)
-		err        string
+	testCases := []struct {
+		name           string
+		haveRelayState string
+		haveRequest    func(*saml.AuthnRequest)
+		haveForm       func(t *testing.T, test *IdentityProviderTest, form url.Values)
+		expected       string
 	}{
-		"with a RelayState":    {relayState: "relay & more"},
-		"without a RelayState": {},
-		"an empty RelayState":  {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("RelayState", "") }},
-		"a signed empty one":   {form: signEmptyRelayState},
-		"the base64 is wrapped": {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) {
+		{name: "WithARelayState", haveRelayState: "relay & more"},
+		{name: "WithoutARelayState"},
+		{name: "AnEmptyRelayState", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("RelayState", "") }},
+		{name: "ASignedEmptyOne", haveForm: signEmptyRelayState},
+		{name: "TheBase64IsWrapped", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) {
 			form.Set("Signature", wrapped(form.Get("Signature")))
 			form.Set("SAMLRequest", wrapped(form.Get("SAMLRequest")))
 		}},
-		"another RelayState":     {relayState: "relay", form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("RelayState", "other") }, err: "no currently valid key"},
-		"the RelayState is gone": {relayState: "relay", form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Del("RelayState") }, err: "no currently valid key"},
-		"a RelayState is added":  {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("RelayState", "other") }, err: "no currently valid key"},
-		"another message": {form: func(t *testing.T, test *IdentityProviderTest, form url.Values) {
+		{name: "AnotherRelayState", haveRelayState: "relay", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("RelayState", "other") }, expected: "no currently valid key"},
+		{name: "TheRelayStateIsGone", haveRelayState: "relay", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Del("RelayState") }, expected: "no currently valid key"},
+		{name: "ARelayStateIsAdded", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("RelayState", "other") }, expected: "no currently valid key"},
+		{name: "AnotherMessage", haveForm: func(t *testing.T, test *IdentityProviderTest, form url.Values) {
 			form.Set("SAMLRequest", base64.StdEncoding.EncodeToString([]byte(simpleSignAuthnRequest(t, test, nil)+"\n")))
-		}, err: "no currently valid key"},
-		"another algorithm": {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) {
+		}, expected: "no currently valid key"},
+		{name: "AnotherAlgorithm", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) {
 			form.Set("SigAlg", dsig.RSASHA512SignatureMethod)
-		}, err: "no currently valid key"},
-		"SHA-1": {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) {
+		}, expected: "no currently valid key"},
+		{name: "SHA1", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) {
 			form.Set("SigAlg", dsig.RSASHA1SignatureMethod)
-		}, err: "is not allowed"},
-		"an unknown algorithm": {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("SigAlg", "none") }, err: "unsupported"},
-		"no SigAlg":            {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Del("SigAlg") }, err: "missing"},
-		"no Signature":         {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Del("Signature") }, err: "missing"},
-		"an empty Signature":   {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("Signature", "") }, err: "missing"},
-		"not base64":           {form: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("Signature", "!") }, err: "malformed"},
-		"no Destination":       {request: func(r *saml.AuthnRequest) { r.Destination = "" }, err: "no destination"},
-		"another Destination":  {request: func(r *saml.AuthnRequest) { r.Destination = "https://other.example.com/sso" }, err: "expected destination"},
-		"another service provider": {form: func(t *testing.T, test *IdentityProviderTest, form url.Values) {
+		}, expected: "is not allowed"},
+		{name: "AnUnknownAlgorithm", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("SigAlg", "none") }, expected: "unsupported"},
+		{name: "NoSigAlg", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Del("SigAlg") }, expected: "missing"},
+		{name: "NoSignature", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Del("Signature") }, expected: "missing"},
+		{name: "AnEmptySignature", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("Signature", "") }, expected: "missing"},
+		{name: "NotBase64", haveForm: func(_ *testing.T, _ *IdentityProviderTest, form url.Values) { form.Set("Signature", "!") }, expected: "malformed"},
+		{name: "NoDestination", haveRequest: func(r *saml.AuthnRequest) { r.Destination = "" }, expected: "no destination"},
+		{name: "AnotherDestination", haveRequest: func(r *saml.AuthnRequest) { r.Destination = "https://other.example.com/sso" }, expected: "expected destination"},
+		{name: "AnotherServiceProvider", haveForm: func(t *testing.T, test *IdentityProviderTest, form url.Values) {
 			other := serviceProviderWithOtherKey(t, test)
 			message, _ := base64.StdEncoding.DecodeString(form.Get("SAMLRequest"))
 			form.Set("Signature", simpleSignedForm(t, &other, "SAMLRequest", string(message), "").Get("Signature"))
-		}, err: "no currently valid key"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			test := signatureTestIDP(t)
-			form := simpleSignedForm(t, &test.SP, "SAMLRequest", simpleSignAuthnRequest(t, test, tc.request), tc.relayState)
+		}, expected: "no currently valid key"},
+	}
 
-			if tc.form != nil {
-				tc.form(t, test, form)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := signatureTestIDP(t)
+			form := simpleSignedForm(t, &test.SP, "SAMLRequest", simpleSignAuthnRequest(t, test, tc.haveRequest), tc.haveRelayState)
+
+			if tc.haveForm != nil {
+				tc.haveForm(t, test, form)
 			}
 
 			req, err := NewAuthnRequest(&test.IDP, postForm(signatureTestSSOURL, form))
 			require.NoError(t, err)
 
 			err = req.Validate()
-			if tc.err != "" {
+			if tc.expected != "" {
 				require.Error(t, err)
-				assert.Contains(t, errorDebug(err), tc.err)
+				assert.Contains(t, errorDebug(err), tc.expected)
 
 				return
 			}
 
 			require.NoError(t, err)
 			assert.True(t, req.requestAuthenticated)
-			assert.Equal(t, tc.relayState, req.RelayState)
+			assert.Equal(t, tc.haveRelayState, req.RelayState)
 		})
 	}
 }
 
 func TestSimpleSignBoundary(t *testing.T) {
-	for name, relayState := range map[string]string{
-		"not an entity": "relay",
-		"an entity":     "relay;",
-		"after it":      "a&RelayState=b",
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "NotAnEntity", have: "relay"},
+		{name: "AnEntity", have: "relay;"},
+		{name: "AfterIt", have: "a&RelayState=b"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			message := simpleSignAuthnRequest(t, test, nil)
-			form := simpleSignedForm(t, &test.SP, "SAMLRequest", message, relayState)
+			form := simpleSignedForm(t, &test.SP, "SAMLRequest", message, tc.have)
 
-			form.Set("SAMLRequest", base64.StdEncoding.EncodeToString([]byte(message+"&RelayState="+relayState)))
+			form.Set("SAMLRequest", base64.StdEncoding.EncodeToString([]byte(message+"&RelayState="+tc.have)))
 			form.Del("RelayState")
 
 			req, err := NewAuthnRequest(&test.IDP, postForm(signatureTestSSOURL, form))
@@ -227,9 +236,7 @@ func TestSimpleSignLogout(t *testing.T) {
 	form := simpleSignedForm(t, &test.SP, "SAMLRequest", elementXML(t, request.Element()), "relay")
 
 	forged := url.Values{}
-	for key, value := range form {
-		forged[key] = value
-	}
+	maps.Copy(forged, form)
 
 	forged.Set("RelayState", "other")
 	assert.NotEqual(t, http.StatusOK, serveSLO(test, postForm(logoutTestSLOURL, forged)).Code)

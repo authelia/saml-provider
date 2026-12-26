@@ -18,9 +18,9 @@ import (
 
 func TestSOAPAnswerMessage(t *testing.T) {
 	testCases := []struct {
-		name string
-		body string
-		err  error
+		name     string
+		have     string
+		expected error
 	}{
 		{"ShouldReturnMessage", soapTestEnvelope("", soapTestMessage), nil},
 		{"ShouldIgnoreHeaderBlockThatNeedNotBeUnderstood", soapTestEnvelope(soapTestHeader(`soapenv:mustUnderstand="0"`), soapTestMessage), nil},
@@ -33,9 +33,9 @@ func TestSOAPAnswerMessage(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			message, err := SoapAnswerMessage([]byte(tc.body))
-			if tc.err != nil {
-				require.ErrorIs(t, err, tc.err)
+			message, err := SoapAnswerMessage([]byte(tc.have))
+			if tc.expected != nil {
+				require.ErrorIs(t, err, tc.expected)
 				assert.Nil(t, message)
 
 				return

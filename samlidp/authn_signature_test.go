@@ -37,39 +37,44 @@ func TestValidateAcceptsSignedRedirect(t *testing.T) {
 }
 
 func TestValidateRejectsAlteredRedirect(t *testing.T) {
-	for name, alter := range map[string]func(q string) string{
-		"relay state": func(q string) string { return strings.Replace(q, "RelayState=relay", "RelayState=other", 1) },
-		"added relay state": func(q string) string {
+	testCases := []struct {
+		name string
+		have func(q string) string
+	}{
+		{name: "RelayState", have: func(q string) string { return strings.Replace(q, "RelayState=relay", "RelayState=other", 1) }},
+		{name: "AddedRelayState", have: func(q string) string {
 			return strings.Replace(q, "&RelayState=relay", "", 1) + "&RelayState=relay2"
-		},
-		"removed relay state": func(q string) string { return strings.Replace(q, "&RelayState=relay", "", 1) },
-		"signature":           func(q string) string { return strings.Replace(q, "&Signature=", "&Signature=AAAA", 1) },
-		"no signature": func(q string) string {
+		}},
+		{name: "RemovedRelayState", have: func(q string) string { return strings.Replace(q, "&RelayState=relay", "", 1) }},
+		{name: "Signature", have: func(q string) string { return strings.Replace(q, "&Signature=", "&Signature=AAAA", 1) }},
+		{name: "NoSignature", have: func(q string) string {
 			before, _, _ := strings.Cut(q, "&Signature=")
 			return before
-		},
-		"no algorithm": func(q string) string {
+		}},
+		{name: "NoAlgorithm", have: func(q string) string {
 			before, after, _ := strings.Cut(q, "&SigAlg=")
 			_, signature, _ := strings.Cut(after, "&Signature=")
 
 			return before + "&Signature=" + signature
-		},
-		"other algorithm": func(q string) string {
+		}},
+		{name: "OtherAlgorithm", have: func(q string) string {
 			return strings.Replace(q, url.QueryEscape(dsig.RSASHA256SignatureMethod), url.QueryEscape(dsig.RSASHA512SignatureMethod), 1)
-		},
-		"unknown algorithm": func(q string) string {
+		}},
+		{name: "UnknownAlgorithm", have: func(q string) string {
 			return strings.Replace(q, url.QueryEscape(dsig.RSASHA256SignatureMethod), "none", 1)
-		},
-		"duplicate parameter":        func(q string) string { return q + "&RelayState=other" },
-		"encoded duplicate request":  func(q string) string { return "SAML%52equest=AAAA&" + q },
-		"encoded duplicate relay":    func(q string) string { return "Relay%53tate=other&" + q },
-		"encoded duplicate sigalg":   func(q string) string { return "Sig%41lg=none&" + q },
-		"invalid parameter encoding": func(q string) string { return q + "&%zz=1" },
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+		{name: "DuplicateParameter", have: func(q string) string { return q + "&RelayState=other" }},
+		{name: "EncodedDuplicateRequest", have: func(q string) string { return "SAML%52equest=AAAA&" + q }},
+		{name: "EncodedDuplicateRelay", have: func(q string) string { return "Relay%53tate=other&" + q }},
+		{name: "EncodedDuplicateSigalg", have: func(q string) string { return "Sig%41lg=none&" + q }},
+		{name: "InvalidParameterEncoding", have: func(q string) string { return q + "&%zz=1" }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			u := signedRedirectURL(t, test)
-			u.RawQuery = alter(u.RawQuery)
+			u.RawQuery = tc.have(u.RawQuery)
 			assert.True(t, validateURL(t, test, u.String()) != nil)
 		})
 	}
@@ -326,32 +331,37 @@ func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 	}
 	acsAttr := `xmlns:AssertionConsumerServiceURL="https://sp.example.com/saml2/other-acs"`
 
-	for name, tc := range map[string]struct {
-		mutate     func(*saml.AuthnRequest)
-		attributes string
+	testCases := []struct {
+		name           string
+		haveMutate     func(*saml.AuthnRequest)
+		haveAttributes string
 	}{
-		"acs url":                {nil, acsAttr},
-		"is passive":             {nil, `xmlns:IsPassive="true"`},
-		"force authn":            {nil, `xmlns:ForceAuthn="true"`},
-		"used only in signature": {nil, `xmlns:IsPassive="true"`},
-		"expired": {
+		{"ACSURL", nil, acsAttr},
+		{"IsPassive", nil, `xmlns:IsPassive="true"`},
+		{"ForceAuthn", nil, `xmlns:ForceAuthn="true"`},
+		{"UsedOnlyInSignature", nil, `xmlns:IsPassive="true"`},
+		{
+			"Expired",
 			func(r *saml.AuthnRequest) {
 				r.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-30 * 24 * time.Hour)}
 			},
 			`xmlns:IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `"`,
 		},
-		"other destination": {
+		{
+			"OtherDestination",
 			func(r *saml.AuthnRequest) { r.Destination = "https://other-idp.example.com/sso" },
 			`xmlns:Destination="` + signatureTestSSOURL + `"`,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			signed := signedPostBody(t, &test.SP, tc.mutate)
-			if name == "used only in signature" {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			signed := signedPostBody(t, &test.SP, tc.haveMutate)
+			if tc.name == "UsedOnlyInSignature" {
 				signed = []byte(strings.Replace(string(signed), "</ds:Signature>", "<IsPassive:x/></ds:Signature>", 1))
 			}
 
-			body := smuggleRootAttributes(t, signed, tc.attributes)
+			body := smuggleRootAttributes(t, signed, tc.haveAttributes)
 			form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
 			r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -359,7 +369,7 @@ func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 			require.NoError(t, err)
 
 			err = req.Validate()
-			if tc.mutate != nil {
+			if tc.haveMutate != nil {
 				assert.True(t, err != nil, "the signed values must be the ones checked")
 				return
 			}
@@ -409,7 +419,7 @@ func TestValidateDoesNotPanicOnOversizedSignedDocument(t *testing.T) {
 	doc.Root().AddChild(etree.NewElement("ds:Signature"))
 	doc.Root().FindElement("./Signature").CreateAttr("xmlns:ds", "http://www.w3.org/2000/09/xmldsig#")
 
-	for i := 0; i < 1100; i++ {
+	for range 1100 {
 		doc.Root().AddChild(etree.NewElement("x"))
 	}
 

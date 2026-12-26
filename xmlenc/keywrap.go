@@ -69,7 +69,7 @@ func (w AESKeyWrap) Wrap(kek, key []byte) ([]byte, error) {
 
 	buf := make([]byte, 16)
 
-	for j := 0; j < 6; j++ {
+	for j := range 6 {
 		for i := 1; i <= n; i++ {
 			copy(buf, out[:8])
 			copy(buf[8:], out[i*8:i*8+8])
@@ -131,7 +131,7 @@ func (w AESKeyWrap) Unwrap(kek, wrapped []byte) ([]byte, error) {
 // Decrypt implements Decrypter for an EncryptedKey that this algorithm wraps. The key is the key encryption key,
 // a []byte, or the private key that it is agreed with, as the AgreementMethod of the EncryptedKey says: an
 // *[ecdsa.PrivateKey], an *[ecdh.PrivateKey] or another KeyAgreer for ECDH-ES (XML Encryption 1.1 §5.6.4).
-func (w AESKeyWrap) Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, error) {
+func (w AESKeyWrap) Decrypt(key any, ciphertextEl *etree.Element) ([]byte, error) {
 	kek, ok := key.([]byte)
 	if !ok {
 		var err error

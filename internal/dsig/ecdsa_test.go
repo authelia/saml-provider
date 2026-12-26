@@ -52,24 +52,29 @@ func TestValidateECDSARejectsTamperedXmlsec1Signature(t *testing.T) {
 func TestValidateECDSARejectsOtherEncodings(t *testing.T) {
 	testCases := []struct {
 		name string
-		fn   func([]byte) []byte
+		have func([]byte) []byte
 	}{
-		{"der", func(der []byte) []byte { return der }},
-		{"truncated", func(der []byte) []byte { return derToRawForTest(t, 32)(der)[:63] }},
-		{"odd length", func(der []byte) []byte { return append(derToRawForTest(t, 32)(der), 0) }},
-		{"padded", func(der []byte) []byte { return derToRawForTest(t, 33)(der) }},
+		{"DER", func(der []byte) []byte { return der }},
+		{"Truncated", func(der []byte) []byte { return derToRawForTest(t, 32)(der)[:63] }},
+		{"OddLength", func(der []byte) []byte { return append(derToRawForTest(t, 32)(der), 0) }},
+		{"Padded", func(der []byte) []byte { return derToRawForTest(t, 33)(der) }},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.ErrorContains(t, validateECDSAFixture(t, tc.fn), "invalid ECDSA signature length")
+			assert.ErrorContains(t, validateECDSAFixture(t, tc.have), "invalid ECDSA signature length")
 		})
 	}
 }
 
 func TestSignStringECDSAWritesRawSignatureVerifiedByStdlib(t *testing.T) {
-	for name, curve := range map[string]elliptic.Curve{"P-256": elliptic.P256(), "P-384": elliptic.P384(), "P-521": elliptic.P521()} {
-		t.Run(name, func(t *testing.T) {
-			key, err := ecdsa.GenerateKey(curve, rand.Reader)
+	testCases := []struct {
+		name string
+		have elliptic.Curve
+	}{{name: "P256", have: elliptic.P256()}, {name: "P384", have: elliptic.P384()}, {name: "P521", have: elliptic.P521()}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			key, err := ecdsa.GenerateKey(tc.have, rand.Reader)
 			require.NoError(t, err)
 			ctx, err := NewSigningContext(key, nil)
 			require.NoError(t, err)
@@ -78,7 +83,7 @@ func TestSignStringECDSAWritesRawSignatureVerifiedByStdlib(t *testing.T) {
 			signature, err := ctx.SignString("content")
 			require.NoError(t, err)
 
-			size := (curve.Params().N.BitLen() + 7) / 8
+			size := (tc.have.Params().N.BitLen() + 7) / 8
 			require.Len(t, signature, 2*size)
 			digest := sha256.Sum256([]byte("content"))
 			r := new(big.Int).SetBytes(signature[:size])
@@ -109,17 +114,20 @@ func TestSignECDSARejectsInvalidSignerOutput(t *testing.T) {
 	tooLarge := new(big.Int).Lsh(big.NewInt(1), 256)
 	valid := mustDER(t, big.NewInt(1), big.NewInt(2))
 
-	testCases := map[string][]byte{
-		"not der":       []byte("not der"),
-		"trailing data": append(append([]byte{}, valid...), 0),
-		"r too large":   mustDER(t, tooLarge, big.NewInt(1)),
-		"s too large":   mustDER(t, big.NewInt(1), tooLarge),
-		"negative":      mustDER(t, big.NewInt(-1), big.NewInt(1)),
-		"zero":          mustDER(t, big.NewInt(0), big.NewInt(1)),
+	testCases := []struct {
+		name string
+		have []byte
+	}{
+		{name: "NotDER", have: []byte("not der")},
+		{name: "TrailingData", have: append(append([]byte{}, valid...), 0)},
+		{name: "RTooLarge", have: mustDER(t, tooLarge, big.NewInt(1))},
+		{name: "STooLarge", have: mustDER(t, big.NewInt(1), tooLarge)},
+		{name: "Negative", have: mustDER(t, big.NewInt(-1), big.NewInt(1))},
+		{name: "Zero", have: mustDER(t, big.NewInt(0), big.NewInt(1))},
 	}
-	for name, signature := range testCases {
-		t.Run(name, func(t *testing.T) {
-			ctx, err := NewSigningContext(fixedSigner{key.Public(), signature}, nil)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, err := NewSigningContext(fixedSigner{key.Public(), tc.have}, nil)
 			require.NoError(t, err)
 			require.NoError(t, ctx.SetSignatureMethod(ECDSASHA256SignatureMethod))
 			_, err = ctx.SignString("content")
@@ -129,12 +137,15 @@ func TestSignECDSARejectsInvalidSignerOutput(t *testing.T) {
 }
 
 func TestSignAndValidateECDSARoundTrip(t *testing.T) {
-	curves := map[string]elliptic.Curve{"P-256": elliptic.P256(), "P-384": elliptic.P384(), "P-521": elliptic.P521()}
+	testCases := []struct {
+		name string
+		have elliptic.Curve
+	}{{name: "P256", have: elliptic.P256()}, {name: "P384", have: elliptic.P384()}, {name: "P521", have: elliptic.P521()}}
 	methods := []string{ECDSASHA1SignatureMethod, ECDSASHA256SignatureMethod, ECDSASHA384SignatureMethod, ECDSASHA512SignatureMethod}
-	for name, curve := range curves {
+	for _, tc := range testCases {
 		for _, method := range methods {
-			t.Run(name+"/"+method, func(t *testing.T) {
-				key := testcert.ECDSA(t, curve)
+			t.Run(tc.name+"/"+method, func(t *testing.T) {
+				key := testcert.ECDSA(t, tc.have)
 				cert := testcert.New(t, key)
 
 				ctx, err := NewSigningContext(key, [][]byte{cert.Raw})
@@ -160,6 +171,61 @@ func TestSignAndValidateECDSARoundTrip(t *testing.T) {
 				assert.NoError(t, err)
 			})
 		}
+	}
+}
+
+func TestValidateECDSAAcceptsDEROnlyWhenAsked(t *testing.T) {
+	sign := func(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, []byte, []byte) {
+		t.Helper()
+
+		key, err := ecdsa.GenerateKey(curve, rand.Reader)
+		require.NoError(t, err)
+
+		digest := make([]byte, 32)
+		_, err = rand.Read(digest)
+		require.NoError(t, err)
+
+		der, err := ecdsa.SignASN1(rand.Reader, key, digest)
+		require.NoError(t, err)
+
+		return key, digest, der
+	}
+
+	for _, curve := range []elliptic.Curve{elliptic.P224(), elliptic.P256(), elliptic.P384(), elliptic.P521()} {
+		t.Run(curve.Params().Name, func(t *testing.T) {
+			key, digest, der := sign(t, curve)
+			other, _, _ := sign(t, curve)
+
+			raw, err := ecdsaDERToRaw(&key.PublicKey, der)
+			require.NoError(t, err)
+
+			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, raw, false))
+			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, raw, true))
+			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, der, true))
+			assert.ErrorContains(t, VerifyECDSA(&key.PublicKey, digest, der, false), "invalid ECDSA signature length")
+
+			signatureTestCases := []struct {
+				name string
+				have []byte
+			}{
+				{"Nothing", nil},
+				{"TrailingData", append(slices.Clone(der), 0)},
+				{"TruncatedDER", der[:len(der)-1]},
+				{"TruncatedRaw", raw[:len(raw)-1]},
+				{"RawZeros", make([]byte, len(raw))},
+				{"DERZeros", mustDER(t, new(big.Int), new(big.Int))},
+				{"DERNegative", mustDER(t, big.NewInt(-1), big.NewInt(1))},
+			}
+
+			for _, sub := range signatureTestCases {
+				t.Run(sub.name, func(t *testing.T) {
+					assert.Error(t, VerifyECDSA(&key.PublicKey, digest, sub.have, true))
+				})
+			}
+
+			assert.Error(t, VerifyECDSA(&other.PublicKey, digest, der, true))
+			assert.Error(t, VerifyECDSA(&key.PublicKey, append([]byte{digest[0] ^ 1}, digest[1:]...), der, true))
+		})
 	}
 }
 
@@ -236,52 +302,4 @@ func validateXmlsec1Fixture(t *testing.T, name, certName string, modify func(str
 	vc.Clock = NewFakeClockAt(cert.NotBefore)
 	_, err = vc.Validate(doc.Root())
 	return err
-}
-
-func TestValidateECDSAAcceptsDEROnlyWhenAsked(t *testing.T) {
-	sign := func(t *testing.T, curve elliptic.Curve) (*ecdsa.PrivateKey, []byte, []byte) {
-		t.Helper()
-
-		key, err := ecdsa.GenerateKey(curve, rand.Reader)
-		require.NoError(t, err)
-
-		digest := make([]byte, 32)
-		_, err = rand.Read(digest)
-		require.NoError(t, err)
-
-		der, err := ecdsa.SignASN1(rand.Reader, key, digest)
-		require.NoError(t, err)
-
-		return key, digest, der
-	}
-
-	for _, curve := range []elliptic.Curve{elliptic.P224(), elliptic.P256(), elliptic.P384(), elliptic.P521()} {
-		t.Run(curve.Params().Name, func(t *testing.T) {
-			key, digest, der := sign(t, curve)
-			other, _, _ := sign(t, curve)
-
-			raw, err := ecdsaDERToRaw(&key.PublicKey, der)
-			require.NoError(t, err)
-
-			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, raw, false))
-			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, raw, true))
-			assert.NoError(t, VerifyECDSA(&key.PublicKey, digest, der, true))
-			assert.ErrorContains(t, VerifyECDSA(&key.PublicKey, digest, der, false), "invalid ECDSA signature length")
-
-			for name, signature := range map[string][]byte{
-				"nothing":             nil,
-				"trailing data":       append(slices.Clone(der), 0),
-				"truncated DER":       der[:len(der)-1],
-				"truncated r||s":      raw[:len(raw)-1],
-				"zero r and s":        make([]byte, len(raw)),
-				"DER of zeros":        mustDER(t, new(big.Int), new(big.Int)),
-				"DER of a negative r": mustDER(t, big.NewInt(-1), big.NewInt(1)),
-			} {
-				assert.Error(t, VerifyECDSA(&key.PublicKey, digest, signature, true), name)
-			}
-
-			assert.Error(t, VerifyECDSA(&other.PublicKey, digest, der, true))
-			assert.Error(t, VerifyECDSA(&key.PublicKey, append([]byte{digest[0] ^ 1}, digest[1:]...), der, true))
-		})
-	}
 }

@@ -135,15 +135,18 @@ func TestLogoutEndsASessionWhoseAssertionHasALaterClock(t *testing.T) {
 }
 
 func TestLogoutIsRecordedUntilNoSessionCanBeLeft(t *testing.T) {
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		opts     Options
 		expected time.Duration
 	}{
-		"defaults":      {expected: saml.DefaultMaxIssueDelay + 6*time.Minute},
-		"configured":    {opts: Options{MaxIssueDelay: time.Minute, MaxClockSkew: time.Second}, expected: time.Minute + 2*time.Second},
-		"no clock skew": {opts: Options{MaxIssueDelay: time.Minute, MaxClockSkew: -1}, expected: time.Minute},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Defaults", expected: saml.DefaultMaxIssueDelay + 6*time.Minute},
+		{name: "Configured", opts: Options{MaxIssueDelay: time.Minute, MaxClockSkew: time.Second}, expected: time.Minute + 2*time.Second},
+		{name: "NoClockSkew", opts: Options{MaxIssueDelay: time.Minute, MaxClockSkew: -1}, expected: time.Minute},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutFixture(t)
 			f.provider.MaxAssertionAge = maxAssertionAge(tc.opts)
 			f.Middleware.Session = f.provider
@@ -156,22 +159,25 @@ func TestLogoutIsRecordedUntilNoSessionCanBeLeft(t *testing.T) {
 }
 
 func TestServeSLOAnswersResponderIfASessionMayRemain(t *testing.T) {
-	for name, tc := range map[string]struct {
-		arrange func(*logoutFixture)
+	testCases := []struct {
+		name string
+		have func(*logoutFixture)
 	}{
-		"store fails": {arrange: func(f *logoutFixture) { f.store.revokeErr = errors.New("unavailable") }},
-		"no store":    {arrange: func(f *logoutFixture) { f.provider.Revocations = nil; f.Middleware.Session = f.provider }},
-		"codec without details": {arrange: func(f *logoutFixture) {
+		{name: "StoreFails", have: func(f *logoutFixture) { f.store.revokeErr = errors.New("unavailable") }},
+		{name: "NoStore", have: func(f *logoutFixture) { f.provider.Revocations = nil; f.Middleware.Session = f.provider }},
+		{name: "CodecWithoutDetails", have: func(f *logoutFixture) {
 			f.provider.Codec = plainCodec{f.provider.Codec}
 			f.Middleware.Session = f.provider
 		}},
-		"provider that can only delete": {arrange: func(f *logoutFixture) { f.Middleware.Session = plainProvider{f.provider} }},
-	} {
+		{name: "ProviderThatCanOnlyDelete", have: func(f *logoutFixture) { f.Middleware.Session = plainProvider{f.provider} }},
+	}
+
+	for _, tc := range testCases {
 		for _, binding := range []string{saml.HTTPRedirectBinding, saml.SOAPBinding} {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				f := newLogoutFixture(t)
 				cookie := f.login(t, "alice", "one")
-				tc.arrange(f)
+				tc.have(f)
 
 				r := f.send(t, binding, f.logoutRequest(t, "alice", "one"))
 				if binding != saml.SOAPBinding {
@@ -197,7 +203,7 @@ func TestRevocationStoreFailureRefusesTheSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	f.Middleware.RequireAccount(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Error("the session was accepted")
+		assert.Fail(t, "the session was accepted")
 	})).ServeHTTP(w, r)
 
 	require.Len(t, f.errs, 1)
@@ -376,30 +382,33 @@ func TestSessionThatALogoutCannotNameIsRefused(t *testing.T) {
 	codec, ok := f.provider.Codec.(JWTSessionCodec)
 	require.True(t, ok)
 
-	for name, tc := range map[string]struct {
-		mutate  func(*saml.Assertion, *JWTSessionClaims)
-		refused bool
+	testCases := []struct {
+		name     string
+		have     func(*saml.Assertion, *JWTSessionClaims)
+		expected bool
 	}{
-		"details":               {mutate: func(*saml.Assertion, *JWTSessionClaims) {}},
-		"assertion has no name": {mutate: func(a *saml.Assertion, _ *JWTSessionClaims) { a.Subject.NameID = nil }},
-		"cookie has no details": {mutate: func(_ *saml.Assertion, c *JWTSessionClaims) { c.SAML = nil }, refused: true},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Details", have: func(*saml.Assertion, *JWTSessionClaims) {}},
+		{name: "AssertionHasNoName", have: func(a *saml.Assertion, _ *JWTSessionClaims) { a.Subject.NameID = nil }},
+		{name: "CookieHasNoDetails", have: func(_ *saml.Assertion, c *JWTSessionClaims) { c.SAML = nil }, expected: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			assertion := f.assertion("alice", "one", testNow())
-			tc.mutate(assertion, &JWTSessionClaims{})
+			tc.have(assertion, &JWTSessionClaims{})
 
 			session, err := codec.New(assertion)
 			require.NoError(t, err)
 
 			claims, ok := session.(JWTSessionClaims)
 			require.True(t, ok)
-			tc.mutate(assertion, &claims)
+			tc.have(assertion, &claims)
 
 			value, err := codec.Encode(claims)
 			require.NoError(t, err)
 
 			_, err = codec.Decode(value)
-			assert.Equal(t, tc.refused, err != nil)
+			assert.Equal(t, tc.expected, err != nil)
 		})
 	}
 }
@@ -446,17 +455,22 @@ func TestServeSLOReceivesSimpleSign(t *testing.T) {
 }
 
 func TestServeSLORefusesAChangedSimpleSignRequest(t *testing.T) {
-	for name, change := range map[string]func(t *testing.T, fields map[string]string){
-		"no Signature": func(_ *testing.T, fields map[string]string) { delete(fields, "Signature") },
-		"no SigAlg":    func(_ *testing.T, fields map[string]string) { delete(fields, "SigAlg") },
-		"another message": func(t *testing.T, fields map[string]string) {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, fields map[string]string)
+	}{
+		{name: "NoSignature", have: func(_ *testing.T, fields map[string]string) { delete(fields, "Signature") }},
+		{name: "NoSigAlg", have: func(_ *testing.T, fields map[string]string) { delete(fields, "SigAlg") }},
+		{name: "AnotherMessage", have: func(t *testing.T, fields map[string]string) {
 			message, err := base64.StdEncoding.DecodeString(fields["SAMLRequest"])
 			require.NoError(t, err)
 
 			fields["SAMLRequest"] = base64.StdEncoding.EncodeToString(append(message, '\n'))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutFixture(t)
 			cookie := f.login(t, "alice", "one")
 
@@ -465,7 +479,7 @@ func TestServeSLORefusesAChangedSimpleSignRequest(t *testing.T) {
 			require.NoError(t, err)
 
 			fields := hiddenFields(string(form))
-			change(t, fields)
+			tc.have(t, fields)
 			f.serve(postFields(request.Destination, fields))
 
 			require.Len(t, f.errs, 1)
@@ -541,7 +555,7 @@ func TestHandleStartLogoutWithoutARequest(t *testing.T) {
 }
 
 func TestHandleStartLogoutRemovesTheCookieWhateverFails(t *testing.T) {
-	t.Run("store", func(t *testing.T) {
+	t.Run("Store", func(t *testing.T) {
 		f := newLogoutFixture(t)
 		cookie := f.login(t, "alice", "one")
 		f.store.lookupErr, f.store.revokeErr = errors.New("unavailable"), errors.New("unavailable")
@@ -554,7 +568,7 @@ func TestHandleStartLogoutRemovesTheCookieWhateverFails(t *testing.T) {
 		assert.Equal(t, "alice", request.NameID.Value)
 	})
 
-	t.Run("provider that can only delete", func(t *testing.T) {
+	t.Run("ProviderThatCanOnlyDelete", func(t *testing.T) {
 		f := newLogoutFixture(t)
 		cookie := f.login(t, "alice", "one")
 		f.Middleware.Session = plainProvider{f.provider}

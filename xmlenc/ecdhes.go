@@ -60,7 +60,7 @@ func (e ECDHES) Algorithm() string {
 }
 
 // ecdhRecipient returns the elliptic curve key that recipient is, and the certificate that holds it if it is one.
-func ecdhRecipient(recipient interface{}) (*x509.Certificate, *ecdsa.PublicKey, error) {
+func ecdhRecipient(recipient any) (*x509.Certificate, *ecdsa.PublicKey, error) {
 	switch k := recipient.(type) {
 	case *x509.Certificate:
 		if k == nil {
@@ -98,7 +98,7 @@ func curveOf(curve elliptic.Curve) (namedCurve, bool) {
 // Encrypt implements Encrypter. recipient is the elliptic curve public key to encrypt to, on P-256, P-384 or P-521:
 // an *[x509.Certificate] which holds one, or a bare *[ecdsa.PublicKey]. The RecipientKeyInfo identifies it in the
 // form it was given, by its X509Certificate or by its dsig11:ECKeyValue.
-func (e ECDHES) Encrypt(recipient interface{}, plaintext []byte, nonce []byte) (*etree.Element, error) {
+func (e ECDHES) Encrypt(recipient any, plaintext []byte, nonce []byte) (*etree.Element, error) {
 	if e.BlockCipher == nil || e.KeyWrap == nil {
 		return nil, errors.New("ECDH-ES needs a BlockCipher and a KeyWrap")
 	}
@@ -298,7 +298,7 @@ func concatKDF(hash crypto.Hash, shared, otherInfo []byte, keyLen int) ([]byte, 
 // agreedKey returns the keySize bytes of the key encryption key of encryptedKeyEl that its AgreementMethod agrees
 // with the private key of the recipient, which is an *[ecdsa.PrivateKey] or a KeyAgreer. Only ECDH-ES
 // with ConcatKDF is supported.
-func agreedKey(key interface{}, encryptedKeyEl *etree.Element, keySize int) ([]byte, error) {
+func agreedKey(key any, encryptedKeyEl *etree.Element, keySize int) ([]byte, error) {
 	private, curve, err := ecdhPrivateKey(key)
 	if err != nil {
 		return nil, err
@@ -353,7 +353,7 @@ type KeyAgreer interface {
 
 // ecdhPrivateKey returns the private key of the recipient of ECDH-ES, which is an *[ecdsa.PrivateKey] or a
 // KeyAgreer, and its curve.
-func ecdhPrivateKey(key interface{}) (KeyAgreer, ecdh.Curve, error) {
+func ecdhPrivateKey(key any) (KeyAgreer, ecdh.Curve, error) {
 	var agreer KeyAgreer
 
 	switch k := key.(type) {

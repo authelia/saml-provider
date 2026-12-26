@@ -30,14 +30,14 @@ func TestInteropSPVariants(t *testing.T) {
 			}
 		}
 
-		t.Fatalf("%s has no encryption key", name)
+		require.Failf(t, "no encryption key", "%s has no encryption key", name)
 
 		return saml.KeyDescriptor{}
 	}
 
 	methods := func(kd saml.KeyDescriptor) []saml.EncryptionMethod { return kd.EncryptionMethods }
 
-	t.Run("sp-rsa-negotiate", func(t *testing.T) {
+	t.Run("SPRSANegotiate", func(t *testing.T) {
 		assert.Equal(t, []saml.EncryptionMethod{
 			{Algorithm: "http://www.w3.org/2009/xmlenc11#aes256-gcm"},
 			{
@@ -53,14 +53,14 @@ func TestInteropSPVariants(t *testing.T) {
 		assert.Equal(t, []saml.DigestMethod{{Algorithm: "http://www.w3.org/2001/04/xmldsig-more#sha384"}}, extensions.DigestMethods)
 	})
 
-	t.Run("sp-rsa-cbc", func(t *testing.T) {
+	t.Run("SPRSACBC", func(t *testing.T) {
 		assert.Equal(t, []saml.EncryptionMethod{
 			{Algorithm: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"},
 			{Algorithm: "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"},
 		}, methods(encryption(t, "sp-rsa-cbc")))
 	})
 
-	t.Run("sp-rsa-keyvalue", func(t *testing.T) {
+	t.Run("SPRSAKeyvalue", func(t *testing.T) {
 		kd := encryption(t, "sp-rsa-keyvalue")
 		assert.Empty(t, kd.KeyInfo.X509Data.X509Certificates, "the certificate is still in the metadata")
 		require.Len(t, kd.KeyInfo.KeyValues, 1)
@@ -73,7 +73,7 @@ func TestInteropSPVariants(t *testing.T) {
 		assert.True(t, cert.PublicKey.(*rsa.PublicKey).Equal(got))
 	})
 
-	t.Run("sp-ecdh", func(t *testing.T) {
+	t.Run("SPECDH", func(t *testing.T) {
 		_, signing := interopKey(t, "sp-rsa")
 		_, enc := interopKey(t, "sp-ec")
 
@@ -91,7 +91,7 @@ func TestInteropSPVariants(t *testing.T) {
 		}
 	})
 
-	t.Run("sp-rsa-mail", func(t *testing.T) {
+	t.Run("SPRSAMail", func(t *testing.T) {
 		services := interopSPMetadata(t, "sp-rsa-mail").SPSSODescriptors[0].AttributeConsumingServices
 		require.Len(t, services, 1)
 

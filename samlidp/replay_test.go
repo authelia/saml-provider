@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,13 +32,18 @@ import (
 
 func TestIDPLimitsTheReplayStoreOfOneServiceProvider(t *testing.T) {
 	for binding, send := range manageNameIDBindings {
-		for name, custom := range map[string]bool{"default store": false, "custom store": true} {
-			t.Run(binding+"/"+name, func(t *testing.T) {
+		testCases := []struct {
+			name string
+			have bool
+		}{{name: "DefaultStore", have: false}, {name: "CustomStore", have: true}}
+
+		for _, tc := range testCases {
+			t.Run(binding+"/"+tc.name, func(t *testing.T) {
 				test, _ := manageNameIDTestIDP(t)
 				store := newTestReplayStore(20)
 				store.ServiceProviderLimit = 3
 
-				if custom {
+				if tc.have {
 					test.Store().ReplayStore = store
 				} else {
 					test.Store().defaultReplayStore = unsafe.Pointer(store)
@@ -96,13 +102,18 @@ func TestArtifactResolutionCountsForTheServiceProvider(t *testing.T) {
 }
 
 func TestServeSSOLimitsTheReplayStoreOfOnePrincipal(t *testing.T) {
-	for name, custom := range map[string]bool{"default store": false, "custom store": true} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "DefaultStore", have: false}, {name: "CustomStore", have: true}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			store := newTestReplayStore(8)
 			store.PrincipalLimit = 3
 
-			if custom {
+			if tc.have {
 				test.Store().ReplayStore = store
 			} else {
 				test.Store().defaultReplayStore = unsafe.Pointer(store)
@@ -253,13 +264,9 @@ func TestIdentityProviderDefaultReplayStoreConcurrentFirstUse(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range stores {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			stores[i] = idp.replayStore(context.Background())
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -295,17 +302,22 @@ func TestCheckReplayKeysByIssuerKindAndIdentityProvider(t *testing.T) {
 func TestCheckReplayStoreFailureIsResponder(t *testing.T) {
 	replayTestClock(t)
 
-	for name, storeErr := range map[string]error{
-		"backend": errors.New("connection refused"),
-		"full":    saml.ErrReplayStoreFull,
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have error
+	}{
+		{name: "Backend", have: errors.New("connection refused")},
+		{name: "Full", have: saml.ErrReplayStoreFull},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			store := newRecordingReplayStore()
-			store.err = storeErr
+			store.err = tc.have
 			idp := &Provider{Store: &Store{ReplayStore: store}, Config: &Config{Clock: testClock{}}}
 
 			err := idp.checkReplay(context.Background(), replayKindAuthnRequest, "https://sp.example.com", "id-1", testNow())
-			assert.True(t, errors.Is(err, storeErr))
+			assert.True(t, errors.Is(err, tc.have))
 			assert.False(t, errors.Is(err, saml.ErrReplayed))
 
 			assert.True(t, errors.Is(err, saml.ErrServerError))
@@ -372,8 +384,13 @@ func TestServeSSORefusesReplayedRedirect(t *testing.T) {
 }
 
 func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
-	for name, forced := range map[string]bool{"session": false, "forced": true} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "Session", have: false}, {name: "Forced", have: true}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			store := newRecordingReplayStore()
 			test.Store().ReplayStore = store
@@ -382,7 +399,7 @@ func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
 			useSessionProvider(&test.IDP, provider)
 
 			body := signedPostBody(t, &test.SP, func(request *saml.AuthnRequest) {
-				if forced {
+				if tc.have {
 					forceAuthn := true
 					request.ForceAuthn = &forceAuthn
 				}
@@ -408,30 +425,33 @@ func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
 }
 
 func TestServeSSODoesNotRecordUnansweredRequests(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mutate func(*saml.AuthnRequest)
-		body   func([]byte) []byte
-		code   int
+	testCases := []struct {
+		name       string
+		haveMutate func(*saml.AuthnRequest)
+		haveBody   func([]byte) []byte
+		expected   int
 	}{
-		"no session": {code: http.StatusOK},
-		"passive without session": {code: http.StatusOK, mutate: func(request *saml.AuthnRequest) {
+		{name: "NoSession", expected: http.StatusOK},
+		{name: "PassiveWithoutSession", expected: http.StatusOK, haveMutate: func(request *saml.AuthnRequest) {
 			isPassive := true
 			request.IsPassive = &isPassive
 		}},
-		"expired": {code: http.StatusOK, mutate: func(request *saml.AuthnRequest) {
+		{name: "Expired", expected: http.StatusOK, haveMutate: func(request *saml.AuthnRequest) {
 			request.IssueInstant = saml.RelaxedTime{Time: request.IssueInstant.Add(-time.Hour)}
 		}},
-		"wrong destination": {code: http.StatusOK, mutate: func(request *saml.AuthnRequest) {
+		{name: "WrongDestination", expected: http.StatusOK, haveMutate: func(request *saml.AuthnRequest) {
 			request.Destination = "https://other.example.com/saml/sso"
 		}},
-		"unknown issuer": {code: http.StatusBadRequest, mutate: func(request *saml.AuthnRequest) {
+		{name: "UnknownIssuer", expected: http.StatusBadRequest, haveMutate: func(request *saml.AuthnRequest) {
 			request.Issuer.Value = "https://unknown.example.com/metadata"
 		}},
-		"invalid signature": {code: http.StatusBadRequest, body: func(body []byte) []byte {
+		{name: "InvalidSignature", expected: http.StatusBadRequest, haveBody: func(body []byte) []byte {
 			return []byte(strings.Replace(string(body), `ForceAuthn="false"`, `ForceAuthn="true"`, 1))
 		}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			store := newRecordingReplayStore()
 			test.Store().ReplayStore = store
@@ -441,17 +461,17 @@ func TestServeSSODoesNotRecordUnansweredRequests(t *testing.T) {
 				forceAuthn := false
 				request.ForceAuthn = &forceAuthn
 
-				if tc.mutate != nil {
-					tc.mutate(request)
+				if tc.haveMutate != nil {
+					tc.haveMutate(request)
 				}
 			})
-			if tc.body != nil {
-				body = tc.body(body)
+			if tc.haveBody != nil {
+				body = tc.haveBody(body)
 			}
 
 			for range 2 {
 				w := serveSSO(test, replayPostRequest(body, nil))
-				assert.Equal(t, w.Code, tc.code, "body: %s", w.Body.String())
+				assert.Equal(t, w.Code, tc.expected, "body: %s", w.Body.String())
 			}
 
 			assert.Equal(t, store.calls(), 0)
@@ -460,14 +480,19 @@ func TestServeSSODoesNotRecordUnansweredRequests(t *testing.T) {
 }
 
 func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
-	for name, maxAge := range map[string]time.Duration{"default": 0, "configured": 10 * time.Minute} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have time.Duration
+	}{{name: "Default", have: 0}, {name: "Configured", have: 10 * time.Minute}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			useSession(test)
 
 			store := newRecordingReplayStore()
 			test.Store().ReplayStore = store
-			test.Config().MaxAuthnRequestAge = maxAge
+			test.Config().MaxAuthnRequestAge = tc.have
 
 			issued := testNow().Add(-30 * time.Second)
 			body := signedPostBody(t, &test.SP, func(request *saml.AuthnRequest) { request.IssueInstant = saml.RelaxedTime{Time: issued} })
@@ -476,12 +501,12 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			ctx := context.WithValue(r.Context(), replayTestContextKey{}, "value")
 			assertAssertionResponse(t, serveSSO(test, r.WithContext(ctx)), authnRequestID(t, body))
 
-			if maxAge == 0 {
-				maxAge = saml.DefaultMaxIssueDelay
+			if tc.have == 0 {
+				tc.have = saml.DefaultMaxIssueDelay
 			}
 
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(issued.Add(maxAge).Add(2*timeutil.DefaultMaxClockSkew)), "expires %s", store.expiries[0])
+			assert.True(t, store.expiries[0].Equal(issued.Add(tc.have).Add(2*timeutil.DefaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.contexts[0].Value(replayTestContextKey{}), "value")
 			assert.Equal(t, store.keys[0], samlcore.ReplayKey(replayKindAuthnRequest,
 				test.Config().MetadataURL.String(), spConfig(&test.SP).MetadataURL.String(), authnRequestID(t, body)))
@@ -490,16 +515,21 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 }
 
 func TestServeSSOFailsClosedWhenStoreFails(t *testing.T) {
-	for name, storeErr := range map[string]error{
-		"backend": errors.New("connection refused"),
-		"full":    saml.ErrReplayStoreFull,
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have error
+	}{
+		{name: "Backend", have: errors.New("connection refused")},
+		{name: "Full", have: saml.ErrReplayStoreFull},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			useSession(test)
 
 			store := newRecordingReplayStore()
-			store.err = storeErr
+			store.err = tc.have
 			test.Store().ReplayStore = store
 
 			body := signedPostBody(t, &test.SP, nil)
@@ -546,13 +576,9 @@ func TestServeSSOConcurrentReplayIsAnsweredOnce(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range recorders {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			recorders[i] = serveSSO(test, replayPostRequest(body, nil))
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -621,15 +647,18 @@ func TestServeSOAPLogoutRefusesReplayedRequest(t *testing.T) {
 }
 
 func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
-	for name, tc := range map[string]struct {
-		notOnOrAfter time.Duration
-		expires      time.Duration
+	testCases := []struct {
+		name             string
+		haveNotOnOrAfter time.Duration
+		haveExpires      time.Duration
 	}{
-		"issue instant":        {expires: saml.DefaultMaxIssueDelay},
-		"earlier NotOnOrAfter": {notOnOrAfter: 20 * time.Second, expires: 20 * time.Second},
-		"later NotOnOrAfter":   {notOnOrAfter: time.Hour, expires: saml.DefaultMaxIssueDelay},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "IssueInstant", haveExpires: saml.DefaultMaxIssueDelay},
+		{name: "EarlierNotOnOrAfter", haveNotOnOrAfter: 20 * time.Second, haveExpires: 20 * time.Second},
+		{name: "LaterNotOnOrAfter", haveNotOnOrAfter: time.Hour, haveExpires: saml.DefaultMaxIssueDelay},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _ := soapLogoutTestIDP(t)
 			store := newRecordingReplayStore()
 			test.Store().ReplayStore = store
@@ -639,8 +668,8 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 			r, id := soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) {
 				issued = request.IssueInstant.Time
 
-				if tc.notOnOrAfter != 0 {
-					notOnOrAfter := issued.Add(tc.notOnOrAfter)
+				if tc.haveNotOnOrAfter != 0 {
+					notOnOrAfter := issued.Add(tc.haveNotOnOrAfter)
 					request.NotOnOrAfter = &saml.RelaxedTime{Time: notOnOrAfter}
 				}
 			})
@@ -648,7 +677,7 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 			assertLogoutStatus(t, soapLogoutResponse(t, serveSOAPLogout(test, r)), saml.StatusSuccess, "")
 
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(issued.Add(tc.expires).Add(2*timeutil.DefaultMaxClockSkew)), "expires %s", store.expiries[0])
+			assert.True(t, store.expiries[0].Equal(issued.Add(tc.haveExpires).Add(2*timeutil.DefaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.keys[0], samlcore.ReplayKey(samlcore.ReplayKindLogoutRequest,
 				test.Config().MetadataURL.String(), spConfig(&test.SP).MetadataURL.String(), id))
 		})
@@ -704,9 +733,7 @@ func (s *recordingReplayStore) calls() int {
 
 func replayPostRequest(body []byte, extra url.Values) *http.Request {
 	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	for name, values := range extra {
-		form[name] = values
-	}
+	maps.Copy(form, extra)
 
 	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

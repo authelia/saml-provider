@@ -16,7 +16,7 @@ import (
 )
 
 func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
-	t.Run("location", func(t *testing.T) {
+	t.Run("Location", func(t *testing.T) {
 		test, provider := insecureLogoutTestIDP(t, saml.Endpoint{Binding: saml.HTTPRedirectBinding, Location: "http://sp.example.com/saml2/slo"})
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
 		w := serveSLO(test, r)
@@ -25,7 +25,7 @@ func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
 		assert.Len(t, provider.terminated, 0)
 	})
 
-	t.Run("response location", func(t *testing.T) {
+	t.Run("ResponseLocation", func(t *testing.T) {
 		test, provider := insecureLogoutTestIDP(t, saml.Endpoint{
 			Binding:          saml.HTTPPostBinding,
 			Location:         "https://sp.example.com/saml2/slo",
@@ -38,7 +38,7 @@ func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
 		assert.Len(t, provider.terminated, 0)
 	})
 
-	t.Run("secure response location", func(t *testing.T) {
+	t.Run("SecureResponseLocation", func(t *testing.T) {
 		test, _ := insecureLogoutTestIDP(t, saml.Endpoint{
 			Binding:          saml.HTTPRedirectBinding,
 			Location:         "http://sp.example.com/saml2/slo",
@@ -49,7 +49,7 @@ func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
 		assert.Equal(t, location.Scheme, "https")
 	})
 
-	t.Run("secure endpoint chosen", func(t *testing.T) {
+	t.Run("SecureEndpointChosen", func(t *testing.T) {
 		test, _ := insecureLogoutTestIDP(t,
 			saml.Endpoint{Binding: saml.HTTPRedirectBinding, Location: "http://sp.example.com/saml2/slo"},
 			saml.Endpoint{Binding: saml.HTTPPostBinding, Location: "https://sp.example.com/saml2/slo"},
@@ -59,7 +59,7 @@ func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
 		assert.Equal(t, response.Destination, "https://sp.example.com/saml2/slo")
 	})
 
-	t.Run("enabled", func(t *testing.T) {
+	t.Run("Enabled", func(t *testing.T) {
 		test, provider := insecureLogoutTestIDP(t, saml.Endpoint{Binding: saml.HTTPRedirectBinding, Location: "http://sp.example.com/saml2/slo"})
 		test.Config().AllowInsecureServiceProviderEndpoints = true
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
@@ -68,7 +68,7 @@ func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
 		assert.Len(t, provider.terminated, 1)
 	})
 
-	t.Run("loopback", func(t *testing.T) {
+	t.Run("Loopback", func(t *testing.T) {
 		test, _ := insecureLogoutTestIDP(t, saml.Endpoint{Binding: saml.HTTPRedirectBinding, Location: "http://127.0.0.1:8080/saml2/slo"})
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
 		location, _ := redirectedLogoutResponse(t, serveSLO(test, r))

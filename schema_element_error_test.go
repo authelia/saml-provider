@@ -13,19 +13,22 @@ import (
 )
 
 func TestAssertionElementReturnsCanonicalizationError(t *testing.T) {
-	testCases := map[string]func() (*etree.Element, error){
-		"Assertion": undeclaredPrefixAssertion().Element,
-		"Response":  (&Response{ID: "id-2", Version: "2.0", Assertion: undeclaredPrefixAssertion()}).Element,
-		"ArtifactResponse": (&ArtifactResponse{
+	testCases := []struct {
+		name string
+		have func() (*etree.Element, error)
+	}{
+		{name: "Assertion", have: undeclaredPrefixAssertion().Element},
+		{name: "Response", have: (&Response{ID: "id-2", Version: "2.0", Assertion: undeclaredPrefixAssertion()}).Element},
+		{name: "ArtifactResponse", have: (&ArtifactResponse{
 			ID: "id-3", Version: "2.0",
 			Response: &Response{ID: "id-2", Version: "2.0", Assertion: undeclaredPrefixAssertion()},
-		}).Element,
+		}).Element},
 	}
 
-	for name, element := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			require.NotPanics(t, func() {
-				el, err := element()
+				el, err := tc.have()
 				assert.ErrorContains(t, err, "undeclared namespace prefix")
 				assert.Nil(t, el)
 			})

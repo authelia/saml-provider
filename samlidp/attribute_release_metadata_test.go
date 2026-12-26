@@ -22,54 +22,54 @@ import (
 
 func TestDefaultAttributeReleasePolicySubjectIDRequirement(t *testing.T) {
 	testCases := []struct {
-		name        string
-		requirement string
-		subjectID   bool
-		pairwiseID  bool
-		requested   []saml.RequestedAttribute
-		released    []string
-		unmet       bool
+		name             string
+		haveRequirement  string
+		haveSubjectID    bool
+		havePairwiseID   bool
+		haveRequested    []saml.RequestedAttribute
+		expectedReleased []string
+		expected         bool
 	}{
-		{name: "subject-id", requirement: "subject-id", subjectID: true, pairwiseID: true, released: []string{saml.SubjectIDAttributeName}},
-		{name: "subject-id without one", requirement: "subject-id", pairwiseID: true, unmet: true},
-		{name: "pairwise-id", requirement: "pairwise-id", subjectID: true, pairwiseID: true, released: []string{saml.PairwiseIDAttributeName}},
-		{name: "pairwise-id without one", requirement: "pairwise-id", subjectID: true, unmet: true},
-		{name: "any prefers the pairwise-id", requirement: "any", subjectID: true, pairwiseID: true, released: []string{saml.PairwiseIDAttributeName}},
-		{name: "any with only a subject-id", requirement: "any", subjectID: true, released: []string{saml.SubjectIDAttributeName}},
-		{name: "any with only a pairwise-id", requirement: "any", pairwiseID: true, released: []string{saml.PairwiseIDAttributeName}},
-		{name: "any with neither", requirement: "any", unmet: true},
-		{name: "none", requirement: "none", subjectID: true, pairwiseID: true},
-		{name: "none with neither", requirement: "none"},
+		{name: "SubjectID", haveRequirement: "subject-id", haveSubjectID: true, havePairwiseID: true, expectedReleased: []string{saml.SubjectIDAttributeName}},
+		{name: "SubjectIDWithoutOne", haveRequirement: "subject-id", havePairwiseID: true, expected: true},
+		{name: "PairwiseID", haveRequirement: "pairwise-id", haveSubjectID: true, havePairwiseID: true, expectedReleased: []string{saml.PairwiseIDAttributeName}},
+		{name: "PairwiseIDWithoutOne", haveRequirement: "pairwise-id", haveSubjectID: true, expected: true},
+		{name: "AnyPrefersThePairwiseID", haveRequirement: "any", haveSubjectID: true, havePairwiseID: true, expectedReleased: []string{saml.PairwiseIDAttributeName}},
+		{name: "AnyWithOnlyASubjectID", haveRequirement: "any", haveSubjectID: true, expectedReleased: []string{saml.SubjectIDAttributeName}},
+		{name: "AnyWithOnlyAPairwiseID", haveRequirement: "any", havePairwiseID: true, expectedReleased: []string{saml.PairwiseIDAttributeName}},
+		{name: "AnyWithNeither", haveRequirement: "any", expected: true},
+		{name: "None", haveRequirement: "none", haveSubjectID: true, havePairwiseID: true},
+		{name: "NoneWithNeither", haveRequirement: "none"},
 		{
-			name: "none withholds one that is requested by name", requirement: "none", subjectID: true, pairwiseID: true,
-			requested: []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat), requested(mailAttributeName, uriAttrNameFormat)},
-			released:  []string{mailAttributeName},
+			name: "NoneWithholdsOneThatIsRequestedByName", haveRequirement: "none", haveSubjectID: true, havePairwiseID: true,
+			haveRequested:    []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat), requested(mailAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{mailAttributeName},
 		},
 		{
-			name: "the requirement decides over a RequestedAttribute", requirement: "pairwise-id", subjectID: true, pairwiseID: true,
-			requested: []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat)},
-			released:  []string{saml.PairwiseIDAttributeName},
+			name: "TheRequirementDecidesOverARequestedAttribute", haveRequirement: "pairwise-id", haveSubjectID: true, havePairwiseID: true,
+			haveRequested:    []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{saml.PairwiseIDAttributeName},
 		},
 		{
-			name: "the one that is required and requested is stated once", requirement: "subject-id", subjectID: true, pairwiseID: true,
-			requested: []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat)},
-			released:  []string{saml.SubjectIDAttributeName},
+			name: "TheOneThatIsRequiredAndRequestedIsStatedOnce", haveRequirement: "subject-id", haveSubjectID: true, havePairwiseID: true,
+			haveRequested:    []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{saml.SubjectIDAttributeName},
 		},
 		{
-			name: "with other requested attributes", requirement: "any", subjectID: true, pairwiseID: true,
-			requested: []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat)},
-			released:  []string{mailAttributeName, saml.PairwiseIDAttributeName},
+			name: "WithOtherRequestedAttributes", haveRequirement: "any", haveSubjectID: true, havePairwiseID: true,
+			haveRequested:    []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{mailAttributeName, saml.PairwiseIDAttributeName},
 		},
-		{name: "not signalled", subjectID: true, pairwiseID: true},
+		{name: "NotSignalled", haveSubjectID: true, havePairwiseID: true},
 		{
-			name: "not signalled and requested by name", subjectID: true, pairwiseID: true,
-			requested: []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat), requested(saml.PairwiseIDAttributeName, uriAttrNameFormat)},
-			released:  []string{saml.SubjectIDAttributeName, saml.PairwiseIDAttributeName},
+			name: "NotSignalledAndRequestedByName", haveSubjectID: true, havePairwiseID: true,
+			haveRequested:    []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat), requested(saml.PairwiseIDAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{saml.SubjectIDAttributeName, saml.PairwiseIDAttributeName},
 		},
 		{
-			name: "a value the profile does not define is no signal", requirement: "both", subjectID: true, pairwiseID: true,
-			requested: []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat)},
-			released:  []string{saml.SubjectIDAttributeName},
+			name: "AValueTheProfileDoesNotDefineIsNoSignal", haveRequirement: "both", haveSubjectID: true, havePairwiseID: true,
+			haveRequested:    []saml.RequestedAttribute{requested(saml.SubjectIDAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{saml.SubjectIDAttributeName},
 		},
 	}
 
@@ -79,42 +79,42 @@ func TestDefaultAttributeReleasePolicySubjectIDRequirement(t *testing.T) {
 				test := NewIdentityProviderTest(t, applyKey)
 				test.Config().AttributeReleasePolicy = policy
 
-				if tc.pairwiseID {
+				if tc.havePairwiseID {
 					test.Config().NameIDProvider = pairwiseTestProvider()
 				}
 
 				session := attributeReleaseSession()
-				if !tc.subjectID {
+				if !tc.haveSubjectID {
 					session.SubjectID = ""
 				}
 
 				var services []saml.AttributeConsumingService
-				if tc.requested != nil {
-					services = append(services, service(0, nil, tc.requested...))
+				if tc.haveRequested != nil {
+					services = append(services, service(0, nil, tc.haveRequested...))
 				}
 
 				req := attributeReleaseRequest(t, test, "", services...)
-				if tc.requirement != "" {
-					signal(req, entityAttribute(saml.SubjectIDRequirementAttributeName, tc.requirement))
+				if tc.haveRequirement != "" {
+					signal(req, entityAttribute(saml.SubjectIDRequirementAttributeName, tc.haveRequirement))
 				}
 
 				return req, session
 			}
 
 			req, session := setup(DefaultAttributeReleasePolicy{})
-			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, session)), sorted(tc.released...))
+			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, session)), sorted(tc.expectedReleased...))
 
 			req, session = setup(DefaultAttributeReleasePolicy{EnforceSubjectIDRequirement: true})
 
-			if tc.unmet {
+			if tc.expected {
 				err := releaseError(t, req, session)
 				assertRequiredAttributeUnavailable(t, err)
-				assert.Contains(t, errorText(err), tc.requirement)
+				assert.Contains(t, errorText(err), tc.haveRequirement)
 
 				return
 			}
 
-			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, session)), sorted(tc.released...))
+			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, session)), sorted(tc.expectedReleased...))
 		})
 	}
 }
@@ -164,81 +164,81 @@ func TestDefaultAttributeReleasePolicyEntityCategoryBundles(t *testing.T) {
 	)
 
 	testCases := []struct {
-		name       string
-		categories []string
-		enabled    map[string][]saml.Attribute
-		requested  []saml.RequestedAttribute
-		released   []string
+		name             string
+		haveCategories   []string
+		haveEnabled      map[string][]saml.Attribute
+		haveRequested    []saml.RequestedAttribute
+		expectedReleased []string
 	}{
 		{
-			name:       "research and scholarship",
-			categories: []string{saml.EntityCategoryResearchAndScholarship},
-			enabled:    everyBuiltInBundle(),
-			released:   []string{eppn, mailAttributeName, displayName, givenName, sn, scoped},
+			name:             "ResearchAndScholarship",
+			haveCategories:   []string{saml.EntityCategoryResearchAndScholarship},
+			haveEnabled:      everyBuiltInBundle(),
+			expectedReleased: []string{eppn, mailAttributeName, displayName, givenName, sn, scoped},
 		},
 		{
-			name:       "personalized",
-			categories: []string{saml.EntityCategoryPersonalized},
-			enabled:    everyBuiltInBundle(),
-			released:   []string{saml.SubjectIDAttributeName, displayName, givenName, sn, mailAttributeName, scoped, assurance, homeOrg},
+			name:             "Personalized",
+			haveCategories:   []string{saml.EntityCategoryPersonalized},
+			haveEnabled:      everyBuiltInBundle(),
+			expectedReleased: []string{saml.SubjectIDAttributeName, displayName, givenName, sn, mailAttributeName, scoped, assurance, homeOrg},
 		},
 		{
-			name:       "pseudonymous",
-			categories: []string{saml.EntityCategoryPseudonymous},
-			enabled:    everyBuiltInBundle(),
-			released:   []string{saml.PairwiseIDAttributeName, scoped, assurance, homeOrg},
+			name:             "Pseudonymous",
+			haveCategories:   []string{saml.EntityCategoryPseudonymous},
+			haveEnabled:      everyBuiltInBundle(),
+			expectedReleased: []string{saml.PairwiseIDAttributeName, scoped, assurance, homeOrg},
 		},
 		{
-			name:       "anonymous",
-			categories: []string{saml.EntityCategoryAnonymous},
-			enabled:    everyBuiltInBundle(),
-			released:   []string{scoped, homeOrg},
+			name:             "Anonymous",
+			haveCategories:   []string{saml.EntityCategoryAnonymous},
+			haveEnabled:      everyBuiltInBundle(),
+			expectedReleased: []string{scoped, homeOrg},
 		},
 		{
-			name:       "a category that is not enabled releases nothing",
-			categories: []string{saml.EntityCategoryResearchAndScholarship, saml.EntityCategoryPersonalized},
-			enabled:    map[string][]saml.Attribute{saml.EntityCategoryAnonymous: AnonymousAccessAttributes()},
+			name:           "ACategoryThatIsNotEnabledReleasesNothing",
+			haveCategories: []string{saml.EntityCategoryResearchAndScholarship, saml.EntityCategoryPersonalized},
+			haveEnabled:    map[string][]saml.Attribute{saml.EntityCategoryAnonymous: AnonymousAccessAttributes()},
 		},
 		{
-			name:       "no category is enabled by default",
-			categories: []string{saml.EntityCategoryResearchAndScholarship, saml.EntityCategoryPersonalized, saml.EntityCategoryPseudonymous, saml.EntityCategoryAnonymous},
+			name:           "NoCategoryIsEnabledByDefault",
+			haveCategories: []string{saml.EntityCategoryResearchAndScholarship, saml.EntityCategoryPersonalized, saml.EntityCategoryPseudonymous, saml.EntityCategoryAnonymous},
 		},
 		{
-			name:       "only the enabled category of several",
-			categories: []string{saml.EntityCategoryPersonalized, saml.EntityCategoryAnonymous},
-			enabled:    map[string][]saml.Attribute{saml.EntityCategoryAnonymous: AnonymousAccessAttributes()},
-			released:   []string{scoped, homeOrg},
+			name:             "OnlyTheEnabledCategoryOfSeveral",
+			haveCategories:   []string{saml.EntityCategoryPersonalized, saml.EntityCategoryAnonymous},
+			haveEnabled:      map[string][]saml.Attribute{saml.EntityCategoryAnonymous: AnonymousAccessAttributes()},
+			expectedReleased: []string{scoped, homeOrg},
 		},
 		{
-			name:     "a service provider in no category",
-			enabled:  everyBuiltInBundle(),
-			released: nil,
+			name:             "AServiceProviderInNoCategory",
+			haveEnabled:      everyBuiltInBundle(),
+			expectedReleased: nil,
 		},
 		{
-			name:       "code of conduct has no bundle",
-			categories: []string{saml.EntityCategoryCodeOfConductV1, saml.EntityCategoryCodeOfConductV2},
-			enabled:    everyBuiltInBundle(),
-			requested:  []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat)},
-			released:   []string{mailAttributeName},
+			name:             "CodeOfConductHasNoBundle",
+			haveCategories:   []string{saml.EntityCategoryCodeOfConductV1, saml.EntityCategoryCodeOfConductV2},
+			haveEnabled:      everyBuiltInBundle(),
+			haveRequested:    []saml.RequestedAttribute{requested(mailAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{mailAttributeName},
 		},
 		{
-			name:       "the union of the bundle and what is requested",
-			categories: []string{saml.EntityCategoryAnonymous},
-			enabled:    everyBuiltInBundle(),
-			requested:  []saml.RequestedAttribute{requested(uidAttributeName, uriAttrNameFormat), requested(scoped, uriAttrNameFormat), requested("employeeNumber", "")},
-			released:   []string{uidAttributeName, scoped, homeOrg, "employeeNumber"},
+			name:             "TheUnionOfTheBundleAndWhatIsRequested",
+			haveCategories:   []string{saml.EntityCategoryAnonymous},
+			haveEnabled:      everyBuiltInBundle(),
+			haveRequested:    []saml.RequestedAttribute{requested(uidAttributeName, uriAttrNameFormat), requested(scoped, uriAttrNameFormat), requested("employeeNumber", "")},
+			expectedReleased: []string{uidAttributeName, scoped, homeOrg, "employeeNumber"},
 		},
 		{
-			name:       "the union of two bundles",
-			categories: []string{saml.EntityCategoryResearchAndScholarship, saml.EntityCategoryPseudonymous},
-			enabled:    everyBuiltInBundle(),
-			released:   []string{eppn, mailAttributeName, displayName, givenName, sn, scoped, saml.PairwiseIDAttributeName, assurance, homeOrg},
+			name:             "TheUnionOfTwoBundles",
+			haveCategories:   []string{saml.EntityCategoryResearchAndScholarship, saml.EntityCategoryPseudonymous},
+			haveEnabled:      everyBuiltInBundle(),
+			expectedReleased: []string{eppn, mailAttributeName, displayName, givenName, sn, scoped, saml.PairwiseIDAttributeName, assurance, homeOrg},
 		},
 		{
-			name:       "a bundle of the operator",
-			categories: []string{"https://federation.example.org/category/library"},
-			enabled:    map[string][]saml.Attribute{"https://federation.example.org/category/library": {{Name: "employeeNumber"}}},
-			released:   []string{"employeeNumber"},
+			name:             "ABundleOfTheOperator",
+			haveCategories:   []string{"https://federation.example.org/category/library"},
+			haveEnabled:      map[string][]saml.Attribute{"https://federation.example.org/category/library": {{Name: "employeeNumber"}}},
+			expectedReleased: []string{"employeeNumber"},
 		},
 	}
 
@@ -246,19 +246,19 @@ func TestDefaultAttributeReleasePolicyEntityCategoryBundles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().NameIDProvider = pairwiseTestProvider()
-			test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: tc.enabled}
+			test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: tc.haveEnabled}
 
 			var services []saml.AttributeConsumingService
-			if tc.requested != nil {
-				services = append(services, service(0, nil, tc.requested...))
+			if tc.haveRequested != nil {
+				services = append(services, service(0, nil, tc.haveRequested...))
 			}
 
 			req := attributeReleaseRequest(t, test, "", services...)
-			if tc.categories != nil {
-				signal(req, entityAttribute(saml.EntityCategoryAttributeName, tc.categories...))
+			if tc.haveCategories != nil {
+				signal(req, entityAttribute(saml.EntityCategoryAttributeName, tc.haveCategories...))
 			}
 
-			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, bundleSession())), sorted(tc.released...))
+			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, bundleSession())), sorted(tc.expectedReleased...))
 		})
 	}
 }
@@ -335,14 +335,20 @@ func TestDefaultAttributeReleasePolicyEntityCategoryTrust(t *testing.T) {
 }
 
 func TestDefaultAttributeReleasePolicySubjectIDRequirementDecidesOverBundles(t *testing.T) {
-	for requirement, identifiers := range map[string][]string{
-		"":            {saml.SubjectIDAttributeName, saml.PairwiseIDAttributeName},
-		"subject-id":  {saml.SubjectIDAttributeName},
-		"pairwise-id": {saml.PairwiseIDAttributeName},
-		"any":         {saml.PairwiseIDAttributeName},
-		"none":        nil,
-	} {
-		t.Run(requirement, func(t *testing.T) {
+	testCases := []struct {
+		name      string
+		haveInput string
+		have      []string
+	}{
+		{name: "Empty", haveInput: "", have: []string{saml.SubjectIDAttributeName, saml.PairwiseIDAttributeName}},
+		{name: "SubjectID", haveInput: "subject-id", have: []string{saml.SubjectIDAttributeName}},
+		{name: "PairwiseID", haveInput: "pairwise-id", have: []string{saml.PairwiseIDAttributeName}},
+		{name: "Any", haveInput: "any", have: []string{saml.PairwiseIDAttributeName}},
+		{name: "None", haveInput: "none", have: nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().NameIDProvider = pairwiseTestProvider()
 			test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EntityCategoryAttributes: map[string][]saml.Attribute{
@@ -351,12 +357,12 @@ func TestDefaultAttributeReleasePolicySubjectIDRequirementDecidesOverBundles(t *
 			}}
 
 			attributes := []saml.Attribute{entityAttribute(saml.EntityCategoryAttributeName, saml.EntityCategoryPersonalized, saml.EntityCategoryPseudonymous)}
-			if requirement != "" {
-				attributes = append(attributes, entityAttribute(saml.SubjectIDRequirementAttributeName, requirement))
+			if tc.haveInput != "" {
+				attributes = append(attributes, entityAttribute(saml.SubjectIDRequirementAttributeName, tc.haveInput))
 			}
 
 			req := signal(attributeReleaseRequest(t, test, ""), attributes...)
-			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, attributeReleaseSession())), sorted(identifiers...))
+			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, attributeReleaseSession())), sorted(tc.have...))
 		})
 	}
 }
@@ -371,55 +377,55 @@ func TestDefaultAttributeReleasePolicyIsRequired(t *testing.T) {
 	const displayName = "urn:oid:2.16.840.1.113730.3.1.241"
 
 	testCases := []struct {
-		name        string
-		requested   []saml.RequestedAttribute
-		requirement string
-		released    []string
-		missing     []string
+		name             string
+		haveRequested    []saml.RequestedAttribute
+		haveRequirement  string
+		expectedReleased []string
+		expected         []string
 	}{
 		{
-			name:      "available",
-			requested: []saml.RequestedAttribute{isRequired(requested(mailAttributeName, uriAttrNameFormat), true), requested(displayName, uriAttrNameFormat)},
-			released:  []string{mailAttributeName},
+			name:             "Available",
+			haveRequested:    []saml.RequestedAttribute{isRequired(requested(mailAttributeName, uriAttrNameFormat), true), requested(displayName, uriAttrNameFormat)},
+			expectedReleased: []string{mailAttributeName},
 		},
 		{
-			name:      "not available",
-			requested: []saml.RequestedAttribute{isRequired(requested(mailAttributeName, uriAttrNameFormat), true), isRequired(requested(displayName, uriAttrNameFormat), true)},
-			released:  []string{mailAttributeName},
-			missing:   []string{displayName},
+			name:             "NotAvailable",
+			haveRequested:    []saml.RequestedAttribute{isRequired(requested(mailAttributeName, uriAttrNameFormat), true), isRequired(requested(displayName, uriAttrNameFormat), true)},
+			expectedReleased: []string{mailAttributeName},
+			expected:         []string{displayName},
 		},
 		{
-			name:      "not required",
-			requested: []saml.RequestedAttribute{isRequired(requested(displayName, uriAttrNameFormat), false), requested(mailAttributeName, uriAttrNameFormat)},
-			released:  []string{mailAttributeName},
+			name:             "NotRequired",
+			haveRequested:    []saml.RequestedAttribute{isRequired(requested(displayName, uriAttrNameFormat), false), requested(mailAttributeName, uriAttrNameFormat)},
+			expectedReleased: []string{mailAttributeName},
 		},
 		{
-			name:      "none of the values that are required",
-			requested: []saml.RequestedAttribute{isRequired(requested(affiliationAttributeName, uriAttrNameFormat, "Auditors"), true)},
-			missing:   []string{affiliationAttributeName},
+			name:          "NoneOfTheValuesThatAreRequired",
+			haveRequested: []saml.RequestedAttribute{isRequired(requested(affiliationAttributeName, uriAttrNameFormat, "Auditors"), true)},
+			expected:      []string{affiliationAttributeName},
 		},
 		{
-			name:      "one of the values that are required",
-			requested: []saml.RequestedAttribute{isRequired(requested(affiliationAttributeName, uriAttrNameFormat, "Auditors", "Users"), true)},
-			released:  []string{affiliationAttributeName},
+			name:             "OneOfTheValuesThatAreRequired",
+			haveRequested:    []saml.RequestedAttribute{isRequired(requested(affiliationAttributeName, uriAttrNameFormat, "Auditors", "Users"), true)},
+			expectedReleased: []string{affiliationAttributeName},
 		},
 		{
-			name:      "under a name of the service provider",
-			requested: []saml.RequestedAttribute{isRequired(requested("email", basicAttrNameFormat), true), isRequired(requested("department", basicAttrNameFormat), true)},
-			released:  []string{"email"},
-			missing:   []string{"department"},
+			name:             "UnderANameOfTheServiceProvider",
+			haveRequested:    []saml.RequestedAttribute{isRequired(requested("email", basicAttrNameFormat), true), isRequired(requested("department", basicAttrNameFormat), true)},
+			expectedReleased: []string{"email"},
+			expected:         []string{"department"},
 		},
 		{
-			name:        "filtered by the subject identifier requirement",
-			requested:   []saml.RequestedAttribute{isRequired(requested(saml.SubjectIDAttributeName, uriAttrNameFormat), true)},
-			requirement: "none",
-			missing:     []string{saml.SubjectIDAttributeName},
+			name:            "FilteredByTheSubjectIdentifierRequirement",
+			haveRequested:   []saml.RequestedAttribute{isRequired(requested(saml.SubjectIDAttributeName, uriAttrNameFormat), true)},
+			haveRequirement: "none",
+			expected:        []string{saml.SubjectIDAttributeName},
 		},
 		{
-			name:        "met by the subject identifier requirement",
-			requested:   []saml.RequestedAttribute{isRequired(requested(saml.SubjectIDAttributeName, uriAttrNameFormat), true)},
-			requirement: "subject-id",
-			released:    []string{saml.SubjectIDAttributeName},
+			name:             "MetByTheSubjectIdentifierRequirement",
+			haveRequested:    []saml.RequestedAttribute{isRequired(requested(saml.SubjectIDAttributeName, uriAttrNameFormat), true)},
+			haveRequirement:  "subject-id",
+			expectedReleased: []string{saml.SubjectIDAttributeName},
 		},
 	}
 
@@ -429,20 +435,20 @@ func TestDefaultAttributeReleasePolicyIsRequired(t *testing.T) {
 				test := NewIdentityProviderTest(t, applyKey)
 				test.Config().AttributeReleasePolicy = policy
 
-				req := attributeReleaseRequest(t, test, "", service(0, nil, tc.requested...))
-				if tc.requirement != "" {
-					signal(req, entityAttribute(saml.SubjectIDRequirementAttributeName, tc.requirement))
+				req := attributeReleaseRequest(t, test, "", service(0, nil, tc.haveRequested...))
+				if tc.haveRequirement != "" {
+					signal(req, entityAttribute(saml.SubjectIDRequirementAttributeName, tc.haveRequirement))
 				}
 
 				return req
 			}
 
-			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, setup(nil), attributeReleaseSession())), sorted(tc.released...))
+			assert.Equal(t, sortedAttributeNames(releasedAttributes(t, setup(nil), attributeReleaseSession())), sorted(tc.expectedReleased...))
 
 			req := setup(DefaultAttributeReleasePolicy{EnforceIsRequired: true})
 
-			if tc.missing == nil {
-				assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, attributeReleaseSession())), sorted(tc.released...))
+			if tc.expected == nil {
+				assert.Equal(t, sortedAttributeNames(releasedAttributes(t, req, attributeReleaseSession())), sorted(tc.expectedReleased...))
 
 				return
 			}
@@ -450,7 +456,7 @@ func TestDefaultAttributeReleasePolicyIsRequired(t *testing.T) {
 			err := releaseError(t, req, attributeReleaseSession())
 			assertRequiredAttributeUnavailable(t, err)
 
-			for _, name := range tc.missing {
+			for _, name := range tc.expected {
 				assert.Contains(t, errorText(err), name)
 			}
 
@@ -477,22 +483,27 @@ func TestServeSSOAnswersUnavailableRequiredAttributeWithResponder(t *testing.T) 
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().AttributeReleasePolicy = DefaultAttributeReleasePolicy{EnforceIsRequired: true, EnforceSubjectIDRequirement: true}
 
-	for name, change := range map[string]func(metadata *saml.EntityDescriptor){
-		"isRequired": func(metadata *saml.EntityDescriptor) {
+	testCases := []struct {
+		name string
+		have func(metadata *saml.EntityDescriptor)
+	}{
+		{name: "IsRequired", have: func(metadata *saml.EntityDescriptor) {
 			required := true
 			wanted := requested("urn:oid:2.16.840.1.113730.3.1.241", uriAttrNameFormat)
 			wanted.IsRequired = &required
 			metadata.SPSSODescriptors[0].AttributeConsumingServices = []saml.AttributeConsumingService{service(0, nil, wanted)}
-		},
-		"subject-id:req": func(metadata *saml.EntityDescriptor) {
+		}},
+		{name: "SubjectIDReq", have: func(metadata *saml.EntityDescriptor) {
 			metadata.Extensions = &saml.Extensions{EntityAttributes: &saml.EntityAttributes{Attributes: []saml.Attribute{
 				entityAttribute(saml.SubjectIDRequirementAttributeName, "pairwise-id"),
 			}}}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			req := attributeReleaseRequest(t, test, "")
-			change(req.serviceProviderMetadata)
+			tc.have(req.serviceProviderMetadata)
 
 			err := releaseError(t, req, attributeReleaseSession())
 			assertRequiredAttributeUnavailable(t, err)
@@ -511,7 +522,7 @@ func TestDefaultAttributeReleasePolicyFederationFixture(t *testing.T) {
 	)
 
 	setup := func(policy AttributeReleasePolicy, pairwise bool) *AuthnRequest {
-		metadata, err := ParseServiceProviderMetadata(golden.Get(t, "TestMetadataExtensions_sp.xml"))
+		metadata, err := ParseServiceProviderMetadata(golden.Get(t, "metadata/sp_extensions.xml"))
 		require.NoError(t, err)
 
 		test := NewIdentityProviderTest(t, applyKey)
@@ -529,17 +540,17 @@ func TestDefaultAttributeReleasePolicyFederationFixture(t *testing.T) {
 		return req
 	}
 
-	t.Run("default policy", func(t *testing.T) {
+	t.Run("DefaultPolicy", func(t *testing.T) {
 		attributes := releasedAttributes(t, setup(nil, true), bundleSession())
 		assert.Equal(t, sortedAttributeNames(attributes), sorted(eppn, saml.PairwiseIDAttributeName))
 	})
 
-	t.Run("default policy without a pairwise-id", func(t *testing.T) {
+	t.Run("DefaultPolicyWithoutAPairwiseID", func(t *testing.T) {
 		attributes := releasedAttributes(t, setup(nil, false), bundleSession())
 		assert.Equal(t, attributeNames(attributes), []string{eppn})
 	})
 
-	t.Run("research and scholarship enabled", func(t *testing.T) {
+	t.Run("ResearchAndScholarshipEnabled", func(t *testing.T) {
 		policy := DefaultAttributeReleasePolicy{
 			EntityCategoryAttributes:    map[string][]saml.Attribute{saml.EntityCategoryResearchAndScholarship: ResearchAndScholarshipAttributes()},
 			EnforceIsRequired:           true,
@@ -551,12 +562,12 @@ func TestDefaultAttributeReleasePolicyFederationFixture(t *testing.T) {
 			sorted(eppn, mailAttributeName, displayName, givenName, sn, scoped, saml.PairwiseIDAttributeName))
 	})
 
-	t.Run("enforced without a pairwise-id", func(t *testing.T) {
+	t.Run("EnforcedWithoutAPairwiseID", func(t *testing.T) {
 		policy := DefaultAttributeReleasePolicy{EnforceSubjectIDRequirement: true}
 		assertRequiredAttributeUnavailable(t, releaseError(t, setup(policy, false), bundleSession()))
 	})
 
-	t.Run("enforced without the required attribute", func(t *testing.T) {
+	t.Run("EnforcedWithoutTheRequiredAttribute", func(t *testing.T) {
 		policy := DefaultAttributeReleasePolicy{EnforceIsRequired: true}
 		session := &saml.Session{ID: "s", UserName: "alice"}
 
@@ -601,7 +612,7 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 
 	anyIdentifier := []saml.Attribute{entityAttribute(saml.SubjectIDRequirementAttributeName, "any")}
 
-	t.Run("subject identifier requirement", func(t *testing.T) {
+	t.Run("SubjectIdentifierRequirement", func(t *testing.T) {
 		f := fixture(nil, anyIdentifier)
 
 		response := f.queryAttributes(t, f.attributeQuery())
@@ -609,7 +620,7 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		assert.Equal(t, queryNames(response), []string{saml.PairwiseIDAttributeName})
 	})
 
-	t.Run("a query does not choose the other identifier", func(t *testing.T) {
+	t.Run("AQueryDoesNotChooseTheOtherIdentifier", func(t *testing.T) {
 		f := fixture(nil, anyIdentifier)
 
 		response := f.queryAttributes(t, f.attributeQuery(named(saml.SubjectIDAttributeName)...))
@@ -621,7 +632,7 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		assert.Equal(t, queryNames(response), []string{saml.PairwiseIDAttributeName})
 	})
 
-	t.Run("entity category", func(t *testing.T) {
+	t.Run("EntityCategory", func(t *testing.T) {
 		policy := DefaultAttributeReleasePolicy{EntityCategoryAttributes: everyBuiltInBundle()}
 		category := []saml.Attribute{entityAttribute(saml.EntityCategoryAttributeName, saml.EntityCategoryAnonymous)}
 		f := fixture(policy, category, requested(mailAttributeName, uriAttrNameFormat))
@@ -639,7 +650,7 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		assert.Equal(t, queryNames(response), []string{mailAttributeName})
 	})
 
-	t.Run("isRequired", func(t *testing.T) {
+	t.Run("IsRequired", func(t *testing.T) {
 		required := true
 		wanted := requested("urn:oid:2.16.840.1.113730.3.1.241", uriAttrNameFormat)
 		wanted.IsRequired = &required
@@ -661,7 +672,7 @@ func TestServeAttributeQueryReleasesByMetadata(t *testing.T) {
 		assert.Equal(t, queryNames(response), []string{mailAttributeName})
 	})
 
-	t.Run("enforced subject identifier requirement", func(t *testing.T) {
+	t.Run("EnforcedSubjectIdentifierRequirement", func(t *testing.T) {
 		f := fixture(DefaultAttributeReleasePolicy{EnforceSubjectIDRequirement: true}, anyIdentifier)
 		f.test.Config().NameIDProvider = nil
 		f.provider.subject.SubjectID = ""
@@ -711,7 +722,7 @@ func TestParseServiceProvidersMetadataInheritsEntityAttributes(t *testing.T) {
 	assert.Equal(t, conflict.SubjectIDRequirement(), saml.SubjectIDRequirementSubjectID)
 	assert.Equal(t, conflict.EntityCategories(), []string{saml.EntityCategoryAnonymous})
 
-	single, err := ParseServiceProviderMetadata(golden.Get(t, "TestMetadataExtensions_sp.xml"))
+	single, err := ParseServiceProviderMetadata(golden.Get(t, "metadata/sp_extensions.xml"))
 	require.NoError(t, err)
 	assert.Len(t, single.Extensions.EntityAttributes.Attributes, 3)
 }

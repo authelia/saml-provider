@@ -215,7 +215,7 @@ func TestSignedMetadataWithExtensionsFromAFederationIsVerified(t *testing.T) {
 	_, cert := negotiationKey()
 	verifier := &saml.MetadataVerifier{Clock: testClock{}, Certificates: []*x509.Certificate{cert}}
 
-	fixture := strings.Replace(string(golden.Get(t, "TestMetadataExtensions_sp.xml")),
+	fixture := strings.Replace(string(golden.Get(t, "metadata/sp_extensions.xml")),
 		`entityID="https://wiki.example.edu/shibboleth"`, `entityID="https://wiki.example.edu/shibboleth" ID="sp1"`, 1)
 
 	verified, err := verifier.Verify([]byte(signMetadataXML(t, fixture)))
@@ -312,7 +312,7 @@ func TestIDPMetadataPublishesTheScopeOfTheNameIDProvider(t *testing.T) {
 	assert.Equal(t, []saml.Scope{{Value: "example.com"}, {Value: "Example.NET"}}, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].Extensions.Scopes)
 
 	test.Config().MetadataInfo.Scopes = []string{"example.com"}
-	test.Config().NameIDProvider = ManagedPersistentNameIDProvider{PersistentNameIDProvider: PersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}}
+	test.Config().NameIDProvider = ManagedPersistentNameIDProvider{Secret: persistentTestSecret, Scope: "example.net"}
 	assert.Equal(t, []saml.Scope{{Value: "example.com"}, {Value: "example.net"}}, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].Extensions.Scopes)
 
 	test.Config().NameIDProvider = PersistentNameIDProvider{Secret: persistentTestSecret}
@@ -409,44 +409,44 @@ func TestMetadataInfoValidate(t *testing.T) {
 		expected string
 	}{
 		{
-			name:     "errorURL over http",
+			name:     "ErrorURLOverHTTP",
 			change:   func(info *MetadataInfo) { info.ErrorURL = "http://idp.example.com/error" },
 			expected: `MetadataInfo.ErrorURL: "http://idp.example.com/error" is not an https URL`,
 		},
 		{
-			name:     "errorURL that is relative",
+			name:     "ErrorURLThatIsRelative",
 			change:   func(info *MetadataInfo) { info.ErrorURL = "/error" },
 			expected: `MetadataInfo.ErrorURL: "/error" is not an https URL`,
 		},
 		{
-			name:     "logo over http",
+			name:     "LogoOverHTTP",
 			change:   func(info *MetadataInfo) { info.UIInfo.Logos[0].URL = "http://idp.example.com/logo.png" },
 			expected: `MetadataInfo.UIInfo.Logos[0]: "http://idp.example.com/logo.png" is neither an https URL nor a data URI`,
 		},
 		{
-			name:     "logo without a size",
+			name:     "LogoWithoutASize",
 			change:   func(info *MetadataInfo) { info.UIInfo.Logos[0].Height = 0 },
 			expected: "MetadataInfo.UIInfo.Logos[0]: the height and width must be positive",
 		},
 		{
-			name:     "display name without a language",
+			name:     "DisplayNameWithoutALanguage",
 			change:   func(info *MetadataInfo) { info.UIInfo.DisplayNames[0].Lang = "" },
 			expected: "MetadataInfo.UIInfo.DisplayNames[0]: no language",
 		},
 		{
-			name:     "display name without a value",
+			name:     "DisplayNameWithoutAValue",
 			change:   func(info *MetadataInfo) { info.UIInfo.DisplayNames[0].Value = " " },
 			expected: "MetadataInfo.UIInfo.DisplayNames[0]: no value",
 		},
 		{
-			name: "two display names in a language",
+			name: "TwoDisplayNamesInALanguage",
 			change: func(info *MetadataInfo) {
 				info.UIInfo.DisplayNames = append(info.UIInfo.DisplayNames, saml.LocalizedName{Lang: "en", Value: "Another"})
 			},
 			expected: `MetadataInfo.UIInfo.DisplayNames[1]: more than one for the language "en"`,
 		},
 		{
-			name:     "privacy statement that is not a URL",
+			name:     "PrivacyStatementThatIsNotAURL",
 			change:   func(info *MetadataInfo) { info.UIInfo.PrivacyStatementURLs[0].Value = "privacy.html" },
 			expected: `MetadataInfo.UIInfo.PrivacyStatementURLs[0]: "privacy.html" is not an absolute URL`,
 		},
@@ -463,44 +463,44 @@ func TestMetadataInfoValidate(t *testing.T) {
 			expected: "MetadataInfo.ContactPeople[0]: no name, company, email address or telephone number",
 		},
 		{
-			name: "keyword with a plus",
+			name: "KeywordWithAPlus",
 			change: func(info *MetadataInfo) {
 				info.UIInfo.Keywords = []saml.Keywords{{Lang: "en", Values: []string{"c++"}}}
 			},
 			expected: `MetadataInfo.UIInfo.Keywords[0]: the keyword "c++" contains a plus`,
 		},
 		{
-			name:     "organization URL without a language",
+			name:     "OrganizationURLWithoutALanguage",
 			change:   func(info *MetadataInfo) { info.Organization.OrganizationURLs[0].Lang = "" },
 			expected: "MetadataInfo.Organization.OrganizationURLs[0]: no language",
 		},
 		{
-			name:     "organization without a name",
+			name:     "OrganizationWithoutAName",
 			change:   func(info *MetadataInfo) { info.Organization.OrganizationNames = nil },
 			expected: "MetadataInfo.Organization: a name, a display name and a URL are required",
 		},
 		{
-			name:     "unknown contact type",
+			name:     "UnknownContactType",
 			change:   func(info *MetadataInfo) { info.ContactPeople[0].ContactType = "security" },
 			expected: `MetadataInfo.ContactPeople[0]: unknown contact type "security"`,
 		},
 		{
-			name:     "scope that is empty",
+			name:     "ScopeThatIsEmpty",
 			change:   func(info *MetadataInfo) { info.Scopes = append(info.Scopes, "") },
 			expected: `MetadataInfo.Scopes[2]: "" is not a scope`,
 		},
 		{
-			name:     "scope with whitespace",
+			name:     "ScopeWithWhitespace",
 			change:   func(info *MetadataInfo) { info.Scopes[0] = "example com" },
 			expected: `MetadataInfo.Scopes[0]: "example com" is not a scope`,
 		},
 		{
-			name:     "entity attribute without a name",
+			name:     "EntityAttributeWithoutAName",
 			change:   func(info *MetadataInfo) { info.EntityAttributes[0].Name = "" },
 			expected: "MetadataInfo.EntityAttributes[0]: no name",
 		},
 		{
-			name:     "entity attribute without a value",
+			name:     "EntityAttributeWithoutAValue",
 			change:   func(info *MetadataInfo) { info.EntityAttributes[1].Values = nil },
 			expected: `MetadataInfo.EntityAttributes[1]: no values for "http://macedir.org/entity-category-support"`,
 		},
@@ -562,7 +562,7 @@ func TestInvalidMetadataInfoIsNotServed(t *testing.T) {
 func parseExtensionsFixture(t *testing.T) *saml.EntityDescriptor {
 	t.Helper()
 
-	metadata, err := ParseServiceProviderMetadata(golden.Get(t, "TestMetadataExtensions_sp.xml"))
+	metadata, err := ParseServiceProviderMetadata(golden.Get(t, "metadata/sp_extensions.xml"))
 	require.NoError(t, err)
 
 	return metadata

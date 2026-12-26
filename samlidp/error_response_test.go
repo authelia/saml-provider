@@ -115,9 +115,10 @@ func postedResponse(t *testing.T, body string) (*etree.Document, saml.Response) 
 
 	const marker = `name="SAMLResponse" value="`
 
-	start := strings.Index(body, marker)
-	require.True(t, start >= 0, "no SAMLResponse in %q", body)
-	encoded, _, _ := strings.Cut(body[start+len(marker):], `"`)
+	_, after, ok := strings.Cut(body, marker)
+	require.True(t, ok, "no SAMLResponse in %q", body)
+
+	encoded, _, _ := strings.Cut(after, `"`)
 	buf, err := base64.StdEncoding.DecodeString(html.UnescapeString(encoded))
 	require.NoError(t, err)
 

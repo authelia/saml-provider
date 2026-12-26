@@ -28,14 +28,20 @@ import (
 )
 
 func TestSPRequiresLogoutRequestDestinationOnTheFrontChannel(t *testing.T) {
-	for binding, refused := range map[string]bool{saml.HTTPRedirectBinding: true, saml.HTTPPostBinding: true, saml.HTTPPostSimpleSignBinding: true, saml.SOAPBinding: false} {
-		t.Run(binding, func(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected bool
+	}{{name: "HTTPRedirectBinding", have: saml.HTTPRedirectBinding, expected: true}, {name: "HTTPPostBinding", have: saml.HTTPPostBinding, expected: true}, {name: "HTTPPostSimpleSignBinding", have: saml.HTTPPostSimpleSignBinding, expected: true}, {name: "SOAPBinding", have: saml.SOAPBinding, expected: false}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
 			request := idpLogoutRequest(test)
-			sent := sendLogoutRequest(t, peer, binding, withoutDestination(request))
+			sent := sendLogoutRequest(t, peer, tc.have, withoutDestination(request))
 
 			_, _, err := receiveLogoutRequest(t, test, sent, nil)
-			if !refused {
+			if !tc.expected {
 				assert.NoError(t, err)
 
 				return
@@ -44,7 +50,7 @@ func TestSPRequiresLogoutRequestDestinationOnTheFrontChannel(t *testing.T) {
 			assert.ErrorIs(t, err, saml.ErrDestinationMismatch)
 
 			spConfig(&test.SP).SloURL = url.URL{}
-			_, _, err = receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, binding, withoutDestination(idpLogoutRequest(test))), nil)
+			_, _, err = receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, tc.have, withoutDestination(idpLogoutRequest(test))), nil)
 			assert.ErrorIs(t, err, saml.ErrDestinationMismatch)
 		})
 	}
@@ -78,28 +84,31 @@ func TestSPRefusesLogoutRequestWithOneInvalidSignature(t *testing.T) {
 	otherSP := serviceProviderWithOtherKey(t, test)
 	spConfig(&other).Key, spConfig(&other).Certificate = spConfig(&otherSP).Key, spConfig(&otherSP).Certificate
 
-	for name, tc := range map[string]struct {
-		message, query *Provider
-		valid          bool
+	testCases := []struct {
+		name                   string
+		haveMessage, haveQuery *Provider
+		expected               bool
 	}{
-		"both valid":      {peer, peer, true},
-		"invalid message": {&other, peer, false},
-		"invalid query":   {peer, &other, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			request := idpLogoutRequest(test)
-			request.ID += strings.ReplaceAll(name, " ", "-")
-			require.NoError(t, tc.message.SignLogoutRequest(context.Background(), request))
+		{"BothValid", peer, peer, true},
+		{"InvalidMessage", &other, peer, false},
+		{"InvalidQuery", peer, &other, false},
+	}
 
-			signingContext, err := tc.query.defaultSigningContext(context.Background())
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			request := idpLogoutRequest(test)
+			request.ID += tc.name
+			require.NoError(t, tc.haveMessage.SignLogoutRequest(context.Background(), request))
+
+			signingContext, err := tc.haveQuery.defaultSigningContext(context.Background())
 			require.NoError(t, err)
 			u, err := samlcore.RedirectURLWithContext(request.Destination, "SAMLRequest", request.Element(), "relay", signingContext)
 			require.NoError(t, err)
 
 			_, _, err = receiveLogoutRequest(t, test, httptest.NewRequest(http.MethodGet, u.String(), nil), nil)
-			assert.Equal(t, tc.valid, err == nil, "%v", err)
+			assert.Equal(t, tc.expected, err == nil, "%v", err)
 
-			if !tc.valid {
+			if !tc.expected {
 				assert.ErrorIs(t, err, saml.ErrInvalidSignature)
 			}
 		})
@@ -107,18 +116,23 @@ func TestSPRefusesLogoutRequestWithOneInvalidSignature(t *testing.T) {
 }
 
 func TestSPRefusesLogoutRequestWithoutOneKnownIdentifier(t *testing.T) {
-	for name, identifiers := range map[string]string{
-		"BaseID":      `<saml:BaseID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"/>`,
-		"two NameIDs": `<x xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><saml:NameID>bob</saml:NameID><saml:NameID>alice</saml:NameID></x>`,
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "BaseID", have: `<saml:BaseID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"/>`},
+		{name: "TwoNameIDs", have: `<x xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><saml:NameID>bob</saml:NameID><saml:NameID>alice</saml:NameID></x>`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
 			request := idpLogoutRequest(test)
 			request.NameID = nil
 			el := request.Element()
 
 			doc := etree.NewDocument()
-			require.NoError(t, doc.ReadFromString(identifiers))
+			require.NoError(t, doc.ReadFromString(tc.have))
 
 			added := []*etree.Element{doc.Root()}
 			if doc.Root().Tag == "x" {
@@ -172,42 +186,47 @@ func TestSPReturnsTheRelayStateOfALogoutRequestExactly(t *testing.T) {
 func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 	const location = "https://idp.example.com/saml/slo/response"
 
-	for name, tc := range map[string]struct {
-		endpoints []saml.Endpoint
-		binding   string
+	testCases := []struct {
+		name     string
+		have     []saml.Endpoint
+		expected string
 	}{
-		"binding of the request": {
-			endpoints: []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.com/other"}, {Binding: saml.HTTPPostBinding, Location: logoutTestSLOURL, ResponseLocation: location}},
-			binding:   saml.HTTPPostBinding,
+		{
+			name:     "BindingOfTheRequest",
+			have:     []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.com/other"}, {Binding: saml.HTTPPostBinding, Location: logoutTestSLOURL, ResponseLocation: location}},
+			expected: saml.HTTPPostBinding,
 		},
-		"another binding": {
-			endpoints: []saml.Endpoint{{Binding: saml.SOAPBinding, Location: "https://idp.example.com/soap"}, {Binding: saml.HTTPRedirectBinding, Location: logoutTestSLOURL, ResponseLocation: location}},
-			binding:   saml.HTTPRedirectBinding,
+		{
+			name:     "AnotherBinding",
+			have:     []saml.Endpoint{{Binding: saml.SOAPBinding, Location: "https://idp.example.com/soap"}, {Binding: saml.HTTPRedirectBinding, Location: logoutTestSLOURL, ResponseLocation: location}},
+			expected: saml.HTTPRedirectBinding,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
-			spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = tc.endpoints
+			spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = tc.have
 
 			w, answered, err := receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, saml.HTTPPostBinding, idpLogoutRequest(test)), nil)
 			require.NoError(t, err)
 			require.True(t, answered)
 
-			if tc.binding == saml.HTTPPostBinding {
+			if tc.expected == saml.HTTPPostBinding {
 				assert.Contains(t, w.Body.String(), `action="`+location+`"`)
 			} else {
 				assert.True(t, strings.HasPrefix(w.Header().Get("Location"), location+"?"))
 			}
 
 			redirect, err := spRedirectLogoutResponse(context.Background(), &test.SP, "id-request", "")
-			if tc.binding == saml.HTTPRedirectBinding {
+			if tc.expected == saml.HTTPRedirectBinding {
 				require.NoError(t, err)
 				assert.True(t, strings.HasPrefix(redirect.String(), location+"?"))
 			}
 		})
 	}
 
-	t.Run("none", func(t *testing.T) {
+	t.Run("None", func(t *testing.T) {
 		test, peer := logoutReceiver(t)
 		spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = nil
 

@@ -39,10 +39,10 @@ func TestCheckServiceProviderEndpoint(t *testing.T) {
 
 func TestCheckServiceProviderBackChannelEndpoint(t *testing.T) {
 	testCases := []struct {
-		name     string
-		location string
-		insecure bool
-		ok       bool
+		name         string
+		haveLocation string
+		haveInsecure bool
+		expected     bool
 	}{
 		{"ShouldAllowHTTPS", "https://sp.example.com/slo", false, true},
 		{"ShouldAllowHTTPSLoopback", "https://127.0.0.1:8443/slo", false, true},
@@ -59,10 +59,10 @@ func TestCheckServiceProviderBackChannelEndpoint(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.insecure}}
+			idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, AllowInsecureServiceProviderEndpoints: tc.haveInsecure}}
 
-			err := idp.CheckServiceProviderBackChannelEndpoint(context.Background(), tc.location)
-			if tc.ok {
+			err := idp.CheckServiceProviderBackChannelEndpoint(context.Background(), tc.haveLocation)
+			if tc.expected {
 				assert.NoError(t, err)
 			} else {
 				assert.True(t, errors.Is(err, saml.ErrInsecureEndpoint), "error: %v", err)
@@ -74,13 +74,18 @@ func TestCheckServiceProviderBackChannelEndpoint(t *testing.T) {
 func TestIDPRefusesInsecureACS(t *testing.T) {
 	test := insecureEndpointTestIDP(t, insecureACS)
 
-	for name, attrs := range map[string]string{
-		"by url":   `AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`,
-		"by index": `AssertionConsumerServiceIndex="1"`,
-		"default":  ``,
-	} {
-		t.Run(name, func(t *testing.T) {
-			req, err := hardeningValidate(test, insecureEndpointRequest(attrs))
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "ByURL", have: `AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`},
+		{name: "ByIndex", have: `AssertionConsumerServiceIndex="1"`},
+		{name: "Default", have: ``},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := hardeningValidate(test, insecureEndpointRequest(tc.have))
 			assert.True(t, errors.Is(err, saml.ErrInsecureEndpoint), "error: %v", err)
 			assert.True(t, req.acsEndpoint == nil, "an insecure endpoint must not be selected")
 			assert.True(t, req.WriteErrorResponse(httptest.NewRecorder(), saml.ErrServerError) != nil)
@@ -92,13 +97,18 @@ func TestIDPAllowsInsecureACSWhenEnabled(t *testing.T) {
 	test := insecureEndpointTestIDP(t, insecureACS)
 	test.Config().AllowInsecureServiceProviderEndpoints = true
 
-	for name, attrs := range map[string]string{
-		"by url":   `AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`,
-		"by index": `AssertionConsumerServiceIndex="1"`,
-		"default":  ``,
-	} {
-		t.Run(name, func(t *testing.T) {
-			req, err := hardeningValidate(test, insecureEndpointRequest(attrs))
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "ByURL", have: `AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`},
+		{name: "ByIndex", have: `AssertionConsumerServiceIndex="1"`},
+		{name: "Default", have: ``},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := hardeningValidate(test, insecureEndpointRequest(tc.have))
 			require.NoError(t, err)
 			assert.Equal(t, req.acsEndpoint.Location, insecureACS.Location)
 		})
@@ -120,37 +130,37 @@ func TestIDPMixedACSEndpoints(t *testing.T) {
 	defaultInsecure.IsDefault = &isDefault
 	test := insecureEndpointTestIDP(t, defaultInsecure, secureACS)
 
-	t.Run("secure url", func(t *testing.T) {
+	t.Run("SecureURL", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceURL="https://sp.example.com/saml2/acs"`))
 		require.NoError(t, err)
 		assert.Equal(t, req.acsEndpoint.Location, secureACS.Location)
 	})
 
-	t.Run("secure index", func(t *testing.T) {
+	t.Run("SecureIndex", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceIndex="2"`))
 		require.NoError(t, err)
 		assert.Equal(t, req.acsEndpoint.Location, secureACS.Location)
 	})
 
-	t.Run("default", func(t *testing.T) {
+	t.Run("Default", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(``))
 		require.NoError(t, err)
 		assert.Equal(t, req.acsEndpoint.Location, secureACS.Location)
 	})
 
-	t.Run("insecure url", func(t *testing.T) {
+	t.Run("InsecureURL", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceURL="http://sp.example.com/saml2/acs"`))
 		assert.True(t, errors.Is(err, saml.ErrInsecureEndpoint), "error: %v", err)
 		assert.Nil(t, req.acsEndpoint)
 	})
 
-	t.Run("insecure index", func(t *testing.T) {
+	t.Run("InsecureIndex", func(t *testing.T) {
 		req, err := hardeningValidate(test, insecureEndpointRequest(`AssertionConsumerServiceIndex="1"`))
 		assert.True(t, errors.Is(err, saml.ErrInsecureEndpoint), "error: %v", err)
 		assert.Nil(t, req.acsEndpoint)
 	})
 
-	t.Run("enabled default", func(t *testing.T) {
+	t.Run("EnabledDefault", func(t *testing.T) {
 		test.Config().AllowInsecureServiceProviderEndpoints = true
 
 		t.Cleanup(func() { test.Config().AllowInsecureServiceProviderEndpoints = false })
@@ -165,7 +175,7 @@ func TestIDPServeSSORefusesInsecureACS(t *testing.T) {
 	test := insecureEndpointTestIDP(t, insecureACS)
 	test.Config().SessionProvider = &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *AuthnRequest) *saml.Session {
-			t.Error("request must be rejected before the session is looked up")
+			assert.Fail(t, "request must be rejected before the session is looked up")
 			return nil
 		},
 	}
@@ -189,7 +199,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 		return &saml.Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice"}
 	}
 
-	t.Run("refused", func(t *testing.T) {
+	t.Run("Refused", func(t *testing.T) {
 		test := insecureEndpointTestIDP(t, insecureACS)
 		useSessionProvider(&test.IDP, &mockSessionProvider{GetSessionFunc: session})
 		test.Config().AssertionMaker = refusingAssertionMaker{t}
@@ -201,7 +211,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 		assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 	})
 
-	t.Run("secure endpoint chosen", func(t *testing.T) {
+	t.Run("SecureEndpointChosen", func(t *testing.T) {
 		test := insecureEndpointTestIDP(t, insecureACS, secureACS)
 		useSessionProvider(&test.IDP, &mockSessionProvider{GetSessionFunc: session})
 
@@ -212,7 +222,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 		assert.Contains(t, w.Body.String(), `action="https://sp.example.com/saml2/acs"`)
 	})
 
-	t.Run("enabled", func(t *testing.T) {
+	t.Run("Enabled", func(t *testing.T) {
 		test := insecureEndpointTestIDP(t, insecureACS)
 		test.Config().AllowInsecureServiceProviderEndpoints = true
 		useSessionProvider(&test.IDP, &mockSessionProvider{GetSessionFunc: session})
@@ -266,6 +276,6 @@ func insecureEndpointRequest(acsAttrs string) []byte {
 type refusingAssertionMaker struct{ t *testing.T }
 
 func (m refusingAssertionMaker) MakeAssertion(context.Context, *AuthnRequest, *saml.Session) error {
-	m.t.Error("no assertion must be made for an insecure endpoint")
+	assert.Fail(m.t, "no assertion must be made for an insecure endpoint")
 	return errors.New("refused")
 }

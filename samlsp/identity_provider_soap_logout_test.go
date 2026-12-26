@@ -108,7 +108,7 @@ func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *saml.Logout
 	message := samlcore.DetachSOAPBodyChild(body.ChildElements()[0])
 	assert.Equal(t, message.Tag, "LogoutResponse")
 
-	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &saml.LogoutResponse{}

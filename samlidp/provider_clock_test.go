@@ -58,29 +58,32 @@ func TestIdentityProvidersVerifyAtTheirOwnTime(t *testing.T) {
 
 	useServiceProviderCertificate(test, certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Minute)))
 
-	for name, tc := range map[string]struct {
-		clock  saml.Clock
-		ignore bool
-		err    string
+	testCases := []struct {
+		name       string
+		haveClock  saml.Clock
+		haveIgnore bool
+		expected   string
 	}{
-		"current":             {clock: saml.FixedClock(now)},
-		"certificate expired": {clock: saml.FixedClock(now.Add(time.Minute + time.Second)), err: "signature"},
-		"request expired":     {clock: saml.FixedClock(now.Add(time.Hour)), ignore: true, err: "expired"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Current", haveClock: saml.FixedClock(now)},
+		{name: "CertificateExpired", haveClock: saml.FixedClock(now.Add(time.Minute + time.Second)), expected: "signature"},
+		{name: "RequestExpired", haveClock: saml.FixedClock(now.Add(time.Hour)), haveIgnore: true, expected: "expired"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			at := *test
-			at.Config().Clock = tc.clock
-			at.Config().IgnoreSigningCertificateValidityPeriod = tc.ignore
+			at.Config().Clock = tc.haveClock
+			at.Config().IgnoreSigningCertificateValidityPeriod = tc.haveIgnore
 			at.Store().ReplayStore = saml.NewMemoryReplayStore(0)
 
 			err := validateURL(t, &at, u.String())
-			if tc.err == "" {
+			if tc.expected == "" {
 				assert.NoError(t, err)
 
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }
@@ -112,21 +115,26 @@ func TestProviderWithoutAClockUsesTheTimeOfTheSystem(t *testing.T) {
 }
 
 func TestServiceProviderInThePastRefusesAReplay(t *testing.T) {
-	for name, store := range map[string]saml.ReplayStore{
-		"default store": nil,
-		"store with the clock of the provider": func() saml.ReplayStore {
+	testCases := []struct {
+		name string
+		have saml.ReplayStore
+	}{
+		{name: "DefaultStore", have: nil},
+		{name: "StoreWithTheClockOfTheProvider", have: func() saml.ReplayStore {
 			store := saml.NewMemoryReplayStore(0)
 			store.Clock = testClock{}
 
 			return store
-		}(),
-	} {
-		t.Run(name, func(t *testing.T) {
+		}()},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, body := signedResponseForSP(t)
 
 			sp := samlsp.Provider{Store: &samlsp.Store{
 				IDPMetadata: spStore(&test.SP).IDPMetadata,
-				ReplayStore: store,
+				ReplayStore: tc.have,
 			}, Config: &samlsp.Config{
 				Clock:                                  saml.FixedClock(testNow()),
 				Key:                                    spConfig(&test.SP).Key,
@@ -189,24 +197,27 @@ func TestMaxIssueDelayIsSetForEachServiceProvider(t *testing.T) {
 }
 
 func TestMaxIssueDelayIsSetForEachIdentityProvider(t *testing.T) {
-	for name, tc := range map[string]struct {
-		delay time.Duration
-		age   time.Duration
-		ok    bool
+	testCases := []struct {
+		name      string
+		haveDelay time.Duration
+		haveAge   time.Duration
+		expected  bool
 	}{
-		"default, within":  {age: saml.DefaultMaxIssueDelay - time.Second, ok: true},
-		"default, after":   {age: saml.DefaultMaxIssueDelay + time.Second},
-		"shorter, after":   {delay: 10 * time.Second, age: 20 * time.Second},
-		"longer, within":   {delay: 10 * time.Minute, age: 9 * time.Minute, ok: true},
-		"negative refuses": {delay: -time.Second},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "DefaultWithin", haveAge: saml.DefaultMaxIssueDelay - time.Second, expected: true},
+		{name: "DefaultAfter", haveAge: saml.DefaultMaxIssueDelay + time.Second},
+		{name: "ShorterAfter", haveDelay: 10 * time.Second, haveAge: 20 * time.Second},
+		{name: "LongerWithin", haveDelay: 10 * time.Minute, haveAge: 9 * time.Minute, expected: true},
+		{name: "NegativeRefuses", haveDelay: -time.Second},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().MaxClockSkew = -1
-			test.Config().MaxIssueDelay = tc.delay
+			test.Config().MaxIssueDelay = tc.haveDelay
 
-			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(-tc.age), hardeningIssuer))
-			if tc.ok {
+			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(-tc.haveAge), hardeningIssuer))
+			if tc.expected {
 				assert.NoError(t, err)
 
 				return

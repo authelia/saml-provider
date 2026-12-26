@@ -10,8 +10,22 @@ import (
 	"authelia.com/provider/saml"
 )
 
-// foreignAttributes returns the attributes that would each set a field of the metadata if an attribute was read
-// without regard to its namespace: one of another namespace, and a declaration of a prefix with that name.
+func TestMetadataAttributesOfAnotherNamespaceAreNotRead(t *testing.T) {
+	want, err := ParseServiceProviderMetadata([]byte(qualifiedServiceProvider(false)))
+	require.NoError(t, err)
+
+	have, err := ParseServiceProviderMetadata([]byte(qualifiedServiceProvider(true)))
+	require.NoError(t, err)
+
+	assert.Equal(t, want, have)
+
+	assert.Equal(t, "https://sp.example.com", have.EntityID)
+	assert.Equal(t, saml.REFEDSSecurityContactType, have.ContactPeople[0].REFEDSContactType)
+	assert.Equal(t, "en", have.Extensions.UIInfo.Logos[0].Lang)
+	assert.Equal(t, "encryption", have.SPSSODescriptors[0].KeyDescriptors[0].Use)
+	assert.True(t, *have.SPSSODescriptors[0].AttributeConsumingServices[0].RequestedAttributes[0].IsRequired)
+}
+
 func foreignAttributes(value string, names ...string) string {
 	var b strings.Builder
 
@@ -62,21 +76,4 @@ func qualifiedServiceProvider(foreign bool) string {
 		f("technical", "contactType") + `/>` +
 		`<AdditionalMetadataLocation namespace="urn:namespace"` + f("urn:evil", "namespace") + `>https://sp.example.com/more</AdditionalMetadataLocation>` +
 		`</EntityDescriptor>`
-}
-
-func TestMetadataAttributesOfAnotherNamespaceAreNotRead(t *testing.T) {
-	want, err := ParseServiceProviderMetadata([]byte(qualifiedServiceProvider(false)))
-	require.NoError(t, err)
-
-	have, err := ParseServiceProviderMetadata([]byte(qualifiedServiceProvider(true)))
-	require.NoError(t, err)
-
-	assert.Equal(t, want, have)
-
-	// What is compared must have been read at all.
-	assert.Equal(t, "https://sp.example.com", have.EntityID)
-	assert.Equal(t, saml.REFEDSSecurityContactType, have.ContactPeople[0].REFEDSContactType)
-	assert.Equal(t, "en", have.Extensions.UIInfo.Logos[0].Lang)
-	assert.Equal(t, "encryption", have.SPSSODescriptors[0].KeyDescriptors[0].Use)
-	assert.True(t, *have.SPSSODescriptors[0].AttributeConsumingServices[0].RequestedAttributes[0].IsRequired)
 }

@@ -50,7 +50,7 @@ func TestIdpAuthnRequestReturnsWhatEachStageMade(t *testing.T) {
 			req := &AuthnRequest{
 				Now:           testNow(),
 				IDP:           &test.IDP,
-				RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
+				RequestBuffer: golden.Get(t, "idp/make_response_request.xml"),
 			}
 			req.HTTPRequest, _ = http.NewRequest(http.MethodPost, "http://idp.example.com/saml/sso", nil)
 
@@ -110,7 +110,7 @@ func TestIdpAuthnRequestWithoutValidateIsNotAnswered(t *testing.T) {
 			req := &AuthnRequest{
 				Now:           testNow(),
 				IDP:           &test.IDP,
-				RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
+				RequestBuffer: golden.Get(t, "idp/make_response_request.xml"),
 				Assertion:     &saml.Assertion{},
 			}
 			req.HTTPRequest, _ = http.NewRequest(http.MethodPost, "http://idp.example.com/saml/sso", nil)

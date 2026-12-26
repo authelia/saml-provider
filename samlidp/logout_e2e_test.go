@@ -132,13 +132,18 @@ func TestStartLogoutWithResultHandlerAllowsEmptyReturnURL(t *testing.T) {
 }
 
 func TestStartLogoutWritesNothingWhenItCannotBegin(t *testing.T) {
-	for name, fail := range map[string]func(*propagationSessionProvider){
-		"participants": func(p *propagationSessionProvider) { p.participantsErr = errors.New("storage unavailable") },
-		"save":         func(p *propagationSessionProvider) { p.saveErr = errors.New("storage unavailable") },
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(*propagationSessionProvider)
+	}{
+		{name: "Participants", have: func(p *propagationSessionProvider) { p.participantsErr = errors.New("storage unavailable") }},
+		{name: "Save", have: func(p *propagationSessionProvider) { p.saveErr = errors.New("storage unavailable") }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newPropagationFixture(t)
-			fail(f.provider)
+			tc.have(f.provider)
 
 			w := httptest.NewRecorder()
 			err := f.test.IDP.StartLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), f.session, propagationReturnURL)
@@ -154,13 +159,18 @@ func TestStartLogoutWritesNothingWhenItCannotBegin(t *testing.T) {
 }
 
 func TestStartLogoutCannotBeginAndTerminationFails(t *testing.T) {
-	for name, fail := range map[string]func(*propagationSessionProvider){
-		"participants": func(p *propagationSessionProvider) { p.participantsErr = errors.New("storage unavailable") },
-		"save":         func(p *propagationSessionProvider) { p.saveErr = errors.New("storage unavailable") },
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(*propagationSessionProvider)
+	}{
+		{name: "Participants", have: func(p *propagationSessionProvider) { p.participantsErr = errors.New("storage unavailable") }},
+		{name: "Save", have: func(p *propagationSessionProvider) { p.saveErr = errors.New("storage unavailable") }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newPropagationFixture(t)
-			fail(f.provider)
+			tc.have(f.provider)
 			f.provider.terminateErr = errors.New("session store down")
 
 			w := httptest.NewRecorder()
@@ -428,13 +438,18 @@ func TestServeSLOResponsePost(t *testing.T) {
 }
 
 func TestServeSLOEndsSessionWhenPropagationCannotBegin(t *testing.T) {
-	for name, fail := range map[string]func(*propagationSessionProvider){
-		"participants": func(p *propagationSessionProvider) { p.participantsErr = errors.New("storage unavailable") },
-		"save":         func(p *propagationSessionProvider) { p.saveErr = errors.New("storage unavailable") },
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(*propagationSessionProvider)
+	}{
+		{name: "Participants", have: func(p *propagationSessionProvider) { p.participantsErr = errors.New("storage unavailable") }},
+		{name: "Save", have: func(p *propagationSessionProvider) { p.saveErr = errors.New("storage unavailable") }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newPropagationFixture(t)
-			fail(f.provider)
+			tc.have(f.provider)
 
 			w, id := f.serveSLOFromA(t)
 

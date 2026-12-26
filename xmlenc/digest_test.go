@@ -32,23 +32,27 @@ func TestDefaultEncryptersDoNotUseLegacyDigestIdentifiers(t *testing.T) {
 
 func TestEncryptWritesLegacyDigestIdentifiersOnRequest(t *testing.T) {
 	key, cert := newDigestTestKey(t)
-	for _, tc := range []struct {
-		digest     DigestMethod
-		identifier string
+
+	testCases := []struct {
+		name     string
+		have     DigestMethod
+		expected string
 	}{
-		{LegacySHA256, "http://www.w3.org/2000/09/xmldsig#sha256"},
-		{LegacySHA512, "http://www.w3.org/2000/09/xmldsig#sha512"},
-	} {
-		t.Run(tc.identifier, func(t *testing.T) {
+		{"SHA256", LegacySHA256, "http://www.w3.org/2000/09/xmldsig#sha256"},
+		{"SHA512", LegacySHA512, "http://www.w3.org/2000/09/xmldsig#sha512"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			encrypter := OAEP()
 			encrypter.BlockCipher = AES128GCM
-			encrypter.DigestMethod = tc.digest
+			encrypter.DigestMethod = tc.have
 			el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 			require.NoError(t, err)
 
 			digestEl := el.FindElement("./KeyInfo/EncryptedKey/EncryptionMethod/DigestMethod")
 			require.NotNil(t, digestEl)
-			assert.Equal(t, tc.identifier, digestEl.SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expected, digestEl.SelectAttrValue("Algorithm", ""))
 
 			plaintext, err := Decrypt(key, el)
 			require.NoError(t, err)
@@ -60,35 +64,37 @@ func TestEncryptWritesLegacyDigestIdentifiersOnRequest(t *testing.T) {
 func TestDecryptDigestIdentifiers(t *testing.T) {
 	key, cert := newDigestTestKey(t)
 
-	for _, tc := range []struct {
-		name       string
-		digest     DigestMethod
-		identifier string
-		err        string
+	testCases := []struct {
+		name           string
+		haveDigest     DigestMethod
+		haveIdentifier string
+		expected       string
 	}{
-		{"standard sha256", SHA256, "http://www.w3.org/2001/04/xmlenc#sha256", ""},
-		{"xml signature sha384", SHA384, "http://www.w3.org/2001/04/xmldsig-more#sha384", ""},
-		{"xml encryption sha384", SHA384, "http://www.w3.org/2001/04/xmlenc#sha384", ""},
-		{"standard sha512", SHA512, "http://www.w3.org/2001/04/xmlenc#sha512", ""},
-		{"standard ripemd160", RIPEMD160, "http://www.w3.org/2001/04/xmlenc#ripemd160", ""},
-		{"legacy sha256", SHA256, "http://www.w3.org/2000/09/xmldsig#sha256", ""},
-		{"legacy sha512", SHA512, "http://www.w3.org/2000/09/xmldsig#sha512", ""},
-		{"nonstandard ripemd160", RIPEMD160, "http://www.w3.org/2000/09/xmldsig#ripemd160", "algorithm is not implemented"},
-	} {
+		{"StandardSHA256", SHA256, "http://www.w3.org/2001/04/xmlenc#sha256", ""},
+		{"XMLSignatureSHA384", SHA384, "http://www.w3.org/2001/04/xmldsig-more#sha384", ""},
+		{"XMLEncryptionSHA384", SHA384, "http://www.w3.org/2001/04/xmlenc#sha384", ""},
+		{"StandardSHA512", SHA512, "http://www.w3.org/2001/04/xmlenc#sha512", ""},
+		{"StandardRipemd160", RIPEMD160, "http://www.w3.org/2001/04/xmlenc#ripemd160", ""},
+		{"LegacySHA256", SHA256, "http://www.w3.org/2000/09/xmldsig#sha256", ""},
+		{"LegacySHA512", SHA512, "http://www.w3.org/2000/09/xmldsig#sha512", ""},
+		{"NonstandardRipemd160", RIPEMD160, "http://www.w3.org/2000/09/xmldsig#ripemd160", "algorithm is not implemented"},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			encrypter := OAEP()
 			encrypter.BlockCipher = AES128GCM
-			encrypter.DigestMethod = tc.digest
+			encrypter.DigestMethod = tc.haveDigest
 			el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 			require.NoError(t, err)
 
 			digestEl := el.FindElement("./KeyInfo/EncryptedKey/EncryptionMethod/DigestMethod")
 			require.NotNil(t, digestEl)
-			digestEl.SelectAttr("Algorithm").Value = tc.identifier
+			digestEl.SelectAttr("Algorithm").Value = tc.haveIdentifier
 
 			plaintext, err := Decrypt(key, el)
-			if tc.err != "" {
-				assert.ErrorContains(t, err, tc.err)
+			if tc.expected != "" {
+				assert.ErrorContains(t, err, tc.expected)
 				return
 			}
 

@@ -110,14 +110,19 @@ func TestIdentityProviderStoreWithoutServiceProviderProvider(t *testing.T) {
 }
 
 func TestRegisteredServiceProviderWithoutMetadataIsUnknown(t *testing.T) {
-	for name, registered := range map[string]saml.RegisteredServiceProvider{
-		"nil":                nil,
-		"nil metadata":       &registeredTestServiceProvider{},
-		"nil entity pointer": (*saml.EntityDescriptor)(nil),
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have saml.RegisteredServiceProvider
+	}{
+		{name: "Nil", have: nil},
+		{name: "NilMetadata", have: &registeredTestServiceProvider{}},
+		{name: "NilEntityPointer", have: (*saml.EntityDescriptor)(nil)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			idp := New(&Store{ServiceProviderProvider: &mockServiceProviderProvider{
-				GetServiceProviderFunc: func(context.Context, string) (saml.RegisteredServiceProvider, error) { return registered, nil },
+				GetServiceProviderFunc: func(context.Context, string) (saml.RegisteredServiceProvider, error) { return tc.have, nil },
 			}}, &Config{Clock: testClock{}})
 
 			_, err := idp.serviceProvider(httptest.NewRequest(http.MethodGet, "/", nil), "https://sp.example.com")

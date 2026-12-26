@@ -19,19 +19,22 @@ import (
 )
 
 func TestAuthnRequestIssuerFormat(t *testing.T) {
-	for name, tc := range map[string]struct {
-		format string
-		err    string
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
 	}{
-		"omitted":       {format: ""},
-		"entity":        {format: string(saml.EntityNameIDFormat)},
-		"padded":        {format: " " + string(saml.EntityNameIDFormat) + "\n"},
-		"unspecified":   {format: string(saml.UnspecifiedNameIDFormat), err: "an issuer which is not of the entity format"},
-		"email address": {format: string(saml.EmailAddressNameIDFormat), err: "an issuer which is not of the entity format"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Omitted", have: ""},
+		{name: "Entity", have: string(saml.EntityNameIDFormat)},
+		{name: "Padded", have: " " + string(saml.EntityNameIDFormat) + "\n"},
+		{name: "Unspecified", have: string(saml.UnspecifiedNameIDFormat), expected: "an issuer which is not of the entity format"},
+		{name: "EmailAddress", have: string(saml.EmailAddressNameIDFormat), expected: "an issuer which is not of the entity format"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
-			body := signedPostBody(t, &test.SP, func(request *saml.AuthnRequest) { request.Issuer.Format = tc.format })
+			body := signedPostBody(t, &test.SP, func(request *saml.AuthnRequest) { request.Issuer.Format = tc.have })
 			form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
 
 			r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
@@ -41,14 +44,14 @@ func TestAuthnRequestIssuerFormat(t *testing.T) {
 			require.NoError(t, err)
 
 			err = req.Validate()
-			if tc.err == "" {
+			if tc.expected == "" {
 				require.NoError(t, err)
 
 				return
 			}
 
 			require.ErrorIs(t, err, saml.ErrMalformedRequest)
-			assert.Contains(t, saml.ToStatusError(err).Debug(), tc.err)
+			assert.Contains(t, saml.ToStatusError(err).Debug(), tc.expected)
 		})
 	}
 }

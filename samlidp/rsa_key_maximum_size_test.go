@@ -27,8 +27,8 @@ func TestMaximumRSAKeySize(t *testing.T) {
 	}
 
 	keyValueMetadataOf := func(bits int) *saml.EntityDescriptor {
-		descriptor := saml.SPSSODescriptor{}
-		descriptor.KeyDescriptors = []saml.KeyDescriptor{{Use: "signing", KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{saml.NewRSAKeyValue(testcert.RSAPublicKeyOfSize(bits))}}}}
+		descriptor := saml.SPSSODescriptor{
+			KeyDescriptors: []saml.KeyDescriptor{{Use: "signing", KeyInfo: saml.KeyInfo{KeyValues: []saml.KeyValue{saml.NewRSAKeyValue(testcert.RSAPublicKeyOfSize(bits))}}}}}
 
 		return &saml.EntityDescriptor{SPSSODescriptors: []saml.SPSSODescriptor{descriptor}}
 	}

@@ -503,13 +503,9 @@ func (idp *Provider) metadata(ctx context.Context, keys []saml.SigningKey) *saml
 		CacheDuration: newXSDDuration(validDuration),
 		IDPSSODescriptors: []saml.IDPSSODescriptor{
 			{
-				SSODescriptor: saml.SSODescriptor{
-					RoleDescriptor: saml.RoleDescriptor{
-						ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-						KeyDescriptors:             keyDescriptors,
-					},
-					NameIDFormats: nameIDFormats,
-				},
+				ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+				KeyDescriptors:             keyDescriptors,
+				NameIDFormats:              nameIDFormats,
 				SingleSignOnServices: []saml.Endpoint{
 					{
 						Binding:  saml.HTTPRedirectBinding,
@@ -3314,7 +3310,7 @@ func (req *AuthnRequest) serviceProviderAcceptsEncryption() bool {
 // unmarshalEtreeHack parses `el` and sets values in the structure `v`.
 //
 // This is a hack -- it first serializes the element, then uses [xml.Unmarshal].
-func unmarshalEtreeHack(el *etree.Element, v interface{}) error {
+func unmarshalEtreeHack(el *etree.Element, v any) error {
 	doc := etree.NewDocument()
 	doc.SetRoot(el)
 

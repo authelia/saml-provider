@@ -21,41 +21,44 @@ func TestProtocolExtensionsCheck(t *testing.T) {
 	assert.NoError(t, checkProtocolExtensions(none))
 	assert.NoError(t, checkProtocolExtensions(extensionsTestValue()))
 
-	for name, tc := range map[string]struct {
-		extensions *saml.ProtocolExtensions
-		err        string
+	testCases := []struct {
+		name     string
+		have     *saml.ProtocolExtensions
+		expected string
 	}{
-		"empty":               {&saml.ProtocolExtensions{}, "at least one element"},
-		"no namespace":        {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Local: "Hint"}}}}, "in no namespace"},
-		"assertion namespace": {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: samlcore.SamlAssertionNS, Local: "Hint"}}}}, "SAML namespace"},
-		"protocol namespace":  {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: xmlutil.SAMLProtocolNS, Local: "Hint"}}}}, "SAML namespace"},
-		"empty name":          {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace}}}}, "not a valid XML name"},
-		"invalid name":        {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "1Hint"}}}}, "not a valid XML name"},
-		"invalid UTF-8 name":  {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "\xff"}}}}, "not a valid XML name"},
-		"invalid UTF-8 child name": {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
+		{"Empty", &saml.ProtocolExtensions{}, "at least one element"},
+		{"NoNamespace", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Local: "Hint"}}}}, "in no namespace"},
+		{"AssertionNamespace", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: samlcore.SamlAssertionNS, Local: "Hint"}}}}, "SAML namespace"},
+		{"ProtocolNamespace", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: xmlutil.SAMLProtocolNS, Local: "Hint"}}}}, "SAML namespace"},
+		{"EmptyName", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace}}}}, "not a valid XML name"},
+		{"InvalidName", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "1Hint"}}}}, "not a valid XML name"},
+		{"InvalidUTF8Name", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "\xff"}}}}, "not a valid XML name"},
+		{"InvalidUTF8ChildName", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
 			XMLName:  xml.Name{Space: extensionsTestNamespace, Local: "Hint"},
 			Children: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Va\xfflue"}}},
 		}}}, "not a valid XML name"},
-		"invalid UTF-8 attribute name": {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
+		{"InvalidUTF8AttributeName", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
 			XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Hint"},
 			Attrs:   []xml.Attr{{Name: xml.Name{Local: "\xff"}, Value: "c"}},
 		}}}, "not a valid XML name"},
-		"prefixed name": {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "x:Hint"}}}}, "not a valid XML name"},
-		"invalid child name": {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
+		{"PrefixedName", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "x:Hint"}}}}, "not a valid XML name"},
+		{"InvalidChildName", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
 			XMLName:  xml.Name{Space: extensionsTestNamespace, Local: "Hint"},
 			Children: []saml.ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Va lue"}}},
 		}}}, `"Va lue" is not a valid XML name`},
-		"invalid attribute name": {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
+		{"InvalidAttributeName", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
 			XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Hint"},
 			Attrs:   []xml.Attr{{Name: xml.Name{Local: "a=b"}, Value: "c"}},
 		}}}, "not a valid XML name"},
-		"namespace declaration": {&saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
+		{"NamespaceDeclaration", &saml.ProtocolExtensions{Elements: []saml.ExtensionElement{{
 			XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Hint"},
 			Attrs:   []xml.Attr{{Name: xml.Name{Local: "xmlns"}, Value: "urn:example:other"}},
 		}}}, "namespace declaration"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			assert.ErrorContains(t, checkProtocolExtensions(tc.extensions), tc.err)
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.ErrorContains(t, checkProtocolExtensions(tc.have), tc.expected)
 		})
 	}
 }

@@ -24,27 +24,29 @@ func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 	plaintext := []byte(`<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-a" Version="2.0"/>`)
 	encrypted := encryptedAssertionTo(t, spConfig(sp).Certificate, plaintext)
 
-	for _, tc := range []struct {
-		name    string
-		content []string
-		count   string
+	testCases := []struct {
+		name     string
+		have     []string
+		expected string
 	}{
-		{"two encrypted assertions", []string{encrypted, encrypted}, "2"},
-		{"an assertion and an encrypted assertion", []string{unsignedResponseAssertion, encrypted}, "2"},
-		{"two assertions", []string{unsignedResponseAssertion, unsignedResponseAssertion}, "2"},
-		{"many encrypted assertions", []string{encrypted, encrypted, encrypted, encrypted, encrypted}, "5"},
-	} {
+		{"TwoEncryptedAssertions", []string{encrypted, encrypted}, "2"},
+		{"AnAssertionAndAnEncryptedAssertion", []string{unsignedResponseAssertion, encrypted}, "2"},
+		{"TwoAssertions", []string{unsignedResponseAssertion, unsignedResponseAssertion}, "2"},
+		{"ManyEncryptedAssertions", []string{encrypted, encrypted, encrypted, encrypted, encrypted}, "5"},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			decryptions.Store(0)
 
-			_, err := sp.ParseXMLResponse(context.Background(), unsignedResponseWith(t, sp, tc.content...), []string{"id-1"}, spConfig(sp).AcsURL)
+			_, err := sp.ParseXMLResponse(context.Background(), unsignedResponseWith(t, sp, tc.have...), []string{"id-1"}, spConfig(sp).AcsURL)
 			require.Error(t, err)
-			assert.EqualError(t, privateError(err), unsignedResponseAssertionsError+tc.count)
+			assert.EqualError(t, privateError(err), unsignedResponseAssertionsError+tc.expected)
 			assert.Equal(t, int32(0), decryptions.Load())
 		})
 	}
 
-	t.Run("one encrypted assertion", func(t *testing.T) {
+	t.Run("OneEncryptedAssertion", func(t *testing.T) {
 		decryptions.Store(0)
 
 		_, err := sp.ParseXMLResponse(context.Background(), unsignedResponseWith(t, sp, encrypted), []string{"id-1"}, spConfig(sp).AcsURL)

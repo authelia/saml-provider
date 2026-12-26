@@ -133,7 +133,7 @@ func TestMetadataRefusedOverXMLLimits(t *testing.T) {
 		t.Run(m.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 
-			t.Run("service providers", func(t *testing.T) {
+			t.Run("ServiceProviders", func(t *testing.T) {
 				metadata, err := xml.Marshal(test.SP.Metadata(context.Background()))
 				require.NoError(t, err)
 
@@ -141,7 +141,7 @@ func TestMetadataRefusedOverXMLLimits(t *testing.T) {
 				assert.ErrorIs(t, err, m.err)
 			})
 
-			t.Run("verifier", func(t *testing.T) {
+			t.Run("Verifier", func(t *testing.T) {
 				signed, err := test.IDP.SignedMetadata(context.Background())
 				require.NoError(t, err)
 

@@ -20,13 +20,6 @@ import (
 	"authelia.com/provider/saml/internal/testcert"
 )
 
-// signingKeyEnforcerFunc is a SigningKeyEnforcer that calls a function.
-type signingKeyEnforcerFunc func(serviceProvider *saml.EntityDescriptor, key ServiceProviderSigningKey) error
-
-func (f signingKeyEnforcerFunc) EnforceSigningKey(_ context.Context, serviceProvider *saml.EntityDescriptor, key ServiceProviderSigningKey) error {
-	return f(serviceProvider, key)
-}
-
 func TestDefaultSigningKeyEnforcer(t *testing.T) {
 	rsaKey := func(bits uint) crypto.PublicKey {
 		return &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), bits-1), E: 65537}
@@ -35,10 +28,10 @@ func TestDefaultSigningKeyEnforcer(t *testing.T) {
 	ecKey := func(curve elliptic.Curve) crypto.PublicKey { return testcert.ECDSA(t, curve).Public() }
 
 	testCases := []struct {
-		name     string
-		enforcer DefaultSigningKeyEnforcer
-		key      crypto.PublicKey
-		err      string
+		name         string
+		haveEnforcer DefaultSigningKeyEnforcer
+		haveKey      crypto.PublicKey
+		expected     string
 	}{
 		{"ShouldRefuseRSA1024", DefaultSigningKeyEnforcer{}, rsaKey(1024), "the RSA key is 1024-bit, shorter than the minimum of 2048 bits"},
 		{"ShouldRefuseRSA2047", DefaultSigningKeyEnforcer{}, rsaKey(2047), "the RSA key is 2047-bit, shorter than the minimum of 2048 bits"},
@@ -56,35 +49,37 @@ func TestDefaultSigningKeyEnforcer(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.enforcer.EnforceSigningKey(t.Context(), nil, ServiceProviderSigningKey{PublicKey: tc.key})
-			if tc.err == "" {
+			err := tc.haveEnforcer.EnforceSigningKey(t.Context(), nil, ServiceProviderSigningKey{PublicKey: tc.haveKey})
+			if tc.expected == "" {
 				assert.NoError(t, err)
 			} else {
-				assert.ErrorContains(t, err, tc.err)
+				assert.ErrorContains(t, err, tc.expected)
 			}
 		})
 	}
 }
 
-// The key of the service provider of the fixtures has 1024 bits.
 func TestIDPRefusesWeakSigningKeyOfServiceProvider(t *testing.T) {
 	const refusal = "refusing a signing key in the metadata: the RSA key is 1024-bit, shorter than the minimum of 2048 bits"
 
-	for name, send := range map[string]func(t *testing.T, test *IdentityProviderTest) error{
-		"HTTP-Redirect": func(t *testing.T, test *IdentityProviderTest) error {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, test *IdentityProviderTest) error
+	}{
+		{name: "HTTPRedirect", have: func(t *testing.T, test *IdentityProviderTest) error {
 			return validateURL(t, test, signedRedirectURL(t, test).String())
-		},
-		"HTTP-POST": func(t *testing.T, test *IdentityProviderTest) error {
+		}},
+		{name: "HTTPPOST", have: func(t *testing.T, test *IdentityProviderTest) error {
 			return validatePost(t, test, signedPostBody(t, &test.SP, nil))
-		},
-		"HTTP-POST-SimpleSign": func(t *testing.T, test *IdentityProviderTest) error {
+		}},
+		{name: "HTTPPOSTSimpleSign", have: func(t *testing.T, test *IdentityProviderTest) error {
 			form := simpleSignedForm(t, &test.SP, "SAMLRequest", simpleSignAuthnRequest(t, test, nil), "")
 			req, err := NewAuthnRequest(&test.IDP, postForm(signatureTestSSOURL, form))
 			require.NoError(t, err)
 
 			return req.Validate()
-		},
-		"SOAP": func(t *testing.T, test *IdentityProviderTest) error {
+		}},
+		{name: "SOAP", have: func(t *testing.T, test *IdentityProviderTest) error {
 			el, _ := soapLogoutRequestElement(t, &test.SP, nil)
 			doc := etree.NewDocument()
 			doc.SetRoot(el)
@@ -95,29 +90,30 @@ func TestIDPRefusesWeakSigningKeyOfServiceProvider(t *testing.T) {
 			_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), spConfig(&test.SP).MetadataURL.String())
 
 			return err
-		},
-		"HTTP-POST with a ds:KeyValue": func(t *testing.T, test *IdentityProviderTest) error {
+		}},
+		{name: "HTTPPOSTWithADsKeyValue", have: func(t *testing.T, test *IdentityProviderTest) error {
 			useServiceProviderMetadata(test, signingKeyValueMetadata(t, &test.SP, saml.KeyInfo{KeyValues: []saml.KeyValue{saml.NewRSAKeyValue(&test.SPKey.PublicKey)}}))
 
 			return validatePost(t, test, signedPostBody(t, &test.SP, nil))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := signatureTestIDP(t)
 			test.Config().SigningKeyEnforcer = nil
 
-			err := send(t, test)
+			err := tc.have(t, test)
 			require.ErrorIs(t, err, saml.ErrInvalidSignature)
 			assert.Contains(t, errorDebug(err), refusal)
 
 			test = signatureTestIDP(t)
 			test.Config().SigningKeyEnforcer = DefaultSigningKeyEnforcer{MinimumRSAKeySize: 1024}
-			assert.NoError(t, send(t, test))
+			assert.NoError(t, tc.have(t, test))
 		})
 	}
 }
 
-// Whether a request must be signed is not changed by the key: one that isn't signed doesn't use it.
 func TestIDPAcceptsUnsignedRequestFromServiceProviderWithWeakKey(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.Config().SigningKeyEnforcer = nil
@@ -127,7 +123,6 @@ func TestIDPAcceptsUnsignedRequestFromServiceProviderWithWeakKey(t *testing.T) {
 	assert.NoError(t, validateURL(t, test, signedRedirectURL(t, test).String()))
 }
 
-// A weak key that the metadata still has doesn't stop the service provider from using another.
 func TestIDPTriesTheOtherSigningKeysOfServiceProvider(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.Config().SigningKeyEnforcer = nil
@@ -171,4 +166,10 @@ func TestSigningKeyEnforcerIsAskedForEachServiceProvider(t *testing.T) {
 	require.Len(t, asked, 1)
 	assert.Equal(t, test.SPCertificate.Raw, asked[0].Certificate.Raw)
 	assert.True(t, test.SPKey.PublicKey.Equal(asked[0].PublicKey))
+}
+
+type signingKeyEnforcerFunc func(serviceProvider *saml.EntityDescriptor, key ServiceProviderSigningKey) error
+
+func (f signingKeyEnforcerFunc) EnforceSigningKey(_ context.Context, serviceProvider *saml.EntityDescriptor, key ServiceProviderSigningKey) error {
+	return f(serviceProvider, key)
 }

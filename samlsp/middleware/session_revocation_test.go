@@ -60,44 +60,51 @@ func TestSessionRevocationEnds(t *testing.T) {
 	now := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	revocation := SessionRevocation{IssueInstant: now, RevokedAt: now}
 
-	for name, tc := range map[string]struct {
-		issued, created time.Duration
-		ends            bool
+	testCases := []struct {
+		name                    string
+		haveIssued, haveCreated time.Duration
+		expected                bool
 	}{
-		"before both":                         {-1, -1, true},
-		"at both":                             {0, 0, true},
-		"assertion arrived late":              {0, time.Minute, true},
-		"made before by a clock that differs": {time.Minute, 0, true},
-		"another login":                       {1, 1, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.ends, revocation.ends(&SAMLSession{IssueInstant: now.Add(tc.issued), CreatedAt: now.Add(tc.created)}))
+		{"BeforeBoth", -1, -1, true},
+		{"AtBoth", 0, 0, true},
+		{"AssertionArrivedLate", 0, time.Minute, true},
+		{"MadeBeforeByAClockThatDiffers", time.Minute, 0, true},
+		{"AnotherLogin", 1, 1, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, revocation.ends(&SAMLSession{IssueInstant: now.Add(tc.haveIssued), CreatedAt: now.Add(tc.haveCreated)}))
 		})
 	}
 }
 
 func TestLogoutRefersToSession(t *testing.T) {
-	for name, tc := range map[string]struct {
-		logout  func(*SAMLSession)
-		session func(*SAMLSession)
-		ends    bool
+	testCases := []struct {
+		name        string
+		haveLogout  func(*SAMLSession)
+		haveSession func(*SAMLSession)
+		expected    bool
 	}{
-		"same index":             {ends: true},
-		"no index in the logout": {logout: func(s *SAMLSession) { s.SessionIndexes = nil }, ends: true},
-		"one of several indexes": {logout: func(s *SAMLSession) { s.SessionIndexes = []string{"zero", "one"} }, ends: true},
-		"another index":          {logout: func(s *SAMLSession) { s.SessionIndexes = []string{"two"} }},
-		"session has no index":   {session: func(s *SAMLSession) { s.SessionIndexes = nil }},
-		"another principal":      {session: func(s *SAMLSession) { s.NameID.Value = "bob" }},
-		"another issuer":         {session: func(s *SAMLSession) { s.Issuer = "https://other.example.com" }},
-		"another format":         {session: func(s *SAMLSession) { s.NameID.Format = string(saml.PersistentNameIDFormat) }},
-		"unspecified format":     {session: func(s *SAMLSession) { s.NameID.Format = string(saml.UnspecifiedNameIDFormat) }, ends: true},
-		"qualifiers omitted":     {logout: func(s *SAMLSession) { s.NameID.NameQualifier, s.NameID.SPNameQualifier = "", "" }, ends: true},
-		"value split differently": {
-			logout:  func(s *SAMLSession) { s.NameID.Value, s.SessionIndexes = "alic", []string{"eone"} },
-			session: func(s *SAMLSession) { s.NameID.Value, s.SessionIndexes = "alice", []string{"one"} },
+		{name: "SameIndex", expected: true},
+		{name: "NoIndexInTheLogout", haveLogout: func(s *SAMLSession) { s.SessionIndexes = nil }, expected: true},
+		{name: "OneOfSeveralIndexes", haveLogout: func(s *SAMLSession) { s.SessionIndexes = []string{"zero", "one"} }, expected: true},
+		{name: "AnotherIndex", haveLogout: func(s *SAMLSession) { s.SessionIndexes = []string{"two"} }},
+		{name: "SessionHasNoIndex", haveSession: func(s *SAMLSession) { s.SessionIndexes = nil }},
+		{name: "AnotherPrincipal", haveSession: func(s *SAMLSession) { s.NameID.Value = "bob" }},
+		{name: "AnotherIssuer", haveSession: func(s *SAMLSession) { s.Issuer = "https://other.example.com" }},
+		{name: "AnotherFormat", haveSession: func(s *SAMLSession) { s.NameID.Format = string(saml.PersistentNameIDFormat) }},
+		{name: "UnspecifiedFormat", haveSession: func(s *SAMLSession) { s.NameID.Format = string(saml.UnspecifiedNameIDFormat) }, expected: true},
+		{name: "QualifiersOmitted", haveLogout: func(s *SAMLSession) { s.NameID.NameQualifier, s.NameID.SPNameQualifier = "", "" }, expected: true},
+		{
+			name:        "ValueSplitDifferently",
+			haveLogout:  func(s *SAMLSession) { s.NameID.Value, s.SessionIndexes = "alic", []string{"eone"} },
+			haveSession: func(s *SAMLSession) { s.NameID.Value, s.SessionIndexes = "alice", []string{"one"} },
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			build := func(mutate func(*SAMLSession)) *SAMLSession {
 				session := &SAMLSession{
 					Issuer:         idp1,
@@ -111,8 +118,8 @@ func TestLogoutRefersToSession(t *testing.T) {
 				return session
 			}
 
-			logout, session := build(tc.logout), build(tc.session)
-			assert.Equal(t, tc.ends, logout.refersTo(session))
+			logout, session := build(tc.haveLogout), build(tc.haveSession)
+			assert.Equal(t, tc.expected, logout.refersTo(session))
 			assert.False(t, logout.refersTo(nil))
 
 			store := NewMemorySessionRevocationStore(0)
@@ -120,7 +127,7 @@ func TestLogoutRefersToSession(t *testing.T) {
 
 			records, err := store.SessionRevocations(t.Context(), session.keys())
 			require.NoError(t, err)
-			assert.Equal(t, tc.ends, len(records) != 0)
+			assert.Equal(t, tc.expected, len(records) != 0)
 
 			for _, key := range session.keys() {
 				assert.LessOrEqual(t, len(key), 80)

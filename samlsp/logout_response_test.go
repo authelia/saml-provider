@@ -23,28 +23,30 @@ import (
 )
 
 func TestSPChecksInResponseToOfRedirectLogoutResponse(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		inResponseTo string
-		possible     []string
-		valid        bool
+	testCases := []struct {
+		name             string
+		haveInResponseTo string
+		havePossible     []string
+		expected         bool
 	}{
-		{"matches", ` InResponseTo="id-request"`, []string{"id-request"}, true},
-		{"matches one of many", ` InResponseTo="id-request"`, []string{"id-other", "id-request"}, true},
-		{"another request", ` InResponseTo="id-other"`, []string{"id-request"}, false},
-		{"none are pending", ` InResponseTo="id-request"`, nil, false},
-		{"empty list", ` InResponseTo="id-request"`, []string{}, false},
-		{"missing", ``, []string{"id-request"}, false},
-		{"missing with nothing pending", ``, nil, false},
-		{"empty", ` InResponseTo=""`, []string{""}, false},
-		{"case differs", ` InResponseTo="ID-REQUEST"`, []string{"id-request"}, false},
-	} {
+		{"Matches", ` InResponseTo="id-request"`, []string{"id-request"}, true},
+		{"MatchesOneOfMany", ` InResponseTo="id-request"`, []string{"id-other", "id-request"}, true},
+		{"AnotherRequest", ` InResponseTo="id-other"`, []string{"id-request"}, false},
+		{"NoneArePending", ` InResponseTo="id-request"`, nil, false},
+		{"EmptyList", ` InResponseTo="id-request"`, []string{}, false},
+		{"Missing", ``, []string{"id-request"}, false},
+		{"MissingWithNothingPending", ``, nil, false},
+		{"Empty", ` InResponseTo=""`, []string{""}, false},
+		{"CaseDiffers", ` InResponseTo="ID-REQUEST"`, []string{"id-request"}, false},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
-			f.setMessageInResponseTo(t, spConfig(&f.sp).SloURL.String(), tc.inResponseTo)
+			f.setMessageInResponseTo(t, spConfig(&f.sp).SloURL.String(), tc.haveInResponseTo)
 
-			err := f.sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: f.signed(t, "")}, tc.possible)
-			if tc.valid {
+			err := f.sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: f.signed(t, "")}, tc.havePossible)
+			if tc.expected {
 				assert.NoError(t, err)
 				return
 			}

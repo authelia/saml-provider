@@ -19,16 +19,18 @@ import (
 )
 
 func TestSPRejectsForgedCBCCiphertextWithoutPanic(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		cipher xmlenc.BlockCipher
-		size   int
+	testCases := []struct {
+		name       string
+		haveCipher xmlenc.BlockCipher
+		haveSize   int
 	}{
-		{"aes-128 partial block", xmlenc.AES128CBC, 17},
-		{"aes-256 partial block", xmlenc.AES256CBC, 33},
-		{"3des partial block", xmlenc.TripleDES, 12},
-		{"3des shorter than an aes block", xmlenc.TripleDES, 8},
-	} {
+		{"AES128PartialBlock", xmlenc.AES128CBC, 17},
+		{"AES256PartialBlock", xmlenc.AES256CBC, 33},
+		{"N3desPartialBlock", xmlenc.TripleDES, 12},
+		{"N3desShorterThanAnAESBlock", xmlenc.TripleDES, 8},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			sp := Provider{Store: &Store{
@@ -43,11 +45,11 @@ func TestSPRejectsForgedCBCCiphertextWithoutPanic(t *testing.T) {
 			require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&sp).IDPMetadata))
 
 			encrypter := xmlenc.OAEP()
-			encrypter.BlockCipher = tc.cipher
+			encrypter.BlockCipher = tc.haveCipher
 			encrypter.DigestMethod = &xmlenc.SHA1
 			encryptedData, err := encrypter.Encrypt(test.Certificate, []byte("<a/>"), nil)
 			require.NoError(t, err)
-			encryptedData.FindElement("./CipherData/CipherValue").SetText(base64.StdEncoding.EncodeToString(make([]byte, tc.size)))
+			encryptedData.FindElement("./CipherData/CipherValue").SetText(base64.StdEncoding.EncodeToString(make([]byte, tc.haveSize)))
 
 			doc := etree.NewDocument()
 			response := doc.CreateElement("samlp:Response")

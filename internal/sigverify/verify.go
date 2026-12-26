@@ -217,7 +217,7 @@ func VerifyEnveloped(el *etree.Element, keys []Key, policy *Policy) (*etree.Elem
 func RedirectParameters(rawQuery string) (map[string]string, error) {
 	parameters := map[string]string{}
 
-	for _, pair := range strings.Split(rawQuery, "&") {
+	for pair := range strings.SplitSeq(rawQuery, "&") {
 		rawKey, value, _ := strings.Cut(pair, "=")
 
 		key, err := url.QueryUnescape(rawKey)

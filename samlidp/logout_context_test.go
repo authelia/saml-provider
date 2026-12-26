@@ -23,7 +23,7 @@ import (
 )
 
 func TestLogoutRequestsAreIssuedInTheContextOfEachParticipant(t *testing.T) {
-	t.Run("front channel", func(t *testing.T) {
+	t.Run("FrontChannel", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, true)
 
 		w := f.startLogout(t)
@@ -48,7 +48,7 @@ func TestLogoutRequestsAreIssuedInTheContextOfEachParticipant(t *testing.T) {
 		}
 	})
 
-	t.Run("parallel", func(t *testing.T) {
+	t.Run("Parallel", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, true)
 		handler := &recordingParallelLogoutHandler{}
 		idpConfig(&f.test.IDP).ParallelLogoutHandler = handler
@@ -62,7 +62,7 @@ func TestLogoutRequestsAreIssuedInTheContextOfEachParticipant(t *testing.T) {
 		}
 	})
 
-	t.Run("back channel", func(t *testing.T) {
+	t.Run("BackChannel", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, true)
 		server, recorder := soapLogoutSP(t, f.b, nil)
 		idpConfig(&f.test.IDP).HTTPClient = server.Client()
@@ -82,7 +82,7 @@ func TestLogoutRequestsAreIssuedInTheContextOfEachParticipant(t *testing.T) {
 		})
 	})
 
-	t.Run("back channel started over SOAP", func(t *testing.T) {
+	t.Run("BackChannelStartedOverSOAP", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, true)
 		server, recorder := soapLogoutSP(t, f.b, nil)
 		idpConfig(&f.test.IDP).HTTPClient = server.Client()
@@ -146,7 +146,7 @@ func TestLogoutResponseToTheOriginOfAnotherIdentityIsStillSent(t *testing.T) {
 }
 
 func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
-	t.Run("front channel", func(t *testing.T) {
+	t.Run("FrontChannel", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, false)
 		f.provider.participants[f.session.ID][1].IdentityProviderEntityID = f.test.Config().MetadataURL.String()
 
@@ -166,7 +166,7 @@ func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
 		assert.Contains(t, f.provider.result.Participants[0].Reason, logoutIdentityA)
 	})
 
-	t.Run("parallel", func(t *testing.T) {
+	t.Run("Parallel", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, false)
 		handler := &recordingParallelLogoutHandler{}
 		idpConfig(&f.test.IDP).ParallelLogoutHandler = handler
@@ -182,7 +182,7 @@ func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
 		})
 	})
 
-	t.Run("back channel", func(t *testing.T) {
+	t.Run("BackChannel", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, false)
 		server, recorder := soapLogoutSP(t, f.b, nil)
 		idpConfig(&f.test.IDP).HTTPClient = server.Client()
@@ -195,7 +195,7 @@ func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
 		assert.Contains(t, state.Participants[0].Reason, logoutIdentityB)
 	})
 
-	t.Run("a participant recorded without an identity", func(t *testing.T) {
+	t.Run("AParticipantRecordedWithoutAnIdentity", func(t *testing.T) {
 		f := newLogoutIdentityFixture(t, false)
 
 		for i := range f.provider.participants[f.session.ID] {
@@ -279,7 +279,7 @@ func TestBackChannelLogoutIsSentInTheContextOfEachParticipant(t *testing.T) {
 		assert.Equal(t, []string{logoutIdentityB + " " + logoutIdentityLogoutURLB}, lookups.requests)
 	})
 
-	t.Run("BackChannelLogout with a logout context that does not keep the values of its own", func(t *testing.T) {
+	t.Run("BackChannelLogoutWithALogoutContextThatDoesNotKeepTheValuesOfItsOwn", func(t *testing.T) {
 		f, recorder, lookups := newBackChannelLogoutIdentityFixture(t, true)
 		idpConfig(&f.test.IDP).LogoutContext = func(_ context.Context, _, identityProviderEntityID string) context.Context {
 			return context.WithValue(context.Background(), logoutIdentityKey{}, identityProviderEntityID)
@@ -307,7 +307,7 @@ func TestBackChannelLogoutIsSentInTheContextOfEachParticipant(t *testing.T) {
 		assert.Equal(t, []string{logoutIdentityB + " " + logoutIdentityLogoutURLB}, lookups.requests)
 	})
 
-	t.Run("BackChannelLogoutParticipant of another identity", func(t *testing.T) {
+	t.Run("BackChannelLogoutParticipantOfAnotherIdentity", func(t *testing.T) {
 		f, recorder, _ := newBackChannelLogoutIdentityFixture(t, false)
 
 		participant := f.test.IDP.BackChannelLogoutParticipant(context.Background(), backChannelLogoutIdentityParticipant(f))

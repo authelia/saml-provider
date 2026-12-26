@@ -85,7 +85,7 @@ func TestServeAssertionURIQuery(t *testing.T) {
 		})
 	}
 
-	t.Run("whitespace is collapsed", func(t *testing.T) {
+	t.Run("WhitespaceIsCollapsed", func(t *testing.T) {
 		f := newURIFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
@@ -98,30 +98,30 @@ func TestServeAssertionURIQuery(t *testing.T) {
 
 func TestServeAssertionURIRequester(t *testing.T) {
 	testCases := []struct {
-		name   string
-		setup  func(f *uriFixture)
-		code   int
-		lookup bool
+		name       string
+		haveSetup  func(f *uriFixture)
+		expected   int
+		haveLookup bool
 	}{
 		{
-			name:  "not authenticated",
-			setup: func(f *uriFixture) { f.authenticator.entityID = "" },
-			code:  http.StatusForbidden,
+			name:      "NotAuthenticated",
+			haveSetup: func(f *uriFixture) { f.authenticator.entityID = "" },
+			expected:  http.StatusForbidden,
 		},
 		{
-			name:  "authenticator fails",
-			setup: func(f *uriFixture) { f.authenticator.entityID, f.authenticator.err = "", errors.New("boom") },
-			code:  http.StatusInternalServerError,
+			name:      "AuthenticatorFails",
+			haveSetup: func(f *uriFixture) { f.authenticator.entityID, f.authenticator.err = "", errors.New("boom") },
+			expected:  http.StatusInternalServerError,
 		},
 		{
-			name:  "unknown service provider",
-			setup: func(f *uriFixture) { f.authenticator.entityID = queryTestUnknownIssuerID },
-			code:  http.StatusForbidden,
+			name:      "UnknownServiceProvider",
+			haveSetup: func(f *uriFixture) { f.authenticator.entityID = queryTestUnknownIssuerID },
+			expected:  http.StatusForbidden,
 		},
 		{
-			name:  "service provider lookup fails",
-			setup: func(f *uriFixture) { f.providerErr = errors.New("boom") },
-			code:  http.StatusInternalServerError,
+			name:      "ServiceProviderLookupFails",
+			haveSetup: func(f *uriFixture) { f.providerErr = errors.New("boom") },
+			expected:  http.StatusInternalServerError,
 		},
 	}
 
@@ -129,11 +129,11 @@ func TestServeAssertionURIRequester(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newURIFixture(t)
 			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
-			tc.setup(f)
+			tc.haveSetup(f)
 
 			w := f.get("ID=" + queryTestStoredAssertionID)
 
-			assert.Equal(t, tc.code, w.Code)
+			assert.Equal(t, tc.expected, w.Code)
 			assertNoCache(t, w)
 			assert.Empty(t, w.Body.String())
 			assert.Equal(t, 1, f.authenticator.calls)
@@ -205,25 +205,25 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 	assertNoCache(t, unknown)
 
 	testCases := []struct {
-		name  string
-		setup func(f *uriFixture)
+		name string
+		have func(f *uriFixture)
 	}{
 		{
-			name: "issued to another service provider",
-			setup: func(f *uriFixture) {
+			name: "IssuedToAnotherServiceProvider",
+			have: func(f *uriFixture) {
 				f.storeAssertion(t, queryTestStoredAssertionID, queryTestOtherProviderID)
 			},
 		},
 		{
-			name: "store returns another assertion",
-			setup: func(f *uriFixture) {
+			name: "StoreReturnsAnotherAssertion",
+			have: func(f *uriFixture) {
 				other := f.storeAssertion(t, "id-else", spConfig(&f.test.SP).MetadataURL.String())
 				f.store.assertions[queryTestStoredAssertionID] = &StoredAssertion{ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: other, NotOnOrAfter: testNow()}
 			},
 		},
 		{
-			name: "store returns something that is not an assertion",
-			setup: func(f *uriFixture) {
+			name: "StoreReturnsSomethingThatIsNotAnAssertion",
+			have: func(f *uriFixture) {
 				el := etree.NewElement("saml:Response")
 				el.CreateAttr("xmlns:saml", samlcore.SamlAssertionNS)
 				el.CreateAttr("ID", queryTestStoredAssertionID)
@@ -234,7 +234,7 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := answer(t, tc.setup)
+			w := answer(t, tc.have)
 
 			assert.Equal(t, unknown.Code, w.Code)
 			assert.Equal(t, unknown.Header(), w.Header())
@@ -242,7 +242,7 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 		})
 	}
 
-	t.Run("store fails", func(t *testing.T) {
+	t.Run("StoreFails", func(t *testing.T) {
 		w := answer(t, func(f *uriFixture) { f.store.getErr = errors.New("boom") })
 		assert.Equal(t, http.StatusInternalServerError, w.Code)
 	})
@@ -261,15 +261,15 @@ func TestServeAssertionURIRefusesWhenEncrypted(t *testing.T) {
 	sentEncrypted := func(f *uriFixture) { f.store.assertions[queryTestStoredAssertionID].Encrypted = true }
 
 	testCases := []struct {
-		name  string
-		setup []func(f *uriFixture)
-		code  int
+		name     string
+		have     []func(f *uriFixture)
+		expected int
 	}{
-		{name: "default policy with an encryption key", setup: []func(*uriFixture){keepKeys}, code: http.StatusForbidden},
-		{name: "required encryption without a key", setup: []func(*uriFixture){policy(saml.RequireAssertionEncryption)}, code: http.StatusForbidden},
-		{name: "no assertion encryption with a key", setup: []func(*uriFixture){keepKeys, policy(saml.NoAssertionEncryption)}, code: http.StatusOK},
-		{name: "sent encrypted, now no assertion encryption with a key", setup: []func(*uriFixture){sentEncrypted, keepKeys, policy(saml.NoAssertionEncryption)}, code: http.StatusForbidden},
-		{name: "sent encrypted, now without a key", setup: []func(*uriFixture){sentEncrypted}, code: http.StatusForbidden},
+		{name: "DefaultPolicyWithAnEncryptionKey", have: []func(*uriFixture){keepKeys}, expected: http.StatusForbidden},
+		{name: "RequiredEncryptionWithoutAKey", have: []func(*uriFixture){policy(saml.RequireAssertionEncryption)}, expected: http.StatusForbidden},
+		{name: "NoAssertionEncryptionWithAKey", have: []func(*uriFixture){keepKeys, policy(saml.NoAssertionEncryption)}, expected: http.StatusOK},
+		{name: "SentEncryptedNowNoAssertionEncryptionWithAKey", have: []func(*uriFixture){sentEncrypted, keepKeys, policy(saml.NoAssertionEncryption)}, expected: http.StatusForbidden},
+		{name: "SentEncryptedNowWithoutAKey", have: []func(*uriFixture){sentEncrypted}, expected: http.StatusForbidden},
 	}
 
 	for _, tc := range testCases {
@@ -277,15 +277,15 @@ func TestServeAssertionURIRefusesWhenEncrypted(t *testing.T) {
 			f := newURIFixture(t)
 			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
-			for _, setup := range tc.setup {
+			for _, setup := range tc.have {
 				setup(f)
 			}
 
 			w := f.get("ID=" + queryTestStoredAssertionID)
 
-			assert.Equal(t, tc.code, w.Code)
+			assert.Equal(t, tc.expected, w.Code)
 
-			if tc.code != http.StatusOK {
+			if tc.expected != http.StatusOK {
 				assert.NotContains(t, w.Body.String(), queryTestStoredAssertionID)
 				assert.Equal(t, saml.OutcomeFailure, f.lastEvent(t).Outcome)
 			}
@@ -294,16 +294,19 @@ func TestServeAssertionURIRefusesWhenEncrypted(t *testing.T) {
 }
 
 func TestServeAssertionURIDisabled(t *testing.T) {
-	testCases := map[string]func(f *uriFixture){
-		"no store":         func(f *uriFixture) { f.test.Store().AssertionStore = nil },
-		"no authenticator": func(f *uriFixture) { f.test.Config().URIRequesterAuthenticator = nil },
+	testCases := []struct {
+		name string
+		have func(f *uriFixture)
+	}{
+		{name: "NoStore", have: func(f *uriFixture) { f.test.Store().AssertionStore = nil }},
+		{name: "NoAuthenticator", have: func(f *uriFixture) { f.test.Config().URIRequesterAuthenticator = nil }},
 	}
 
-	for name, setup := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newURIFixture(t)
 			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
-			setup(f)
+			tc.have(f)
 
 			w := f.get("ID=" + queryTestStoredAssertionID)
 
@@ -338,9 +341,9 @@ func TestAssertionURIMetadata(t *testing.T) {
 		setup    func(f *uriFixture)
 		expected []saml.Endpoint
 	}{
-		{name: "both", setup: func(*uriFixture) {}, expected: []saml.Endpoint{soap, uri}},
-		{name: "uri only", setup: func(f *uriFixture) { f.test.Config().AssertionIDRequestServiceURL = url.URL{} }, expected: []saml.Endpoint{uri}},
-		{name: "no authenticator", setup: func(f *uriFixture) { f.test.Config().URIRequesterAuthenticator = nil }, expected: []saml.Endpoint{soap}},
+		{name: "Both", setup: func(*uriFixture) {}, expected: []saml.Endpoint{soap, uri}},
+		{name: "URIOnly", setup: func(f *uriFixture) { f.test.Config().AssertionIDRequestServiceURL = url.URL{} }, expected: []saml.Endpoint{uri}},
+		{name: "NoAuthenticator", setup: func(f *uriFixture) { f.test.Config().URIRequesterAuthenticator = nil }, expected: []saml.Endpoint{soap}},
 	}
 
 	for _, tc := range testCases {
@@ -365,7 +368,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 		return w
 	}
 
-	t.Run("own path", func(t *testing.T) {
+	t.Run("OwnPath", func(t *testing.T) {
 		f := newURIFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
@@ -374,7 +377,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 		assert.Equal(t, assertionURIContentType, w.Header().Get("Content-Type"))
 	})
 
-	t.Run("shared path", func(t *testing.T) {
+	t.Run("SharedPath", func(t *testing.T) {
 		f := newURIFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		f.test.Config().AssertionURIURL = mustParseURL(assertionIDRequestTestURL)
@@ -392,7 +395,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 		assert.Len(t, response.Assertions, 1)
 	})
 
-	t.Run("disabled", func(t *testing.T) {
+	t.Run("Disabled", func(t *testing.T) {
 		f := newURIFixture(t)
 		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		f.test.Config().URIRequesterAuthenticator = nil

@@ -27,14 +27,14 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 		}
 	}
 
-	t.Run("sso", func(t *testing.T) {
+	t.Run("SSO", func(t *testing.T) {
 		test := signatureTestIDP(t)
 		expire(test)
 		u := signedRedirectURL(t, test)
 		assert.Contains(t, errorText(validateURL(t, test, u.String())), "cannot handle request from unknown service provider "+spConfig(&test.SP).MetadataURL.String())
 	})
 
-	t.Run("idp-initiated", func(t *testing.T) {
+	t.Run("IDPInitiated", func(t *testing.T) {
 		test := NewIdentityProviderTest(t)
 		expire(test)
 		test.Config().SessionProvider = &mockSessionProvider{
@@ -48,7 +48,7 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 		assert.Equal(t, w.Code, http.StatusNotFound)
 	})
 
-	t.Run("logout", func(t *testing.T) {
+	t.Run("Logout", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 		expire(test)
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)

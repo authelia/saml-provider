@@ -5,7 +5,6 @@ import (
 	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
-	"net/http"
 	"slices"
 	"testing"
 
@@ -15,79 +14,9 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
-	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/testcert"
-	"authelia.com/provider/saml/samlsp"
 )
-
-func mldsaTestKey(t *testing.T, parameters mldsa.Parameters) (*mldsa.PrivateKey, *x509.Certificate) {
-	t.Helper()
-
-	key, err := mldsa.GenerateKey(parameters)
-	require.NoError(t, err)
-
-	return key, testcert.New(t, key, testcert.CommonName("ml-dsa"))
-}
-
-// mldsaServiceProvider gives the service provider of test an ML-DSA key and registers it, with the default algorithms and
-// keys accepted.
-func mldsaServiceProvider(t *testing.T, parameters mldsa.Parameters) *IdentityProviderTest {
-	t.Helper()
-
-	test := signatureTestIDP(t)
-	test.Config().SigningKeyEnforcer = nil
-	test.Config().IgnoreSigningCertificateValidityPeriod = true
-
-	key, certificate := mldsaTestKey(t, parameters)
-	spConfig(&test.SP).Key, spConfig(&test.SP).SignatureMethod = key, dsig.MLDSASignatureMethod(key.PublicKey())
-	spConfig(&test.SP).Certificate = certificate
-
-	metadata := test.SP.Metadata(context.Background())
-	metadata.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(certificate)
-	useServiceProviderMetadata(test, metadata)
-
-	return test
-}
-
-var signedBindings = map[string]func(t *testing.T, test *IdentityProviderTest) error{
-	"HTTP-Redirect": func(t *testing.T, test *IdentityProviderTest) error {
-		return validateURL(t, test, signedRedirectURL(t, test).String())
-	},
-	"HTTP-POST": func(t *testing.T, test *IdentityProviderTest) error {
-		return validatePost(t, test, signedPostBody(t, &test.SP, nil))
-	},
-	"HTTP-POST-SimpleSign": func(t *testing.T, test *IdentityProviderTest) error {
-		message := simpleSignAuthnRequest(t, test, nil)
-
-		signingContext, err := samlsp.GetSigningContext(context.Background(), &test.SP)
-		require.NoError(t, err)
-
-		signature, err := samlcore.SignSimple(signingContext, "SAMLRequest", []byte(message), "")
-		require.NoError(t, err)
-
-		form := simpleSignedForm(t, &samlsp.Provider{Store: &samlsp.Store{}, Config: &samlsp.Config{Key: testcert.RSA(t)}}, "SAMLRequest", message, "")
-		form.Set("SigAlg", signature.SigAlg)
-		form.Set("Signature", signature.Signature)
-
-		req, err := NewAuthnRequest(&test.IDP, postForm(signatureTestSSOURL, form))
-		require.NoError(t, err)
-
-		return req.Validate()
-	},
-	"SOAP": func(t *testing.T, test *IdentityProviderTest) error {
-		el, _ := soapLogoutRequestElement(t, &test.SP, nil)
-		doc := etree.NewDocument()
-		require.NoError(t, doc.ReadFromBytes(elementBytes(t, el)))
-
-		r, err := http.NewRequest(http.MethodPost, soapLogoutTestURL, nil)
-		require.NoError(t, err)
-
-		_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), spConfig(&test.SP).MetadataURL.String())
-
-		return err
-	},
-}
 
 func TestIDPAcceptsMLDSAFromServiceProviderThatRegisteredIt(t *testing.T) {
 	for _, parameters := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
@@ -96,7 +25,6 @@ func TestIDPAcceptsMLDSAFromServiceProviderThatRegisteredIt(t *testing.T) {
 				test := mldsaServiceProvider(t, parameters)
 				require.NoError(t, send(t, test))
 
-				// The lists of the operator are held to, whatever is registered.
 				test.Config().SignatureMethods = []string{dsig.RSASHA256SignatureMethod}
 				err := send(t, test)
 				require.ErrorIs(t, err, saml.ErrInvalidSignature)
@@ -105,7 +33,6 @@ func TestIDPAcceptsMLDSAFromServiceProviderThatRegisteredIt(t *testing.T) {
 				test.Config().SignatureMethods = []string{spConfig(&test.SP).SignatureMethod}
 				require.NoError(t, send(t, test))
 
-				// The same service provider with another key registered.
 				test.Config().SignatureMethods = nil
 				_, other := mldsaTestKey(t, parameters)
 				metadata := test.SP.Metadata(context.Background())
@@ -169,7 +96,6 @@ func TestIDPRefusesAlteredMLDSASignature(t *testing.T) {
 	doc.Root().CreateAttr("ForceAuthn", "true")
 	assert.ErrorIs(t, validatePost(t, test, elementBytes(t, doc.Root())), saml.ErrInvalidSignature)
 
-	// The algorithm must be that of the parameter set of the key.
 	doc = etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(signedPostBody(t, &test.SP, nil)))
 	doc.FindElement("//SignatureMethod").CreateAttr("Algorithm", dsig.MLDSA87SignatureMethod)
@@ -201,4 +127,31 @@ func TestIDPMLDSAKeyIsNeverTheDefault(t *testing.T) {
 
 	signing.SignatureMethods, signing.Signer = nil, rsaKey.Signer.(*rsa.PrivateKey)
 	assert.ErrorContains(t, check(rsaKey, signing), "the private key is not that of the certificate")
+}
+
+func mldsaTestKey(t *testing.T, parameters mldsa.Parameters) (*mldsa.PrivateKey, *x509.Certificate) {
+	t.Helper()
+
+	key, err := mldsa.GenerateKey(parameters)
+	require.NoError(t, err)
+
+	return key, testcert.New(t, key, testcert.CommonName("ml-dsa"))
+}
+
+func mldsaServiceProvider(t *testing.T, parameters mldsa.Parameters) *IdentityProviderTest {
+	t.Helper()
+
+	test := signatureTestIDP(t)
+	test.Config().SigningKeyEnforcer = nil
+	test.Config().IgnoreSigningCertificateValidityPeriod = true
+
+	key, certificate := mldsaTestKey(t, parameters)
+	spConfig(&test.SP).Key, spConfig(&test.SP).SignatureMethod = key, dsig.MLDSASignatureMethod(key.PublicKey())
+	spConfig(&test.SP).Certificate = certificate
+
+	metadata := test.SP.Metadata(context.Background())
+	metadata.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(certificate)
+	useServiceProviderMetadata(test, metadata)
+
+	return test
 }

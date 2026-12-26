@@ -20,7 +20,7 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 		expected *string
 	}{
 		{
-			"in place of the NameID",
+			"InPlaceOfTheNameID",
 			func(t *testing.T, subjectEl *etree.Element) {
 				nameIDEl := subjectEl.SelectElement("NameID")
 				require.NotNil(t, nameIDEl)
@@ -32,7 +32,7 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 			nil,
 		},
 		{
-			"after the NameID",
+			"AfterTheNameID",
 			func(t *testing.T, subjectEl *etree.Element) {
 				nameIDEl := subjectEl.SelectElement("NameID")
 				require.NotNil(t, nameIDEl)

@@ -105,9 +105,9 @@ func TestElementTimesAreUTC(t *testing.T) {
 	const want = "2026-11-18T21:00:00.124Z"
 
 	testCases := []struct {
-		name  string
-		el    *etree.Element
-		attrs []string
+		name     string
+		have     *etree.Element
+		expected []string
 	}{
 		{"LogoutRequest", (&LogoutRequest{IssueInstant: RelaxedTime{Time: local}, NotOnOrAfter: localPtr}).Element(), []string{"IssueInstant", "NotOnOrAfter"}},
 		{"AuthnRequest", (&AuthnRequest{IssueInstant: RelaxedTime{Time: local}}).Element(), []string{"IssueInstant"}},
@@ -130,8 +130,8 @@ func TestElementTimesAreUTC(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, attr := range tc.attrs {
-				assert.Equal(t, want, tc.el.SelectAttrValue(attr, ""), attr)
+			for _, attr := range tc.expected {
+				assert.Equal(t, want, tc.have.SelectAttrValue(attr, ""), attr)
 			}
 		})
 	}

@@ -74,17 +74,22 @@ func TestIDPAssertionLifetimeShorterThanItsPrecision(t *testing.T) {
 }
 
 func TestIDPAssertionLifetimeOfItsPrecision(t *testing.T) {
-	for name, tc := range map[string]struct{ skew, lifetime time.Duration }{
-		"a millisecond, no skew":      {-1, time.Millisecond},
-		"under a millisecond, skewed": {0, 500 * time.Microsecond},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name                   string
+		haveSkew, haveLifetime time.Duration
+	}{
+		{"AMillisecondNoSkew", -1, time.Millisecond},
+		{"UnderAMillisecondSkewed", 0, 500 * time.Microsecond},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.Config().MaxClockSkew = tc.skew
+			test.Config().MaxClockSkew = tc.haveSkew
 			now := testNow().Add(600 * time.Microsecond)
 			setTestNow(t, now)
 
-			test.Config().AssertionLifetime = tc.lifetime
+			test.Config().AssertionLifetime = tc.haveLifetime
 			req, err := lifetimeAssertion(t, test)
 			require.NoError(t, err)
 

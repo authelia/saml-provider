@@ -40,43 +40,43 @@ func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name          string
-		nameID        *saml.NameID
-		sessionFormat string
-		indexes       []saml.SessionIndex
-		participants  []SessionParticipant
-		valueOnly     bool
-		match         bool
+		name              string
+		haveNameID        *saml.NameID
+		haveSessionFormat string
+		haveIndexes       []saml.SessionIndex
+		haveParticipants  []SessionParticipant
+		haveValueOnly     bool
+		expected          bool
 	}{
-		{name: "participant with the session NameID", nameID: email(), participants: []SessionParticipant{participant(sp.EntityID)}, match: true},
-		{name: "participant among others", nameID: email(), participants: []SessionParticipant{participant(other), participant(sp.EntityID)}, match: true},
-		{name: "participant with session index", nameID: email(), indexes: []saml.SessionIndex{{Value: "i1"}}, participants: []SessionParticipant{participant(sp.EntityID)}, match: true},
-		{name: "participant value only", nameID: &saml.NameID{Value: "alice@example.com"}, participants: []SessionParticipant{participant(sp.EntityID)}, valueOnly: true, match: true},
-		{name: "not a participant", nameID: email(), participants: []SessionParticipant{participant(other)}},
-		{name: "no participants", nameID: email()},
-		{name: "not a participant with session index", nameID: email(), indexes: []saml.SessionIndex{{Value: "i1"}}, participants: []SessionParticipant{participant(other)}},
-		{name: "not a participant value only", nameID: &saml.NameID{Value: "alice@example.com"}, participants: []SessionParticipant{participant(other)}, valueOnly: true},
-		{name: "not a participant entity format", nameID: entity, sessionFormat: string(saml.EntityNameIDFormat), participants: []SessionParticipant{participant(other)}},
-		{name: "participant entity format", nameID: entity, sessionFormat: string(saml.EntityNameIDFormat), participants: []SessionParticipant{participant(sp.EntityID)}, match: true},
-		{name: "NameID of another participant", nameID: otherNameID, participants: []SessionParticipant{participant(other)}},
+		{name: "ParticipantWithTheSessionNameID", haveNameID: email(), haveParticipants: []SessionParticipant{participant(sp.EntityID)}, expected: true},
+		{name: "ParticipantAmongOthers", haveNameID: email(), haveParticipants: []SessionParticipant{participant(other), participant(sp.EntityID)}, expected: true},
+		{name: "ParticipantWithSessionIndex", haveNameID: email(), haveIndexes: []saml.SessionIndex{{Value: "i1"}}, haveParticipants: []SessionParticipant{participant(sp.EntityID)}, expected: true},
+		{name: "ParticipantValueOnly", haveNameID: &saml.NameID{Value: "alice@example.com"}, haveParticipants: []SessionParticipant{participant(sp.EntityID)}, haveValueOnly: true, expected: true},
+		{name: "NotAParticipant", haveNameID: email(), haveParticipants: []SessionParticipant{participant(other)}},
+		{name: "NoParticipants", haveNameID: email()},
+		{name: "NotAParticipantWithSessionIndex", haveNameID: email(), haveIndexes: []saml.SessionIndex{{Value: "i1"}}, haveParticipants: []SessionParticipant{participant(other)}},
+		{name: "NotAParticipantValueOnly", haveNameID: &saml.NameID{Value: "alice@example.com"}, haveParticipants: []SessionParticipant{participant(other)}, haveValueOnly: true},
+		{name: "NotAParticipantEntityFormat", haveNameID: entity, haveSessionFormat: string(saml.EntityNameIDFormat), haveParticipants: []SessionParticipant{participant(other)}},
+		{name: "ParticipantEntityFormat", haveNameID: entity, haveSessionFormat: string(saml.EntityNameIDFormat), haveParticipants: []SessionParticipant{participant(sp.EntityID)}, expected: true},
+		{name: "NameIDOfAnotherParticipant", haveNameID: otherNameID, haveParticipants: []SessionParticipant{participant(other)}},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			idp := *cloneIDP(&test.IDP)
-			useSessionProvider(&idp, &fixedParticipantProvider{participants: tc.participants})
-			idpConfig(&idp).LogoutNameIDValueOnly = tc.valueOnly
+			useSessionProvider(&idp, &fixedParticipantProvider{participants: tc.haveParticipants})
+			idpConfig(&idp).LogoutNameIDValueOnly = tc.haveValueOnly
 
-			format := tc.sessionFormat
+			format := tc.haveSessionFormat
 			if format == "" {
 				format = string(saml.EmailAddressNameIDFormat)
 			}
 
-			req := &LogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: saml.LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes}}
+			req := &LogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: saml.LogoutRequest{NameID: tc.haveNameID, SessionIndexes: tc.haveIndexes}}
 			err := req.MatchesSession(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil),
 				&saml.Session{NameID: "alice@example.com", NameIDFormat: format, Index: "i1"})
 
-			if tc.match {
+			if tc.expected {
 				require.NoError(t, err)
 			} else {
 				require.ErrorIs(t, err, saml.ErrNotSessionParticipant)
@@ -84,7 +84,7 @@ func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 		})
 	}
 
-	t.Run("without service provider metadata", func(t *testing.T) {
+	t.Run("WithoutServiceProviderMetadata", func(t *testing.T) {
 		idp := *cloneIDP(&test.IDP)
 		useSessionProvider(&idp, &fixedParticipantProvider{participants: []SessionParticipant{participant(sp.EntityID)}})
 		idpConfig(&idp).LogoutNameIDValueOnly = true
@@ -93,7 +93,7 @@ func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 		require.NotNil(t, req.MatchesSession(nil, &saml.Session{NameID: "alice@example.com", NameIDFormat: string(saml.EmailAddressNameIDFormat)}))
 	})
 
-	t.Run("participants not tracked", func(t *testing.T) {
+	t.Run("ParticipantsNotTracked", func(t *testing.T) {
 		idp := *cloneIDP(&test.IDP)
 
 		req := &LogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: saml.LogoutRequest{NameID: email()}}

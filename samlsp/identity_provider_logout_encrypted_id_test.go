@@ -51,7 +51,7 @@ func TestLogoutRequestWithEncryptedIDMatchesSession(t *testing.T) {
 	test, provider := encryptedLogoutIDP(t)
 	session := &saml.Session{ID: "session-one", NameID: "alice", NameIDFormat: string(saml.TransientNameIDFormat), Index: "index-one"}
 
-	encryptedLogoutBindings["post"](t, test, nil)
+	encryptedLogoutBindings["Post"](t, test, nil)
 	require.Len(t, provider.lookups, 1)
 
 	require.NoError(t, provider.lookups[0].MatchesSession(provider.lookups[0].HTTPRequest, session))
@@ -75,15 +75,18 @@ func TestServeLogoutRequestWithUndecryptableEncryptedID(t *testing.T) {
 		}
 	}
 
-	for name, tc := range map[string]struct {
-		configure func(*IdentityProviderTest)
-		mutate    func(*testing.T, *IdentityProviderTest) func(*saml.LogoutRequest)
+	testCases := []struct {
+		name          string
+		haveConfigure func(*IdentityProviderTest)
+		haveMutate    func(*testing.T, *IdentityProviderTest) func(*saml.LogoutRequest)
 	}{
-		"tampered ciphertext": {
-			mutate: func(t *testing.T, _ *IdentityProviderTest) func(*saml.LogoutRequest) { return flipCipherValue(t) },
+		{
+			name:       "TamperedCiphertext",
+			haveMutate: func(t *testing.T, _ *IdentityProviderTest) func(*saml.LogoutRequest) { return flipCipherValue(t) },
 		},
-		"encrypted to another key": {
-			mutate: func(t *testing.T, _ *IdentityProviderTest) func(*saml.LogoutRequest) {
+		{
+			name: "EncryptedToAnotherKey",
+			haveMutate: func(t *testing.T, _ *IdentityProviderTest) func(*saml.LogoutRequest) {
 				return func(request *saml.LogoutRequest) {
 					encryptedID, err := testElementEncrypter(t, method(aes128GCM)).EncryptNameID(&saml.NameID{Value: "alice"})
 					require.NoError(t, err)
@@ -92,17 +95,20 @@ func TestServeLogoutRequestWithUndecryptableEncryptedID(t *testing.T) {
 				}
 			},
 		},
-		"algorithm the identity provider does not allow": {
-			configure: func(test *IdentityProviderTest) { test.Config().ContentEncryptionMethods = []string{aes128GCM} },
-			mutate:    cbc,
+		{
+			name:          "AlgorithmTheIdentityProviderDoesNotAllow",
+			haveConfigure: func(test *IdentityProviderTest) { test.Config().ContentEncryptionMethods = []string{aes128GCM} },
+			haveMutate:    cbc,
 		},
-		"identity provider without an encryption key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "IdentityProviderWithoutAnEncryptionKey",
+			haveConfigure: func(test *IdentityProviderTest) {
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 			},
 		},
-		"not a name id": {
-			mutate: func(t *testing.T, test *IdentityProviderTest) func(*saml.LogoutRequest) {
+		{
+			name: "NotANameID",
+			haveMutate: func(t *testing.T, test *IdentityProviderTest) func(*saml.LogoutRequest) {
 				return func(request *saml.LogoutRequest) {
 					encrypter := &samlcore.ElementEncrypter{Certificate: test.Encryption.Certificate, Encrypter: testElementEncrypter(t).Encrypter}
 
@@ -113,21 +119,23 @@ func TestServeLogoutRequestWithUndecryptableEncryptedID(t *testing.T) {
 				}
 			},
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for binding, send := range encryptedLogoutBindings {
-			t.Run(name+"/"+binding, func(t *testing.T) {
+			t.Run(tc.name+"/"+binding, func(t *testing.T) {
 				unknownTest, unknownProvider := soapLogoutTestIDP(t)
 				unknownProvider.sessions = nil
 				unknown := send(t, unknownTest, nil)
 
 				test, provider := encryptedLogoutIDP(t)
-				if tc.configure != nil {
-					tc.configure(test)
+				if tc.haveConfigure != nil {
+					tc.haveConfigure(test)
 				}
 
 				var mutate func(*saml.LogoutRequest)
-				if tc.mutate != nil {
-					mutate = tc.mutate(t, test)
+				if tc.haveMutate != nil {
+					mutate = tc.haveMutate(t, test)
 				}
 
 				status := send(t, test, mutate)
@@ -145,10 +153,10 @@ func TestServeLogoutRequestWithUndecryptableEncryptedID(t *testing.T) {
 		}
 	}
 
-	t.Run("cbc is accepted by default", func(t *testing.T) {
+	t.Run("CBCIsAcceptedByDefault", func(t *testing.T) {
 		test, provider := encryptedLogoutIDP(t)
 
-		encryptedLogoutBindings["post"](t, test, cbc(t, test))
+		encryptedLogoutBindings["Post"](t, test, cbc(t, test))
 		require.Len(t, provider.lookups, 1)
 		assert.Equal(t, "alice", provider.lookups[0].Request.NameID.Value)
 	})

@@ -42,12 +42,12 @@ func TestCookieSameSite(t *testing.T) {
 		return cookies[0]
 	}
 
-	t.Run("no same site", func(t *testing.T) {
+	t.Run("NoSameSite", func(t *testing.T) {
 		cookie := getSessionCookie(t)
 		assert.Equal(t, http.SameSite(0), cookie.SameSite)
 	})
 
-	t.Run("with same site", func(t *testing.T) {
+	t.Run("WithSameSite", func(t *testing.T) {
 		csp.SameSite = http.SameSiteStrictMode
 		cookie := getSessionCookie(t)
 		assert.Equal(t, http.SameSiteStrictMode, cookie.SameSite)
@@ -64,7 +64,7 @@ func TestCookieSessionProviderDeleteSession(t *testing.T) {
 		}),
 	}
 
-	t.Run("expires the cookie", func(t *testing.T) {
+	t.Run("ExpiresTheCookie", func(t *testing.T) {
 		resp := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req.Header.Set("Cookie", "token=session")
@@ -82,7 +82,7 @@ func TestCookieSessionProviderDeleteSession(t *testing.T) {
 		assert.True(t, cookies[0].Expires.Before(testNow()))
 	})
 
-	t.Run("no cookie", func(t *testing.T) {
+	t.Run("NoCookie", func(t *testing.T) {
 		resp := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 

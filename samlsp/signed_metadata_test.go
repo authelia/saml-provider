@@ -86,11 +86,11 @@ func TestSPSignedMetadataSignatureMethod(t *testing.T) {
 		sp       Provider
 		expected string
 	}{
-		{"rsa default", Provider{Store: &Store{}, Config: &Config{Key: rsaKey, Certificate: rsaCert}}, dsig.RSASHA256SignatureMethod},
-		{"p-256 default", Provider{Store: &Store{}, Config: &Config{Key: p256Key, Certificate: p256Cert}}, dsig.ECDSASHA256SignatureMethod},
-		{"p-384 default", Provider{Store: &Store{}, Config: &Config{Key: p384Key, Certificate: p384Cert}}, dsig.ECDSASHA384SignatureMethod},
-		{"rsa default, unsigned requests", Provider{Store: &Store{}, Config: &Config{Key: rsaKey, Certificate: rsaCert, SendUnsignedAuthnRequests: true}}, dsig.RSASHA256SignatureMethod},
-		{"configured", Provider{Store: &Store{}, Config: &Config{Key: rsaKey, Certificate: rsaCert, SignatureMethod: dsig.RSASHA512SignatureMethod}}, dsig.RSASHA512SignatureMethod},
+		{"RSADefault", Provider{Store: &Store{}, Config: &Config{Key: rsaKey, Certificate: rsaCert}}, dsig.RSASHA256SignatureMethod},
+		{"P256Default", Provider{Store: &Store{}, Config: &Config{Key: p256Key, Certificate: p256Cert}}, dsig.ECDSASHA256SignatureMethod},
+		{"P384Default", Provider{Store: &Store{}, Config: &Config{Key: p384Key, Certificate: p384Cert}}, dsig.ECDSASHA384SignatureMethod},
+		{"RSADefaultUnsignedRequests", Provider{Store: &Store{}, Config: &Config{Key: rsaKey, Certificate: rsaCert, SendUnsignedAuthnRequests: true}}, dsig.RSASHA256SignatureMethod},
+		{"Configured", Provider{Store: &Store{}, Config: &Config{Key: rsaKey, Certificate: rsaCert, SignatureMethod: dsig.RSASHA512SignatureMethod}}, dsig.RSASHA512SignatureMethod},
 	}
 
 	for _, tc := range testCases {
@@ -113,22 +113,22 @@ func TestSPSignedMetadataRefusesInvalidConfiguration(t *testing.T) {
 	pair := encryptionTestPair(t, 0, "encryption")
 
 	testCases := []struct {
-		name string
-		sp   Provider
-		err  string
+		name     string
+		have     Provider
+		expected string
 	}{
-		{"no key", Provider{Store: &Store{}, Config: &Config{Certificate: cert}}, "samlsp.Config.Key is not set"},
-		{"typed-nil key", Provider{Store: &Store{}, Config: &Config{Key: (*rsa.PrivateKey)(nil), Certificate: cert}}, "samlsp.Config.Key is not set"},
-		{"no certificate", Provider{Store: &Store{}, Config: &Config{Key: key}}, "samlsp.Config.Certificate is not set"},
-		{"nil intermediate", Provider{Store: &Store{}, Config: &Config{Key: key, Certificate: cert, Intermediates: []*x509.Certificate{nil}}}, "samlsp.Config.Intermediates[0] is nil"},
-		{"encryption certificate without a key", Provider{Store: &Store{}, Config: &Config{Key: key, Certificate: cert, EncryptionCertificate: pair.Certificate}}, "must be set together"},
+		{"NoKey", Provider{Store: &Store{}, Config: &Config{Certificate: cert}}, "samlsp.Config.Key is not set"},
+		{"TypedNilKey", Provider{Store: &Store{}, Config: &Config{Key: (*rsa.PrivateKey)(nil), Certificate: cert}}, "samlsp.Config.Key is not set"},
+		{"NoCertificate", Provider{Store: &Store{}, Config: &Config{Key: key}}, "samlsp.Config.Certificate is not set"},
+		{"NilIntermediate", Provider{Store: &Store{}, Config: &Config{Key: key, Certificate: cert, Intermediates: []*x509.Certificate{nil}}}, "samlsp.Config.Intermediates[0] is nil"},
+		{"EncryptionCertificateWithoutAKey", Provider{Store: &Store{}, Config: &Config{Key: key, Certificate: cert, EncryptionCertificate: pair.Certificate}}, "must be set together"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.NotPanics(t, func() {
-				signed, err := tc.sp.SignedMetadata(context.Background())
-				assert.ErrorContains(t, err, tc.err)
+				signed, err := tc.have.SignedMetadata(context.Background())
+				assert.ErrorContains(t, err, tc.expected)
 				assert.Nil(t, signed)
 			})
 		})

@@ -25,18 +25,23 @@ import (
 
 func TestSPSignsRedirectRequestWithECDSA(t *testing.T) {
 	for _, tc := range ecdsaTestCurves {
-		for name, wrap := range map[string]func(*ecdsa.PrivateKey) Provider{
-			"key": func(key *ecdsa.PrivateKey) Provider {
+		testCases := []struct {
+			name string
+			have func(*ecdsa.PrivateKey) Provider
+		}{
+			{name: "Key", have: func(key *ecdsa.PrivateKey) Provider {
 				return Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: key}}
-			},
-			"opaque signer": func(key *ecdsa.PrivateKey) Provider {
+			}},
+			{name: "OpaqueSigner", have: func(key *ecdsa.PrivateKey) Provider {
 				return Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: opaqueSigner{key}}}
-			},
-		} {
-			t.Run(tc.name+"/"+name, func(t *testing.T) {
+			}},
+		}
+
+		for _, sub := range testCases {
+			t.Run(tc.name+"/"+sub.name, func(t *testing.T) {
 				test := NewServiceProviderTest(t)
 				key, cert := newECDSATestKey(t, tc.curve)
-				s := wrap(key)
+				s := sub.have(key)
 				spConfig(&s).Certificate = cert
 				spConfig(&s).MetadataURL = mustParseURL("https://15661444.ngrok.io/saml2/metadata")
 				spConfig(&s).AcsURL = mustParseURL("https://15661444.ngrok.io/saml2/acs")
@@ -68,26 +73,26 @@ func TestGetSigningContextChecksKeyType(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
 	testCases := []struct {
-		name string
-		sp   Provider
-		err  string
+		name     string
+		have     Provider
+		expected string
 	}{
-		{"ecdsa key with rsa method", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: ecdsaKey, Certificate: ecdsaCert, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "requires an RSA key"},
-		{"rsa key with ecdsa method", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: test.Key, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, "requires an ECDSA key"},
-		{"opaque rsa signer with ecdsa method", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, "requires an ECDSA key"},
-		{"no key", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "samlsp.Config.Key is not set"},
-		{"opaque rsa signer", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, ""},
-		{"opaque ecdsa signer", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: opaqueSigner{ecdsaKey}, Certificate: ecdsaCert, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, ""},
+		{"ECDSAKeyWithRSAMethod", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: ecdsaKey, Certificate: ecdsaCert, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "requires an RSA key"},
+		{"RSAKeyWithECDSAMethod", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: test.Key, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, "requires an ECDSA key"},
+		{"OpaqueRSASignerWithECDSAMethod", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, "requires an ECDSA key"},
+		{"NoKey", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "samlsp.Config.Key is not set"},
+		{"OpaqueRSASigner", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, ""},
+		{"OpaqueECDSASigner", Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: opaqueSigner{ecdsaKey}, Certificate: ecdsaCert, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, ""},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := GetSigningContext(context.Background(), &tc.sp)
-			if tc.err == "" {
+			_, err := GetSigningContext(context.Background(), &tc.have)
+			if tc.expected == "" {
 				assert.NoError(t, err)
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

@@ -127,18 +127,29 @@ func TestMemoryReplayStorePrincipalLimit(t *testing.T) {
 func TestMemoryReplayStorePrincipalLimitDefaultAndOff(t *testing.T) {
 	replayTestClock(t)
 
-	for limit, accepted := range map[int]int{0: DefaultMemoryReplayStorePrincipalLimit, -1: 1000} {
-		store := newTestReplayStore(1000)
-		store.PrincipalLimit = limit
+	testCases := []struct {
+		name     string
+		have     int
+		expected int
+	}{
+		{"Default", 0, DefaultMemoryReplayStorePrincipalLimit},
+		{"Off", -1, 1000},
+	}
 
-		for i := range 1000 {
-			err := store.ConsumeForPrincipal(context.Background(), "a", fmt.Sprintf("kind:%d", i), testNow().Add(time.Minute))
-			if i < accepted {
-				require.NoError(t, err)
-			} else {
-				require.ErrorIs(t, err, ErrReplayPrincipalLimit)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newTestReplayStore(1000)
+			store.PrincipalLimit = tc.have
+
+			for i := range 1000 {
+				err := store.ConsumeForPrincipal(context.Background(), "a", fmt.Sprintf("kind:%d", i), testNow().Add(time.Minute))
+				if i < tc.expected {
+					require.NoError(t, err)
+				} else {
+					require.ErrorIs(t, err, ErrReplayPrincipalLimit)
+				}
 			}
-		}
+		})
 	}
 }
 
@@ -174,15 +185,20 @@ func TestMemoryReplayStoreServiceProviderLimit(t *testing.T) {
 func TestMemoryReplayStoreServiceProviderLimitDefaultAndOff(t *testing.T) {
 	replayTestClock(t)
 
-	for name, tc := range map[string]struct{ capacity, limit, accepted int }{
-		"default":            {100, 0, 25},
-		"default of a small": {2, 0, 1},
-		"set":                {100, 40, 40},
-		"off":                {100, -1, 100},
-	} {
-		t.Run(name, func(t *testing.T) {
-			store := newTestReplayStore(tc.capacity)
-			store.ServiceProviderLimit = tc.limit
+	testCases := []struct {
+		name                              string
+		haveCapacity, haveLimit, expected int
+	}{
+		{"Default", 100, 0, 25},
+		{"DefaultOfASmall", 2, 0, 1},
+		{"Set", 100, 40, 40},
+		{"Off", 100, -1, 100},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newTestReplayStore(tc.haveCapacity)
+			store.ServiceProviderLimit = tc.haveLimit
 
 			accepted := 0
 
@@ -192,7 +208,7 @@ func TestMemoryReplayStoreServiceProviderLimitDefaultAndOff(t *testing.T) {
 				}
 			}
 
-			assert.Equal(t, accepted, tc.accepted)
+			assert.Equal(t, accepted, tc.expected)
 		})
 	}
 }
@@ -218,11 +234,7 @@ func TestMemoryReplayStoreConcurrentUse(t *testing.T) {
 	)
 
 	for worker := range workers {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			for i := range 100 {
 				for _, key := range []string{fmt.Sprintf("kind:shared-%d", i), fmt.Sprintf("kind:own-%d-%d", worker, i)} {
 					switch err := store.Consume(context.Background(), key, expires); {
@@ -231,11 +243,11 @@ func TestMemoryReplayStoreConcurrentUse(t *testing.T) {
 					case errors.Is(err, ErrReplayed):
 						replayed.Add(1)
 					default:
-						t.Errorf("unexpected error: %s", err)
+						assert.NoError(t, err, "unexpected error")
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	wg.Wait()

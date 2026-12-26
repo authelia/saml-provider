@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func scopingInt(v int) *int { return &v }
-
 func scopingXML(t *testing.T, el *etree.Element) string {
 	t.Helper()
 

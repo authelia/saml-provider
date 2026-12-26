@@ -55,13 +55,13 @@ func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
 		expires = end.Time
 	}
 
-	claims := JWTSessionClaims{}
-	claims.SAMLSession = true
-	claims.Audience = jwt.Audience{c.Audience}
-	claims.Issuer = c.Issuer
-	claims.IssuedAt = jwt.NewNumericDate(now)
-	claims.Expiry = jwt.NewNumericDate(expires)
-	claims.NotBefore = jwt.NewNumericDate(now)
+	claims := JWTSessionClaims{
+		SAMLSession: true,
+		Audience:    jwt.Audience{c.Audience},
+		Issuer:      c.Issuer,
+		IssuedAt:    jwt.NewNumericDate(now),
+		Expiry:      jwt.NewNumericDate(expires),
+		NotBefore:   jwt.NewNumericDate(now)}
 
 	if sub := assertion.Subject; sub != nil {
 		if nameID := sub.NameID; nameID != nil {

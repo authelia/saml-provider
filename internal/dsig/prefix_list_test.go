@@ -18,7 +18,7 @@ func TestValidateHonorsThePrefixList(t *testing.T) {
 			assert.NoError(t, validateXmlsec1Fixture(t, name, "prefix-list", func(signed string) string { return signed }))
 		})
 
-		t.Run(name+" with a changed namespace", func(t *testing.T) {
+		t.Run(name+"/WithAChangedNamespace", func(t *testing.T) {
 			err := validateXmlsec1Fixture(t, name, "prefix-list", func(signed string) string {
 				changed := strings.NewReplacer("urn:example:default", "urn:example:other", "http://www.w3.org/2001/XMLSchema", "urn:example:other").Replace(signed)
 				require.NotEqual(t, signed, changed)

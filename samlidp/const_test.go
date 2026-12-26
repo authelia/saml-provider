@@ -120,14 +120,6 @@ const upstreamAuthority = "https://upstream.example.com/idp"
 const signatureTestSSOURL = "https://idp.example.com/saml/sso"
 
 const (
-	benchmarkSignatureNone benchmarkSignature = iota
-
-	benchmarkSignatureForged
-
-	benchmarkSignatureReplayed
-)
-
-const (
 	benchmarkRefusalUnsigned  = "request is not signed"
 	benchmarkRefusalSignature = "crypto/rsa: verification error"
 	benchmarkRefusalDigest    = "Signature could not be verified"
@@ -386,18 +378,18 @@ var issueInstantBounds = []struct {
 	accepted bool
 	err      string
 }{
-	{name: "now", offset: func(time.Duration) time.Duration { return 0 }, accepted: true},
-	{name: "within the maximum age", offset: func(time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay + time.Second }, accepted: true},
-	{name: "older, within the clock skew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew + time.Second }, accepted: true},
-	{name: "older by the clock skew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew }, err: "expired at"},
-	{name: "in the future, at the clock skew", offset: func(skew time.Duration) time.Duration { return skew }, accepted: true},
-	{name: "in the future, beyond the clock skew", offset: func(skew time.Duration) time.Duration { return skew + time.Second }, err: "issued in the future at"},
+	{name: "Now", offset: func(time.Duration) time.Duration { return 0 }, accepted: true},
+	{name: "WithinTheMaximumAge", offset: func(time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay + time.Second }, accepted: true},
+	{name: "OlderWithinTheClockSkew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew + time.Second }, accepted: true},
+	{name: "OlderByTheClockSkew", offset: func(skew time.Duration) time.Duration { return -saml.DefaultMaxIssueDelay - skew }, err: "expired at"},
+	{name: "InTheFutureAtTheClockSkew", offset: func(skew time.Duration) time.Duration { return skew }, accepted: true},
+	{name: "InTheFutureBeyondTheClockSkew", offset: func(skew time.Duration) time.Duration { return skew + time.Second }, err: "issued in the future at"},
 }
 
 var clockSkewSettings = map[string]struct{ setting, skew time.Duration }{
-	"default":      {0, timeutil.DefaultMaxClockSkew},
-	"none":         {-1, 0},
-	"five minutes": {5 * time.Minute, 5 * time.Minute},
+	"Default":     {0, timeutil.DefaultMaxClockSkew},
+	"None":        {-1, 0},
+	"FiveMinutes": {5 * time.Minute, 5 * time.Minute},
 }
 
 var ecdsaTestCurves = []struct {
@@ -412,12 +404,12 @@ var ecdsaTestCurves = []struct {
 }
 
 var interopEncryptionMethods = map[string][]saml.EncryptionMethod{
-	"aes-128-gcm with oaep mgf1p":         {method(aes128GCM), method(rsaOAEP)},
-	"aes-256-gcm with oaep mgf1p sha-256": {method(aes256GCM), oaepMethod(rsaOAEP, digestSHA256, "")},
-	"aes-128-cbc with oaep mgf1p":         {method(aes128CBC), method(rsaOAEP)},
-	"aes-256-cbc with oaep 1.1 sha-256":   {method(aes256CBC), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)},
-	"aes-256-gcm with oaep 1.1 sha-384":   {method(aes256GCM), oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)},
-	"aes-192-gcm with oaep 1.1 sha-512":   {method(aes192GCM), oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA512)},
+	"AES128GCMWithOAEPMgf1p":       {method(aes128GCM), method(rsaOAEP)},
+	"AES256GCMWithOAEPMgf1pSHA256": {method(aes256GCM), oaepMethod(rsaOAEP, digestSHA256, "")},
+	"AES128CBCWithOAEPMgf1p":       {method(aes128CBC), method(rsaOAEP)},
+	"AES256CBCWithOAEP11SHA256":    {method(aes256CBC), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)},
+	"AES256GCMWithOAEP11SHA384":    {method(aes256GCM), oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)},
+	"AES192GCMWithOAEP11SHA512":    {method(aes192GCM), oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA512)},
 }
 
 var testEncryptedNameID = saml.NameID{
@@ -443,7 +435,7 @@ var benchmarkRequestSizes = []int{2 << 10, 4 << 10, 8 << 10, samlcore.MaxAuthnRe
 
 var benchmarkShapes = []benchmarkShape{
 	{
-		name:      "text",
+		name:      "Text",
 		signature: benchmarkSignatureReplayed,
 		refusal:   benchmarkRefusalDigest,
 		fill: func(budget int) (attrs, before, after string) {
@@ -451,7 +443,7 @@ var benchmarkShapes = []benchmarkShape{
 		},
 	},
 	{
-		name:      "elements",
+		name:      "Elements",
 		signature: benchmarkSignatureReplayed,
 		refusal:   benchmarkRefusalDigest,
 		fill: func(budget int) (attrs, before, after string) {
@@ -461,7 +453,7 @@ var benchmarkShapes = []benchmarkShape{
 		},
 	},
 	{
-		name:      "nested elements",
+		name:      "NestedElements",
 		signature: benchmarkSignatureReplayed,
 		refusal:   benchmarkRefusalDigest,
 		fill: func(budget int) (attrs, before, after string) {
@@ -474,7 +466,7 @@ var benchmarkShapes = []benchmarkShape{
 		},
 	},
 	{
-		name:      "attributes",
+		name:      "Attributes",
 		signature: benchmarkSignatureReplayed,
 		refusal:   benchmarkRefusalDigest,
 		fill: func(budget int) (attrs, before, after string) {
@@ -482,7 +474,7 @@ var benchmarkShapes = []benchmarkShape{
 		},
 	},
 	{
-		name:      "prefixed attributes",
+		name:      "PrefixedAttributes",
 		signature: benchmarkSignatureReplayed,
 		refusal:   benchmarkRefusalPrefix,
 		fill: func(budget int) (attrs, before, after string) {
@@ -490,7 +482,7 @@ var benchmarkShapes = []benchmarkShape{
 		},
 	},
 	{
-		name:      "namespaces and signature named elements, unsigned",
+		name:      "NamespacesAndSignatureNamedElementsUnsigned",
 		signature: benchmarkSignatureNone,
 		refusal:   benchmarkRefusalUnsigned,
 		fill: func(budget int) (attrs, before, after string) {
@@ -498,13 +490,13 @@ var benchmarkShapes = []benchmarkShape{
 		},
 	},
 	{
-		name:      "namespaces and elements, forged",
+		name:      "NamespacesAndElementsForged",
 		signature: benchmarkSignatureForged,
 		refusal:   benchmarkRefusalSignature,
 		fill:      benchmarkFillNamespacesAndElements,
 	},
 	{
-		name:      "namespaces and elements, replayed",
+		name:      "NamespacesAndElementsReplayed",
 		signature: benchmarkSignatureReplayed,
 		refusal:   benchmarkRefusalDigest,
 		fill:      benchmarkFillNamespacesAndElements,
@@ -513,7 +505,7 @@ var benchmarkShapes = []benchmarkShape{
 
 var benchmarkOverLimitShapes = []benchmarkShape{
 	{
-		name:      "too deep",
+		name:      "TooDeep",
 		signature: benchmarkSignatureReplayed,
 		refusal:   xmlrv.ErrTooDeep.Error(),
 		fill: func(budget int) (attrs, before, after string) {
@@ -523,7 +515,7 @@ var benchmarkOverLimitShapes = []benchmarkShape{
 		},
 	},
 	{
-		name:      "too many namespaces",
+		name:      "TooManyNamespaces",
 		signature: benchmarkSignatureReplayed,
 		refusal:   xmlrv.ErrTooManyNamespaces.Error(),
 		fill: func(budget int) (attrs, before, after string) {
@@ -572,28 +564,28 @@ var encryptionTestKeys = sync.OnceValue(func() []*rsa.PrivateKey {
 })
 
 var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityProviderTest) *x509.Certificate{
-	"current key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"CurrentKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 		test.Config().DecryptionKeys = []saml.DecryptionKey{previous}
 
 		return current.Certificate
 	},
-	"decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"DecryptionKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 		test.Config().DecryptionKeys = []saml.DecryptionKey{encryptionTestPair(t, 2, "idp"), previous}
 
 		return previous.Certificate
 	},
-	"decryption key without a current key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"DecryptionKeyWithoutACurrentKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		previous := encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 		test.Config().DecryptionKeys = []saml.DecryptionKey{previous}
 
 		return previous.Certificate
 	},
-	"retired signing key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"RetiredSigningKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current := encryptionTestPair(t, 0, "idp")
 		key := encryptionTestKeys()[2]
 		retired := encryptionTestCertificate(t, key, "idp signing", nil)
@@ -603,7 +595,7 @@ var encryptionKeyConfigurations = map[string]func(t *testing.T, test *IdentityPr
 
 		return retired
 	},
-	"opaque decryption key": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
+	"OpaqueDecryptionKey": func(t *testing.T, test *IdentityProviderTest) *x509.Certificate {
 		current, previous := encryptionTestPair(t, 0, "idp"), encryptionTestPair(t, 1, "idp")
 		test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, &countingDecrypter{key: encryptionTestKeys()[0]}
 		test.Config().DecryptionKeys = []saml.DecryptionKey{{Certificate: previous.Certificate, Key: &countingDecrypter{key: encryptionTestKeys()[1]}}}
@@ -659,19 +651,19 @@ var (
 )
 
 var encryptedLogoutBindings = map[string]func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status{
-	"redirect": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
+	"Redirect": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
 		r, _ := redirectLogoutRequest(t, &test.SP, mutate)
 		_, response := redirectedLogoutResponse(t, serveSLO(test, r))
 
 		return response.Status
 	},
-	"post": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
+	"Post": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
 		r, _ := postLogoutRequest(t, &test.SP, mutate)
 		_, _, response := postedLogoutResponse(t, serveSLO(test, r))
 
 		return response.Status
 	},
-	"soap": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
+	"SOAP": func(t *testing.T, test *IdentityProviderTest, mutate func(*saml.LogoutRequest)) saml.Status {
 		r, _ := soapLogoutRequest(t, &test.SP, mutate)
 
 		return soapLogoutResponse(t, serveSOAPLogout(test, r)).Status
@@ -679,7 +671,7 @@ var encryptedLogoutBindings = map[string]func(t *testing.T, test *IdentityProvid
 }
 
 var manageNameIDBindings = map[string]func(t *testing.T, test *IdentityProviderTest, opts manageNameIDOptions) manageNameIDResult{
-	"redirect": func(t *testing.T, test *IdentityProviderTest, opts manageNameIDOptions) manageNameIDResult {
+	"Redirect": func(t *testing.T, test *IdentityProviderTest, opts manageNameIDOptions) manageNameIDResult {
 		t.Helper()
 
 		el, id := manageNameIDRequestElement(test, manageNameIDTestURL, opts)
@@ -691,7 +683,7 @@ var manageNameIDBindings = map[string]func(t *testing.T, test *IdentityProviderT
 
 		return frontChannelManageNameIDResult(t, w, id)
 	},
-	"post": func(t *testing.T, test *IdentityProviderTest, opts manageNameIDOptions) manageNameIDResult {
+	"Post": func(t *testing.T, test *IdentityProviderTest, opts manageNameIDOptions) manageNameIDResult {
 		t.Helper()
 
 		el, id := manageNameIDRequestElement(test, manageNameIDTestURL, opts)
@@ -710,7 +702,7 @@ var manageNameIDBindings = map[string]func(t *testing.T, test *IdentityProviderT
 
 		return frontChannelManageNameIDResult(t, w, id)
 	},
-	"soap": func(t *testing.T, test *IdentityProviderTest, opts manageNameIDOptions) manageNameIDResult {
+	"SOAP": func(t *testing.T, test *IdentityProviderTest, opts manageNameIDOptions) manageNameIDResult {
 		t.Helper()
 
 		el, id := manageNameIDRequestElement(test, soapManageNameIDTestURL, opts)
@@ -759,21 +751,21 @@ var queryServices = []queryService{
 
 var querySubjectCases = []querySubjectCase{
 	{
-		name: "no subject",
+		name: "NoSubject",
 		mutate: func(_ *queryFixture, message *etree.Element) {
 			message.RemoveChild(message.FindElement("./Subject"))
 		},
 		top: saml.StatusRequester,
 	},
 	{
-		name: "EncryptedID beside a NameID",
+		name: "EncryptedIDBesideANameID",
 		mutate: func(_ *queryFixture, message *etree.Element) {
 			message.FindElement("./Subject").CreateElement("saml:EncryptedID")
 		},
 		top: saml.StatusRequester, second: saml.StatusRequestDenied,
 	},
 	{
-		name: "two NameIDs",
+		name: "TwoNameIDs",
 		mutate: func(_ *queryFixture, message *etree.Element) {
 			subject := message.FindElement("./Subject")
 			subject.InsertChildAt(0, subject.FindElement("./NameID").Copy())
@@ -797,7 +789,7 @@ var querySubjectCases = []querySubjectCase{
 		top: saml.StatusRequester, second: saml.StatusRequestUnsupported,
 	},
 	{
-		name: "no identifier",
+		name: "NoIdentifier",
 		mutate: func(_ *queryFixture, message *etree.Element) {
 			subject := message.FindElement("./Subject")
 			subject.RemoveChild(subject.FindElement("./NameID"))
@@ -805,21 +797,21 @@ var querySubjectCases = []querySubjectCase{
 		top: saml.StatusRequester, second: saml.StatusUnknownPrincipal,
 	},
 	{
-		name: "empty NameID",
+		name: "EmptyNameID",
 		mutate: func(_ *queryFixture, message *etree.Element) {
 			message.FindElement("./Subject/NameID").SetText("")
 		},
 		top: saml.StatusRequester, second: saml.StatusUnknownPrincipal,
 	},
 	{
-		name: "SPNameQualifier of another service provider",
+		name: "SPNameQualifierOfAnotherServiceProvider",
 		mutate: func(_ *queryFixture, message *etree.Element) {
 			message.FindElement("./Subject/NameID").CreateAttr("SPNameQualifier", queryTestOtherProviderID)
 		},
 		top: saml.StatusRequester, second: saml.StatusRequestDenied,
 	},
 	{
-		name: "SPNameQualifier of an affiliation of other service providers",
+		name: "SPNameQualifierOfAnAffiliationOfOtherServiceProviders",
 		setup: func(f *queryFixture) {
 			f.entities[queryTestAffiliationID] = &saml.EntityDescriptor{
 				EntityID:              queryTestAffiliationID,
@@ -832,7 +824,7 @@ var querySubjectCases = []querySubjectCase{
 		top: saml.StatusRequester, second: saml.StatusRequestDenied,
 	},
 	{
-		name: "SPNameQualifier of an affiliation of the service provider",
+		name: "SPNameQualifierOfAnAffiliationOfTheServiceProvider",
 		setup: func(f *queryFixture) {
 			f.entities[queryTestAffiliationID] = &saml.EntityDescriptor{
 				EntityID: queryTestAffiliationID,
@@ -848,7 +840,7 @@ var querySubjectCases = []querySubjectCase{
 		top: saml.StatusSuccess,
 	},
 	{
-		name: "no SPNameQualifier",
+		name: "NoSPNameQualifier",
 		mutate: func(_ *queryFixture, message *etree.Element) {
 			nameID := message.FindElement("./Subject/NameID")
 			nameID.RemoveAttr("SPNameQualifier")
@@ -936,7 +928,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Prov
 
 		return err
 	},
-	"front channel requester": func(t *testing.T, configure func(*Provider), signature, digest string) error {
+	"FrontChannelRequester": func(t *testing.T, configure func(*Provider), signature, digest string) error {
 		test, _ := logoutTestIDP(t)
 		configure(&test.IDP)
 
@@ -960,7 +952,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Prov
 
 		return err
 	},
-	"metadata": func(t *testing.T, configure func(*Provider), signature, digest string) error {
+	"Metadata": func(t *testing.T, configure func(*Provider), signature, digest string) error {
 		key, cert := negotiationKey()
 
 		idp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}
@@ -1004,14 +996,14 @@ var (
 
 var applyKey = idpTestOpts{
 	apply: func(t *testing.T, test *IdentityProviderTest) {
-		test.Key = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
+		test.Key = mustParsePrivateKey(golden.Get(t, "keys/idp_key.pem"))
 		idpConfig((&test.IDP)).SigningKeys[0].Signer = test.Key
 	},
 }
 
 var applySigner = idpTestOpts{
 	apply: func(t *testing.T, test *IdentityProviderTest) {
-		test.Signer = mustParsePrivateKey(golden.Get(t, "idp_key.pem"))
+		test.Signer = mustParsePrivateKey(golden.Get(t, "keys/idp_key.pem"))
 		idpConfig((&test.IDP)).SigningKeys[0].Signer = test.Signer
 	},
 }
@@ -1228,32 +1220,32 @@ var packageStatusErrors = map[string]*saml.StatusError{
 }
 
 var xmlLimitMutations = []xmlLimitMutation{
-	{name: "control", content: "<a><a/></a>"},
-	{name: "too deep", content: strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), err: xmlrv.ErrTooDeep},
-	{name: "too many namespaces", attrs: xmlLimitDeclarations(xmlrv.MaxNamespacesInScope), err: xmlrv.ErrTooManyNamespaces},
+	{name: "Control", content: "<a><a/></a>"},
+	{name: "TooDeep", content: strings.Repeat("<a>", xmlrv.MaxDepth) + strings.Repeat("</a>", xmlrv.MaxDepth), err: xmlrv.ErrTooDeep},
+	{name: "TooManyNamespaces", attrs: xmlLimitDeclarations(xmlrv.MaxNamespacesInScope), err: xmlrv.ErrTooManyNamespaces},
 }
 
 const manyElements = 5000
 
 var signedAuthnRequestTransports = map[string]func(*testing.T, *IdentityProviderTest, *samlsp.Provider) error{
-	"HTTP-Redirect": sendSignedRedirect,
-	"HTTP-POST": func(t *testing.T, test *IdentityProviderTest, sp *samlsp.Provider) error {
+	"HTTPRedirect": sendSignedRedirect,
+	"HTTPPost": func(t *testing.T, test *IdentityProviderTest, sp *samlsp.Provider) error {
 		return validatePost(t, test, signedPostBody(t, sp, nil))
 	},
-	"HTTP-POST-SimpleSign": sendSimpleSigned,
+	"HTTPPostSimpleSign": sendSimpleSigned,
 }
 
 var errCustomValidation = errors.New("custom validation")
 
 var outsideValidityPeriod = map[string]func(*x509.Certificate) time.Time{
-	"expired":       func(cert *x509.Certificate) time.Time { return cert.NotAfter.Add(time.Hour) },
-	"not yet valid": func(cert *x509.Certificate) time.Time { return cert.NotBefore.Add(-time.Hour) },
+	"Expired":     func(cert *x509.Certificate) time.Time { return cert.NotAfter.Add(time.Hour) },
+	"NotYetValid": func(cert *x509.Certificate) time.Time { return cert.NotBefore.Add(-time.Hour) },
 }
 
 const lineBreakText = "line1\r\nline2\rline3\n\tline4"
 
 var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) string{
-	"Response on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+	"ResponseOnHTTPPost": func(t *testing.T, test *IdentityProviderTest) string {
 		form, err := lineBreakAuthnRequest(t, test, false).PostBinding()
 		require.NoError(t, err)
 
@@ -1262,7 +1254,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 
 		return string(message)
 	},
-	"Response in the artifact store": func(t *testing.T, test *IdentityProviderTest) string {
+	"ResponseInTheArtifactStore": func(t *testing.T, test *IdentityProviderTest) string {
 		store := newTestArtifactStore(0)
 		test.Store().ArtifactStore = store
 
@@ -1274,7 +1266,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 
 		return string(entry.Message)
 	},
-	"Response over SOAP": func(t *testing.T, test *IdentityProviderTest) string {
+	"ResponseOverSOAP": func(t *testing.T, test *IdentityProviderTest) string {
 		w := httptest.NewRecorder()
 		require.NoError(t, samlcore.WriteSOAPResponse(w, nil, lineBreakAuthnRequest(t, test, false).responseEl))
 
@@ -1287,7 +1279,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 
 		return mustString(t, doc)
 	},
-	"metadata": func(t *testing.T, test *IdentityProviderTest) string {
+	"Metadata": func(t *testing.T, test *IdentityProviderTest) string {
 		test.Config().MetadataInfo = MetadataInfo{Organization: &saml.Organization{
 			OrganizationNames:        []saml.LocalizedName{{Lang: "en", Value: lineBreakText}},
 			OrganizationDisplayNames: []saml.LocalizedName{{Lang: "en", Value: "example"}},
@@ -1299,7 +1291,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 
 		return string(signed)
 	},
-	"AuthnRequest on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+	"AuthnRequestOnHTTPPost": func(t *testing.T, test *IdentityProviderTest) string {
 		unsigned := *cloneSP(&test.SP)
 		spConfig(&unsigned).SignatureMethod = ""
 		spConfig(&unsigned).SendUnsignedAuthnRequests = true
@@ -1315,19 +1307,19 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 
 		return formMessage(t, form, "SAMLRequest")
 	},
-	"LogoutRequest on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+	"LogoutRequestOnHTTPPost": func(t *testing.T, test *IdentityProviderTest) string {
 		form, err := test.SP.PostForm(context.Background(), lineBreakLogoutRequest(t, test), "relay", "")
 		require.NoError(t, err)
 
 		return formMessage(t, form, "SAMLRequest")
 	},
-	"LogoutRequest bytes": func(t *testing.T, test *IdentityProviderTest) string {
+	"LogoutRequestBytes": func(t *testing.T, test *IdentityProviderTest) string {
 		message, err := lineBreakLogoutRequest(t, test).Bytes()
 		require.NoError(t, err)
 
 		return string(message)
 	},
-	"LogoutResponse on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
+	"LogoutResponseOnHTTPPost": func(t *testing.T, test *IdentityProviderTest) string {
 		unsigned := *cloneSP(&test.SP)
 		spConfig(&unsigned).SignatureMethod = ""
 		spConfig(&unsigned).SendUnsignedAuthnRequests = true
@@ -1360,3 +1352,52 @@ const (
 const auditTestUserName = "alice.audit"
 
 const auditTestSessionIndex = "index-audit"
+
+var signedBindings = map[string]func(t *testing.T, test *IdentityProviderTest) error{
+	"HTTPRedirect": func(t *testing.T, test *IdentityProviderTest) error {
+		return validateURL(t, test, signedRedirectURL(t, test).String())
+	},
+	"HTTPPost": func(t *testing.T, test *IdentityProviderTest) error {
+		return validatePost(t, test, signedPostBody(t, &test.SP, nil))
+	},
+	"HTTPPostSimpleSign": func(t *testing.T, test *IdentityProviderTest) error {
+		message := simpleSignAuthnRequest(t, test, nil)
+
+		signingContext, err := samlsp.GetSigningContext(context.Background(), &test.SP)
+		require.NoError(t, err)
+
+		signature, err := samlcore.SignSimple(signingContext, "SAMLRequest", []byte(message), "")
+		require.NoError(t, err)
+
+		form := simpleSignedForm(t, &samlsp.Provider{Store: &samlsp.Store{}, Config: &samlsp.Config{Key: testcert.RSA(t)}}, "SAMLRequest", message, "")
+		form.Set("SigAlg", signature.SigAlg)
+		form.Set("Signature", signature.Signature)
+
+		req, err := NewAuthnRequest(&test.IDP, postForm(signatureTestSSOURL, form))
+		require.NoError(t, err)
+
+		return req.Validate()
+	},
+	"SOAP": func(t *testing.T, test *IdentityProviderTest) error {
+		el, _ := soapLogoutRequestElement(t, &test.SP, nil)
+		doc := etree.NewDocument()
+		require.NoError(t, doc.ReadFromBytes(elementBytes(t, el)))
+
+		r, err := http.NewRequest(http.MethodPost, soapLogoutTestURL, nil)
+		require.NoError(t, err)
+
+		_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), spConfig(&test.SP).MetadataURL.String())
+
+		return err
+	},
+}
+
+const aes256GCMAlgorithm = "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+
+const (
+	authnTestWeak   = saml.AuthnContextClassPasswordProtectedTransport
+	authnTestStrong = "https://refeds.org/profile/mfa"
+	authnTestDecl   = "https://idp.example.com/contexts/mfa"
+)
+
+const invalidXMLCharacter = "has a character that XML does not allow, or is not valid UTF-8"

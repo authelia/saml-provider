@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,15 +25,20 @@ import (
 )
 
 func TestServeSLORefusesReplayedRequest(t *testing.T) {
-	for binding, request := range map[string]func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string){
-		"redirect": redirectLogoutRequest,
-		"post":     postLogoutRequest,
-	} {
-		t.Run(binding, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(*testing.T, *Provider, func(*saml.LogoutRequest)) (*http.Request, string)
+	}{
+		{name: "Redirect", have: redirectLogoutRequest},
+		{name: "Post", have: postLogoutRequest},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
 
 			response := func(w *httptest.ResponseRecorder) saml.LogoutResponse {
-				if binding == "redirect" {
+				if tc.name == "Redirect" {
 					location, response := redirectedLogoutResponse(t, w)
 					assert.True(t, strings.HasPrefix(location.String(), "https://sp.example.com/saml2/slo?"))
 
@@ -47,13 +53,13 @@ func TestServeSLORefusesReplayedRequest(t *testing.T) {
 			}
 
 			saml.RandReader = &testRandomReader{}
-			r, id := request(t, &test.SP, nil)
+			r, id := tc.have(t, &test.SP, nil)
 			first := response(serveSLO(test, r))
 			assertLogoutStatus(t, &first, saml.StatusSuccess, "")
 			assert.Len(t, provider.terminated, 1)
 
 			saml.RandReader = &testRandomReader{}
-			r, replayedID := request(t, &test.SP, nil)
+			r, replayedID := tc.have(t, &test.SP, nil)
 			require.Equal(t, replayedID, id)
 
 			replayed := response(serveSLO(test, r))
@@ -67,36 +73,39 @@ func TestServeSLORefusesReplayedRequest(t *testing.T) {
 }
 
 func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
-	for name, tc := range map[string]struct {
-		unsigned bool
-		mutate   func(*saml.LogoutRequest)
+	testCases := []struct {
+		name         string
+		haveUnsigned bool
+		haveMutate   func(*saml.LogoutRequest)
 	}{
-		"unsigned": {unsigned: true},
-		"expired": {mutate: func(request *saml.LogoutRequest) {
+		{name: "Unsigned", haveUnsigned: true},
+		{name: "Expired", haveMutate: func(request *saml.LogoutRequest) {
 			request.IssueInstant = saml.RelaxedTime{Time: request.IssueInstant.Add(-time.Hour)}
 		}},
-		"wrong destination": {mutate: func(request *saml.LogoutRequest) { request.Destination = "https://other.example.com/slo" }},
-		"unknown issuer":    {mutate: func(request *saml.LogoutRequest) { request.Issuer.Value = "https://unknown.example.com/metadata" }},
-		"no name id":        {mutate: func(request *saml.LogoutRequest) { request.NameID = nil }},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "WrongDestination", haveMutate: func(request *saml.LogoutRequest) { request.Destination = "https://other.example.com/slo" }},
+		{name: "UnknownIssuer", haveMutate: func(request *saml.LogoutRequest) { request.Issuer.Value = "https://unknown.example.com/metadata" }},
+		{name: "NoNameID", haveMutate: func(request *saml.LogoutRequest) { request.NameID = nil }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, provider := soapLogoutTestIDP(t)
 			store := newRecordingReplayStore()
 			test.Store().ReplayStore = store
 
 			sp := *cloneSP(&test.SP)
-			if tc.unsigned {
+			if tc.haveUnsigned {
 				spConfig(&sp).SignatureMethod, spConfig(&sp).Key = "", nil
 			}
 
 			for range 2 {
-				r, _ := postLogoutRequest(t, &sp, tc.mutate)
+				r, _ := postLogoutRequest(t, &sp, tc.haveMutate)
 				serveSLO(test, r)
 
-				r, _ = redirectLogoutRequest(t, &sp, tc.mutate)
+				r, _ = redirectLogoutRequest(t, &sp, tc.haveMutate)
 				serveSLO(test, r)
 
-				r, _ = soapLogoutRequest(t, &sp, tc.mutate)
+				r, _ = soapLogoutRequest(t, &sp, tc.haveMutate)
 				serveSOAPLogout(test, r)
 			}
 
@@ -178,9 +187,7 @@ func (s *recordingReplayStore) calls() int {
 
 func replayPostRequest(body []byte, extra url.Values) *http.Request {
 	form := url.Values{"SAMLRequest": {base64.StdEncoding.EncodeToString(body)}}
-	for name, values := range extra {
-		form[name] = values
-	}
+	maps.Copy(form, extra)
 
 	r := httptest.NewRequest(http.MethodPost, signatureTestSSOURL, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

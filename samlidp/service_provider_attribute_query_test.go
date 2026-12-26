@@ -31,24 +31,27 @@ import (
 )
 
 func TestSPQueriesAttributes(t *testing.T) {
-	for name, tc := range map[string]struct {
-		configure  func(f *attributeQueryFixture)
-		attributes []saml.Attribute
-		values     []string
+	testCases := []struct {
+		name           string
+		haveConfigure  func(f *attributeQueryFixture)
+		haveAttributes []saml.Attribute
+		expected       []string
 	}{
-		"every attribute":      {values: []string{"alice@example.com", "Smith"}},
-		"one attribute":        {attributes: []saml.Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}}, values: []string{"alice@example.com"}},
-		"nothing to state":     {attributes: []saml.Attribute{{Name: "unknown"}}},
-		"no signature method":  {configure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = "" }, values: []string{"alice@example.com", "Smith"}},
-		"encrypted identifier": {configure: func(f *attributeQueryFixture) { spConfig(f.sp).EncryptNameID = true }, values: []string{"alice@example.com", "Smith"}},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "EveryAttribute", expected: []string{"alice@example.com", "Smith"}},
+		{name: "OneAttribute", haveAttributes: []saml.Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}}, expected: []string{"alice@example.com"}},
+		{name: "NothingToState", haveAttributes: []saml.Attribute{{Name: "unknown"}}},
+		{name: "NoSignatureMethod", haveConfigure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = "" }, expected: []string{"alice@example.com", "Smith"}},
+		{name: "EncryptedIdentifier", haveConfigure: func(f *attributeQueryFixture) { spConfig(f.sp).EncryptNameID = true }, expected: []string{"alice@example.com", "Smith"}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
-			if tc.configure != nil {
-				tc.configure(f)
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(f)
 			}
 
-			result, err := f.sp.QueryAttributes(context.Background(), f.nameID, tc.attributes...)
+			result, err := f.sp.QueryAttributes(context.Background(), f.nameID, tc.haveAttributes...)
 			require.NoError(t, err)
 
 			var values []string
@@ -56,10 +59,10 @@ func TestSPQueriesAttributes(t *testing.T) {
 				values = append(values, queryAttributeValues(attribute)...)
 			}
 
-			assert.ElementsMatch(t, tc.values, values)
+			assert.ElementsMatch(t, tc.expected, values)
 			assert.Equal(t, []saml.NameID{f.nameID}, f.idp.provider.nameIDs)
 
-			if len(tc.values) == 0 {
+			if len(tc.expected) == 0 {
 				assert.Empty(t, result.Assertions)
 
 				return
@@ -106,17 +109,20 @@ func TestSPSendsAttributeQueryOnSOAP(t *testing.T) {
 func TestSPMakesAttributeQuery(t *testing.T) {
 	persistent := string(saml.PersistentNameIDFormat)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		nameID   func(idp, sp string) saml.NameID
 		expected func(idp, sp string) saml.NameID
 	}{
-		"persistent without qualifiers": {
+		{
+			"PersistentWithoutQualifiers",
 			func(_, _ string) saml.NameID { return saml.NameID{Format: persistent, Value: "p"} },
 			func(idp, sp string) saml.NameID {
 				return saml.NameID{Format: persistent, Value: "p", NameQualifier: idp, SPNameQualifier: sp}
 			},
 		},
-		"persistent of an affiliation": {
+		{
+			"PersistentOfAnAffiliation",
 			func(_, _ string) saml.NameID {
 				return saml.NameID{Format: persistent, Value: "p", SPNameQualifier: "affiliation"}
 			},
@@ -124,7 +130,8 @@ func TestSPMakesAttributeQuery(t *testing.T) {
 				return saml.NameID{Format: persistent, Value: "p", NameQualifier: idp, SPNameQualifier: "affiliation"}
 			},
 		},
-		"another format": {
+		{
+			"AnotherFormat",
 			func(_, _ string) saml.NameID {
 				return saml.NameID{Format: string(saml.EmailAddressNameIDFormat), Value: "a"}
 			},
@@ -132,12 +139,15 @@ func TestSPMakesAttributeQuery(t *testing.T) {
 				return saml.NameID{Format: string(saml.EmailAddressNameIDFormat), Value: "a"}
 			},
 		},
-		"no format": {
+		{
+			"NoFormat",
 			func(_, _ string) saml.NameID { return saml.NameID{Value: "a"} },
 			func(_, _ string) saml.NameID { return saml.NameID{Value: "a"} },
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
 			idp, sp := spStore(f.sp).IDPMetadata.EntityID, spConfig(f.sp).MetadataURL.String()
 
@@ -172,86 +182,100 @@ func TestSPWithoutAKeySendsAnUnsignedAttributeQuery(t *testing.T) {
 }
 
 func TestSPRefusesToSendAttributeQuery(t *testing.T) {
-	for name, tc := range map[string]struct {
-		configure  func(f *attributeQueryFixture)
-		attributes []saml.Attribute
-		err        error
-		reason     string
+	testCases := []struct {
+		name           string
+		haveConfigure  func(f *attributeQueryFixture)
+		haveAttributes []saml.Attribute
+		expectedErr    error
+		expectedReason string
 	}{
-		"no NameID": {
-			configure: func(f *attributeQueryFixture) { f.nameID.Value = "" },
-			reason:    "NameID is empty",
+		{
+			name:           "NoNameID",
+			haveConfigure:  func(f *attributeQueryFixture) { f.nameID.Value = "" },
+			expectedReason: "NameID is empty",
 		},
-		"attribute without a name": {
-			attributes: []saml.Attribute{{NameFormat: uriAttrNameFormat}},
-			err:        saml.ErrInvalidAttribute,
-			reason:     "no Name",
+		{
+			name:           "AttributeWithoutAName",
+			haveAttributes: []saml.Attribute{{NameFormat: uriAttrNameFormat}},
+			expectedErr:    saml.ErrInvalidAttribute,
+			expectedReason: "no Name",
 		},
-		"attribute named twice": {
-			attributes: []saml.Attribute{{Name: "a"}, {Name: "a", NameFormat: saml.AttributeNameFormatUnspecified}},
-			err:        saml.ErrInvalidAttribute,
-			reason:     "twice",
+		{
+			name:           "AttributeNamedTwice",
+			haveAttributes: []saml.Attribute{{Name: "a"}, {Name: "a", NameFormat: saml.AttributeNameFormatUnspecified}},
+			expectedErr:    saml.ErrInvalidAttribute,
+			expectedReason: "twice",
 		},
-		"no attribute authority": {
-			configure: func(f *attributeQueryFixture) { spStore(f.sp).IDPMetadata.AttributeAuthorityDescriptors = nil },
-			err:       saml.ErrAttributeQuery,
-			reason:    "no AttributeService",
+		{
+			name:           "NoAttributeAuthority",
+			haveConfigure:  func(f *attributeQueryFixture) { spStore(f.sp).IDPMetadata.AttributeAuthorityDescriptors = nil },
+			expectedErr:    saml.ErrAttributeQuery,
+			expectedReason: "no AttributeService",
 		},
-		"no SOAP endpoint": {
-			configure: func(f *attributeQueryFixture) { f.authority().AttributeServices[0].Binding = saml.HTTPPostBinding },
-			err:       saml.ErrAttributeQuery,
-			reason:    "no AttributeService",
+		{
+			name:           "NoSOAPEndpoint",
+			haveConfigure:  func(f *attributeQueryFixture) { f.authority().AttributeServices[0].Binding = saml.HTTPPostBinding },
+			expectedErr:    saml.ErrAttributeQuery,
+			expectedReason: "no AttributeService",
 		},
-		"plain http endpoint": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "PlainHTTPEndpoint",
+			haveConfigure: func(f *attributeQueryFixture) {
 				f.authority().AttributeServices[0].Location = "http://idp.example.com/saml/attributes"
 			},
-			err:    saml.ErrInsecureEndpoint,
-			reason: "not https",
+			expectedErr:    saml.ErrInsecureEndpoint,
+			expectedReason: "not https",
 		},
-		"expired attribute authority": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "ExpiredAttributeAuthority",
+			haveConfigure: func(f *attributeQueryFixture) {
 				f.authority().ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
-			err:    saml.ErrAttributeQuery,
-			reason: "no AttributeService",
+			expectedErr:    saml.ErrAttributeQuery,
+			expectedReason: "no AttributeService",
 		},
-		"nothing to encrypt the NameID to": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "NothingToEncryptTheNameIDTo",
+			haveConfigure: func(f *attributeQueryFixture) {
 				spConfig(f.sp).EncryptNameID = true
 				f.authority().KeyDescriptors = nil
 			},
-			reason: "no encryption key",
+			expectedReason: "no encryption key",
 		},
-		"a signature method without a key": {
-			configure: func(f *attributeQueryFixture) { spConfig(f.sp).Key = nil },
-			reason:    "Key is not set",
+		{
+			name:           "ASignatureMethodWithoutAKey",
+			haveConfigure:  func(f *attributeQueryFixture) { spConfig(f.sp).Key = nil },
+			expectedReason: "Key is not set",
 		},
-		"a signature method of another key": {
-			configure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = dsig.ECDSASHA256SignatureMethod },
-			reason:    "requires an ECDSA key",
+		{
+			name:           "ASignatureMethodOfAnotherKey",
+			haveConfigure:  func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = dsig.ECDSASHA256SignatureMethod },
+			expectedReason: "requires an ECDSA key",
 		},
-		"expired metadata": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "ExpiredMetadata",
+			haveConfigure: func(f *attributeQueryFixture) {
 				spStore(f.sp).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
-			err:    saml.ErrIDPMetadataExpired,
-			reason: "expired",
+			expectedErr:    saml.ErrIDPMetadataExpired,
+			expectedReason: "expired",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
-			if tc.configure != nil {
-				tc.configure(f)
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(f)
 			}
 
-			result, err := f.sp.QueryAttributes(context.Background(), f.nameID, tc.attributes...)
-			require.ErrorContains(t, err, tc.reason)
+			result, err := f.sp.QueryAttributes(context.Background(), f.nameID, tc.haveAttributes...)
+			require.ErrorContains(t, err, tc.expectedReason)
 			assert.Nil(t, result)
 			assert.Empty(t, f.requests)
 
-			if tc.err != nil {
-				assert.ErrorIs(t, err, tc.err)
+			if tc.expectedErr != nil {
+				assert.ErrorIs(t, err, tc.expectedErr)
 			}
 		})
 	}
@@ -308,21 +332,25 @@ func TestSPAllowsInsecureAttributeQuery(t *testing.T) {
 func TestSPAttributeQueryTransport(t *testing.T) {
 	failure := errors.New("no route")
 
-	for name, tc := range map[string]struct {
-		answer func(*http.Request) (*http.Response, error)
-		err    error
-		reason string
+	testCases := []struct {
+		name           string
+		have           func(*http.Request) (*http.Response, error)
+		expectedErr    error
+		expectedReason string
 	}{
-		"not reached": {
+		{
+			"NotReached",
 			func(*http.Request) (*http.Response, error) { return nil, failure }, failure, "no route",
 		},
-		"SOAP fault": {
+		{
+			"SOAPFault",
 			func(*http.Request) (*http.Response, error) {
 				return httpAnswer(http.StatusInternalServerError, "<fault/>"), nil
 			},
 			saml.ErrAttributeQuery, "HTTP status 500",
 		},
-		"redirect": {
+		{
+			"Redirect",
 			func(*http.Request) (*http.Response, error) {
 				response := httpAnswer(http.StatusTemporaryRedirect, "")
 				response.Header.Set("Location", "https://other.example.com/")
@@ -331,18 +359,21 @@ func TestSPAttributeQueryTransport(t *testing.T) {
 			},
 			saml.ErrAttributeQuery, "HTTP status 307",
 		},
-		"not XML": {
+		{
+			"NotXML",
 			func(*http.Request) (*http.Response, error) { return httpAnswer(http.StatusOK, "no"), nil },
 			saml.ErrMalformedRequest, "not a SOAP 1.1 Envelope",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
-			f.answer = tc.answer
+			f.answer = tc.have
 
 			_, err := f.sp.QueryAttributes(context.Background(), f.nameID)
-			require.ErrorContains(t, err, tc.reason)
-			assert.ErrorIs(t, err, tc.err)
+			require.ErrorContains(t, err, tc.expectedReason)
+			assert.ErrorIs(t, err, tc.expectedErr)
 			assert.Len(t, f.requests, 1)
 		})
 	}
@@ -376,37 +407,42 @@ func TestSPAttributeQueryUsesTheContext(t *testing.T) {
 }
 
 func TestSPAcceptsAttributeQueryAnswer(t *testing.T) {
-	for name, change := range map[string]func(f *attributeQueryFixture, a *attributeAnswer){
-		"signed Response":             func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = nil },
-		"signed Assertion":            func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey = nil },
-		"both signed":                 func(*attributeQueryFixture, *attributeAnswer) {},
-		"encrypted, signed Assertion": func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.encrypt = nil, true },
-		"Destination of the entity ID": func(f *attributeQueryFixture, a *attributeAnswer) {
+	testCases := []struct {
+		name string
+		have func(f *attributeQueryFixture, a *attributeAnswer)
+	}{
+		{name: "SignedResponse", have: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = nil }},
+		{name: "SignedAssertion", have: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey = nil }},
+		{name: "BothSigned", have: func(*attributeQueryFixture, *attributeAnswer) {}},
+		{name: "EncryptedSignedAssertion", have: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.encrypt = nil, true }},
+		{name: "DestinationOfTheEntityID", have: func(f *attributeQueryFixture, a *attributeAnswer) {
 			a.response.Destination = spConfig(f.sp).MetadataURL.String()
-		},
-		"Destination of the ACS": func(f *attributeQueryFixture, a *attributeAnswer) {
+		}},
+		{name: "DestinationOfTheACS", have: func(f *attributeQueryFixture, a *attributeAnswer) {
 			a.response.Destination = spConfig(f.sp).AcsURL.String()
-		},
-		"Issuer without a Format": func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.Issuer.Format = "" },
-		"persistent without qualifiers": func(_ *attributeQueryFixture, a *attributeAnswer) {
+		}},
+		{name: "IssuerWithoutAFormat", have: func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.Issuer.Format = "" }},
+		{name: "PersistentWithoutQualifiers", have: func(_ *attributeQueryFixture, a *attributeAnswer) {
 			a.assertion.Subject.NameID.NameQualifier, a.assertion.Subject.NameID.SPNameQualifier = "", ""
-		},
-		"unspecified written out": func(f *attributeQueryFixture, a *attributeAnswer) {
+		}},
+		{name: "UnspecifiedWrittenOut", have: func(f *attributeQueryFixture, a *attributeAnswer) {
 			f.nameID = saml.NameID{Value: "alice"}
 			a.assertion.Subject.NameID = &saml.NameID{Value: "alice", Format: string(saml.UnspecifiedNameIDFormat)}
-		},
-		"sender-vouches confirmation": func(_ *attributeQueryFixture, a *attributeAnswer) {
+		}},
+		{name: "SenderVouchesConfirmation", have: func(_ *attributeQueryFixture, a *attributeAnswer) {
 			a.assertion.Subject.SubjectConfirmations = []saml.SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches"}}
-		},
-		"certificate that is configured": func(f *attributeQueryFixture, _ *attributeAnswer) {
+		}},
+		{name: "CertificateThatIsConfigured", have: func(f *attributeQueryFixture, _ *attributeAnswer) {
 			f.authority().KeyDescriptors = nil
 			spConfig(f.sp).IDPCertificate = new(base64.StdEncoding.EncodeToString(f.idpCertificate().Raw))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
 			a := f.newAnswer(t)
-			change(f, a)
+			tc.have(f, a)
 
 			result, err := f.parse(t, a.bytes(t, f))
 			require.NoError(t, err)
@@ -501,154 +537,190 @@ func TestSPReturnsTheAttributesOfEveryAssertion(t *testing.T) {
 }
 
 func TestSPRefusesAttributeQueryAnswer(t *testing.T) {
-	for name, tc := range map[string]struct {
-		change func(f *attributeQueryFixture, a *attributeAnswer)
-		err    error
+	testCases := []struct {
+		name     string
+		have     func(f *attributeQueryFixture, a *attributeAnswer)
+		expected error
 	}{
-		"nothing signed": {
+		{
+			"NothingSigned",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.assertionKey = nil, nil }, saml.ErrSignatureRequired,
 		},
-		"unsigned without an Assertion": {
+		{
+			"UnsignedWithoutAnAssertion",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.copies = nil, 0 }, saml.ErrSignatureRequired,
 		},
-		"Response signed with another key": {
+		{
+			"ResponseSignedWithAnotherKey",
 			func(f *attributeQueryFixture, a *attributeAnswer) { a.responseKey = f.otherKey }, saml.ErrInvalidSignature,
 		},
-		"Assertion signed with another key": {
+		{
+			"AssertionSignedWithAnotherKey",
 			func(f *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.assertionKey = nil, f.otherKey }, saml.ErrInvalidSignature,
 		},
-		"invalid signature in a signed Response": {
+		{
+			"InvalidSignatureInASignedResponse",
 			func(f *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = f.otherKey }, saml.ErrInvalidSignature,
 		},
-		"one invalid Assertion of two": {
+		{
+			"OneInvalidAssertionOfTwo",
 			func(f *attributeQueryFixture, a *attributeAnswer) {
 				a.copies = 2
 				a.last = func(assertion *saml.Assertion) { assertion.Subject.NameID.Value = "mallory" }
 			}, saml.ErrInvalidResponse,
 		},
-		"Response signed with a key of only the single sign-on role": {
+		{
+			"ResponseSignedWithAKeyOfOnlyTheSingleSignOnRole",
 			func(f *attributeQueryFixture, a *attributeAnswer) {
 				f.authority().KeyDescriptors, a.assertionKey = nil, nil
 			}, saml.ErrServerError,
 		},
-		"Assertion signed with a key of only the single sign-on role": {
+		{
+			"AssertionSignedWithAKeyOfOnlyTheSingleSignOnRole",
 			func(f *attributeQueryFixture, a *attributeAnswer) {
 				f.authority().KeyDescriptors, a.responseKey = nil, nil
 			}, saml.ErrServerError,
 		},
-		"CBC in an unsigned Response": {
+		{
+			"CBCInAnUnsignedResponse",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.encrypt, a.cbc = nil, true, true }, saml.ErrDecryptionFailed,
 		},
-		"Response of another version": {
+		{
+			"ResponseOfAnotherVersion",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.Version = "1.1" }, saml.ErrVersionMismatch,
 		},
-		"Assertion of another version": {
+		{
+			"AssertionOfAnotherVersion",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Version = "1.1" }, saml.ErrVersionMismatch,
 		},
-		"answer to another query": {
+		{
+			"AnswerToAnotherQuery",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.InResponseTo = "id-other" }, saml.ErrInResponseToMismatch,
 		},
-		"answer to no query": {
+		{
+			"AnswerToNoQuery",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.InResponseTo = "" }, saml.ErrInResponseToMismatch,
 		},
-		"old Response": {
+		{
+			"OldResponse",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			}, saml.ErrResponseExpired,
 		},
-		"Response from the future": {
+		{
+			"ResponseFromTheFuture",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.IssueInstant = saml.RelaxedTime{Time: testNow().Add(time.Hour)}
 			}, saml.ErrResponseNotYetValid,
 		},
-		"no Issuer": {
+		{
+			"NoIssuer",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.Issuer = nil }, saml.ErrIssuerMismatch,
 		},
-		"another Issuer": {
+		{
+			"AnotherIssuer",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.Issuer.Value = "https://other.example.com"
 			}, saml.ErrIssuerMismatch,
 		},
-		"Issuer of another Format": {
+		{
+			"IssuerOfAnotherFormat",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.Issuer.Format = string(saml.EmailAddressNameIDFormat)
 			}, saml.ErrIssuerMismatch,
 		},
-		"Destination of another service provider": {
+		{
+			"DestinationOfAnotherServiceProvider",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.Destination = "https://other.example.com/acs"
 			}, saml.ErrDestinationMismatch,
 		},
-		"error status": {
+		{
+			"ErrorStatus",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.Status.StatusCode = saml.StatusCode{Value: saml.StatusRequester, StatusCode: &saml.StatusCode{Value: saml.StatusRequestDenied}}
 			}, saml.ErrReceivedStatus,
 		},
-		"Assertion of another issuer": {
+		{
+			"AssertionOfAnotherIssuer",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.Issuer.Value = "https://other.example.com"
 			}, saml.ErrIssuerMismatch,
 		},
-		"old Assertion": {
+		{
+			"OldAssertion",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			}, saml.ErrResponseExpired,
 		},
-		"expired Conditions": {
+		{
+			"ExpiredConditions",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.Conditions.NotOnOrAfter = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			}, saml.ErrResponseExpired,
 		},
-		"Conditions of the future": {
+		{
+			"ConditionsOfTheFuture",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.Conditions.NotBefore = saml.RelaxedTime{Time: testNow().Add(time.Hour)}
 			}, saml.ErrResponseNotYetValid,
 		},
-		"another audience": {
+		{
+			"AnotherAudience",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.Conditions.AudienceRestrictions[0].Audiences[0].Value = "https://other.example.com"
 			}, saml.ErrAudienceMismatch,
 		},
-		"no Subject": {
+		{
+			"NoSubject",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject = nil }, saml.ErrInvalidResponse,
 		},
-		"no NameID": {
+		{
+			"NoNameID",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject.NameID = nil }, saml.ErrInvalidResponse,
 		},
-		"another principal": {
+		{
+			"AnotherPrincipal",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject.NameID.Value = "mallory" }, saml.ErrInvalidResponse,
 		},
-		"another Format": {
+		{
+			"AnotherFormat",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.Subject.NameID.Format = string(saml.TransientNameIDFormat)
 			}, saml.ErrInvalidResponse,
 		},
-		"another NameQualifier": {
+		{
+			"AnotherNameQualifier",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject.NameID.NameQualifier = "other" }, saml.ErrInvalidResponse,
 		},
-		"another SPNameQualifier": {
+		{
+			"AnotherSPNameQualifier",
 			func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.Subject.NameID.SPNameQualifier = "other"
 			}, saml.ErrInvalidResponse,
 		},
-		"another SPProvidedID": {
+		{
+			"AnotherSPProvidedID",
 			func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject.NameID.SPProvidedID = "other" }, saml.ErrInvalidResponse,
 		},
-		"qualifier left out of another Format": {
+		{
+			"QualifierLeftOutOfAnotherFormat",
 			func(f *attributeQueryFixture, a *attributeAnswer) {
 				f.nameID.Format = string(saml.TransientNameIDFormat)
 				a.assertion.Subject.NameID.Format = string(saml.TransientNameIDFormat)
 				a.assertion.Subject.NameID.NameQualifier = ""
 			}, saml.ErrInvalidResponse,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
 			a := f.newAnswer(t)
-			tc.change(f, a)
+			tc.have(f, a)
 
 			result, err := f.parse(t, a.bytes(t, f))
-			require.ErrorIs(t, err, tc.err)
+			require.ErrorIs(t, err, tc.expected)
 			assert.Nil(t, result)
 			assert.NotContains(t, err.Error(), f.nameID.Value)
 		})
@@ -656,33 +728,38 @@ func TestSPRefusesAttributeQueryAnswer(t *testing.T) {
 }
 
 func TestSPRefusesAttributeQueryAnswerEnvelope(t *testing.T) {
-	for name, change := range map[string]func(envelope string) string{
-		"no envelope": func(envelope string) string {
+	testCases := []struct {
+		name string
+		have func(envelope string) string
+	}{
+		{name: "NoEnvelope", have: func(envelope string) string {
 			return envelope[strings.Index(envelope, "<samlp:Response"):strings.Index(envelope, "</soapenv:Body>")]
-		},
-		"another envelope namespace": func(envelope string) string {
+		}},
+		{name: "AnotherEnvelopeNamespace", have: func(envelope string) string {
 			return strings.ReplaceAll(envelope, xmlutil.SOAPEnvelopeNS, "http://www.w3.org/2003/05/soap-envelope")
-		},
-		"another element beside it": func(envelope string) string {
+		}},
+		{name: "AnotherElementBesideIt", have: func(envelope string) string {
 			return strings.Replace(envelope, "</soapenv:Body>", "<other/></soapenv:Body>", 1)
-		},
-		"another message": func(string) string {
+		}},
+		{name: "AnotherMessage", have: func(string) string {
 			return `<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"><soapenv:Body><soapenv:Fault/></soapenv:Body></soapenv:Envelope>`
-		},
-		"two headers": func(envelope string) string {
+		}},
+		{name: "TwoHeaders", have: func(envelope string) string {
 			return strings.Replace(envelope, "<soapenv:Body>", "<soapenv:Header/><soapenv:Header/><soapenv:Body>", 1)
-		},
-		"header after the body": func(envelope string) string {
+		}},
+		{name: "HeaderAfterTheBody", have: func(envelope string) string {
 			return strings.Replace(envelope, "</soapenv:Body>", "</soapenv:Body><soapenv:Header/>", 1)
-		},
-		"header that must be understood": func(envelope string) string {
+		}},
+		{name: "HeaderThatMustBeUnderstood", have: func(envelope string) string {
 			return strings.Replace(envelope, "<soapenv:Body>", `<soapenv:Header><a:b xmlns:a="urn:a" soapenv:mustUnderstand="1"/></soapenv:Header><soapenv:Body>`, 1)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
 			envelope := string(f.newAnswer(t).bytes(t, f))
-			changed := change(envelope)
+			changed := tc.have(envelope)
 			require.NotEqual(t, envelope, changed)
 
 			_, err := f.parse(t, []byte(changed))
@@ -816,7 +893,7 @@ type attributeAnswer struct {
 func (f *attributeQueryFixture) newAnswer(t *testing.T) *attributeAnswer {
 	t.Helper()
 
-	key := mustParsePrivateKey(golden.Get(t, "idp_key.pem")).(*rsa.PrivateKey)
+	key := mustParsePrivateKey(golden.Get(t, "keys/idp_key.pem")).(*rsa.PrivateKey)
 	issuer := saml.Issuer{Format: string(saml.EntityNameIDFormat), Value: spStore(f.sp).IDPMetadata.EntityID}
 	nameID := f.nameID
 

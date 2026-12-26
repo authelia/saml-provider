@@ -25,41 +25,51 @@ import (
 
 func TestServeSSOAcceptsMatchingSubject(t *testing.T) {
 	email := string(saml.EmailAddressNameIDFormat)
-	for name, subject := range map[string]*saml.Subject{
-		"value":                  {NameID: &saml.NameID{Value: "alice"}},
-		"format":                 {NameID: &saml.NameID{Format: email, Value: "alice"}},
-		"unspecified format":     {NameID: &saml.NameID{Format: string(saml.UnspecifiedNameIDFormat), Value: "alice"}},
-		"unspecified format 2.0": {NameID: &saml.NameID{Format: unspecifiedNameIDFormat20, Value: "alice"}},
-		"qualifiers": {NameID: &saml.NameID{
+	testCases := []struct {
+		name string
+		have *saml.Subject
+	}{
+		{name: "Value", have: &saml.Subject{NameID: &saml.NameID{Value: "alice"}}},
+		{name: "Format", have: &saml.Subject{NameID: &saml.NameID{Format: email, Value: "alice"}}},
+		{name: "UnspecifiedFormat", have: &saml.Subject{NameID: &saml.NameID{Format: string(saml.UnspecifiedNameIDFormat), Value: "alice"}}},
+		{name: "UnspecifiedFormat20", have: &saml.Subject{NameID: &saml.NameID{Format: unspecifiedNameIDFormat20, Value: "alice"}}},
+		{name: "Qualifiers", have: &saml.Subject{NameID: &saml.NameID{
 			NameQualifier:   "https://idp.example.com/saml/metadata",
 			SPNameQualifier: "https://sp.example.com/saml2/metadata",
 			Value:           "alice",
-		}},
-		"bearer confirmation": {NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: bearer()},
-		"one of the confirmations": {NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: append(
-			[]saml.SubjectConfirmation{{Method: holderOfKeyMethod}}, bearer()...)},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}}},
+		{name: "BearerConfirmation", have: &saml.Subject{NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: bearer()}},
+		{name: "OneOfTheConfirmations", have: &saml.Subject{NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: append(
+			[]saml.SubjectConfirmation{{Method: holderOfKeyMethod}}, bearer()...)}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			w := serveSSOWithSubject(t, test, subjectSession(), subject)
+			w := serveSSOWithSubject(t, test, subjectSession(), tc.have)
 			assert.Equal(t, subjectResponse(t, w).Status.StatusCode.Value, saml.StatusSuccess)
 		})
 	}
 }
 
 func TestServeSSORejectsOtherSubject(t *testing.T) {
-	for name, subject := range map[string]*saml.Subject{
-		"other value":          {NameID: &saml.NameID{Value: "bob"}},
-		"other format":         {NameID: &saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: "alice"}},
-		"other name qualifier": {NameID: &saml.NameID{NameQualifier: "https://other.example.com", Value: "alice"}},
-		"other sp qualifier":   {NameID: &saml.NameID{SPNameQualifier: "https://other.example.com", Value: "alice"}},
-		"sp provided id":       {NameID: &saml.NameID{SPProvidedID: "a1", Value: "alice"}},
-		"no identifier":        {SubjectConfirmations: bearer()},
-		"empty value":          {NameID: &saml.NameID{}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have *saml.Subject
+	}{
+		{name: "OtherValue", have: &saml.Subject{NameID: &saml.NameID{Value: "bob"}}},
+		{name: "OtherFormat", have: &saml.Subject{NameID: &saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: "alice"}}},
+		{name: "OtherNameQualifier", have: &saml.Subject{NameID: &saml.NameID{NameQualifier: "https://other.example.com", Value: "alice"}}},
+		{name: "OtherSPQualifier", have: &saml.Subject{NameID: &saml.NameID{SPNameQualifier: "https://other.example.com", Value: "alice"}}},
+		{name: "SPProvidedID", have: &saml.Subject{NameID: &saml.NameID{SPProvidedID: "a1", Value: "alice"}}},
+		{name: "NoIdentifier", have: &saml.Subject{SubjectConfirmations: bearer()}},
+		{name: "EmptyValue", have: &saml.Subject{NameID: &saml.NameID{}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			w := serveSSOWithSubject(t, test, subjectSession(), subject)
+			w := serveSSOWithSubject(t, test, subjectSession(), tc.have)
 			assertAuthnFailed(t, subjectResponse(t, w))
 		})
 	}
@@ -82,32 +92,35 @@ func TestServeSSOMatchesSubjectConfirmation(t *testing.T) {
 	notOnOrAfter := func(d *saml.SubjectConfirmationData, t time.Time) { d.NotOnOrAfter = saml.RelaxedTime{Time: t} }
 
 	notBefore := func(d *saml.SubjectConfirmationData, t time.Time) { d.NotBefore = saml.RelaxedTime{Time: t} }
-	for name, tc := range map[string]struct {
-		confirmations func() []saml.SubjectConfirmation
-		success       bool
+	testCases := []struct {
+		name     string
+		have     func() []saml.SubjectConfirmation
+		expected bool
 	}{
-		"recipient":             {data(saml.SubjectConfirmationData{Recipient: "https://sp.example.com/saml2/acs"}), true},
-		"later not on or after": {at(time.Hour, notOnOrAfter), true},
-		"holder of key":         {func() []saml.SubjectConfirmation { return []saml.SubjectConfirmation{{Method: holderOfKeyMethod}} }, false},
-		"sender vouches": {func() []saml.SubjectConfirmation {
+		{"Recipient", data(saml.SubjectConfirmationData{Recipient: "https://sp.example.com/saml2/acs"}), true},
+		{"LaterNotOnOrAfter", at(time.Hour, notOnOrAfter), true},
+		{"HolderOfKey", func() []saml.SubjectConfirmation { return []saml.SubjectConfirmation{{Method: holderOfKeyMethod}} }, false},
+		{"SenderVouches", func() []saml.SubjectConfirmation {
 			return []saml.SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches"}}
 		}, false},
-		"other recipient":         {data(saml.SubjectConfirmationData{Recipient: "https://other.example.com/acs"}), false},
-		"other address":           {data(saml.SubjectConfirmationData{Address: "192.0.2.99"}), false},
-		"other request":           {data(saml.SubjectConfirmationData{InResponseTo: "id-other"}), false},
-		"earlier not on or after": {at(time.Second, notOnOrAfter), false},
-		"not before":              {at(0, notBefore), false},
-		"confirmation name id": {func() []saml.SubjectConfirmation {
+		{"OtherRecipient", data(saml.SubjectConfirmationData{Recipient: "https://other.example.com/acs"}), false},
+		{"OtherAddress", data(saml.SubjectConfirmationData{Address: "192.0.2.99"}), false},
+		{"OtherRequest", data(saml.SubjectConfirmationData{InResponseTo: "id-other"}), false},
+		{"EarlierNotOnOrAfter", at(time.Second, notOnOrAfter), false},
+		{"NotBefore", at(0, notBefore), false},
+		{"ConfirmationNameID", func() []saml.SubjectConfirmation {
 			return []saml.SubjectConfirmation{{Method: samlcore.BearerSubjectConfirmationMethod, NameID: &saml.NameID{Value: "alice"}}}
 		}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			w := serveSSOWithSubject(t, test, subjectSession(),
-				&saml.Subject{NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: tc.confirmations()})
+				&saml.Subject{NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: tc.have()})
 
 			response := subjectResponse(t, w)
-			if tc.success {
+			if tc.expected {
 				assert.Equal(t, response.Status.StatusCode.Value, saml.StatusSuccess)
 			} else {
 				assertAuthnFailed(t, response)
@@ -117,11 +130,16 @@ func TestServeSSOMatchesSubjectConfirmation(t *testing.T) {
 }
 
 func TestServeSSOMatchesConfirmationOfCustomAssertion(t *testing.T) {
-	for name, requested := range map[string][]saml.SubjectConfirmation{
-		"bearer":        bearer(),
-		"holder of key": {{Method: holderOfKeyMethod}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have []saml.SubjectConfirmation
+	}{
+		{name: "Bearer", have: bearer()},
+		{name: "HolderOfKey", have: []saml.SubjectConfirmation{{Method: holderOfKeyMethod}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			test.Config().AssertionMaker = assertionMakerFunc(func(req *AuthnRequest, session *saml.Session) error {
 				if err := (DefaultAssertionMaker{}).MakeAssertion(samlcore.RequestContext(req.HTTPRequest), req, session); err != nil {
@@ -132,7 +150,7 @@ func TestServeSSOMatchesConfirmationOfCustomAssertion(t *testing.T) {
 
 				return nil
 			})
-			subject := &saml.Subject{NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: requested}
+			subject := &saml.Subject{NameID: &saml.NameID{Value: "alice"}, SubjectConfirmations: tc.have}
 			w := serveSSOWithSubject(t, test, subjectSession(), subject)
 			assertAuthnFailed(t, subjectResponse(t, w))
 		})
@@ -141,34 +159,37 @@ func TestServeSSOMatchesConfirmationOfCustomAssertion(t *testing.T) {
 
 func TestSatisfiesConfirmationDataPeriod(t *testing.T) {
 	now := testNow()
-	for name, tc := range map[string]struct {
-		requested saml.SubjectConfirmationData
-		asserted  *saml.SubjectConfirmationData
-		satisfied bool
+	testCases := []struct {
+		name          string
+		haveRequested saml.SubjectConfirmationData
+		haveAsserted  *saml.SubjectConfirmationData
+		expected      bool
 	}{
-		"no asserted data":             {saml.SubjectConfirmationData{Recipient: "r"}, nil, false},
-		"same not before":              {saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, true},
-		"later not before":             {saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now.Add(time.Second)}}, true},
-		"earlier not before":           {saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now.Add(-time.Second)}}, false},
-		"no asserted not before":       {saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{}, false},
-		"same not on or after":         {saml.SubjectConfirmationData{NotOnOrAfter: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotOnOrAfter: saml.RelaxedTime{Time: now}}, true},
-		"no asserted not on or after":  {saml.SubjectConfirmationData{NotOnOrAfter: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{}, false},
-		"same address":                 {saml.SubjectConfirmationData{Address: "192.0.2.1"}, &saml.SubjectConfirmationData{Address: "192.0.2.1"}, true},
-		"address in other notation":    {saml.SubjectConfirmationData{Address: "2001:DB8:0::1"}, &saml.SubjectConfirmationData{Address: "2001:db8::1"}, true},
-		"ShouldMatchMappedIPv4Address": {saml.SubjectConfirmationData{Address: "::ffff:192.0.2.1"}, &saml.SubjectConfirmationData{Address: "192.0.2.1"}, true},
-		"other address":                {saml.SubjectConfirmationData{Address: "2001:db8::1"}, &saml.SubjectConfirmationData{Address: "2001:db8::2"}, false},
-		"invalid requested address":    {saml.SubjectConfirmationData{Address: "192.0.2.1:443"}, &saml.SubjectConfirmationData{Address: "192.0.2.1"}, false},
-		"no asserted address":          {saml.SubjectConfirmationData{Address: "192.0.2.1"}, &saml.SubjectConfirmationData{}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			requested := tc.requested
-			assert.Equal(t, satisfiesConfirmationData(&requested, tc.asserted), tc.satisfied)
+		{"NoAssertedData", saml.SubjectConfirmationData{Recipient: "r"}, nil, false},
+		{"SameNotBefore", saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, true},
+		{"LaterNotBefore", saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now.Add(time.Second)}}, true},
+		{"EarlierNotBefore", saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now.Add(-time.Second)}}, false},
+		{"NoAssertedNotBefore", saml.SubjectConfirmationData{NotBefore: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{}, false},
+		{"SameNotOnOrAfter", saml.SubjectConfirmationData{NotOnOrAfter: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{NotOnOrAfter: saml.RelaxedTime{Time: now}}, true},
+		{"NoAssertedNotOnOrAfter", saml.SubjectConfirmationData{NotOnOrAfter: saml.RelaxedTime{Time: now}}, &saml.SubjectConfirmationData{}, false},
+		{"SameAddress", saml.SubjectConfirmationData{Address: "192.0.2.1"}, &saml.SubjectConfirmationData{Address: "192.0.2.1"}, true},
+		{"AddressInOtherNotation", saml.SubjectConfirmationData{Address: "2001:DB8:0::1"}, &saml.SubjectConfirmationData{Address: "2001:db8::1"}, true},
+		{"ShouldMatchMappedIPv4Address", saml.SubjectConfirmationData{Address: "::ffff:192.0.2.1"}, &saml.SubjectConfirmationData{Address: "192.0.2.1"}, true},
+		{"OtherAddress", saml.SubjectConfirmationData{Address: "2001:db8::1"}, &saml.SubjectConfirmationData{Address: "2001:db8::2"}, false},
+		{"InvalidRequestedAddress", saml.SubjectConfirmationData{Address: "192.0.2.1:443"}, &saml.SubjectConfirmationData{Address: "192.0.2.1"}, false},
+		{"NoAssertedAddress", saml.SubjectConfirmationData{Address: "192.0.2.1"}, &saml.SubjectConfirmationData{}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			requested := tc.haveRequested
+			assert.Equal(t, satisfiesConfirmationData(&requested, tc.haveAsserted), tc.expected)
 		})
 	}
 }
 
 func TestServeSSOUsesConfiguredSubjectEnforcer(t *testing.T) {
-	t.Run("accepts what the default would not", func(t *testing.T) {
+	t.Run("AcceptsWhatTheDefaultWouldNot", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().SubjectEnforcer = subjectEnforcerFunc(func(*AuthnRequest, *saml.Session) error { return nil })
 		w := serveSSOWithSubject(t, test, subjectSession(),
@@ -176,7 +197,7 @@ func TestServeSSOUsesConfiguredSubjectEnforcer(t *testing.T) {
 		assert.Equal(t, subjectResponse(t, w).Status.StatusCode.Value, saml.StatusSuccess)
 	})
 
-	t.Run("refuses", func(t *testing.T) {
+	t.Run("Refuses", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		var seen *saml.Session
@@ -193,7 +214,7 @@ func TestServeSSOUsesConfiguredSubjectEnforcer(t *testing.T) {
 		assert.True(t, seen == session)
 	})
 
-	t.Run("not used without a subject", func(t *testing.T) {
+	t.Run("NotUsedWithoutASubject", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().SubjectEnforcer = subjectEnforcerFunc(func(*AuthnRequest, *saml.Session) error {
 			return errors.New("called")
@@ -218,17 +239,22 @@ func TestServeSSOSubjectFormatIsFirstCandidate(t *testing.T) {
 	email := string(saml.EmailAddressNameIDFormat)
 	session := &saml.Session{ID: "s", NameID: "alice@example.com", NameIDFormat: email}
 
-	for name, subject := range map[string]*saml.Subject{
-		"email":                   {NameID: &saml.NameID{Format: email, Value: "alice@example.com"}},
-		"email with qualifier":    {NameID: &saml.NameID{Format: email, NameQualifier: "https://idp.example.com/saml/metadata", Value: "alice@example.com"}},
-		"email with confirmation": {NameID: &saml.NameID{Format: email, Value: "alice@example.com"}, SubjectConfirmations: bearer()},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have *saml.Subject
+	}{
+		{name: "Email", have: &saml.Subject{NameID: &saml.NameID{Format: email, Value: "alice@example.com"}}},
+		{name: "EmailWithQualifier", have: &saml.Subject{NameID: &saml.NameID{Format: email, NameQualifier: "https://idp.example.com/saml/metadata", Value: "alice@example.com"}}},
+		{name: "EmailWithConfirmation", have: &saml.Subject{NameID: &saml.NameID{Format: email, Value: "alice@example.com"}, SubjectConfirmations: bearer()}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 			withSPNameIDFormats(test, saml.TransientNameIDFormat)
 			captured := captureNameID(test)
 
-			w := serveSSOWithSubject(t, test, session, subject)
+			w := serveSSOWithSubject(t, test, session, tc.have)
 			assert.Equal(t, subjectResponse(t, w).Status.StatusCode.Value, saml.StatusSuccess)
 			require.NotNil(t, *captured)
 			assert.Equal(t, (*captured).Format, email)
@@ -236,7 +262,7 @@ func TestServeSSOSubjectFormatIsFirstCandidate(t *testing.T) {
 		})
 	}
 
-	t.Run("format the provider can't issue", func(t *testing.T) {
+	t.Run("FormatTheProviderCantIssue", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		withSPNameIDFormats(test, saml.TransientNameIDFormat)
 		w := serveSSOWithSubject(t, test, session, &saml.Subject{NameID: &saml.NameID{Format: "urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName", Value: "alice@example.com"}})

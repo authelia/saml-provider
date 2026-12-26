@@ -59,7 +59,7 @@ func TestErrorResponseRecordsNoParticipant(t *testing.T) {
 func TestMakeResponseFailsWhenParticipantCannotBeRecorded(t *testing.T) {
 	session := &saml.Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-4"}
 
-	t.Run("provider error", func(t *testing.T) {
+	t.Run("ProviderError", func(t *testing.T) {
 		test, provider, _ := newParticipantTest(t, session)
 		provider.err = errors.New("storage unavailable")
 
@@ -72,7 +72,7 @@ func TestMakeResponseFailsWhenParticipantCannotBeRecorded(t *testing.T) {
 		assert.Nil(t, response.EncryptedAssertion)
 	})
 
-	t.Run("no session", func(t *testing.T) {
+	t.Run("NoSession", func(t *testing.T) {
 		test, req := errorResponseRequest(t)
 		useSessionProvider(&test.IDP, &participantSessionProvider{})
 
@@ -218,9 +218,7 @@ func newParticipantTest(t *testing.T, session *saml.Session) (*IdentityProviderT
 
 	test := NewIdentityProviderTest(t, applyKey)
 	provider := &participantSessionProvider{
-		mockSessionProvider: mockSessionProvider{
-			GetSessionFunc: func(http.ResponseWriter, *http.Request, *AuthnRequest) *saml.Session { return session },
-		},
+		GetSessionFunc: func(http.ResponseWriter, *http.Request, *AuthnRequest) *saml.Session { return session },
 	}
 	capture := &assertionCapture{}
 

@@ -21,16 +21,16 @@ func TestSubjectIDRequirement(t *testing.T) {
 		values   []string
 		expected SubjectIDRequirement
 	}{
-		{name: "subject-id", values: []string{"subject-id"}, expected: SubjectIDRequirementSubjectID},
-		{name: "pairwise-id", values: []string{"pairwise-id"}, expected: SubjectIDRequirementPairwiseID},
-		{name: "none", values: []string{"none"}, expected: SubjectIDRequirementNone},
-		{name: "any", values: []string{"any"}, expected: SubjectIDRequirementAny},
-		{name: "surrounding whitespace", values: []string{"\n  any\n"}, expected: SubjectIDRequirementAny},
-		{name: "no value", values: nil, expected: SubjectIDRequirementUnspecified},
-		{name: "unknown value", values: []string{"eduPersonTargetedID"}, expected: SubjectIDRequirementUnspecified},
-		{name: "wrong case", values: []string{"Any"}, expected: SubjectIDRequirementUnspecified},
-		{name: "conflicting values", values: []string{"subject-id", "pairwise-id"}, expected: SubjectIDRequirementUnspecified},
-		{name: "repeated value", values: []string{"pairwise-id", "pairwise-id"}, expected: SubjectIDRequirementPairwiseID},
+		{name: "SubjectID", values: []string{"subject-id"}, expected: SubjectIDRequirementSubjectID},
+		{name: "PairwiseID", values: []string{"pairwise-id"}, expected: SubjectIDRequirementPairwiseID},
+		{name: "None", values: []string{"none"}, expected: SubjectIDRequirementNone},
+		{name: "Any", values: []string{"any"}, expected: SubjectIDRequirementAny},
+		{name: "SurroundingWhitespace", values: []string{"\n  any\n"}, expected: SubjectIDRequirementAny},
+		{name: "NoValue", values: nil, expected: SubjectIDRequirementUnspecified},
+		{name: "UnknownValue", values: []string{"eduPersonTargetedID"}, expected: SubjectIDRequirementUnspecified},
+		{name: "WrongCase", values: []string{"Any"}, expected: SubjectIDRequirementUnspecified},
+		{name: "ConflictingValues", values: []string{"subject-id", "pairwise-id"}, expected: SubjectIDRequirementUnspecified},
+		{name: "RepeatedValue", values: []string{"pairwise-id", "pairwise-id"}, expected: SubjectIDRequirementPairwiseID},
 	}
 
 	for _, tc := range testCases {
@@ -66,18 +66,17 @@ func TestMetadataExtensionsMarshalWithConventionalPrefixes(t *testing.T) {
 			}}},
 		},
 		IDPSSODescriptors: []IDPSSODescriptor{{
-			SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{
-				ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
-				Extensions: &Extensions{
-					Scopes: []Scope{{Value: "example.org"}},
-					UIInfo: &UIInfo{
-						DisplayNames: []LocalizedName{{Lang: "en", Value: "Example & Co"}},
-						Keywords:     []Keywords{{Lang: "en", Values: []string{"sso", "single sign-on"}}},
-						Logos:        []Logo{{URL: "https://idp.example.org/logo.png", Height: 60, Width: 80, Lang: "en"}},
-					},
-					DiscoHints: &DiscoHints{DomainHints: []string{"example.org"}},
+
+			ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
+			Extensions: &Extensions{
+				Scopes: []Scope{{Value: "example.org"}},
+				UIInfo: &UIInfo{
+					DisplayNames: []LocalizedName{{Lang: "en", Value: "Example & Co"}},
+					Keywords:     []Keywords{{Lang: "en", Values: []string{"sso", "single sign-on"}}},
+					Logos:        []Logo{{URL: "https://idp.example.org/logo.png", Height: 60, Width: 80, Lang: "en"}},
 				},
-			}},
+				DiscoHints: &DiscoHints{DomainHints: []string{"example.org"}},
+			},
 		}},
 	}
 

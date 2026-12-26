@@ -17,36 +17,9 @@ import (
 	"authelia.com/provider/saml/samlsp"
 )
 
-const (
-	authnTestWeak   = saml.AuthnContextClassPasswordProtectedTransport
-	authnTestStrong = "https://refeds.org/profile/mfa"
-	authnTestDecl   = "https://idp.example.com/contexts/mfa"
-)
-
-func authnTestStatement(class, decl string, age time.Duration) saml.AuthnStatement {
-	statement := saml.AuthnStatement{AuthnInstant: saml.RelaxedTime{Time: testNow().Add(-age)}, SessionIndex: "index"}
-
-	if class != "" {
-		statement.AuthnContext.AuthnContextClassRef = &saml.AuthnContextClassRef{Value: class}
-	}
-
-	if decl != "" {
-		statement.AuthnContext.AuthnContextDeclRef = &saml.AuthnContextDeclRef{Value: decl}
-	}
-
-	return statement
-}
-
-type statementEnforcerFunc func(serviceProvider *saml.EntityDescriptor, requested *saml.RequestedAuthnContext, session *saml.Session) error
-
-func (f statementEnforcerFunc) SatisfiesAuthnContext(_ context.Context, serviceProvider *saml.EntityDescriptor, requested *saml.RequestedAuthnContext, session *saml.Session) error {
-	return f(serviceProvider, requested, session)
-}
-
 func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 	const skew = 3 * time.Minute
 
-	// The statements are made before the fixture of each case, which sets the same time as this one.
 	newSPReplayFixture(t)
 
 	classes := func(comparison string, refs ...string) func(*samlsp.Provider) {
@@ -75,56 +48,64 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 	weak, strong := authnTestStatement(authnTestWeak, "", 0), authnTestStatement(authnTestStrong, "", 0)
 	oldWeak, oldStrong := authnTestStatement(authnTestWeak, "", 20*time.Hour), authnTestStatement(authnTestStrong, "", 20*time.Hour)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name       string
 		configure  func(*samlsp.Provider)
 		statements []saml.AuthnStatement
 		expected   *saml.StatusError
 	}{
-		"nothing requested":              {all(), []saml.AuthnStatement{oldWeak}, nil},
-		"nothing requested or stated":    {all(), nil, nil},
-		"ForceAuthn false":               {func(sp *samlsp.Provider) { spConfig(sp).ForceAuthn = new(false) }, []saml.AuthnStatement{oldWeak}, nil},
-		"context stated":                 {classes("exact", authnTestStrong), []saml.AuthnStatement{oldStrong}, nil},
-		"context is the default":         {classes("", authnTestStrong), []saml.AuthnStatement{strong}, nil},
-		"one of several contexts":        {classes("exact", authnTestStrong, authnTestWeak), []saml.AuthnStatement{weak}, nil},
-		"weaker context":                 {classes("exact", authnTestStrong), []saml.AuthnStatement{weak}, saml.ErrAuthnContextMismatch},
-		"minimum unranked, listed":       {classes("minimum", authnTestStrong), []saml.AuthnStatement{strong}, nil},
-		"minimum unranked, other":        {classes("minimum", authnTestWeak), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
-		"minimum ranked, stronger":       {ranked("minimum", authnTestWeak), []saml.AuthnStatement{strong}, nil},
-		"minimum ranked, weaker":         {ranked("minimum", authnTestStrong), []saml.AuthnStatement{weak}, saml.ErrAuthnContextMismatch},
-		"better unranked":                {classes("better", authnTestWeak), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
-		"better ranked":                  {ranked("better", authnTestWeak), []saml.AuthnStatement{strong}, nil},
-		"unknown comparison":             {classes("best", authnTestStrong), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
-		"no context listed":              {classes("exact"), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
-		"blank context is not a default": {classes("exact", authnTestWeak), []saml.AuthnStatement{authnTestStatement(" ", "", 0)}, saml.ErrAuthnContextMismatch},
-		"declaration": {func(sp *samlsp.Provider) {
+		{"NothingRequested", all(), []saml.AuthnStatement{oldWeak}, nil},
+		{"NothingRequestedOrStated", all(), nil, nil},
+		{"ForceAuthnFalse", func(sp *samlsp.Provider) { spConfig(sp).ForceAuthn = new(false) }, []saml.AuthnStatement{oldWeak}, nil},
+		{"ContextStated", classes("exact", authnTestStrong), []saml.AuthnStatement{oldStrong}, nil},
+		{"ContextIsTheDefault", classes("", authnTestStrong), []saml.AuthnStatement{strong}, nil},
+		{"OneOfSeveralContexts", classes("exact", authnTestStrong, authnTestWeak), []saml.AuthnStatement{weak}, nil},
+		{"WeakerContext", classes("exact", authnTestStrong), []saml.AuthnStatement{weak}, saml.ErrAuthnContextMismatch},
+		{"MinimumUnrankedListed", classes("minimum", authnTestStrong), []saml.AuthnStatement{strong}, nil},
+		{"MinimumUnrankedOther", classes("minimum", authnTestWeak), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
+		{"MinimumRankedStronger", ranked("minimum", authnTestWeak), []saml.AuthnStatement{strong}, nil},
+		{"MinimumRankedWeaker", ranked("minimum", authnTestStrong), []saml.AuthnStatement{weak}, saml.ErrAuthnContextMismatch},
+		{"BetterUnranked", classes("better", authnTestWeak), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
+		{"BetterRanked", ranked("better", authnTestWeak), []saml.AuthnStatement{strong}, nil},
+		{"UnknownComparison", classes("best", authnTestStrong), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
+		{"NoContextListed", classes("exact"), []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
+		{"BlankContextIsNotADefault", classes("exact", authnTestWeak), []saml.AuthnStatement{authnTestStatement(" ", "", 0)}, saml.ErrAuthnContextMismatch},
+		{"Declaration", func(sp *samlsp.Provider) {
 			spConfig(sp).RequestedAuthnContext = &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{authnTestDecl}}
 		}, []saml.AuthnStatement{authnTestStatement("", authnTestDecl, 0)}, nil},
-		"declaration not stated": {func(sp *samlsp.Provider) {
+		{"DeclarationNotStated", func(sp *samlsp.Provider) {
 			spConfig(sp).RequestedAuthnContext = &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{authnTestDecl}}
 		}, []saml.AuthnStatement{strong}, saml.ErrAuthnContextMismatch},
-		"context without a statement":     {classes("exact", authnTestStrong), nil, saml.ErrInvalidResponse},
-		"any statement will do":           {classes("exact", authnTestStrong), []saml.AuthnStatement{weak, strong}, nil},
-		"ForceAuthn, now":                 {force, []saml.AuthnStatement{weak}, nil},
-		"ForceAuthn, just in time":        {force, []saml.AuthnStatement{authnTestStatement(authnTestWeak, "", saml.DefaultMaxIssueDelay+skew-time.Second)}, nil},
-		"ForceAuthn, just too late":       {force, []saml.AuthnStatement{authnTestStatement(authnTestWeak, "", saml.DefaultMaxIssueDelay+skew)}, saml.ErrAuthnTooOld},
-		"ForceAuthn, no AuthnInstant":     {force, []saml.AuthnStatement{{AuthnContext: weak.AuthnContext}}, saml.ErrAuthnTooOld},
-		"ForceAuthn without a statement":  {force, nil, saml.ErrInvalidResponse},
-		"ForceAuthn with MaxAuthnAge":     {all(force, maxAge(24*time.Hour)), []saml.AuthnStatement{oldWeak}, nil},
-		"MaxAuthnAge alone":               {maxAge(time.Hour), []saml.AuthnStatement{oldWeak}, saml.ErrAuthnTooOld},
-		"one statement must meet both":    {all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{weak, oldStrong}, saml.ErrAuthnContextMismatch},
-		"one statement does meet both":    {all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{oldWeak, strong}, nil},
-		"strong but old, with ForceAuthn": {all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{oldStrong}, saml.ErrAuthnTooOld},
-	} {
-		for kind, requestID := range map[string]string{"solicited": "id-request", "unsolicited": ""} {
-			t.Run(name+"/"+kind, func(t *testing.T) {
+		{"ContextWithoutAStatement", classes("exact", authnTestStrong), nil, saml.ErrInvalidResponse},
+		{"AnyStatementWillDo", classes("exact", authnTestStrong), []saml.AuthnStatement{weak, strong}, nil},
+		{"ForceAuthnNow", force, []saml.AuthnStatement{weak}, nil},
+		{"ForceAuthnJustInTime", force, []saml.AuthnStatement{authnTestStatement(authnTestWeak, "", saml.DefaultMaxIssueDelay+skew-time.Second)}, nil},
+		{"ForceAuthnJustTooLate", force, []saml.AuthnStatement{authnTestStatement(authnTestWeak, "", saml.DefaultMaxIssueDelay+skew)}, saml.ErrAuthnTooOld},
+		{"ForceAuthnNoAuthnInstant", force, []saml.AuthnStatement{{AuthnContext: weak.AuthnContext}}, saml.ErrAuthnTooOld},
+		{"ForceAuthnWithoutAStatement", force, nil, saml.ErrInvalidResponse},
+		{"ForceAuthnWithMaxAuthnAge", all(force, maxAge(24*time.Hour)), []saml.AuthnStatement{oldWeak}, nil},
+		{"MaxAuthnAgeAlone", maxAge(time.Hour), []saml.AuthnStatement{oldWeak}, saml.ErrAuthnTooOld},
+		{"OneStatementMustMeetBoth", all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{weak, oldStrong}, saml.ErrAuthnContextMismatch},
+		{"OneStatementDoesMeetBoth", all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{oldWeak, strong}, nil},
+		{"StrongButOldWithForceAuthn", all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{oldStrong}, saml.ErrAuthnTooOld},
+	}
+
+	for _, group := range testCases {
+		testCases := []struct {
+			name string
+			have string
+		}{{name: "Solicited", have: "id-request"}, {name: "Unsolicited", have: ""}}
+
+		for _, tc := range testCases {
+			t.Run(group.name+"/"+tc.name, func(t *testing.T) {
 				f := newSPReplayFixture(t)
 				store := newTestReplayStore(0)
 				spStore(f.sp).ReplayStore = store
-				body := f.response(t, requestID, func(assertion *saml.Assertion) { assertion.AuthnStatements = tc.statements })
-				tc.configure(f.sp)
+				body := f.response(t, tc.have, func(assertion *saml.Assertion) { assertion.AuthnStatements = group.statements })
+				group.configure(f.sp)
 
 				assertion, err := f.parse(body, "id-request")
-				if tc.expected == nil {
+				if group.expected == nil {
 					require.NoError(t, err)
 					assert.NotNil(t, assertion)
 
@@ -132,7 +113,7 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 				}
 
 				assert.Nil(t, assertion)
-				requireOnlyResponseError(t, err, tc.expected)
+				requireOnlyResponseError(t, err, group.expected)
 				assert.Equal(t, store.Len(), 0)
 			})
 		}
@@ -142,8 +123,13 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 func TestSPAsksItsAuthnContextEnforcer(t *testing.T) {
 	refused := errors.New("refused")
 
-	for name, expected := range map[string]error{"accepted": nil, "refused": refused} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name     string
+		expected error
+	}{{name: "Accepted", expected: nil}, {name: "Refused", expected: refused}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
 			body := f.response(t, "id-request", func(assertion *saml.Assertion) {
 				assertion.AuthnStatements = []saml.AuthnStatement{authnTestStatement(authnTestWeak, authnTestDecl, time.Hour)}
@@ -166,14 +152,14 @@ func TestSPAsksItsAuthnContextEnforcer(t *testing.T) {
 					AuthenticatingAuthorities: []string{"https://other.example.com"},
 				})
 
-				return expected
+				return tc.expected
 			})
 
 			_, err := f.parse(body, "id-request")
 
 			assert.Equal(t, calls, 1)
 
-			if expected == nil {
+			if tc.expected == nil {
 				require.NoError(t, err)
 
 				return
@@ -199,4 +185,24 @@ func TestSPRefusesAnswerToRequestThatTheUserWeakened(t *testing.T) {
 	assertion, err := f.parse(elementDocument(t, doc.Root()), id)
 	assert.Nil(t, assertion)
 	requireOnlyResponseError(t, err, saml.ErrAuthnContextMismatch)
+}
+
+func authnTestStatement(class, decl string, age time.Duration) saml.AuthnStatement {
+	statement := saml.AuthnStatement{AuthnInstant: saml.RelaxedTime{Time: testNow().Add(-age)}, SessionIndex: "index"}
+
+	if class != "" {
+		statement.AuthnContext.AuthnContextClassRef = &saml.AuthnContextClassRef{Value: class}
+	}
+
+	if decl != "" {
+		statement.AuthnContext.AuthnContextDeclRef = &saml.AuthnContextDeclRef{Value: decl}
+	}
+
+	return statement
+}
+
+type statementEnforcerFunc func(serviceProvider *saml.EntityDescriptor, requested *saml.RequestedAuthnContext, session *saml.Session) error
+
+func (f statementEnforcerFunc) SatisfiesAuthnContext(_ context.Context, serviceProvider *saml.EntityDescriptor, requested *saml.RequestedAuthnContext, session *saml.Session) error {
+	return f(serviceProvider, requested, session)
 }

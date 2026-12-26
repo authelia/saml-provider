@@ -48,14 +48,19 @@ func TestIDPMetadataPublishesSeparateEncryptionKey(t *testing.T) {
 func TestIDPSigningKeyIsNeverUsedForEncryption(t *testing.T) {
 	key := encryptionTestKeys()[0]
 
-	for name, usage := range map[string]x509.KeyUsage{
-		"no key usage":     0,
-		"key encipherment": x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have x509.KeyUsage
+	}{
+		{name: "NoKeyUsage", have: 0},
+		{name: "KeyEncipherment", have: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t)
 			test.Config().SigningKeys[0].Signer = key
-			test.Config().SigningKeys[0].Certificate = encryptionTestCertificate(t, key, "idp", func(c *x509.Certificate) { c.KeyUsage = usage })
+			test.Config().SigningKeys[0].Certificate = encryptionTestCertificate(t, key, "idp", func(c *x509.Certificate) { c.KeyUsage = tc.have })
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 
 			require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
@@ -71,17 +76,22 @@ func TestIDPSigningKeyIsNeverUsedForEncryption(t *testing.T) {
 func TestIDPMetadataEncryptionKeyWithSigningKeyThatCannotDecrypt(t *testing.T) {
 	current := encryptionTestPair(t, 0, "idp encryption")
 
-	for name, configure := range map[string]func(t *testing.T, test *IdentityProviderTest){
-		"ecdsa signing key": func(t *testing.T, test *IdentityProviderTest) {
+	testCases := []struct {
+		name string
+		have func(t *testing.T, test *IdentityProviderTest)
+	}{
+		{name: "ECDSASigningKey", have: func(t *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = newECDSATestKey(t, elliptic.P256())
-		},
-		"signer": func(_ *testing.T, test *IdentityProviderTest) {
+		}},
+		{name: "Signer", have: func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer = opaqueSigner{test.Key}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			configure(t, test)
+			tc.have(t, test)
 
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 
@@ -101,8 +111,13 @@ func TestIDPMetadataDoesNotPublishDecryptionKeys(t *testing.T) {
 	current := encryptionTestPair(t, 0, "idp encryption")
 	previous := encryptionTestPair(t, 1, "idp encryption")
 
-	for name, published := range map[string]bool{"published key": true, "no published key": false} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "PublishedKey", have: true}, {name: "NoPublishedKey", have: false}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
 			idp := &f.test.IDP
 			idpConfig(idp).DecryptionKeys = []saml.DecryptionKey{previous}
@@ -111,7 +126,7 @@ func TestIDPMetadataDoesNotPublishDecryptionKeys(t *testing.T) {
 
 			idpConfig(idp).EncryptionCertificate, idpConfig(idp).EncryptionKey = nil, nil
 
-			if published {
+			if tc.have {
 				idpConfig(idp).EncryptionCertificate, idpConfig(idp).EncryptionKey = current.Certificate, current.Key
 				expected = []string{encodeCertificate(current.Certificate)}
 			}
@@ -153,155 +168,173 @@ func TestIDPCheckEncryptionKeys(t *testing.T) {
 
 	var nilKey *rsa.PrivateKey
 
-	for name, tc := range map[string]struct {
-		configure func(test *IdentityProviderTest)
-		err       string
+	testCases := []struct {
+		name     string
+		have     func(test *IdentityProviderTest)
+		expected string
 	}{
-		"nothing configured": {configure: func(test *IdentityProviderTest) {
+		{name: "NothingConfigured", have: func(test *IdentityProviderTest) {
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = nil, nil
 		}},
-		"retired signing key as a decryption key": {configure: func(test *IdentityProviderTest) {
+		{name: "RetiredSigningKeyAsADecryptionKey", have: func(test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = previous.Key.(crypto.Signer), previous.Certificate
 			test.Config().DecryptionKeys = []saml.DecryptionKey{previous}
 		}},
-		"signing key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "SigningKey",
+			have: func(test *IdentityProviderTest) {
 				test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = current.Key.(crypto.Signer), current.Certificate
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 			},
-			err: "samlidp.Config.EncryptionCertificate: the key is also a signing key, and must be a separate one",
+			expected: "samlidp.Config.EncryptionCertificate: the key is also a signing key, and must be a separate one",
 		},
-		"signing key with another certificate": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "SigningKeyWithAnotherCertificate",
+			have: func(test *IdentityProviderTest) {
 				test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = current.Key.(crypto.Signer), usage(x509.KeyUsageDigitalSignature)
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 			},
-			err: "samlidp.Config.EncryptionCertificate: the key is also a signing key, and must be a separate one",
+			expected: "samlidp.Config.EncryptionCertificate: the key is also a signing key, and must be a separate one",
 		},
-		"separate key": {configure: func(test *IdentityProviderTest) {
+		{name: "SeparateKey", have: func(test *IdentityProviderTest) {
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 		}},
-		"opaque key": {configure: func(test *IdentityProviderTest) {
+		{name: "OpaqueKey", have: func(test *IdentityProviderTest) {
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, &countingDecrypter{key: keys[0]}
 		}},
-		"key encipherment usage": {configure: func(test *IdentityProviderTest) {
+		{name: "KeyEnciphermentUsage", have: func(test *IdentityProviderTest) {
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = usage(x509.KeyUsageKeyEncipherment), current.Key
 		}},
-		"expired certificate": {configure: func(test *IdentityProviderTest) {
+		{name: "ExpiredCertificate", have: func(test *IdentityProviderTest) {
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = expired, current.Key
 		}},
-		"decryption keys which repeat": {configure: func(test *IdentityProviderTest) {
+		{name: "DecryptionKeysWhichRepeat", have: func(test *IdentityProviderTest) {
 			test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, current.Key
 			test.Config().DecryptionKeys = []saml.DecryptionKey{current, previous, previous, current}
 		}},
-		"certificate without key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "CertificateWithoutKey",
+			have: func(test *IdentityProviderTest) {
 				test.Config().EncryptionCertificate = current.Certificate
 				test.Config().EncryptionKey = nil
 			},
-			err: "samlidp.Config.EncryptionCertificate and EncryptionKey must be set together",
+			expected: "samlidp.Config.EncryptionCertificate and EncryptionKey must be set together",
 		},
-		"key without certificate": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "KeyWithoutCertificate",
+			have: func(test *IdentityProviderTest) {
 				test.Config().EncryptionKey = current.Key
 				test.Config().EncryptionCertificate = nil
 			},
-			err: "samlidp.Config.EncryptionCertificate and EncryptionKey must be set together",
+			expected: "samlidp.Config.EncryptionCertificate and EncryptionKey must be set together",
 		},
-		"nil key in the interface": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "NilKeyInTheInterface",
+			have: func(test *IdentityProviderTest) {
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, nilKey
 			},
-			err: "samlidp.Config.EncryptionCertificate and EncryptionKey must be set together",
+			expected: "samlidp.Config.EncryptionCertificate and EncryptionKey must be set together",
 		},
-		"certificate with an ecdsa key and an rsa private key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "CertificateWithAnECDSAKeyAndAnRSAPrivateKey",
+			have: func(test *IdentityProviderTest) {
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = ecdsaCertificate, current.Key
 			},
-			err: "samlidp.Config.EncryptionKey: the private key of an elliptic curve certificate must be an *ecdsa.PrivateKey or an xmlenc.KeyAgreer",
+			expected: "samlidp.Config.EncryptionKey: the private key of an elliptic curve certificate must be an *ecdsa.PrivateKey or an xmlenc.KeyAgreer",
 		},
-		"rsa certificate with an ecdsa private key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "RSACertificateWithAnECDSAPrivateKey",
+			have: func(test *IdentityProviderTest) {
 				key, _ := newECDSATestKey(t, elliptic.P256())
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, key
 			},
-			err: "samlidp.Config.EncryptionKey: the private key of an RSA certificate must be a crypto.Decrypter",
+			expected: "samlidp.Config.EncryptionKey: the private key of an RSA certificate must be a crypto.Decrypter",
 		},
-		"short key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "ShortKey",
+			have: func(test *IdentityProviderTest) {
 				test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = previous.Key.(crypto.Signer), previous.Certificate
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = test.Certificate, test.Key
 			},
-			err: "samlidp.Config.EncryptionCertificate: the RSA key has 1024 bits, which is fewer than 2048",
+			expected: "samlidp.Config.EncryptionCertificate: the RSA key has 1024 bits, which is fewer than 2048",
 		},
-		"key of another certificate": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "KeyOfAnotherCertificate",
+			have: func(test *IdentityProviderTest) {
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = current.Certificate, previous.Key
 			},
-			err: "samlidp.Config.EncryptionKey: the private key is not that of the certificate",
+			expected: "samlidp.Config.EncryptionKey: the private key is not that of the certificate",
 		},
-		"usage without key encipherment": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "UsageWithoutKeyEncipherment",
+			have: func(test *IdentityProviderTest) {
 				test.Config().EncryptionCertificate, test.Config().EncryptionKey = usage(x509.KeyUsageDigitalSignature), current.Key
 			},
-			err: "samlidp.Config.EncryptionCertificate: the key usage of the certificate does not include key encipherment",
+			expected: "samlidp.Config.EncryptionCertificate: the key usage of the certificate does not include key encipherment",
 		},
-		"decryption key without certificate": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "DecryptionKeyWithoutCertificate",
+			have: func(test *IdentityProviderTest) {
 				test.Config().DecryptionKeys = []saml.DecryptionKey{previous, {Key: current.Key}}
 			},
-			err: "samlidp.Config.DecryptionKeys[1]: the certificate and the key must both be set",
+			expected: "samlidp.Config.DecryptionKeys[1]: the certificate and the key must both be set",
 		},
-		"decryption key without key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "DecryptionKeyWithoutKey",
+			have: func(test *IdentityProviderTest) {
 				test.Config().DecryptionKeys = []saml.DecryptionKey{{Certificate: previous.Certificate}}
 			},
-			err: "samlidp.Config.DecryptionKeys[0]: the certificate and the key must both be set",
+			expected: "samlidp.Config.DecryptionKeys[0]: the certificate and the key must both be set",
 		},
-		"decryption key of another certificate": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "DecryptionKeyOfAnotherCertificate",
+			have: func(test *IdentityProviderTest) {
 				test.Config().DecryptionKeys = []saml.DecryptionKey{{Certificate: previous.Certificate, Key: current.Key}}
 			},
-			err: "samlidp.Config.DecryptionKeys[0]: the private key is not that of the certificate",
+			expected: "samlidp.Config.DecryptionKeys[0]: the private key is not that of the certificate",
 		},
-		"short decryption key": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "ShortDecryptionKey",
+			have: func(test *IdentityProviderTest) {
 				test.Config().DecryptionKeys = []saml.DecryptionKey{{Certificate: test.Certificate, Key: test.Key.(*rsa.PrivateKey)}}
 			},
-			err: "samlidp.Config.DecryptionKeys[0]: the RSA key has 1024 bits, which is fewer than 2048",
+			expected: "samlidp.Config.DecryptionKeys[0]: the RSA key has 1024 bits, which is fewer than 2048",
 		},
-		"too many decryption keys": {
-			configure: func(test *IdentityProviderTest) {
+		{
+			name: "TooManyDecryptionKeys",
+			have: func(test *IdentityProviderTest) {
 				for _, name := range []string{"a", "b", "c", "d", "e"} {
 					test.Config().DecryptionKeys = append(test.Config().DecryptionKeys, encryptionTestPair(t, 1, name))
 				}
 			},
-			err: "samlidp.Config.DecryptionKeys: more than 4 keys",
+			expected: "samlidp.Config.DecryptionKeys: more than 4 keys",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			tc.configure(test)
+			tc.have(test)
 
 			err := test.IDP.CheckEncryptionKeys(context.Background())
 
 			w := httptest.NewRecorder()
 			test.IDP.ServeMetadata(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/metadata", nil))
 
-			if tc.err == "" {
+			if tc.expected == "" {
 				require.NoError(t, err)
 				assert.Equal(t, http.StatusOK, w.Code)
 
 				return
 			}
 
-			assert.EqualError(t, err, tc.err)
+			assert.EqualError(t, err, tc.expected)
 
 			assert.Equal(t, http.StatusInternalServerError, w.Code)
 			assert.Equal(t, []string{"signing"}, keyDescriptorUses(test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors))
 
 			_, err = test.IDP.elementDecrypter(context.Background())
-			assert.EqualError(t, err, tc.err)
+			assert.EqualError(t, err, tc.expected)
 		})
 	}
 }
@@ -382,9 +415,9 @@ func TestManageNameIDEncryptedToEachKey(t *testing.T) {
 func TestManagedPersistentNameIDProviderWithDecryptionKey(t *testing.T) {
 	allow := true
 
-	t.Run("mapping", func(t *testing.T) {
+	t.Run("Mapping", func(t *testing.T) {
 		f, provider, issued := managedMappingFixture(t)
-		cert := encryptionKeyConfigurations["decryption key"](t, f.test)
+		cert := encryptionKeyConfigurations["DecryptionKey"](t, f.test)
 		target := spConfig(f.b).MetadataURL.String()
 
 		result := f.send(t, nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
@@ -406,9 +439,9 @@ func TestManagedPersistentNameIDProviderWithDecryptionKey(t *testing.T) {
 	})
 
 	for binding, send := range manageNameIDBindings {
-		t.Run("management/"+binding, func(t *testing.T) {
+		t.Run("Management/"+binding, func(t *testing.T) {
 			test, provider, _, issued := managedManageNameIDTest(t)
-			cert := encryptionKeyConfigurations["decryption key"](t, test)
+			cert := encryptionKeyConfigurations["DecryptionKey"](t, test)
 
 			result := send(t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) {
 				encrypter := encrypterToCertificate(t, test, cert)

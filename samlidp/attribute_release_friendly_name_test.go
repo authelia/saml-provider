@@ -15,7 +15,7 @@ import (
 func TestDefaultAttributeReleasePolicyMatchFriendlyName(t *testing.T) {
 	yes := true
 	friendly := func(friendlyName string) saml.RequestedAttribute {
-		return saml.RequestedAttribute{Attribute: saml.Attribute{FriendlyName: friendlyName, NameFormat: saml.AttributeNameFormatBasic}}
+		return saml.RequestedAttribute{FriendlyName: friendlyName, NameFormat: saml.AttributeNameFormatBasic}
 	}
 	required := friendly("costCenter")
 	required.IsRequired = &yes
@@ -41,7 +41,7 @@ func TestDefaultAttributeReleasePolicyMatchFriendlyName(t *testing.T) {
 			policy: DefaultAttributeReleasePolicy{MatchFriendlyName: true},
 		},
 		{
-			name: "ShouldPreferName", have: []saml.RequestedAttribute{{Attribute: saml.Attribute{FriendlyName: "mail", Name: saml.SurnameAttributeName, NameFormat: saml.AttributeNameFormatURI}}},
+			name: "ShouldPreferName", have: []saml.RequestedAttribute{{FriendlyName: "mail", Name: saml.SurnameAttributeName, NameFormat: saml.AttributeNameFormatURI}},
 			policy: DefaultAttributeReleasePolicy{MatchFriendlyName: true}, expected: []string{saml.SurnameAttributeName},
 		},
 		{

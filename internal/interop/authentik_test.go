@@ -1199,8 +1199,8 @@ func (ak *authentik) addIDP(t *testing.T, idp *liveIDP, name string, settings ma
 
 	idp.sp.SPSSODescriptors[0].AttributeConsumingServices = []saml.AttributeConsumingService{{
 		Index: 1, ServiceNames: []saml.LocalizedName{{Lang: "en", Value: "authentik"}}, RequestedAttributes: []saml.RequestedAttribute{
-			{Attribute: saml.Attribute{Name: saml.MailAttributeName, NameFormat: authentikURI}},
-			{Attribute: saml.Attribute{Name: saml.GivenNameAttributeName, NameFormat: authentikURI}},
+			{Name: saml.MailAttributeName, NameFormat: authentikURI},
+			{Name: saml.GivenNameAttributeName, NameFormat: authentikURI},
 		},
 	}}
 
@@ -1351,4 +1351,6 @@ func (ak *authentik) send(t *testing.T, b *liveBrowser, post, redirect, request,
 	b.submit(t, post, values)
 }
 
-var _ samlidp.IssuancePolicy = authentikIssuance(nil)
+var (
+	_ samlidp.IssuancePolicy = authentikIssuance(nil)
+)

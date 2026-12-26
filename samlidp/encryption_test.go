@@ -21,38 +21,40 @@ func TestIDPEncryptionFailsClosed(t *testing.T) {
 		return saml.KeyDescriptor{Use: use, KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: certData}}}}}
 	}
 	role := func(keys ...saml.KeyDescriptor) saml.SPSSODescriptor {
-		return saml.SPSSODescriptor{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: keys}}}
+		return saml.SPSSODescriptor{KeyDescriptors: keys}
 	}
 
-	for _, tc := range []struct {
-		name     string
-		selected saml.SPSSODescriptor
-		others   []saml.SPSSODescriptor
-		want     string
+	testCases := []struct {
+		name         string
+		haveSelected saml.SPSSODescriptor
+		haveOthers   []saml.SPSSODescriptor
+		expected     string
 	}{
-		{name: "unspecified use with no certificate", selected: role(saml.KeyDescriptor{}), want: "fail"},
-		{name: "unspecified use with no certificate and signing", selected: role(saml.KeyDescriptor{}, withCert("signing")), want: "fail"},
-		{name: "unrecognised use, wrong case", selected: role(withCert("Encryption")), want: "fail"},
-		{name: "unrecognised use, whitespace", selected: role(withCert(" encryption")), want: "fail"},
-		{name: "unrecognised use, both", selected: role(withCert("both")), want: "fail"},
-		{name: "unrecognised use alongside a usable key", selected: role(withCert("both"), withCert("encryption")), want: "encrypted"},
-		{name: "another descriptor has an encryption key", selected: role(withCert("signing")), others: []saml.SPSSODescriptor{role(withCert("encryption"))}, want: "fail"},
-		{name: "another descriptor has an unspecified key", selected: role(), others: []saml.SPSSODescriptor{role(withCert(""))}, want: "fail"},
-		{name: "another descriptor has only signing keys", selected: role(withCert("signing")), others: []saml.SPSSODescriptor{role(withCert("signing"))}, want: "plaintext"},
-		{name: "no keys at all", selected: role(), want: "plaintext"},
-		{name: "selected descriptor has its own key", selected: role(withCert("encryption")), others: []saml.SPSSODescriptor{role()}, want: "encrypted"},
-	} {
+		{name: "UnspecifiedUseWithNoCertificate", haveSelected: role(saml.KeyDescriptor{}), expected: "fail"},
+		{name: "UnspecifiedUseWithNoCertificateAndSigning", haveSelected: role(saml.KeyDescriptor{}, withCert("signing")), expected: "fail"},
+		{name: "UnrecognisedUseWrongCase", haveSelected: role(withCert("Encryption")), expected: "fail"},
+		{name: "UnrecognisedUseWhitespace", haveSelected: role(withCert(" encryption")), expected: "fail"},
+		{name: "UnrecognisedUseBoth", haveSelected: role(withCert("both")), expected: "fail"},
+		{name: "UnrecognisedUseAlongsideAUsableKey", haveSelected: role(withCert("both"), withCert("encryption")), expected: "encrypted"},
+		{name: "AnotherDescriptorHasAnEncryptionKey", haveSelected: role(withCert("signing")), haveOthers: []saml.SPSSODescriptor{role(withCert("encryption"))}, expected: "fail"},
+		{name: "AnotherDescriptorHasAnUnspecifiedKey", haveSelected: role(), haveOthers: []saml.SPSSODescriptor{role(withCert(""))}, expected: "fail"},
+		{name: "AnotherDescriptorHasOnlySigningKeys", haveSelected: role(withCert("signing")), haveOthers: []saml.SPSSODescriptor{role(withCert("signing"))}, expected: "plaintext"},
+		{name: "NoKeysAtAll", haveSelected: role(), expected: "plaintext"},
+		{name: "SelectedDescriptorHasItsOwnKey", haveSelected: role(withCert("encryption")), haveOthers: []saml.SPSSODescriptor{role()}, expected: "encrypted"},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			selected := tc.selected
+			selected := tc.haveSelected
 			req := &AuthnRequest{
 				IDP:                     &test.IDP,
 				Now:                     testNow(),
 				spSSODescriptor:         &selected,
-				serviceProviderMetadata: &saml.EntityDescriptor{SPSSODescriptors: append([]saml.SPSSODescriptor{selected}, tc.others...)},
+				serviceProviderMetadata: &saml.EntityDescriptor{SPSSODescriptors: append([]saml.SPSSODescriptor{selected}, tc.haveOthers...)},
 			}
 			cert, err := req.spEncryptionKey(Issuance{})
 
-			switch tc.want {
+			switch tc.expected {
 			case "encrypted":
 				assert.NoError(t, err)
 				assert.NotNil(t, cert)

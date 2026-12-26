@@ -69,20 +69,20 @@ func TestPersistentNameIDDiffers(t *testing.T) {
 	base, err := nameIDTestRequest(test, persistentPolicy(true)).resolveNameID(alice)
 	require.NoError(t, err)
 
-	t.Run("for each service provider", func(t *testing.T) {
+	t.Run("ForEachServiceProvider", func(t *testing.T) {
 		other, err := nameIDTestRequestFrom(test, persistentTestOther, persistentPolicy(true)).resolveNameID(alice)
 		require.NoError(t, err)
 		assert.True(t, other.Value != base.Value)
 		assert.Equal(t, other.SPNameQualifier, persistentTestOther)
 	})
 
-	t.Run("for each principal", func(t *testing.T) {
+	t.Run("ForEachPrincipal", func(t *testing.T) {
 		other, err := nameIDTestRequest(test, persistentPolicy(true)).resolveNameID(&saml.Session{ID: "s", UserName: "bob"})
 		require.NoError(t, err)
 		assert.True(t, other.Value != base.Value)
 	})
 
-	t.Run("for each identity provider", func(t *testing.T) {
+	t.Run("ForEachIdentityProvider", func(t *testing.T) {
 		idp := *cloneIDP(&test.IDP)
 		idpConfig(&idp).EntityID = "https://login.example.com"
 
@@ -95,7 +95,7 @@ func TestPersistentNameIDDiffers(t *testing.T) {
 		assert.Equal(t, other.NameQualifier, "https://login.example.com")
 	})
 
-	t.Run("for each secret", func(t *testing.T) {
+	t.Run("ForEachSecret", func(t *testing.T) {
 		test.Config().NameIDProvider = PersistentNameIDProvider{Secret: []byte("another secret of thirty-two byte")}
 
 		other, err := nameIDTestRequest(test, persistentPolicy(true)).resolveNameID(alice)
@@ -103,7 +103,7 @@ func TestPersistentNameIDDiffers(t *testing.T) {
 		assert.True(t, other.Value != base.Value)
 	})
 
-	t.Run("for a boundary that moves", func(t *testing.T) {
+	t.Run("ForABoundaryThatMoves", func(t *testing.T) {
 		provider := persistentTestProvider()
 
 		a, err := provider.NameID(context.Background(), nil, persistentRequest("https://sp.example.com/a", true), &saml.Session{UserName: "lice"})
@@ -150,7 +150,7 @@ func TestPersistentNameIDPrincipal(t *testing.T) {
 	byName, err := provider.NameID(context.Background(), nil, req, &saml.Session{UserName: "alice"})
 	require.NoError(t, err)
 
-	t.Run("the subject identifier comes first", func(t *testing.T) {
+	t.Run("TheSubjectIdentifierComesFirst", func(t *testing.T) {
 		bySubject, err := provider.NameID(context.Background(), nil, req, &saml.Session{UserName: "alice", SubjectID: "u1234@example.com"})
 		require.NoError(t, err)
 		assert.True(t, bySubject.Value != byName.Value)
@@ -160,7 +160,7 @@ func TestPersistentNameIDPrincipal(t *testing.T) {
 		assert.Equal(t, renamed.Value, bySubject.Value)
 	})
 
-	t.Run("the principal key comes before the subject identifier", func(t *testing.T) {
+	t.Run("ThePrincipalKeyComesBeforeTheSubjectIdentifier", func(t *testing.T) {
 		bySubject, err := provider.NameID(context.Background(), nil, req, &saml.Session{UserName: "alice", SubjectID: "u1234@example.com"})
 		require.NoError(t, err)
 
@@ -178,7 +178,7 @@ func TestPersistentNameIDPrincipal(t *testing.T) {
 		assert.Equal(t, keyOnly.Value, byKey.Value)
 	})
 
-	t.Run("custom", func(t *testing.T) {
+	t.Run("Custom", func(t *testing.T) {
 		provider.Principal = func(session *saml.Session) string { return session.UserEmail }
 
 		byEmail, err := provider.NameID(context.Background(), nil, req, &saml.Session{UserName: "alice", UserEmail: "alice@example.com"})
@@ -186,7 +186,7 @@ func TestPersistentNameIDPrincipal(t *testing.T) {
 		assert.True(t, byEmail.Value != byName.Value)
 	})
 
-	t.Run("none", func(t *testing.T) {
+	t.Run("None", func(t *testing.T) {
 		_, err := persistentTestProvider().NameID(context.Background(), nil, req, &saml.Session{ID: "s", NameID: "alice", UserEmail: "alice@example.com"})
 		assert.ErrorContains(t, err, "principal")
 		assert.False(t, errors.Is(err, saml.ErrInvalidNameIDPolicy))
@@ -197,7 +197,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 	req := persistentRequest(persistentTestSP, true)
 	alice := &saml.Session{UserName: "alice"}
 
-	t.Run("short secret", func(t *testing.T) {
+	t.Run("ShortSecret", func(t *testing.T) {
 		provider := PersistentNameIDProvider{Secret: []byte("short")}
 		assert.ErrorContains(t, provider.Validate(), "Secret")
 
@@ -206,7 +206,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 		assert.False(t, errors.Is(err, saml.ErrInvalidNameIDPolicy))
 	})
 
-	t.Run("no name qualifier", func(t *testing.T) {
+	t.Run("NoNameQualifier", func(t *testing.T) {
 		req := req
 		req.NameQualifier = ""
 
@@ -214,7 +214,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 		assert.ErrorContains(t, err, "NameQualifier")
 	})
 
-	t.Run("scope", func(t *testing.T) {
+	t.Run("Scope", func(t *testing.T) {
 		provider := persistentTestProvider()
 		assert.NoError(t, provider.Validate())
 
@@ -225,7 +225,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 		assert.ErrorContains(t, provider.Validate(), "Scope")
 	})
 
-	t.Run("managed without a store", func(t *testing.T) {
+	t.Run("ManagedWithoutAStore", func(t *testing.T) {
 		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
 		idp := persistentTestIdentityProvider(nil)
 
@@ -250,7 +250,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 		assert.ErrorContains(t, err, "PersistentNameIDStore")
 	})
 
-	t.Run("managed", func(t *testing.T) {
+	t.Run("Managed", func(t *testing.T) {
 		provider, _ := managedTestProvider()
 		assert.NoError(t, provider.Validate())
 	})
@@ -263,7 +263,7 @@ func TestPersistentNameIDProviderFallback(t *testing.T) {
 	transient, email := string(saml.TransientNameIDFormat), string(saml.EmailAddressNameIDFormat)
 	session := &saml.Session{ID: "s", UserName: "alice", NameID: "alice@example.com", NameIDFormat: email}
 
-	t.Run("transient", func(t *testing.T) {
+	t.Run("Transient", func(t *testing.T) {
 		first, err := nameIDTestRequest(test, &saml.NameIDPolicy{Format: &transient}).resolveNameID(session)
 		require.NoError(t, err)
 		second, err := nameIDTestRequest(test, &saml.NameIDPolicy{Format: &transient}).resolveNameID(session)
@@ -273,14 +273,14 @@ func TestPersistentNameIDProviderFallback(t *testing.T) {
 		assert.True(t, first.Value != second.Value)
 	})
 
-	t.Run("session format", func(t *testing.T) {
+	t.Run("SessionFormat", func(t *testing.T) {
 		nameID, err := nameIDTestRequest(test, &saml.NameIDPolicy{Format: &email}).resolveNameID(session)
 		require.NoError(t, err)
 		assert.Equal(t, nameID.Format, email)
 		assert.Equal(t, nameID.Value, "alice@example.com")
 	})
 
-	t.Run("open format prefers the metadata of the service provider", func(t *testing.T) {
+	t.Run("OpenFormatPrefersTheMetadataOfTheServiceProvider", func(t *testing.T) {
 		withSPNameIDFormats(test, saml.PersistentNameIDFormat)
 
 		req := nameIDTestRequest(test, nil)
@@ -291,14 +291,14 @@ func TestPersistentNameIDProviderFallback(t *testing.T) {
 		assert.Equal(t, nameID.Format, string(saml.PersistentNameIDFormat))
 	})
 
-	t.Run("unknown format", func(t *testing.T) {
+	t.Run("UnknownFormat", func(t *testing.T) {
 		kerberos := "urn:oasis:names:tc:SAML:2.0:nameid-format:kerberos"
 
 		_, err := nameIDTestRequest(test, &saml.NameIDPolicy{Format: &kerberos}).resolveNameID(session)
 		assert.True(t, errors.Is(err, saml.ErrInvalidNameIDPolicy), "%v", err)
 	})
 
-	t.Run("persistent session", func(t *testing.T) {
+	t.Run("PersistentSession", func(t *testing.T) {
 		nameID, err := nameIDTestRequest(test, persistentPolicy(true)).resolveNameID(&saml.Session{
 			ID: "s", UserName: "alice", NameID: "alice-everywhere", NameIDFormat: string(saml.PersistentNameIDFormat),
 		})
@@ -306,7 +306,7 @@ func TestPersistentNameIDProviderFallback(t *testing.T) {
 		assert.True(t, persistentValue.MatchString(nameID.Value), nameID.Value)
 	})
 
-	t.Run("custom fallback", func(t *testing.T) {
+	t.Run("CustomFallback", func(t *testing.T) {
 		provider := persistentTestProvider()
 		provider.Fallback = DefaultNameIDProvider{Formats: []string{email, transient}}
 
@@ -317,21 +317,21 @@ func TestPersistentNameIDProviderFallback(t *testing.T) {
 func TestPersistentNameIDMetadata(t *testing.T) {
 	persistent, transient := saml.PersistentNameIDFormat, saml.TransientNameIDFormat
 
-	t.Run("derived", func(t *testing.T) {
+	t.Run("Derived", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = persistentTestProvider()
 
 		assert.Equal(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDFormats, []saml.NameIDFormat{persistent, transient})
 	})
 
-	t.Run("managed", func(t *testing.T) {
+	t.Run("Managed", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider, test.Store().PersistentNameIDStore = managedTestProvider()
 
 		assert.Equal(t, test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].NameIDFormats, []saml.NameIDFormat{persistent, transient})
 	})
 
-	t.Run("no duplicates", func(t *testing.T) {
+	t.Run("NoDuplicates", func(t *testing.T) {
 		provider := persistentTestProvider()
 		provider.Fallback = DefaultNameIDProvider{Formats: []string{string(saml.PersistentNameIDFormat), string(saml.TransientNameIDFormat)}}
 
@@ -346,12 +346,17 @@ func TestPersistentNameIDDerivedIgnoresAllowCreate(t *testing.T) {
 	alice := &saml.Session{ID: "s", UserName: "alice"}
 	persistent := string(saml.PersistentNameIDFormat)
 
-	for name, policy := range map[string]*saml.NameIDPolicy{
-		"false":  persistentPolicy(false),
-		"absent": {Format: &persistent},
-	} {
-		t.Run(name, func(t *testing.T) {
-			nameID, err := nameIDTestRequest(test, policy).resolveNameID(alice)
+	testCases := []struct {
+		name string
+		have *saml.NameIDPolicy
+	}{
+		{name: "False", have: persistentPolicy(false)},
+		{name: "Absent", have: &saml.NameIDPolicy{Format: &persistent}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			nameID, err := nameIDTestRequest(test, tc.have).resolveNameID(alice)
 			require.NoError(t, err)
 			assert.Equal(t, nameID.Format, persistent)
 		})
@@ -361,7 +366,7 @@ func TestPersistentNameIDDerivedIgnoresAllowCreate(t *testing.T) {
 func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 	alice := &saml.Session{ID: "s", UserName: "alice"}
 
-	t.Run("refused until allowed", func(t *testing.T) {
+	t.Run("RefusedUntilAllowed", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider, store := managedTestProvider()
 		test.Config().NameIDProvider = provider
@@ -383,7 +388,7 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		assert.True(t, errors.Is(err, saml.ErrInvalidNameIDPolicy), "%v", err)
 	})
 
-	t.Run("same as derived", func(t *testing.T) {
+	t.Run("SameAsDerived", func(t *testing.T) {
 		managed, store := managedTestProvider()
 
 		stored, err := managed.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
@@ -394,7 +399,7 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		assert.Equal(t, stored, derived)
 	})
 
-	t.Run("open format falls back to transient", func(t *testing.T) {
+	t.Run("OpenFormatFallsBackToTransient", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider, test.Store().PersistentNameIDStore = managedTestProvider()
 
@@ -406,7 +411,7 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		assert.Equal(t, nameID.Format, string(saml.TransientNameIDFormat))
 	})
 
-	t.Run("ignored", func(t *testing.T) {
+	t.Run("Ignored", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider, store := managedTestProvider()
 		provider.IgnoreAllowCreate = true
@@ -419,7 +424,7 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		assert.Equal(t, store.Len(), 1)
 	})
 
-	t.Run("stored value survives another secret", func(t *testing.T) {
+	t.Run("StoredValueSurvivesAnotherSecret", func(t *testing.T) {
 		provider, store := managedTestProvider()
 
 		before, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestSP, true, store), alice)
@@ -440,7 +445,7 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		assert.True(t, created.Value != derived.Value)
 	})
 
-	t.Run("store failure", func(t *testing.T) {
+	t.Run("StoreFailure", func(t *testing.T) {
 		boom := errors.New("boom")
 		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
 		store := failingPersistentNameIDStore{boom}
@@ -455,7 +460,7 @@ func TestManagedPersistentNameIDLookupNameID(t *testing.T) {
 	alice := &saml.Session{ID: "s", UserName: "alice"}
 	ctx := context.Background()
 
-	t.Run("derived when none is stored", func(t *testing.T) {
+	t.Run("DerivedWhenNoneIsStored", func(t *testing.T) {
 		provider, store := managedTestProvider()
 
 		nameID, stored, err := provider.LookupNameID(ctx, store, persistentTestIDP, persistentTestSP, "", alice)
@@ -468,7 +473,7 @@ func TestManagedPersistentNameIDLookupNameID(t *testing.T) {
 		assert.Equal(t, nameID, derived)
 	})
 
-	t.Run("stored", func(t *testing.T) {
+	t.Run("Stored", func(t *testing.T) {
 		provider, store := managedTestProvider()
 		require.NoError(t, store.SavePersistentNameID(ctx, PersistentNameIDRecord{
 			NameQualifier:   persistentTestIDP,
@@ -491,7 +496,7 @@ func TestManagedPersistentNameIDLookupNameID(t *testing.T) {
 		assert.Equal(t, store.Len(), 1)
 	})
 
-	t.Run("alias of a member of an affiliation", func(t *testing.T) {
+	t.Run("AliasOfAMemberOfAnAffiliation", func(t *testing.T) {
 		provider, store := managedTestProvider()
 		require.NoError(t, store.SavePersistentNameID(ctx, PersistentNameIDRecord{
 			NameQualifier:   persistentTestIDP,
@@ -512,7 +517,7 @@ func TestManagedPersistentNameIDLookupNameID(t *testing.T) {
 		assert.Empty(t, nameID.SPProvidedID)
 	})
 
-	t.Run("same as issued", func(t *testing.T) {
+	t.Run("SameAsIssued", func(t *testing.T) {
 		provider, store := managedTestProvider()
 
 		issued, err := provider.NameID(ctx, nil, persistentRequest(persistentTestSP, true, store), alice)
@@ -524,7 +529,7 @@ func TestManagedPersistentNameIDLookupNameID(t *testing.T) {
 		assert.Equal(t, nameID, issued)
 	})
 
-	t.Run("terminated", func(t *testing.T) {
+	t.Run("Terminated", func(t *testing.T) {
 		provider, store := managedTestProvider()
 		require.NoError(t, store.SavePersistentNameID(ctx, PersistentNameIDRecord{
 			NameQualifier:   persistentTestIDP,
@@ -546,7 +551,7 @@ func TestManagedPersistentNameIDLookupNameID(t *testing.T) {
 		assert.True(t, next.Value != "terminated-value")
 	})
 
-	t.Run("errors", func(t *testing.T) {
+	t.Run("Errors", func(t *testing.T) {
 		provider, store := managedTestProvider()
 		boom := errors.New("boom")
 
@@ -608,13 +613,26 @@ func TestMemoryPersistentNameIDStoreConflict(t *testing.T) {
 	store := &MemoryPersistentNameIDStore{}
 	record := PersistentNameIDRecord{NameQualifier: "idp", SPNameQualifier: "sp", Principal: "alice", Value: "v1"}
 
-	for _, step := range []struct {
-		revision uint64
-		conflict bool
-	}{{0, true}, {2, true}, {1, false}, {1, true}, {3, true}, {2, false}, {1, true}} {
-		record.Revision = step.revision
-		err := store.SavePersistentNameID(context.Background(), record)
-		assert.Equal(t, step.conflict, errors.Is(err, saml.ErrPersistentNameIDConflict), "revision %d: %v", step.revision, err)
+	testCases := []struct {
+		name     string
+		have     uint64
+		expected bool
+	}{
+		{"NewWithoutRevision", 0, true},
+		{"NewWithALaterRevision", 2, true},
+		{"New", 1, false},
+		{"NewAgain", 1, true},
+		{"SkippedRevision", 3, true},
+		{"NextRevision", 2, false},
+		{"EarlierRevision", 1, true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			record.Revision = tc.have
+			err := store.SavePersistentNameID(context.Background(), record)
+			assert.Equal(t, tc.expected, errors.Is(err, saml.ErrPersistentNameIDConflict), "revision %d: %v", tc.have, err)
+		})
 	}
 
 	got, err := store.GetPersistentNameID(context.Background(), "idp", "sp", "alice")
@@ -644,7 +662,7 @@ func TestManagedPersistentNameIDConcurrentChanges(t *testing.T) {
 		return record
 	}
 
-	t.Run("an alias does not undo a termination", func(t *testing.T) {
+	t.Run("AnAliasDoesNotUndoATermination", func(t *testing.T) {
 		provider, store, req := setup(t)
 		store.beforeSave = func() { require.NoError(t, provider.TerminateNameID(context.Background(), nil, req)) }
 
@@ -652,7 +670,7 @@ func TestManagedPersistentNameIDConcurrentChanges(t *testing.T) {
 		assert.True(t, stored(t, store, req).Terminated)
 	})
 
-	t.Run("a termination is repeated after an alias", func(t *testing.T) {
+	t.Run("ATerminationIsRepeatedAfterAnAlias", func(t *testing.T) {
 		provider, store, req := setup(t)
 		store.beforeSave = func() { require.NoError(t, provider.SetSPProvidedID(context.Background(), nil, req, "alias")) }
 
@@ -663,7 +681,7 @@ func TestManagedPersistentNameIDConcurrentChanges(t *testing.T) {
 		assert.Empty(t, record.SPProvidedIDs)
 	})
 
-	t.Run("two first logins get one identifier", func(t *testing.T) {
+	t.Run("TwoFirstLoginsGetOneIdentifier", func(t *testing.T) {
 		store := &racingPersistentNameIDStore{}
 		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
 		other := provider
@@ -685,7 +703,7 @@ func TestManagedPersistentNameIDConcurrentChanges(t *testing.T) {
 		assert.Equal(t, first, second)
 	})
 
-	t.Run("gives up", func(t *testing.T) {
+	t.Run("GivesUp", func(t *testing.T) {
 		provider := ManagedPersistentNameIDProvider{PersistentNameIDProvider: persistentTestProvider()}
 		store := conflictingPersistentNameIDStore{&MemoryPersistentNameIDStore{}}
 
@@ -786,7 +804,7 @@ func TestManagedPersistentNameIDSetSPProvidedID(t *testing.T) {
 
 func TestManagedPersistentNameIDTerminate(t *testing.T) {
 	test, provider, _, issued := managedManageNameIDTest(t)
-	send := manageNameIDBindings["soap"]
+	send := manageNameIDBindings["SOAP"]
 	alice := &saml.Session{ID: "s2", UserName: "alice"}
 
 	result := send(t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID = issued }})
@@ -824,23 +842,26 @@ func TestManagedPersistentNameIDTerminate(t *testing.T) {
 }
 
 func TestManagedPersistentNameIDManagementUnknown(t *testing.T) {
-	testCases := map[string]func(*saml.NameID){
-		"never issued":           func(n *saml.NameID) { n.Value = strings.Repeat("a", 52) },
-		"email format":           func(n *saml.NameID) { n.Format = string(saml.EmailAddressNameIDFormat) },
-		"of another principal":   func(n *saml.NameID) { n.Value = "p-alice" },
-		"sp name qualifier gone": func(n *saml.NameID) { n.SPNameQualifier = "" },
+	testCases := []struct {
+		name string
+		have func(*saml.NameID)
+	}{
+		{name: "NeverIssued", have: func(n *saml.NameID) { n.Value = strings.Repeat("a", 52) }},
+		{name: "EmailFormat", have: func(n *saml.NameID) { n.Format = string(saml.EmailAddressNameIDFormat) }},
+		{name: "OfAnotherPrincipal", have: func(n *saml.NameID) { n.Value = "p-alice" }},
+		{name: "SPNameQualifierGone", have: func(n *saml.NameID) { n.SPNameQualifier = "" }},
 	}
 
-	for name, change := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _, store, issued := managedManageNameIDTest(t)
 
 			nameID := *issued
-			change(&nameID)
+			tc.have(&nameID)
 
-			result := manageNameIDBindings["soap"](t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID = &nameID }})
+			result := manageNameIDBindings["SOAP"](t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID = &nameID }})
 
-			if name == "sp name qualifier gone" {
+			if tc.name == "SPNameQualifierGone" {
 				checkStatus(t, result.Response.Status, saml.StatusSuccess, "")
 			} else {
 				checkStatus(t, result.Response.Status, saml.StatusRequester, saml.StatusUnknownPrincipal)
@@ -850,7 +871,7 @@ func TestManagedPersistentNameIDManagementUnknown(t *testing.T) {
 		})
 	}
 
-	t.Run("of another service provider", func(t *testing.T) {
+	t.Run("OfAnotherServiceProvider", func(t *testing.T) {
 		test, provider, store, _ := managedManageNameIDTest(t)
 
 		other, err := provider.NameID(context.Background(), nil, persistentRequest(persistentTestOther, true, store), &saml.Session{UserName: "alice"})
@@ -858,7 +879,7 @@ func TestManagedPersistentNameIDManagementUnknown(t *testing.T) {
 
 		other.SPNameQualifier = persistentTestSP
 
-		result := manageNameIDBindings["soap"](t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID = other }})
+		result := manageNameIDBindings["SOAP"](t, test, manageNameIDOptions{mutate: func(request *saml.ManageNameIDRequest) { request.NameID = other }})
 		checkStatus(t, result.Response.Status, saml.StatusRequester, saml.StatusUnknownPrincipal)
 		assert.Equal(t, store.Len(), 2)
 	})
@@ -923,7 +944,7 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 		return &id
 	}
 
-	t.Run("creates the identifier of the target when allowed", func(t *testing.T) {
+	t.Run("CreatesTheIdentifierOfTheTargetWhenAllowed", func(t *testing.T) {
 		f, provider, issued := managedMappingFixture(t)
 
 		result := f.send(t, nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
@@ -960,16 +981,21 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 		assert.Equal(t, mapped.SPProvidedID, "b-alias")
 	})
 
-	t.Run("unknown principal", func(t *testing.T) {
+	t.Run("UnknownPrincipal", func(t *testing.T) {
 		f, _, issued := managedMappingFixture(t)
 
-		for name, change := range map[string]func(*saml.NameID){
-			"never issued": func(n *saml.NameID) { n.Value = strings.Repeat("a", 52) },
-			"transient":    func(n *saml.NameID) { n.Format = string(saml.TransientNameIDFormat) },
-		} {
-			t.Run(name, func(t *testing.T) {
+		testCases := []struct {
+			name string
+			have func(*saml.NameID)
+		}{
+			{name: "NeverIssued", have: func(n *saml.NameID) { n.Value = strings.Repeat("a", 52) }},
+			{name: "Transient", have: func(n *saml.NameID) { n.Format = string(saml.TransientNameIDFormat) }},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
 				nameID := *issued
-				change(&nameID)
+				tc.have(&nameID)
 
 				result := f.send(t, nameIDMappingOptions{mutate: func(request *saml.NameIDMappingRequest) {
 					request.NameID = &nameID
@@ -980,7 +1006,7 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 		}
 	})
 
-	t.Run("terminated", func(t *testing.T) {
+	t.Run("Terminated", func(t *testing.T) {
 		f, provider, issued := managedMappingFixture(t)
 
 		require.NoError(t, provider.TerminateNameID(context.Background(), nil, &ManageNameIDRequest{
@@ -996,7 +1022,7 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 		result.checkNoIdentifier(t, saml.StatusRequester, saml.StatusUnknownPrincipal)
 	})
 
-	t.Run("another format", func(t *testing.T) {
+	t.Run("AnotherFormat", func(t *testing.T) {
 		f, _, issued := managedMappingFixture(t)
 		email := string(saml.EmailAddressNameIDFormat)
 
@@ -1079,7 +1105,7 @@ func TestValidateSubjectIdentifier(t *testing.T) {
 func TestPairwiseIDRelease(t *testing.T) {
 	session := &saml.Session{ID: "s", UserName: "alice", UserEmail: "alice@example.com"}
 
-	t.Run("requested", func(t *testing.T) {
+	t.Run("Requested", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseTestProvider()
 
@@ -1110,7 +1136,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.Equal(t, again[0].Values[0].Value, value)
 	})
 
-	t.Run("not requested", func(t *testing.T) {
+	t.Run("NotRequested", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseTestProvider()
 
@@ -1120,7 +1146,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.Equal(t, attributeNames(releasedAttributes(t, req, session)), []string{mailAttributeName})
 	})
 
-	t.Run("differs for each service provider", func(t *testing.T) {
+	t.Run("DiffersForEachServiceProvider", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseTestProvider()
 
@@ -1137,7 +1163,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.True(t, one[0].Values[0].Value != two[0].Values[0].Value)
 	})
 
-	t.Run("a custom policy decides", func(t *testing.T) {
+	t.Run("ACustomPolicyDecides", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseTestProvider()
 
@@ -1154,7 +1180,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.Contains(t, candidates, saml.PairwiseIDAttributeName)
 	})
 
-	t.Run("no scope", func(t *testing.T) {
+	t.Run("NoScope", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = persistentTestProvider()
 
@@ -1162,14 +1188,14 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.Len(t, releasedAttributes(t, req, session), 0)
 	})
 
-	t.Run("default provider", func(t *testing.T) {
+	t.Run("DefaultProvider", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		req := attributeReleaseRequest(t, test, "", service(0, nil, requested(saml.PairwiseIDAttributeName, uriAttrNameFormat)))
 		assert.Len(t, releasedAttributes(t, req, session), 0)
 	})
 
-	t.Run("no principal", func(t *testing.T) {
+	t.Run("NoPrincipal", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseTestProvider()
 
@@ -1180,7 +1206,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.Len(t, releasedAttributes(t, req, &saml.Session{ID: "s"}), 0)
 	})
 
-	t.Run("invalid scope", func(t *testing.T) {
+	t.Run("InvalidScope", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider := pairwiseTestProvider()
 		provider.Scope = "not a scope"
@@ -1190,7 +1216,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		assert.ErrorContains(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session), "pairwise-id")
 	})
 
-	t.Run("managed provider derives it without the store", func(t *testing.T) {
+	t.Run("ManagedProviderDerivesItWithoutTheStore", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		provider, store := managedTestProvider()
 		provider.Scope = "example.com"
@@ -1212,7 +1238,7 @@ func TestPairwiseIDProviderResult(t *testing.T) {
 	session := &saml.Session{ID: "s", UserName: "alice"}
 	wanted := service(0, nil, requested(saml.PairwiseIDAttributeName, uriAttrNameFormat))
 
-	t.Run("valid", func(t *testing.T) {
+	t.Run("Valid", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseIDProviderFunc{value: "abc@example.com"}
 
@@ -1221,7 +1247,7 @@ func TestPairwiseIDProviderResult(t *testing.T) {
 		assert.Equal(t, attributes[0].Values[0].Value, "abc@example.com")
 	})
 
-	t.Run("invalid", func(t *testing.T) {
+	t.Run("Invalid", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseIDProviderFunc{value: "abc"}
 
@@ -1229,7 +1255,7 @@ func TestPairwiseIDProviderResult(t *testing.T) {
 		assert.ErrorContains(t, err, "pairwise-id")
 	})
 
-	t.Run("error", func(t *testing.T) {
+	t.Run("Error", func(t *testing.T) {
 		boom := errors.New("boom")
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().NameIDProvider = pairwiseIDProviderFunc{err: boom}
@@ -1242,7 +1268,7 @@ func TestPairwiseIDProviderResult(t *testing.T) {
 func TestSubjectIDRelease(t *testing.T) {
 	wanted := service(0, nil, requested(saml.SubjectIDAttributeName, uriAttrNameFormat))
 
-	t.Run("valid", func(t *testing.T) {
+	t.Run("Valid", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		attributes := releasedAttributes(t, attributeReleaseRequest(t, test, "", wanted), &saml.Session{ID: "s", NameID: "alice", SubjectID: "u1234@example.com"})
@@ -1253,14 +1279,14 @@ func TestSubjectIDRelease(t *testing.T) {
 		assert.Equal(t, attributes[0].Values[0].Value, "u1234@example.com")
 	})
 
-	t.Run("not requested", func(t *testing.T) {
+	t.Run("NotRequested", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 
 		attributes := releasedAttributes(t, attributeReleaseRequest(t, test, ""), &saml.Session{ID: "s", NameID: "alice", SubjectID: "u1234@example.com"})
 		assert.Len(t, attributes, 0)
 	})
 
-	t.Run("invalid is left out", func(t *testing.T) {
+	t.Run("InvalidIsLeftOut", func(t *testing.T) {
 		for _, value := range []string{"alice", "alice smith@example.com", "alice@example.com@example.com"} {
 			test := NewIdentityProviderTest(t, applyKey)
 
@@ -1280,7 +1306,7 @@ func TestServeAttributeQueryPairwiseID(t *testing.T) {
 	f := newQueryFixture(t)
 	f.test.Config().NameIDProvider = pairwiseTestProvider()
 
-	t.Run("requested", func(t *testing.T) {
+	t.Run("Requested", func(t *testing.T) {
 		f.requestAttributes(requested(saml.PairwiseIDAttributeName, uriAttrNameFormat), requested(saml.SubjectIDAttributeName, uriAttrNameFormat))
 
 		response := f.queryAttributes(t, f.attributeQuery())
@@ -1301,7 +1327,7 @@ func TestServeAttributeQueryPairwiseID(t *testing.T) {
 		assert.Equal(t, queryAttributeValues(*subject), []string{"alice@example.com"})
 	})
 
-	t.Run("not requested", func(t *testing.T) {
+	t.Run("NotRequested", func(t *testing.T) {
 		f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 
 		response := f.queryAttributes(t, f.attributeQuery())

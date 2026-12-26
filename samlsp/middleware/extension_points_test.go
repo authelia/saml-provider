@@ -26,16 +26,19 @@ import (
 func TestOptionsPaths(t *testing.T) {
 	key := NewMiddlewareTest(t)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name               string
 		metadata, acs, slo string
 		expected           [3]string
 	}{
-		"defaults": {expected: [3]string{"/app/saml/metadata", "/app/saml/acs", "/app/saml/slo"}},
-		"relative": {metadata: "sso/md", acs: "sso/consume", slo: "sso/logout", expected: [3]string{"/app/sso/md", "/app/sso/consume", "/app/sso/logout"}},
-		"absolute": {metadata: "/md", acs: "/consume", slo: "/logout", expected: [3]string{"/md", "/consume", "/logout"}},
-		"one":      {acs: "/consume", expected: [3]string{"/app/saml/metadata", "/consume", "/app/saml/slo"}},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Defaults", expected: [3]string{"/app/saml/metadata", "/app/saml/acs", "/app/saml/slo"}},
+		{name: "Relative", metadata: "sso/md", acs: "sso/consume", slo: "sso/logout", expected: [3]string{"/app/sso/md", "/app/sso/consume", "/app/sso/logout"}},
+		{name: "Absolute", metadata: "/md", acs: "/consume", slo: "/logout", expected: [3]string{"/md", "/consume", "/logout"}},
+		{name: "One", acs: "/consume", expected: [3]string{"/app/saml/metadata", "/consume", "/app/saml/slo"}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			m, err := New(Options{
 				URL: mustParseURL("https://sp.example.com/app/"), Key: key.Key, Certificate: key.Certificate, Clock: testClock{},
 				MetadataPath: tc.metadata, AcsPath: tc.acs, SloPath: tc.slo,
@@ -68,17 +71,22 @@ func TestOptionsPaths(t *testing.T) {
 }
 
 func TestNewRefusesPathsThatAreTheSame(t *testing.T) {
-	for name, opts := range map[string]Options{
-		"metadata and acs":      {MetadataPath: "/saml", AcsPath: "/saml"},
-		"acs and slo":           {AcsPath: "/saml", SloPath: "/saml"},
-		"metadata and slo":      {MetadataPath: "/saml", SloPath: "/saml"},
-		"another's default":     {MetadataPath: "saml/acs"},
-		"relative and absolute": {AcsPath: "x", SloPath: "/x"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			opts.URL = mustParseURL("https://sp.example.com/")
+	testCases := []struct {
+		name string
+		have Options
+	}{
+		{name: "MetadataAndACS", have: Options{MetadataPath: "/saml", AcsPath: "/saml"}},
+		{name: "ACSAndSLO", have: Options{AcsPath: "/saml", SloPath: "/saml"}},
+		{name: "MetadataAndSLO", have: Options{MetadataPath: "/saml", SloPath: "/saml"}},
+		{name: "AnothersDefault", have: Options{MetadataPath: "saml/acs"}},
+		{name: "RelativeAndAbsolute", have: Options{AcsPath: "x", SloPath: "/x"}},
+	}
 
-			_, err := New(opts)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.have.URL = mustParseURL("https://sp.example.com/")
+
+			_, err := New(tc.have)
 			assert.ErrorContains(t, err, "must differ")
 		})
 	}
@@ -117,13 +125,18 @@ func TestTrackedRequestCookiesHaveThePathThatABrowserRequests(t *testing.T) {
 }
 
 func TestNewRefusesAPathThatACookieCannotHave(t *testing.T) {
-	for name, opts := range map[string]Options{
-		"acs": {URL: mustParseURL("https://sp.example.com/"), AcsPath: "/sso;v=1/acs"},
-		"slo": {URL: mustParseURL("https://sp.example.com/"), SloPath: "/sso;v=1/slo"},
-		"url": {URL: mustParseURL("https://sp.example.com/app;v=1/")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := New(opts)
+	testCases := []struct {
+		name string
+		have Options
+	}{
+		{name: "ACS", have: Options{URL: mustParseURL("https://sp.example.com/"), AcsPath: "/sso;v=1/acs"}},
+		{name: "SLO", have: Options{URL: mustParseURL("https://sp.example.com/"), SloPath: "/sso;v=1/slo"}},
+		{name: "URL", have: Options{URL: mustParseURL("https://sp.example.com/app;v=1/")}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := New(tc.have)
 			assert.ErrorContains(t, err, "semicolon")
 		})
 	}
@@ -144,11 +157,16 @@ func TestSessionKeySignsTheCookiesAndNothingElse(t *testing.T) {
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	for name, key := range map[string]crypto.Signer{"RSA": rsaKey, "ECDSA": ecKey, "Ed25519": edKey} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have crypto.Signer
+	}{{name: "RSA", have: rsaKey}, {name: "ECDSA", have: ecKey}, {name: "Ed25519", have: edKey}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			opts := Options{URL: mustParseURL("https://sp.example.com/"), Key: samlKey, Certificate: samlCertificate, Clock: testClock{}}
 			withSAMLKey := opts
-			opts.SessionKey = key
+			opts.SessionKey = tc.have
 
 			claims, err := DefaultSessionCodec(opts).New(&saml.Assertion{})
 			require.NoError(t, err)
@@ -179,12 +197,12 @@ func TestSessionKeySignsTheCookiesAndNothingElse(t *testing.T) {
 func TestScriptNonceIsOnTheScriptOfEachPage(t *testing.T) {
 	nonce := func(r *http.Request) string { return "n0nce-of-" + r.URL.Path[1:] }
 
-	t.Run("option", func(t *testing.T) {
+	t.Run("Option", func(t *testing.T) {
 		require.NotNil(t, DefaultServiceProvider(Options{ScriptNonce: nonce}).Config.(*samlsp.Config).ScriptNonce)
 		assert.Nil(t, DefaultServiceProvider(Options{}).Config.(*samlsp.Config).ScriptNonce)
 	})
 
-	t.Run("login", func(t *testing.T) {
+	t.Run("Login", func(t *testing.T) {
 		test := NewMiddlewareTest(t)
 		test.Middleware.Binding = saml.HTTPPostBinding
 		test.Middleware.ServiceProvider.Config.(*samlsp.Config).ScriptNonce = nonce
@@ -195,7 +213,7 @@ func TestScriptNonceIsOnTheScriptOfEachPage(t *testing.T) {
 		assert.Equal(t, requestFormPolicy, w.Header().Get("Content-Security-Policy"))
 	})
 
-	t.Run("logout", func(t *testing.T) {
+	t.Run("Logout", func(t *testing.T) {
 		f := newLogoutFixture(t)
 		f.setIDPLogoutServices(saml.HTTPPostBinding)
 		f.Middleware.ServiceProvider.Config.(*samlsp.Config).ScriptNonce = func(*http.Request) string { return "n0nce" }

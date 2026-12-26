@@ -243,7 +243,7 @@ func ElementToBytes(el *etree.Element) ([]byte, error) {
 }
 
 // UnmarshalElement serializes el into v by serializing el and then parsing it with [xml.Unmarshal].
-func UnmarshalElement(el *etree.Element, v interface{}) error {
+func UnmarshalElement(el *etree.Element, v any) error {
 	buf, err := ElementToBytes(el)
 	if err != nil {
 		return err

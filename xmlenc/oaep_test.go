@@ -24,25 +24,28 @@ import (
 )
 
 func TestGCMKeySizes(t *testing.T) {
-	for _, tc := range []struct {
-		cipher    BlockCipher
-		keySize   int
-		algorithm string
+	testCases := []struct {
+		name              string
+		have              BlockCipher
+		expectedKeySize   int
+		expectedAlgorithm string
 	}{
-		{AES128GCM, 16, "http://www.w3.org/2009/xmlenc11#aes128-gcm"},
-		{AES192GCM, 24, "http://www.w3.org/2009/xmlenc11#aes192-gcm"},
-		{AES256GCM, 32, "http://www.w3.org/2009/xmlenc11#aes256-gcm"},
-	} {
-		t.Run(tc.algorithm, func(t *testing.T) {
-			assert.Equal(t, tc.keySize, tc.cipher.KeySize())
-			assert.Equal(t, tc.algorithm, tc.cipher.Algorithm())
+		{"AES128GCM", AES128GCM, 16, "http://www.w3.org/2009/xmlenc11#aes128-gcm"},
+		{"AES192GCM", AES192GCM, 24, "http://www.w3.org/2009/xmlenc11#aes192-gcm"},
+		{"AES256GCM", AES256GCM, 32, "http://www.w3.org/2009/xmlenc11#aes256-gcm"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expectedKeySize, tc.have.KeySize())
+			assert.Equal(t, tc.expectedAlgorithm, tc.have.Algorithm())
 
 			key, cert := newDigestTestKey(t)
 			encrypter := OAEP()
-			encrypter.BlockCipher = tc.cipher
+			encrypter.BlockCipher = tc.have
 			el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 			require.NoError(t, err)
-			assert.Equal(t, tc.algorithm, el.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
+			assert.Equal(t, tc.expectedAlgorithm, el.FindElement("./EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
 			plaintext, err := Decrypt(key, el)
 			require.NoError(t, err)
@@ -53,26 +56,30 @@ func TestGCMKeySizes(t *testing.T) {
 
 func TestOAEPMGF1PAlwaysMasksWithSHA1(t *testing.T) {
 	key, cert := newDigestTestKey(t)
-	for _, tc := range []struct {
-		digest DigestMethod
-		hash   crypto.Hash
+
+	testCases := []struct {
+		name     string
+		have     DigestMethod
+		expected crypto.Hash
 	}{
-		{SHA1, crypto.SHA1},
-		{SHA256, crypto.SHA256},
-		{SHA384, crypto.SHA384},
-		{XMLEncSHA384, crypto.SHA384},
-		{SHA512, crypto.SHA512},
-	} {
-		t.Run(tc.digest.Algorithm(), func(t *testing.T) {
+		{"SHA1", SHA1, crypto.SHA1},
+		{"SHA256", SHA256, crypto.SHA256},
+		{"SHA384", SHA384, crypto.SHA384},
+		{"XMLEncSHA384", XMLEncSHA384, crypto.SHA384},
+		{"SHA512", SHA512, crypto.SHA512},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			encrypter := OAEP()
 			encrypter.BlockCipher = AES128CBC
-			encrypter.DigestMethod = tc.digest
+			encrypter.DigestMethod = tc.have
 			encrypter.MGFHash = crypto.SHA512
 			el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 			require.NoError(t, err)
 			assert.Nil(t, el.FindElement("./KeyInfo/EncryptedKey/EncryptionMethod/MGF"))
 
-			_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), &rsa.OAEPOptions{Hash: tc.hash, MGFHash: crypto.SHA1})
+			_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), &rsa.OAEPOptions{Hash: tc.expected, MGFHash: crypto.SHA1})
 			require.NoError(t, err)
 
 			plaintext, err := Decrypt(key, el)
@@ -85,34 +92,40 @@ func TestOAEPMGF1PAlwaysMasksWithSHA1(t *testing.T) {
 func TestOAEP11RoundTrip(t *testing.T) {
 	key, cert := newDigestTestKey(t)
 
-	for _, digest := range []struct {
-		method DigestMethod
-		hash   crypto.Hash
+	testCases := []struct {
+		name     string
+		have     DigestMethod
+		expected crypto.Hash
 	}{
-		{nil, crypto.SHA1},
-		{SHA1, crypto.SHA1},
-		{SHA256, crypto.SHA256},
-		{SHA384, crypto.SHA384},
-		{XMLEncSHA384, crypto.SHA384},
-		{SHA512, crypto.SHA512},
-	} {
-		for _, mgf := range []struct {
-			hash      crypto.Hash
-			want      crypto.Hash
-			algorithm string
-		}{
-			{0, crypto.SHA1, "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
-			{crypto.SHA1, crypto.SHA1, "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
-			{crypto.SHA224, crypto.SHA224, "http://www.w3.org/2009/xmlenc11#mgf1sha224"},
-			{crypto.SHA256, crypto.SHA256, "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
-			{crypto.SHA384, crypto.SHA384, "http://www.w3.org/2009/xmlenc11#mgf1sha384"},
-			{crypto.SHA512, crypto.SHA512, "http://www.w3.org/2009/xmlenc11#mgf1sha512"},
-		} {
-			t.Run(digest.hash.String()+"/"+mgf.algorithm, func(t *testing.T) {
+		{"NoDigest", nil, crypto.SHA1},
+		{"SHA1", SHA1, crypto.SHA1},
+		{"SHA256", SHA256, crypto.SHA256},
+		{"SHA384", SHA384, crypto.SHA384},
+		{"XMLEncSHA384", XMLEncSHA384, crypto.SHA384},
+		{"SHA512", SHA512, crypto.SHA512},
+	}
+
+	mgfTestCases := []struct {
+		name              string
+		have              crypto.Hash
+		expected          crypto.Hash
+		expectedAlgorithm string
+	}{
+		{"NoMGF", 0, crypto.SHA1, "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
+		{"MGF1SHA1", crypto.SHA1, crypto.SHA1, "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
+		{"MGF1SHA224", crypto.SHA224, crypto.SHA224, "http://www.w3.org/2009/xmlenc11#mgf1sha224"},
+		{"MGF1SHA256", crypto.SHA256, crypto.SHA256, "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
+		{"MGF1SHA384", crypto.SHA384, crypto.SHA384, "http://www.w3.org/2009/xmlenc11#mgf1sha384"},
+		{"MGF1SHA512", crypto.SHA512, crypto.SHA512, "http://www.w3.org/2009/xmlenc11#mgf1sha512"},
+	}
+
+	for _, tc := range testCases {
+		for _, mgf := range mgfTestCases {
+			t.Run(tc.name+"/"+mgf.name, func(t *testing.T) {
 				encrypter := OAEP_SHA256()
 				encrypter.BlockCipher = AES256GCM
-				encrypter.DigestMethod = digest.method
-				encrypter.MGFHash = mgf.hash
+				encrypter.DigestMethod = tc.have
+				encrypter.MGFHash = mgf.have
 				el, err := encrypter.Encrypt(cert, []byte("plaintext"), nil)
 				require.NoError(t, err)
 
@@ -121,9 +134,9 @@ func TestOAEP11RoundTrip(t *testing.T) {
 				mgfEl := method.FindElement("./MGF")
 				require.NotNil(t, mgfEl)
 				assert.Equal(t, "http://www.w3.org/2009/xmlenc11#", mgfEl.NamespaceURI())
-				assert.Equal(t, mgf.algorithm, mgfEl.SelectAttrValue("Algorithm", ""))
+				assert.Equal(t, mgf.expectedAlgorithm, mgfEl.SelectAttrValue("Algorithm", ""))
 
-				_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), &rsa.OAEPOptions{Hash: digest.hash, MGFHash: mgf.want})
+				_, err = key.Decrypt(nil, encryptedKeyCiphertext(t, el), &rsa.OAEPOptions{Hash: tc.expected, MGFHash: mgf.expected})
 				require.NoError(t, err)
 
 				doc := etree.NewDocument()

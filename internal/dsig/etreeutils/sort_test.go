@@ -12,25 +12,29 @@ import (
 )
 
 func TestSortAttrs(t *testing.T) {
-	testCases := map[string]struct {
+	testCases := []struct {
+		name          string
 		doc, expected string
 	}{
-		"c14n example": {
+		{
+			name:     "C14nExample",
 			doc:      `<e5 a:attr="out" b:attr="sorted" attr2="all" attr="I m" xmlns:b="http://www.ietf.org" xmlns:a="http://www.w3.org" xmlns="http://example.org"></e5>`,
 			expected: `<e5 xmlns="http://example.org" xmlns:a="http://www.w3.org" xmlns:b="http://www.ietf.org" attr="I m" attr2="all" b:attr="sorted" a:attr="out"></e5>`,
 		},
-		"uri before local name": {
+		{
+			name:     "URIBeforeLocalName",
 			doc:      `<e a:z="1" b:a="2" xmlns:b="urn:b" xmlns:a="urn:a" xml:lang="en"></e>`,
 			expected: `<e xmlns:a="urn:a" xmlns:b="urn:b" xml:lang="en" a:z="1" b:a="2"></e>`,
 		},
-		"attribute named as a prefix": {
+		{
+			name:     "AttributeNamedAsAPrefix",
 			doc:      `<e a="urn:z" a:k="1" b:k="2" xmlns:a="urn:b" xmlns:b="urn:a"></e>`,
 			expected: `<e xmlns:a="urn:b" xmlns:b="urn:a" a="urn:z" b:k="2" a:k="1"></e>`,
 		},
 	}
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			actual, err := sortedElement(t, tc.doc)
 			require.NoError(t, err)
 			require.Equal(t, tc.expected, actual)

@@ -13,6 +13,25 @@ import (
 // metadata (SAML V2.0 Subject Identifier Attributes Profile §3.5.1).
 type SubjectIDRequirement string
 
+const (
+	// SubjectIDRequirementUnspecified is that of a service provider which doesn't signal a requirement, or
+	// doesn't signal exactly one that the profile defines. SAML2Int (SDP-IDP17) then leaves the identity provider
+	// free to state either attribute, both or neither.
+	SubjectIDRequirementUnspecified SubjectIDRequirement = ""
+
+	// SubjectIDRequirementSubjectID requires the subject-id attribute.
+	SubjectIDRequirementSubjectID SubjectIDRequirement = "subject-id"
+
+	// SubjectIDRequirementPairwiseID requires the pairwise-id attribute.
+	SubjectIDRequirementPairwiseID SubjectIDRequirement = "pairwise-id"
+
+	// SubjectIDRequirementNone requires neither attribute.
+	SubjectIDRequirementNone SubjectIDRequirement = "none"
+
+	// SubjectIDRequirementAny requires either attribute, whichever the identity provider chooses.
+	SubjectIDRequirementAny SubjectIDRequirement = "any"
+)
+
 // Requests reports whether the requirement is met by the attribute called name, which is SubjectIDAttributeName
 // or PairwiseIDAttributeName. It is false for both when nothing is signalled, and for every other attribute.
 func (r SubjectIDRequirement) Requests(name string) bool {

@@ -14,7 +14,7 @@ import (
 )
 
 func TestIssuanceEncryptionArtifact(t *testing.T) {
-	t.Run("the Response of the ArtifactResponse", func(t *testing.T) {
+	t.Run("TheResponseOfTheArtifactResponse", func(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 		issuanceFor(test, issuanceLegacyEncryption)
 
@@ -30,7 +30,7 @@ func TestIssuanceEncryptionArtifact(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("end to end", func(t *testing.T) {
+	t.Run("EndToEnd", func(t *testing.T) {
 		test, logs := artifactTestIDP(t)
 		issuanceFor(test, issuanceLegacyEncryption)
 

@@ -6,8 +6,8 @@ package dsig
 
 import (
 	"crypto"
-	"errors"
-	"fmt"
+	"crypto/mldsa"
+	"crypto/x509"
 	"regexp"
 )
 
@@ -17,20 +17,7 @@ const nsSpace = "xmlns"
 // canonicalization transforms.
 const exclusiveCanonicalizationNamespace = "http://www.w3.org/2001/10/xml-exc-c14n#"
 
-// Well-known errors
-var (
-	ErrNonRSAKey           = fmt.Errorf("Private key was not RSA")
-	ErrMissingCertificates = fmt.Errorf("No public certificates provided")
-)
-
 var uriRegexp = regexp.MustCompile("^#[a-zA-Z_][\\w.-]*$")
-
-var (
-	// ErrMissingSignature indicates that the element passed for signature verification has no enveloped signature,
-	// or has no ID that one could reference. A signature which references something else is ErrInvalidSignature.
-	ErrMissingSignature = errors.New("Missing signature referencing the top-level element")
-	ErrInvalidSignature = errors.New("Invalid Signature")
-)
 
 const (
 	DefaultPrefix = "ds"
@@ -94,21 +81,6 @@ const (
 	SHA512DigestMethod = "http://www.w3.org/2001/04/xmlenc#sha512"
 )
 
-// Well-known signature algorithms
-const (
-	// Supported canonicalization algorithms
-	CanonicalXML10ExclusiveAlgorithmId             AlgorithmID = "http://www.w3.org/2001/10/xml-exc-c14n#"
-	CanonicalXML10ExclusiveWithCommentsAlgorithmId AlgorithmID = "http://www.w3.org/2001/10/xml-exc-c14n#WithComments"
-
-	CanonicalXML11AlgorithmId             AlgorithmID = "http://www.w3.org/2006/12/xml-c14n11"
-	CanonicalXML11WithCommentsAlgorithmId AlgorithmID = "http://www.w3.org/2006/12/xml-c14n11#WithComments"
-
-	CanonicalXML10RecAlgorithmId          AlgorithmID = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
-	CanonicalXML10WithCommentsAlgorithmId AlgorithmID = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments"
-
-	EnvelopedSignatureAltorithmId AlgorithmID = "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
-)
-
 var digestAlgorithmIdentifiers = map[crypto.Hash]string{
 	crypto.SHA1:   SHA1DigestMethod,
 	crypto.SHA256: SHA256DigestMethod,
@@ -117,3 +89,26 @@ var digestAlgorithmIdentifiers = map[crypto.Hash]string{
 }
 
 var digestAlgorithmsByIdentifier = map[string]crypto.Hash{}
+
+// signatureMethods is every signature method, those for an RSA key and then those for an ECDSA key, each from the
+// weakest hash, and then those for an ML-DSA key from the weakest parameter set.
+var signatureMethods = []SignatureMethod{
+	{RSASHA1SignatureMethod, x509.RSA, crypto.SHA1, x509.SHA1WithRSA},
+	{RSASHA256SignatureMethod, x509.RSA, crypto.SHA256, x509.SHA256WithRSA},
+	{RSASHA384SignatureMethod, x509.RSA, crypto.SHA384, x509.SHA384WithRSA},
+	{RSASHA512SignatureMethod, x509.RSA, crypto.SHA512, x509.SHA512WithRSA},
+	{ECDSASHA1SignatureMethod, x509.ECDSA, crypto.SHA1, x509.ECDSAWithSHA1},
+	{ECDSASHA256SignatureMethod, x509.ECDSA, crypto.SHA256, x509.ECDSAWithSHA256},
+	{ECDSASHA384SignatureMethod, x509.ECDSA, crypto.SHA384, x509.ECDSAWithSHA384},
+	{ECDSASHA512SignatureMethod, x509.ECDSA, crypto.SHA512, x509.ECDSAWithSHA512},
+	{MLDSA44SignatureMethod, x509.MLDSA, 0, x509.MLDSA44},
+	{MLDSA65SignatureMethod, x509.MLDSA, 0, x509.MLDSA65},
+	{MLDSA87SignatureMethod, x509.MLDSA, 0, x509.MLDSA87},
+}
+
+// mldsaParameters is the parameter set of the keys that each signature method of ML-DSA is for.
+var mldsaParameters = map[string]mldsa.Parameters{
+	MLDSA44SignatureMethod: mldsa.MLDSA44(),
+	MLDSA65SignatureMethod: mldsa.MLDSA65(),
+	MLDSA87SignatureMethod: mldsa.MLDSA87(),
+}

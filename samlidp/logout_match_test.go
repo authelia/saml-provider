@@ -48,42 +48,42 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 	const noFormat = "none"
 
 	testCases := []struct {
-		name           string
-		nameID         *saml.NameID
-		indexes        []saml.SessionIndex
-		sessionFormat  string
-		match          bool
-		valueOnlyMatch bool
+		name                   string
+		haveNameID             *saml.NameID
+		haveIndexes            []saml.SessionIndex
+		haveSessionFormat      string
+		expectedMatch          bool
+		expectedValueOnlyMatch bool
 	}{
-		{name: "complete identifier", nameID: full(transient), match: true, valueOnlyMatch: true},
-		{name: "complete persistent identifier with persistent session", nameID: full(persistent), sessionFormat: persistent, match: true, valueOnlyMatch: true},
-		{name: "persistent format with empty session format", nameID: full(persistent), sessionFormat: noFormat},
-		{name: "transient format with empty session format", nameID: full(transient), sessionFormat: noFormat},
-		{name: "value only with empty session format", nameID: &saml.NameID{Value: "alice@example.com"}, sessionFormat: noFormat},
-		{name: "transient format with persistent session", nameID: full(transient), sessionFormat: persistent, valueOnlyMatch: true},
-		{name: "value only", nameID: &saml.NameID{Value: "alice@example.com"}, valueOnlyMatch: true},
-		{name: "other value", nameID: with(full(transient), func(n *saml.NameID) { n.Value = "bob@example.com" })},
-		{name: "omitted format", nameID: with(full(transient), func(n *saml.NameID) { n.Format = "" }), valueOnlyMatch: true},
-		{name: "unspecified 1.1 format", nameID: full(string(saml.UnspecifiedNameIDFormat)), valueOnlyMatch: true},
-		{name: "unspecified 2.0 format", nameID: full(samlcore.UnspecifiedNameIDFormat), valueOnlyMatch: true},
-		{name: "unspecified 1.1 format with 2.0 session", nameID: full(string(saml.UnspecifiedNameIDFormat)), sessionFormat: samlcore.UnspecifiedNameIDFormat, match: true, valueOnlyMatch: true},
-		{name: "unspecified 2.0 format with 1.1 session", nameID: full(samlcore.UnspecifiedNameIDFormat), sessionFormat: string(saml.UnspecifiedNameIDFormat), match: true, valueOnlyMatch: true},
+		{name: "CompleteIdentifier", haveNameID: full(transient), expectedMatch: true, expectedValueOnlyMatch: true},
+		{name: "CompletePersistentIdentifierWithPersistentSession", haveNameID: full(persistent), haveSessionFormat: persistent, expectedMatch: true, expectedValueOnlyMatch: true},
+		{name: "PersistentFormatWithEmptySessionFormat", haveNameID: full(persistent), haveSessionFormat: noFormat},
+		{name: "TransientFormatWithEmptySessionFormat", haveNameID: full(transient), haveSessionFormat: noFormat},
+		{name: "ValueOnlyWithEmptySessionFormat", haveNameID: &saml.NameID{Value: "alice@example.com"}, haveSessionFormat: noFormat},
+		{name: "TransientFormatWithPersistentSession", haveNameID: full(transient), haveSessionFormat: persistent, expectedValueOnlyMatch: true},
+		{name: "ValueOnly", haveNameID: &saml.NameID{Value: "alice@example.com"}, expectedValueOnlyMatch: true},
+		{name: "OtherValue", haveNameID: with(full(transient), func(n *saml.NameID) { n.Value = "bob@example.com" })},
+		{name: "OmittedFormat", haveNameID: with(full(transient), func(n *saml.NameID) { n.Format = "" }), expectedValueOnlyMatch: true},
+		{name: "Unspecified11Format", haveNameID: full(string(saml.UnspecifiedNameIDFormat)), expectedValueOnlyMatch: true},
+		{name: "Unspecified20Format", haveNameID: full(samlcore.UnspecifiedNameIDFormat), expectedValueOnlyMatch: true},
+		{name: "Unspecified11FormatWith20Session", haveNameID: full(string(saml.UnspecifiedNameIDFormat)), haveSessionFormat: samlcore.UnspecifiedNameIDFormat, expectedMatch: true, expectedValueOnlyMatch: true},
+		{name: "Unspecified20FormatWith11Session", haveNameID: full(samlcore.UnspecifiedNameIDFormat), haveSessionFormat: string(saml.UnspecifiedNameIDFormat), expectedMatch: true, expectedValueOnlyMatch: true},
 		// SAMLCore §2.2.2.
-		{name: "ShouldMatchEmailWithoutQualifiers", nameID: &saml.NameID{Format: email, Value: "alice@example.com"}, sessionFormat: email, match: true, valueOnlyMatch: true},
-		{name: "ShouldMatchEmailWithImpliedQualifiers", nameID: full(email), sessionFormat: email, match: true, valueOnlyMatch: true},
-		{name: "ShouldNotMatchEmailWithOtherNameQualifier", nameID: with(full(email), func(n *saml.NameID) { n.NameQualifier = "https://other.example.com" }), sessionFormat: email, valueOnlyMatch: true},
-		{name: "ShouldNotMatchEmailWithOtherSPNameQualifier", nameID: with(full(email), func(n *saml.NameID) { n.SPNameQualifier = "https://other-sp.example.com" }), sessionFormat: email, valueOnlyMatch: true},
-		{name: "ShouldNotMatchPersistentWithoutQualifiers", nameID: &saml.NameID{Format: persistent, Value: "alice@example.com"}, sessionFormat: persistent, valueOnlyMatch: true},
-		{name: "omitted name qualifier", nameID: with(full(transient), func(n *saml.NameID) { n.NameQualifier = "" }), valueOnlyMatch: true},
-		{name: "other name qualifier", nameID: with(full(transient), func(n *saml.NameID) { n.NameQualifier = "https://other.example.com" }), valueOnlyMatch: true},
-		{name: "omitted sp name qualifier", nameID: with(full(transient), func(n *saml.NameID) { n.SPNameQualifier = "" }), valueOnlyMatch: true},
-		{name: "sp name qualifier of another sp", nameID: with(full(transient), func(n *saml.NameID) { n.SPNameQualifier = "https://other-sp.example.com" }), valueOnlyMatch: true},
-		{name: "sp provided id", nameID: with(full(transient), func(n *saml.NameID) { n.SPProvidedID = "x" }), valueOnlyMatch: true},
-		{name: "session index listed", nameID: full(transient), indexes: indexes("i0", "i1"), match: true, valueOnlyMatch: true},
-		{name: "only other session indexes", nameID: full(transient), indexes: indexes("i0", "i2")},
-		{name: "nil name id"},
-		{name: "entity identifier without qualifiers", nameID: &saml.NameID{Format: string(saml.EntityNameIDFormat), Value: "alice@example.com"}, sessionFormat: string(saml.EntityNameIDFormat), match: true, valueOnlyMatch: true},
-		{name: "entity identifier with qualifiers", nameID: full(string(saml.EntityNameIDFormat)), sessionFormat: string(saml.EntityNameIDFormat), valueOnlyMatch: true},
+		{name: "ShouldMatchEmailWithoutQualifiers", haveNameID: &saml.NameID{Format: email, Value: "alice@example.com"}, haveSessionFormat: email, expectedMatch: true, expectedValueOnlyMatch: true},
+		{name: "ShouldMatchEmailWithImpliedQualifiers", haveNameID: full(email), haveSessionFormat: email, expectedMatch: true, expectedValueOnlyMatch: true},
+		{name: "ShouldNotMatchEmailWithOtherNameQualifier", haveNameID: with(full(email), func(n *saml.NameID) { n.NameQualifier = "https://other.example.com" }), haveSessionFormat: email, expectedValueOnlyMatch: true},
+		{name: "ShouldNotMatchEmailWithOtherSPNameQualifier", haveNameID: with(full(email), func(n *saml.NameID) { n.SPNameQualifier = "https://other-sp.example.com" }), haveSessionFormat: email, expectedValueOnlyMatch: true},
+		{name: "ShouldNotMatchPersistentWithoutQualifiers", haveNameID: &saml.NameID{Format: persistent, Value: "alice@example.com"}, haveSessionFormat: persistent, expectedValueOnlyMatch: true},
+		{name: "OmittedNameQualifier", haveNameID: with(full(transient), func(n *saml.NameID) { n.NameQualifier = "" }), expectedValueOnlyMatch: true},
+		{name: "OtherNameQualifier", haveNameID: with(full(transient), func(n *saml.NameID) { n.NameQualifier = "https://other.example.com" }), expectedValueOnlyMatch: true},
+		{name: "OmittedSPNameQualifier", haveNameID: with(full(transient), func(n *saml.NameID) { n.SPNameQualifier = "" }), expectedValueOnlyMatch: true},
+		{name: "SPNameQualifierOfAnotherSP", haveNameID: with(full(transient), func(n *saml.NameID) { n.SPNameQualifier = "https://other-sp.example.com" }), expectedValueOnlyMatch: true},
+		{name: "SPProvidedID", haveNameID: with(full(transient), func(n *saml.NameID) { n.SPProvidedID = "x" }), expectedValueOnlyMatch: true},
+		{name: "SessionIndexListed", haveNameID: full(transient), haveIndexes: indexes("i0", "i1"), expectedMatch: true, expectedValueOnlyMatch: true},
+		{name: "OnlyOtherSessionIndexes", haveNameID: full(transient), haveIndexes: indexes("i0", "i2")},
+		{name: "NilNameID"},
+		{name: "EntityIdentifierWithoutQualifiers", haveNameID: &saml.NameID{Format: string(saml.EntityNameIDFormat), Value: "alice@example.com"}, haveSessionFormat: string(saml.EntityNameIDFormat), expectedMatch: true, expectedValueOnlyMatch: true},
+		{name: "EntityIdentifierWithQualifiers", haveNameID: full(string(saml.EntityNameIDFormat)), haveSessionFormat: string(saml.EntityNameIDFormat), expectedValueOnlyMatch: true},
 	}
 
 	for _, tc := range testCases {
@@ -95,10 +95,10 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 				req := &LogoutRequest{
 					IDP:                     &idp,
 					serviceProviderMetadata: sp,
-					Request:                 saml.LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes},
+					Request:                 saml.LogoutRequest{NameID: tc.haveNameID, SessionIndexes: tc.haveIndexes},
 				}
 
-				format := tc.sessionFormat
+				format := tc.haveSessionFormat
 				switch format {
 				case "":
 					format = transient
@@ -108,9 +108,9 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 
 				session := &saml.Session{NameID: "alice@example.com", NameIDFormat: format, Index: "i1"}
 
-				want := tc.match
+				want := tc.expectedMatch
 				if valueOnly {
-					want = tc.valueOnlyMatch
+					want = tc.expectedValueOnlyMatch
 				}
 
 				err := req.MatchesSession(nil, session)
@@ -159,54 +159,54 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name         string
-		nameID       *saml.NameID
-		participant  string
-		indexes      []saml.SessionIndex
-		valueOnly    bool
-		participants func(p *fixedParticipantProvider)
-		match        bool
+		name             string
+		haveNameID       *saml.NameID
+		haveParticipant  string
+		haveIndexes      []saml.SessionIndex
+		haveValueOnly    bool
+		haveParticipants func(p *fixedParticipantProvider)
+		expected         bool
 	}{
-		{name: "all four fields equal", nameID: with(func(*saml.NameID) {}), match: true},
-		{name: "value differs", nameID: with(func(n *saml.NameID) { n.Value = "abd" })},
-		{name: "format differs", nameID: with(func(n *saml.NameID) { n.Format = string(saml.PersistentNameIDFormat) })},
-		{name: "name qualifier differs", nameID: with(func(n *saml.NameID) { n.NameQualifier = "https://other.example.com" })},
-		{name: "sp name qualifier differs", nameID: with(func(n *saml.NameID) { n.SPNameQualifier = "https://other-sp.example.com" })},
-		{name: "participant of another sp", nameID: with(func(*saml.NameID) {}), participant: "https://other-sp.example.com"},
-		{name: "sp provided id", nameID: with(func(n *saml.NameID) { n.SPProvidedID = "x" })},
-		{name: "recorded sp provided id", nameID: with(func(n *saml.NameID) { n.SPProvidedID = "x" }), participants: spProvidedID("x"), match: true},
-		{name: "recorded sp provided id omitted", nameID: with(func(*saml.NameID) {}), participants: spProvidedID("x")},
-		{name: "recorded sp provided id differs", nameID: with(func(n *saml.NameID) { n.SPProvidedID = "y" }), participants: spProvidedID("x")},
-		{name: "session index not listed", nameID: with(func(*saml.NameID) {}), indexes: []saml.SessionIndex{{Value: "other"}}},
-		{name: "session index listed", nameID: with(func(*saml.NameID) {}), indexes: []saml.SessionIndex{{Value: "i1"}}, match: true},
-		{name: "value only matches participant value", nameID: &saml.NameID{Value: "abc"}, valueOnly: true, match: true},
-		{name: "value only matches complete participant identifier", nameID: with(func(*saml.NameID) {}), valueOnly: true, match: true},
-		{name: "value only participant with other value", nameID: &saml.NameID{Value: "abd"}, valueOnly: true},
-		{name: "value only participant of another sp", nameID: &saml.NameID{Value: "abc"}, participant: "https://other-sp.example.com", valueOnly: true},
-		{name: "value only session index not listed", nameID: &saml.NameID{Value: "abc"}, indexes: []saml.SessionIndex{{Value: "other"}}, valueOnly: true},
-		{name: "participants error", nameID: with(func(*saml.NameID) {}), participants: func(p *fixedParticipantProvider) { p.err = errors.New("boom") }},
+		{name: "AllFourFieldsEqual", haveNameID: with(func(*saml.NameID) {}), expected: true},
+		{name: "ValueDiffers", haveNameID: with(func(n *saml.NameID) { n.Value = "abd" })},
+		{name: "FormatDiffers", haveNameID: with(func(n *saml.NameID) { n.Format = string(saml.PersistentNameIDFormat) })},
+		{name: "NameQualifierDiffers", haveNameID: with(func(n *saml.NameID) { n.NameQualifier = "https://other.example.com" })},
+		{name: "SPNameQualifierDiffers", haveNameID: with(func(n *saml.NameID) { n.SPNameQualifier = "https://other-sp.example.com" })},
+		{name: "ParticipantOfAnotherSP", haveNameID: with(func(*saml.NameID) {}), haveParticipant: "https://other-sp.example.com"},
+		{name: "SPProvidedID", haveNameID: with(func(n *saml.NameID) { n.SPProvidedID = "x" })},
+		{name: "RecordedSPProvidedID", haveNameID: with(func(n *saml.NameID) { n.SPProvidedID = "x" }), haveParticipants: spProvidedID("x"), expected: true},
+		{name: "RecordedSPProvidedIDOmitted", haveNameID: with(func(*saml.NameID) {}), haveParticipants: spProvidedID("x")},
+		{name: "RecordedSPProvidedIDDiffers", haveNameID: with(func(n *saml.NameID) { n.SPProvidedID = "y" }), haveParticipants: spProvidedID("x")},
+		{name: "SessionIndexNotListed", haveNameID: with(func(*saml.NameID) {}), haveIndexes: []saml.SessionIndex{{Value: "other"}}},
+		{name: "SessionIndexListed", haveNameID: with(func(*saml.NameID) {}), haveIndexes: []saml.SessionIndex{{Value: "i1"}}, expected: true},
+		{name: "ValueOnlyMatchesParticipantValue", haveNameID: &saml.NameID{Value: "abc"}, haveValueOnly: true, expected: true},
+		{name: "ValueOnlyMatchesCompleteParticipantIdentifier", haveNameID: with(func(*saml.NameID) {}), haveValueOnly: true, expected: true},
+		{name: "ValueOnlyParticipantWithOtherValue", haveNameID: &saml.NameID{Value: "abd"}, haveValueOnly: true},
+		{name: "ValueOnlyParticipantOfAnotherSP", haveNameID: &saml.NameID{Value: "abc"}, haveParticipant: "https://other-sp.example.com", haveValueOnly: true},
+		{name: "ValueOnlySessionIndexNotListed", haveNameID: &saml.NameID{Value: "abc"}, haveIndexes: []saml.SessionIndex{{Value: "other"}}, haveValueOnly: true},
+		{name: "ParticipantsError", haveNameID: with(func(*saml.NameID) {}), haveParticipants: func(p *fixedParticipantProvider) { p.err = errors.New("boom") }},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			participantSP := tc.participant
+			participantSP := tc.haveParticipant
 			if participantSP == "" {
 				participantSP = sp.EntityID
 			}
 
 			provider := &fixedParticipantProvider{participants: []SessionParticipant{{ServiceProviderEntityID: participantSP, NameID: asserted}}}
-			if tc.participants != nil {
-				tc.participants(provider)
+			if tc.haveParticipants != nil {
+				tc.haveParticipants(provider)
 			}
 
 			idp := *cloneIDP(&test.IDP)
 			useSessionProvider(&idp, provider)
-			idpConfig(&idp).LogoutNameIDValueOnly = tc.valueOnly
+			idpConfig(&idp).LogoutNameIDValueOnly = tc.haveValueOnly
 
-			req := &LogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: saml.LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes}}
+			req := &LogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: saml.LogoutRequest{NameID: tc.haveNameID, SessionIndexes: tc.haveIndexes}}
 			err := req.MatchesSession(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), &saml.Session{NameID: "alice@example.com", Index: "i1"})
 
-			if tc.match {
+			if tc.expected {
 				require.NoError(t, err)
 			} else {
 				require.NotNil(t, err)
@@ -214,7 +214,7 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 		})
 	}
 
-	t.Run("participants error is returned", func(t *testing.T) {
+	t.Run("ParticipantsErrorIsReturned", func(t *testing.T) {
 		boom := errors.New("boom")
 		idp := *cloneIDP(&test.IDP)
 		useSessionProvider(&idp, &fixedParticipantProvider{err: boom})
@@ -223,7 +223,7 @@ func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 		require.True(t, errors.Is(req.MatchesSession(nil, &saml.Session{NameID: "alice@example.com"}), boom))
 	})
 
-	t.Run("affiliation", func(t *testing.T) {
+	t.Run("Affiliation", func(t *testing.T) {
 		const affiliation = "https://affiliation.example.com"
 
 		idp := *cloneIDP(&test.IDP)

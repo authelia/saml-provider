@@ -24,9 +24,14 @@ func TestRSAEncryptToBarePublicKey(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	for name, encrypter := range map[string]RSA{"RSA-OAEP-MGF1P": OAEP(), "RSA-OAEP": OAEP_SHA256()} {
-		t.Run(name, func(t *testing.T) {
-			el, err := encrypter.Encrypt(&key.PublicKey, []byte("<plaintext/>"), nil)
+	testCases := []struct {
+		name string
+		have RSA
+	}{{name: "RSAOAEPMGF1P", have: OAEP()}, {name: "RSAOAEP", have: OAEP_SHA256()}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			el, err := tc.have.Encrypt(&key.PublicKey, []byte("<plaintext/>"), nil)
 			require.NoError(t, err)
 
 			doc := etree.NewDocument()
@@ -65,18 +70,23 @@ func TestRSAEncryptRejectsOtherKeys(t *testing.T) {
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
-	for name, key := range map[string]any{
-		"nil":                        nil,
-		"nil certificate":            (*x509.Certificate)(nil),
-		"nil RSA key":                (*rsa.PublicKey)(nil),
-		"RSA key with no modulus":    &rsa.PublicKey{E: 65537},
-		"EC key":                     &ecKey.PublicKey,
-		"certificate with no key":    &x509.Certificate{},
-		"certificate with EC key":    &x509.Certificate{PublicKey: &ecKey.PublicKey},
-		"RSA key that is no pointer": rsa.PublicKey{N: big.NewInt(3233), E: 17},
-	} {
-		t.Run(name, func(t *testing.T) {
-			el, err := OAEP().Encrypt(key, []byte("<plaintext/>"), nil)
+	testCases := []struct {
+		name string
+		have any
+	}{
+		{name: "Nil", have: nil},
+		{name: "NilCertificate", have: (*x509.Certificate)(nil)},
+		{name: "NilRSAKey", have: (*rsa.PublicKey)(nil)},
+		{name: "RSAKeyWithNoModulus", have: &rsa.PublicKey{E: 65537}},
+		{name: "ECKey", have: &ecKey.PublicKey},
+		{name: "CertificateWithNoKey", have: &x509.Certificate{}},
+		{name: "CertificateWithECKey", have: &x509.Certificate{PublicKey: &ecKey.PublicKey}},
+		{name: "RSAKeyThatIsNoPointer", have: rsa.PublicKey{N: big.NewInt(3233), E: 17}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			el, err := OAEP().Encrypt(tc.have, []byte("<plaintext/>"), nil)
 
 			_, ok := errors.AsType[ErrIncorrectKeyType](err)
 

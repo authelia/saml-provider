@@ -30,7 +30,7 @@ func TestServeSLOAcceptsRequestSignedWithKeyValueKey(t *testing.T) {
 		return test, provider
 	}
 
-	t.Run("redirect", func(t *testing.T) {
+	t.Run("Redirect", func(t *testing.T) {
 		test, provider := setup(t)
 		r, id := redirectLogoutRequest(t, &test.SP, nil)
 
@@ -40,7 +40,7 @@ func TestServeSLOAcceptsRequestSignedWithKeyValueKey(t *testing.T) {
 		assert.Len(t, provider.terminated, 1)
 	})
 
-	t.Run("post", func(t *testing.T) {
+	t.Run("Post", func(t *testing.T) {
 		test, provider := setup(t)
 		r, id := postLogoutRequest(t, &test.SP, nil)
 
@@ -50,7 +50,7 @@ func TestServeSLOAcceptsRequestSignedWithKeyValueKey(t *testing.T) {
 		assert.Len(t, provider.terminated, 1)
 	})
 
-	t.Run("another key", func(t *testing.T) {
+	t.Run("AnotherKey", func(t *testing.T) {
 		test, provider := setup(t)
 		spConfig(&test.SP).Key = test.SPKey
 

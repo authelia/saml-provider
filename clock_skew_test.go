@@ -17,27 +17,32 @@ import (
 func TestClockSkewValidity(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
-	for name, skew := range map[string]time.Duration{"none": 0, "default": timeutil.DefaultMaxClockSkew, "five minutes": 5 * time.Minute} {
-		t.Run(name, func(t *testing.T) {
-			s := timeutil.Skew(skew)
+	testCases := []struct {
+		name string
+		have time.Duration
+	}{{name: "None", have: 0}, {name: "Default", have: timeutil.DefaultMaxClockSkew}, {name: "FiveMinutes", have: 5 * time.Minute}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := timeutil.Skew(tc.have)
 
 			assert.False(t, s.BeforeValidity(now, now))
-			assert.False(t, s.BeforeValidity(now.Add(skew), now), "at the clock skew")
-			assert.True(t, s.BeforeValidity(now.Add(skew+time.Millisecond), now), "beyond the clock skew")
+			assert.False(t, s.BeforeValidity(now.Add(tc.have), now), "at the clock skew")
+			assert.True(t, s.BeforeValidity(now.Add(tc.have+time.Millisecond), now), "beyond the clock skew")
 			assert.False(t, s.BeforeValidity(time.Time{}, now), "no NotBefore")
 
 			assert.False(t, s.PastValidity(now.Add(time.Millisecond), now))
-			assert.False(t, s.PastValidity(now.Add(-skew+time.Millisecond), now), "within the clock skew")
-			assert.True(t, s.PastValidity(now.Add(-skew), now), "at the clock skew")
+			assert.False(t, s.PastValidity(now.Add(-tc.have+time.Millisecond), now), "within the clock skew")
+			assert.True(t, s.PastValidity(now.Add(-tc.have), now), "at the clock skew")
 			assert.True(t, s.PastValidity(time.Time{}, now), "the zero time is in the past")
 
-			assert.False(t, s.ExpiredAt(now.Add(-skew+time.Millisecond), now), "within the clock skew")
-			assert.True(t, s.ExpiredAt(now.Add(-skew), now), "at the clock skew")
+			assert.False(t, s.ExpiredAt(now.Add(-tc.have+time.Millisecond), now), "within the clock skew")
+			assert.True(t, s.ExpiredAt(now.Add(-tc.have), now), "at the clock skew")
 			assert.False(t, s.ExpiredAt(time.Time{}, now), "no validUntil")
 
 			assert.False(t, s.ValidBeyond(now.Add(time.Hour), now, time.Hour))
-			assert.False(t, s.ValidBeyond(now.Add(time.Hour+skew), now, time.Hour), "at the clock skew")
-			assert.True(t, s.ValidBeyond(now.Add(time.Hour+skew+time.Millisecond), now, time.Hour), "beyond the clock skew")
+			assert.False(t, s.ValidBeyond(now.Add(time.Hour+tc.have), now, time.Hour), "at the clock skew")
+			assert.True(t, s.ValidBeyond(now.Add(time.Hour+tc.have+time.Millisecond), now, time.Hour), "beyond the clock skew")
 		})
 	}
 }
@@ -45,12 +50,17 @@ func TestClockSkewValidity(t *testing.T) {
 func TestCheckIssueInstant(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
-	for name, skew := range map[string]time.Duration{"none": 0, "default": timeutil.DefaultMaxClockSkew, "five minutes": 5 * time.Minute} {
-		t.Run(name, func(t *testing.T) {
-			s := timeutil.Skew(skew)
+	testCases := []struct {
+		name string
+		have time.Duration
+	}{{name: "None", have: 0}, {name: "Default", have: timeutil.DefaultMaxClockSkew}, {name: "FiveMinutes", have: 5 * time.Minute}}
+
+	for _, group := range testCases {
+		t.Run(group.name, func(t *testing.T) {
+			s := timeutil.Skew(group.have)
 
 			for _, tc := range issueInstantBounds {
-				err := s.CheckIssueInstant("request", now.Add(tc.offset(skew)), now, DefaultMaxIssueDelay)
+				err := s.CheckIssueInstant("request", now.Add(tc.offset(group.have)), now, DefaultMaxIssueDelay)
 				if tc.accepted {
 					assert.NoError(t, err, tc.name)
 					continue

@@ -38,14 +38,12 @@ type JWTTrackedRequestClaims struct {
 func (s JWTTrackedRequestCodec) Encode(value TrackedRequest) (string, error) {
 	now := clockTime(s.Clock)
 	claims := JWTTrackedRequestClaims{
-		Claims: jwt.Claims{
-			Audience:  jwt.Audience{s.Audience},
-			Expiry:    jwt.NewNumericDate(now.Add(s.MaxAge)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			Issuer:    s.Issuer,
-			NotBefore: jwt.NewNumericDate(now), // TODO(ross): correct for clock skew.
-			Subject:   value.Index,
-		},
+		Audience:         jwt.Audience{s.Audience},
+		Expiry:           jwt.NewNumericDate(now.Add(s.MaxAge)),
+		IssuedAt:         jwt.NewNumericDate(now),
+		Issuer:           s.Issuer,
+		NotBefore:        jwt.NewNumericDate(now), // TODO(ross): correct for clock skew.
+		Subject:          value.Index,
 		TrackedRequest:   value,
 		SAMLAuthnRequest: true,
 	}

@@ -80,7 +80,7 @@ func TestInteropNodeSAMLLogout(t *testing.T) {
 			emitInteropNodeSAML(t, c, encoded)
 		})
 
-		t.Run(c.ID+"/altered", func(t *testing.T) {
+		t.Run(c.ID+"/Altered", func(t *testing.T) {
 			provider := &logoutSessionProvider{sessions: []*saml.Session{interopEmailSession()}}
 
 			w := serveInteropNodeSAMLLogout(t, c, provider, strings.Replace(readInteropNodeSAMLRequest(t, c), "RelayState=", "RelayState=x", 1))

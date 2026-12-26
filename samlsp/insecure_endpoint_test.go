@@ -38,32 +38,39 @@ func TestServiceProviderInsecureIdentityProviderEndpoint(t *testing.T) {
 			spConfig(&sp).AllowInsecureIdentityProviderEndpoints = tc.allow
 			spStore(&sp).IDPMetadata = insecureEndpointMetadata(spStore(&sp).IDPMetadata, tc.have)
 
-			for message, send := range map[string]func() error{
-				"AuthnRequest Redirect": func() error { _, err := spRedirectAuthenticationRequest(context.Background(), &sp, ""); return err },
-				"AuthnRequest POST":     func() error { _, err := spPostAuthenticationRequest(context.Background(), &sp, ""); return err },
-				"AuthnRequest": func() error {
+			sendTestCases := []struct {
+				name string
+				have func() error
+			}{
+				{"AuthnRequestRedirect", func() error { _, err := spRedirectAuthenticationRequest(context.Background(), &sp, ""); return err }},
+				{"AuthnRequestPOST", func() error { _, err := spPostAuthenticationRequest(context.Background(), &sp, ""); return err }},
+				{"AuthnRequest", func() error {
 					_, err := sp.MakeAuthenticationRequest(context.Background(), tc.have, saml.HTTPPostBinding, saml.HTTPPostBinding)
 					return err
-				},
-				"LogoutRequest Redirect": func() error {
+				}},
+				{"LogoutRequestRedirect", func() error {
 					_, err := spRedirectLogoutRequest(context.Background(), &sp, "alice", "")
 					return err
-				},
-				"LogoutRequest POST":      func() error { _, err := spPostLogoutRequest(context.Background(), &sp, "alice", ""); return err },
-				"LogoutRequest":           func() error { _, err := sp.MakeLogoutRequest(context.Background(), tc.have, "alice"); return err },
-				"LogoutResponse Redirect": func() error { _, err := spRedirectLogoutResponse(context.Background(), &sp, "id-1", ""); return err },
-				"LogoutResponse POST":     func() error { _, err := spPostLogoutResponse(context.Background(), &sp, "id-1", ""); return err },
-				"LogoutResponse":          func() error { _, err := sp.MakeLogoutResponse(context.Background(), tc.have, "id-1"); return err },
-			} {
-				err := send()
+				}},
+				{"LogoutRequestPOST", func() error { _, err := spPostLogoutRequest(context.Background(), &sp, "alice", ""); return err }},
+				{"LogoutRequest", func() error { _, err := sp.MakeLogoutRequest(context.Background(), tc.have, "alice"); return err }},
+				{"LogoutResponseRedirect", func() error { _, err := spRedirectLogoutResponse(context.Background(), &sp, "id-1", ""); return err }},
+				{"LogoutResponsePOST", func() error { _, err := spPostLogoutResponse(context.Background(), &sp, "id-1", ""); return err }},
+				{"LogoutResponse", func() error { _, err := sp.MakeLogoutResponse(context.Background(), tc.have, "id-1"); return err }},
+			}
 
-				if !tc.expected {
-					assert.ErrorIs(t, err, saml.ErrInsecureEndpoint, message)
+			for _, sub := range sendTestCases {
+				t.Run(sub.name, func(t *testing.T) {
+					err := sub.have()
 
-					continue
-				}
+					if !tc.expected {
+						assert.ErrorIs(t, err, saml.ErrInsecureEndpoint)
 
-				assert.NoError(t, err, message)
+						return
+					}
+
+					assert.NoError(t, err)
+				})
 			}
 
 			location := tc.have

@@ -10,8 +10,6 @@ import (
 	"authelia.com/provider/saml"
 )
 
-const invalidXMLCharacter = "has a character that XML does not allow, or is not valid UTF-8"
-
 func TestIsXMLCharacters(t *testing.T) {
 	for _, s := range []string{"", "bob", "a\tb\nc\rd", " ", "\u007f", "\u0085", "é", "\ud7ff", "\ue000", "\ufffd", "\U00010000", "\U0010ffff"} {
 		assert.True(t, isXMLCharacters(s), "%q", s)

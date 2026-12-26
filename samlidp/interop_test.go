@@ -144,7 +144,7 @@ func TestInteropReplayIgnoresWallClock(t *testing.T) {
 	later := time.Date(2037, 1, 1, 0, 0, 0, 0, time.UTC)
 	setTestNow(t, later)
 
-	t.Run("replay", func(t *testing.T) {
+	t.Run("Replay", func(t *testing.T) {
 		runInteropCase(t, interopManifestCase(t, "authn-request-post-rsa-sha256"))
 		runInteropCase(t, interopManifestCase(t, "authn-request-redirect-rsa-sha256"))
 	})
@@ -155,19 +155,24 @@ func TestInteropReplayIgnoresWallClock(t *testing.T) {
 func TestInteropRejectsUnknownCaseFields(t *testing.T) {
 	valid := interopCase{ID: "x", SP: "sp-rsa", IDPProfile: "rsa", Binding: "post-signed", Request: "sp/requests/authn-request-post-rsa-sha256.form"}
 
-	for field, c := range map[string]interopCase{
-		"idp_profile": func(c interopCase) interopCase { c.IDPProfile = "nope"; return c }(valid),
-		"binding":     func(c interopCase) interopCase { c.Binding = "nope"; return c }(valid),
-		"sp":          func(c interopCase) interopCase { c.SP = "nope"; return c }(valid),
-	} {
-		t.Run(field, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have interopCase
+	}{
+		{name: "IDPProfile", have: func(c interopCase) interopCase { c.IDPProfile = "nope"; return c }(valid)},
+		{name: "Binding", have: func(c interopCase) interopCase { c.Binding = "nope"; return c }(valid)},
+		{name: "SP", have: func(c interopCase) interopCase { c.SP = "nope"; return c }(valid)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			tb := &fatalRecorder{TB: t}
 
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 
-				runInteropCase(tb, c)
+				runInteropCase(tb, tc.have)
 			}()
 
 			<-done
@@ -184,15 +189,18 @@ func TestInteropRejectsManifestThatRunsNothing(t *testing.T) {
 	unknown := skipped
 	unknown.IDPProfile = "nope"
 
-	for name, tc := range map[string]struct {
-		cases []interopCase
-		want  string
+	testCases := []struct {
+		name     string
+		have     []interopCase
+		expected string
 	}{
-		"every case skipped":   {[]interopCase{skipped}, "all skipped"},
-		"skipped unknown name": {[]interopCase{runnable, unknown}, `unknown idp_profile "nope"`},
-		"duplicate id":         {[]interopCase{runnable, runnable}, `duplicate case id "runs"`},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"EveryCaseSkipped", []interopCase{skipped}, "all skipped"},
+		{"SkippedUnknownName", []interopCase{runnable, unknown}, `unknown idp_profile "nope"`},
+		{"DuplicateID", []interopCase{runnable, runnable}, `duplicate case id "runs"`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			tb := &fatalRecorder{TB: t}
 
 			done := make(chan struct{})
@@ -200,12 +208,12 @@ func TestInteropRejectsManifestThatRunsNothing(t *testing.T) {
 			go func() {
 				defer close(done)
 
-				checkInteropManifest(tb, interopManifest{Instant: interopInstant, Cases: tc.cases})
+				checkInteropManifest(tb, interopManifest{Instant: interopInstant, Cases: tc.have})
 			}()
 
 			<-done
 
-			assert.Contains(t, tb.fatal, tc.want)
+			assert.Contains(t, tb.fatal, tc.expected)
 		})
 	}
 }

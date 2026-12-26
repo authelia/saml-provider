@@ -22,12 +22,12 @@ import (
 
 func TestReadSOAPRequest(t *testing.T) {
 	testCases := []struct {
-		name        string
-		contentType string
-		body        string
-		understood  []xml.Name
-		fault       string
-		headers     int
+		name            string
+		haveContentType string
+		haveBody        string
+		haveUnderstood  []xml.Name
+		expectedFault   string
+		expectedHeaders int
 	}{
 		{"ShouldAcceptValidEnvelope", "text/xml", soapTestEnvelope("", soapTestMessage), nil, "", 0},
 		{"ShouldAcceptCharsetParameter", "text/xml; charset=utf-8", soapTestEnvelope("", soapTestMessage), nil, "", 0},
@@ -95,17 +95,17 @@ func TestReadSOAPRequest(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/slo", strings.NewReader(tc.body))
+			r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/slo", strings.NewReader(tc.haveBody))
 
-			if tc.contentType != "" {
-				r.Header.Set("Content-Type", tc.contentType)
+			if tc.haveContentType != "" {
+				r.Header.Set("Content-Type", tc.haveContentType)
 			}
 
-			req, fault := ReadSOAPRequest(r, tc.understood...)
+			req, fault := ReadSOAPRequest(r, tc.haveUnderstood...)
 
-			if tc.fault != "" {
+			if tc.expectedFault != "" {
 				require.NotNil(t, fault)
-				require.Equal(t, fault.Code, tc.fault)
+				require.Equal(t, fault.Code, tc.expectedFault)
 				require.True(t, fault.String != "")
 				require.Nil(t, req)
 
@@ -116,7 +116,7 @@ func TestReadSOAPRequest(t *testing.T) {
 			require.NotNil(t, req)
 			require.Equal(t, req.Message.Tag, "LogoutRequest")
 			require.Equal(t, req.Message.NamespaceURI(), soapTestProtocolNS)
-			require.Equal(t, len(req.Headers), tc.headers)
+			require.Equal(t, len(req.Headers), tc.expectedHeaders)
 		})
 	}
 }

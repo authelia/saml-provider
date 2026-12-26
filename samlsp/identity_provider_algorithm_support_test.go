@@ -24,97 +24,101 @@ import (
 )
 
 func TestIDPNegotiatesSignatureAlgorithmsWithServiceProvider(t *testing.T) {
-	for _, tc := range []struct {
-		name                          string
-		signing                       []saml.SigningMethod
-		digests                       []saml.DigestMethod
-		signatureMethod, digestMethod string
+	testCases := []struct {
+		name                                          string
+		haveSigning                                   []saml.SigningMethod
+		haveDigests                                   []saml.DigestMethod
+		expectedSignatureMethod, expectedDigestMethod string
 	}{
 		{
-			name:            "none listed keeps the method of the identity provider",
-			signatureMethod: dsig.RSASHA256SignatureMethod, digestMethod: dsig.SHA256DigestMethod,
+			name:                    "NoneListedKeepsTheMethodOfTheIdentityProvider",
+			expectedSignatureMethod: dsig.RSASHA256SignatureMethod, expectedDigestMethod: dsig.SHA256DigestMethod,
 		},
 		{
-			name:            "the first of each that can be used, in the order of the service provider",
-			signing:         signingMethods(dsig.ECDSASHA384SignatureMethod, "http://www.w3.org/2007/05/xmldsig-more#rsa-pss", dsig.RSASHA512SignatureMethod, dsig.RSASHA256SignatureMethod),
-			digests:         digestMethods("http://www.w3.org/2007/05/xmldsig-more#sha3-256", dsig.SHA384DigestMethod, dsig.SHA256DigestMethod),
-			signatureMethod: dsig.RSASHA512SignatureMethod, digestMethod: dsig.SHA384DigestMethod,
+			name:                    "TheFirstOfEachThatCanBeUsedInTheOrderOfTheServiceProvider",
+			haveSigning:             signingMethods(dsig.ECDSASHA384SignatureMethod, "http://www.w3.org/2007/05/xmldsig-more#rsa-pss", dsig.RSASHA512SignatureMethod, dsig.RSASHA256SignatureMethod),
+			haveDigests:             digestMethods("http://www.w3.org/2007/05/xmldsig-more#sha3-256", dsig.SHA384DigestMethod, dsig.SHA256DigestMethod),
+			expectedSignatureMethod: dsig.RSASHA512SignatureMethod, expectedDigestMethod: dsig.SHA384DigestMethod,
 		},
 		{
-			name:            "signing methods only, and the digest follows",
-			signing:         signingMethods(dsig.RSASHA384SignatureMethod),
-			signatureMethod: dsig.RSASHA384SignatureMethod, digestMethod: dsig.SHA384DigestMethod,
+			name:                    "SigningMethodsOnlyAndTheDigestFollows",
+			haveSigning:             signingMethods(dsig.RSASHA384SignatureMethod),
+			expectedSignatureMethod: dsig.RSASHA384SignatureMethod, expectedDigestMethod: dsig.SHA384DigestMethod,
 		},
 		{
-			name:            "digest methods only",
-			digests:         digestMethods(dsig.SHA512DigestMethod),
-			signatureMethod: dsig.RSASHA256SignatureMethod, digestMethod: dsig.SHA512DigestMethod,
+			name:                    "DigestMethodsOnly",
+			haveDigests:             digestMethods(dsig.SHA512DigestMethod),
+			expectedSignatureMethod: dsig.RSASHA256SignatureMethod, expectedDigestMethod: dsig.SHA512DigestMethod,
 		},
 		{
-			name:            "sha-1 is never negotiated",
-			signing:         signingMethods(dsig.RSASHA1SignatureMethod, dsig.RSASHA512SignatureMethod),
-			digests:         digestMethods(dsig.SHA1DigestMethod, dsig.SHA384DigestMethod),
-			signatureMethod: dsig.RSASHA512SignatureMethod, digestMethod: dsig.SHA384DigestMethod,
+			name:                    "SHA1IsNeverNegotiated",
+			haveSigning:             signingMethods(dsig.RSASHA1SignatureMethod, dsig.RSASHA512SignatureMethod),
+			haveDigests:             digestMethods(dsig.SHA1DigestMethod, dsig.SHA384DigestMethod),
+			expectedSignatureMethod: dsig.RSASHA512SignatureMethod, expectedDigestMethod: dsig.SHA384DigestMethod,
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
 			logged := algorithmLog(test)
 
-			algorithmMetadata(test, algorithmsListed(tc.signing, tc.digests))
+			algorithmMetadata(test, algorithmsListed(tc.haveSigning, tc.haveDigests))
 
-			algorithmsNegotiated(t, test, tc.signatureMethod, tc.digestMethod)
+			algorithmsNegotiated(t, test, tc.expectedSignatureMethod, tc.expectedDigestMethod)
 			assert.Equal(t, "", logged.String())
 		})
 	}
 }
 
 func TestIDPSignsWithItsDefaultWhenNoListedAlgorithmCanBeUsed(t *testing.T) {
-	for _, tc := range []struct {
-		name                          string
-		signing                       []saml.SigningMethod
-		digests                       []saml.DigestMethod
-		signatureMethod, digestMethod string
-		lines                         int
-		logged                        []string
+	testCases := []struct {
+		name                                          string
+		haveSigning                                   []saml.SigningMethod
+		haveDigests                                   []saml.DigestMethod
+		expectedSignatureMethod, expectedDigestMethod string
+		expectedLines                                 int
+		expectedLogged                                []string
 	}{
 		{
-			name:            "no signing method for the key",
-			signing:         signingMethods(dsig.ECDSASHA256SignatureMethod, "http://www.w3.org/2007/05/xmldsig-more#rsa-pss"),
-			signatureMethod: dsig.RSASHA256SignatureMethod, digestMethod: dsig.SHA256DigestMethod,
-			lines: 1, logged: []string{"alg:SigningMethod", dsig.RSASHA256SignatureMethod},
+			name:                    "NoSigningMethodForTheKey",
+			haveSigning:             signingMethods(dsig.ECDSASHA256SignatureMethod, "http://www.w3.org/2007/05/xmldsig-more#rsa-pss"),
+			expectedSignatureMethod: dsig.RSASHA256SignatureMethod, expectedDigestMethod: dsig.SHA256DigestMethod,
+			expectedLines: 1, expectedLogged: []string{"alg:SigningMethod", dsig.RSASHA256SignatureMethod},
 		},
 		{
-			name:            "only sha-1",
-			signing:         signingMethods(dsig.RSASHA1SignatureMethod),
-			digests:         digestMethods(dsig.SHA1DigestMethod),
-			signatureMethod: dsig.RSASHA256SignatureMethod, digestMethod: dsig.SHA256DigestMethod,
-			lines: 2, logged: []string{"alg:SigningMethod", "alg:DigestMethod"},
+			name:                    "OnlySHA1",
+			haveSigning:             signingMethods(dsig.RSASHA1SignatureMethod),
+			haveDigests:             digestMethods(dsig.SHA1DigestMethod),
+			expectedSignatureMethod: dsig.RSASHA256SignatureMethod, expectedDigestMethod: dsig.SHA256DigestMethod,
+			expectedLines: 2, expectedLogged: []string{"alg:SigningMethod", "alg:DigestMethod"},
 		},
 		{
-			name:            "no digest, with a signing method that can be used",
-			signing:         signingMethods(dsig.RSASHA512SignatureMethod),
-			digests:         digestMethods("http://www.w3.org/2007/05/xmldsig-more#sha3-256"),
-			signatureMethod: dsig.RSASHA512SignatureMethod, digestMethod: dsig.SHA512DigestMethod,
-			lines: 1, logged: []string{"alg:DigestMethod"},
+			name:                    "NoDigestWithASigningMethodThatCanBeUsed",
+			haveSigning:             signingMethods(dsig.RSASHA512SignatureMethod),
+			haveDigests:             digestMethods("http://www.w3.org/2007/05/xmldsig-more#sha3-256"),
+			expectedSignatureMethod: dsig.RSASHA512SignatureMethod, expectedDigestMethod: dsig.SHA512DigestMethod,
+			expectedLines: 1, expectedLogged: []string{"alg:DigestMethod"},
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
 			logged := algorithmLog(test)
 
-			algorithmMetadata(test, algorithmsListed(tc.signing, tc.digests))
+			algorithmMetadata(test, algorithmsListed(tc.haveSigning, tc.haveDigests))
 
-			algorithmsNegotiated(t, test, tc.signatureMethod, tc.digestMethod)
+			algorithmsNegotiated(t, test, tc.expectedSignatureMethod, tc.expectedDigestMethod)
 
 			lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
-			require.Len(t, lines, tc.lines, logged.String())
+			require.Len(t, lines, tc.expectedLines, logged.String())
 
 			for _, line := range lines {
 				assert.Contains(t, line, spConfig(&test.SP).MetadataURL.String())
 			}
 
-			for _, expected := range tc.logged {
+			for _, expected := range tc.expectedLogged {
 				assert.Contains(t, logged.String(), expected)
 			}
 		})
@@ -134,19 +138,24 @@ func TestIDPNegotiatesSHA1OnlyWhenItIsItsOwnMethod(t *testing.T) {
 }
 
 func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
-	for name, apply := range map[string]func(*samlidp.Provider, *ecdsa.PrivateKey){
-		"key": func(idp *samlidp.Provider, key *ecdsa.PrivateKey) { idpConfig(idp).SigningKeys[0].Signer = key },
-		"opaque signer": func(idp *samlidp.Provider, key *ecdsa.PrivateKey) {
+	testCases := []struct {
+		name string
+		have func(*samlidp.Provider, *ecdsa.PrivateKey)
+	}{
+		{name: "Key", have: func(idp *samlidp.Provider, key *ecdsa.PrivateKey) { idpConfig(idp).SigningKeys[0].Signer = key }},
+		{name: "OpaqueSigner", have: func(idp *samlidp.Provider, key *ecdsa.PrivateKey) {
 			idpConfig(idp).SigningKeys[0].Signer = opaqueSigner{key}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
 
 			key := testcert.ECDSA(t, elliptic.P256())
 			certificate := testcert.New(t, key, testcert.CommonName("idp"), testcert.Validity(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)))
 
-			apply(&test.IDP, key)
+			tc.have(&test.IDP, key)
 			test.Config().SigningKeys[0].Certificate = certificate
 			spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
@@ -165,30 +174,32 @@ func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
 func TestIssuancePolicyOverridesNegotiatedAlgorithms(t *testing.T) {
 	listed := algorithmsListed(signingMethods(dsig.RSASHA512SignatureMethod), digestMethods(dsig.SHA384DigestMethod))
 
-	for _, tc := range []struct {
-		name                          string
-		issuance                      samlidp.ServiceProviderIssuance
-		signatureMethod, digestMethod string
+	testCases := []struct {
+		name                                          string
+		haveIssuance                                  samlidp.ServiceProviderIssuance
+		expectedSignatureMethod, expectedDigestMethod string
 	}{
-		{"both", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA384SignatureMethod, DigestMethod: dsig.SHA256DigestMethod},
+		{"Both", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA384SignatureMethod, DigestMethod: dsig.SHA256DigestMethod},
 			dsig.RSASHA384SignatureMethod, dsig.SHA256DigestMethod},
-		{"the method of the identity provider, chosen for the service provider", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA256SignatureMethod, DigestMethod: dsig.SHA256DigestMethod},
+		{"TheMethodOfTheIdentityProviderChosenForTheServiceProvider", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA256SignatureMethod, DigestMethod: dsig.SHA256DigestMethod},
 			dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod},
-		{"sha-1", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: dsig.SHA1DigestMethod},
+		{"SHA1", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: dsig.SHA1DigestMethod},
 			dsig.RSASHA1SignatureMethod, dsig.SHA1DigestMethod},
-		{"the signature method only, and the digest is still negotiated", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA384SignatureMethod},
+		{"TheSignatureMethodOnlyAndTheDigestIsStillNegotiated", samlidp.ServiceProviderIssuance{SignatureMethod: dsig.RSASHA384SignatureMethod},
 			dsig.RSASHA384SignatureMethod, dsig.SHA384DigestMethod},
-		{"the digest only, and the signature method is still negotiated", samlidp.ServiceProviderIssuance{DigestMethod: dsig.SHA256DigestMethod},
+		{"TheDigestOnlyAndTheSignatureMethodIsStillNegotiated", samlidp.ServiceProviderIssuance{DigestMethod: dsig.SHA256DigestMethod},
 			dsig.RSASHA512SignatureMethod, dsig.SHA256DigestMethod},
-		{"neither", samlidp.ServiceProviderIssuance{Sign: saml.SignResponseAndAssertion},
+		{"Neither", samlidp.ServiceProviderIssuance{Sign: saml.SignResponseAndAssertion},
 			dsig.RSASHA512SignatureMethod, dsig.SHA384DigestMethod},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := issuanceTestIDP(t)
-			issuanceFor(test, tc.issuance)
+			issuanceFor(test, tc.haveIssuance)
 			algorithmMetadata(test, listed)
 
-			algorithmsNegotiated(t, test, tc.signatureMethod, tc.digestMethod)
+			algorithmsNegotiated(t, test, tc.expectedSignatureMethod, tc.expectedDigestMethod)
 		})
 	}
 }

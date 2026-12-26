@@ -79,7 +79,7 @@ func (e ErrKeyAlgorithmNotAllowed) Error() string {
 // The algorithm is the one that the EncryptionMethod of ciphertextEl names, of those registered with
 // RegisterDecrypter. For an xenc:EncryptedKey it must be an RSA key transport or a KeyWrap, which never follow
 // another EncryptedKey, or else ErrKeyAlgorithmNotAllowed is returned before anything is decrypted.
-func Decrypt(key interface{}, ciphertextEl *etree.Element) ([]byte, error) {
+func Decrypt(key any, ciphertextEl *etree.Element) ([]byte, error) {
 	encryptionMethodEl := ciphertextEl.FindElement("./EncryptionMethod")
 	if encryptionMethodEl == nil {
 		return nil, ErrCannotFindRequiredElement("EncryptionMethod")
@@ -132,7 +132,7 @@ func getCiphertext(encryptedKey *etree.Element) ([]byte, error) {
 // key is an *[rsa.PrivateKey], or any other [crypto.Decrypter] whose public key is an *[rsa.PublicKey], such as a
 // key in a hardware security module. A key longer than rsakey.MaximumSize is refused, as is a certificate of the
 // EncryptedKey which holds one.
-func validateRSAKeyIfPresent(key interface{}, encryptedKey *etree.Element) (crypto.Decrypter, error) {
+func validateRSAKeyIfPresent(key any, encryptedKey *etree.Element) (crypto.Decrypter, error) {
 	// A nil *rsa.PrivateKey in the interface has no public key to ask for.
 	if nilKey, ok := key.(*rsa.PrivateKey); ok && nilKey == nil {
 		return nil, errors.New("expected key to be a *rsa.PrivateKey")

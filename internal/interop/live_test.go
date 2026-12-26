@@ -204,7 +204,7 @@ func (b *liveBrowser) settle(t *testing.T, authenticate func(b *liveBrowser) boo
 		}
 	}
 
-	t.Fatalf("the browser doesn't come to an end: %s", b.where())
+	require.Failf(t, "the browser is lost", "the browser doesn't come to an end: %s", b.where())
 }
 
 func liveSigned(t *testing.T, message []byte) []string {
@@ -657,7 +657,7 @@ func (a *liveAPI) call(t *testing.T, method, path, contentType string, body []by
 	require.NoError(t, err)
 
 	if resp.StatusCode/100 != 2 && !slices.Contains(allowed, resp.StatusCode) {
-		t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, data)
+		require.Failf(t, "unexpected answer", "%s %s: %d %s", method, path, resp.StatusCode, data)
 	}
 
 	if location := resp.Header.Get("Location"); len(data) == 0 && location != "" {

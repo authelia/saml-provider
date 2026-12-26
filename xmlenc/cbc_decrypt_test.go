@@ -18,21 +18,23 @@ import (
 )
 
 func TestCBCDecryptRejectsCiphertextOfInvalidLength(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		cipher    BlockCipher
-		blockSize int
+	testCases := []struct {
+		name          string
+		haveCipher    BlockCipher
+		haveBlockSize int
 	}{
-		{"aes-128", AES128CBC, 16},
-		{"aes-192", AES192CBC, 16},
-		{"aes-256", AES256CBC, 16},
-		{"3des", TripleDES, 8},
-	} {
+		{"AES128", AES128CBC, 16},
+		{"AES192", AES192CBC, 16},
+		{"AES256", AES256CBC, 16},
+		{"N3des", TripleDES, 8},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			key := make([]byte, tc.cipher.KeySize())
-			for size := 0; size < 3*tc.blockSize+2; size++ {
-				plaintext, err := tc.cipher.Decrypt(key, cbcElement(tc.cipher, make([]byte, size)))
-				assert.True(t, err != nil || size%tc.blockSize == 0 && size > tc.blockSize, "size %d: %q", size, plaintext)
+			key := make([]byte, tc.haveCipher.KeySize())
+			for size := 0; size < 3*tc.haveBlockSize+2; size++ {
+				plaintext, err := tc.haveCipher.Decrypt(key, cbcElement(tc.haveCipher, make([]byte, size)))
+				assert.True(t, err != nil || size%tc.haveBlockSize == 0 && size > tc.haveBlockSize, "size %d: %q", size, plaintext)
 			}
 		})
 	}
@@ -71,22 +73,24 @@ func TestTripleDESRoundTrip(t *testing.T) {
 }
 
 func TestCBCDecryptRejectsPaddingLongerThanABlock(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		cipher CBC
+	testCases := []struct {
+		name string
+		have CBC
 	}{
-		{"aes-128", AES128CBC.(CBC)},
-		{"aes-192", AES192CBC.(CBC)},
-		{"aes-256", AES256CBC.(CBC)},
-		{"3des", TripleDES.(CBC)},
-	} {
+		{"AES128", AES128CBC.(CBC)},
+		{"AES192", AES192CBC.(CBC)},
+		{"AES256", AES256CBC.(CBC)},
+		{"N3des", TripleDES.(CBC)},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			key := make([]byte, tc.cipher.KeySize())
+			key := make([]byte, tc.have.KeySize())
 			for i := range key {
 				key[i] = byte(i * 7)
 			}
 
-			block, err := tc.cipher.cipher(key)
+			block, err := tc.have.cipher(key)
 			require.NoError(t, err)
 
 			blockSize := block.BlockSize()
@@ -99,7 +103,7 @@ func TestCBCDecryptRejectsPaddingLongerThanABlock(t *testing.T) {
 				ciphertext := make([]byte, blockSize+len(padded))
 				cipher.NewCBCEncrypter(block, ciphertext[:blockSize]).CryptBlocks(ciphertext[blockSize:], padded) //nolint:gosec // A fixed IV makes the test deterministic.
 
-				plaintext, err := tc.cipher.Decrypt(key, cbcElement(tc.cipher, ciphertext))
+				plaintext, err := tc.have.Decrypt(key, cbcElement(tc.have, ciphertext))
 
 				switch {
 				case last == 0, last > blockSize:
@@ -122,25 +126,27 @@ func TestStripPaddingReportsOneError(t *testing.T) {
 		return buf
 	}
 
-	for _, tc := range []struct {
-		name      string
-		buf       []byte
-		blockSize int
+	testCases := []struct {
+		name          string
+		haveBuf       []byte
+		haveBlockSize int
 	}{
-		{"empty", nil, 16},
-		{"not a whole number of blocks", []byte{1}, 16},
-		{"zero", block(16, 0), 16},
-		{"one more than a block", block(16, 17), 16},
-		{"two blocks", block(16, 32), 16},
-		{"largest", block(16, 255), 16},
-		{"zero in two blocks", append(block(16, 16), block(16, 0)...), 16},
-		{"one more than a block in two blocks", append(block(16, 16), block(16, 17)...), 16},
-		{"3des zero", block(8, 0), 8},
-		{"3des one more than a block", block(8, 9), 8},
-		{"3des one more than a block in two blocks", append(block(8, 8), block(8, 9)...), 8},
-	} {
+		{"Empty", nil, 16},
+		{"NotAWholeNumberOfBlocks", []byte{1}, 16},
+		{"Zero", block(16, 0), 16},
+		{"OneMoreThanABlock", block(16, 17), 16},
+		{"TwoBlocks", block(16, 32), 16},
+		{"Largest", block(16, 255), 16},
+		{"ZeroInTwoBlocks", append(block(16, 16), block(16, 0)...), 16},
+		{"OneMoreThanABlockInTwoBlocks", append(block(16, 16), block(16, 17)...), 16},
+		{"N3desZero", block(8, 0), 8},
+		{"N3desOneMoreThanABlock", block(8, 9), 8},
+		{"N3desOneMoreThanABlockInTwoBlocks", append(block(8, 8), block(8, 9)...), 8},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			plaintext, err := stripPadding(tc.buf, tc.blockSize)
+			plaintext, err := stripPadding(tc.haveBuf, tc.haveBlockSize)
 			assert.Nil(t, plaintext)
 			assert.True(t, errors.Is(err, ErrDecryptionFailed), "%v", err)
 			assert.EqualError(t, err, ErrDecryptionFailed.Error())
@@ -168,25 +174,27 @@ func TestStripPaddingAcceptsEveryValidCount(t *testing.T) {
 }
 
 func TestCBCRoundTripEmptyPlaintext(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		cipher BlockCipher
+	testCases := []struct {
+		name string
+		have BlockCipher
 	}{
-		{"aes-128", AES128CBC},
-		{"aes-192", AES192CBC},
-		{"aes-256", AES256CBC},
-		{"3des", TripleDES},
-	} {
+		{"AES128", AES128CBC},
+		{"AES192", AES192CBC},
+		{"AES256", AES256CBC},
+		{"N3des", TripleDES},
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			key := make([]byte, tc.cipher.KeySize())
+			key := make([]byte, tc.have.KeySize())
 			for i := range key {
 				key[i] = byte(i * 7)
 			}
 
-			el, err := tc.cipher.Encrypt(key, []byte{}, nil)
+			el, err := tc.have.Encrypt(key, []byte{}, nil)
 			require.NoError(t, err)
 
-			plaintext, err := tc.cipher.Decrypt(key, el)
+			plaintext, err := tc.have.Decrypt(key, el)
 			require.NoError(t, err)
 			assert.Empty(t, plaintext)
 		})

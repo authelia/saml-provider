@@ -37,131 +37,150 @@ func TestValidateHoldsToTheSAMLReferenceProfile(t *testing.T) {
 		}
 	}
 
-	testCases := map[string]struct {
-		mutate func(signedInfo *etree.Element)
-		err    error
-		msg    string
-		strict string
+	testCases := []struct {
+		name            string
+		have            func(signedInfo *etree.Element)
+		expected        error
+		expectedMessage string
+		expectedStrict  string
 	}{
-		"as signed": {},
-		"resigned unchanged": {
-			mutate: func(*etree.Element) {},
+		{name: "AsSigned"},
+		{
+			name: "ResignedUnchanged",
+			have: func(*etree.Element) {},
 		},
-		"no reference": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "NoReference",
+			have: func(signedInfo *etree.Element) {
 				signedInfo.RemoveChild(reference(t, signedInfo))
 			},
-			err: ErrInvalidSignature,
-			msg: "no Reference to",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "no Reference to",
 		},
-		"two references": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoReferences",
+			have: func(signedInfo *etree.Element) {
 				other := reference(t, signedInfo).Copy()
 				other.CreateAttr(URIAttr, "#other-id")
 				signedInfo.AddChild(other)
 			},
-			err: ErrInvalidSignature,
-			msg: "exactly one Reference",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "exactly one Reference",
 		},
-		"two references to the element": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoReferencesToTheElement",
+			have: func(signedInfo *etree.Element) {
 				signedInfo.AddChild(reference(t, signedInfo).Copy())
 			},
-			err: ErrInvalidSignature,
-			msg: "exactly one Reference",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "exactly one Reference",
 		},
-		"reference to the document": {
-			mutate: setURI(""),
-			err:    ErrInvalidSignature,
-			msg:    "no Reference to",
+		{
+			name:            "ReferenceToTheDocument",
+			have:            setURI(""),
+			expected:        ErrInvalidSignature,
+			expectedMessage: "no Reference to",
 		},
-		"reference without #": {
-			mutate: setURI("id-1234"),
-			err:    ErrInvalidSignature,
-			msg:    "no Reference to",
+		{
+			name:            "ReferenceWithout",
+			have:            setURI("id-1234"),
+			expected:        ErrInvalidSignature,
+			expectedMessage: "no Reference to",
 		},
-		"reference to a near ID without #": {
-			mutate: setURI("Xid-1234"),
-			err:    ErrInvalidSignature,
-			msg:    "no Reference to",
+		{
+			name:            "ReferenceToANearIDWithout",
+			have:            setURI("Xid-1234"),
+			expected:        ErrInvalidSignature,
+			expectedMessage: "no Reference to",
 		},
-		"reference to another ID": {
-			mutate: setURI("#other-id"),
-			err:    ErrInvalidSignature,
-			msg:    "no Reference to",
+		{
+			name:            "ReferenceToAnotherID",
+			have:            setURI("#other-id"),
+			expected:        ErrInvalidSignature,
+			expectedMessage: "no Reference to",
 		},
-		"prefixed URI standing in for the reference": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "PrefixedURIStandingInForTheReference",
+			have: func(signedInfo *etree.Element) {
 				ref := reference(t, signedInfo)
 				ref.CreateAttr(URIAttr, "")
 				ref.CreateAttr("xmlns:x", "urn:x")
 				ref.CreateAttr("x:URI", "#id-1234")
 			},
-			err: ErrInvalidSignature,
-			msg: "URI",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "URI",
 		},
-		"no transforms": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "NoTransforms",
+			have: func(signedInfo *etree.Element) {
 				ref := reference(t, signedInfo)
 				ref.RemoveChild(transforms(t, signedInfo))
 			},
-			err: ErrInvalidSignature,
-			msg: "enveloped signature transform",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "enveloped signature transform",
 		},
-		"no enveloped signature transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "NoEnvelopedSignatureTransform",
+			have: func(signedInfo *etree.Element) {
 				el := transforms(t, signedInfo)
 				el.RemoveChild(el.ChildElements()[0])
 			},
-			err: ErrInvalidSignature,
-			msg: "enveloped signature transform",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "enveloped signature transform",
 		},
-		"two enveloped signature transforms": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoEnvelopedSignatureTransforms",
+			have: func(signedInfo *etree.Element) {
 				el := transforms(t, signedInfo)
 				el.InsertChildAt(0, el.ChildElements()[0].Copy())
 			},
-			err: ErrInvalidSignature,
-			msg: "more than one",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "more than one",
 		},
-		"two canonicalization transforms": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoCanonicalizationTransforms",
+			have: func(signedInfo *etree.Element) {
 				el := transforms(t, signedInfo)
 				el.AddChild(el.ChildElements()[1].Copy())
 			},
-			err: ErrInvalidSignature,
-			msg: "more than one",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "more than one",
 		},
-		"canonicalization before the enveloped signature transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "CanonicalizationBeforeTheEnvelopedSignatureTransform",
+			have: func(signedInfo *etree.Element) {
 				el := transforms(t, signedInfo)
 				enveloped := el.ChildElements()[0]
 				el.RemoveChild(enveloped)
 				el.AddChild(enveloped)
 			},
-			err: ErrInvalidSignature,
-			msg: "must come before",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "must come before",
 		},
-		"text in Transforms": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TextInTransforms",
+			have: func(signedInfo *etree.Element) {
 				transforms(t, signedInfo).CreateText("text")
 			},
-			strict: "has text",
+			expectedStrict: "has text",
 		},
-		"text in the enveloped signature transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TextInTheEnvelopedSignatureTransform",
+			have: func(signedInfo *etree.Element) {
 				transforms(t, signedInfo).ChildElements()[0].CreateText("text")
 			},
-			strict: "has text",
+			expectedStrict: "has text",
 		},
-		"text in the canonicalization transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TextInTheCanonicalizationTransform",
+			have: func(signedInfo *etree.Element) {
 				transforms(t, signedInfo).ChildElements()[1].CreateText("text")
 			},
-			strict: "has text",
+			expectedStrict: "has text",
 		},
-		"whitespace in the transforms": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "WhitespaceInTheTransforms",
+			have: func(signedInfo *etree.Element) {
 				el := transforms(t, signedInfo)
 				el.CreateText("\n  ")
 
@@ -170,80 +189,94 @@ func TestValidateHoldsToTheSAMLReferenceProfile(t *testing.T) {
 				}
 			},
 		},
-		"exclusive canonicalization with comments transform": {
-			mutate: setTransform(CanonicalXML10ExclusiveWithCommentsAlgorithmId),
+		{
+			name: "ExclusiveCanonicalizationWithCommentsTransform",
+			have: setTransform(CanonicalXML10ExclusiveWithCommentsAlgorithmId),
 		},
-		"c14n 1.1 transform": {
-			mutate: setTransform(CanonicalXML11AlgorithmId),
-			strict: string(CanonicalXML11AlgorithmId),
+		{
+			name:           "C14n11Transform",
+			have:           setTransform(CanonicalXML11AlgorithmId),
+			expectedStrict: string(CanonicalXML11AlgorithmId),
 		},
-		"c14n 1.1 with comments transform": {
-			mutate: setTransform(CanonicalXML11WithCommentsAlgorithmId),
-			strict: string(CanonicalXML11WithCommentsAlgorithmId),
+		{
+			name:           "C14n11WithCommentsTransform",
+			have:           setTransform(CanonicalXML11WithCommentsAlgorithmId),
+			expectedStrict: string(CanonicalXML11WithCommentsAlgorithmId),
 		},
-		"c14n 1.0 transform": {
-			mutate: setTransform(CanonicalXML10RecAlgorithmId),
-			strict: string(CanonicalXML10RecAlgorithmId),
+		{
+			name:           "C14n10Transform",
+			have:           setTransform(CanonicalXML10RecAlgorithmId),
+			expectedStrict: string(CanonicalXML10RecAlgorithmId),
 		},
-		"c14n 1.0 with comments transform": {
-			mutate: setTransform(CanonicalXML10WithCommentsAlgorithmId),
-			strict: string(CanonicalXML10WithCommentsAlgorithmId),
+		{
+			name:           "C14n10WithCommentsTransform",
+			have:           setTransform(CanonicalXML10WithCommentsAlgorithmId),
+			expectedStrict: string(CanonicalXML10WithCommentsAlgorithmId),
 		},
-		"inclusive and exclusive canonicalization transforms": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "InclusiveAndExclusiveCanonicalizationTransforms",
+			have: func(signedInfo *etree.Element) {
 				el := transforms(t, signedInfo)
 				inclusive := el.ChildElements()[1].Copy()
 				inclusive.CreateAttr(AlgorithmAttr, string(CanonicalXML10RecAlgorithmId))
 				el.AddChild(inclusive)
 			},
-			err: ErrInvalidSignature,
-			msg: "more than one canonicalization transform",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "more than one canonicalization transform",
 		},
-		"no canonicalization transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "NoCanonicalizationTransform",
+			have: func(signedInfo *etree.Element) {
 				el := transforms(t, signedInfo)
 				el.RemoveChild(el.ChildElements()[1])
 			},
-			strict: "exclusive canonicalization transform",
+			expectedStrict: "exclusive canonicalization transform",
 		},
-		"c14n 1.0 CanonicalizationMethod": {
-			mutate: setMethod(CanonicalXML10RecAlgorithmId),
-			strict: "CanonicalizationMethod " + string(CanonicalXML10RecAlgorithmId),
+		{
+			name:           "C14n10CanonicalizationMethod",
+			have:           setMethod(CanonicalXML10RecAlgorithmId),
+			expectedStrict: "CanonicalizationMethod " + string(CanonicalXML10RecAlgorithmId),
 		},
-		"c14n 1.1 CanonicalizationMethod": {
-			mutate: setMethod(CanonicalXML11AlgorithmId),
-			strict: "CanonicalizationMethod " + string(CanonicalXML11AlgorithmId),
+		{
+			name:           "C14n11CanonicalizationMethod",
+			have:           setMethod(CanonicalXML11AlgorithmId),
+			expectedStrict: "CanonicalizationMethod " + string(CanonicalXML11AlgorithmId),
 		},
-		"exclusive canonicalization with comments CanonicalizationMethod": {
-			mutate: setMethod(CanonicalXML10ExclusiveWithCommentsAlgorithmId),
+		{
+			name: "ExclusiveCanonicalizationWithCommentsCanonicalizationMethod",
+			have: setMethod(CanonicalXML10ExclusiveWithCommentsAlgorithmId),
 		},
-		"two CanonicalizationMethods": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoCanonicalizationMethods",
+			have: func(signedInfo *etree.Element) {
 				method := signedInfo.FindElement("./ds:CanonicalizationMethod")
 				signedInfo.InsertChildAt(method.Index()+1, method.Copy())
 			},
-			err: ErrInvalidSignature,
-			msg: "exactly one CanonicalizationMethod",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "exactly one CanonicalizationMethod",
 		},
-		"prefixed Algorithm standing in for a transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "PrefixedAlgorithmStandingInForATransform",
+			have: func(signedInfo *etree.Element) {
 				transform := transforms(t, signedInfo).ChildElements()[1]
 				transform.CreateAttr("xmlns:x", "urn:x")
 				transform.CreateAttr("x:Algorithm", "http://www.w3.org/TR/1999/REC-xpath-19991116")
 			},
-			err: ErrInvalidSignature,
-			msg: "single Algorithm",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "single Algorithm",
 		},
-		"two Transforms": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoTransforms",
+			have: func(signedInfo *etree.Element) {
 				ref := reference(t, signedInfo)
 				ref.InsertChildAt(transforms(t, signedInfo).Index(), transforms(t, signedInfo).Copy())
 			},
-			err: ErrInvalidSignature,
-			msg: "one Transforms",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "one Transforms",
 		},
-		"two InclusiveNamespaces": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoInclusiveNamespaces",
+			have: func(signedInfo *etree.Element) {
 				transform := transforms(t, signedInfo).ChildElements()[1]
 				for _, prefixes := range []string{"xs", "samlp"} {
 					ns := transform.CreateElement("InclusiveNamespaces")
@@ -252,11 +285,12 @@ func TestValidateHoldsToTheSAMLReferenceProfile(t *testing.T) {
 					ns.CreateAttr(PrefixListAttr, prefixes)
 				}
 			},
-			err: ErrInvalidSignature,
-			msg: "more than one InclusiveNamespaces",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "more than one InclusiveNamespaces",
 		},
-		"two InclusiveNamespaces of the canonicalization method": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "TwoInclusiveNamespacesOfTheCanonicalizationMethod",
+			have: func(signedInfo *etree.Element) {
 				method := signedInfo.FindElement("./ds:CanonicalizationMethod")
 				for range 2 {
 					ns := method.CreateElement("ec:InclusiveNamespaces")
@@ -264,58 +298,63 @@ func TestValidateHoldsToTheSAMLReferenceProfile(t *testing.T) {
 					ns.CreateAttr(PrefixListAttr, "unused")
 				}
 			},
-			err: ErrInvalidSignature,
-			msg: "more than one InclusiveNamespaces",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "more than one InclusiveNamespaces",
 		},
-		"xpath transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "XpathTransform",
+			have: func(signedInfo *etree.Element) {
 				xpath := transforms(t, signedInfo).CreateElement("Transform")
 				xpath.Space = "ds"
 				xpath.CreateAttr(AlgorithmAttr, "http://www.w3.org/TR/1999/REC-xpath-19991116")
 			},
-			err: ErrInvalidSignature,
-			msg: "REC-xpath",
+			expected:        ErrInvalidSignature,
+			expectedMessage: "REC-xpath",
 		},
-		"child of the enveloped signature transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "ChildOfTheEnvelopedSignatureTransform",
+			have: func(signedInfo *etree.Element) {
 				transforms(t, signedInfo).ChildElements()[0].CreateElement("XPath").Space = "ds"
 			},
-			strict: "child",
+			expectedStrict: "child",
 		},
-		"child of Transforms that is not a Transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "ChildOfTransformsThatIsNotATransform",
+			have: func(signedInfo *etree.Element) {
 				transforms(t, signedInfo).CreateElement("XPath").Space = "ds"
 			},
-			strict: "not a Transform",
+			expectedStrict: "not a Transform",
 		},
-		"inclusive namespaces": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "InclusiveNamespaces",
+			have: func(signedInfo *etree.Element) {
 				ns := transforms(t, signedInfo).ChildElements()[1].CreateElement("InclusiveNamespaces")
 				ns.Space = "ec"
 				ns.CreateAttr("xmlns:ec", string(CanonicalXML10ExclusiveAlgorithmId))
 				ns.CreateAttr(PrefixListAttr, "xs")
 			},
 		},
-		"child of the canonicalization transform": {
-			mutate: func(signedInfo *etree.Element) {
+		{
+			name: "ChildOfTheCanonicalizationTransform",
+			have: func(signedInfo *etree.Element) {
 				transforms(t, signedInfo).ChildElements()[1].CreateElement("XPath").Space = "ds"
 			},
-			strict: "child",
+			expectedStrict: "child",
 		},
 	}
 
-	for name, tc := range testCases {
+	for _, tc := range testCases {
 		for _, strict := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/strict=%t", name, strict), func(t *testing.T) {
-				signed, validationContext := signForProfileTest(t, tc.mutate)
+			t.Run(fmt.Sprintf("%s/Strict=%t", tc.name, strict), func(t *testing.T) {
+				signed, validationContext := signForProfileTest(t, tc.have)
 				validationContext.RequireExclusiveCanonicalization = strict
 
 				verified, err := validationContext.Validate(signed)
 				profileErr := validationContext.CheckSignatureProfile(signed)
 
-				wantErr, wantMsg := tc.err, tc.msg
-				if wantErr == nil && strict && tc.strict != "" {
-					wantErr, wantMsg = ErrInvalidSignature, tc.strict
+				wantErr, wantMsg := tc.expected, tc.expectedMessage
+				if wantErr == nil && strict && tc.expectedStrict != "" {
+					wantErr, wantMsg = ErrInvalidSignature, tc.expectedStrict
 				}
 
 				if wantErr == nil {
@@ -337,36 +376,39 @@ func TestValidateHoldsToTheSAMLReferenceProfile(t *testing.T) {
 }
 
 func TestValidateIgnoresWhiteSpaceInBase64(t *testing.T) {
-	for name, tc := range map[string]struct {
-		rewrite func(string) string
-		refused bool
+	testCases := []struct {
+		name     string
+		have     func(string) string
+		expected bool
 	}{
-		"as signed": {rewrite: func(value string) string { return value }},
-		"wrapped":   {rewrite: func(value string) string { return value[:20] + "\n" + value[20:] }},
-		"indented":  {rewrite: func(value string) string { return "\n\t    " + value[:21] + "\n\t    " + value[21:] + "\n\t" }},
-		"carriage returns": {rewrite: func(value string) string {
+		{name: "AsSigned", have: func(value string) string { return value }},
+		{name: "Wrapped", have: func(value string) string { return value[:20] + "\n" + value[20:] }},
+		{name: "Indented", have: func(value string) string { return "\n\t    " + value[:21] + "\n\t    " + value[21:] + "\n\t" }},
+		{name: "CarriageReturns", have: func(value string) string {
 			return value[:20] + "\r\n  " + value[20:]
 		}},
-		"white space that isn't of XML": {rewrite: func(value string) string { return value[:20] + "\u00a0" + value[20:] }, refused: true},
-		"another character":             {rewrite: func(value string) string { return value[:20] + "-" + value[20:] }, refused: true},
-	} {
-		t.Run(name+"/DigestValue", func(t *testing.T) {
+		{name: "WhiteSpaceThatIsntOfXML", have: func(value string) string { return value[:20] + "\u00a0" + value[20:] }, expected: true},
+		{name: "AnotherCharacter", have: func(value string) string { return value[:20] + "-" + value[20:] }, expected: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name+"/DigestValue", func(t *testing.T) {
 			signed, ctx := signForProfileTest(t, func(signedInfo *etree.Element) {
 				el := reference(t, signedInfo).FindElement("./ds:DigestValue")
-				el.SetText(tc.rewrite(el.Text()))
+				el.SetText(tc.have(el.Text()))
 			})
 
 			_, err := ctx.Validate(signed)
-			require.Equal(t, tc.refused, err != nil, "%v", err)
+			require.Equal(t, tc.expected, err != nil, "%v", err)
 		})
 
-		t.Run(name+"/SignatureValue", func(t *testing.T) {
+		t.Run(tc.name+"/SignatureValue", func(t *testing.T) {
 			signed, ctx := signForProfileTest(t, nil)
 			el := signed.FindElement("./ds:Signature/ds:SignatureValue")
-			el.SetText(tc.rewrite(el.Text()))
+			el.SetText(tc.have(el.Text()))
 
 			_, err := ctx.Validate(signed)
-			require.Equal(t, tc.refused, err != nil, "%v", err)
+			require.Equal(t, tc.expected, err != nil, "%v", err)
 		})
 	}
 }

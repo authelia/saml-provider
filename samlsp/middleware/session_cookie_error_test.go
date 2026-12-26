@@ -53,21 +53,24 @@ func TestGetSessionTellsAnExpiredSessionApart(t *testing.T) {
 }
 
 func TestRequireAccountLogsWhyACookieIsNotASession(t *testing.T) {
-	for name, tc := range map[string]struct {
-		cookie string
-		later  time.Duration
-		logged bool
+	testCases := []struct {
+		name       string
+		haveCookie string
+		haveLater  time.Duration
+		expected   bool
 	}{
-		"no cookie":  {},
-		"unreadable": {cookie: "not-a-token", logged: true},
-		"expired":    {later: 100 * 365 * 24 * time.Hour},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "NoCookie"},
+		{name: "Unreadable", haveCookie: "not-a-token", expected: true},
+		{name: "Expired", haveLater: 100 * 365 * 24 * time.Hour},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
 
-			if tc.later != 0 {
-				tc.cookie = test.expectedSessionCookie
-				now := testNow().Add(tc.later)
+			if tc.haveLater != 0 {
+				tc.haveCookie = test.expectedSessionCookie
+				now := testNow().Add(tc.haveLater)
 				setTestNow(t, now)
 			}
 
@@ -75,12 +78,12 @@ func TestRequireAccountLogsWhyACookieIsNotASession(t *testing.T) {
 				assert.Fail(t, "the request has no session")
 			}))
 			recorder := httptest.NewRecorder()
-			output := captureLog(t, func() { handler.ServeHTTP(recorder, requestWithSessionCookie(tc.cookie)) })
+			output := captureLog(t, func() { handler.ServeHTTP(recorder, requestWithSessionCookie(tc.haveCookie)) })
 
 			assert.Equal(t, http.StatusFound, recorder.Code)
 			assert.True(t, strings.HasPrefix(recorder.Header().Get("Location"), "https://idp.testshib.org/"), recorder.Header().Get("Location"))
 
-			if !tc.logged {
+			if !tc.expected {
 				assert.Empty(t, output)
 
 				return
@@ -88,35 +91,38 @@ func TestRequireAccountLogsWhyACookieIsNotASession(t *testing.T) {
 
 			assert.Contains(t, output, "WARN")
 			assert.Contains(t, output, "saml: the session cookie is not accepted")
-			assert.NotContains(t, output, tc.cookie)
+			assert.NotContains(t, output, tc.haveCookie)
 		})
 	}
 }
 
 func TestCreateSessionRefusesACookieThatABrowserDrops(t *testing.T) {
-	for name, tc := range map[string]struct {
-		size   int
-		suffix string
-		err    error
+	testCases := []struct {
+		name       string
+		haveSize   int
+		haveSuffix string
+		expected   error
 	}{
-		"largest":                      {size: 4096},
-		"larger":                       {size: 4097, err: ErrSessionCookieTooLarge},
-		"largest with quotation marks": {size: 4093, suffix: ","},
-		"larger with quotation marks":  {size: 4094, suffix: ",", err: ErrSessionCookieTooLarge},
-	} {
-		t.Run(name, func(t *testing.T) {
-			provider := CookieSessionProvider{Name: "token", Codec: sizedSessionCodec{size: tc.size - len("token"), suffix: tc.suffix}}
+		{name: "Largest", haveSize: 4096},
+		{name: "Larger", haveSize: 4097, expected: ErrSessionCookieTooLarge},
+		{name: "LargestWithQuotationMarks", haveSize: 4093, haveSuffix: ","},
+		{name: "LargerWithQuotationMarks", haveSize: 4094, haveSuffix: ",", expected: ErrSessionCookieTooLarge},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := CookieSessionProvider{Name: "token", Codec: sizedSessionCodec{size: tc.haveSize - len("token"), suffix: tc.haveSuffix}}
 			recorder := httptest.NewRecorder()
 
 			err := provider.CreateSession(recorder, httptest.NewRequest(http.MethodPost, "/saml/acs", nil), verified.NewAssertion(&saml.Assertion{}))
-			if tc.err == nil {
+			if tc.expected == nil {
 				require.NoError(t, err)
 				assert.NotEmpty(t, recorder.Header().Values("Set-Cookie"))
 
 				return
 			}
 
-			require.ErrorIs(t, err, tc.err)
+			require.ErrorIs(t, err, tc.expected)
 			assert.ErrorContains(t, err, "4097")
 			assert.Empty(t, recorder.Header().Values("Set-Cookie"))
 		})

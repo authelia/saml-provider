@@ -33,27 +33,29 @@ func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
 	key, cert := negotiationKey()
 	sp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}}
 
-	for _, tc := range []struct {
-		name      string
-		plaintext []byte
-		mutate    func(*testing.T, *etree.Element)
+	testCases := []struct {
+		name          string
+		havePlaintext []byte
+		haveMutate    func(*testing.T, *etree.Element)
 	}{
-		{"padding of zero bytes", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 16) }},
-		{"padding longer than a block", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 48) }},
-		{"valid padding of junk", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, 0, 0x01) }},
-		{"valid padding after arbitrary bytes", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 17) }},
-		{"not xml", []byte("<a>\x01</a>"), nil},
-		{"unbalanced", []byte("<a>"), nil},
-		{"no element", []byte("<!-- nothing -->"), nil},
-		{"another element", []byte(`<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">p-1234</saml:Issuer>`), nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			encryptedID := encryptRawCBC(t, "EncryptedID", tc.plaintext)
-			encryptedAssertion := encryptRawCBC(t, "EncryptedAssertion", tc.plaintext)
+		{"PaddingOfZeroBytes", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 16) }},
+		{"PaddingLongerThanABlock", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 48) }},
+		{"ValidPaddingOfJunk", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, 0, 0x01) }},
+		{"ValidPaddingAfterArbitraryBytes", plaintext, func(t *testing.T, el *etree.Element) { xorCipherValue(t, el, -17, 17) }},
+		{"NotXML", []byte("<a>\x01</a>"), nil},
+		{"Unbalanced", []byte("<a>"), nil},
+		{"NoElement", []byte("<!-- nothing -->"), nil},
+		{"AnotherElement", []byte(`<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">p-1234</saml:Issuer>`), nil},
+	}
 
-			if tc.mutate != nil {
-				tc.mutate(t, encryptedID)
-				tc.mutate(t, encryptedAssertion)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			encryptedID := encryptRawCBC(t, "EncryptedID", tc.havePlaintext)
+			encryptedAssertion := encryptRawCBC(t, "EncryptedAssertion", tc.havePlaintext)
+
+			if tc.haveMutate != nil {
+				tc.haveMutate(t, encryptedID)
+				tc.haveMutate(t, encryptedAssertion)
 			}
 
 			nameID, err := testElementDecrypter().DecryptNameID(encryptedID)
@@ -96,13 +98,18 @@ func TestElementDecrypterCBCFailuresIgnoreForeignElements(t *testing.T) {
 	sp := &Provider{Store: &Store{}, Config: &Config{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}}
 
 	for _, tag := range []string{"EncryptedData", "EncryptionMethod"} {
-		for name, plaintext := range map[string]string{
-			"unbalanced":      "<a>",
-			"another element": `<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">p-1234</saml:Issuer>`,
-			"empty name id":   `<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"/>`,
-		} {
-			t.Run(tag+"/"+name, func(t *testing.T) {
-				el := encryptRawCBC(t, "EncryptedID", []byte(plaintext))
+		testCases := []struct {
+			name string
+			have string
+		}{
+			{name: "Unbalanced", have: "<a>"},
+			{name: "AnotherElement", have: `<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">p-1234</saml:Issuer>`},
+			{name: "EmptyNameID", have: `<saml:NameID xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"/>`},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tag+"/"+tc.name, func(t *testing.T) {
+				el := encryptRawCBC(t, "EncryptedID", []byte(tc.have))
 
 				parentEl := el
 				if tag == "EncryptionMethod" {

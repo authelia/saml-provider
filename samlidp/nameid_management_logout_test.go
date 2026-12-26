@@ -32,7 +32,7 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 		return nameID
 	}
 
-	t.Run("after NewID", func(t *testing.T) {
+	t.Run("AfterNewID", func(t *testing.T) {
 		f := newManagedLogoutFixture(t)
 		f.only(f.a)
 
@@ -44,7 +44,7 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 		assert.Equal(t, f.provider.terminated, []*saml.Session{f.session})
 	})
 
-	t.Run("through the NameID of the session", func(t *testing.T) {
+	t.Run("ThroughTheNameIDOfTheSession", func(t *testing.T) {
 		f := newManagedLogoutFixture(t)
 		f.session.NameIDFormat = string(saml.PersistentNameIDFormat)
 
@@ -72,7 +72,7 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 		assert.Equal(t, f.provider.terminated, []*saml.Session{f.session})
 	})
 
-	t.Run("without the SPProvidedID", func(t *testing.T) {
+	t.Run("WithoutTheSPProvidedID", func(t *testing.T) {
 		f := newManagedLogoutFixture(t)
 		f.only(f.a)
 
@@ -85,32 +85,35 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 		assert.Len(t, f.names.lookups, 0)
 	})
 
-	for name, tc := range map[string]struct {
-		registered, sent string
+	testCases := []struct {
+		name                     string
+		haveRegistered, haveSent string
 	}{
-		"never registered":         {registered: "", sent: "a-alias"},
-		"another SPProvidedID":     {registered: "a-alias", sent: "other"},
-		"a replaced SPProvidedID":  {registered: "a-newer", sent: "a-alias"},
-		"that of another provider": {registered: "", sent: "b-alias"},
-	} {
-		t.Run("refuses "+name, func(t *testing.T) {
+		{name: "NeverRegistered", haveRegistered: "", haveSent: "a-alias"},
+		{name: "AnotherSPProvidedID", haveRegistered: "a-alias", haveSent: "other"},
+		{name: "AReplacedSPProvidedID", haveRegistered: "a-newer", haveSent: "a-alias"},
+		{name: "ThatOfAnotherProvider", haveRegistered: "", haveSent: "b-alias"},
+	}
+
+	for _, tc := range testCases {
+		t.Run("Refuses/"+tc.name, func(t *testing.T) {
 			f := newManagedLogoutFixture(t)
 
 			checkStatus(t, f.manage(t, f.b, newID("b-alias")), saml.StatusSuccess, "")
 
-			if tc.registered != "" {
+			if tc.haveRegistered != "" {
 				checkStatus(t, f.manage(t, f.a, newID("a-alias")), saml.StatusSuccess, "")
-				checkStatus(t, f.manage(t, f.a, newID(tc.registered)), saml.StatusSuccess, "")
+				checkStatus(t, f.manage(t, f.a, newID(tc.haveRegistered)), saml.StatusSuccess, "")
 			}
 
 			f.only(f.a)
 
-			f.logout(t, f.a, withAlias(f, tc.sent))
+			f.logout(t, f.a, withAlias(f, tc.haveSent))
 			assert.Len(t, f.provider.terminated, 0)
 		})
 	}
 
-	t.Run("lookup fails", func(t *testing.T) {
+	t.Run("LookupFails", func(t *testing.T) {
 		f := newManagedLogoutFixture(t)
 		f.only(f.a)
 		f.names.lookupErr = errors.New("directory unavailable")
@@ -140,7 +143,7 @@ func TestPropagatedLogoutRequestCarriesRegisteredSPProvidedID(t *testing.T) {
 	assert.Equal(t, propagatedNameID(t, location), expected)
 	assert.Equal(t, f.asserted(f.b).SPProvidedID, "")
 
-	t.Run("none registered", func(t *testing.T) {
+	t.Run("NoneRegistered", func(t *testing.T) {
 		f := newManagedLogoutFixture(t)
 		checkStatus(t, f.manage(t, f.b, newID("b-alias")), saml.StatusSuccess, "")
 
@@ -150,7 +153,7 @@ func TestPropagatedLogoutRequestCarriesRegisteredSPProvidedID(t *testing.T) {
 		assert.Equal(t, propagatedNameID(t, location), f.asserted(f.a))
 	})
 
-	t.Run("lookup fails", func(t *testing.T) {
+	t.Run("LookupFails", func(t *testing.T) {
 		f := newManagedLogoutFixture(t)
 		f.only(f.b)
 		f.names.lookupErr = errors.New("directory unavailable")
@@ -176,7 +179,7 @@ func TestTerminateNameIDKeepsSessions(t *testing.T) {
 		return f
 	}
 
-	t.Run("logout with the identifier of the session", func(t *testing.T) {
+	t.Run("LogoutWithTheIdentifierOfTheSession", func(t *testing.T) {
 		f := terminated(t)
 		f.only(f.a)
 
@@ -184,7 +187,7 @@ func TestTerminateNameIDKeepsSessions(t *testing.T) {
 		assert.Equal(t, f.provider.terminated, []*saml.Session{f.session})
 	})
 
-	t.Run("logout with the SPProvidedID that was terminated", func(t *testing.T) {
+	t.Run("LogoutWithTheSPProvidedIDThatWasTerminated", func(t *testing.T) {
 		f := terminated(t)
 		f.only(f.a)
 
@@ -195,7 +198,7 @@ func TestTerminateNameIDKeepsSessions(t *testing.T) {
 		assert.Len(t, f.provider.terminated, 0)
 	})
 
-	t.Run("propagated logout", func(t *testing.T) {
+	t.Run("PropagatedLogout", func(t *testing.T) {
 		f := terminated(t)
 		f.only(f.a)
 

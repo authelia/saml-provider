@@ -30,30 +30,35 @@ func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 		}
 	}
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name        string
 		commonNames []string
 		keyInfo     func(cert *x509.Certificate) func(*etree.Element)
 		expected    []int
 	}{
-		"certificate": {
+		{
+			name: "Certificate",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return x509Data("X509Certificate", encodeCertificate(cert))
 			},
 			expected: []int{0, 1, 0},
 		},
-		"subject key identifier": {
+		{
+			name: "SubjectKeyIdentifier",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return x509Data("X509SKI", base64.StdEncoding.EncodeToString(cert.SubjectKeyId))
 			},
 			expected: []int{0, 1, 0},
 		},
-		"subject name": {
+		{
+			name: "SubjectName",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return x509Data("X509SubjectName", cert.Subject.String())
 			},
 			expected: []int{0, 1, 0},
 		},
-		"sha-256 digest": {
+		{
+			name: "SHA256Digest",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return func(parent *etree.Element) {
 					digest := sha256.Sum256(cert.Raw)
@@ -65,7 +70,8 @@ func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 			},
 			expected: []int{0, 1, 0},
 		},
-		"sha-1 digest": {
+		{
+			name: "SHA1Digest",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return func(parent *etree.Element) {
 					digest := sha1.Sum(cert.Raw) //nolint:gosec // See the import.
@@ -77,19 +83,22 @@ func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 			},
 			expected: []int{0, 1, 0},
 		},
-		"key name of the common name": {
+		{
+			name: "KeyNameOfTheCommonName",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return func(parent *etree.Element) { parent.CreateElement("ds:KeyName").SetText(cert.Subject.CommonName) }
 			},
 			expected: []int{0, 1, 0},
 		},
-		"key name of the subject": {
+		{
+			name: "KeyNameOfTheSubject",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return func(parent *etree.Element) { parent.CreateElement("ds:KeyName").SetText(cert.Subject.String()) }
 			},
 			expected: []int{0, 1, 0},
 		},
-		"rsa key value": {
+		{
+			name: "RSAKeyValue",
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return func(parent *etree.Element) {
 					key := cert.PublicKey.(*rsa.PublicKey)
@@ -100,29 +109,35 @@ func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 			},
 			expected: []int{0, 1, 0},
 		},
-		"key name that two certificates share": {
+		{
+			name:        "KeyNameThatTwoCertificatesShare",
 			commonNames: []string{"idp", "idp", "other"},
 			keyInfo: func(cert *x509.Certificate) func(*etree.Element) {
 				return func(parent *etree.Element) { parent.CreateElement("ds:KeyName").SetText(cert.Subject.CommonName) }
 			},
 			expected: []int{1, 1, 0},
 		},
-		"key name of no certificate": {
+		{
+			name: "KeyNameOfNoCertificate",
 			keyInfo: func(*x509.Certificate) func(*etree.Element) {
 				return func(parent *etree.Element) { parent.CreateElement("ds:KeyName").SetText("somebody else") }
 			},
 			expected: []int{1, 1, 1},
 		},
-		"empty key info": {
+		{
+			name:     "EmptyKeyInfo",
 			keyInfo:  func(*x509.Certificate) func(*etree.Element) { return func(*etree.Element) {} },
 			expected: []int{1, 1, 1},
 		},
-		"no key info": {
+		{
+			name:     "NoKeyInfo",
 			keyInfo:  func(*x509.Certificate) func(*etree.Element) { return nil },
 			expected: []int{1, 1, 1},
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			commonNames := tc.commonNames
 			if commonNames == nil {
 				commonNames = []string{"first", "second", "third"}
@@ -141,24 +156,27 @@ func TestElementDecrypterSelectsKeyByKeyInfo(t *testing.T) {
 func TestElementDecrypterTriesEveryCandidateKey(t *testing.T) {
 	stranger := encryptionTestCertificate(t, encryptionTestKeys()[2], "stranger", nil)
 
-	for name, tc := range map[string]struct {
-		recipient int
-		err       bool
+	testCases := []struct {
+		name     string
+		have     int
+		expected bool
 	}{
-		"the first key decrypts": {recipient: 0},
-		"the last key decrypts":  {recipient: 1},
-		"no key decrypts":        {recipient: -1, err: true},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "TheFirstKeyDecrypts", have: 0},
+		{name: "TheLastKeyDecrypts", have: 1},
+		{name: "NoKeyDecrypts", have: -1, expected: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			decrypter, counters, certs := countedKeys(t, "first", "second")
 
 			cert := stranger
-			if tc.recipient >= 0 {
-				cert = certs[tc.recipient]
+			if tc.have >= 0 {
+				cert = certs[tc.have]
 			}
 
 			nameID, err := decrypter.DecryptNameID(encryptWithKeyInfo(t, cert, nil))
-			if tc.err {
+			if tc.expected {
 				assert.EqualError(t, err, "failed to decrypt key from response: crypto/rsa: decryption error")
 			} else {
 				require.NoError(t, err)
@@ -169,7 +187,7 @@ func TestElementDecrypterTriesEveryCandidateKey(t *testing.T) {
 		})
 	}
 
-	t.Run("certificate of no key", func(t *testing.T) {
+	t.Run("CertificateOfNoKey", func(t *testing.T) {
 		decrypter, counters, _ := countedKeys(t, "first", "second")
 
 		el, err := testElementEncrypter(t, method(aes128GCM)).EncryptNameID(&testEncryptedNameID)

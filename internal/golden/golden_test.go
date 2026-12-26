@@ -26,8 +26,8 @@ func TestPath(t *testing.T) {
 	}{
 		{
 			name:     "ShouldReturnFileOfModuleForPackageWithoutTestdata",
-			have:     "idp_cert.pem",
-			expected: filepath.Join(module, "testdata", "idp_cert.pem"),
+			have:     "keys/idp_cert.pem",
+			expected: filepath.Join(module, "testdata", "keys/idp_cert.pem"),
 		},
 		{
 			name:     "ShouldReturnAbsolutePathAsItIs",
@@ -42,5 +42,5 @@ func TestPath(t *testing.T) {
 		})
 	}
 
-	assert.NotEmpty(t, Get(t, "idp_cert.pem"))
+	assert.NotEmpty(t, Get(t, "keys/idp_cert.pem"))
 }

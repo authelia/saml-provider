@@ -16,26 +16,32 @@ import (
 )
 
 func TestDurationLimits(t *testing.T) {
-	for in, expected := range map[string]time.Duration{
-		"P292Y":                        292 * 365 * 24 * time.Hour,
-		"P293Y":                        math.MaxInt64,
-		"P300Y":                        math.MaxInt64,
-		"-P300Y":                       math.MinInt64,
-		"P99999999999999999999999Y":    math.MaxInt64,
-		"PT99999999999S":               math.MaxInt64,
-		"PT99999999999999999999999.5S": math.MaxInt64,
-		"P292Y300D":                    math.MaxInt64,
-		"PT2562047H47M16.854775807S":   math.MaxInt64,
-		"PT2562047H47M16.854775808S":   math.MaxInt64,
-		"-PT2562047H47M16.854775808S":  math.MinInt64,
-		"PT1.005S":                     time.Second + 5*time.Millisecond,
-		"PT0.9999999999S":              999999999 * time.Nanosecond,
-	} {
-		t.Run(in, func(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected time.Duration
+	}{
+		{name: "P292Y", have: "P292Y", expected: 292 * 365 * 24 * time.Hour},
+		{name: "P293Y", have: "P293Y", expected: math.MaxInt64},
+		{name: "P300Y", have: "P300Y", expected: math.MaxInt64},
+		{name: "NegativeP300Y", have: "-P300Y", expected: math.MinInt64},
+		{name: "P99999999999999999999999Y", have: "P99999999999999999999999Y", expected: math.MaxInt64},
+		{name: "PT99999999999S", have: "PT99999999999S", expected: math.MaxInt64},
+		{name: "OverflowingFractionalSeconds", have: "PT99999999999999999999999.5S", expected: math.MaxInt64},
+		{name: "P292Y300D", have: "P292Y300D", expected: math.MaxInt64},
+		{name: "Maximum", have: "PT2562047H47M16.854775807S", expected: math.MaxInt64},
+		{name: "MaximumPlusOneNanosecond", have: "PT2562047H47M16.854775808S", expected: math.MaxInt64},
+		{name: "Minimum", have: "-PT2562047H47M16.854775808S", expected: math.MinInt64},
+		{name: "LeadingZerosInTheFraction", have: "PT1.005S", expected: time.Second + 5*time.Millisecond},
+		{name: "MoreDigitsThanNanoseconds", have: "PT0.9999999999S", expected: 999999999 * time.Nanosecond},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			var actual Duration
 
-			require.NoError(t, actual.UnmarshalText([]byte(in)))
-			assert.Equal(t, expected, time.Duration(actual))
+			require.NoError(t, actual.UnmarshalText([]byte(tc.have)))
+			assert.Equal(t, tc.expected, time.Duration(actual))
 		})
 	}
 
@@ -92,23 +98,34 @@ func TestEndpointWhiteSpace(t *testing.T) {
 }
 
 func TestMetadataIndexIsRequired(t *testing.T) {
-	for attribute, valid := range map[string]bool{
-		``:                            false,
-		`index=""`:                    false,
-		`index="-1"`:                  false,
-		`index="65536"`:               false,
-		`index="one"`:                 false,
-		`xmlns:x="urn:x" x:index="1"`: false,
-		`index="0"`:                   true,
-		`index="65535"`:               true,
-	} {
-		for element, data := range map[string]string{
-			"AssertionConsumerService":  `<md:AssertionConsumerService ` + attribute + ` Binding="` + HTTPPostBinding + `" Location="https://sp.example.com/acs"/>`,
-			"AttributeConsumingService": `<md:AttributeConsumingService ` + attribute + `><md:ServiceName xml:lang="en">A</md:ServiceName></md:AttributeConsumingService>`,
-		} {
-			t.Run(element+" "+attribute, func(t *testing.T) {
-				err := xml.Unmarshal([]byte(entityMetadata("", spRole("", data))), &EntityDescriptor{})
-				if valid {
+	testCases := []struct {
+		name     string
+		have     string
+		expected bool
+	}{
+		{name: "NoIndex", have: ``, expected: false},
+		{name: "EmptyIndex", have: `index=""`, expected: false},
+		{name: "NegativeIndex", have: `index="-1"`, expected: false},
+		{name: "IndexTooLarge", have: `index="65536"`, expected: false},
+		{name: "IndexNotANumber", have: `index="one"`, expected: false},
+		{name: "IndexOfAnotherNamespace", have: `xmlns:x="urn:x" x:index="1"`, expected: false},
+		{name: "SmallestIndex", have: `index="0"`, expected: true},
+		{name: "LargestIndex", have: `index="65535"`, expected: true},
+	}
+
+	for _, group := range testCases {
+		testCases := []struct {
+			name string
+			have string
+		}{
+			{name: "AssertionConsumerService", have: `<md:AssertionConsumerService ` + group.have + ` Binding="` + HTTPPostBinding + `" Location="https://sp.example.com/acs"/>`},
+			{name: "AttributeConsumingService", have: `<md:AttributeConsumingService ` + group.have + `><md:ServiceName xml:lang="en">A</md:ServiceName></md:AttributeConsumingService>`},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name+"/"+group.name, func(t *testing.T) {
+				err := xml.Unmarshal([]byte(entityMetadata("", spRole("", tc.have))), &EntityDescriptor{})
+				if group.expected {
 					require.NoError(t, err)
 
 					return
@@ -149,15 +166,20 @@ func TestRoleDescriptorType(t *testing.T) {
 		return entityMetadata(attributes, `<md:RoleDescriptor `+role+` `+roleAttributes+`/>`)
 	}
 
-	for name, data := range map[string]string{
-		"declared on the role":       entity("", xsi+` xmlns:r="urn:example:role" xsi:type="r:ServiceType"`),
-		"declared on the entity":     entity(xsi+` xmlns:r="urn:example:role"`, `xsi:type=" r:ServiceType "`),
-		"redeclared on the role":     entity(xsi+` xmlns:r="urn:example:other"`, `xmlns:r="urn:example:role" xsi:type="r:ServiceType"`),
-		"default namespace":          entity(xsi, `xmlns="urn:example:role" xsi:type="ServiceType"`),
-		"default namespace, outside": entity(xsi+` xmlns="urn:example:role"`, `xsi:type="ServiceType"`),
-	} {
-		t.Run(name, func(t *testing.T) {
-			metadata := parseEntity(t, data)
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "DeclaredOnTheRole", have: entity("", xsi+` xmlns:r="urn:example:role" xsi:type="r:ServiceType"`)},
+		{name: "DeclaredOnTheEntity", have: entity(xsi+` xmlns:r="urn:example:role"`, `xsi:type=" r:ServiceType "`)},
+		{name: "RedeclaredOnTheRole", have: entity(xsi+` xmlns:r="urn:example:other"`, `xmlns:r="urn:example:role" xsi:type="r:ServiceType"`)},
+		{name: "DefaultNamespace", have: entity(xsi, `xmlns="urn:example:role" xsi:type="ServiceType"`)},
+		{name: "DefaultNamespaceOutside", have: entity(xsi+` xmlns="urn:example:role"`, `xsi:type="ServiceType"`)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := parseEntity(t, tc.have)
 			require.Len(t, metadata.RoleDescriptors, 1)
 			assert.Equal(t, expected, metadata.RoleDescriptors[0].Type)
 
@@ -168,7 +190,7 @@ func TestRoleDescriptorType(t *testing.T) {
 		})
 	}
 
-	t.Run("declared on a group", func(t *testing.T) {
+	t.Run("DeclaredOnAGroup", func(t *testing.T) {
 		var group EntitiesDescriptor
 
 		require.NoError(t, xml.Unmarshal([]byte(`<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" `+xsi+` xmlns:r="urn:example:role"><EntitiesDescriptor>`+
@@ -176,12 +198,12 @@ func TestRoleDescriptorType(t *testing.T) {
 		assert.Equal(t, expected, group.EntitiesDescriptors[0].EntityDescriptors[0].RoleDescriptors[0].Type)
 	})
 
-	t.Run("undeclared prefix", func(t *testing.T) {
+	t.Run("UndeclaredPrefix", func(t *testing.T) {
 		metadata := parseEntity(t, entity(xsi, `xsi:type="r:ServiceType"`))
 		assert.Equal(t, xml.Name{}, metadata.RoleDescriptors[0].Type)
 	})
 
-	t.Run("none", func(t *testing.T) {
+	t.Run("None", func(t *testing.T) {
 		out, parsed := roundTripEntity(t, parseEntity(t, entity("", "")))
 		assert.NotContains(t, out, "type=")
 		assert.Equal(t, xml.Name{}, parsed.RoleDescriptors[0].Type)

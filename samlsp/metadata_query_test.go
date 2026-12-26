@@ -61,32 +61,35 @@ func TestMetadataQueryAnswers(t *testing.T) {
 	rt := newResolverTest(t)
 	valid := rt.in(24 * time.Hour)
 
-	for name, tc := range map[string]struct {
-		answer string
-		opts   samlidp.ServiceProviderMetadataQueryOptions
-		err    string
+	testCases := []struct {
+		name       string
+		haveAnswer string
+		haveOpts   samlidp.ServiceProviderMetadataQueryOptions
+		expected   string
 	}{
-		"group":                 {answer: signMetadataXML(t, testGroup(valid, sp2, sp1))},
-		"another entity":        {answer: signMetadataXML(t, testSPRoot(sp2, valid)), err: "has no metadata of"},
-		"group of others":       {answer: signMetadataXML(t, testGroup(valid, sp2, sp3)), err: "has no metadata of"},
-		"not signed":            {answer: testSPRoot(sp1, valid), err: "not signed"},
-		"expired":               {answer: signMetadataXML(t, testSPRoot(sp1, rt.in(-time.Hour))), err: "expired"},
-		"no validUntil":         {answer: signMetadataXML(t, testSPRoot(sp1, "")), err: "no validUntil"},
-		"no validUntil, let be": {answer: signMetadataXML(t, testSPRoot(sp1, "")), opts: samlidp.ServiceProviderMetadataQueryOptions{AllowMissingValidUntil: true}},
-		"valid for too long":    {answer: signMetadataXML(t, testSPRoot(sp1, rt.in(15*24*time.Hour))), err: "valid for longer"},
-		"too large":             {answer: signMetadataXML(t, testSPRoot(sp1, valid)), opts: samlidp.ServiceProviderMetadataQueryOptions{MaxSize: 100}, err: "larger than 100"},
-		"not metadata":          {answer: "<html/>", err: "must be an EntityDescriptor"},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "Group", haveAnswer: signMetadataXML(t, testGroup(valid, sp2, sp1))},
+		{name: "AnotherEntity", haveAnswer: signMetadataXML(t, testSPRoot(sp2, valid)), expected: "has no metadata of"},
+		{name: "GroupOfOthers", haveAnswer: signMetadataXML(t, testGroup(valid, sp2, sp3)), expected: "has no metadata of"},
+		{name: "NotSigned", haveAnswer: testSPRoot(sp1, valid), expected: "not signed"},
+		{name: "Expired", haveAnswer: signMetadataXML(t, testSPRoot(sp1, rt.in(-time.Hour))), expected: "expired"},
+		{name: "NoValidUntil", haveAnswer: signMetadataXML(t, testSPRoot(sp1, "")), expected: "no validUntil"},
+		{name: "NoValidUntilLetBe", haveAnswer: signMetadataXML(t, testSPRoot(sp1, "")), haveOpts: samlidp.ServiceProviderMetadataQueryOptions{AllowMissingValidUntil: true}},
+		{name: "ValidForTooLong", haveAnswer: signMetadataXML(t, testSPRoot(sp1, rt.in(15*24*time.Hour))), expected: "valid for longer"},
+		{name: "TooLarge", haveAnswer: signMetadataXML(t, testSPRoot(sp1, valid)), haveOpts: samlidp.ServiceProviderMetadataQueryOptions{MaxSize: 100}, expected: "larger than 100"},
+		{name: "NotMetadata", haveAnswer: "<html/>", expected: "must be an EntityDescriptor"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			var events []saml.Event
 
-			tc.opts.Observer = saml.ObserverFunc(func(_ context.Context, event saml.Event) { events = append(events, event) })
+			tc.haveOpts.Observer = saml.ObserverFunc(func(_ context.Context, event saml.Event) { events = append(events, event) })
 
 			s := newMetadataResponder(t, false)
-			s.answers[sp1Path] = tc.answer
-			q := rt.query(s, tc.opts)
+			s.answers[sp1Path] = tc.haveAnswer
+			q := rt.query(s, tc.haveOpts)
 
-			if tc.err == "" {
+			if tc.expected == "" {
 				queryServes(t, q, sp1)
 				assert.Empty(t, events)
 
@@ -95,7 +98,7 @@ func TestMetadataQueryAnswers(t *testing.T) {
 
 			for range 2 {
 				_, err := q.GetServiceProvider(context.Background(), sp1)
-				assert.ErrorContains(t, err, tc.err)
+				assert.ErrorContains(t, err, tc.expected)
 				assert.NotErrorIs(t, err, os.ErrNotExist)
 			}
 
@@ -113,7 +116,7 @@ func TestMetadataQueryNotFound(t *testing.T) {
 	rt := newResolverTest(t)
 	s := newMetadataResponder(t, false)
 	q := rt.query(s, samlidp.ServiceProviderMetadataQueryOptions{
-		Observer: saml.ObserverFunc(func(context.Context, saml.Event) { t.Error("an unknown entity is not a failure") }),
+		Observer: saml.ObserverFunc(func(context.Context, saml.Event) { assert.Fail(t, "an unknown entity is not a failure") }),
 	})
 
 	queryNotExist(t, q, sp1)
@@ -158,11 +161,16 @@ func TestMetadataQueryFilter(t *testing.T) {
 }
 
 func TestMetadataQueryServesWhatItHasOnFailure(t *testing.T) {
-	for name, fail := range map[string]func(s *metadataResponder, t *testing.T){
-		"status":         func(s *metadataResponder, _ *testing.T) { s.status = http.StatusInternalServerError },
-		"another entity": func(s *metadataResponder, t *testing.T) { s.answers[sp1Path] = signMetadataXML(t, testSPRoot(sp2, "")) },
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(s *metadataResponder, t *testing.T)
+	}{
+		{name: "Status", have: func(s *metadataResponder, _ *testing.T) { s.status = http.StatusInternalServerError }},
+		{name: "AnotherEntity", have: func(s *metadataResponder, t *testing.T) { s.answers[sp1Path] = signMetadataXML(t, testSPRoot(sp2, "")) }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			rt := newResolverTest(t)
 			s := newMetadataResponder(t, false)
 			s.answers[sp1Path] = signMetadataXML(t, testSPRoot(sp1, rt.in(24*time.Hour)+` cacheDuration="PT1H"`))
@@ -170,7 +178,7 @@ func TestMetadataQueryServesWhatItHasOnFailure(t *testing.T) {
 			q := rt.query(s, samlidp.ServiceProviderMetadataQueryOptions{AllowMissingValidUntil: true})
 			queryServes(t, q, sp1)
 
-			s.set(func() { fail(s, t) })
+			s.set(func() { tc.have(s, t) })
 			rt.clock.Advance(time.Hour)
 			queryServes(t, q, sp1)
 			queryServes(t, q, sp1)
@@ -250,29 +258,49 @@ func TestNewServiceProviderMetadataQueryRefusesOptions(t *testing.T) {
 	rt := newResolverTest(t)
 	withPassword := (&url.URL{Scheme: "https", User: url.UserPassword("u", t.Name()), Host: "mdq.example.org"}).String()
 
-	for name, tc := range map[string]struct {
-		opts samlidp.ServiceProviderMetadataQueryOptions
-		err  string
+	testCases := []struct {
+		name     string
+		have     samlidp.ServiceProviderMetadataQueryOptions
+		expected string
 	}{
-		"no URL":          {samlidp.ServiceProviderMetadataQueryOptions{Verifier: rt.verifier}, "end with a slash"},
-		"no slash":        {samlidp.ServiceProviderMetadataQueryOptions{URL: withPassword, Verifier: rt.verifier}, "https://u:xxxxx@mdq.example.org must end with a slash"},
-		"query":           {samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/?a=b", Verifier: rt.verifier}, "no query"},
-		"empty query":     {samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/?", Verifier: rt.verifier}, "no query"},
-		"fragment":        {samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/#", Verifier: rt.verifier}, "fragment"},
-		"scheme":          {samlidp.ServiceProviderMetadataQueryOptions{URL: "ftp://mdq.example.org/", Verifier: rt.verifier}, "http or https"},
-		"no verifier":     {samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/"}, "must have a Verifier"},
-		"unsigned http":   {samlidp.ServiceProviderMetadataQueryOptions{URL: "http://mdq.example.org/", AllowUnsigned: true}, "must be an https URL"},
-		"negative":        {samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: rt.verifier, MaxEntities: -1}, "negative"},
-		"negative size":   {samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: rt.verifier, MaxSize: -1}, "negative"},
-		"no certificates": {samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: &saml.MetadataVerifier{Clock: testClock{}}}, "no certificates"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			q, err := samlidp.NewServiceProviderMetadataQuery(tc.opts)
+		{"NoURL", samlidp.ServiceProviderMetadataQueryOptions{Verifier: rt.verifier}, "end with a slash"},
+		{"NoSlash", samlidp.ServiceProviderMetadataQueryOptions{URL: withPassword, Verifier: rt.verifier}, "https://u:xxxxx@mdq.example.org must end with a slash"},
+		{"Query", samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/?a=b", Verifier: rt.verifier}, "no query"},
+		{"EmptyQuery", samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/?", Verifier: rt.verifier}, "no query"},
+		{"Fragment", samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/#", Verifier: rt.verifier}, "fragment"},
+		{"Scheme", samlidp.ServiceProviderMetadataQueryOptions{URL: "ftp://mdq.example.org/", Verifier: rt.verifier}, "http or https"},
+		{"NoVerifier", samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/"}, "must have a Verifier"},
+		{"UnsignedHTTP", samlidp.ServiceProviderMetadataQueryOptions{URL: "http://mdq.example.org/", AllowUnsigned: true}, "must be an https URL"},
+		{"Negative", samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: rt.verifier, MaxEntities: -1}, "negative"},
+		{"NegativeSize", samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: rt.verifier, MaxSize: -1}, "negative"},
+		{"NoCertificates", samlidp.ServiceProviderMetadataQueryOptions{URL: "https://mdq.example.org/", Verifier: &saml.MetadataVerifier{Clock: testClock{}}}, "no certificates"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			q, err := samlidp.NewServiceProviderMetadataQuery(tc.have)
 			assert.Nil(t, q)
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 			assert.False(t, errors.Is(err, os.ErrNotExist))
 		})
 	}
+}
+
+func TestMetadataQueryCacheDurationOfZero(t *testing.T) {
+	rt := newResolverTest(t)
+	s := newMetadataResponder(t, false)
+	s.answers[sp1Path] = signMetadataXML(t, testSPRoot(sp1, rt.in(24*time.Hour)+` cacheDuration="PT0S"`))
+
+	q := rt.query(s, samlidp.ServiceProviderMetadataQueryOptions{})
+	queryServes(t, q, sp1)
+
+	rt.clock.Advance(saml.DefaultMetadataMinRefreshInterval - time.Second)
+	queryServes(t, q, sp1)
+	assert.Equal(t, 1, s.count())
+
+	rt.clock.Advance(time.Second)
+	queryServes(t, q, sp1)
+	assert.Equal(t, 2, s.count())
 }
 
 type metadataResponder struct {
@@ -387,22 +415,4 @@ func queryNotExist(t *testing.T, q *samlidp.ServiceProviderMetadataQuery, entity
 	metadata, err := q.GetServiceProvider(context.Background(), entityID)
 	assert.Nil(t, metadata)
 	assert.ErrorIs(t, err, os.ErrNotExist)
-}
-
-// A cacheDuration of zero asks for no caching, which the minimum interval limits.
-func TestMetadataQueryCacheDurationOfZero(t *testing.T) {
-	rt := newResolverTest(t)
-	s := newMetadataResponder(t, false)
-	s.answers[sp1Path] = signMetadataXML(t, testSPRoot(sp1, rt.in(24*time.Hour)+` cacheDuration="PT0S"`))
-
-	q := rt.query(s, samlidp.ServiceProviderMetadataQueryOptions{})
-	queryServes(t, q, sp1)
-
-	rt.clock.Advance(saml.DefaultMetadataMinRefreshInterval - time.Second)
-	queryServes(t, q, sp1)
-	assert.Equal(t, 1, s.count())
-
-	rt.clock.Advance(time.Second)
-	queryServes(t, q, sp1)
-	assert.Equal(t, 2, s.count())
 }

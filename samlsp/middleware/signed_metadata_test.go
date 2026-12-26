@@ -19,8 +19,13 @@ import (
 )
 
 func TestServeMetadataIsSigned(t *testing.T) {
-	for name, unsigned := range map[string]bool{"signed requests": false, "unsigned requests": true} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have bool
+	}{{name: "SignedRequests", have: false}, {name: "UnsignedRequests", have: true}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			pair := newEncryptionPair(t)
 
 			m, err := New(Options{
@@ -28,7 +33,7 @@ func TestServeMetadataIsSigned(t *testing.T) {
 				Key:         pair.Key.(crypto.Signer),
 				Certificate: pair.Certificate,
 
-				SendUnsignedAuthnRequests: unsigned,
+				SendUnsignedAuthnRequests: tc.have,
 			})
 			require.NoError(t, err)
 

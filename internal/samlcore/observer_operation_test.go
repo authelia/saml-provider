@@ -17,6 +17,86 @@ import (
 	"authelia.com/provider/saml"
 )
 
+func TestOperationResult(t *testing.T) {
+	cause := errors.New("cause")
+	failed := &saml.StatusError{ErrorField: "failed"}
+
+	testCases := []struct {
+		name        string
+		haveEvents  []saml.Event
+		expectedErr error
+		havePanics  bool
+		expected    saml.OperationResult
+	}{
+		{name: "Nothing"},
+		{name: "ReturnedError", expectedErr: cause, expected: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: cause}},
+		{name: "Success", haveEvents: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeSuccess}}, expected: saml.OperationResult{Outcome: saml.OutcomeSuccess}},
+		{name: "AnotherKind", haveEvents: []saml.Event{{Kind: saml.EventStore, Outcome: saml.OutcomeWarning, Err: failed}}},
+		{name: "TheEventSaysWhy", haveEvents: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeFailure, Err: failed}}, expectedErr: cause, expected: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: failed}},
+		{name: "TheLastEvent", haveEvents: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeSuccess}, {Kind: saml.EventLogout, Outcome: saml.OutcomeWarning, Err: failed}},
+			expected: saml.OperationResult{Outcome: saml.OutcomeWarning, Err: failed}},
+		{name: "Panic", havePanics: true, expected: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: saml.ErrOperationPanicked}},
+		{name: "PanicAfterAnEvent", haveEvents: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeSuccess}}, havePanics: true, expected: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: saml.ErrOperationPanicked}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &operationRecorder{}
+
+			do := func() error {
+				return Operate(t.Context(), recorder, saml.Operation{Kind: saml.EventLogout}, func(ctx context.Context) error {
+					for _, event := range tc.haveEvents {
+						Observe(ctx, recorder, nil, event)
+					}
+
+					if tc.havePanics {
+						panic(http.ErrAbortHandler)
+					}
+
+					return tc.expectedErr
+				})
+			}
+
+			if tc.havePanics {
+				assert.PanicsWithValue(t, http.ErrAbortHandler, func() { _ = do() }, "the panic goes on")
+			} else {
+				assert.Equal(t, tc.expectedErr, do())
+			}
+
+			result := recorder.only(t).results[0]
+			assert.Equal(t, tc.expected.Outcome, result.Outcome)
+			assert.Equal(t, tc.expected.Err, result.Err)
+
+			var last *saml.Event
+
+			for i := range tc.haveEvents {
+				if tc.haveEvents[i].Kind == saml.EventLogout {
+					last = &recorder.operations[0].events[i]
+				}
+			}
+
+			assert.Equal(t, last, result.Event)
+		})
+	}
+}
+
+func TestObservers(t *testing.T) {
+	var order []string
+
+	named := func(name string) saml.Observer { return &orderObserver{name: name, order: &order} }
+
+	observers := saml.Observers{named("a"), nil, named("b")}
+
+	require.NoError(t, Operate(t.Context(), observers, saml.Operation{Kind: saml.EventSSO}, func(ctx context.Context) error {
+		assert.Equal(t, "b", ctx.Value(operationKeyType{}))
+		Observe(ctx, observers, nil, saml.Event{Kind: saml.EventSSO, Outcome: saml.OutcomeSuccess})
+
+		return nil
+	}))
+
+	assert.Equal(t, []string{"start a", "start b after a", "observe a", "observe b", "end b success", "end a success"}, order)
+}
+
 type operationKeyType struct{}
 
 type recordedOperation struct {
@@ -26,7 +106,6 @@ type recordedOperation struct {
 	events  []saml.Event
 }
 
-// operationRecorder records the operations and, for each, the events that were observed with its context.
 type operationRecorder struct {
 	mu         sync.Mutex
 	operations []*recordedOperation
@@ -70,83 +149,6 @@ func (o *operationRecorder) only(t *testing.T) *recordedOperation {
 	assert.Empty(t, o.stray)
 
 	return o.operations[0]
-}
-
-func TestOperationResult(t *testing.T) {
-	cause := errors.New("cause")
-	failed := &saml.StatusError{ErrorField: "failed"}
-
-	for name, tc := range map[string]struct {
-		events []saml.Event
-		err    error
-		panics bool
-		want   saml.OperationResult
-	}{
-		"nothing":            {},
-		"returned error":     {err: cause, want: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: cause}},
-		"success":            {events: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeSuccess}}, want: saml.OperationResult{Outcome: saml.OutcomeSuccess}},
-		"another kind":       {events: []saml.Event{{Kind: saml.EventStore, Outcome: saml.OutcomeWarning, Err: failed}}},
-		"the event says why": {events: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeFailure, Err: failed}}, err: cause, want: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: failed}},
-		"the last event": {events: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeSuccess}, {Kind: saml.EventLogout, Outcome: saml.OutcomeWarning, Err: failed}},
-			want: saml.OperationResult{Outcome: saml.OutcomeWarning, Err: failed}},
-		"panic":                {panics: true, want: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: saml.ErrOperationPanicked}},
-		"panic after an event": {events: []saml.Event{{Kind: saml.EventLogout, Outcome: saml.OutcomeSuccess}}, panics: true, want: saml.OperationResult{Outcome: saml.OutcomeFailure, Err: saml.ErrOperationPanicked}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			recorder := &operationRecorder{}
-
-			do := func() error {
-				return Operate(t.Context(), recorder, saml.Operation{Kind: saml.EventLogout}, func(ctx context.Context) error {
-					for _, event := range tc.events {
-						Observe(ctx, recorder, nil, event)
-					}
-
-					if tc.panics {
-						panic(http.ErrAbortHandler)
-					}
-
-					return tc.err
-				})
-			}
-
-			if tc.panics {
-				assert.PanicsWithValue(t, http.ErrAbortHandler, func() { _ = do() }, "the panic goes on")
-			} else {
-				assert.Equal(t, tc.err, do())
-			}
-
-			result := recorder.only(t).results[0]
-			assert.Equal(t, tc.want.Outcome, result.Outcome)
-			assert.Equal(t, tc.want.Err, result.Err)
-
-			var last *saml.Event
-
-			for i := range tc.events {
-				if tc.events[i].Kind == saml.EventLogout {
-					last = &recorder.operations[0].events[i]
-				}
-			}
-
-			assert.Equal(t, last, result.Event)
-		})
-	}
-}
-
-func TestObservers(t *testing.T) {
-	var order []string
-
-	named := func(name string) saml.Observer { return &orderObserver{name: name, order: &order} }
-
-	observers := saml.Observers{named("a"), nil, named("b")}
-
-	require.NoError(t, Operate(t.Context(), observers, saml.Operation{Kind: saml.EventSSO}, func(ctx context.Context) error {
-		assert.Equal(t, "b", ctx.Value(operationKeyType{}))
-		Observe(ctx, observers, nil, saml.Event{Kind: saml.EventSSO, Outcome: saml.OutcomeSuccess})
-
-		return nil
-	}))
-
-	assert.Equal(t, []string{"start a", "start b after a", "observe a", "observe b", "end b success", "end a success"}, order)
 }
 
 type orderObserver struct {

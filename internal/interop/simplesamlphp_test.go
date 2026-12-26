@@ -299,37 +299,37 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 
 func TestInteropLiveSimpleSAMLphpIDPLogout(t *testing.T) {
 	testCases := []struct {
-		name    string
-		binding string
-		idp     map[string]any
-		fail    bool
-		status  string
-		refused error
+		name            string
+		haveBinding     string
+		haveIDP         map[string]any
+		expectedFail    bool
+		expectedStatus  string
+		expectedRefused error
 	}{
-		{name: "ShouldPropagateWithRedirect", binding: saml.HTTPRedirectBinding},
-		{name: "ShouldPropagateWithPost", binding: saml.HTTPPostBinding},
-		{name: "ShouldSendRedirectToSOAPEndpoint", binding: saml.SOAPBinding},
-		{name: "ShouldPropagateEncryptedNameID", binding: saml.HTTPRedirectBinding, idp: map[string]any{"nameid.encryption": true}},
-		{name: "ShouldReportPartialLogout", binding: saml.HTTPRedirectBinding, fail: true, status: saml.StatusPartialLogout},
+		{name: "ShouldPropagateWithRedirect", haveBinding: saml.HTTPRedirectBinding},
+		{name: "ShouldPropagateWithPost", haveBinding: saml.HTTPPostBinding},
+		{name: "ShouldSendRedirectToSOAPEndpoint", haveBinding: saml.SOAPBinding},
+		{name: "ShouldPropagateEncryptedNameID", haveBinding: saml.HTTPRedirectBinding, haveIDP: map[string]any{"nameid.encryption": true}},
+		{name: "ShouldReportPartialLogout", haveBinding: saml.HTTPRedirectBinding, expectedFail: true, expectedStatus: saml.StatusPartialLogout},
 		{
 			// SAMLProf §4.4.4.1.
-			name: "ShouldRefuseUnsigned", binding: saml.HTTPRedirectBinding, idp: map[string]any{"sign.logout": nil}, refused: saml.ErrSignatureRequired,
+			name: "ShouldRefuseUnsigned", haveBinding: saml.HTTPRedirectBinding, haveIDP: map[string]any{"sign.logout": nil}, expectedRefused: saml.ErrSignatureRequired,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newSimpleSAMLphp(t)
-			maps.Copy(s.idp, tc.idp)
+			maps.Copy(s.idp, tc.haveIDP)
 
 			one, two := newLiveSP(t, "one", s.idpMetadata(t)), newLiveSP(t, "two", s.idpMetadata(t))
-			one.config().LogoutBindings = []string{tc.binding}
+			one.config().LogoutBindings = []string{tc.haveBinding}
 
 			s.addSP(t, one, nil)
 			s.addSP(t, two, nil)
 
 			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.fail && r.URL.Host == one.config().SloURL.Host && r.URL.Path == one.config().SloURL.Path {
+				if tc.expectedFail && r.URL.Host == one.config().SloURL.Host && r.URL.Path == one.config().SloURL.Path {
 					_, err := one.HandleLogoutRequest(w, r, func(*saml.LogoutRequest) error { return assert.AnError })
 					assert.ErrorIs(t, err, assert.AnError)
 
@@ -348,14 +348,14 @@ func TestInteropLiveSimpleSAMLphpIDPLogout(t *testing.T) {
 			two.logout(b, saml.HTTPRedirectBinding)
 			b.settle(t, nil)
 
-			if tc.refused != nil {
-				require.ErrorIs(t, one.logoutErr, tc.refused)
+			if tc.expectedRefused != nil {
+				require.ErrorIs(t, one.logoutErr, tc.expectedRefused)
 				assert.False(t, two.answered)
 
 				return
 			}
 
-			if tc.status == saml.StatusPartialLogout {
+			if tc.expectedStatus == saml.StatusPartialLogout {
 				require.ErrorIs(t, two.logoutErr, saml.ErrPartialLogout)
 			} else {
 				two.requireLogout(b)
@@ -364,9 +364,9 @@ func TestInteropLiveSimpleSAMLphpIDPLogout(t *testing.T) {
 			status := simpleSAMLphpLogoutStatus(t, b)
 			require.Equal(t, saml.StatusSuccess, status.StatusCode.Value)
 
-			if tc.status != "" {
+			if tc.expectedStatus != "" {
 				require.NotNil(t, status.StatusCode.StatusCode)
-				assert.Equal(t, tc.status, status.StatusCode.StatusCode.Value)
+				assert.Equal(t, tc.expectedStatus, status.StatusCode.StatusCode.Value)
 
 				return
 			}
@@ -412,56 +412,56 @@ func TestInteropLiveSimpleSAMLphpSP(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name      string
-		source    map[string]any
-		remote    map[string]any
-		options   string
-		configure func(t *testing.T, idp *liveIDP)
-		format    saml.NameIDFormat
-		refused   string
-		failure   string
-		long      bool
-		logoutErr string
+		name              string
+		haveSource        map[string]any
+		haveRemote        map[string]any
+		haveOptions       string
+		haveConfigure     func(t *testing.T, idp *liveIDP)
+		expectedFormat    saml.NameIDFormat
+		expectedRefused   string
+		expectedFailure   string
+		expectedLong      bool
+		expectedLogoutErr string
 	}{
 		{name: "ShouldLogInWithRedirect"},
-		{name: "ShouldLogInWithPost", remote: map[string]any{"SingleSignOnService": post("sso"), "SingleLogoutService": post("slo")}},
-		{name: "ShouldGetEmail", source: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.EmailAddressNameIDFormat), "AllowCreate": true}}, format: saml.EmailAddressNameIDFormat},
-		{name: "ShouldGetPersistent", source: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.PersistentNameIDFormat), "AllowCreate": true}}, format: saml.PersistentNameIDFormat},
-		{name: "ShouldGetTransient", source: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.TransientNameIDFormat)}}, format: saml.TransientNameIDFormat},
-		{name: "ShouldGetUnspecified", source: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.UnspecifiedNameIDFormat)}}},
-		{name: "ShouldSendNoNameIDPolicy", source: map[string]any{"NameIDPolicy": []any{}}},
-		{name: "ShouldGetEncryptedNameID", source: map[string]any{"nameid.encryption": true, "NameIDPolicy": map[string]any{"Format": string(saml.EncryptedNameIDFormat), "AllowCreate": true}}, configure: func(t *testing.T, idp *liveIDP) {
+		{name: "ShouldLogInWithPost", haveRemote: map[string]any{"SingleSignOnService": post("sso"), "SingleLogoutService": post("slo")}},
+		{name: "ShouldGetEmail", haveSource: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.EmailAddressNameIDFormat), "AllowCreate": true}}, expectedFormat: saml.EmailAddressNameIDFormat},
+		{name: "ShouldGetPersistent", haveSource: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.PersistentNameIDFormat), "AllowCreate": true}}, expectedFormat: saml.PersistentNameIDFormat},
+		{name: "ShouldGetTransient", haveSource: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.TransientNameIDFormat)}}, expectedFormat: saml.TransientNameIDFormat},
+		{name: "ShouldGetUnspecified", haveSource: map[string]any{"NameIDPolicy": map[string]any{"Format": string(saml.UnspecifiedNameIDFormat)}}},
+		{name: "ShouldSendNoNameIDPolicy", haveSource: map[string]any{"NameIDPolicy": []any{}}},
+		{name: "ShouldGetEncryptedNameID", haveSource: map[string]any{"nameid.encryption": true, "NameIDPolicy": map[string]any{"Format": string(saml.EncryptedNameIDFormat), "AllowCreate": true}}, haveConfigure: func(t *testing.T, idp *liveIDP) {
 			key, certificate := interopKey(t, "idp-rsa")
 			idp.config.EncryptionKey, idp.config.EncryptionCertificate = key, certificate
 		}},
-		{name: "ShouldRequireEncryptedAssertion", source: map[string]any{"assertion.encryption": true}},
-		{name: "ShouldWantAssertionsSigned", source: map[string]any{"WantAssertionsSigned": true}},
-		{name: "ShouldAcceptRSASHA512", source: map[string]any{"signature.algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"}},
-		{name: "ShouldRefuseRSASHA1", source: map[string]any{"signature.algorithm": "http://www.w3.org/2000/09/xmldsig#rsa-sha1"}, refused: "rsa-sha1"},
-		{name: "ShouldForceAuthn", options: `{"ForceAuthn": true}`},
-		{name: "ShouldRequestAuthnContext", source: map[string]any{"AuthnContextClassRef": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"}},
-		{name: "ShouldSendScoping", source: map[string]any{"ProxyCount": 2, "IDPList": []string{"https://idp.example.com/saml/metadata"}}},
-		{name: "ShouldSendACSIndex", source: map[string]any{"AssertionConsumerServiceIndex": 0}},
-		{name: "ShouldUseArtifactByIndex", source: map[string]any{"AssertionConsumerServiceIndex": 1}, configure: artifact},
-		{name: "ShouldFailWithArtifactProtocolBinding", source: map[string]any{"ProtocolBinding": saml.HTTPArtifactBinding}, configure: artifact, failure: "Could not find a supported SingleSignOnService endpoint"},
-		{name: "ShouldSendPassive", options: `{"isPassive": true}`, configure: func(_ *testing.T, idp *liveIDP) { idp.sessions.session = nil }, failure: "NoPassive"},
+		{name: "ShouldRequireEncryptedAssertion", haveSource: map[string]any{"assertion.encryption": true}},
+		{name: "ShouldWantAssertionsSigned", haveSource: map[string]any{"WantAssertionsSigned": true}},
+		{name: "ShouldAcceptRSASHA512", haveSource: map[string]any{"signature.algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"}},
+		{name: "ShouldRefuseRSASHA1", haveSource: map[string]any{"signature.algorithm": "http://www.w3.org/2000/09/xmldsig#rsa-sha1"}, expectedRefused: "rsa-sha1"},
+		{name: "ShouldForceAuthn", haveOptions: `{"ForceAuthn": true}`},
+		{name: "ShouldRequestAuthnContext", haveSource: map[string]any{"AuthnContextClassRef": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"}},
+		{name: "ShouldSendScoping", haveSource: map[string]any{"ProxyCount": 2, "IDPList": []string{"https://idp.example.com/saml/metadata"}}},
+		{name: "ShouldSendACSIndex", haveSource: map[string]any{"AssertionConsumerServiceIndex": 0}},
+		{name: "ShouldUseArtifactByIndex", haveSource: map[string]any{"AssertionConsumerServiceIndex": 1}, haveConfigure: artifact},
+		{name: "ShouldFailWithArtifactProtocolBinding", haveSource: map[string]any{"ProtocolBinding": saml.HTTPArtifactBinding}, haveConfigure: artifact, expectedFailure: "Could not find a supported SingleSignOnService endpoint"},
+		{name: "ShouldSendPassive", haveOptions: `{"isPassive": true}`, haveConfigure: func(_ *testing.T, idp *liveIDP) { idp.sessions.session = nil }, expectedFailure: "NoPassive"},
 		{
 			// SAMLBind §3.4.3.
-			name: "ShouldSendLongRelayState", options: `{"ReturnTo": "RETURN"}`, long: true,
+			name: "ShouldSendLongRelayState", haveOptions: `{"ReturnTo": "RETURN"}`, expectedLong: true,
 		},
-		{name: "ShouldAcceptOnlyResponseSigned", configure: issue(samlidp.ServiceProviderIssuance{Sign: saml.SignResponse})},
-		{name: "ShouldAcceptOnlyAssertionSigned", configure: issue(samlidp.ServiceProviderIssuance{Sign: saml.SignAssertion})},
-		{name: "ShouldDecryptCBC", configure: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"})},
-		{name: "ShouldDecryptGCM", configure: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2009/xmlenc11#aes256-gcm"})},
-		{name: "ShouldFailWithECDSA", failure: "Unable to validate certificate signature", configure: func(t *testing.T, idp *liveIDP) {
+		{name: "ShouldAcceptOnlyResponseSigned", haveConfigure: issue(samlidp.ServiceProviderIssuance{Sign: saml.SignResponse})},
+		{name: "ShouldAcceptOnlyAssertionSigned", haveConfigure: issue(samlidp.ServiceProviderIssuance{Sign: saml.SignAssertion})},
+		{name: "ShouldDecryptCBC", haveConfigure: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"})},
+		{name: "ShouldDecryptGCM", haveConfigure: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2009/xmlenc11#aes256-gcm"})},
+		{name: "ShouldFailWithECDSA", expectedFailure: "Unable to validate certificate signature", haveConfigure: func(t *testing.T, idp *liveIDP) {
 			key, certificate := interopKey(t, "idp-ec")
 			idp.config.SigningKeys = []saml.SigningKey{{ID: "ec", Signer: key, Certificate: certificate}}
 		}},
 		{
 			// SAMLProf §4.4.3.1.
-			name: "ShouldNotSignByDefault", source: map[string]any{"sign.authnrequest": nil, "sign.logout": nil}, logoutErr: "request is not signed",
+			name: "ShouldNotSignByDefault", haveSource: map[string]any{"sign.authnrequest": nil, "sign.logout": nil}, expectedLogoutErr: "request is not signed",
 		},
-		{name: "ShouldAllowUnsignedLogout", source: map[string]any{"sign.logout": nil}, configure: func(_ *testing.T, idp *liveIDP) {
+		{name: "ShouldAllowUnsignedLogout", haveSource: map[string]any{"sign.logout": nil}, haveConfigure: func(_ *testing.T, idp *liveIDP) {
 			idp.config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{simpleSAMLphpEntityID + ":sp"}
 		}},
 	}
@@ -471,13 +471,13 @@ func TestInteropLiveSimpleSAMLphpSP(t *testing.T) {
 			s := newSimpleSAMLphp(t)
 			idp := newLiveIDP(t, "alice")
 
-			if tc.configure != nil {
-				tc.configure(t, idp)
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(t, idp)
 			}
 
-			s.addIDP(t, idp, tc.source, tc.remote)
+			s.addIDP(t, idp, tc.haveSource, tc.haveRemote)
 
-			options := strings.ReplaceAll(cmp.Or(tc.options, "{}"), "RETURN", s.base+"/interop.php?show=sp&page="+strings.Repeat("a", 80))
+			options := strings.ReplaceAll(cmp.Or(tc.haveOptions, "{}"), "RETURN", s.base+"/interop.php?show=sp&page="+strings.Repeat("a", 80))
 
 			var relayState string
 
@@ -491,20 +491,20 @@ func TestInteropLiveSimpleSAMLphpSP(t *testing.T) {
 			b.get(t, s.base+"/interop.php?"+url.Values{"login": {"sp"}, "options": {options}}.Encode())
 			b.settle(t, nil)
 
-			if tc.failure != "" {
-				require.Contains(t, b.body, tc.failure, b.where())
+			if tc.expectedFailure != "" {
+				require.Contains(t, b.body, tc.expectedFailure, b.where())
 
 				return
 			}
 
-			if tc.refused != "" {
-				require.Contains(t, strings.Join(idp.errs, "\n"), tc.refused)
+			if tc.expectedRefused != "" {
+				require.Contains(t, strings.Join(idp.errs, "\n"), tc.expectedRefused)
 
 				return
 			}
 
 			require.Empty(t, idp.errs)
-			assert.Equal(t, tc.long, len(relayState) > saml.MaxRelayStateLength)
+			assert.Equal(t, tc.expectedLong, len(relayState) > saml.MaxRelayStateLength)
 
 			var user simpleSAMLphpUser
 
@@ -512,15 +512,15 @@ func TestInteropLiveSimpleSAMLphpSP(t *testing.T) {
 			assert.True(t, user.Authenticated)
 			assert.Equal(t, []string{"alice@example.com"}, user.Attributes[saml.MailAttributeName])
 
-			if tc.format != "" {
-				assert.Equal(t, string(tc.format), user.Format)
+			if tc.expectedFormat != "" {
+				assert.Equal(t, string(tc.expectedFormat), user.Format)
 			}
 
 			b.get(t, s.base+"/interop.php?logout=sp")
 			b.settle(t, nil)
 
-			if tc.logoutErr != "" {
-				require.Contains(t, idp.errs[0], tc.logoutErr)
+			if tc.expectedLogoutErr != "" {
+				require.Contains(t, idp.errs[0], tc.expectedLogoutErr)
 				assert.Zero(t, idp.sessions.terminated)
 
 				return

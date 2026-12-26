@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/beevik/etree"
 
@@ -200,13 +201,7 @@ func SoapHeaderMustBeUnderstood(header *etree.Element, understood []xml.Name) bo
 
 	name := xml.Name{Space: header.NamespaceURI(), Local: header.Tag}
 
-	for _, u := range understood {
-		if u == name {
-			return false
-		}
-	}
-
-	return true
+	return !slices.Contains(understood, name)
 }
 
 // SoapHeaderAttr returns the value of the attribute of the SOAP envelope namespace named local of a header block.

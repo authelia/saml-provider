@@ -211,8 +211,8 @@ func TestMessageObserverSeesAResponseOnlyWhenItIsPublished(t *testing.T) {
 
 func TestMessageObserverSeesTheAssertionOfAQueryInPlaintext(t *testing.T) {
 	testCases := []struct {
-		name  string
-		query func(f *queryFixture) *queryResponse
+		name string
+		have func(f *queryFixture) *queryResponse
 	}{
 		{"AttributeQuery", func(f *queryFixture) *queryResponse { return f.queryAttributes(t, f.attributeQuery()) }},
 		{"AuthnQuery", func(f *queryFixture) *queryResponse { return f.queryAuthn(t, f.authnQuery()) }},
@@ -226,7 +226,7 @@ func TestMessageObserverSeesTheAssertionOfAQueryInPlaintext(t *testing.T) {
 			recorder := &messageRecorder{}
 			f.test.Config().MessageObserver = recorder
 
-			response := tc.query(f)
+			response := tc.have(f)
 			assertQueryStatus(t, response, saml.StatusSuccess, "")
 			require.Len(t, response.Assertions, 1)
 			require.Equal(t, response.Encrypted, 1)
@@ -264,9 +264,9 @@ func TestPlaintextAssertionIsOnlyForAResponseThatCarriesOne(t *testing.T) {
 
 func TestMessageHeader(t *testing.T) {
 	testCases := []struct {
-		name                                   string
-		message                                string
-		element, id, inResponseTo, issuerValue string
+		name                                                               string
+		haveMessage                                                        string
+		expectedElement, expectedID, expectedInResponseTo, haveIssuerValue string
 	}{
 		{"Request", `<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-1"><saml:Issuer> https://sp.example.com </saml:Issuer></samlp:LogoutRequest>`, "LogoutRequest", "id-1", "", "https://sp.example.com"},
 		{"Response", `<Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-2" InResponseTo="id-1"><Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">https://sp.example.com</Issuer></Response>`, "Response", "id-2", "id-1", "https://sp.example.com"},
@@ -281,8 +281,8 @@ func TestMessageHeader(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			element, id, inResponseTo, issuer := messageHeader([]byte(tc.message))
-			assert.Equal(t, []string{element, id, inResponseTo, issuer}, []string{tc.element, tc.id, tc.inResponseTo, tc.issuerValue})
+			element, id, inResponseTo, issuer := messageHeader([]byte(tc.haveMessage))
+			assert.Equal(t, []string{element, id, inResponseTo, issuer}, []string{tc.expectedElement, tc.expectedID, tc.expectedInResponseTo, tc.haveIssuerValue})
 		})
 	}
 }

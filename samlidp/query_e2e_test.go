@@ -37,7 +37,7 @@ func TestQueryEndToEnd(t *testing.T) {
 
 	subject := &saml.Subject{NameID: issued.Subject.NameID}
 
-	t.Run("AssertionIDRequest returns the assertion of single sign-on", func(t *testing.T) {
+	t.Run("AssertionIDRequestReturnsTheAssertionOfSingleSignOn", func(t *testing.T) {
 		request := f.assertionIDRequest(issued.ID)
 		request.Destination = e.assertionIDRequestService
 
@@ -54,7 +54,7 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Equal(t, fetched.AuthnStatements[0].SessionIndex, "index-e2e")
 	})
 
-	t.Run("AttributeQuery states what single sign-on stated", func(t *testing.T) {
+	t.Run("AttributeQueryStatesWhatSingleSignOnStated", func(t *testing.T) {
 		query := f.attributeQuery()
 		query.Destination, query.Subject = e.attributeService, subject
 
@@ -72,7 +72,7 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Equal(t, attributeNames(assertion.AttributeStatements[0].Attributes), []string{mailAttributeName, affiliationAttributeName})
 	})
 
-	t.Run("AttributeQuery for one value", func(t *testing.T) {
+	t.Run("AttributeQueryForOneValue", func(t *testing.T) {
 		query := f.attributeQuery(saml.Attribute{
 			Name:       affiliationAttributeName,
 			NameFormat: uriAttrNameFormat,
@@ -89,7 +89,7 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Equal(t, queryAttributeValues(attributes[0]), []string{"Administrators"})
 	})
 
-	t.Run("AuthnQuery states the session of single sign-on", func(t *testing.T) {
+	t.Run("AuthnQueryStatesTheSessionOfSingleSignOn", func(t *testing.T) {
 		query := f.authnQuery()
 		query.Destination, query.Subject = e.authnQueryService, subject
 		query.SessionIndex = issued.AuthnStatements[0].SessionIndex
@@ -116,7 +116,7 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Equal(t, elementString(t, fetched.AssertionEls[0]), elementString(t, response.AssertionEls[0]))
 	})
 
-	t.Run("AuthnQuery for a context the session does not have", func(t *testing.T) {
+	t.Run("AuthnQueryForAContextTheSessionDoesNotHave", func(t *testing.T) {
 		query := f.authnQuery()
 		query.Destination, query.Subject = e.authnQueryService, subject
 		query.RequestedAuthnContext = &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}
@@ -134,7 +134,7 @@ func TestQueryEndToEnd(t *testing.T) {
 
 	otherIssuer := &saml.Issuer{Value: spConfig(&other).MetadataURL.String()}
 
-	t.Run("another service provider cannot fetch the assertion", func(t *testing.T) {
+	t.Run("AnotherServiceProviderCannotFetchTheAssertion", func(t *testing.T) {
 		request := f.assertionIDRequest(issued.ID)
 		request.Destination, request.Issuer = e.assertionIDRequestService, otherIssuer
 
@@ -143,7 +143,7 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Len(t, response.Assertions, 0)
 	})
 
-	t.Run("another service provider cannot query the NameID", func(t *testing.T) {
+	t.Run("AnotherServiceProviderCannotQueryTheNameID", func(t *testing.T) {
 		qualified := *subject.NameID
 		qualified.SPNameQualifier = spConfig(sp).MetadataURL.String()
 
@@ -153,14 +153,14 @@ func TestQueryEndToEnd(t *testing.T) {
 		assertQueryStatus(t, e.post(t, &other, e.attributeService, query.Element()), saml.StatusRequester, saml.StatusRequestDenied)
 	})
 
-	t.Run("another service provider cannot pass for the first", func(t *testing.T) {
+	t.Run("AnotherServiceProviderCannotPassForTheFirst", func(t *testing.T) {
 		query := f.attributeQuery()
 		query.Destination, query.Subject = e.attributeService, subject
 
 		assertQueryStatus(t, e.post(t, &other, e.attributeService, query.Element()), saml.StatusRequester, saml.StatusRequestDenied)
 	})
 
-	t.Run("an unsigned query is refused", func(t *testing.T) {
+	t.Run("AnUnsignedQueryIsRefused", func(t *testing.T) {
 		unsigned := *cloneSP(sp)
 		spConfig(&unsigned).SignatureMethod = ""
 		spConfig(&unsigned).SendUnsignedAuthnRequests = true
@@ -171,14 +171,14 @@ func TestQueryEndToEnd(t *testing.T) {
 		assertQueryStatus(t, e.post(t, &unsigned, e.attributeService, query.Element()), saml.StatusRequester, saml.StatusRequestDenied)
 	})
 
-	t.Run("a query sent to another service is refused", func(t *testing.T) {
+	t.Run("AQuerySentToAnotherServiceIsRefused", func(t *testing.T) {
 		query := f.attributeQuery()
 		query.Destination, query.Subject = e.attributeService, subject
 
 		assertQueryStatus(t, e.post(t, sp, e.authnQueryService, query.Element()), saml.StatusRequester, saml.StatusRequestUnsupported)
 	})
 
-	t.Run("a GET is not SOAP", func(t *testing.T) {
+	t.Run("AGETIsNotSOAP", func(t *testing.T) {
 		res, err := e.server.Client().Get(e.attributeService)
 		require.NoError(t, err)
 
@@ -187,7 +187,7 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Equal(t, res.StatusCode, http.StatusMethodNotAllowed)
 	})
 
-	t.Run("a body that is not an envelope is a fault", func(t *testing.T) {
+	t.Run("ABodyThatIsNotAnEnvelopeIsAFault", func(t *testing.T) {
 		res, err := e.server.Client().Post(e.attributeService, "text/xml", strings.NewReader("<not-soap/>"))
 		require.NoError(t, err)
 
@@ -235,14 +235,14 @@ func TestSPQueriesEndToEnd(t *testing.T) {
 		assert.Equal(t, result.Assertions[0], fetched.Assertions[0])
 	})
 
-	t.Run("AuthnQuery for a context the session does not have", func(t *testing.T) {
+	t.Run("AuthnQueryForAContextTheSessionDoesNotHave", func(t *testing.T) {
 		result, err := sp.QueryAuthentications(context.Background(), nameID, "", &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}})
 		require.NoError(t, err)
 		assert.Empty(t, result.Assertions)
 		assert.Empty(t, result.AuthnStatements)
 	})
 
-	t.Run("AuthnQuery with an encrypted NameID", func(t *testing.T) {
+	t.Run("AuthnQueryWithAnEncryptedNameID", func(t *testing.T) {
 		encrypting := *cloneSP(sp)
 		spConfig(&encrypting).EncryptNameID = true
 
@@ -251,7 +251,7 @@ func TestSPQueriesEndToEnd(t *testing.T) {
 		require.Len(t, result.AuthnStatements, 1)
 	})
 
-	t.Run("AssertionIDRequest returns the assertion of single sign-on", func(t *testing.T) {
+	t.Run("AssertionIDRequestReturnsTheAssertionOfSingleSignOn", func(t *testing.T) {
 		result, err := sp.RequestAssertions(context.Background(), issued.ID, "id-unknown")
 		require.NoError(t, err)
 		require.Len(t, result.Assertions, 1)
@@ -264,7 +264,7 @@ func TestSPQueriesEndToEnd(t *testing.T) {
 		assert.Equal(t, issued.AuthnStatements, fetched.AuthnStatements)
 	})
 
-	t.Run("an unsigned request is refused", func(t *testing.T) {
+	t.Run("AnUnsignedRequestIsRefused", func(t *testing.T) {
 		unsigned := *cloneSP(sp)
 		spConfig(&unsigned).Key, spConfig(&unsigned).SignatureMethod = nil, ""
 		spConfig(&unsigned).SendUnsignedAuthnRequests = true

@@ -20,78 +20,91 @@ import (
 func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
-	for name, tc := range map[string]struct {
-		mutate func(*saml.Assertion)
-		err    string
+	testCases := []struct {
+		name     string
+		have     func(*saml.Assertion)
+		expected string
 	}{
-		"valid": {mutate: func(*saml.Assertion) {}},
-		"IssueInstant older, within the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{name: "Valid", have: func(*saml.Assertion) {}},
+		{
+			name: "IssueInstantOlderWithinTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.IssueInstant = saml.RelaxedTime{Time: now.Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew + time.Second)}
 			},
 		},
-		"IssueInstant older by the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "IssueInstantOlderByTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.IssueInstant = saml.RelaxedTime{Time: now.Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			},
-			err: "assertion expired at",
+			expected: "assertion expired at",
 		},
-		"IssueInstant in the future, at the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "IssueInstantInTheFutureAtTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.IssueInstant = saml.RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew)}
 			},
 		},
-		"IssueInstant in the future, beyond the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "IssueInstantInTheFutureBeyondTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.IssueInstant = saml.RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew + time.Second)}
 			},
-			err: "assertion issued in the future at",
+			expected: "assertion issued in the future at",
 		},
-		"NotBefore at the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "NotBeforeAtTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.Conditions.NotBefore = saml.RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew)}
 			},
 		},
-		"NotBefore beyond the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "NotBeforeBeyondTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.Conditions.NotBefore = saml.RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew + time.Second)}
 			},
-			err: "assertion Conditions is not yet valid",
+			expected: "assertion Conditions is not yet valid",
 		},
-		"Conditions NotOnOrAfter within the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "ConditionsNotOnOrAfterWithinTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.Conditions.NotOnOrAfter = saml.RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew + time.Second)}
 			},
 		},
-		"Conditions NotOnOrAfter the clock skew ago": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "ConditionsNotOnOrAfterTheClockSkewAgo",
+			have: func(a *saml.Assertion) {
 				a.Conditions.NotOnOrAfter = saml.RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew)}
 			},
-			err: "assertion Conditions is expired",
+			expected: "assertion Conditions is expired",
 		},
-		"SubjectConfirmationData NotOnOrAfter within the clock skew": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "SubjectConfirmationDataNotOnOrAfterWithinTheClockSkew",
+			have: func(a *saml.Assertion) {
 				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = saml.RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew + time.Second)}
 			},
 		},
-		"SubjectConfirmationData NotOnOrAfter the clock skew ago": {
-			mutate: func(a *saml.Assertion) {
+		{
+			name: "SubjectConfirmationDataNotOnOrAfterTheClockSkewAgo",
+			have: func(a *saml.Assertion) {
 				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = saml.RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew)}
 			},
-			err: "assertion SubjectConfirmationData is expired",
+			expected: "assertion SubjectConfirmationData is expired",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			sp, assertion := clockSkewAssertion(now)
-			tc.mutate(assertion)
+			tc.have(assertion)
 
 			err := sp.validateAssertion(context.Background(), assertion, []string{"id-request"}, now)
-			if tc.err == "" {
+			if tc.expected == "" {
 				assert.NoError(t, err)
 				return
 			}
 
-			assert.ErrorContains(t, err, tc.err)
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

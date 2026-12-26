@@ -25,51 +25,51 @@ func TestJWTSessionCodecRoundTrip(t *testing.T) {
 
 func TestJWTSessionCodecDecodeRejects(t *testing.T) {
 	testCases := []struct {
-		name   string
-		encode func(t *testing.T, codec JWTSessionCodec) string
-		err    string
+		name     string
+		have     func(t *testing.T, codec JWTSessionCodec) string
+		expected string
 	}{
 		{
 			name: "RS512",
-			encode: func(t *testing.T, codec JWTSessionCodec) string {
+			have: func(t *testing.T, codec JWTSessionCodec) string {
 				codec.SigningMethod = jose.RS512
 				return encodeTestSession(t, codec)
 			},
-			err: `unexpected signature algorithm "RS512"; expected ["RS256"]`,
+			expected: `unexpected signature algorithm "RS512"; expected ["RS256"]`,
 		},
 		{
 			name: "PS256",
-			encode: func(t *testing.T, codec JWTSessionCodec) string {
+			have: func(t *testing.T, codec JWTSessionCodec) string {
 				codec.SigningMethod = jose.PS256
 				return encodeTestSession(t, codec)
 			},
-			err: `unexpected signature algorithm "PS256"; expected ["RS256"]`,
+			expected: `unexpected signature algorithm "PS256"; expected ["RS256"]`,
 		},
 		{
-			name: "wrong audience",
-			encode: func(t *testing.T, codec JWTSessionCodec) string {
+			name: "WrongAudience",
+			have: func(t *testing.T, codec JWTSessionCodec) string {
 				codec.Audience = "https://other.example.com/"
 				return encodeTestSession(t, codec)
 			},
-			err: "go-jose/go-jose/jwt: validation failed, invalid audience claim (aud)",
+			expected: "go-jose/go-jose/jwt: validation failed, invalid audience claim (aud)",
 		},
 		{
-			name: "wrong issuer",
-			encode: func(t *testing.T, codec JWTSessionCodec) string {
+			name: "WrongIssuer",
+			have: func(t *testing.T, codec JWTSessionCodec) string {
 				codec.Issuer = "https://other.example.com/"
 				return encodeTestSession(t, codec)
 			},
-			err: "go-jose/go-jose/jwt: validation failed, invalid issuer claim (iss)",
+			expected: "go-jose/go-jose/jwt: validation failed, invalid issuer claim (iss)",
 		},
 		{
-			name: "tracked request",
-			encode: func(t *testing.T, codec JWTSessionCodec) string {
+			name: "TrackedRequest",
+			have: func(t *testing.T, codec JWTSessionCodec) string {
 				token, err := JWTTrackedRequestCodec{SigningMethod: codec.SigningMethod, Audience: codec.Audience, Issuer: codec.Issuer, MaxAge: codec.MaxAge, Key: codec.Key, Clock: codec.Clock}.Encode(TrackedRequest{Index: "alice", SAMLRequestID: "id-1", URI: "/"})
 				require.NoError(t, err)
 
 				return token
 			},
-			err: "expected saml-session",
+			expected: "expected saml-session",
 		},
 	}
 
@@ -77,8 +77,8 @@ func TestJWTSessionCodecDecodeRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			codec := newTestSessionCodec(t)
 
-			_, err := codec.Decode(tc.encode(t, codec))
-			assert.EqualError(t, err, tc.err)
+			_, err := codec.Decode(tc.have(t, codec))
+			assert.EqualError(t, err, tc.expected)
 		})
 	}
 }

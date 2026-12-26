@@ -26,52 +26,55 @@ import (
 func TestResponseErrorsCanBeToldApart(t *testing.T) {
 	past, future := testInstant(-24*time.Hour), testInstant(24*time.Hour)
 
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		change   func(sp *samlsp.Provider, response *etree.Element)
 		expected *saml.StatusError
 	}{
-		"destination":                   {setResponse(".", "Destination", "https://other.example.com/acs"), saml.ErrDestinationMismatch},
-		"response to another request":   {setResponse(".", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
-		"response expired":              {setResponse(".", "IssueInstant", past), saml.ErrResponseExpired},
-		"response from the future":      {setResponse(".", "IssueInstant", future), saml.ErrResponseNotYetValid},
-		"response issuer":               {setResponseText("./Issuer", "https://other.example.com"), saml.ErrIssuerMismatch},
-		"status":                        {setResponse("./Status/StatusCode", "Value", saml.StatusResponder), saml.ErrReceivedStatus},
-		"unreadable time":               {setResponse(".", "IssueInstant", "yesterday"), saml.ErrMalformedRequest},
-		"no assertion":                  {removeFromResponse("./Assertion"), saml.ErrInvalidResponse},
-		"assertion expired":             {setResponse("./Assertion", "IssueInstant", past), saml.ErrResponseExpired},
-		"assertion from the future":     {setResponse("./Assertion", "IssueInstant", future), saml.ErrResponseNotYetValid},
-		"assertion issuer":              {setResponseText("./Assertion/Issuer", "https://other.example.com"), saml.ErrIssuerMismatch},
-		"assertion without an ID":       {setResponse("./Assertion", "ID", ""), saml.ErrInvalidResponse},
-		"no subject":                    {removeFromResponse("./Assertion/Subject"), saml.ErrInvalidResponse},
-		"two subjects":                  {addCopyToResponse("./Assertion/Subject"), saml.ErrInvalidResponse},
-		"no bearer confirmation":        {removeFromResponse("./Assertion/Subject/SubjectConfirmation"), saml.ErrInvalidResponse},
-		"no confirmation data":          {removeFromResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData"), saml.ErrInvalidResponse},
-		"recipient":                     {setResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData", "Recipient", "https://other.example.com/acs"), saml.ErrDestinationMismatch},
-		"confirmation expired":          {setResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData", "NotOnOrAfter", past), saml.ErrResponseExpired},
-		"confirmation of other request": {setResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
-		"conditions not reached":        {setResponse("./Assertion/Conditions", "NotBefore", future), saml.ErrResponseNotYetValid},
-		"conditions expired":            {setResponse("./Assertion/Conditions", "NotOnOrAfter", past), saml.ErrResponseExpired},
-		"audience":                      {setResponseText("./Assertion/Conditions/AudienceRestriction/Audience", "https://other.example.com"), saml.ErrAudienceMismatch},
-		"no audience restriction":       {removeFromResponse("./Assertion/Conditions/AudienceRestriction"), saml.ErrAudienceMismatch},
-		"ValidateAudienceRestriction": {func(sp *samlsp.Provider, _ *etree.Element) {
+		{"Destination", setResponse(".", "Destination", "https://other.example.com/acs"), saml.ErrDestinationMismatch},
+		{"ResponseToAnotherRequest", setResponse(".", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
+		{"ResponseExpired", setResponse(".", "IssueInstant", past), saml.ErrResponseExpired},
+		{"ResponseFromTheFuture", setResponse(".", "IssueInstant", future), saml.ErrResponseNotYetValid},
+		{"ResponseIssuer", setResponseText("./Issuer", "https://other.example.com"), saml.ErrIssuerMismatch},
+		{"Status", setResponse("./Status/StatusCode", "Value", saml.StatusResponder), saml.ErrReceivedStatus},
+		{"UnreadableTime", setResponse(".", "IssueInstant", "yesterday"), saml.ErrMalformedRequest},
+		{"NoAssertion", removeFromResponse("./Assertion"), saml.ErrInvalidResponse},
+		{"AssertionExpired", setResponse("./Assertion", "IssueInstant", past), saml.ErrResponseExpired},
+		{"AssertionFromTheFuture", setResponse("./Assertion", "IssueInstant", future), saml.ErrResponseNotYetValid},
+		{"AssertionIssuer", setResponseText("./Assertion/Issuer", "https://other.example.com"), saml.ErrIssuerMismatch},
+		{"AssertionWithoutAnID", setResponse("./Assertion", "ID", ""), saml.ErrInvalidResponse},
+		{"NoSubject", removeFromResponse("./Assertion/Subject"), saml.ErrInvalidResponse},
+		{"TwoSubjects", addCopyToResponse("./Assertion/Subject"), saml.ErrInvalidResponse},
+		{"NoBearerConfirmation", removeFromResponse("./Assertion/Subject/SubjectConfirmation"), saml.ErrInvalidResponse},
+		{"NoConfirmationData", removeFromResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData"), saml.ErrInvalidResponse},
+		{"Recipient", setResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData", "Recipient", "https://other.example.com/acs"), saml.ErrDestinationMismatch},
+		{"ConfirmationExpired", setResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData", "NotOnOrAfter", past), saml.ErrResponseExpired},
+		{"ConfirmationOfOtherRequest", setResponse("./Assertion/Subject/SubjectConfirmation/SubjectConfirmationData", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
+		{"ConditionsNotReached", setResponse("./Assertion/Conditions", "NotBefore", future), saml.ErrResponseNotYetValid},
+		{"ConditionsExpired", setResponse("./Assertion/Conditions", "NotOnOrAfter", past), saml.ErrResponseExpired},
+		{"Audience", setResponseText("./Assertion/Conditions/AudienceRestriction/Audience", "https://other.example.com"), saml.ErrAudienceMismatch},
+		{"NoAudienceRestriction", removeFromResponse("./Assertion/Conditions/AudienceRestriction"), saml.ErrAudienceMismatch},
+		{"ValidateAudienceRestriction", func(sp *samlsp.Provider, _ *etree.Element) {
 			spConfig(sp).ValidateAudienceRestriction = func(*saml.Assertion) error { return errCustomValidation }
 		}, saml.ErrAudienceMismatch},
-		"ValidateRequestID": {func(sp *samlsp.Provider, _ *etree.Element) {
+		{"ValidateRequestID", func(sp *samlsp.Provider, _ *etree.Element) {
 			spConfig(sp).ValidateRequestID = func(saml.Response, []string) error { return errCustomValidation }
 		}, saml.ErrInResponseToMismatch},
-		"metadata": {func(sp *samlsp.Provider, _ *etree.Element) { spStore(sp).IDPMetadata = nil }, saml.ErrServerError},
-		"signature policy": {func(sp *samlsp.Provider, _ *etree.Element) {
+		{"Metadata", func(sp *samlsp.Provider, _ *etree.Element) { spStore(sp).IDPMetadata = nil }, saml.ErrServerError},
+		{"SignaturePolicy", func(sp *samlsp.Provider, _ *etree.Element) {
 			spConfig(sp).SignatureMethods = []string{"unknown"}
 		}, saml.ErrServerError},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, response := responseOfUnsignedAssertion(t)
 			tc.change(&test.SP, response)
 
 			_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			requireOnlyResponseError(t, err, tc.expected)
 
-			if strings.HasPrefix(name, "Validate") {
+			if strings.HasPrefix(tc.name, "Validate") {
 				assert.ErrorIs(t, err, errCustomValidation)
 			}
 		})
@@ -101,12 +104,12 @@ func TestResponseErrorOfASignature(t *testing.T) {
 		return err
 	}
 
-	t.Run("missing", func(t *testing.T) {
+	t.Run("Missing", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		requireOnlyResponseError(t, parse(t, &test.SP, response), saml.ErrSignatureRequired)
 	})
 
-	t.Run("changed", func(t *testing.T) {
+	t.Run("Changed", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		signed := signedByIDP(t, &test.IDP, response)
 		signed.CreateAttr("Consent", "urn:example:consent")
@@ -114,7 +117,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 		requireOnlyResponseError(t, parse(t, &test.SP, signed), saml.ErrInvalidSignature)
 	})
 
-	t.Run("two", func(t *testing.T) {
+	t.Run("Two", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		signed := signedByIDP(t, &test.IDP, response)
 		signed.AddChild(signed.SelectElement("Signature").Copy())
@@ -131,7 +134,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 		requireOnlyResponseError(t, parse(t, &test.SP, signed), saml.ErrInvalidSignature)
 	})
 
-	t.Run("another certificate", func(t *testing.T) {
+	t.Run("AnotherCertificate", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		other := *cloneIDP(&test.IDP)
 		idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
@@ -140,7 +143,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 		requireOnlyResponseError(t, err, saml.ErrInvalidSignature, saml.ErrUntrustedCertificate)
 	})
 
-	t.Run("another certificate than the fingerprint", func(t *testing.T) {
+	t.Run("AnotherCertificateThanTheFingerprint", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		fingerprint, algorithm := dsigFingerprintForTest(test.Certificate), dsig.SHA256DigestMethod
 		spConfig(&test.SP).IDPCertificateFingerprint, spConfig(&test.SP).IDPCertificateFingerprintAlgorithm = &fingerprint, &algorithm
@@ -152,7 +155,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 		requireOnlyResponseError(t, err, saml.ErrInvalidSignature, saml.ErrUntrustedCertificate)
 	})
 
-	t.Run("another key without a certificate", func(t *testing.T) {
+	t.Run("AnotherKeyWithoutACertificate", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		other := *cloneIDP(&test.IDP)
 		idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
@@ -163,7 +166,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 		requireOnlyResponseError(t, parse(t, &test.SP, signed), saml.ErrInvalidSignature)
 	})
 
-	t.Run("another certificate of a trusted key", func(t *testing.T) {
+	t.Run("AnotherCertificateOfATrustedKey", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		other := *cloneIDP(&test.IDP)
 		idpConfig(&other).SigningKeys[0].Certificate = certificateOfKey(t, test.Config().SigningKeys[0].Signer, testNow().Add(-time.Hour), testNow().Add(time.Hour))
@@ -237,20 +240,25 @@ func TestResponseErrorOfAReplay(t *testing.T) {
 func TestResponseErrorOfAMessageThatIsNotRead(t *testing.T) {
 	test, _ := responseOfUnsignedAssertion(t)
 
-	for name, message := range map[string]string{
-		"not base64": "%",
-		"not XML":    base64.StdEncoding.EncodeToString([]byte("<a>")),
-		"no element": base64.StdEncoding.EncodeToString([]byte("<!-- -->")),
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := postForm(spConfig(&test.SP).AcsURL.String(), url.Values{"SAMLResponse": {message}})
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "NotBase64", have: "%"},
+		{name: "NotXML", have: base64.StdEncoding.EncodeToString([]byte("<a>"))},
+		{name: "NoElement", have: base64.StdEncoding.EncodeToString([]byte("<!-- -->"))},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := postForm(spConfig(&test.SP).AcsURL.String(), url.Values{"SAMLResponse": {tc.have}})
 			require.NoError(t, r.ParseForm())
 
 			_, err := test.SP.ParseResponse(r, []string{"id-request"})
 			requireOnlyResponseError(t, err, saml.ErrMalformedRequest)
 
-			if name != "not base64" {
-				buf, err := base64.StdEncoding.DecodeString(message)
+			if tc.name != "NotBase64" {
+				buf, err := base64.StdEncoding.DecodeString(tc.have)
 				require.NoError(t, err)
 
 				_, err = test.SP.ParseXMLArtifactResponse(context.Background(), buf, []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
@@ -261,17 +269,20 @@ func TestResponseErrorOfAMessageThatIsNotRead(t *testing.T) {
 }
 
 func TestResponseErrorOfAnArtifactResponse(t *testing.T) {
-	for name, tc := range map[string]struct {
+	testCases := []struct {
+		name     string
 		change   func(sp *samlsp.Provider, response *etree.Element)
 		expected *saml.StatusError
 	}{
-		"another request": {setResponse(".", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
-		"expired":         {setResponse(".", "IssueInstant", testInstant(-24*time.Hour)), saml.ErrResponseExpired},
-		"status":          {setResponse("./Status/StatusCode", "Value", saml.StatusRequester), saml.ErrReceivedStatus},
-		"no response":     {removeFromResponse("./Response"), saml.ErrInvalidResponse},
-		"inner response":  {setResponse("./Response", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"AnotherRequest", setResponse(".", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
+		{"Expired", setResponse(".", "IssueInstant", testInstant(-24*time.Hour)), saml.ErrResponseExpired},
+		{"Status", setResponse("./Status/StatusCode", "Value", saml.StatusRequester), saml.ErrReceivedStatus},
+		{"NoResponse", removeFromResponse("./Response"), saml.ErrInvalidResponse},
+		{"InnerResponse", setResponse("./Response", "InResponseTo", "id-other"), saml.ErrInResponseToMismatch},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, response := responseOfUnsignedAssertion(t)
 			artifactResponse := artifactResponseOf(response)
 			tc.change(&test.SP, artifactResponse)

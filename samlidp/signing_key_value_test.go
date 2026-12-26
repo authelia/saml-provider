@@ -56,21 +56,21 @@ func TestValidateAcceptsPostSignedWithKeyValueKeyAndNoKeyInfo(t *testing.T) {
 func TestValidateRejectsSignatureByAnotherKeyThanTheKeyValue(t *testing.T) {
 	key, _ := spCertTestKeys(t)
 
-	t.Run("post", func(t *testing.T) {
+	t.Run("Post", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
 		spConfig(&test.SP).Key = test.SPKey
 
 		assert.ErrorContains(t, validatePost(t, test, signedPostBody(t, &test.SP, nil)), "signature")
 	})
 
-	t.Run("redirect", func(t *testing.T) {
+	t.Run("Redirect", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
 		spConfig(&test.SP).Key = test.SPKey
 
 		assert.ErrorContains(t, validateURL(t, test, signedRedirectURL(t, test).String()), "signature")
 	})
 
-	t.Run("altered", func(t *testing.T) {
+	t.Run("Altered", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
 		body := signedPostBody(t, &test.SP, nil)
 		altered := strings.Replace(string(body), `AssertionConsumerServiceURL="https://sp.example.com/saml2/acs"`,
@@ -84,14 +84,14 @@ func TestValidateRejectsSignatureByAnotherKeyThanTheKeyValue(t *testing.T) {
 func TestValidateHoldsKeyValueKeyToSignatureMethods(t *testing.T) {
 	key, _ := spCertTestKeys(t)
 
-	t.Run("post", func(t *testing.T) {
+	t.Run("Post", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
 		test.Config().SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 
 		assert.Contains(t, errorText(validatePost(t, test, signedPostBody(t, &test.SP, nil))), "is not allowed")
 	})
 
-	t.Run("redirect", func(t *testing.T) {
+	t.Run("Redirect", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
 		test.Config().SignatureMethods = []string{dsig.RSASHA512SignatureMethod}
 
@@ -162,13 +162,18 @@ func TestSigningKeysPreferCertificateToKeyValue(t *testing.T) {
 }
 
 func TestSigningKeysRefuseMalformedKeyValue(t *testing.T) {
-	for name, content := range map[string]string{
-		"modulus":  `<KeyValue><RSAKeyValue><Modulus>!</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue>`,
-		"exponent": `<KeyValue><RSAKeyValue><Modulus>AQAB</Modulus><Exponent></Exponent></RSAKeyValue></KeyValue>`,
-		"empty":    `<KeyValue><RSAKeyValue></RSAKeyValue></KeyValue>`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := signingKeysOf(keyValueKeyDescriptor(t, content))
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Modulus", have: `<KeyValue><RSAKeyValue><Modulus>!</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue>`},
+		{name: "Exponent", have: `<KeyValue><RSAKeyValue><Modulus>AQAB</Modulus><Exponent></Exponent></RSAKeyValue></KeyValue>`},
+		{name: "Empty", have: `<KeyValue><RSAKeyValue></RSAKeyValue></KeyValue>`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := signingKeysOf(keyValueKeyDescriptor(t, tc.have))
 			assert.ErrorContains(t, err, "cannot parse service provider key value")
 		})
 	}
@@ -253,6 +258,6 @@ func rsaKeyValueXML(t *testing.T, key *rsa.PublicKey) string {
 
 func signingKeysOf(keyDescriptors ...saml.KeyDescriptor) ([]sigverify.Key, error) {
 	return serviceProviderSigningKeys(&saml.EntityDescriptor{SPSSODescriptors: []saml.SPSSODescriptor{
-		{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{KeyDescriptors: keyDescriptors}}},
+		{KeyDescriptors: keyDescriptors},
 	}})
 }

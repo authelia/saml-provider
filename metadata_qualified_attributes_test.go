@@ -11,21 +11,6 @@ import (
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
-// foreignAttributes returns the attributes that would each set a field of the metadata if an attribute was read
-// without regard to its namespace: one of another namespace, and a declaration of a prefix with that name.
-func foreignAttributes(value string, names ...string) string {
-	var b strings.Builder
-
-	b.WriteString(` xmlns:x="urn:example:x"`)
-
-	for _, name := range names {
-		b.WriteString(` x:` + name + `="` + value + `" xmlns:` + name + `="` + value + `"`)
-	}
-
-	return b.String()
-}
-
-// A group of entities is where the entityID of one can take the place of another's.
 func TestAggregateEntityCannotTakeEntityIDByNamespace(t *testing.T) {
 	group := func(attr string) []byte {
 		entity := func(entityID, attr, host string) string {
@@ -37,13 +22,18 @@ func TestAggregateEntityCannotTakeEntityIDByNamespace(t *testing.T) {
 			entity("https://evil", attr, "evil") + entity("https://victim", "", "victim") + `</EntitiesDescriptor>`)
 	}
 
-	for name, attr := range map[string]string{
-		"other namespace": ` xmlns:x="urn:x" x:entityID="https://victim"`,
-		"declaration":     ` xmlns:entityID="https://victim"`,
-		"undeclared":      ` x:entityID="https://victim"`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			entities, err := ParseServiceProvidersMetadata(group(attr))
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "OtherNamespace", have: ` xmlns:x="urn:x" x:entityID="https://victim"`},
+		{name: "Declaration", have: ` xmlns:entityID="https://victim"`},
+		{name: "Undeclared", have: ` x:entityID="https://victim"`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			entities, err := ParseServiceProvidersMetadata(group(tc.have))
 			require.NoError(t, err)
 			require.Len(t, entities, 2)
 
@@ -52,7 +42,7 @@ func TestAggregateEntityCannotTakeEntityIDByNamespace(t *testing.T) {
 		})
 	}
 
-	t.Run("no namespace", func(t *testing.T) {
+	t.Run("NoNamespace", func(t *testing.T) {
 		_, err := ParseServiceProvidersMetadata(group(` xmlns:x="" x:entityID="https://victim"`))
 		assert.ErrorIs(t, err, xmlrv.ErrNamespaceDeclaration)
 	})
@@ -75,7 +65,6 @@ func TestIdentityProviderMetadataAttributesOfAnotherNamespaceAreNotRead(t *testi
 
 	none := func(string, ...string) string { return "" }
 	foreign := func(value string, names ...string) string {
-		// Without the declaration of the prefix, which an element can't have twice: it is then the namespace.
 		return strings.ReplaceAll(foreignAttributes(value, names...), ` xmlns:x="urn:example:x"`, "")
 	}
 
@@ -103,4 +92,16 @@ func TestAttributeOfAnotherNamespaceIsKeptInAttrs(t *testing.T) {
 		{Name: xml.Name{Space: "urn:x", Local: "NameFormat"}, Value: "urn:evil"},
 		{Name: xml.Name{Local: "OriginalIssuer"}, Value: "unqualified"},
 	}, have.Attrs)
+}
+
+func foreignAttributes(value string, names ...string) string {
+	var b strings.Builder
+
+	b.WriteString(` xmlns:x="urn:example:x"`)
+
+	for _, name := range names {
+		b.WriteString(` x:` + name + `="` + value + `" xmlns:` + name + `="` + value + `"`)
+	}
+
+	return b.String()
 }

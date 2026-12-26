@@ -62,118 +62,118 @@ func TestServeSOAPLogoutDestinationOptional(t *testing.T) {
 
 func TestServeSOAPLogoutRejects(t *testing.T) {
 	testCases := []struct {
-		name           string
-		request        func(*testing.T, *IdentityProviderTest) (*http.Request, string)
-		top, second    string
-		noInResponseTo bool
+		name                        string
+		have                        func(*testing.T, *IdentityProviderTest) (*http.Request, string)
+		expectedTop, expectedSecond string
+		expectedNoInResponseTo      bool
 	}{
 		{
-			name: "unsigned",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "Unsigned",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				unsigned := *cloneSP(&test.SP)
 				spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 				return soapLogoutRequest(t, &unsigned, nil)
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "signed by another service provider",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "SignedByAnotherServiceProvider",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				b := soapLogoutServiceProviderB(t, test)
 
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) { request.Issuer.Value = spConfig(b).MetadataURL.String() })
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "unknown issuer",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "UnknownIssuer",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) {
 					request.Issuer.Value = "https://unknown.example.com/saml2/metadata"
 				})
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "issuer of another format",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "IssuerOfAnotherFormat",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) {
 					request.Issuer.Format = string(saml.UnspecifiedNameIDFormat)
 				})
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "signature over altered content",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "SignatureOverAlteredContent",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				el, id := soapLogoutRequestElement(t, &test.SP, nil)
 				body := bytes.Replace(soapLogoutEnvelope(t, el), []byte(">alice<"), []byte(">bob<"), 1)
 
 				return soapLogoutPost(body), id
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "wrong destination",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "WrongDestination",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) { request.Destination = "https://idp.example.com/other" })
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "expired",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "Expired",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) {
 					request.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-saml.DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 				})
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "version 3.0",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "Version30",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) { request.Version = "3.0" })
 			},
-			top: saml.StatusVersionMismatch, second: saml.StatusRequestVersionTooHigh,
+			expectedTop: saml.StatusVersionMismatch, expectedSecond: saml.StatusRequestVersionTooHigh,
 		},
 		{
-			name: "no NameID",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "NoNameID",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) { request.NameID = nil })
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied,
 		},
 		{
-			name: "bad id",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "BadID",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *saml.LogoutRequest) { request.ID = "bad id" })
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestDenied, noInResponseTo: true,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestDenied, expectedNoInResponseTo: true,
 		},
 		{
-			name: "not a LogoutRequest",
-			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
+			name: "NotALogoutRequest",
+			have: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, saml.HTTPPostBinding, saml.HTTPPostBinding)
 				require.NoError(t, err)
 
 				return soapLogoutPost(soapLogoutEnvelope(t, request.Element())), request.ID
 			},
-			top: saml.StatusRequester, second: saml.StatusRequestUnsupported,
+			expectedTop: saml.StatusRequester, expectedSecond: saml.StatusRequestUnsupported,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, provider := soapLogoutTestIDP(t)
-			r, id := tc.request(t, test)
+			r, id := tc.have(t, test)
 
 			response := soapLogoutResponse(t, serveSOAPLogout(test, r))
-			assertLogoutStatus(t, response, tc.top, tc.second)
+			assertLogoutStatus(t, response, tc.expectedTop, tc.expectedSecond)
 			assert.True(t, statusSaysNothingOfTheRequest(response.Status))
 			assert.Equal(t, response.Destination, "")
 
-			if tc.noInResponseTo {
+			if tc.expectedNoInResponseTo {
 				assert.Equal(t, response.InResponseTo, "")
 			} else {
 				assert.Equal(t, response.InResponseTo, id)
@@ -221,7 +221,7 @@ func TestServeSOAPLogoutLookupFailure(t *testing.T) {
 }
 
 func TestServeSOAPLogoutTerminationFails(t *testing.T) {
-	t.Run("error", func(t *testing.T) {
+	t.Run("Error", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		provider.err = errors.New("alice has no session")
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
@@ -231,7 +231,7 @@ func TestServeSOAPLogoutTerminationFails(t *testing.T) {
 		assert.True(t, statusSaysNothingOfTheRequest(response.Status))
 	})
 
-	t.Run("partial", func(t *testing.T) {
+	t.Run("Partial", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		provider.err = saml.ErrPartialLogout
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
@@ -252,7 +252,7 @@ func TestServeSOAPLogoutDiscardsSessionHeaders(t *testing.T) {
 }
 
 func TestServeSOAPLogoutInheritedNamespacePrefix(t *testing.T) {
-	t.Run("signed", func(t *testing.T) {
+	t.Run("Signed", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		el, id := soapLogoutRequestElement(t, &test.SP, nil)
 
@@ -262,7 +262,7 @@ func TestServeSOAPLogoutInheritedNamespacePrefix(t *testing.T) {
 		assert.Len(t, provider.terminated, 1)
 	})
 
-	t.Run("unsigned", func(t *testing.T) {
+	t.Run("Unsigned", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		unsigned := *cloneSP(&test.SP)
 		spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
@@ -276,14 +276,14 @@ func TestServeSOAPLogoutInheritedNamespacePrefix(t *testing.T) {
 }
 
 func TestServeSOAPLogoutFaults(t *testing.T) {
-	t.Run("method", func(t *testing.T) {
+	t.Run("Method", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		w := serveSOAPLogout(test, httptest.NewRequest(http.MethodGet, soapLogoutTestURL, nil))
 		assert.Equal(t, w.Code, http.StatusMethodNotAllowed)
 		assert.Equal(t, w.Header().Get("Allow"), http.MethodPost)
 	})
 
-	t.Run("content type", func(t *testing.T) {
+	t.Run("ContentType", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
 		r.Header.Set("Content-Type", "application/json")
@@ -291,7 +291,7 @@ func TestServeSOAPLogoutFaults(t *testing.T) {
 		assert.Len(t, provider.terminated, 0)
 	})
 
-	t.Run("must understand", func(t *testing.T) {
+	t.Run("MustUnderstand", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		el, _ := soapLogoutRequestElement(t, &test.SP, nil)
 		doc := etree.NewDocument()
@@ -305,7 +305,7 @@ func TestServeSOAPLogoutFaults(t *testing.T) {
 		assert.Len(t, provider.terminated, 0)
 	})
 
-	t.Run("signer fails", func(t *testing.T) {
+	t.Run("SignerFails", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		signer := &failingSigner{Signer: test.Key}
 		test.Config().SigningKeys[0].Signer = signer
@@ -317,7 +317,7 @@ func TestServeSOAPLogoutFaults(t *testing.T) {
 		assert.False(t, strings.Contains(w.Body.String(), "LogoutResponse"))
 	})
 
-	t.Run("no signer", func(t *testing.T) {
+	t.Run("NoSigner", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		test.Config().SigningKeys[0].Signer = nil
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
@@ -335,33 +335,33 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 		{Binding: saml.HTTPPostSimpleSignBinding, Location: logoutTestSLOURL},
 	}
 
-	t.Run("listed", func(t *testing.T) {
+	t.Run("Listed", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, append(append([]saml.Endpoint{}, frontChannel...), soapEndpoint))
 	})
 
-	t.Run("without LogoutURL", func(t *testing.T) {
+	t.Run("WithoutLogoutURL", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		test.Config().LogoutURL = mustParseURL("")
 		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, []saml.Endpoint{soapEndpoint})
 	})
 
-	t.Run("without LogoutSessionProvider", func(t *testing.T) {
+	t.Run("WithoutLogoutSessionProvider", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		useSessionProvider(&test.IDP, &mockSessionProvider{})
 		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, frontChannel)
 	})
 
-	t.Run("unset", func(t *testing.T) {
+	t.Run("Unset", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		services := test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].SingleLogoutServices
 		assert.Equal(t, services, frontChannel)
 	})
 
-	t.Run("handler", func(t *testing.T) {
+	t.Run("Handler", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		r, id := soapLogoutRequest(t, &test.SP, nil)
 		w := httptest.NewRecorder()
@@ -373,7 +373,7 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 		assert.Len(t, provider.terminated, 1)
 	})
 
-	t.Run("handler shared path", func(t *testing.T) {
+	t.Run("HandlerSharedPath", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
 		test.Config().LogoutURL = test.Config().SOAPLogoutURL
 		handler := test.IDP.Handler(context.Background())
@@ -393,7 +393,7 @@ func TestMetadataSOAPLogoutURL(t *testing.T) {
 		assert.Len(t, provider.terminated, 1)
 	})
 
-	t.Run("handler empty path", func(t *testing.T) {
+	t.Run("HandlerEmptyPath", func(t *testing.T) {
 		test, _ := soapLogoutTestIDP(t)
 		test.Config().SOAPLogoutURL = mustParseURL("https://idp.example.com")
 
@@ -490,7 +490,7 @@ func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *saml.Logout
 	message := samlcore.DetachSOAPBodyChild(body.ChildElements()[0])
 	assert.Equal(t, message.Tag, "LogoutResponse")
 
-	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &saml.LogoutResponse{}

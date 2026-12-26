@@ -58,12 +58,12 @@ const soapTestMessage = `<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SA
 const soapTestOtherNS = "https://other.example.com/"
 
 var interopEncryptionMethods = map[string][]saml.EncryptionMethod{
-	"aes-128-gcm with oaep mgf1p":         {method(aes128GCM), method(rsaOAEP)},
-	"aes-256-gcm with oaep mgf1p sha-256": {method(aes256GCM), oaepMethod(rsaOAEP, digestSHA256, "")},
-	"aes-128-cbc with oaep mgf1p":         {method(aes128CBC), method(rsaOAEP)},
-	"aes-256-cbc with oaep 1.1 sha-256":   {method(aes256CBC), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)},
-	"aes-256-gcm with oaep 1.1 sha-384":   {method(aes256GCM), oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)},
-	"aes-192-gcm with oaep 1.1 sha-512":   {method(aes192GCM), oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA512)},
+	"AES128GCMWithOAEPMgf1p":       {method(aes128GCM), method(rsaOAEP)},
+	"AES256GCMWithOAEPMgf1pSHA256": {method(aes256GCM), oaepMethod(rsaOAEP, digestSHA256, "")},
+	"AES128CBCWithOAEPMgf1p":       {method(aes128CBC), method(rsaOAEP)},
+	"AES256CBCWithOAEP11SHA256":    {method(aes256CBC), oaepMethod(rsaOAEP11, digestSHA256, mgf1SHA256)},
+	"AES256GCMWithOAEP11SHA384":    {method(aes256GCM), oaepMethod(rsaOAEP11, digestSHA384, mgf1SHA384)},
+	"AES192GCMWithOAEP11SHA512":    {method(aes192GCM), oaepMethod(rsaOAEP11, digestSHA512, mgf1SHA512)},
 }
 
 var testEncryptedNameID = saml.NameID{
@@ -119,10 +119,11 @@ var specNamespacePrefixes = map[string]string{
 	"urn:oasis:names:tc:SAML:metadata:X509:query":        "query",
 }
 
-// The content of a role that an extension defines isn't read.
 var specExtensionRoleLosses = []string{
 	"md:EntityDescriptor/md:RoleDescriptor/md:AttributeConsumingService",
 	"md:EntityDescriptor/md:RoleDescriptor/md:NameIDFormat",
 }
 
 var specFormField = regexp.MustCompile(`name="(\w+)"\s+value="([^"]*)"`)
+
+const invalidXMLCharacter = "has a character that XML does not allow, or is not valid UTF-8"

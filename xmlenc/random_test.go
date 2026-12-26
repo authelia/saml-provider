@@ -23,17 +23,20 @@ func TestShortReadsOfRandReader(t *testing.T) {
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	encrypters := map[string]func() (*etree.Element, error){
-		"CBC": func() (*etree.Element, error) { return AES128CBC.Encrypt(make([]byte, 16), []byte("plaintext"), nil) },
-		"GCM": func() (*etree.Element, error) { return AES128GCM.Encrypt(make([]byte, 16), []byte("plaintext"), nil) },
-		"RSA": func() (*etree.Element, error) { return OAEP().Encrypt(&privateKey.PublicKey, []byte("plaintext"), nil) },
+	testCases := []struct {
+		name string
+		have func() (*etree.Element, error)
+	}{
+		{name: "CBC", have: func() (*etree.Element, error) { return AES128CBC.Encrypt(make([]byte, 16), []byte("plaintext"), nil) }},
+		{name: "GCM", have: func() (*etree.Element, error) { return AES128GCM.Encrypt(make([]byte, 16), []byte("plaintext"), nil) }},
+		{name: "RSA", have: func() (*etree.Element, error) { return OAEP().Encrypt(&privateKey.PublicKey, []byte("plaintext"), nil) }},
 	}
 
-	for name, encrypt := range encrypters {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			setRandReader(t, iotest.OneByteReader(&countingReader{}))
 
-			el, err := encrypt()
+			el, err := tc.have()
 			require.NoError(t, err)
 
 			for _, id := range append(el.FindElements("//[@Id]"), el) {
@@ -42,7 +45,7 @@ func TestShortReadsOfRandReader(t *testing.T) {
 				}
 			}
 
-			if name == "CBC" {
+			if tc.name == "CBC" {
 				ciphertext, err := base64.StdEncoding.DecodeString(el.FindElement(".//CipherValue").Text())
 				require.NoError(t, err)
 				assert.NotContains(t, ciphertext[:16], byte(0), "the initialization vector")
@@ -50,7 +53,7 @@ func TestShortReadsOfRandReader(t *testing.T) {
 
 			RandReader = io.LimitReader(&countingReader{}, 5)
 
-			_, err = encrypt()
+			_, err = tc.have()
 			assert.True(t, errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF), "%v", err)
 		})
 	}

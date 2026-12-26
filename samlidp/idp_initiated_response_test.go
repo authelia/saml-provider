@@ -23,10 +23,10 @@ import (
 
 func TestMakeIDPInitiatedResponseChoosesACS(t *testing.T) {
 	testCases := []struct {
-		name     string
-		request  IDPInitiatedRequest
-		location string
-		binding  string
+		name             string
+		haveRequest      IDPInitiatedRequest
+		expectedLocation string
+		expected         string
 	}{
 		{"Default", IDPInitiatedRequest{}, tenantACSA, saml.HTTPPostBinding},
 		{"Index", IDPInitiatedRequest{AssertionConsumerServiceIndex: new(2)}, tenantACSB, saml.HTTPPostBinding},
@@ -40,17 +40,17 @@ func TestMakeIDPInitiatedResponseChoosesACS(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test, events := makeIDPInitiatedTestIDP(t)
 
-			form, err := makeIDPInitiatedResponse(test, tc.request, idpInitiatedTestSession())
+			form, err := makeIDPInitiatedResponse(test, tc.haveRequest, idpInitiatedTestSession())
 			require.NoError(t, err)
 
-			assert.Equal(t, tc.location, form.URL)
+			assert.Equal(t, tc.expectedLocation, form.URL)
 			assert.Equal(t, "tenant", form.RelayState)
 
 			doc, response := idpInitiatedFormResponse(t, form)
-			assert.Equal(t, tc.location, response.Destination)
+			assert.Equal(t, tc.expectedLocation, response.Destination)
 			assert.Equal(t, "", doc.Root().SelectAttrValue("InResponseTo", ""))
 
-			if tc.binding == saml.HTTPPostSimpleSignBinding {
+			if tc.expected == saml.HTTPPostSimpleSignBinding {
 				assert.NotEqual(t, "", form.Signature)
 				assert.NotEqual(t, "", form.SigAlg)
 			} else {
@@ -65,7 +65,7 @@ func TestMakeIDPInitiatedResponseChoosesACS(t *testing.T) {
 			responseXML, err := doc.WriteToBytes()
 			require.NoError(t, err)
 
-			acs, err := url.Parse(tc.location)
+			acs, err := url.Parse(tc.expectedLocation)
 			require.NoError(t, err)
 
 			spConfig(&test.SP).AcsURL, spConfig(&test.SP).AllowIDPInitiated = *acs, true
@@ -74,7 +74,7 @@ func TestMakeIDPInitiatedResponseChoosesACS(t *testing.T) {
 			require.NoError(t, err)
 
 			confirmation := assertion.Assertion().Subject.SubjectConfirmations[0].SubjectConfirmationData
-			assert.Equal(t, tc.location, confirmation.Recipient)
+			assert.Equal(t, tc.expectedLocation, confirmation.Recipient)
 			assert.Equal(t, "", confirmation.InResponseTo)
 			assert.Equal(t, "", confirmation.Address)
 			assert.True(t, confirmation.NotOnOrAfter.After(testNow()))
@@ -84,10 +84,10 @@ func TestMakeIDPInitiatedResponseChoosesACS(t *testing.T) {
 
 func TestMakeIDPInitiatedResponseRefusesWhatServeIDPInitiatedRefuses(t *testing.T) {
 	testCases := []struct {
-		name    string
-		request IDPInitiatedRequest
-		field   string
-		status  int
+		name           string
+		have           IDPInitiatedRequest
+		expectedField  string
+		expectedStatus int
 	}{
 		{"UnknownIndex", IDPInitiatedRequest{ServiceProviderID: "sp", AssertionConsumerServiceIndex: new(9)}, saml.ErrNoResponseEndpoint.ErrorField, http.StatusBadRequest},
 		{"IndexOfInsecureEndpoint", IDPInitiatedRequest{ServiceProviderID: "sp", AssertionConsumerServiceIndex: new(5)}, saml.ErrNoResponseEndpoint.ErrorField, http.StatusBadRequest},
@@ -101,7 +101,7 @@ func TestMakeIDPInitiatedResponseRefusesWhatServeIDPInitiatedRefuses(t *testing.
 			test, events := makeIDPInitiatedTestIDP(t)
 			test.Config().AssertionMaker = refusingAssertionMaker{t}
 
-			request := tc.request
+			request := tc.have
 			if request.ServiceProviderID == "sp" {
 				request.ServiceProviderID = spConfig(&test.SP).MetadataURL.String()
 			}
@@ -113,13 +113,13 @@ func TestMakeIDPInitiatedResponseRefusesWhatServeIDPInitiatedRefuses(t *testing.
 			var e *saml.StatusError
 
 			require.True(t, errors.As(err, &e))
-			assert.Equal(t, tc.field, e.ErrorField)
-			assert.Equal(t, tc.status, e.HTTPStatus())
+			assert.Equal(t, tc.expectedField, e.ErrorField)
+			assert.Equal(t, tc.expectedStatus, e.HTTPStatus())
 
 			require.Len(t, *events, 1)
 			require.NotNil(t, (*events)[0].Err)
 			assert.Equal(t, saml.EventIDPInitiatedSSO, (*events)[0].Kind)
-			assert.Equal(t, tc.field, (*events)[0].Err.ErrorField)
+			assert.Equal(t, tc.expectedField, (*events)[0].Err.ErrorField)
 		})
 	}
 }
@@ -189,7 +189,7 @@ func TestMakeIDPInitiatedResponseRecordsSessionParticipant(t *testing.T) {
 	session := &saml.Session{ID: "f00df00df00d", NameID: "alice", UserName: "alice", Index: "index-2"}
 	test, provider, capture := newParticipantTest(t, session)
 	provider.GetSessionFunc = func(http.ResponseWriter, *http.Request, *AuthnRequest) *saml.Session {
-		t.Error("the session provider was asked for a session")
+		assert.Fail(t, "the session provider was asked for a session")
 
 		return nil
 	}
@@ -254,25 +254,30 @@ func TestMakeIDPInitiatedResponseDoesNotUseArtifactBinding(t *testing.T) {
 		assert.Equal(t, 0, test.Store().loadDefaultArtifactStore().Len())
 	})
 
-	for name, request := range map[string]IDPInitiatedRequest{
-		"Binding": {ProtocolBinding: saml.HTTPArtifactBinding},
-		"Index":   {AssertionConsumerServiceIndex: new(1)},
-		"URL":     {AssertionConsumerServiceURL: artifact.Location},
-		"Only":    {},
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have IDPInitiatedRequest
+	}{
+		{name: "Binding", have: IDPInitiatedRequest{ProtocolBinding: saml.HTTPArtifactBinding}},
+		{name: "Index", have: IDPInitiatedRequest{AssertionConsumerServiceIndex: new(1)}},
+		{name: "URL", have: IDPInitiatedRequest{AssertionConsumerServiceURL: artifact.Location}},
+		{name: "Only", have: IDPInitiatedRequest{}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
 			test.Config().AssertionMaker = refusingAssertionMaker{t}
 
-			if name == "Only" {
+			if tc.name == "Only" {
 				artifactACSMetadata(test, artifact)
 			} else {
 				artifactACSMetadata(test, artifact, post)
 			}
 
-			request.ServiceProviderID = spConfig(&test.SP).MetadataURL.String()
+			tc.have.ServiceProviderID = spConfig(&test.SP).MetadataURL.String()
 
-			_, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), request, idpInitiatedTestSession())
+			_, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), tc.have, idpInitiatedTestSession())
 
 			var e *saml.StatusError
 
@@ -289,7 +294,7 @@ func makeIDPInitiatedTestIDP(t *testing.T) (*IdentityProviderTest, *[]saml.Event
 	test, events := idpInitiatedACSTestIDP(t)
 	useSessionProvider(&test.IDP, &mockSessionProvider{
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *AuthnRequest) *saml.Session {
-			t.Error("the session provider was asked for a session")
+			assert.Fail(t, "the session provider was asked for a session")
 
 			return nil
 		},

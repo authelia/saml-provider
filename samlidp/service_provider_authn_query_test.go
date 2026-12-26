@@ -21,27 +21,30 @@ import (
 )
 
 func TestSPQueriesAuthentications(t *testing.T) {
-	for name, tc := range map[string]struct {
-		configure    func(f *attributeQueryFixture)
-		sessionIndex string
-		requested    *saml.RequestedAuthnContext
-		indexes      []string
+	testCases := []struct {
+		name             string
+		haveConfigure    func(f *attributeQueryFixture)
+		haveSessionIndex string
+		haveRequested    *saml.RequestedAuthnContext
+		expected         []string
 	}{
-		"every session":        {indexes: []string{"index-one", "index-two"}},
-		"one session":          {sessionIndex: "index-two", indexes: []string{"index-two"}},
-		"a context":            {requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, indexes: []string{"index-two"}},
-		"no such session":      {sessionIndex: "index-none"},
-		"no such context":      {requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}},
-		"no signature method":  {configure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = "" }, indexes: []string{"index-one", "index-two"}},
-		"encrypted identifier": {configure: func(f *attributeQueryFixture) { spConfig(f.sp).EncryptNameID = true }, indexes: []string{"index-one", "index-two"}},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "EverySession", expected: []string{"index-one", "index-two"}},
+		{name: "OneSession", haveSessionIndex: "index-two", expected: []string{"index-two"}},
+		{name: "AContext", haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, expected: []string{"index-two"}},
+		{name: "NoSuchSession", haveSessionIndex: "index-none"},
+		{name: "NoSuchContext", haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}},
+		{name: "NoSignatureMethod", haveConfigure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = "" }, expected: []string{"index-one", "index-two"}},
+		{name: "EncryptedIdentifier", haveConfigure: func(f *attributeQueryFixture) { spConfig(f.sp).EncryptNameID = true }, expected: []string{"index-one", "index-two"}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAuthnQueryFixture(t)
-			if tc.configure != nil {
-				tc.configure(f)
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(f)
 			}
 
-			result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, tc.sessionIndex, tc.requested)
+			result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, tc.haveSessionIndex, tc.haveRequested)
 			require.NoError(t, err)
 			assert.Equal(t, []saml.NameID{f.nameID}, f.idp.provider.nameIDs)
 
@@ -50,9 +53,9 @@ func TestSPQueriesAuthentications(t *testing.T) {
 				indexes = append(indexes, statement.SessionIndex)
 			}
 
-			assert.Equal(t, tc.indexes, indexes)
+			assert.Equal(t, tc.expected, indexes)
 
-			if len(tc.indexes) == 0 {
+			if len(tc.expected) == 0 {
 				assert.Empty(t, result.Assertions)
 
 				return
@@ -133,86 +136,100 @@ func TestSPSignsAuthnQuery(t *testing.T) {
 }
 
 func TestSPRefusesToSendAuthnQuery(t *testing.T) {
-	for name, tc := range map[string]struct {
-		configure func(f *attributeQueryFixture)
-		requested *saml.RequestedAuthnContext
-		err       error
-		reason    string
+	testCases := []struct {
+		name           string
+		haveConfigure  func(f *attributeQueryFixture)
+		haveRequested  *saml.RequestedAuthnContext
+		expectedErr    error
+		expectedReason string
 	}{
-		"no NameID": {
-			configure: func(f *attributeQueryFixture) { f.nameID.Value = "" },
-			reason:    "NameID is empty",
+		{
+			name:           "NoNameID",
+			haveConfigure:  func(f *attributeQueryFixture) { f.nameID.Value = "" },
+			expectedReason: "NameID is empty",
 		},
-		"no authentication authority": {
-			configure: func(f *attributeQueryFixture) { spStore(f.sp).IDPMetadata.AuthnAuthorityDescriptors = nil },
-			err:       saml.ErrAuthnQuery,
-			reason:    "no AuthnQueryService",
+		{
+			name:           "NoAuthenticationAuthority",
+			haveConfigure:  func(f *attributeQueryFixture) { spStore(f.sp).IDPMetadata.AuthnAuthorityDescriptors = nil },
+			expectedErr:    saml.ErrAuthnQuery,
+			expectedReason: "no AuthnQueryService",
 		},
-		"no SOAP endpoint": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "NoSOAPEndpoint",
+			haveConfigure: func(f *attributeQueryFixture) {
 				f.authnAuthority().AuthnQueryServices[0].Binding = saml.HTTPPostBinding
 			},
-			err:    saml.ErrAuthnQuery,
-			reason: "no AuthnQueryService",
+			expectedErr:    saml.ErrAuthnQuery,
+			expectedReason: "no AuthnQueryService",
 		},
-		"plain http endpoint": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "PlainHTTPEndpoint",
+			haveConfigure: func(f *attributeQueryFixture) {
 				f.authnAuthority().AuthnQueryServices[0].Location = "http://idp.example.com/saml/authn-query"
 			},
-			err:    saml.ErrInsecureEndpoint,
-			reason: "not https",
+			expectedErr:    saml.ErrInsecureEndpoint,
+			expectedReason: "not https",
 		},
-		"expired authentication authority": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "ExpiredAuthenticationAuthority",
+			haveConfigure: func(f *attributeQueryFixture) {
 				f.authnAuthority().ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
-			err:    saml.ErrAuthnQuery,
-			reason: "no AuthnQueryService",
+			expectedErr:    saml.ErrAuthnQuery,
+			expectedReason: "no AuthnQueryService",
 		},
-		"nothing to encrypt the NameID to": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "NothingToEncryptTheNameIDTo",
+			haveConfigure: func(f *attributeQueryFixture) {
 				spConfig(f.sp).EncryptNameID = true
 				f.authnAuthority().KeyDescriptors = nil
 			},
-			reason: "no encryption key",
+			expectedReason: "no encryption key",
 		},
-		"a context of no reference": {
-			requested: &saml.RequestedAuthnContext{},
-			reason:    "lists no AuthnContextClassRef or AuthnContextDeclRef",
+		{
+			name:           "AContextOfNoReference",
+			haveRequested:  &saml.RequestedAuthnContext{},
+			expectedReason: "lists no AuthnContextClassRef or AuthnContextDeclRef",
 		},
-		"a context of both kinds of reference": {
-			requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}, AuthnContextDeclRefs: []string{"urn:decl"}},
-			reason:    "both",
+		{
+			name:           "AContextOfBothKindsOfReference",
+			haveRequested:  &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}, AuthnContextDeclRefs: []string{"urn:decl"}},
+			expectedReason: "both",
 		},
-		"a context of an unknown comparison": {
-			requested: &saml.RequestedAuthnContext{Comparison: "stronger", AuthnContextClassRefs: []string{strongClass}},
-			reason:    `comparison "stronger"`,
+		{
+			name:           "AContextOfAnUnknownComparison",
+			haveRequested:  &saml.RequestedAuthnContext{Comparison: "stronger", AuthnContextClassRefs: []string{strongClass}},
+			expectedReason: `comparison "stronger"`,
 		},
-		"a context of an empty reference": {
-			requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{" "}},
-			reason:    "empty",
+		{
+			name:           "AContextOfAnEmptyReference",
+			haveRequested:  &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{" "}},
+			expectedReason: "empty",
 		},
-		"expired metadata": {
-			configure: func(f *attributeQueryFixture) {
+		{
+			name: "ExpiredMetadata",
+			haveConfigure: func(f *attributeQueryFixture) {
 				spStore(f.sp).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
-			err:    saml.ErrIDPMetadataExpired,
-			reason: "expired",
+			expectedErr:    saml.ErrIDPMetadataExpired,
+			expectedReason: "expired",
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAuthnQueryFixture(t)
-			if tc.configure != nil {
-				tc.configure(f)
+			if tc.haveConfigure != nil {
+				tc.haveConfigure(f)
 			}
 
-			result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, "", tc.requested)
-			require.ErrorContains(t, err, tc.reason)
+			result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, "", tc.haveRequested)
+			require.ErrorContains(t, err, tc.expectedReason)
 			assert.Nil(t, result)
 			assert.Empty(t, f.requests)
 
-			if tc.err != nil {
-				assert.ErrorIs(t, err, tc.err)
+			if tc.expectedErr != nil {
+				assert.ErrorIs(t, err, tc.expectedErr)
 			}
 		})
 	}
@@ -243,39 +260,42 @@ func TestSPAuthnQueryTransport(t *testing.T) {
 }
 
 func TestSPAcceptsAuthnQueryAnswer(t *testing.T) {
-	for name, tc := range map[string]struct {
-		sessionIndex string
-		requested    *saml.RequestedAuthnContext
-		change       func(f *attributeQueryFixture, a *attributeAnswer)
+	testCases := []struct {
+		name             string
+		haveSessionIndex string
+		haveRequested    *saml.RequestedAuthnContext
+		haveChange       func(f *attributeQueryFixture, a *attributeAnswer)
 	}{
-		"signed Response":  {change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = nil }},
-		"signed Assertion": {change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey = nil }},
-		"encrypted, signed Assertion": {change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{name: "SignedResponse", haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = nil }},
+		{name: "SignedAssertion", haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey = nil }},
+		{name: "EncryptedSignedAssertion", haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 			a.responseKey, a.encrypt = nil, true
 		}},
-		"the session of the query": {sessionIndex: "index-two"},
-		"one statement of the session among others": {sessionIndex: "index-one", change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{name: "TheSessionOfTheQuery", haveSessionIndex: "index-two"},
+		{name: "OneStatementOfTheSessionAmongOthers", haveSessionIndex: "index-one", haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 			a.assertion.AuthnStatements = append(a.assertion.AuthnStatements, saml.AuthnStatement{AuthnInstant: saml.RelaxedTime{Time: testNow()}, SessionIndex: "index-one"})
 		}},
-		"the session of the query in the second assertion": {sessionIndex: "index-one", change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{name: "TheSessionOfTheQueryInTheSecondAssertion", haveSessionIndex: "index-one", haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 			a.copies = 2
 			a.last = func(assertion *saml.Assertion) { assertion.AuthnStatements[0].SessionIndex = "index-one" }
 		}},
-		"the class of the query": {requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass, strongClass}}},
-		"the declaration of the query": {requested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonExact, AuthnContextDeclRefs: []string{"urn:decl"}}, change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{name: "TheClassOfTheQuery", haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass, strongClass}}},
+		{name: "TheDeclarationOfTheQuery", haveRequested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonExact, AuthnContextDeclRefs: []string{"urn:decl"}}, haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 			a.assertion.AuthnStatements[0].AuthnContext.AuthnContextDeclRef = &saml.AuthnContextDeclRef{Value: "urn:decl"}
 		}},
-		"a comparison that the authority decides": {requested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{"urn:other"}}},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{name: "AComparisonThatTheAuthorityDecides", haveRequested: &saml.RequestedAuthnContext{Comparison: saml.AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{"urn:other"}}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAuthnQueryFixture(t)
 			a := f.newAuthnAnswer(t)
 
-			if tc.change != nil {
-				tc.change(f, a)
+			if tc.haveChange != nil {
+				tc.haveChange(f, a)
 			}
 
-			result, err := f.parseAuthn(t, a.bytes(t, f), tc.sessionIndex, tc.requested)
+			result, err := f.parseAuthn(t, a.bytes(t, f), tc.haveSessionIndex, tc.haveRequested)
 			require.NoError(t, err)
 			require.NotEmpty(t, result.Assertions)
 			assert.Equal(t, "index-two", result.AuthnStatements[0].SessionIndex)
@@ -284,83 +304,101 @@ func TestSPAcceptsAuthnQueryAnswer(t *testing.T) {
 }
 
 func TestSPRefusesAuthnQueryAnswer(t *testing.T) {
-	for name, tc := range map[string]struct {
-		sessionIndex string
-		requested    *saml.RequestedAuthnContext
-		change       func(f *attributeQueryFixture, a *attributeAnswer)
-		err          error
+	testCases := []struct {
+		name             string
+		haveSessionIndex string
+		haveRequested    *saml.RequestedAuthnContext
+		haveChange       func(f *attributeQueryFixture, a *attributeAnswer)
+		expected         error
 	}{
-		"nothing signed": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.assertionKey = nil, nil }, err: saml.ErrSignatureRequired,
+		{
+			name:       "NothingSigned",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.assertionKey = nil, nil }, expected: saml.ErrSignatureRequired,
 		},
-		"answer to another query": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.InResponseTo = "id-other" }, err: saml.ErrInResponseToMismatch,
+		{
+			name:       "AnswerToAnotherQuery",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.InResponseTo = "id-other" }, expected: saml.ErrInResponseToMismatch,
 		},
-		"another Issuer": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{
+			name: "AnotherIssuer",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.Issuer.Value = "https://other.example.com"
-			}, err: saml.ErrIssuerMismatch,
+			}, expected: saml.ErrIssuerMismatch,
 		},
-		"Destination of another service provider": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{
+			name: "DestinationOfAnotherServiceProvider",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.Destination = "https://other.example.com/acs"
-			}, err: saml.ErrDestinationMismatch,
+			}, expected: saml.ErrDestinationMismatch,
 		},
-		"Response signed with a key of only another role": {
-			change: func(f *attributeQueryFixture, a *attributeAnswer) {
+		{
+			name: "ResponseSignedWithAKeyOfOnlyAnotherRole",
+			haveChange: func(f *attributeQueryFixture, a *attributeAnswer) {
 				f.authnAuthority().KeyDescriptors, a.assertionKey = nil, nil
-			}, err: saml.ErrServerError,
+			}, expected: saml.ErrServerError,
 		},
-		"Response signed with another key": {
-			change: func(f *attributeQueryFixture, a *attributeAnswer) { a.responseKey = f.otherKey }, err: saml.ErrInvalidSignature,
+		{
+			name:       "ResponseSignedWithAnotherKey",
+			haveChange: func(f *attributeQueryFixture, a *attributeAnswer) { a.responseKey = f.otherKey }, expected: saml.ErrInvalidSignature,
 		},
-		"another principal": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject.NameID.Value = "mallory" }, err: saml.ErrInvalidResponse,
+		{
+			name:       "AnotherPrincipal",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.Subject.NameID.Value = "mallory" }, expected: saml.ErrInvalidResponse,
 		},
-		"old Assertion": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{
+			name: "OldAssertion",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.IssueInstant = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
-			}, err: saml.ErrResponseExpired,
+			}, expected: saml.ErrResponseExpired,
 		},
-		"another audience": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{
+			name: "AnotherAudience",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.assertion.Conditions.AudienceRestrictions[0].Audiences[0].Value = "https://other.example.com"
-			}, err: saml.ErrAudienceMismatch,
+			}, expected: saml.ErrAudienceMismatch,
 		},
-		"Assertion without an AuthnStatement": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.AuthnStatements = nil }, err: saml.ErrInvalidResponse,
+		{
+			name:       "AssertionWithoutAnAuthnStatement",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertion.AuthnStatements = nil }, expected: saml.ErrInvalidResponse,
 		},
-		"one Assertion of two without an AuthnStatement": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{
+			name: "OneAssertionOfTwoWithoutAnAuthnStatement",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.copies = 2
 				a.last = func(assertion *saml.Assertion) { assertion.AuthnStatements = nil }
-			}, err: saml.ErrInvalidResponse,
+			}, expected: saml.ErrInvalidResponse,
 		},
-		"another session": {
-			sessionIndex: "index-one", err: saml.ErrInvalidResponse,
+		{
+			name:             "AnotherSession",
+			haveSessionIndex: "index-one", expected: saml.ErrInvalidResponse,
 		},
-		"another class": {
-			requested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, err: saml.ErrInvalidResponse,
+		{
+			name:          "AnotherClass",
+			haveRequested: &saml.RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}, expected: saml.ErrInvalidResponse,
 		},
-		"a class for a declaration": {
-			requested: &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{strongClass}}, err: saml.ErrInvalidResponse,
+		{
+			name:          "AClassForADeclaration",
+			haveRequested: &saml.RequestedAuthnContext{AuthnContextDeclRefs: []string{strongClass}}, expected: saml.ErrInvalidResponse,
 		},
-		"error status": {
-			change: func(_ *attributeQueryFixture, a *attributeAnswer) {
+		{
+			name: "ErrorStatus",
+			haveChange: func(_ *attributeQueryFixture, a *attributeAnswer) {
 				a.response.Status.StatusCode = saml.StatusCode{Value: saml.StatusResponder, StatusCode: &saml.StatusCode{Value: saml.StatusNoAuthnContext}}
-			}, err: saml.ErrReceivedStatus,
+			}, expected: saml.ErrReceivedStatus,
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newAuthnQueryFixture(t)
 			a := f.newAuthnAnswer(t)
 
-			if tc.change != nil {
-				tc.change(f, a)
+			if tc.haveChange != nil {
+				tc.haveChange(f, a)
 			}
 
-			result, err := f.parseAuthn(t, a.bytes(t, f), tc.sessionIndex, tc.requested)
-			require.ErrorIs(t, err, tc.err)
+			result, err := f.parseAuthn(t, a.bytes(t, f), tc.haveSessionIndex, tc.haveRequested)
+			require.ErrorIs(t, err, tc.expected)
 			assert.Nil(t, result)
 			assert.NotContains(t, err.Error(), f.nameID.Value)
 		})

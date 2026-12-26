@@ -24,29 +24,29 @@ import (
 
 func TestIDPSigningRefusesNilKeys(t *testing.T) {
 	testCases := []struct {
-		name  string
-		apply func(*testing.T, *IdentityProviderTest)
-		err   string
+		name     string
+		have     func(*testing.T, *IdentityProviderTest)
+		expected string
 	}{
-		{"typed-nil rsa key", func(_ *testing.T, test *IdentityProviderTest) {
+		{"TypedNilRSAKey", func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer = (*rsa.PrivateKey)(nil)
 		}, "SigningKeys[0].Signer is not set"},
-		{"typed-nil ecdsa key", func(_ *testing.T, test *IdentityProviderTest) {
+		{"TypedNilECDSAKey", func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer = (*ecdsa.PrivateKey)(nil)
 		}, "SigningKeys[0].Signer is not set"},
-		{"typed-nil custom key", func(_ *testing.T, test *IdentityProviderTest) {
+		{"TypedNilCustomKey", func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer = (*wrappedSigner)(nil)
 		}, "SigningKeys[0].Signer is not set"},
-		{"nil func signer and no key", func(_ *testing.T, test *IdentityProviderTest) {
+		{"NilFuncSignerAndNoKey", func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer = funcSigner(nil)
 		}, "SigningKeys[0].Signer is not set"},
-		{"no key and no signer", func(_ *testing.T, test *IdentityProviderTest) {
+		{"NoKeyAndNoSigner", func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Signer = nil
 		}, "SigningKeys[0].Signer is not set"},
-		{"nil certificate", func(_ *testing.T, test *IdentityProviderTest) {
+		{"NilCertificate", func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Certificate = nil
 		}, "samlidp.Config.SigningKeys[0].Certificate is not set"},
-		{"nil intermediate", func(_ *testing.T, test *IdentityProviderTest) {
+		{"NilIntermediate", func(_ *testing.T, test *IdentityProviderTest) {
 			test.Config().SigningKeys[0].Intermediates = []*x509.Certificate{nil}
 		}, "samlidp.Config.SigningKeys[0].Intermediates[0] is nil"},
 	}
@@ -54,16 +54,16 @@ func TestIDPSigningRefusesNilKeys(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			tc.apply(t, test)
+			tc.have(t, test)
 
 			require.NotPanics(t, func() {
 				_, err := test.IDP.defaultSigningContext(context.Background(), &signingExchange{})
-				assert.ErrorContains(t, err, tc.err)
+				assert.ErrorContains(t, err, tc.expected)
 			})
 
 			require.NotPanics(t, func() {
 				_, err := test.IDP.SignedMetadata(context.Background())
-				assert.ErrorContains(t, err, tc.err)
+				assert.ErrorContains(t, err, tc.expected)
 			})
 		})
 	}
@@ -75,7 +75,7 @@ func TestIDPMakeResponseRefusesTypedNilKey(t *testing.T) {
 	req := AuthnRequest{
 		Now:           testNow(),
 		IDP:           &test.IDP,
-		RequestBuffer: golden.Get(t, "TestIDPMakeResponse_request_buffer"),
+		RequestBuffer: golden.Get(t, "idp/make_response_request.xml"),
 	}
 	req.HTTPRequest = httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil)
 	require.NoError(t, req.Validate())
@@ -94,13 +94,18 @@ func TestIDPCustomSignerSigns(t *testing.T) {
 
 	key := test.Config().SigningKeys[0].Signer
 
-	for name, signer := range map[string]crypto.Signer{
-		"pointer": &wrappedSigner{key},
-		"struct":  wrappedSigner{key},
-		"func":    funcSigner(func() crypto.Signer { return key }),
-	} {
-		t.Run(name, func(t *testing.T) {
-			test.Config().SigningKeys[0].Signer = signer
+	testCases := []struct {
+		name string
+		have crypto.Signer
+	}{
+		{name: "Pointer", have: &wrappedSigner{key}},
+		{name: "Struct", have: wrappedSigner{key}},
+		{name: "Func", have: funcSigner(func() crypto.Signer { return key })},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test.Config().SigningKeys[0].Signer = tc.have
 
 			_, err := test.IDP.SignedMetadata(context.Background())
 			assert.NoError(t, err)

@@ -63,16 +63,21 @@ func TestIDPSignsWithECDSAByDefaultForCurve(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			key, cert := newECDSATestKey(t, tc.curve)
 
-			for name, apply := range map[string]func(test *IdentityProviderTest){
-				"key":           func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key },
-				"signer":        func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key },
-				"opaque signer": func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = opaqueSigner{key} },
-			} {
-				t.Run(name, func(t *testing.T) {
+			testCases := []struct {
+				name string
+				have func(test *IdentityProviderTest)
+			}{
+				{name: "Key", have: func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key }},
+				{name: "Signer", have: func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key }},
+				{name: "OpaqueSigner", have: func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = opaqueSigner{key} }},
+			}
+
+			for _, sub := range testCases {
+				t.Run(sub.name, func(t *testing.T) {
 					test := NewIdentityProviderTest(t)
 					test.Config().SigningKeys[0].Signer = nil
 					test.Config().SigningKeys[0].Certificate = cert
-					apply(test)
+					sub.have(test)
 					signature, _ := interopSignatureMethod(t, test)
 					assert.Equal(t, tc.method, signature)
 				})
@@ -96,15 +101,20 @@ func TestIDPRejectsSignatureMethodForOtherKeyType(t *testing.T) {
 func TestIDPRejectsECDSAKeyShorterThan256Bits(t *testing.T) {
 	key, cert := newECDSATestKey(t, elliptic.P224())
 
-	for name, apply := range map[string]func(test *IdentityProviderTest){
-		"key":           func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key },
-		"opaque signer": func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = opaqueSigner{key} },
-	} {
-		t.Run(name, func(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(test *IdentityProviderTest)
+	}{
+		{name: "Key", have: func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = key }},
+		{name: "OpaqueSigner", have: func(test *IdentityProviderTest) { test.Config().SigningKeys[0].Signer = opaqueSigner{key} }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t)
 			test.Config().SigningKeys[0].Signer = nil
 			test.Config().SigningKeys[0].Certificate = cert
-			apply(test)
+			tc.have(test)
 
 			req, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow(), hardeningIssuer))
 			require.NoError(t, err)
@@ -132,7 +142,7 @@ func TestIDPMetadataListsTheEncryptionMethodsItAccepts(t *testing.T) {
 		return test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors[1].EncryptionMethods
 	}
 
-	t.Run("defaults put gcm first", func(t *testing.T) {
+	t.Run("DefaultsPutGCMFirst", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		assert.Equal(t, []saml.EncryptionMethod{
 			method(aes128GCM), method(aes192GCM), method(aes256GCM),
@@ -141,7 +151,7 @@ func TestIDPMetadataListsTheEncryptionMethodsItAccepts(t *testing.T) {
 		}, algorithms(test))
 	})
 
-	t.Run("restricted", func(t *testing.T) {
+	t.Run("Restricted", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().ContentEncryptionMethods = []string{aes256CBC, aes256GCM}
 		test.Config().KeyTransportMethods = []string{rsaOAEP11}
@@ -151,7 +161,7 @@ func TestIDPMetadataListsTheEncryptionMethodsItAccepts(t *testing.T) {
 		}, algorithms(test))
 	})
 
-	t.Run("misconfigured", func(t *testing.T) {
+	t.Run("Misconfigured", func(t *testing.T) {
 		test := NewIdentityProviderTest(t, applyKey)
 		test.Config().ContentEncryptionMethods = []string{tripleDES}
 		assert.Equal(t, []string{"signing"}, keyDescriptorUses(test.IDP.Metadata(context.Background()).IDPSSODescriptors[0].KeyDescriptors))

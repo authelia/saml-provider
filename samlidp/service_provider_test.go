@@ -55,7 +55,7 @@ func (tr *testRandomReader) Read(p []byte) (n int, err error) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 
-	for i := 0; i < len(p); i++ {
+	for i := range p {
 		p[i] = tr.Next
 		tr.Next += 2
 	}
