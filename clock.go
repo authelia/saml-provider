@@ -6,7 +6,7 @@ package saml
 
 import "time"
 
-// Clock gives the time to whatever it is set on, such as an IdentityProvider or a ServiceProvider: the time of what it
+// Clock gives the time to whatever it is set on, such as a samlidp.Provider or a samlsp.Provider: the time of what it
 // issues, and the time at which what it receives must be valid, the certificates that signatures are verified with
 // included. A Clock that isn't set is that of the system. It must be safe for concurrent use.
 //

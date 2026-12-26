@@ -54,7 +54,7 @@ type ServiceProviderSettings struct {
 // certificate that is missing.
 //
 // The result is not checked against the settings of an identity provider. Like metadata that is parsed, it is
-// registered once IdentityProvider.CheckServiceProviderMetadata accepts it, which refuses a service provider whose
+// registered once samlidp.Provider.CheckServiceProviderMetadata accepts it, which refuses a service provider whose
 // every HTTP-POST assertion consumer service is insecure unless AllowInsecureServiceProviderEndpoints is set.
 func NewServiceProviderMetadata(settings ServiceProviderSettings) (*EntityDescriptor, error) {
 	if err := checkServiceProviderEntityID(settings.EntityID); err != nil {

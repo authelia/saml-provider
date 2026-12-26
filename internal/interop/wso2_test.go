@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 )
 
 func TestInteropLiveWSO2IDP(t *testing.T) {
@@ -561,7 +562,7 @@ func TestInteropLiveWSO2SP(t *testing.T) {
 			// SAMLConform §3.4.
 			name: "ShouldFailWithNameIDEncrypted",
 			have: have{config: map[string]string{"IsAssertionEncrypted": "true"}, register: wso2Encrypting, configure: func(idp *liveIDP) {
-				idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{wso2ServiceProvider}}
+				idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{wso2ServiceProvider}}
 			}},
 			expected: expected{refused: true},
 		},
@@ -599,7 +600,7 @@ func TestInteropLiveWSO2SP(t *testing.T) {
 		{
 			name: "ShouldAllowUnsignedLogoutRequest",
 			have: have{config: map[string]string{"IsLogoutReqSigned": "false"}, configure: func(idp *liveIDP) {
-				idp.config.UnsignedLogoutPolicy = saml.UnsignedLogoutServiceProviders{wso2ServiceProvider}
+				idp.config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{wso2ServiceProvider}
 			}},
 		},
 	}
@@ -633,7 +634,7 @@ func TestInteropLiveWSO2SP(t *testing.T) {
 			var requests []*saml.AuthnRequest
 
 			b := newLiveBrowser(wso2Hosts(idp, sp, func(r *http.Request) {
-				if request, err := saml.NewIdpAuthnRequest(idp.IdentityProvider, r); err == nil && request.Validate() == nil {
+				if request, err := samlidp.NewAuthnRequest(idp.Provider, r); err == nil && request.Validate() == nil {
 					requests = append(requests, &request.Request)
 				}
 			}))

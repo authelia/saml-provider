@@ -20,6 +20,8 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/testcert"
+	"authelia.com/provider/saml/samlidp"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestFetchMetadata(t *testing.T) {
@@ -89,7 +91,7 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 	key := testcert.RSA(t)
 	cert := testcert.New(t, key, testcert.CommonName("idp"))
 
-	idp := saml.NewIdentityProvider(&saml.IdentityProviderStore{}, &saml.IdentityProviderConfig{
+	idp := samlidp.New(&samlidp.Store{}, &samlidp.Config{
 		SigningKeys: []saml.SigningKey{{Signer: key, Certificate: cert}},
 		EntityID:    "https://idp.example.org",
 		SSOURL:      mustParseURL("https://idp.example.org/sso"),
@@ -162,12 +164,12 @@ func TestNewPassesOnTheIDPMetadataSettings(t *testing.T) {
 	current, err := middleware.ServiceProvider.CurrentIDPMetadata(context.Background())
 	require.NoError(t, err)
 	assert.Same(t, metadata, current)
-	assert.True(t, middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).AllowExpiredIDPMetadata)
+	assert.True(t, middleware.ServiceProvider.Config.(*samlsp.Config).AllowExpiredIDPMetadata)
 }
 
 func TestMiddlewareSaysThatTheIDPMetadataHasExpired(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
+	test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 
 	resp := httptest.NewRecorder()
 	output := captureLog(t, func() {

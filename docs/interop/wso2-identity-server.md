@@ -21,7 +21,7 @@ properties of its `SAMLSSOAuthenticator`. To run the tests again, see
 
 ### As the identity provider
 
-These work, with `ServiceProvider`:
+These work, with `samlsp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST, and login that WSO2 starts. HTTP-Artifact works with a
   [change to the metadata](#changing-the-metadata).
@@ -32,7 +32,7 @@ These work, with `ServiceProvider`:
 - Logout with HTTP-Redirect and HTTP-POST, and logout that WSO2 passes on through the browser, or from its server by HTTP-POST.
 
 ```go
-resolver, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
+resolver, err := samlsp.NewIdentityProviderMetadataResolver(samlsp.IdentityProviderMetadataResolverOptions{
 	URL: "https://wso2.example.com/identity/metadata/saml2",
 })
 if err != nil {
@@ -43,9 +43,9 @@ if err = resolver.Start(ctx); err != nil {
 	return err
 }
 
-sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+sp := samlsp.New(&samlsp.Store{
 	IDPMetadataProvider: resolver, // The metadata is only valid for an hour.
-}, &saml.ServiceProviderConfig{
+}, &samlsp.Config{
 	EntityID:          "https://app.example.com/saml/metadata",
 	Key:               key,
 	Certificate:       certificate,
@@ -60,7 +60,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 #### Before you start
 
 - **Import the metadata of the service provider** in a new application. That takes over the endpoints and the certificate, and requires
-  signed requests, which `ServiceProvider` sends. WSO2 only reads the first certificate in the metadata, which is why `ServiceProvider`
+  signed requests, which `samlsp.Provider` sends. WSO2 only reads the first certificate in the metadata, which is why `samlsp.Provider`
   lists the one for signing first.
 - **Turn on `responseSigning.enabled`.** The import leaves it off, and it is also what has WSO2 sign its answer to a logout.
 - **Set `singleLogoutProfile.logoutMethod` to `FRONTCHANNEL_HTTP_POST`.** The import chooses `BACKCHANNEL`, with the drawbacks below.
@@ -77,7 +77,7 @@ so that it stays fresh. Use it as the `IDPMetadataProvider`, and leave out what 
 
 ```go
 type wso2Metadata struct {
-	*saml.IdentityProviderMetadataResolver
+	*samlsp.IdentityProviderMetadataResolver
 }
 
 func (m wso2Metadata) IdentityProviderMetadata() (*saml.EntityDescriptor, error) {
@@ -100,12 +100,12 @@ func (m wso2Metadata) IdentityProviderMetadata() (*saml.EntityDescriptor, error)
 
 #### Spec violations
 
-- **Turn on `responseSigning.enabled`,** as above. Without it the user is logged out at WSO2, but `ServiceProvider` refuses the answer with
+- **Turn on `responseSigning.enabled`,** as above. Without it the user is logged out at WSO2, but `samlsp.Provider` refuses the answer with
   `ErrSignatureRequired`. If you can't change the setting, `AllowUnsignedLogoutResponse` accepts it.
 
   **Spec violation:** the sender of a logout message has to authenticate itself, and with these bindings only a signature does that: [SAML
   Profiles §4.4.4.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
-- **The entity ID is `localhost`,** on every server where nobody changed it. `ServiceProvider` accepts it, but it says nothing about which
+- **The entity ID is `localhost`,** on every server where nobody changed it. `samlsp.Provider` accepts it, but it says nothing about which
   server it is. Set `idpEntityIdAlias` of the application to a URL, and [change the metadata](#changing-the-metadata), which still has
   `localhost`.
 
@@ -117,7 +117,7 @@ func (m wso2Metadata) IdentityProviderMetadata() (*saml.EntityDescriptor, error)
   **Spec violation:** the value has to be an email address: [SAML Core
   §8.3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 - **Set the NameID format in the application.** WSO2 ignores `AuthnNameIDFormat` in the request and answers with the format of the
-  application, which the import takes from the metadata. If they differ, `ServiceProvider` refuses the login with `ErrNameIDPolicyNotMet`.
+  application, which the import takes from the metadata. If they differ, `samlsp.Provider` refuses the login with `ErrNameIDPolicyNotMet`.
   `AllowOtherNameIDFormat` accepts it. Then check the `Format` before you use the NameID.
 
   **Spec violation:** the format has to be the one that was requested: [SAML Errata
@@ -128,13 +128,13 @@ func (m wso2Metadata) IdentityProviderMetadata() (*saml.EntityDescriptor, error)
   **Spec violation:** a persistent identifier is specific to one service provider: [SAML Core
   §8.3.7](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 - **Don't set `RequestedAuthnContext`** with the comparison `exact`, except for `Password`. WSO2 ignores it and answers with success and the
-  context `Password`, so `ServiceProvider` refuses the login with `ErrAuthnContextMismatch`. That is the right answer, since nothing says
+  context `Password`, so `samlsp.Provider` refuses the login with `ErrAuthnContextMismatch`. That is the right answer, since nothing says
   that the user logged in the way you asked for.
 
   **Spec violation:** the context has to be one of those requested, or the status `NoAuthnContext`: [SAML Core
   §3.3.2.2.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 - **Leave `ARTIFACT` out of `singleSignOnProfile.bindings`.** An artifact points to the endpoint with the index 0, but the metadata only has
-  one with the index 1, so `ServiceProvider` refuses it. If you need artifacts, [change the metadata](#changing-the-metadata). The
+  one with the index 1, so `samlsp.Provider` refuses it. If you need artifacts, [change the metadata](#changing-the-metadata). The
   `RelayState` then arrives with its special characters still encoded for a URL, and an artifact is what you get even if you asked for
   HTTP-POST.
 
@@ -172,7 +172,7 @@ func (m wso2Metadata) IdentityProviderMetadata() (*saml.EntityDescriptor, error)
 
 ### As the service provider
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, and a response by HTTP-POST or HTTP-Artifact.
 - Signed responses and assertions, encrypted assertions, and requests signed with RSA-SHA256 or RSA-SHA512.
@@ -181,7 +181,7 @@ These work, with `IdentityProvider`:
 - Logout that starts at WSO2.
 
 ```go
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}},
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
@@ -225,12 +225,12 @@ wso2 := &saml.EntityDescriptor{
 
   **Spec violation:** an assertion that comes by HTTP-POST has to be signed: [SAML Profiles
   §4.1.4.5](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
-- **Turn on `IsLogoutReqSigned`,** as above. Without it `IdentityProvider` refuses the logout and its session goes on. If you can't change
+- **Turn on `IsLogoutReqSigned`,** as above. Without it `samlidp.Provider` refuses the logout and its session goes on. If you can't change
   the setting, `UnsignedLogoutPolicy` accepts the request, but only ends the session of the browser that sent it. The
-  `LogoutSessionProvider` then has to be a `BrowserLogoutSessionProvider`:
+  `LogoutSessionProvider` then has to be a `samlidp.BrowserLogoutSessionProvider`:
 
   ```go
-  config.UnsignedLogoutPolicy = saml.UnsignedLogoutServiceProviders{"https://wso2.example.com/sp"}
+  config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{"https://wso2.example.com/sp"}
   ```
 
   **Spec violation:** the request has to be signed with the HTTP-Redirect and HTTP-POST bindings: [SAML Profiles
@@ -242,7 +242,7 @@ wso2 := &saml.EntityDescriptor{
 
   **Spec violation:** the answer goes to the endpoint for logout: [SAML Profiles
   §4.4.3.4](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
-- **Don't encrypt the NameID,** which `NameIDServiceProviders` of `DefaultElementEncryptionPolicy` does. The login fails. Encrypt the
+- **Don't encrypt the NameID,** which `NameIDServiceProviders` of `samlidp.DefaultElementEncryptionPolicy` does. The login fails. Encrypt the
   assertion instead, which hides the NameID as well.
 
   **Spec violation:** an `EncryptedID` has to be understood wherever a `NameID` is: [SAML Conformance

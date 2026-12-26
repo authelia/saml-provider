@@ -8,7 +8,7 @@ only with the service provider of this module, which shares its code and could s
 The proof runs in two directions.
 
 **pysaml2 to us.** pysaml2 wrote the service provider metadata in `sp/metadata` and the requests in
-`sp/requests`, and `manifest.json` lists every case. `TestInterop` in `interop_test.go` replays each request
+`sp/requests`, and `manifest.json` lists every case. `TestInterop` in `samlidp/interop_test.go` replays each request
 against the identity provider, with the clock stopped at the instant the fixtures were made, and asserts what the
 case's `expect` says of the response. It needs nothing but Go, so `go test ./...` runs it on every change.
 
@@ -71,7 +71,7 @@ The cases are listed in `pysaml2/config.py`, and `generate.py` writes them to `m
 `request` that pysaml2 made and the `request_id` it was given. Each case names:
 
 - the service provider (`sp`), whose pysaml2 configuration is in `config.py`;
-- how the identity provider is set up (`idp_profile`), a name in `interopProfiles` in `interop_test.go`, which holds
+- how the identity provider is set up (`idp_profile`), a name in `interopProfiles` in `samlidp/const_test.go`, which holds
   everything that service provider metadata can't express, such as whether the assertion is encrypted;
 - the binding of the request: `redirect-signed` or `post-signed` through the browser; `soap`, which posts a SOAP
   envelope to the service its `endpoint` names (`attribute`, `authn-query`, `assertion-id` or `artifact`) and reads

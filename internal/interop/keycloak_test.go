@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 )
 
 func TestInteropLiveKeycloakIDP(t *testing.T) {
@@ -385,14 +386,14 @@ func TestInteropLiveKeycloakSP(t *testing.T) {
 		{
 			name: "ShouldLogInWithNameIDEncrypted",
 			have: have{config: map[string]string{"wantAssertionsEncrypted": "true"}, configure: func(idp *liveIDP) {
-				idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{k.realm}}
+				idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{k.realm}}
 			}},
 		},
 		{
 			// SAMLConform §3.4.
 			name: "ShouldFailWithAttributesEncrypted",
 			have: have{config: map[string]string{"wantAssertionsEncrypted": "true"}, configure: func(idp *liveIDP) {
-				idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{k.realm}}
+				idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{k.realm}}
 			}},
 			expected: expected{status: http.StatusInternalServerError},
 		},
@@ -434,7 +435,7 @@ func TestInteropLiveKeycloakSP(t *testing.T) {
 		{
 			name: "ShouldReleaseAttributesByFriendlyName",
 			have: have{friendly: true, configure: func(idp *liveIDP) {
-				idp.config.AttributeReleasePolicy = saml.DefaultAttributeReleasePolicy{MatchFriendlyName: true}
+				idp.config.AttributeReleasePolicy = samlidp.DefaultAttributeReleasePolicy{MatchFriendlyName: true}
 			}},
 		},
 		{
@@ -446,7 +447,7 @@ func TestInteropLiveKeycloakSP(t *testing.T) {
 		{
 			name: "ShouldAllowUnsignedLogoutRequest",
 			have: have{config: map[string]string{"wantAuthnRequestsSigned": "false"}, configure: func(idp *liveIDP) {
-				idp.config.UnsignedLogoutPolicy = saml.UnsignedLogoutServiceProviders{k.realm}
+				idp.config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{k.realm}
 			}},
 		},
 	}
@@ -575,7 +576,7 @@ func TestInteropLiveKeycloakSPInitiated(t *testing.T) {
 
 			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/start" {
-					idp.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: k.realm})
+					idp.ServeIDPInitiated(w, r, samlidp.IDPInitiatedRequest{ServiceProviderID: k.realm})
 
 					return
 				}
@@ -782,7 +783,7 @@ func (k *keycloak) addIDP(t *testing.T, idp *liveIDP, alias string, friendly boo
 	metadata := liveGet(t, k.realm+"/broker/"+alias+"/endpoint/descriptor")
 	liveCapture(t, "sp-metadata.xml", metadata)
 
-	idp.sp, err = saml.ParseServiceProviderMetadata(metadata)
+	idp.sp, err = samlidp.ParseServiceProviderMetadata(metadata)
 	require.NoError(t, err)
 }
 

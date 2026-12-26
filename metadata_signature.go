@@ -5,9 +5,7 @@
 package saml
 
 import (
-	"context"
 	"crypto/x509"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"time"
@@ -22,78 +20,10 @@ import (
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
-// SignedMetadata returns the metadata of the identity provider as an XML document whose EntityDescriptor has an
-// enveloped signature by the first of the keys that the identity provider signs with (SAMLMeta §3), so that it can be published over a
-// channel which doesn't authenticate it, or added to a federation which checks who signed it. The signature
-// refers to the ID of the EntityDescriptor, which is random for each call (SAMLMeta §3.1.2), and is its first
-// child, as the schema requires. The document isn't cached, so it is signed again for every call. It returns an
-// error if MetadataInfo is not valid, see MetadataInfo.Validate.
-func (idp *IdentityProvider) SignedMetadata(ctx context.Context) ([]byte, error) {
-	if err := idp.checkMetadataInfo(ctx); err != nil {
-		return nil, err
-	}
-
-	// The keys are read once, by the exchange, so that the metadata always publishes the key that it is signed with.
-	exchange := &signingExchange{}
-
-	signingContext, err := idp.defaultSigningContext(ctx, exchange)
-	if err != nil {
-		return nil, err
-	}
-
-	return signMetadata(idp.metadata(ctx, exchange.configured), signingContext)
-}
-
-// SignedMetadata returns the metadata of the service provider as an XML document whose EntityDescriptor has an
-// enveloped signature by Key (SAMLMeta §3), as that of IdentityProvider.SignedMetadata does. It is signed with
-// SignatureMethod, or if that is empty with RSA with SHA-256, or ECDSA with the hash matching the curve of the key. The
-// document isn't cached, so it is signed again for every call.
-//
-// It returns an error if the keys for encryption are not valid, see CheckEncryptionKeys, as an identity provider might
-// send assertions in plaintext if it were given metadata without one.
-func (sp *ServiceProvider) SignedMetadata(ctx context.Context) ([]byte, error) {
-	if err := sp.CheckEncryptionKeys(ctx); err != nil {
-		return nil, err
-	}
-
-	signingContext, err := sp.defaultSigningContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return signMetadata(sp.Metadata(ctx), signingContext)
-}
-
-// signMetadata returns metadata as an XML document with an enveloped signature, and gives it the random ID that the
-// signature refers to.
-func signMetadata(metadata *EntityDescriptor, signingContext *dsig.SigningContext) ([]byte, error) {
-	metadata.ID = fmt.Sprintf("id-%x", randomBytes(20))
-
-	buf, err := xml.MarshalIndent(metadata, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-
-	doc := etreeutils.NewDocument()
-	if err = doc.ReadFromBytes(buf); err != nil {
-		return nil, err
-	}
-
-	signature, err := signEnveloped(signingContext, doc.Root())
-	if err != nil {
-		return nil, err
-	}
-
-	// The schema puts the signature before every other child of the EntityDescriptor.
-	doc.Root().InsertChildAt(0, signature)
-
-	return doc.WriteToBytes()
-}
-
-// MetadataVerifier verifies the signature of metadata from a source that doesn't authenticate it, such as the
-// aggregate of a federation or metadata fetched over plain http, before it is parsed with
-// ParseServiceProviderMetadata or ParseServiceProvidersMetadata. ParseIdentityProviderMetadata and the resolvers are given
-// one, and use it themselves.
+// MetadataVerifier verifies the signature of metadata from a source that doesn't authenticate it, such as the aggregate
+// of a federation or metadata fetched over plain http, before it is parsed with samlidp.ParseServiceProviderMetadata or
+// ParseServiceProvidersMetadata. samlsp.ParseIdentityProviderMetadata and the resolvers are given one, and use it
+// themselves.
 type MetadataVerifier struct {
 	// Certificates are the certificates that the metadata may be signed with. Only the key of a certificate is
 	// used, as SAMLMetaIOP §2.5.1 treats a certificate as a container for a key, so the metadata may hold another
@@ -110,42 +40,26 @@ type MetadataVerifier struct {
 	// than MaxValidity and MaxClockSkew ahead.
 	MaxValidity time.Duration
 
-	// MaxClockSkew is how far the clock of the publisher of the metadata may be behind or ahead. Zero means
-	// three minutes, or the MaxClockSkew of the resolver or the IdentityProviderMetadataOptions that the verifier
-	// is used by, and a negative value means none.
+	// MaxClockSkew is how far the clock of the publisher of the metadata may be behind or ahead. Zero means three
+	// minutes, or the MaxClockSkew of the resolver or the samlsp.IdentityProviderMetadataOptions that the verifier is
+	// used by, and a negative value means none.
 	MaxClockSkew time.Duration
 
 	// Clock gives the time that the metadata and the Certificates must be valid at. Nil means the clock of the
-	// system, or the Clock of the resolver or the IdentityProviderMetadataOptions that the verifier is used by.
+	// system, or the Clock of the resolver or the samlsp.IdentityProviderMetadataOptions that the verifier is used by.
 	Clock Clock
 
-	// SignatureMethods and DigestMethods list the identifiers of the signature algorithms the metadata may be
-	// signed with, and of the digest algorithms the Reference of the signature may name. They are the
-	// IdentityProvider fields of the same names: empty means every supported algorithm but those of SHA-1, an
-	// algorithm that is not supported is an error, and metadata signed with one that isn't listed is refused.
+	// SignatureMethods and DigestMethods list the identifiers of the signature algorithms the metadata may be signed
+	// with, and of the digest algorithms the Reference of the signature may name. They are the samlidp.Provider fields
+	// of the same names: empty means every supported algorithm but those of SHA-1, an algorithm that is not supported
+	// is an error, and metadata signed with one that isn't listed is refused.
 	SignatureMethods []string
 	DigestMethods    []string
 
-	// RequireExclusiveCanonicalization is the IdentityProvider field of the same name: when it is set, the
-	// signature of the metadata must use exclusive canonicalization (SAMLCore §5.4.3 and §5.4.4, which SAMLMeta
-	// §3.1 has metadata follow), and is refused otherwise.
+	// RequireExclusiveCanonicalization is the samlidp.Provider field of the same name: when it is set, the signature of
+	// the metadata must use exclusive canonicalization (SAMLCore §5.4.3 and §5.4.4, which SAMLMeta §3.1 has metadata
+	// follow), and is refused otherwise.
 	RequireExclusiveCanonicalization bool
-}
-
-// metadataVerifierWithDefaults returns a copy of v with the MaxClockSkew and the Clock if it has none of its own, as v belongs to the
-// caller.
-func metadataVerifierWithDefaults(v *MetadataVerifier, maxClockSkew time.Duration, clock Clock) *MetadataVerifier {
-	verifier := *v
-
-	if verifier.MaxClockSkew == 0 {
-		verifier.MaxClockSkew = maxClockSkew
-	}
-
-	if verifier.Clock == nil {
-		verifier.Clock = clock
-	}
-
-	return &verifier
 }
 
 // Verify verifies the signature on the root element of metadata, an EntityDescriptor or an

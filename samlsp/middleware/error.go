@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // ErrorFunction is a callback that is invoked to return an error to the
@@ -28,7 +29,7 @@ type ErrorFunction func(w http.ResponseWriter, r *http.Request, err error)
 func DefaultOnError(w http.ResponseWriter, r *http.Request, err error) {
 	var attrs []slog.Attr
 
-	if parseErr, ok := errors.AsType[*saml.InvalidResponseError](err); ok {
+	if parseErr, ok := errors.AsType[*samlsp.InvalidResponseError](err); ok {
 		attrs = append(attrs,
 			slog.String("response", logValue(parseErr.Response)),
 			slog.Time("now", parseErr.Now),

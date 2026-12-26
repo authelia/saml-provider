@@ -16,14 +16,15 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestDefaultOnErrorDoesNotAllowForgedLogLines(t *testing.T) {
 	const forged = "x\nERROR: forged log line\r\n"
 
 	for name, err := range map[string]error{
-		"response": &saml.InvalidResponseError{Response: forged, Now: time.Unix(0, 0), PrivateErr: errors.New("reason")},
-		"private":  &saml.InvalidResponseError{Response: "response", Now: time.Unix(0, 0), PrivateErr: errors.New(forged)},
+		"response": &samlsp.InvalidResponseError{Response: forged, Now: time.Unix(0, 0), PrivateErr: errors.New("reason")},
+		"private":  &samlsp.InvalidResponseError{Response: "response", Now: time.Unix(0, 0), PrivateErr: errors.New(forged)},
 		"other":    errors.New(forged),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -36,7 +37,7 @@ func TestDefaultOnErrorDoesNotAllowForgedLogLines(t *testing.T) {
 }
 
 func TestDefaultOnErrorLimitsLoggedResponse(t *testing.T) {
-	output := captureDefaultOnError(t, &saml.InvalidResponseError{
+	output := captureDefaultOnError(t, &samlsp.InvalidResponseError{
 		Response:   strings.Repeat("a", 10*1024*1024),
 		Now:        time.Unix(0, 0),
 		PrivateErr: errors.New("the reason"),
@@ -47,7 +48,7 @@ func TestDefaultOnErrorLimitsLoggedResponse(t *testing.T) {
 }
 
 func TestDefaultOnErrorKeepsShortResponse(t *testing.T) {
-	output := captureDefaultOnError(t, &saml.InvalidResponseError{
+	output := captureDefaultOnError(t, &samlsp.InvalidResponseError{
 		Response:   "<samlp:Response/>",
 		Now:        time.Unix(0, 0),
 		PrivateErr: errors.New("the reason"),

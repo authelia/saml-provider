@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 )
 
 func TestInteropLiveShibbolethIDP(t *testing.T) {
@@ -426,11 +427,11 @@ func TestInteropLiveShibbolethSP(t *testing.T) {
 			idp.config.ArtifactResolutionURL = mustParseURL(liveBackChannel(t, idp) + "/saml/artifact")
 		}},
 		{name: "ShouldLogInWithAssertionSignedRequired", entity: "assertions-signed"},
-		{name: "ShouldLogInWithoutEncryption", have: shibbolethIssuance(saml.Issuance{AssertionEncryption: saml.NoAssertionEncryption})},
-		{name: "ShouldLogInWithResponseSigned", have: shibbolethIssuance(saml.Issuance{Sign: saml.SignResponse, AssertionEncryption: saml.NoAssertionEncryption})},
-		{name: "ShouldLogInWithAssertionSigned", have: shibbolethIssuance(saml.Issuance{Sign: saml.SignAssertion, AssertionEncryption: saml.NoAssertionEncryption})},
+		{name: "ShouldLogInWithoutEncryption", have: shibbolethIssuance(samlidp.Issuance{AssertionEncryption: saml.NoAssertionEncryption})},
+		{name: "ShouldLogInWithResponseSigned", have: shibbolethIssuance(samlidp.Issuance{Sign: saml.SignResponse, AssertionEncryption: saml.NoAssertionEncryption})},
+		{name: "ShouldLogInWithAssertionSigned", have: shibbolethIssuance(samlidp.Issuance{Sign: saml.SignAssertion, AssertionEncryption: saml.NoAssertionEncryption})},
 		{name: "ShouldLogInWithEncryptedNameID", have: func(idp *liveIDP) {
-			idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
+			idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
 		}},
 		{name: "ShouldLogInWithAES256CBC", have: func(idp *liveIDP) {
 			idp.config.ContentEncryptionMethods = []string{shibbolethAES256CBC}
@@ -492,14 +493,14 @@ func TestInteropLiveShibbolethSPRefusals(t *testing.T) {
 		expected string
 	}{
 		{name: "ShouldRefuseEncryptedAttributes", have: func(idp *liveIDP) {
-			idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{idp.sp.EntityID}}
+			idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{idp.sp.EntityID}}
 		}, expected: "AttributeStatement must have at least one Attribute."},
 		{name: "ShouldRefuseUnsignedAssertion", entity: "assertions-signed", have: func(idp *liveIDP) {
 			for i := range idp.sp.SPSSODescriptors {
 				idp.sp.SPSSODescriptors[i].WantAssertionsSigned = nil
 			}
 
-			shibbolethIssuance(saml.Issuance{Sign: saml.SignResponse, AssertionEncryption: saml.NoAssertionEncryption})(idp)
+			shibbolethIssuance(samlidp.Issuance{Sign: saml.SignResponse, AssertionEncryption: saml.NoAssertionEncryption})(idp)
 		}, expected: "assertion"},
 		{name: "ShouldReceiveNoPassive", have: func(idp *liveIDP) { idp.config.SessionProvider = shibbolethNoSession{idp.sessions} }, params: url.Values{"isPassive": {"true"}}, expected: "NoPassive"},
 		{name: "ShouldReceiveNoAuthnContext", params: url.Values{
@@ -524,11 +525,11 @@ func TestInteropLiveShibbolethSPUnsigned(t *testing.T) {
 
 	testCases := []struct {
 		name     string
-		have     saml.UnsignedLogoutPolicy
+		have     samlidp.UnsignedLogoutPolicy
 		expected int
 	}{
 		{name: "ShouldRefuseUnsignedLogoutRequest"},
-		{name: "ShouldAcceptUnsignedLogoutRequestWithPolicy", have: saml.UnsignedLogoutServiceProviders{shibbolethSPEntityID}, expected: 1},
+		{name: "ShouldAcceptUnsignedLogoutRequestWithPolicy", have: samlidp.UnsignedLogoutServiceProviders{shibbolethSPEntityID}, expected: 1},
 	}
 
 	for _, tc := range testCases {
@@ -574,7 +575,7 @@ func TestInteropLiveShibbolethSPIDPInitiated(t *testing.T) {
 
 	b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start-login" {
-			idp.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID, RelayState: s.base + "/secure"})
+			idp.ServeIDPInitiated(w, r, samlidp.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID, RelayState: s.base + "/secure"})
 
 			return
 		}
@@ -602,7 +603,7 @@ func TestInteropLiveShibbolethSPIDPLogout(t *testing.T) {
 		{name: "ShouldLogOutWithRedirectAndECDSA", entity: "ecdsa", have: saml.HTTPRedirectBinding, change: shibbolethSignECDSA},
 		{name: "ShouldLogOutWithSOAPAndECDSA", entity: "ecdsa", have: saml.SOAPBinding, change: shibbolethSignECDSA},
 		{name: "ShouldLogOutWithEncryptedNameID", have: saml.HTTPRedirectBinding, change: func(idp *liveIDP) {
-			idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
+			idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
 		}},
 	}
 
@@ -643,7 +644,7 @@ func TestInteropLiveShibbolethSPAttributeQuery(t *testing.T) {
 		idp.config.AttributeServiceURL = mustParseURL(liveBackChannel(t, idp) + "/saml/attributes")
 		idp.config.AttributeReleasePolicy = shibbolethQueryOnly{}
 
-		store, ok := idp.Store.(*saml.IdentityProviderStore)
+		store, ok := idp.Store.(*samlidp.Store)
 		require.True(t, ok)
 
 		store.QuerySessionProvider = shibbolethQuerySessions{idp.sessions}
@@ -744,7 +745,7 @@ func (s *shibbolethSP) newIDP(t *testing.T, entity string, change func(idp *live
 
 	var err error
 
-	idp.sp, err = saml.ParseServiceProviderMetadata(metadata)
+	idp.sp, err = samlidp.ParseServiceProviderMetadata(metadata)
 	require.NoError(t, err)
 
 	if change != nil {
@@ -1038,7 +1039,7 @@ func shibbolethSignECDSA(idp *liveIDP) {
 	idp.config.SigningKeys = []saml.SigningKey{{ID: "ec", Signer: key, Certificate: certificate}}
 }
 
-func shibbolethIssuance(issuance saml.Issuance) func(idp *liveIDP) {
+func shibbolethIssuance(issuance samlidp.Issuance) func(idp *liveIDP) {
 	return func(idp *liveIDP) { idp.config.IssuancePolicy = shibbolethPolicy(issuance) }
 }
 
@@ -1090,9 +1091,9 @@ func shibbolethRequest(t *testing.T, encoded, method string) *etree.Element {
 	return doc.Root()
 }
 
-type shibbolethPolicy saml.Issuance
+type shibbolethPolicy samlidp.Issuance
 
-func (p shibbolethPolicy) Issuance(_ context.Context, req saml.IssuanceRequest) (saml.Issuance, error) {
+func (p shibbolethPolicy) Issuance(_ context.Context, req samlidp.IssuanceRequest) (samlidp.Issuance, error) {
 	issuance := req.Defaults
 	issuance.Sign, issuance.AssertionEncryption = p.Sign, p.AssertionEncryption
 
@@ -1103,7 +1104,7 @@ type shibbolethNoSession struct {
 	*liveSessions
 }
 
-func (s shibbolethNoSession) GetSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) (*saml.Session, error) {
+func (s shibbolethNoSession) GetSession(context.Context, http.ResponseWriter, *http.Request, *samlidp.AuthnRequest) (*saml.Session, error) {
 	return nil, saml.ErrNoPassive
 }
 
@@ -1111,7 +1112,7 @@ type shibbolethECPSessions struct {
 	*liveSessions
 }
 
-func (s shibbolethECPSessions) GetECPSession(_ context.Context, w http.ResponseWriter, r *http.Request, _ *saml.IdpAuthnRequest) (*saml.Session, error) {
+func (s shibbolethECPSessions) GetECPSession(_ context.Context, w http.ResponseWriter, r *http.Request, _ *samlidp.AuthnRequest) (*saml.Session, error) {
 	if user, password, ok := r.BasicAuth(); !ok || user != s.session.UserName || password != shibbolethUser {
 		w.WriteHeader(http.StatusUnauthorized)
 
@@ -1125,7 +1126,7 @@ type shibbolethQuerySessions struct {
 	*liveSessions
 }
 
-func (s shibbolethQuerySessions) GetQuerySubject(_ context.Context, _ *http.Request, _ *saml.IdpQueryRequest, nameID *saml.NameID) (*saml.Session, error) {
+func (s shibbolethQuerySessions) GetQuerySubject(_ context.Context, _ *http.Request, _ *samlidp.QueryRequest, nameID *saml.NameID) (*saml.Session, error) {
 	if nameID.Value != s.session.NameID {
 		return nil, nil
 	}
@@ -1133,15 +1134,15 @@ func (s shibbolethQuerySessions) GetQuerySubject(_ context.Context, _ *http.Requ
 	return s.session, nil
 }
 
-func (s shibbolethQuerySessions) GetAuthnSessions(context.Context, *http.Request, *saml.IdpQueryRequest, *saml.NameID) ([]*saml.Session, error) {
+func (s shibbolethQuerySessions) GetAuthnSessions(context.Context, *http.Request, *samlidp.QueryRequest, *saml.NameID) ([]*saml.Session, error) {
 	return []*saml.Session{s.session}, nil
 }
 
 type shibbolethQueryOnly struct {
-	saml.DefaultAttributeReleasePolicy
+	samlidp.DefaultAttributeReleasePolicy
 }
 
-func (p shibbolethQueryOnly) ReleaseAttributes(ctx context.Context, req saml.AttributeReleaseRequest, session *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {
+func (p shibbolethQueryOnly) ReleaseAttributes(ctx context.Context, req samlidp.AttributeReleaseRequest, session *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {
 	if req.AuthnRequest != nil {
 		return nil, nil
 	}
@@ -1150,9 +1151,9 @@ func (p shibbolethQueryOnly) ReleaseAttributes(ctx context.Context, req saml.Att
 }
 
 var (
-	_ saml.IssuancePolicy         = shibbolethPolicy{}
-	_ saml.SessionProvider        = shibbolethNoSession{}
-	_ saml.ECPSessionProvider     = shibbolethECPSessions{}
-	_ saml.QuerySessionProvider   = shibbolethQuerySessions{}
-	_ saml.AttributeReleasePolicy = shibbolethQueryOnly{}
+	_ samlidp.IssuancePolicy         = shibbolethPolicy{}
+	_ samlidp.SessionProvider        = shibbolethNoSession{}
+	_ samlidp.ECPSessionProvider     = shibbolethECPSessions{}
+	_ samlidp.QuerySessionProvider   = shibbolethQuerySessions{}
+	_ samlidp.AttributeReleasePolicy = shibbolethQueryOnly{}
 )

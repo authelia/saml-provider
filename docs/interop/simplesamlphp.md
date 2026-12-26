@@ -19,7 +19,7 @@ Tested over HTTP on PHP 8.4, with an image that the tests build. To run the test
 
 ### As the identity provider
 
-These work, with `ServiceProvider`:
+These work, with `samlsp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST or HTTP-Artifact, and login that SimpleSAMLphp starts.
 - Responses where the response, the assertion or both are signed, with RSA-SHA256 or RSA-SHA512.
@@ -27,7 +27,7 @@ These work, with `ServiceProvider`:
 - The NameID formats email address, persistent, transient and unspecified.
 - `ForceAuthn`, `IsPassive` and `RequestAcsByIndex`.
 - Logout with HTTP-Redirect and HTTP-POST that starts at either side, and logout that SimpleSAMLphp passes on to another application. If
-  another application fails to log out, the answer says `PartialLogout`, and `ServiceProvider` returns `ErrPartialLogout`.
+  another application fails to log out, the answer says `PartialLogout`, and `samlsp.Provider` returns `ErrPartialLogout`.
 
 ```go
 metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
@@ -37,9 +37,9 @@ if err != nil {
 	return err
 }
 
-sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+sp := samlsp.New(&samlsp.Store{
 	IDPMetadata: metadata,
-}, &saml.ServiceProviderConfig{
+}, &samlsp.Config{
 	EntityID:       "https://app.example.com/saml/metadata",
 	Key:            key,
 	Certificate:    certificate,
@@ -66,11 +66,11 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
   ```
 
 - **Convert the metadata of the service provider** with the metadata converter of SimpleSAMLphp, and put the result in
-  `saml20-sp-remote.php`. That has SimpleSAMLphp require signed requests, which `ServiceProvider` sends.
+  `saml20-sp-remote.php`. That has SimpleSAMLphp require signed requests, which `samlsp.Provider` sends.
 
 #### Spec violations
 
-- **Set `sign.logout`.** Without it no logout message is signed. The user is logged out at SimpleSAMLphp, but `ServiceProvider` refuses the
+- **Set `sign.logout`.** Without it no logout message is signed. The user is logged out at SimpleSAMLphp, but `samlsp.Provider` refuses the
   answer with `ErrSignatureRequired`. `AllowUnsignedLogoutResponse` accepts it. Nothing accepts an unsigned `LogoutRequest`, so a logout
   that starts at another application stops at yours with an error, and doesn't end the session there.
 
@@ -80,20 +80,20 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 
   **Spec violation:** the sender has to be authenticated:
   [SAML Core §3.7.3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
-- **`RequestedAuthnContext` is ignored.** SimpleSAMLphp answers with success and the context that it always has, so `ServiceProvider` refuses
+- **`RequestedAuthnContext` is ignored.** SimpleSAMLphp answers with success and the context that it always has, so `samlsp.Provider` refuses
   the login with `ErrAuthnContextMismatch` if that isn't the one you asked for.
 
   **Spec violation:** the context has to be one that satisfies the request, or the status `NoAuthnContext`:
   [SAML Core §3.3.2.2.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 - **Configure each NameID format that you ask for.** SimpleSAMLphp only has transient identifiers until you add a filter to `authproc`, such as
   `saml:PersistentNameID` or `saml:AttributeNameID`. If you set `AuthnNameIDFormat` to one that it doesn't have, it sends another format
-  without an error, and `ServiceProvider` refuses the login with `ErrNameIDPolicyNotMet`. `AllowOtherNameIDFormat` accepts it. Then check
+  without an error, and `samlsp.Provider` refuses the login with `ErrNameIDPolicyNotMet`. `AllowOtherNameIDFormat` accepts it. Then check
   the `Format` before you use the NameID.
 
   **Spec violation:** the format has to be the one that was requested, or the answer an error:
   [SAML Errata E15](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/saml-v2.0-errata05-os.pdf).
 - **Set `nameid.encryption` if you set `EncryptNameID`,** in the metadata of the service provider. Otherwise the NameID is sent in plaintext,
-  and `ServiceProvider` refuses the login with `ErrNameIDPolicyNotMet`. `AllowPlaintextNameID` accepts it.
+  and `samlsp.Provider` refuses the login with `ErrNameIDPolicyNotMet`. `AllowPlaintextNameID` accepts it.
 
   **Spec violation:** the assertion has to have an `EncryptedID` if that is requested:
   [SAML Core §3.4.1.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
@@ -106,7 +106,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 #### Allowed, but good to know
 
 - **Keep `saml20.sign.response` on if you encrypt assertions.** `assertion.encryption` uses AES-128 in CBC mode, whatever the metadata lists,
-  and `ServiceProvider` refuses that unless the response is signed, since ciphertext that nothing protects can be used to find out what
+  and `samlsp.Provider` refuses that unless the response is signed, since ciphertext that nothing protects can be used to find out what
   is in it ([SAML Errata E93](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/saml-v2.0-errata05-os.pdf)). It is on by default.
 - **HTTP-Artifact breaks the metadata.** With `saml20.sendartifact`, the metadata page is an internal server error that says "Missing default
   binding for ArtifactResolutionService". Load the metadata before you turn it on, and then add the endpoint:
@@ -129,23 +129,23 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 
 ### As the service provider
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
-- Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST or HTTP-Artifact, and login that `IdentityProvider` starts.
+- Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST or HTTP-Artifact, and login that `samlidp.Provider` starts.
 - Responses where the response, the assertion or both are signed, and requests signed with RSA-SHA256 or RSA-SHA512.
 - Assertions encrypted with AES-GCM or AES-CBC, and an encrypted NameID in the assertion and in the logout request.
 - The NameID formats email address, persistent, transient and unspecified.
 - `ForceAuthn`, `isPassive`, `AuthnContextClassRef`, `ProxyCount` and `IDPList`.
-- Logout that starts at either side. `IdentityProvider` can send it with HTTP-Redirect, HTTP-POST or SOAP.
+- Logout that starts at either side. `samlidp.Provider` can send it with HTTP-Redirect, HTTP-POST or SOAP.
 
 ```go
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}}, // An RSA key.
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
 	LogoutURL:       url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/slo"},
 	SessionProvider: sessions,
-	NameIDProvider:  saml.PersistentNameIDProvider{Secret: secret},
+	NameIDProvider:  samlidp.PersistentNameIDProvider{Secret: secret},
 })
 ```
 
@@ -161,7 +161,7 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
   'validate.logout' => true,
   ```
 
-- **List the attributes that you need,** by OID. `IdentityProvider` releases what the metadata asks for, and without this it asks for
+- **List the attributes that you need,** by OID. `samlidp.Provider` releases what the metadata asks for, and without this it asks for
   nothing. SimpleSAMLphp only puts them in the metadata if there is a `name`:
 
   ```php
@@ -181,13 +181,13 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
 
 #### Spec violations
 
-- **Set `sign.logout`.** Without it a `LogoutRequest` isn't signed, so `IdentityProvider` refuses it and its session goes on, although the user
+- **Set `sign.logout`.** Without it a `LogoutRequest` isn't signed, so `samlidp.Provider` refuses it and its session goes on, although the user
   has asked to log out. The answer to a `LogoutRequest` isn't signed either, so a logout that starts at the identity provider is reported
   as partial. If you can't change the setting, `UnsignedLogoutPolicy` accepts the request, but only ends the session of the browser that
-  sent it. The `LogoutSessionProvider` then has to be a `BrowserLogoutSessionProvider`:
+  sent it. The `LogoutSessionProvider` then has to be a `samlidp.BrowserLogoutSessionProvider`:
 
   ```go
-  config.UnsignedLogoutPolicy = saml.UnsignedLogoutServiceProviders{"https://app.example.com/simplesaml"}
+  config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{"https://app.example.com/simplesaml"}
   ```
 
   **Spec violation:** both have to be signed with the HTTP-Redirect and HTTP-POST bindings:
@@ -196,7 +196,7 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
 
   **Spec violation:** the message has to be authenticated:
   [SAML Core §3.7.3.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
-- **The `RelayState` can be too long.** It is the URL that the user returns to. `IdentityProvider` returns it whatever its length, but keep
+- **The `RelayState` can be too long.** It is the URL that the user returns to. `samlidp.Provider` returns it whatever its length, but keep
   `ReturnTo` short if you use other identity providers too.
 
   **Spec violation:** it must not be longer than 80 bytes:

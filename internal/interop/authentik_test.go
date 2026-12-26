@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 )
 
 func TestInteropLiveAuthentikIDP(t *testing.T) {
@@ -664,7 +665,7 @@ func TestInteropLiveAuthentikSP(t *testing.T) {
 
 	sign := func(signing saml.ResponseSigning) func(idp *liveIDP) {
 		return func(idp *liveIDP) {
-			idp.config.IssuancePolicy = authentikIssuance(func(issuance *saml.Issuance) { issuance.Sign = signing })
+			idp.config.IssuancePolicy = authentikIssuance(func(issuance *samlidp.Issuance) { issuance.Sign = signing })
 		}
 	}
 
@@ -715,7 +716,7 @@ func TestInteropLiveAuthentikSP(t *testing.T) {
 			// SAMLConf §3.4.
 			name: "ShouldNotDecryptANameID",
 			have: have{settings: map[string]any{"encryption_kp": encryption}, configure: func(idp *liveIDP) {
-				idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
+				idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
 			}},
 			expected: expected{page: "The SAML assertion does not contain a NameID."},
 		},
@@ -723,7 +724,7 @@ func TestInteropLiveAuthentikSP(t *testing.T) {
 			// SAMLConf §3.4.
 			name: "ShouldNotDecryptAnAttribute",
 			have: have{settings: map[string]any{"encryption_kp": encryption}, configure: func(idp *liveIDP) {
-				idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{idp.sp.EntityID}}
+				idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{idp.sp.EntityID}}
 			}},
 			expected: expected{page: "Server Error"},
 		},
@@ -868,7 +869,7 @@ func TestInteropLiveAuthentikSPInitiated(t *testing.T) {
 			ak.addIDP(t, idp, tc.name, map[string]any{"allow_idp_initiated": tc.have})
 
 			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				idp.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID})
+				idp.ServeIDPInitiated(w, r, samlidp.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID})
 			}))
 			b.get(t, "https://idp.example.com/initiate")
 			action, values := liveFormFields(b.body)
@@ -974,9 +975,9 @@ type authentik struct {
 	keys   map[string]string
 }
 
-type authentikIssuance func(issuance *saml.Issuance)
+type authentikIssuance func(issuance *samlidp.Issuance)
 
-func (f authentikIssuance) Issuance(_ context.Context, request saml.IssuanceRequest) (saml.Issuance, error) {
+func (f authentikIssuance) Issuance(_ context.Context, request samlidp.IssuanceRequest) (samlidp.Issuance, error) {
 	issued := request.Defaults
 	f(&issued)
 
@@ -1193,7 +1194,7 @@ func (ak *authentik) addIDP(t *testing.T, idp *liveIDP, name string, settings ma
 
 	var err error
 
-	idp.sp, err = saml.ParseServiceProviderMetadata(metadata)
+	idp.sp, err = samlidp.ParseServiceProviderMetadata(metadata)
 	require.NoError(t, err)
 
 	idp.sp.SPSSODescriptors[0].AttributeConsumingServices = []saml.AttributeConsumingService{{
@@ -1350,4 +1351,4 @@ func (ak *authentik) send(t *testing.T, b *liveBrowser, post, redirect, request,
 	b.submit(t, post, values)
 }
 
-var _ saml.IssuancePolicy = authentikIssuance(nil)
+var _ samlidp.IssuancePolicy = authentikIssuance(nil)

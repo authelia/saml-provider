@@ -42,16 +42,6 @@ type StatusResponseType struct {
 	Status     Status              `xml:"urn:oasis:names:tc:SAML:2.0:protocol Status"`
 }
 
-// setSignature sets the Signature of the request, for signMessageEnveloped.
-func (h *RequestAbstractType) setSignature(signature *etree.Element) {
-	h.Signature = signature
-}
-
-// setSignature sets the Signature of the response, for signMessageEnveloped.
-func (h *StatusResponseType) setSignature(signature *etree.Element) {
-	h.Signature = signature
-}
-
 // element returns the element tag of a request with the content of its RequestAbstractType, which the content of the
 // request follows. It declares the prefixes of the protocol and of an assertion, and that of XML Schema if xmlSchema
 // is set.

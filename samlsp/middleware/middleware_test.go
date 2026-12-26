@@ -28,6 +28,7 @@ import (
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/samlsp"
 	"authelia.com/provider/saml/testsaml"
 	"authelia.com/provider/saml/testsaml/verified"
 )
@@ -57,7 +58,7 @@ func TestMiddlewareFourOhFour(t *testing.T) {
 
 func TestMiddlewareRequireAccountNoCreds(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).AcsURL.Scheme = "http"
+	test.Middleware.ServiceProvider.Config.(*samlsp.Config).AcsURL.Scheme = "http"
 
 	handler := test.Middleware.RequireAccount(
 		http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
@@ -105,7 +106,7 @@ func TestMiddlewareRequireAccountNoCredsSecure(t *testing.T) {
 
 func TestMiddlewareRequireAccountNoCredsPostBinding(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices[1:2]
+	test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices[1:2]
 	assert.Equal(t, "",
 		test.Middleware.ServiceProvider.GetSSOBindingLocation(context.Background(), saml.HTTPRedirectBinding))
 
@@ -148,16 +149,16 @@ func TestMiddlewareStartsTheAuthFlowOnSimpleSign(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
 			test.Middleware.Binding = tc.binding
-			test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SignatureMethod = tc.method
-			test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SendUnsignedAuthnRequests = tc.method == ""
-			test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).ScriptNonce = func(*http.Request) string { return "nonce" }
+			test.Middleware.ServiceProvider.Config.(*samlsp.Config).SignatureMethod = tc.method
+			test.Middleware.ServiceProvider.Config.(*samlsp.Config).SendUnsignedAuthnRequests = tc.method == ""
+			test.Middleware.ServiceProvider.Config.(*samlsp.Config).ScriptNonce = func(*http.Request) string { return "nonce" }
 
 			services := make([]saml.Endpoint, 0, len(tc.services))
 			for _, binding := range tc.services {
 				services = append(services, saml.Endpoint{Binding: binding, Location: "https://idp.example.com/sso"})
 			}
 
-			test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = services
+			test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = services
 
 			w := httptest.NewRecorder()
 			test.Middleware.HandleStartAuthFlow(w, httptest.NewRequest(http.MethodGet, "/frob", nil))
@@ -410,7 +411,7 @@ func TestMiddlewareRedirectAfterLogin(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
-			test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).AllowIDPInitiated = tc.allowIDPInitiated
+			test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowIDPInitiated = tc.allowIDPInitiated
 
 			token, err := test.Middleware.RequestTracker.(CookieRequestTracker).Codec.Encode(TrackedRequest{
 				Index:         index,
@@ -624,9 +625,9 @@ func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
 
 	test.Middleware.Session = sessionProvider
 
-	test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).MetadataURL.Path = "/saml2/metadata"
-	test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).AcsURL.Path = "/saml2/acs"
-	test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.Path = "/saml2/slo"
+	test.Middleware.ServiceProvider.Config.(*samlsp.Config).MetadataURL.Path = "/saml2/metadata"
+	test.Middleware.ServiceProvider.Config.(*samlsp.Config).AcsURL.Path = "/saml2/acs"
+	test.Middleware.ServiceProvider.Config.(*samlsp.Config).SloURL.Path = "/saml2/slo"
 
 	var tc JWTSessionClaims
 	if err := json.Unmarshal(golden.Get(t, "token.json"), &tc); err != nil {

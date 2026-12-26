@@ -66,7 +66,7 @@ func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 }
 
 // EntityDescriptor represents the SAML EntityDescriptor object. Its signature is not kept, as that of an
-// EntitiesDescriptor isn't. SignedMetadata of IdentityProvider and ServiceProvider returns signed metadata.
+// EntitiesDescriptor isn't. SignedMetadata of samlidp.Provider and samlsp.Provider returns signed metadata.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.3.2.
 type EntityDescriptor struct {
@@ -101,9 +101,9 @@ func (m *EntityDescriptor) GetMetadata() *EntityDescriptor {
 	return m
 }
 
-// Registration returns the service provider that the ServiceProviderProvider returned, for metadata that an
-// IdentityProvider got from it, such as the ServiceProviderMetadata of a request. An application finds its own record of
-// the service provider in it with a type assertion, rather than by another lookup. It is m for any other metadata.
+// Registration returns the service provider that the ServiceProviderProvider returned, for metadata that a
+// samlidp.Provider got from it, such as the ServiceProviderMetadata of a request. An application finds its own record
+// of the service provider in it with a type assertion, rather than by another lookup. It is m for any other metadata.
 func (m *EntityDescriptor) Registration() RegisteredServiceProvider {
 	if m.registration == nil {
 		return m
@@ -112,7 +112,7 @@ func (m *EntityDescriptor) Registration() RegisteredServiceProvider {
 	return m.registration
 }
 
-// WithRegistration returns a copy of m whose Registration is registered, which is what an IdentityProvider makes of the
+// WithRegistration returns a copy of m whose Registration is registered, which is what a samlidp.Provider makes of the
 // metadata that a ServiceProviderProvider returned with a service provider that isn't the metadata itself. The copy
 // shares what m holds, and m is not changed, as it belongs to the application.
 func (m *EntityDescriptor) WithRegistration(registered RegisteredServiceProvider) *EntityDescriptor {

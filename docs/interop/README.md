@@ -10,7 +10,7 @@ What this library has been tried with, and what to know when you use it with eac
 tested. The pages mark each **spec violation**, with a link to the section of the specification. Other versions may differ, and so may a
 server that someone else has set up in another way, or built with one of these libraries.
 
-## Identity providers, for `ServiceProvider` and `samlsp/middleware`
+## Identity providers, for `samlsp.Provider` and `samlsp/middleware`
 
 | Identity provider                                                        | Version   | Login             | Logout                          | Encrypted assertions            |
 | ------------------------------------------------------------------------ | --------- | ----------------- | ------------------------------- | ------------------------------- |
@@ -22,7 +22,7 @@ server that someone else has set up in another way, or built with one of these l
 | [SimpleSAMLphp](simplesamlphp.md#as-the-identity-provider)               | 2.5.6     | Yes               | With a setting in SimpleSAMLphp | Yes                             |
 | [WSO2 Identity Server](wso2-identity-server.md#as-the-identity-provider) | 7.3.0     | Yes               | With a setting in WSO2          | Yes                             |
 
-## Service providers, for `IdentityProvider`
+## Service providers, for `samlidp.Provider`
 
 | Service provider                                                        | Version   | Login             | Logout                          | Encrypted assertions |
 | ----------------------------------------------------------------------- | --------- | ----------------- | ------------------------------- | -------------------- |
@@ -47,7 +47,7 @@ which run as servers. For crewjam/saml, which is a library too, that is the test
 By default this library does as the specifications say, which includes what they recommend. These settings are for others that don't. Each
 gives something up, which its documentation describes, so only use one if you can't change the other side.
 
-For `ServiceProviderConfig`:
+For `samlsp.Config`:
 
 | Setting                                           | What it is for                                                                                                                                    | Without it                                 |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
@@ -58,18 +58,18 @@ For `ServiceProviderConfig`:
 | `AcceptDERSignatures`                             | ECDSA signatures in DER, such as those of [Shibboleth](shibboleth.md#as-the-identity-provider) with the HTTP-Redirect binding                     | They are refused                           |
 | `SendUnsignedAuthnRequests`                       | An identity provider that refuses a signed request                                                                                                | Each request is signed if there is a `Key` |
 | `SignatureMethods`, `DigestMethods`               | An identity provider that can only sign with SHA-1                                                                                                | SHA-1 is refused                           |
-| `middleware.Options.IgnoreSessionNotOnOrAfter`        | An identity provider that states a time which is of no use                                                                                        | The session ends at that time              |
+| `middleware.Options.IgnoreSessionNotOnOrAfter`    | An identity provider that states a time which is of no use                                                                                        | The session ends at that time              |
 
-For `IdentityProviderConfig`:
+For `samlidp.Config`:
 
-| Setting                                           | What it is for                                                                                                                                         | Without it                                               |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
-| `UnsignedLogoutPolicy`                            | A service provider that doesn't sign its `LogoutRequest`, such as [Keycloak](keycloak.md#as-the-service-provider) with _Want AuthnRequests signed_ off | **The user stays logged in,** and the request is refused |
-| `DefaultAttributeReleasePolicy.MatchFriendlyName` | Metadata that asks for an attribute without its `Name`, such as that of [Keycloak](keycloak.md#as-the-service-provider)                                | The attribute isn't released                             |
-| `AcceptDERSignatures`                             | ECDSA signatures in DER                                                                                                                                | They are refused                                         |
-| `LogoutNameIDValueOnly`                           | A service provider that leaves out the format or the qualifiers of the NameID when it logs out                                                         | The session isn't found                                  |
-| `ServiceProviderIssuance.AllowUnsignedCBC`        | A service provider that can only decrypt AES-CBC, and refuses a signed response                                                                        | The response is signed too                               |
-| `SignatureMethods`, `DigestMethods`               | A service provider that can only sign with SHA-1                                                                                                       | SHA-1 is refused                                         |
+| Setting                                                   | What it is for                                                                                                                                         | Without it                                               |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| `UnsignedLogoutPolicy`                                    | A service provider that doesn't sign its `LogoutRequest`, such as [Keycloak](keycloak.md#as-the-service-provider) with _Want AuthnRequests signed_ off | **The user stays logged in,** and the request is refused |
+| `samlidp.DefaultAttributeReleasePolicy.MatchFriendlyName` | Metadata that asks for an attribute without its `Name`, such as that of [Keycloak](keycloak.md#as-the-service-provider)                                | The attribute isn't released                             |
+| `AcceptDERSignatures`                                     | ECDSA signatures in DER                                                                                                                                | They are refused                                         |
+| `LogoutNameIDValueOnly`                                   | A service provider that leaves out the format or the qualifiers of the NameID when it logs out                                                         | The session isn't found                                  |
+| `samlidp.ServiceProviderIssuance.AllowUnsignedCBC`        | A service provider that can only decrypt AES-CBC, and refuses a signed response                                                                        | The response is signed too                               |
+| `SignatureMethods`, `DigestMethods`                       | A service provider that can only sign with SHA-1                                                                                                       | SHA-1 is refused                                         |
 
 ## Not tried yet
 

@@ -198,14 +198,3 @@ func cacheLimitOf(d XSDDuration) (time.Duration, bool) {
 
 	return max(time.Duration(duration), 0), true
 }
-
-// newXSDDuration returns d as an xsd:duration, or the empty duration, which is absent, if d is zero.
-func newXSDDuration(d time.Duration) XSDDuration {
-	if d == 0 {
-		return ""
-	}
-
-	text, _ := Duration(d).MarshalText()
-
-	return XSDDuration(text)
-}

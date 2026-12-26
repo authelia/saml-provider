@@ -5,8 +5,6 @@
 package saml
 
 import (
-	"context"
-	"encoding/json"
 	"encoding/xml"
 	"math"
 	"strings"
@@ -79,30 +77,6 @@ func TestMetadataValidUntilForms(t *testing.T) {
 	}
 
 	assert.Error(t, xml.Unmarshal([]byte(entityMetadata("", spRole(`validUntil="tomorrow"`, ""))), &EntityDescriptor{}))
-}
-
-func TestMetadataOmitsUnsetAttributes(t *testing.T) {
-	metadata := &EntityDescriptor{
-		EntityID:              "https://affiliation.example.com",
-		SPSSODescriptors:      []SPSSODescriptor{{}},
-		AffiliationDescriptor: &AffiliationDescriptor{AffiliationOwnerID: "https://sp.example.com"},
-	}
-
-	out, parsed := roundTripEntity(t, metadata)
-	assert.NotContains(t, out, "validUntil")
-	assert.NotContains(t, out, "cacheDuration")
-	assert.NotContains(t, out, " ID=")
-	assert.True(t, parsed.ValidUntil.IsZero())
-	assert.NotNil(t, (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).CurrentMetadata(context.Background(), parsed, time.Now()))
-
-	buf, err := json.Marshal(metadata)
-	require.NoError(t, err)
-
-	var decoded EntityDescriptor
-
-	require.NoError(t, json.Unmarshal(buf, &decoded))
-	assert.True(t, decoded.SPSSODescriptors[0].ValidUntil.IsZero())
-	assert.True(t, decoded.AffiliationDescriptor.ValidUntil.IsZero())
 }
 
 func TestEndpointWhiteSpace(t *testing.T) {

@@ -29,15 +29,20 @@ third parties to rely on us to authenticate their users.
 
 In SAML parlance an **Identity Provider** (IdP) is a service that knows how to authenticate users. A 
 **Service Provider** (SP) is a service that delegates authentication to an IDP. If you are building a service where
-users log in with someone else's credentials, then you are a **Service Provider**. This package supports implementing 
+users log in with someone else's credentials, then you are a **Service Provider**. This module supports implementing 
 both service providers and identity providers.
 
-The core package contains the implementation of SAML. The package samlsp/middleware provides helper middleware suitable for use in 
-Service Provider applications.
+The packages of the module are:
 
-The [package documentation](https://pkg.go.dev/authelia.com/provider/saml) describes how to set up an identity provider
-and a service provider, every setting, the limitations of each role in detail, and the specifications that it cites, and
-has examples of each.
+- [`samlidp`](https://pkg.go.dev/authelia.com/provider/saml/samlidp) implements an identity provider.
+- [`samlsp`](https://pkg.go.dev/authelia.com/provider/saml/samlsp) implements a service provider.
+- [`samlsp/middleware`](https://pkg.go.dev/authelia.com/provider/saml/samlsp/middleware) provides helper middleware
+  suitable for use in Service Provider applications.
+- [`saml`](https://pkg.go.dev/authelia.com/provider/saml) holds what both roles share, such as the messages, the metadata
+  and the errors.
+
+The documentation of `samlidp` and of `samlsp` describes how to set up each role, every setting and the limitations of the
+role in detail, and has examples. That of `saml` lists the specifications that are cited.
 
 ## Observability
 
@@ -151,22 +156,22 @@ with, and says how to set up each, where it departs from the specifications, and
 | `EncryptedID` and `EncryptedAttribute`       | ✅  | ✅  |
 
 [^sha1]: The IdP and the SP refuse a signature that they receive if its signature or digest algorithm is SHA-1,
-    unless `SignatureMethods` and `DigestMethods` of the `IdentityProviderConfig` or the `ServiceProviderConfig` list it. The SP
+    unless `SignatureMethods` and `DigestMethods` of the `samlidp.Config` or the `samlsp.Config` list it. The SP
     holds every signature it verifies to them: of a `Response`, an `Assertion`, an `ArtifactResponse` and a
     `LogoutResponse`, the `SigAlg` of the HTTP-Redirect binding, and a signature that a `SignatureVerifier` verifies.
 
 [^mldsa]: The post-quantum signatures of FIPS 204, with identifiers from an Internet-Draft that may change. The IdP
     accepts them from an SP that registered an ML-DSA key, and signs with them for an SP whose metadata lists them. The SP
-    accepts them if its `SignatureMethods` lists them. See **Identity Provider: ML-DSA signatures** in the package
-    documentation.
+    accepts them if its `SignatureMethods` lists them. See **ML-DSA signatures** in the documentation
+    of `samlidp`.
 
 [^mlkem]: The post-quantum key encapsulation of FIPS 203, with ML-KEM-768 and ML-KEM-1024. The IdP encrypts with it to an
     SP that registered such a key, and only to that SP. The identifiers are from an Internet-Draft that doesn't define the
     whole message, so it interoperates with `github.com/crewjam/saml` and probably nothing else. The SP of this library
-    does not decrypt it. See **Identity Provider: ML-KEM encryption** in the package documentation.
+    does not decrypt it. See **ML-KEM encryption** in the documentation of `samlidp`.
 
 [^spdecrypt]: The SP decrypts an `EncryptedAssertion`, `EncryptedID` or `EncryptedAttribute` only with the
-    algorithms of `ServiceProviderConfig.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,
+    algorithms of `samlsp.Config.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,
     which default to AES-128/192/256-GCM and -CBC, RSA-OAEP-MGF1P and RSA-OAEP, and SHA-1, SHA-256, SHA-384 and SHA-512, and
     its metadata lists exactly those, GCM first. CBC is only decrypted when a signature that verified covers the
     ciphertext, whether it is listed or not (errata E93): the signature of the `Response`, or of the
@@ -178,11 +183,11 @@ with, and says how to set up each, where it departs from the specifications, and
 [^algsupport]: The Metadata Profile for Algorithm Support. The IdP publishes the algorithms it accepts as
     `alg:SigningMethod` and `alg:DigestMethod`, and signs for each SP with the first algorithms its metadata lists
     that the IdP can use. The SP does the same with the metadata of its IdP, unless its `SignatureMethod` is set. Encryption algorithms are
-    negotiated from the `EncryptionMethod` elements of a key, see **Identity Provider: Encrypt Assertion** in the package documentation.
+    negotiated from the `EncryptionMethod` elements of a key, see **Encrypt Assertion** in the documentation of `samlidp`.
 
 [^ecdsa]: Signatures use the `r||s` encoding XML Signature requires, and DER signatures are rejected unless
-    `IdentityProviderConfig.AcceptDERSignatures`, or the `SignatureVerifier` of the SP, is set. The IdP encrypts to the elliptic curve key of an SP by ECDH-ES (see **Identity Provider: Encrypt
-    Assertion** in the package documentation), and decrypts with an elliptic curve `EncryptionKey` (see **Identity Provider: Encryption key and its rollover** in the package documentation),
+    `samlidp.Config.AcceptDERSignatures`, or the `SignatureVerifier` of the SP, is set. The IdP encrypts to the elliptic curve key of an SP by ECDH-ES (see **Encrypt
+    Assertion** in the documentation of `samlidp`), and decrypts with an elliptic curve `EncryptionKey` (see **Encryption key and its rollover** in the documentation of `samlidp`),
     but never with a signing key, so its metadata does not advertise encryption for its signing certificate. The SP
     only decrypts with an RSA key, so its metadata does not advertise encryption for an ECDSA certificate. An IdP that
     signs with ECDSA can have an RSA or an elliptic curve `EncryptionKey`. XML signatures are verified against `xmlsec1` 1.3.13
@@ -190,13 +195,13 @@ with, and says how to set up each, where it departs from the specifications, and
     implementations have not been tested.
 
 [^scoping]: The IdP parses `Scoping` and hands it to the application, and never proxies, so no `Scoping` makes it
-refuse a request. The SP sends `ServiceProviderConfig.Scoping`, and returns a `ProxyRestriction` with the assertion
-without acting on it. See **Identity Provider: Scoping and ProxyRestriction** in the package documentation.
+refuse a request. The SP sends `samlsp.Config.Scoping`, and returns a `ProxyRestriction` with the assertion
+without acting on it. See **Scoping and ProxyRestriction** in the documentation of `samlidp`.
 
 [^protoext]: Every request and response has `Extensions`, a `*ProtocolExtensions` that keeps each extension element
     whole, with its attributes, text and children, and `Find` to look one up by namespace and name. The IdP hands
-    those of a request to the application (`IdpAuthnRequest.Request.Extensions`) without acting on any, but for the
-    channel bindings that ECP refuses. `Issuance.ResponseExtensions` (`ServiceProviderIssuance.ResponseExtensions`
+    those of a request to the application (`samlidp.AuthnRequest.Request.Extensions`) without acting on any, but for the
+    channel bindings that ECP refuses. `samlidp.Issuance.ResponseExtensions` (`samlidp.ServiceProviderIssuance.ResponseExtensions`
     for each SP) are sent in the `Response` of single sign-on, and an error `Response`, after its `Signature` and
     covered by it, which signs the `Response` even if only the assertion is otherwise. Each must be in a namespace
     other than the SAML assertion and protocol namespaces (SAMLCore §3.2.1), or nothing is sent. The SP parses them
@@ -209,7 +214,7 @@ without acting on it. See **Identity Provider: Scoping and ProxyRestriction** in
     is released with them. A `LastModified` that isn't a time is kept in `Attrs` rather than refused.
 
 [^x500]: The SAML V2.0 X.500/LDAP Attribute Profile, whose §2.4 has an attribute named by an OID in the URI name format
-    state `x500:Encoding="LDAP"`. Every `urn:oid:` attribute `DefaultAssertionMaker` makes does. `NewX500Attribute` and
+    state `x500:Encoding="LDAP"`. Every `urn:oid:` attribute `samlidp.DefaultAssertionMaker` makes does. `NewX500Attribute` and
     `NewX500BinaryAttribute` build one for `Session.CustomAttributes`, which are otherwise sent as given, and so are
     not given the encoding unless built with them. An `AttributeReleasePolicy` can drop the encoding for a service
     provider that objects to it by clearing `Attrs` on the candidate. The subject-id and pairwise-id attributes belong
@@ -240,6 +245,6 @@ without acting on it. See **Identity Provider: Scoping and ProxyRestriction** in
     with the metadata of an IdP but doesn't act on them, except for `alg:SigningMethod` and `alg:DigestMethod`, which
     it signs by, see the package documentation.
 
-[^mdrefresh]: `ServiceProviderMetadataResolver` for the IdP and `IdentityProviderMetadataResolver` for the SP, see the
+[^mdrefresh]: `samlidp.ServiceProviderMetadataResolver` for the IdP and `samlsp.IdentityProviderMetadataResolver` for the SP, see the
     package documentation. The SP always refuses metadata that has expired, and refuses metadata with no `validUntil`, or one too
     far ahead, only if `MaxValidity` is set.

@@ -56,17 +56,17 @@ linters:
         path: _test\.go$
       - linters:
           - gosec
-        path: identity_provider_logout_propagation\.go$
+        path: samlidp/logout_propagation\.go$
         text: G710
         source: state\.ReturnURL
       - linters:
           - gosec
-        path: service_provider_metadata_resolver\.go$
+        path: internal/samlcore/metadata_resolver\.go$
         text: G704
         source: http\.NewRequestWithContext|r\.client\.Do\(req\)
       - linters:
           - gosec
-        path: service_provider_metadata_resolver\.go$
+        path: internal/samlcore/metadata_resolver\.go$
         text: G703
         source: os\.Open\(path\)
       - path: (.+)\.go$

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestMiddlewareRefusesReplayedResponse(t *testing.T) {
@@ -47,7 +48,7 @@ func TestMiddlewareRefusesReplayedResponse(t *testing.T) {
 func TestDefaultServiceProviderReplayStore(t *testing.T) {
 	store := saml.NewMemoryReplayStore(1)
 
-	assert.True(t, DefaultServiceProvider(Options{ReplayStore: store}).Store.(*saml.ServiceProviderStore).ReplayStore == saml.ReplayStore(store))
+	assert.True(t, DefaultServiceProvider(Options{ReplayStore: store}).Store.(*samlsp.Store).ReplayStore == saml.ReplayStore(store))
 
-	assert.Nil(t, DefaultServiceProvider(Options{}).Store.(*saml.ServiceProviderStore).ReplayStore)
+	assert.Nil(t, DefaultServiceProvider(Options{}).Store.(*samlsp.Store).ReplayStore)
 }

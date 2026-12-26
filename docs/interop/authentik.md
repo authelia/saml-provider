@@ -19,7 +19,7 @@ Tested with the flows and property mappings that authentik makes when it is inst
 
 ### As the identity provider
 
-These work, with `ServiceProvider`:
+These work, with `samlsp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST, and login that authentik starts.
 - Responses where the response, the assertion or both are signed, with RSA-SHA256, RSA-SHA512 or ECDSA-SHA256, and assertions encrypted
@@ -36,9 +36,9 @@ if err != nil {
 	return err
 }
 
-sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+sp := samlsp.New(&samlsp.Store{
 	IDPMetadata: metadata,
-}, &saml.ServiceProviderConfig{
+}, &samlsp.Config{
 	EntityID:          "https://app.example.com/saml/metadata",
 	Key:               key,
 	Certificate:       certificate,
@@ -53,7 +53,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 #### Before you start
 
 - **Import the metadata of the service provider** with the provider type _SAML Provider from Metadata_. That takes over the endpoints and the certificates,
-  requires signed requests, which `ServiceProvider` sends, and turns on the encryption of assertions.
+  requires signed requests, which `samlsp.Provider` sends, and turns on the encryption of assertions.
 - **Then edit the provider.** Choose the _Signing Certificate_, as the import takes the first key that authentik has, and turn on
   _Sign logout requests_ and _Sign logout response_, which the import leaves off.
 - **Choose how logout works.** Only _Back-channel (POST)_ as the _Logout Method_, together with `default-invalidation-flow` as the
@@ -65,7 +65,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 #### Spec violations
 
 - **Don't expect a logout to end the session at authentik,** or at other applications, with `default-provider-invalidation-flow`. That flow
-  does nothing. authentik answers with success, so `ServiceProvider` reports a logout that worked, but the next login needs no password.
+  does nothing. authentik answers with success, so `samlsp.Provider` reports a logout that worked, but the next login needs no password.
 
   **Spec violation:** success means that the session at the identity provider has ended, and the answer has to have the second-level status
   `PartialLogout` if a session elsewhere goes on:
@@ -76,7 +76,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 
   **Spec violation:** the identity provider has to answer the request:
   [SAML Profiles §4.4.3.5](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
-- **Turn on _Sign logout requests_ and _Sign logout response_.** Without the first, `ServiceProvider` refuses the request with
+- **Turn on _Sign logout requests_ and _Sign logout response_.** Without the first, `samlsp.Provider` refuses the request with
   `ErrSignatureRequired`, and the session at your application goes on. With _Front-channel (Native)_ the browser also stops there. Nothing
   accepts an unsigned `LogoutRequest`. Without the second, it refuses the answer with the same error, unless you set
   `AllowUnsignedLogoutResponse`.
@@ -84,7 +84,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
   **Spec violation:** the sender of a logout message has to authenticate itself, and with these bindings only a signature does that:
   [SAML Profiles §4.4.4.1 and §4.4.4.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
 - **Set the _Issuer override_.** A user whose session at authentik has already ended has to log in before the logout goes on. The answer then
-  names `authentik` as its issuer, so `ServiceProvider` refuses it. That is with HTTP-Redirect. With HTTP-POST the user ends on an error page
+  names `authentik` as its issuer, so `samlsp.Provider` refuses it. That is with HTTP-Redirect. With HTTP-POST the user ends on an error page
   that says that the request is not signed, whatever the setting, so send the request with HTTP-Redirect.
 
   **Spec violation:** the issuer has to be the entity ID of the identity provider:
@@ -100,17 +100,17 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 
   **Spec violation:** the identity provider has to find the sessions by both:
   [SAML Profiles §4.4.3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
-- **A `LogoutRequest` of authentik doesn't expire.** It has no `NotOnOrAfter`. `ServiceProvider` accepts that, and there is nothing to set.
+- **A `LogoutRequest` of authentik doesn't expire.** It has no `NotOnOrAfter`. `samlsp.Provider` accepts that, and there is nothing to set.
 
   **Spec violation:** the identity provider has to set it:
   [SAML Core §3.7.3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 - **Set _Service Provider Binding_ to Post** if you make the provider by hand or through the API. With Redirect the response arrives in the
-  query of the URL, where `ServiceProvider` doesn't read it, and the login fails.
+  query of the URL, where `samlsp.Provider` doesn't read it, and the login fails.
 
   **Spec violation:** a response must not use the HTTP-Redirect binding:
   [SAML Profiles §4.1.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
 - **Set `MaxAuthnAge` if you use `ForceAuthn`.** authentik asks for the password the first time in a session. After that it answers further
-  requests from the same session without asking, with the time of the earlier login. `ServiceProvider` refuses such a login with
+  requests from the same session without asking, with the time of the earlier login. `samlsp.Provider` refuses such a login with
   `ErrAuthnTooOld`, but only when it is older than `MaxIssueDelay`, or than `MaxAuthnAge` if you set it.
 
   **Spec violation:** the user has to be authenticated each time:
@@ -120,7 +120,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
   **Spec violation:** the identity provider must not take control of the user interface:
   [SAML Core §3.4.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 - **Don't set `RequestedAuthnContext`** with the comparison `exact`, unless it lists what authentik states. authentik ignores it and answers
-  with success, so `ServiceProvider` refuses the login with `ErrAuthnContextMismatch`. That is the right answer, since nothing says that the
+  with success, so `samlsp.Provider` refuses the login with `ErrAuthnContextMismatch`. That is the right answer, since nothing says that the
   user logged in the way you asked for.
 
   **Spec violation:** the context has to be one of those requested, or the status `NoAuthnContext`:
@@ -167,9 +167,9 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 
 ### As the service provider
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
-- Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST, and login that `IdentityProvider` starts.
+- Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST, and login that `samlidp.Provider` starts.
 - Responses where the response, the assertion or both are signed, and assertions encrypted with AES-GCM or AES-CBC.
 - Requests signed with RSA-SHA256, RSA-SHA512 or ECDSA-SHA256, and unsigned requests.
 - The NameID formats persistent, email address and unspecified.
@@ -201,13 +201,13 @@ metadata.SPSSODescriptors[0].AttributeConsumingServices = []saml.AttributeConsum
 }}
 
 // The store has to return this metadata for authentik, with the change above, each time it is asked.
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}},
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
 	LogoutURL:       url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/slo"},
 	SessionProvider: sessions,
-	NameIDProvider:  saml.PersistentNameIDProvider{Secret: secret}, // The default of a source is persistent.
+	NameIDProvider:  samlidp.PersistentNameIDProvider{Secret: secret}, // The default of a source is persistent.
 })
 ```
 
@@ -234,7 +234,7 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
   **Spec violation:** the service provider has to verify every signature that is present:
   [SAML Profiles §4.1.4.3](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
 - **Don't use single logout.** The logout of a source ends the session at authentik, and then sends the browser to the _SLO URL_ without a
-  `LogoutRequest`. If that is the logout URL of `IdentityProvider`, it answers with an error, and its session goes on. Set the _SLO URL_ to a
+  `LogoutRequest`. If that is the logout URL of `samlidp.Provider`, it answers with an error, and its session goes on. Set the _SLO URL_ to a
   page of your own instead, which asks the user whether to log out and then calls `StartLogout`.
 
   A logout that starts at the identity provider doesn't reach authentik, whose metadata has no endpoint for it. `StartLogout` reports
@@ -244,12 +244,12 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
   [SAML Profiles §4.4.3.1](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf). A service provider has to support
   logout from either side: [SAML Conformance §3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf).
 - **Don't encrypt the NameID or single attributes,** which `NameIDServiceProviders` and `AttributeServiceProviders` of
-  `DefaultElementEncryptionPolicy` do. authentik says that there is no NameID, or fails with an internal server error. Choose an
+  `samlidp.DefaultElementEncryptionPolicy` do. authentik says that there is no NameID, or fails with an internal server error. Choose an
   _Encryption Certificate_ in authentik instead, and register its metadata again, which encrypts all of them with the assertion.
 
   **Spec violation:** both have to be understood wherever the plain element is:
   [SAML Conformance §3.4](https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf).
-- **Don't choose the Windows format** as the _NameID Policy_. authentik asks for it by a name that doesn't exist, and `IdentityProvider`
+- **Don't choose the Windows format** as the _NameID Policy_. authentik asks for it by a name that doesn't exist, and `samlidp.Provider`
   refuses the request.
 
   **Spec violation:** the format starts with `urn:oasis:names:tc:SAML:1.1`, not `2.0`:
@@ -258,10 +258,10 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
 #### Allowed, but good to know
 
 - **An assertion without attributes is refused** with "Failed to process the SAML response". Attributes are optional
-  ([SAML Profiles §4.1.4.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf)), and `IdentityProvider` releases only
+  ([SAML Profiles §4.1.4.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf)), and `samlidp.Provider` releases only
   those that the metadata asks for, which are none unless you add them.
 - **Don't use a transient NameID.** authentik makes a temporary user for it. If the user logs in again while that user exists, with the same
-  NameID, authentik fails with an internal server error. `IdentityProvider` keeps a transient NameID for as long as its session lasts.
+  NameID, authentik fails with an internal server error. `samlidp.Provider` keeps a transient NameID for as long as its session lasts.
 - **RSA-SHA1 is refused.** Choose another _Signature algorithm_ in authentik. The one that it uses by default works.
 - **Login that the identity provider starts** needs _Allow IDP-initiated logins_.
 - **An error of the identity provider is shown as a problem with the signature,** if authentik wants a signed assertion. A response with an

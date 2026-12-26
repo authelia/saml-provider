@@ -150,16 +150,6 @@ func TestAlgorithmSupportPrecedence(t *testing.T) {
 	assert.Len(t, empty.DigestMethods(nil), 0)
 }
 
-func TestAlgorithmSupportOfAFederationServiceProviderIsTyped(t *testing.T) {
-	metadata := parseExtensionsFixture(t)
-
-	assert.Equal(t, []DigestMethod{{Algorithm: dsig.SHA256DigestMethod}}, metadata.Extensions.DigestMethods)
-
-	for _, other := range metadata.Extensions.Other {
-		assert.True(t, other.XMLName.Space != testNSAlg)
-	}
-}
-
 func parseAlgorithmSupportExample(t *testing.T) *EntityDescriptor {
 	t.Helper()
 

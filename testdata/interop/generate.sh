@@ -32,16 +32,17 @@ gotest() {
 
 docker build -q -t "$image" "$interop" >/dev/null
 run sh keys.sh
-SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropIDPMetadata$' .
+SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropIDPMetadata$' ./samlidp
 # The first pass makes the requests that don't depend on what the identity provider issues, TestInteropIssued
 # replays them and records what it issues, and the second pass makes every request.
 run python pysaml2/generate.py --first-pass
-SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropIssued$' .
+SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropIssued$' ./samlidp
 run python pysaml2/generate.py
 # messages.py makes and checks the messages of single logout, and those of pysaml2 as an identity provider.
 run python pysaml2/messages.py metadata
-SAML_INTEROP_UPDATE=1 gotest -run '^(TestInteropMessagesMetadata|TestInteropLogoutRequest)$' .
+SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropMessagesMetadata$' ./samlsp
+SAML_INTEROP_UPDATE=1 gotest -run '^TestInteropLogoutRequest$' ./samlidp
 run python pysaml2/messages.py generate
-SAML_INTEROP_EMIT="$emit" gotest -run '^(TestInterop|TestInteropMessages|TestInteropMessagesSent)$' .
+SAML_INTEROP_EMIT="$emit" gotest -run '^(TestInterop|TestInteropMessages|TestInteropMessagesSent)$' ./samlidp ./samlsp
 run python pysaml2/verify.py /emit
 run python pysaml2/messages.py verify /emit

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestOptionsClockAndMaxIssueDelayReachEveryPart(t *testing.T) {
@@ -21,14 +22,14 @@ func TestOptionsClockAndMaxIssueDelayReachEveryPart(t *testing.T) {
 	middleware, err := New(Options{
 		URL:           mustParseURL("https://sp.example.org/"),
 		Key:           test.JWTKey,
-		IDPMetadata:   test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata,
+		IDPMetadata:   test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata,
 		Clock:         saml.FixedClock(now),
 		MaxIssueDelay: 10 * time.Minute,
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, saml.Clock(saml.FixedClock(now)), middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).Clock)
-	assert.Equal(t, 10*time.Minute, middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).MaxIssueDelay)
+	assert.Equal(t, saml.Clock(saml.FixedClock(now)), middleware.ServiceProvider.Config.(*samlsp.Config).Clock)
+	assert.Equal(t, 10*time.Minute, middleware.ServiceProvider.Config.(*samlsp.Config).MaxIssueDelay)
 
 	tracker := middleware.RequestTracker.(CookieRequestTracker)
 	assert.Equal(t, 10*time.Minute, tracker.MaxAge)

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestOptionsPaths(t *testing.T) {
@@ -89,7 +90,7 @@ func TestTrackedRequestCookiesHaveThePathThatABrowserRequests(t *testing.T) {
 
 	m, err := New(Options{
 		URL: mustParseURL("https://sp.example.com/"), Key: key, Certificate: certificate, Clock: testClock{},
-		IDPMetadata: test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata, AcsPath: "/single sign-on/é", SloPath: "/log out",
+		IDPMetadata: test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata, AcsPath: "/single sign-on/é", SloPath: "/log out",
 	})
 	require.NoError(t, err)
 
@@ -170,7 +171,7 @@ func TestSessionKeySignsTheCookiesAndNothingElse(t *testing.T) {
 
 			m, err := New(opts)
 			require.NoError(t, err)
-			assert.Same(t, samlKey, m.ServiceProvider.Config.(*saml.ServiceProviderConfig).Key)
+			assert.Same(t, samlKey, m.ServiceProvider.Config.(*samlsp.Config).Key)
 		})
 	}
 }
@@ -179,14 +180,14 @@ func TestScriptNonceIsOnTheScriptOfEachPage(t *testing.T) {
 	nonce := func(r *http.Request) string { return "n0nce-of-" + r.URL.Path[1:] }
 
 	t.Run("option", func(t *testing.T) {
-		require.NotNil(t, DefaultServiceProvider(Options{ScriptNonce: nonce}).Config.(*saml.ServiceProviderConfig).ScriptNonce)
-		assert.Nil(t, DefaultServiceProvider(Options{}).Config.(*saml.ServiceProviderConfig).ScriptNonce)
+		require.NotNil(t, DefaultServiceProvider(Options{ScriptNonce: nonce}).Config.(*samlsp.Config).ScriptNonce)
+		assert.Nil(t, DefaultServiceProvider(Options{}).Config.(*samlsp.Config).ScriptNonce)
 	})
 
 	t.Run("login", func(t *testing.T) {
 		test := NewMiddlewareTest(t)
 		test.Middleware.Binding = saml.HTTPPostBinding
-		test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).ScriptNonce = nonce
+		test.Middleware.ServiceProvider.Config.(*samlsp.Config).ScriptNonce = nonce
 
 		w := httptest.NewRecorder()
 		test.Middleware.HandleStartAuthFlow(w, httptest.NewRequest(http.MethodGet, "/frob", nil))
@@ -197,7 +198,7 @@ func TestScriptNonceIsOnTheScriptOfEachPage(t *testing.T) {
 	t.Run("logout", func(t *testing.T) {
 		f := newLogoutFixture(t)
 		f.setIDPLogoutServices(saml.HTTPPostBinding)
-		f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).ScriptNonce = func(*http.Request) string { return "n0nce" }
+		f.Middleware.ServiceProvider.Config.(*samlsp.Config).ScriptNonce = func(*http.Request) string { return "n0nce" }
 
 		w := f.startLogout(f.login(t, "alice", "one"))
 		assert.Contains(t, w.Body.String(), `<script type="text/javascript" nonce="n0nce">`)
@@ -208,7 +209,7 @@ func TestOptionsRequestAcsByIndex(t *testing.T) {
 	test := NewMiddlewareTest(t)
 	m, err := New(Options{
 		URL: mustParseURL("https://sp.example.com/"), Key: test.Key, Certificate: test.Certificate, Clock: testClock{},
-		IDPMetadata: test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata, RequestAcsByIndex: true, UseArtifactResponse: true,
+		IDPMetadata: test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata, RequestAcsByIndex: true, UseArtifactResponse: true,
 	})
 	require.NoError(t, err)
 

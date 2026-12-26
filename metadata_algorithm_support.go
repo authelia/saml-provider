@@ -6,7 +6,6 @@ package saml
 
 import (
 	"encoding/xml"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -87,12 +86,6 @@ func (m SigningMethod) write(w *extensionWriter) {
 	w.close("alg:SigningMethod")
 }
 
-// signingMethodAllows reports whether a key of that many bits is within the sizes that the entity supports with the
-// algorithm.
-func signingMethodAllows(m SigningMethod, bits int) bool {
-	return (m.MinKeySize <= 0 || bits >= m.MinKeySize) && (m.MaxKeySize <= 0 || bits <= m.MaxKeySize)
-}
-
 // SigningMethods returns the signature algorithms that the entity says it can verify in that role, in its order
 // of preference: the alg:SigningMethod elements of the role if it has any, and otherwise those of the entity. The
 // Metadata Profile for Algorithm Support §2.5 gives what a role lists precedence over what its entity lists, and
@@ -112,85 +105,6 @@ func (m *EntityDescriptor) SigningMethods(role *RoleDescriptor) []SigningMethod 
 	}
 
 	return m.Extensions.SigningMethods
-}
-
-// identityProviderRole returns the role of the identity provider with metadata that has an endpoint at location, which
-// a message is sent to: an IDPSSODescriptor, an AttributeAuthorityDescriptor or an AuthnAuthorityDescriptor. message is
-// the name of the element that is sent, if it is known: for a location that more than one kind of role has, an
-// AttributeQuery is for an AttributeAuthorityDescriptor and an AuthnQuery for an AuthnAuthorityDescriptor, and anything
-// else for an IDPSSODescriptor. If no role has the location, or it is empty, it is the first IDPSSODescriptor, or nil if
-// there is none.
-func identityProviderRole(metadata *EntityDescriptor, location, message string) *RoleDescriptor {
-	kinds := []func(*EntityDescriptor, string) *RoleDescriptor{singleSignOnRoleAt, attributeAuthorityRoleAt, authnAuthorityRoleAt}
-
-	switch message {
-	case "AttributeQuery":
-		kinds = []func(*EntityDescriptor, string) *RoleDescriptor{attributeAuthorityRoleAt, singleSignOnRoleAt, authnAuthorityRoleAt}
-	case "AuthnQuery":
-		kinds = []func(*EntityDescriptor, string) *RoleDescriptor{authnAuthorityRoleAt, singleSignOnRoleAt, attributeAuthorityRoleAt}
-	}
-
-	if location != "" {
-		for _, kind := range kinds {
-			if role := kind(metadata, location); role != nil {
-				return role
-			}
-		}
-	}
-
-	if len(metadata.IDPSSODescriptors) == 0 {
-		return nil
-	}
-
-	return &metadata.IDPSSODescriptors[0].RoleDescriptor
-}
-
-// endpointAt returns whether one of services is at location, or has its responses sent there.
-func endpointAt(location string, services ...[]Endpoint) bool {
-	return slices.ContainsFunc(slices.Concat(services...), func(endpoint Endpoint) bool {
-		return endpoint.Location == location || endpoint.ResponseLocation == location
-	})
-}
-
-// singleSignOnRoleAt returns the first IDPSSODescriptor of metadata that has an endpoint at location, or nil.
-func singleSignOnRoleAt(metadata *EntityDescriptor, location string) *RoleDescriptor {
-	for i := range metadata.IDPSSODescriptors {
-		role := &metadata.IDPSSODescriptors[i]
-
-		resolves := slices.ContainsFunc(role.ArtifactResolutionServices, func(endpoint IndexedEndpoint) bool {
-			return endpoint.Location == location
-		})
-
-		if resolves || endpointAt(location, role.SingleSignOnServices, role.SingleLogoutServices, role.ManageNameIDServices, role.NameIDMappingServices, role.AssertionIDRequestServices) {
-			return &role.RoleDescriptor
-		}
-	}
-
-	return nil
-}
-
-// attributeAuthorityRoleAt returns the first AttributeAuthorityDescriptor of metadata that has an endpoint at
-// location, or nil.
-func attributeAuthorityRoleAt(metadata *EntityDescriptor, location string) *RoleDescriptor {
-	for i := range metadata.AttributeAuthorityDescriptors {
-		if role := &metadata.AttributeAuthorityDescriptors[i]; endpointAt(location, role.AttributeServices, role.AssertionIDRequestServices) {
-			return &role.RoleDescriptor
-		}
-	}
-
-	return nil
-}
-
-// authnAuthorityRoleAt returns the first AuthnAuthorityDescriptor of metadata that has an endpoint at location, or
-// nil.
-func authnAuthorityRoleAt(metadata *EntityDescriptor, location string) *RoleDescriptor {
-	for i := range metadata.AuthnAuthorityDescriptors {
-		if role := &metadata.AuthnAuthorityDescriptors[i]; endpointAt(location, role.AuthnQueryServices, role.AssertionIDRequestServices) {
-			return &role.RoleDescriptor
-		}
-	}
-
-	return nil
 }
 
 // DigestMethods returns the digest algorithms that the entity says it can verify in a signature in that role, in

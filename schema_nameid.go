@@ -154,9 +154,9 @@ type NameIDMappingResponse struct {
 	// NameID is the mapped identifier in plaintext.
 	NameID *NameID `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
-	// EncryptedID is the EncryptedID element which holds the mapped identifier. Element writes it and not the
-	// NameID when it is set, and it isn't unmarshalled: the entity it was encrypted to decrypts it, such as
-	// with ServiceProvider.DecryptNameID.
+	// EncryptedID is the EncryptedID element which holds the mapped identifier. Element writes it and not the NameID
+	// when it is set, and it isn't unmarshalled: the entity it was encrypted to decrypts it, such as with
+	// samlsp.Provider.DecryptNameID.
 	EncryptedID *etree.Element `xml:"-"`
 }
 

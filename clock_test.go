@@ -22,19 +22,6 @@ func newTestReplayStore(capacity int) *MemoryReplayStore {
 	return store
 }
 
-func newTestArtifactStore(capacity int) *MemoryArtifactStore {
-	store := NewMemoryArtifactStore(capacity)
-	store.Clock = testClock{}
-
-	return store
-}
-
-func holdCertificatesToValidity(test *IdentityProviderTest) {
-	testNow = FixedClock(test.Certificate.NotBefore.Add(time.Hour)).Now
-	test.Config().IgnoreSigningCertificateValidityPeriod = false
-	spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = false
-}
-
 func setTestNow(t testing.TB, now time.Time) {
 	t.Helper()
 

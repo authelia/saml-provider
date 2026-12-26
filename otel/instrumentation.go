@@ -106,7 +106,7 @@ func New(opts ...Option) (*Instrumentation, error) {
 	return i, nil
 }
 
-// Observer returns the Observer for a saml.IdentityProviderConfig, and for the options of a resolver of metadata. It logs
+// Observer returns the Observer for a samlidp.Config, and for the options of a resolver of metadata. It logs
 // nothing: use saml.Observers to keep an observer that does.
 func (i *Instrumentation) Observer() saml.Observer {
 	return observer{i}

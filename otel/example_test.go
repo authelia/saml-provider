@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 
 	samlotel "authelia.com/provider/saml/otel"
 )
@@ -21,7 +22,7 @@ func Example() {
 		return
 	}
 
-	config := &saml.IdentityProviderConfig{
+	config := &samlidp.Config{
 		// The first keeps the log, which an Observer that is set otherwise replaces.
 		Observer:   saml.Observers{saml.SlogObserver{}, instrumentation.Observer()},
 		HTTPClient: instrumentation.HTTPClient(nil),

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestNewCanAcceptCookieName(t *testing.T) {
@@ -42,30 +43,30 @@ func TestNewCanAcceptCookieName(t *testing.T) {
 
 func TestDefaultServiceProviderRequestsEncryptedNameID(t *testing.T) {
 	sp := DefaultServiceProvider(Options{URL: url.URL{Scheme: "https", Host: "sp.example.com"}, EncryptNameID: true})
-	assert.True(t, sp.Config.(*saml.ServiceProviderConfig).EncryptNameID)
-	assert.False(t, sp.Config.(*saml.ServiceProviderConfig).AllowPlaintextNameID)
+	assert.True(t, sp.Config.(*samlsp.Config).EncryptNameID)
+	assert.False(t, sp.Config.(*samlsp.Config).AllowPlaintextNameID)
 
 	request, err := sp.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/sso", saml.HTTPRedirectBinding, saml.HTTPPostBinding)
 	require.NoError(t, err)
 	assert.Equal(t, string(saml.EncryptedNameIDFormat), *request.NameIDPolicy.Format)
 
 	sp = DefaultServiceProvider(Options{URL: url.URL{Scheme: "https", Host: "sp.example.com"}})
-	assert.False(t, sp.Config.(*saml.ServiceProviderConfig).EncryptNameID)
+	assert.False(t, sp.Config.(*samlsp.Config).EncryptNameID)
 
 	sp = DefaultServiceProvider(Options{URL: url.URL{Scheme: "https", Host: "sp.example.com"}, EncryptNameID: true, AllowPlaintextNameID: true})
-	assert.True(t, sp.Config.(*saml.ServiceProviderConfig).AllowPlaintextNameID)
+	assert.True(t, sp.Config.(*samlsp.Config).AllowPlaintextNameID)
 }
 
 func TestDefaultServiceProviderIgnoresSigningCertificateValidityPeriod(t *testing.T) {
-	assert.True(t, DefaultServiceProvider(Options{IgnoreSigningCertificateValidityPeriod: true}).Config.(*saml.ServiceProviderConfig).IgnoreSigningCertificateValidityPeriod)
-	assert.False(t, DefaultServiceProvider(Options{}).Config.(*saml.ServiceProviderConfig).IgnoreSigningCertificateValidityPeriod)
+	assert.True(t, DefaultServiceProvider(Options{IgnoreSigningCertificateValidityPeriod: true}).Config.(*samlsp.Config).IgnoreSigningCertificateValidityPeriod)
+	assert.False(t, DefaultServiceProvider(Options{}).Config.(*samlsp.Config).IgnoreSigningCertificateValidityPeriod)
 }
 
 func TestDefaultServiceProviderAuthentication(t *testing.T) {
 	enforcer := saml.DefaultAuthnContextEnforcer{Strength: map[string]int{"weak": 1, "strong": 2}}
 	sp := DefaultServiceProvider(Options{MaxAuthnAge: time.Hour, AuthnContextEnforcer: enforcer})
 
-	assert.Equal(t, sp.Config.(*saml.ServiceProviderConfig).MaxAuthnAge, time.Hour)
-	assert.Equal(t, sp.Config.(*saml.ServiceProviderConfig).AuthnContextEnforcer, saml.AuthnContextEnforcer(enforcer))
-	assert.Nil(t, DefaultServiceProvider(Options{}).Config.(*saml.ServiceProviderConfig).AuthnContextEnforcer)
+	assert.Equal(t, sp.Config.(*samlsp.Config).MaxAuthnAge, time.Hour)
+	assert.Equal(t, sp.Config.(*samlsp.Config).AuthnContextEnforcer, saml.AuthnContextEnforcer(enforcer))
+	assert.Nil(t, DefaultServiceProvider(Options{}).Config.(*samlsp.Config).AuthnContextEnforcer)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestMiddlewareDoesNotStartAuthFlowWithoutAnEndpoint(t *testing.T) {
@@ -23,7 +24,7 @@ func TestMiddlewareDoesNotStartAuthFlowWithoutAnEndpoint(t *testing.T) {
 		for _, binding := range []string{"", saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
 			t.Run(name+"/"+binding, func(t *testing.T) {
 				test := NewMiddlewareTest(t)
-				test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata = metadata
+				test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata = metadata
 				test.Middleware.Binding = binding
 
 				handler := test.Middleware.RequireAccount(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestCookieRequestTrackerGetTrackedRequestRejectsIndexMismatch(t *testing.T) {
@@ -33,7 +33,7 @@ func TestCookieRequestTrackerGetTrackedRequestsSkipsIndexMismatch(t *testing.T) 
 func TestCookieRequestTrackerUsesPathOfRequest(t *testing.T) {
 	testCases := []struct {
 		name     string
-		have     func(opts Options, sp *saml.ServiceProvider) CookieRequestTracker
+		have     func(opts Options, sp *samlsp.Provider) CookieRequestTracker
 		expected string
 	}{
 		{
@@ -48,7 +48,7 @@ func TestCookieRequestTrackerUsesPathOfRequest(t *testing.T) {
 		},
 		{
 			name: "ShouldPreferPath",
-			have: func(opts Options, sp *saml.ServiceProvider) CookieRequestTracker {
+			have: func(opts Options, sp *samlsp.Provider) CookieRequestTracker {
 				tracker := DefaultLogoutRequestTracker(opts, sp)
 				tracker.Path = "/set"
 
@@ -62,7 +62,7 @@ func TestCookieRequestTrackerUsesPathOfRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
 			sp := &test.Middleware.ServiceProvider
-			sp.Config = &tenantPathConfig{ServiceProviderConfig: sp.Config.(*saml.ServiceProviderConfig)}
+			sp.Config = &tenantPathConfig{Config: sp.Config.(*samlsp.Config)}
 			tracker := tc.have(Options{URL: mustParseURL("https://15661444.ngrok.io/"), Key: test.JWTKey, Clock: testClock{}}, sp)
 
 			r := httptest.NewRequest(http.MethodGet, "https://15661444.ngrok.io/", nil)
@@ -87,17 +87,17 @@ func TestCookieRequestTrackerUsesPathOfRequest(t *testing.T) {
 // tenantPathKey is the key of the path of the tenant in a context.
 type tenantPathKey struct{}
 
-// tenantPathConfig is a ServiceProviderConfig whose endpoints are under the path of the tenant in the context.
+// tenantPathConfig is a samlsp.Config whose endpoints are under the path of the tenant in the context.
 type tenantPathConfig struct {
-	*saml.ServiceProviderConfig
+	*samlsp.Config
 }
 
-// GetAcsURL implements saml.ServiceProviderEndpointConfigProvider.
+// GetAcsURL implements samlsp.EndpointConfigProvider.
 func (c *tenantPathConfig) GetAcsURL(ctx context.Context) url.URL {
 	return c.endpoint(ctx, "/acs")
 }
 
-// GetSloURL implements saml.ServiceProviderEndpointConfigProvider.
+// GetSloURL implements samlsp.EndpointConfigProvider.
 func (c *tenantPathConfig) GetSloURL(ctx context.Context) url.URL {
 	return c.endpoint(ctx, "/slo")
 }

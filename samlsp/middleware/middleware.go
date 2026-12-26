@@ -15,6 +15,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/xhtml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // Middleware implements middleware than allows a web application
@@ -49,7 +50,7 @@ import (
 // SAML service provider already has a private key, we borrow that key
 // to sign the JWTs as well.
 type Middleware struct {
-	ServiceProvider  saml.ServiceProvider
+	ServiceProvider  samlsp.Provider
 	OnError          func(w http.ResponseWriter, r *http.Request, err error)
 	Binding          string // saml.HTTPRedirectBinding, saml.HTTPPostBinding or saml.HTTPPostSimpleSignBinding. Empty is the first that the IdP has.
 	ResponseBinding  string // saml.HTTPPostBinding, saml.HTTPArtifactBinding or saml.HTTPPostSimpleSignBinding.
@@ -60,8 +61,8 @@ type Middleware struct {
 	// LogoutRequestTracker tracks the LogoutRequests of HandleStartLogout. Its cookies must be for the path of SloURL.
 	LogoutRequestTracker RequestTracker
 
-	// LogoutRedirectURI is where the user is redirected to after a logout that HandleStartLogout started. If it is empty,
-	// it is the DefaultRedirectURI of ServiceProvider.
+	// LogoutRedirectURI is where the user is redirected to after a logout that HandleStartLogout started. If it is
+	// empty, it is the DefaultRedirectURI of samlsp.Provider.
 	LogoutRedirectURI string
 
 	// OnPartialLogout answers the browser in place of the redirect to LogoutRedirectURI if the identity provider logged
@@ -98,7 +99,7 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // ServeMetadata handles requests for the SAML metadata endpoint. The metadata is signed, see
 // saml.ServiceProvider.SignedMetadata. It responds with 500 if it can't be signed, or if the encryption keys of the
-// ServiceProvider are not valid, as an identity provider might send assertions in plaintext if it were served metadata
+// samlsp.Provider are not valid, as an identity provider might send assertions in plaintext if it were served metadata
 // without one.
 func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -297,7 +298,7 @@ func firstLocation(location func(binding string) string) (binding, found string)
 // The user is redirected to the URI of the tracked request, or for an IdP-initiated flow to the
 // RelayState, when it is a path on this service provider or an absolute URL with the same scheme
 // and host as the ACS URL. Otherwise, the user is redirected to redirectURI.
-func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.Request, assertion *saml.VerifiedAssertion, redirectURI string) {
+func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.Request, assertion *samlsp.VerifiedAssertion, redirectURI string) {
 	ctx := r.Context()
 
 	if trackedRequestIndex := relayState(r); trackedRequestIndex != "" {

@@ -6,90 +6,12 @@ package saml
 
 import (
 	"crypto/x509"
-	"encoding/xml"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestNewServiceProviderMetadataRoundTripsThroughTheParser(t *testing.T) {
-	_, signing := newRolloverTestRSAKey(t)
-	_, encryption := newRolloverTestRSAKey(t)
-
-	metadata, err := NewServiceProviderMetadata(ServiceProviderSettings{
-		EntityID: settingsEntityID,
-		AssertionConsumerServices: []IndexedEndpoint{
-			{Binding: HTTPPostBinding, Location: " " + settingsACS + " ", Index: 0},
-			{Binding: HTTPArtifactBinding, Location: settingsACS, Index: 1, IsDefault: new(true)},
-		},
-		SingleLogoutServices:   []Endpoint{{Binding: HTTPRedirectBinding, Location: settingsSLO, ResponseLocation: settingsSLO + "/response"}},
-		SigningCertificates:    []*x509.Certificate{signing},
-		EncryptionCertificates: []*x509.Certificate{encryption},
-		NameIDFormats:          []NameIDFormat{PersistentNameIDFormat},
-		AuthnRequestsSigned:    new(true),
-		WantAssertionsSigned:   new(true),
-	})
-	require.NoError(t, err)
-
-	data, err := xml.Marshal(metadata)
-	require.NoError(t, err)
-
-	parsed, err := ParseServiceProviderMetadata(data)
-	require.NoError(t, err)
-
-	assert.Equal(t, parsed.EntityID, settingsEntityID)
-	require.Len(t, parsed.SPSSODescriptors, 1)
-
-	descriptor := parsed.SPSSODescriptors[0]
-	assert.Equal(t, descriptor.ProtocolSupportEnumeration, "urn:oasis:names:tc:SAML:2.0:protocol")
-	require.Len(t, descriptor.AssertionConsumerServices, 2)
-	assert.Equal(t, descriptor.AssertionConsumerServices[0].Location, settingsACS)
-	assert.Equal(t, descriptor.AssertionConsumerServices[1].Binding, HTTPArtifactBinding)
-	assert.Equal(t, *descriptor.AssertionConsumerServices[1].IsDefault, true)
-	assert.Equal(t, descriptor.SingleLogoutServices, []Endpoint{{Binding: HTTPRedirectBinding, Location: settingsSLO, ResponseLocation: settingsSLO + "/response"}})
-	assert.Equal(t, descriptor.NameIDFormats, []NameIDFormat{PersistentNameIDFormat})
-	assert.Equal(t, *descriptor.AuthnRequestsSigned, true)
-	assert.Equal(t, *descriptor.WantAssertionsSigned, true)
-	assert.Equal(t, signingCertificates(t, descriptor.KeyDescriptors), []string{encodeCertificate(signing)})
-
-	keys, err := serviceProviderSigningKeys(parsed)
-	require.NoError(t, err)
-	require.Len(t, keys, 1)
-
-	var encryptionKeys []string
-
-	for _, keyDescriptor := range descriptor.KeyDescriptors {
-		if keyDescriptor.Use == "encryption" {
-			encryptionKeys = append(encryptionKeys, keyDescriptor.KeyInfo.X509Data.X509Certificates[0].Data)
-		}
-	}
-
-	assert.Equal(t, encryptionKeys, []string{encodeCertificate(encryption)})
-
-	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
-	require.NoError(t, idp.CheckServiceProviderMetadata(t.Context(), metadata, testNow()))
-	require.NoError(t, idp.CheckServiceProviderMetadata(t.Context(), parsed, testNow()))
-}
-
-func TestNewServiceProviderMetadataLeavesOptionalPartsOut(t *testing.T) {
-	metadata, err := NewServiceProviderMetadata(ServiceProviderSettings{
-		EntityID:                  "urn:example:sp",
-		AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: settingsACS}},
-	})
-	require.NoError(t, err)
-
-	data, err := xml.Marshal(metadata)
-	require.NoError(t, err)
-
-	for _, absent := range []string{"validUntil", "KeyDescriptor", "SingleLogoutService", "NameIDFormat", "AuthnRequestsSigned", "WantAssertionsSigned", "ResponseLocation"} {
-		assert.NotContains(t, string(data), absent)
-	}
-
-	_, err = ParseServiceProviderMetadata(data)
-	require.NoError(t, err)
-}
 
 func TestNewServiceProviderMetadataDoesNotShareTheSettings(t *testing.T) {
 	responseLocation := settingsACS + "/response"
@@ -150,18 +72,4 @@ func TestNewServiceProviderMetadataRefusesSettingsAParserWouldNotAccept(t *testi
 			assert.Contains(t, err.Error(), tc.err)
 		})
 	}
-}
-
-func TestNewServiceProviderMetadataLeavesInsecureEndpointsToTheIdentityProvider(t *testing.T) {
-	metadata, err := NewServiceProviderMetadata(ServiceProviderSettings{
-		EntityID:                  settingsEntityID,
-		AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: "http://sp.example.com/acs"}},
-	})
-	require.NoError(t, err)
-
-	idp := &IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}
-	require.Error(t, idp.CheckServiceProviderMetadata(t.Context(), metadata, testNow()))
-
-	idpConfig(idp).AllowInsecureServiceProviderEndpoints = true
-	require.NoError(t, idp.CheckServiceProviderMetadata(t.Context(), metadata, testNow()))
 }

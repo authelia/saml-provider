@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // Session is an interface implemented to contain a session.
@@ -28,7 +29,7 @@ type SessionProvider interface {
 	// CreateSession is called when we have received a valid SAML assertion and
 	// should create a new session and modify the http response accordingly, e.g. by
 	// setting a cookie.
-	CreateSession(w http.ResponseWriter, r *http.Request, assertion *saml.VerifiedAssertion) error
+	CreateSession(w http.ResponseWriter, r *http.Request, assertion *samlsp.VerifiedAssertion) error
 
 	// DeleteSession is called to modify the response such that it removed the current
 	// session, e.g. by deleting a cookie.

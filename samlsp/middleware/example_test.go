@@ -14,7 +14,7 @@ import (
 	"net/url"
 	"time"
 
-	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 	"authelia.com/provider/saml/samlsp/middleware"
 )
 
@@ -31,7 +31,7 @@ func ExampleNew() {
 		panic(err)
 	}
 
-	idpMetadata, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
+	idpMetadata, err := samlsp.NewIdentityProviderMetadataResolver(samlsp.IdentityProviderMetadataResolverOptions{
 		URL: "https://idp.example.com/saml/metadata",
 	})
 	if err != nil {

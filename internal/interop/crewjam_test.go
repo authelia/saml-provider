@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 )
 
 func TestInteropLiveCrewjamIDP(t *testing.T) {
@@ -437,9 +438,9 @@ func TestInteropLiveCrewjamSP(t *testing.T) {
 		idp.config.ArtifactResolutionURL = mustParseURL(liveBackChannel(t, idp) + "/saml/artifact")
 	}
 
-	issue := func(issuance saml.ServiceProviderIssuance) func(*testing.T, *liveIDP) {
+	issue := func(issuance samlidp.ServiceProviderIssuance) func(*testing.T, *liveIDP) {
 		return func(_ *testing.T, idp *liveIDP) {
-			idp.config.IssuancePolicy = saml.DefaultIssuancePolicy{ServiceProviders: map[string]saml.ServiceProviderIssuance{idp.sp.EntityID: issuance}}
+			idp.config.IssuancePolicy = samlidp.DefaultIssuancePolicy{ServiceProviders: map[string]samlidp.ServiceProviderIssuance{idp.sp.EntityID: issuance}}
 		}
 	}
 
@@ -467,26 +468,26 @@ func TestInteropLiveCrewjamSP(t *testing.T) {
 		{name: "ShouldRefuseAuthnContext", params: url.Values{"authn_context": {crewjamX509}}, expected: "NoAuthnContext"},
 		{name: "ShouldAcceptOnlyResponseSigned", settings: map[string]any{"publish_encryption_key": false}, have: func(t *testing.T, idp *liveIDP) {
 			idp.sp.SPSSODescriptors[0].WantAssertionsSigned = nil
-			issue(saml.ServiceProviderIssuance{Sign: saml.SignResponse})(t, idp)
+			issue(samlidp.ServiceProviderIssuance{Sign: saml.SignResponse})(t, idp)
 		}, signed: []string{"Response"}},
-		{name: "ShouldAcceptOnlyAssertionSigned", settings: map[string]any{"publish_encryption_key": false}, have: issue(saml.ServiceProviderIssuance{Sign: saml.SignAssertion}), signed: []string{"Assertion"}},
-		{name: "ShouldDecryptAES256GCM", have: issue(saml.ServiceProviderIssuance{ContentEncryptionMethod: crewjamAES256GCM})},
-		{name: "ShouldDecryptAES256CBC", have: issue(saml.ServiceProviderIssuance{ContentEncryptionMethod: crewjamAES256CBC})},
+		{name: "ShouldAcceptOnlyAssertionSigned", settings: map[string]any{"publish_encryption_key": false}, have: issue(samlidp.ServiceProviderIssuance{Sign: saml.SignAssertion}), signed: []string{"Assertion"}},
+		{name: "ShouldDecryptAES256GCM", have: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: crewjamAES256GCM})},
+		{name: "ShouldDecryptAES256CBC", have: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: crewjamAES256CBC})},
 		{
 			// SAMLCore §6.2 with errata E93.
-			name: "ShouldRefuseCBCUnsigned", have: issue(saml.ServiceProviderIssuance{ContentEncryptionMethod: crewjamAES256CBC, Sign: saml.SignAssertion, AllowUnsignedCBC: true}), expected: "CBC",
+			name: "ShouldRefuseCBCUnsigned", have: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: crewjamAES256CBC, Sign: saml.SignAssertion, AllowUnsignedCBC: true}), expected: "CBC",
 		},
 		{name: "ShouldAcceptECDSA", have: func(t *testing.T, idp *liveIDP) {
 			key, certificate := interopKey(t, "idp-ec")
 			idp.config.SigningKeys = []saml.SigningKey{{ID: "ec", Signer: key, Certificate: certificate}}
 		}},
 		{name: "ShouldDecryptNameID", have: func(_ *testing.T, idp *liveIDP) {
-			idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
+			idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
 		}},
 		{
 			// SAMLConformance §3.4.
 			name: "ShouldDecryptAttributes", have: func(_ *testing.T, idp *liveIDP) {
-				idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{idp.sp.EntityID}}
+				idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{idp.sp.EntityID}}
 			},
 		},
 	}
@@ -548,7 +549,7 @@ func TestInteropLiveCrewjamSPUnsolicited(t *testing.T) {
 			idp := c.newIDP(t, nil)
 
 			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				idp.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID, RelayState: "start"})
+				idp.ServeIDPInitiated(w, r, samlidp.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID, RelayState: "start"})
 			}))
 			b.get(t, "https://idp.example.com/start")
 			b.settle(t, nil)
@@ -583,7 +584,7 @@ func TestInteropLiveCrewjamSPLogout(t *testing.T) {
 				crewjamOnlyLogout(idp.sp, tc.have)
 
 				if tc.encrypt {
-					idp.config.ElementEncryptionPolicy = saml.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
+					idp.config.ElementEncryptionPolicy = samlidp.DefaultElementEncryptionPolicy{NameIDServiceProviders: []string{idp.sp.EntityID}}
 				}
 			})
 
@@ -637,7 +638,7 @@ func TestInteropLiveCrewjamSPResponses(t *testing.T) {
 			c := newCrewjam(t, "sps", map[string]any{"publish_encryption_key": false})
 			idp := c.newIDP(t, nil)
 			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				idp.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID})
+				idp.ServeIDPInitiated(w, r, samlidp.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID})
 			}))
 			b.get(t, "https://idp.example.com/start")
 
@@ -660,7 +661,7 @@ func TestInteropLiveCrewjamSPResponses(t *testing.T) {
 
 func TestInteropLiveCrewjamSPMetadata(t *testing.T) {
 	c := newCrewjam(t, "sps", nil)
-	metadata, err := saml.ParseServiceProviderMetadata(liveGet(t, c.MetadataURL))
+	metadata, err := samlidp.ParseServiceProviderMetadata(liveGet(t, c.MetadataURL))
 	require.NoError(t, err)
 	require.Len(t, metadata.SPSSODescriptors, 1)
 	assert.Empty(t, metadata.SPSSODescriptors[0].AttributeConsumingServices)
@@ -732,7 +733,7 @@ func (c *crewjam) newIDP(t *testing.T, have func(t *testing.T, idp *liveIDP)) *l
 
 	var err error
 
-	idp.sp, err = saml.ParseServiceProviderMetadata(metadata)
+	idp.sp, err = samlidp.ParseServiceProviderMetadata(metadata)
 	require.NoError(t, err)
 
 	idp.sp.SPSSODescriptors[0].AttributeConsumingServices = []saml.AttributeConsumingService{{

@@ -1,0 +1,274 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+package samlsp
+
+import (
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml"
+)
+
+func TestServiceProviderConfigHasGetterForEachField(t *testing.T) {
+	config := reflect.TypeFor[*Config]()
+	configurator := reflect.TypeFor[Configurator]()
+
+	for i := range config.Elem().NumField() {
+		field := config.Elem().Field(i)
+
+		t.Run(field.Name, func(t *testing.T) {
+			getter, ok := configurator.MethodByName("Get" + field.Name)
+			require.True(t, ok)
+
+			assert.Equal(t, field.Type, getter.Type.Out(0))
+
+			value := reflect.New(config.Elem())
+			value.Elem().Field(i).Set(testNonZeroValue(t, field.Type))
+
+			actual := value.MethodByName("Get" + field.Name).Call([]reflect.Value{reflect.ValueOf(context.Background())})
+
+			assert.False(t, actual[0].IsZero())
+		})
+	}
+
+	assert.Equal(t, config.Elem().NumField(), configurator.NumMethod())
+}
+
+func TestServiceProviderConfigDependsOnContext(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
+	}{
+		{
+			name:     "ShouldUseSettingsAndIdentityProviderOfFirstTenant",
+			have:     "a",
+			expected: "https://idp.example.com/a/sso",
+		},
+		{
+			name:     "ShouldUseSettingsAndIdentityProviderOfSecondTenant",
+			have:     "b",
+			expected: "https://idp.example.com/b/sso",
+		},
+	}
+
+	test := NewIdentityProviderTest(t, applyKey)
+	sp := New(&spTenantStorage{Store: spStore(&test.SP)}, &spTenantConfig{Config: spConfig(&test.SP)})
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.WithValue(context.Background(), tenantKey{}, tc.have)
+
+			assert.Equal(t, "https://sp.example.com/"+tc.have, sp.Metadata(ctx).EntityID)
+			assert.Equal(t, tc.expected, sp.GetSSOBindingLocation(ctx, saml.HTTPRedirectBinding))
+
+			request, err := sp.MakeAuthenticationRequest(ctx, tc.expected, saml.HTTPRedirectBinding, saml.HTTPPostBinding)
+			require.NoError(t, err)
+
+			assert.Equal(t, "https://sp.example.com/"+tc.have, request.Issuer.Value)
+			assert.Equal(t, tc.expected, request.Destination)
+		})
+	}
+}
+
+func TestServiceProvidersOfOneStoreShareDefaultReplayStores(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     func(sp *Provider) saml.ReplayStore
+		expected string
+	}{
+		{
+			name:     "ShouldShareReplayStoreOfAssertions",
+			have:     func(sp *Provider) saml.ReplayStore { return sp.replayStore(context.Background()) },
+			expected: "assertion:1",
+		},
+		{
+			name:     "ShouldShareReplayStoreOfArtifacts",
+			have:     func(sp *Provider) saml.ReplayStore { return sp.artifactReplayStore(context.Background()) },
+			expected: "artifact:1",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &Store{}
+			one := New(store, &Config{Clock: testClock{}})
+			two := New(store, &Config{Clock: testClock{}})
+			other := New(&Store{}, &Config{Clock: testClock{}})
+			expires := testNow().Add(time.Minute)
+
+			require.NoError(t, tc.have(one).Consume(context.Background(), tc.expected, expires))
+			assert.ErrorIs(t, tc.have(two).Consume(context.Background(), tc.expected, expires), saml.ErrReplayed)
+			assert.NoError(t, tc.have(other).Consume(context.Background(), tc.expected, expires))
+		})
+	}
+}
+
+func TestServiceProviderWithoutStoresFailsClosed(t *testing.T) {
+	testCases := []struct {
+		name string
+		have func(sp *Provider) saml.ReplayStore
+	}{
+		{
+			name: "ShouldRefuseAssertionWithoutReplayStore",
+			have: func(sp *Provider) saml.ReplayStore { return sp.replayStore(context.Background()) },
+		},
+		{
+			name: "ShouldRefuseArtifactWithoutReplayStore",
+			have: func(sp *Provider) saml.ReplayStore { return sp.artifactReplayStore(context.Background()) },
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sp := New(spEmptyStorage{Store: &Store{}}, &Config{Clock: testClock{}})
+
+			err := tc.have(sp).Consume(context.Background(), "id", testNow().Add(time.Minute))
+			require.Error(t, err)
+			assert.False(t, errors.Is(err, saml.ErrReplayed))
+		})
+	}
+}
+
+func TestServiceProviderStoreUsesMetadataProviderFirst(t *testing.T) {
+	static := &saml.EntityDescriptor{EntityID: "https://static.example.com"}
+	provided := &saml.EntityDescriptor{EntityID: "https://provided.example.com"}
+	errProvider := errors.New("the provider is down")
+
+	testCases := []struct {
+		name     string
+		have     *Store
+		expected *saml.EntityDescriptor
+		err      error
+	}{
+		{
+			name:     "ShouldReturnStaticMetadata",
+			have:     &Store{IDPMetadata: static},
+			expected: static,
+		},
+		{
+			name:     "ShouldReturnMetadataOfProvider",
+			have:     &Store{IDPMetadata: static, IDPMetadataProvider: spMetadataProvider{metadata: provided}},
+			expected: provided,
+		},
+		{
+			name: "ShouldReturnErrorOfProvider",
+			have: &Store{IDPMetadata: static, IDPMetadataProvider: spMetadataProvider{err: errProvider}},
+			err:  errProvider,
+		},
+		{
+			name: "ShouldReturnNoMetadata",
+			have: &Store{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, err := tc.have.GetIdentityProviderMetadata(context.Background())
+
+			assert.ErrorIs(t, err, tc.err)
+			assert.Same(t, tc.expected, actual)
+		})
+	}
+}
+
+type spTenantConfig struct {
+	*Config
+}
+
+func (c *spTenantConfig) GetEntityID(ctx context.Context) string {
+	return "https://sp.example.com/" + ctx.Value(tenantKey{}).(string)
+}
+
+type spTenantStorage struct {
+	*Store
+}
+
+func (s *spTenantStorage) GetIdentityProviderMetadata(ctx context.Context) (*saml.EntityDescriptor, error) {
+	tenant := ctx.Value(tenantKey{}).(string)
+
+	return &saml.EntityDescriptor{
+		EntityID: "https://idp.example.com/" + tenant,
+		IDPSSODescriptors: []saml.IDPSSODescriptor{{
+			SingleSignOnServices: []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.com/" + tenant + "/sso"}},
+		}},
+	}, nil
+}
+
+type spEmptyStorage struct {
+	*Store
+}
+
+func (spEmptyStorage) GetReplayStore(context.Context) saml.ReplayStore { return nil }
+
+func (spEmptyStorage) GetArtifactReplayStore(context.Context) saml.ReplayStore { return nil }
+
+type spMetadataProvider struct {
+	metadata *saml.EntityDescriptor
+	err      error
+}
+
+func (p spMetadataProvider) IdentityProviderMetadata() (*saml.EntityDescriptor, error) {
+	return p.metadata, p.err
+}
+
+func testNonZeroValue(t *testing.T, typ reflect.Type) reflect.Value {
+	t.Helper()
+
+	value := reflect.New(typ).Elem()
+
+	switch typ.Kind() {
+	case reflect.Bool:
+		value.SetBool(true)
+	case reflect.String:
+		value.SetString("value")
+	case reflect.Int64:
+		value.SetInt(1)
+	case reflect.Slice:
+		value.Set(reflect.MakeSlice(typ, 1, 1))
+	case reflect.Pointer:
+		value.Set(reflect.New(typ.Elem()))
+	case reflect.Func:
+		value.Set(reflect.MakeFunc(typ, func([]reflect.Value) []reflect.Value {
+			results := make([]reflect.Value, typ.NumOut())
+			for i := range results {
+				results[i] = reflect.Zero(typ.Out(i))
+			}
+
+			return results
+		}))
+	case reflect.Struct:
+		for i := range typ.NumField() {
+			if typ.Field(i).IsExported() && typ.Field(i).Type.Kind() == reflect.String {
+				value.Field(i).SetString("value")
+
+				return value
+			}
+		}
+
+		require.Fail(t, "no field to set", typ.String())
+	case reflect.Interface:
+		for _, candidate := range []any{testClock{}, saml.DefaultAuthnContextEnforcer{}, ed25519.PrivateKey{}, derSignatureVerifier{}} {
+			if reflect.TypeOf(candidate).Implements(typ) {
+				value.Set(reflect.ValueOf(candidate))
+
+				return value
+			}
+		}
+
+		require.Fail(t, "no value implements", typ.String())
+	default:
+		require.Fail(t, "unsupported kind", typ.String())
+	}
+
+	return value
+}

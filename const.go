@@ -5,30 +5,13 @@
 package saml
 
 import (
-	"crypto"
 	"crypto/rand"
-	"encoding/asn1"
-	"encoding/base32"
-	"encoding/xml"
 	"errors"
-	"html/template"
 	"net/http"
 	"regexp"
-	"slices"
-	"sync"
 	"time"
 
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
-	"authelia.com/provider/saml/internal/sigverify"
-	"authelia.com/provider/saml/internal/xhtml"
-	"authelia.com/provider/saml/xmlenc"
-)
-
-// The form fields of a SimpleSignature, which are also the query parameters of the HTTP-Redirect binding.
-const (
-	sigAlgFormField    = "SigAlg"
-	signatureFormField = "Signature"
 )
 
 const (
@@ -42,144 +25,30 @@ var (
 	durationTimeRegexp = regexp.MustCompile(`^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.(\d+))?S)?$`)
 )
 
-const (
-	xmlencNamespace = "http://www.w3.org/2001/04/xmlenc#"
-
-	// xmlencElementType is the Type of an EncryptedData which replaces an element, the only one SAMLCore §6.1
-	// allows.
-	xmlencElementType = "http://www.w3.org/2001/04/xmlenc#Element"
-
-	// maxEncryptedKeys is the most EncryptedKey elements of an EncryptedData that are tried, so that an
-	// encrypted element can't be made to cost an unbounded number of private key operations.
-	maxEncryptedKeys = 4
-)
-
-// EncryptedNameIDFormat is the Format of a NameIDPolicy which requests that the identifier is sent as an
-// EncryptedID (SAMLCore §3.4.1.1). It is never the Format of a NameID: the identifier that is encrypted has a
-// format of its own, which the service provider can't choose (errata E6). A ServiceProvider requests it with
-// EncryptNameID, rather than as its AuthnNameIDFormat.
+// EncryptedNameIDFormat is the Format of a NameIDPolicy which requests that the identifier is sent as an EncryptedID
+// (SAMLCore §3.4.1.1). It is never the Format of a NameID: the identifier that is encrypted has a format of its own,
+// which the service provider can't choose (errata E6). A samlsp.Provider requests it with EncryptNameID, rather than as
+// its AuthnNameIDFormat.
 const EncryptedNameIDFormat NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted"
 
-const (
-	xmldsig11Namespace = "http://www.w3.org/2009/xmldsig11#"
-)
-
-// x509DigestHashes are the hashes of the X509Digest of XML Signature 1.1 §4.5.4.1 that are compared, by the
-// identifier of the digest.
-var x509DigestHashes = map[string]crypto.Hash{
-	"http://www.w3.org/2000/09/xmldsig#sha1":        crypto.SHA1,
-	"http://www.w3.org/2001/04/xmlenc#sha256":       crypto.SHA256,
-	"http://www.w3.org/2001/04/xmldsig-more#sha384": crypto.SHA384,
-	"http://www.w3.org/2001/04/xmlenc#sha512":       crypto.SHA512,
-}
-
-// keyAgreementDigests are the digests of ConcatKDF that are accepted in what is encrypted to this entity by
-// ECDH-ES: SHA-256, which XML Encryption 1.1 §5.4.1 requires, and the stronger SHA-384 and SHA-512. SHA-1, which it
-// keeps only for backwards compatibility, is not. SHA-384 has the identifiers of RFC 9231 §2.1.3 and XML Encryption 1.1
-// §5.8.3.
-var keyAgreementDigests = []string{
-	"http://www.w3.org/2001/04/xmlenc#sha256",
-	"http://www.w3.org/2001/04/xmldsig-more#sha384",
-	"http://www.w3.org/2001/04/xmlenc#sha384",
-	"http://www.w3.org/2001/04/xmlenc#sha512",
-}
-
-// flateUncompressLimit is the most that a message of the HTTP-Redirect binding is inflated to. The message is in a
-// URL, and inflates to a few kilobytes in practice. Every byte that is inflated is then checked and parsed before any
-// signature is verified, and DEFLATE compresses repetitive XML about a thousand times, so the limit bounds the work
-// that a request of a few kilobytes can cause.
-const flateUncompressLimit = 1024 * 1024
-
-// maxAuthnRequestSize is the largest decoded AuthnRequest that the identity provider will process.
-// Real requests are a few kilobytes, including any signature and certificate, except that those of ML-DSA-87
-// take about 18 KiB. Requests are parsed before any authentication, so this limit bounds the work an anonymous client
-// can cause.
-const maxAuthnRequestSize = 24 * 1024
-
-// maxAuthnRequestBodySize is the largest HTTP POST body that the identity provider will read. It
-// allows for a request of maxAuthnRequestSize whose base64 is entirely percent-encoded, with room
-// for RelayState and any login form fields.
-const maxAuthnRequestBodySize = 128 * 1024
-
-// maxAuthnRequestIDLength is the longest AuthnRequest ID that the identity provider will accept.
-const maxAuthnRequestIDLength = 256
-
-// ErrInsecureEndpoint is returned when the endpoint that a message would be sent to is not secure.
-// See IdentityProviderConfig.AllowInsecureServiceProviderEndpoints and
-// ServiceProviderConfig.AllowInsecureIdentityProviderEndpoints.
+// ErrInsecureEndpoint is returned when the endpoint that a message would be sent to is not secure. See
+// samlidp.Config.AllowInsecureServiceProviderEndpoints and samlsp.Config.AllowInsecureIdentityProviderEndpoints.
 var ErrInsecureEndpoint = errors.New("the endpoint is not https")
 
-// maxEntityIDLength is the longest entity identifier that SAML2Int SDP-G04 allows a deployment to be named by, in
-// characters. SAMLCore §8.3.6 allows 1024, so the entity identifier of a service provider may be longer.
-const maxEntityIDLength = 256
-
-// minimumECKeySize is the shortest EC public key that SAML2Int SDP-MD07 allows, in bits.
-const minimumECKeySize = 256
-
 // RedirectQueryFormField is the POST form field which re-presents a signed HTTP-Redirect request. See
-// IdpAuthnRequest.RedirectQuery.
+// samlidp.AuthnRequest.RedirectQuery.
 const RedirectQueryFormField = "SAMLRedirectQuery"
 
-// bearerSubjectConfirmationMethod is the only confirmation method of the assertions made here.
-const bearerSubjectConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:bearer" //nolint:gosec // A SAML method identifier, not a credential.
-
-// unspecifiedNameIDFormat is the value that SAMLCore §3.4.1.1 gave for a format left open, which errata
-// E84 corrects to the identifier that UnspecifiedNameIDFormat holds, as defined by SAMLCore §8.3.1. It is
-// still accepted where it is found, as the 1.1 URI.
-const unspecifiedNameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified"
-
-// encryptedNameIDFormat is the format that requests an EncryptedID, from SAMLCore §3.4.1.1.
-const encryptedNameIDFormat = string(EncryptedNameIDFormat)
-
-// nonAlphanumeric matches the characters which are ignored in a name recognised by
-// requestedNameAttributes.
-var nonAlphanumeric = regexp.MustCompile("[^A-Za-z0-9]+")
-
-// errNoAssertion is returned when an assertion element or a response is to be made for an IdpAuthnRequest whose
-// Assertion is not set, because no AssertionMaker was called for it.
-var errNoAssertion = errors.New("the request has no assertion: call MakeAssertion first")
-
-// errNoACSEndpoint is returned when a response is to be made for an IdpAuthnRequest whose ACSEndpoint is not set,
-// typically because Validate was not called or failed.
-var errNoACSEndpoint = errors.New("the request has no assertion consumer service endpoint: call Validate first")
-
-var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").Parse(xhtml.Head +
-	`<form method="post" action="{{.URL}}" id="SAMLResponseForm"><div>` +
-	`<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}" />` +
-	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
-	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
-	`</form>` +
-	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script type="text/javascript">document.getElementById('SAMLResponseForm').submit();</script>` +
-	xhtml.Foot))
-
-var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-request-form").Parse(xhtml.Head +
-	`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
-	`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
-	`{{if or .RelayState (not .Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
-	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
-	`</form>` +
-	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script type="text/javascript">document.getElementById('SAMLRequestForm').submit();</script>` +
-	xhtml.Foot))
-
-// ErrResponseNotBuilt is wrapped by an error of IdpAuthnRequest.WriteResponse that happened before
-// anything was written, so the request can still be answered, such as with WriteErrorResponse. Any other
-// error of WriteResponse may have happened after the body started.
+// ErrResponseNotBuilt is wrapped by an error of samlidp.AuthnRequest.WriteResponse that happened before anything was
+// written, so the request can still be answered, such as with WriteErrorResponse. Any other error of WriteResponse may
+// have happened after the body started.
 var ErrResponseNotBuilt = errors.New("the response could not be built")
 
-// ErrNoSession is returned by IdentityProvider.MakeIDPInitiatedResponse when it is given no session, as there is then no
-// principal to make an assertion about.
+// ErrNoSession is returned by samlidp.Provider.MakeIDPInitiatedResponse when it is given no session, as there is then
+// no principal to make an assertion about.
 var ErrNoSession = errors.New("there is no session to make an assertion for")
 
-// oidExtensionKeyUsage is the identifier of the KeyUsage extension, from RFC 5280 §4.2.1.3.
-var oidExtensionKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
-
-// DefaultMinimumRSAKeySize is the shortest RSA key, in bits, that DefaultEncryptionKeyEnforcer
+// DefaultMinimumRSAKeySize is the shortest RSA key, in bits, that samlidp.DefaultEncryptionKeyEnforcer
 // accepts unless its MinimumRSAKeySize is set. It follows NIST SP 800-131A, which disallows RSA keys
 // shorter than 2048 bits for key transport.
 const DefaultMinimumRSAKeySize = 2048
@@ -192,75 +61,45 @@ const DefaultMinimumRSAKeySize = 2048
 const MaximumRSAKeySize = rsakey.MaximumSize
 
 // DefaultMinimumECKeySize is the size in bits of the smallest curve of an elliptic curve key that
-// DefaultEncryptionKeyEnforcer accepts unless its MinimumECKeySize is set. It is that of P-256, the smallest curve
-// that the SAML V2.0 Deployment Profile for Federation Interoperability allows (SDP-MD07).
+// samlidp.DefaultEncryptionKeyEnforcer accepts unless its MinimumECKeySize is set. It is that of P-256, the smallest
+// curve that the SAML V2.0 Deployment Profile for Federation Interoperability allows (SDP-MD07).
 const DefaultMinimumECKeySize = 256
 
-// negotiatedDigestMethods are the digests that are negotiated with a service provider, as the signature methods of
-// package sigverify are. SHA-1 is not among them, for the reason given there.
-var negotiatedDigestMethods = []string{
-	dsig.SHA256DigestMethod,
-	dsig.SHA384DigestMethod,
-	dsig.SHA512DigestMethod,
-}
+// artifactTypeCode is the type code of the one artifact format of SAML V2.0 (SAMLBind §3.6.4.2). No other
+// format may be used with the binding (errata E4).
+const artifactTypeCode = 0x0004
 
-const (
-	// artifactTypeCode is the type code of the one artifact format of SAML V2.0 (SAMLBind §3.6.4.2). No other
-	// format may be used with the binding (errata E4).
-	artifactTypeCode = 0x0004
+// artifactSize is the size of an artifact of that type before it is encoded: the type code, the endpoint
+// index, the SourceID and the MessageHandle.
+const artifactSize = 2 + 2 + 20 + 20
 
-	// artifactSize is the size of an artifact of that type before it is encoded: the type code, the endpoint
-	// index, the SourceID and the MessageHandle.
-	artifactSize = 2 + 2 + 20 + 20
-
-	// artifactResolutionServiceIndex is the index of the one ArtifactResolutionService in the metadata of the
-	// identity provider, and so the EndpointIndex of every artifact it issues (SAMLProf §5.5).
-	artifactResolutionServiceIndex = 0
-
-	// replayKindArtifact is the kind of the key an artifact has in the ArtifactStore and the ReplayStore.
-	replayKindArtifact = "artifact"
-)
-
-// DefaultArtifactLifetime is how long an artifact can be resolved for when IdentityProviderConfig.ArtifactLifetime is
-// not set. SAMLCore §3.5.3 asks for the shortest practical time: the service provider resolves the artifact
-// while it handles the request that delivers it.
+// DefaultArtifactLifetime is how long an artifact can be resolved for when samlidp.Config.ArtifactLifetime is not set.
+// SAMLCore §3.5.3 asks for the shortest practical time: the service provider resolves the artifact while it handles the
+// request that delivers it.
 const DefaultArtifactLifetime = time.Minute
 
-// DefaultMemoryArtifactStoreCapacity is the capacity of the MemoryArtifactStore an IdentityProvider uses when
-// it has no ArtifactStore.
+// DefaultMemoryArtifactStoreCapacity is the capacity of the samlidp.MemoryArtifactStore a samlidp.Provider uses when it
+// has no ArtifactStore.
 const DefaultMemoryArtifactStoreCapacity = 4096
 
-// ErrArtifactStoreFull is returned by MemoryArtifactStore.SaveArtifact when the store holds its capacity of
+// ErrArtifactStoreFull is returned by samlidp.MemoryArtifactStore.SaveArtifact when the store holds its capacity of
 // messages that have not expired. The response that was to be delivered by artifact is then not sent.
 var ErrArtifactStoreFull = errors.New("the artifact store is full")
 
-// DefaultMemoryArtifactStorePrincipalLimit is the PrincipalLimit of a MemoryArtifactStore that doesn't set one. A service
-// provider resolves an artifact as soon as it is delivered, so no user has nearly as many waiting.
+// DefaultMemoryArtifactStorePrincipalLimit is the PrincipalLimit of a samlidp.MemoryArtifactStore that doesn't set one.
+// A service provider resolves an artifact as soon as it is delivered, so no user has nearly as many waiting.
 const DefaultMemoryArtifactStorePrincipalLimit = 64
 
-// ErrArtifactPrincipalLimit is returned by MemoryArtifactStore.SaveArtifact when the store holds as many messages that have
-// not expired as it allows for the principal, or without one. The response that was to be delivered by artifact is then not sent.
+// ErrArtifactPrincipalLimit is returned by samlidp.MemoryArtifactStore.SaveArtifact when the store holds as many
+// messages that have not expired as it allows for the principal, or without one. The response that was to be delivered
+// by artifact is then not sent.
 var ErrArtifactPrincipalLimit = errors.New("the artifact store holds as many messages as it allows for the principal")
 
-// errNoArtifactStore is the error of a noArtifactStore.
-var errNoArtifactStore = errors.New("the storage has no ArtifactStore")
-
-var defaultArtifactFormTemplate = template.Must(template.New("saml-artifact-form").Parse(xhtml.Head +
-	`<form method="post" action="{{.URL}}" id="SAMLArtifactForm"><div>` +
-	`<input type="hidden" name="SAMLart" value="{{.SAMLart}}" />` +
-	`{{if .RelayState}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Continue" /></div>` +
-	`</form>` +
-	`<script type="text/javascript">document.getElementById('SAMLSubmitButton').style.visibility='hidden';</script>` +
-	`<script type="text/javascript">document.getElementById('SAMLArtifactForm').submit();</script>` +
-	xhtml.Foot))
-
-// The names of the attributes that the attribute bundles of the REFEDS entity categories hold, each with the
-// NameFormat urn:oasis:names:tc:SAML:2.0:attrname-format:uri. DefaultAssertionMaker states those of the fields of
-// a Session under these names, as attributes of the X.500/LDAP Attribute Profile which state x500:Encoding="LDAP"
-// (X.500 profile §2.4). A session has no field for EduPersonTargetedIDAttributeName,
-// EduPersonAssuranceAttributeName and SchacHomeOrganizationAttributeName, which are stated when
-// Session.CustomAttributes holds an attribute with the name.
+// The names of the attributes that the attribute bundles of the REFEDS entity categories hold, each with the NameFormat
+// urn:oasis:names:tc:SAML:2.0:attrname-format:uri. samlidp.DefaultAssertionMaker states those of the fields of a
+// Session under these names, as attributes of the X.500/LDAP Attribute Profile which state x500:Encoding="LDAP" (X.500
+// profile §2.4). A session has no field for EduPersonTargetedIDAttributeName, EduPersonAssuranceAttributeName and
+// SchacHomeOrganizationAttributeName, which are stated when Session.CustomAttributes holds an attribute with the name.
 const (
 	// DisplayNameAttributeName names displayName, which is Session.UserDisplayName.
 	DisplayNameAttributeName = "urn:oid:2.16.840.1.113730.3.1.241"
@@ -295,165 +134,6 @@ const (
 )
 
 const (
-	// ecpNS is the namespace of the header blocks of the Enhanced Client or Proxy profile (SAMLProf §4.2.4).
-	ecpNS = "urn:oasis:names:tc:SAML:2.0:profiles:SSO:ecp"
-
-	// channelBindingNS is the namespace of the channel bindings extension, which ECP v2.0 uses.
-	channelBindingNS = "urn:oasis:names:tc:SAML:protocol:ext:channel-binding"
-
-	soapFaultStringAuthnRequest = "the request is not an acceptable authentication request"
-)
-
-// ecpUnderstoodHeaders are the header blocks that ServeECP accepts with mustUnderstand set. A cb:ChannelBindings
-// block is understood only so that it is answered with the Response that ECP v2.0 §2.3.6.2 requires, in place of a
-// MustUnderstand fault.
-var ecpUnderstoodHeaders = []xml.Name{{Space: channelBindingNS, Local: "ChannelBindings"}}
-
-const (
-	algorithmRSAOAEPMGF1P = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
-	algorithmRSAOAEP2009  = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
-	algorithmRSAPKCS1v15  = "http://www.w3.org/2001/04/xmlenc#rsa-1_5"
-	algorithmECDHES       = "http://www.w3.org/2009/xmlenc11#ECDH-ES"
-)
-
-// mlkemAlgorithms are the identifiers of the key encapsulation of ML-KEM, which the identity provider encrypts to a
-// service provider with that registered such a key.
-var mlkemAlgorithms = []string{xmlenc.MLKEM768Algorithm, xmlenc.MLKEM1024Algorithm}
-
-// oidMLKEM768 and oidMLKEM1024 identify an ML-KEM key in a SubjectPublicKeyInfo (RFC 9935 §3).
-var (
-	oidMLKEM768  = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}
-	oidMLKEM1024 = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 3}
-)
-
-// keyWrapAlgorithms are the symmetric key wrap algorithms this identity provider can wrap the key of an assertion
-// with when it agrees the key with ECDH-ES, in the default order of IdentityProviderConfig.KeyWrapMethods. XML
-// Encryption 1.1 §5.1 requires every implementation to support AES Key Wrap with a 128-bit and a 256-bit key, and
-// the 256-bit one is first, as it is the stronger.
-var keyWrapAlgorithms = []xmlenc.KeyWrap{
-	xmlenc.AES256KW,
-	xmlenc.AES192KW,
-	xmlenc.AES128KW,
-}
-
-// keyWrapIdentifiers are the identifiers of the symmetric key wrap algorithms of XML Encryption §5.6, XML
-// Encryption 1.1 §5.7 and RFC 6931, including those this identity provider can't use. They tell which algorithms
-// a service provider lists are key wrap algorithms, for the Metadata Profile for Algorithm Support §2.5.
-var keyWrapIdentifiers = []string{
-	"http://www.w3.org/2001/04/xmlenc#kw-tripledes",
-	"http://www.w3.org/2001/04/xmlenc#kw-aes128",
-	"http://www.w3.org/2001/04/xmlenc#kw-aes192",
-	"http://www.w3.org/2001/04/xmlenc#kw-aes256",
-	"http://www.w3.org/2009/xmlenc11#kw-aes-128-pad",
-	"http://www.w3.org/2009/xmlenc11#kw-aes-192-pad",
-	"http://www.w3.org/2009/xmlenc11#kw-aes-256-pad",
-	"http://www.w3.org/2001/04/xmldsig-more#kw-camellia128",
-	"http://www.w3.org/2001/04/xmldsig-more#kw-camellia192",
-	"http://www.w3.org/2001/04/xmldsig-more#kw-camellia256",
-	"http://www.w3.org/2007/05/xmldsig-more#kw-seed128",
-}
-
-// contentEncryptionCiphers are the block ciphers this identity provider can encrypt an assertion with, in the
-// default order of IdentityProviderConfig.ContentEncryptionMethods. Those in GCM mode are first, as SAML2Int SDP-ALG01
-// requires AES-128-GCM or AES-256-GCM to be used and CBC doesn't protect the integrity of what it encrypts
-// (errata E93). AES-128-GCM is the first of them because XML Encryption 1.1 §5.1 requires every implementation
-// to support it and leaves AES-256-GCM optional, so it is what a service provider which lists no algorithm is
-// most likely to decrypt.
-var contentEncryptionCiphers = []xmlenc.BlockCipher{
-	xmlenc.AES128GCM,
-	xmlenc.AES192GCM,
-	xmlenc.AES256GCM,
-	xmlenc.AES128CBC,
-	xmlenc.AES192CBC,
-	xmlenc.AES256CBC,
-}
-
-// keyTransportAlgorithms are the key transport algorithms this identity provider can encrypt the key of an
-// assertion with, in the default order of IdentityProviderConfig.KeyTransportMethods. RSA-OAEP-MGF1P is first because
-// XML Encryption §5.1 requires every implementation to support it, and it is the key transport algorithm of
-// SAML2Int SDP-ALG01.
-var keyTransportAlgorithms = []string{
-	algorithmRSAOAEPMGF1P,
-	algorithmRSAOAEP2009,
-}
-
-// legacyContentEncryptionCiphers are the block ciphers that a service provider only decrypts with if
-// ServiceProviderConfig.ContentEncryptionMethods lists them, and that nothing is encrypted with.
-var legacyContentEncryptionCiphers = []xmlenc.BlockCipher{
-	xmlenc.TripleDES,
-}
-
-// legacyKeyTransportAlgorithms are the key transport algorithms that a service provider only decrypts with if
-// ServiceProviderConfig.KeyTransportMethods lists them, and that nothing is encrypted with.
-var legacyKeyTransportAlgorithms = []string{
-	algorithmRSAPKCS1v15,
-}
-
-// keyTransportDigests are the digests this identity provider can use for RSA-OAEP, in the default order of
-// IdentityProviderConfig.KeyTransportDigestMethods. SHA-1 is first because it is the default of XML Encryption §5.4.2,
-// and so the digest a service provider which names none is certain to support, and the key transport digest of
-// SAML2Int SDP-ALG01. SHA-384 has the identifier of RFC 9231 §2.1.3 and XML Signature 1.1, which implementations
-// write, and that of XML Encryption 1.1 §5.8.3.
-var keyTransportDigests = []keyTransportDigest{
-	{method: xmlenc.SHA1, hash: crypto.SHA1, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
-	{method: xmlenc.SHA256, hash: crypto.SHA256, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
-	{method: xmlenc.SHA384, hash: crypto.SHA384, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha384", alternate: xmlenc.XMLEncSHA384},
-	{method: xmlenc.SHA512, hash: crypto.SHA512, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha512"},
-}
-
-// legacyDigestIdentifiers are the identifiers which some implementations write for a digest in place of its
-// standard one, which are accepted but never written.
-var legacyDigestIdentifiers = map[string]string{
-	xmlenc.LegacySHA256.Algorithm(): xmlenc.SHA256.Algorithm(),
-	xmlenc.LegacySHA512.Algorithm(): xmlenc.SHA512.Algorithm(),
-}
-
-// contentEncryptionIdentifiers are the identifiers of the block encryption algorithms of XML Encryption §5.2,
-// XML Encryption 1.1 §5.2 and RFC 6931, including those this identity provider can't use. They tell which
-// algorithms a service provider lists are content encryption algorithms, as the Metadata Profile for Algorithm
-// Support §2.5 has a metadata consumer choose from the algorithms of each type separately.
-var contentEncryptionIdentifiers = []string{
-	"http://www.w3.org/2001/04/xmlenc#tripledes-cbc",
-	"http://www.w3.org/2001/04/xmlenc#aes128-cbc",
-	"http://www.w3.org/2001/04/xmlenc#aes192-cbc",
-	"http://www.w3.org/2001/04/xmlenc#aes256-cbc",
-	"http://www.w3.org/2009/xmlenc11#aes128-gcm",
-	"http://www.w3.org/2009/xmlenc11#aes192-gcm",
-	"http://www.w3.org/2009/xmlenc11#aes256-gcm",
-	"http://www.w3.org/2001/04/xmldsig-more#camellia128-cbc",
-	"http://www.w3.org/2001/04/xmldsig-more#camellia192-cbc",
-	"http://www.w3.org/2001/04/xmldsig-more#camellia256-cbc",
-	"http://www.w3.org/2007/05/xmldsig-more#seed128-cbc",
-}
-
-// keyTransportIdentifiers are the identifiers of the key transport and key agreement algorithms of XML
-// Encryption §5.4 and §5.5 and XML Encryption 1.1 §5.5 and §5.6, which the Metadata Profile for Algorithm Support
-// §2.3 treats as one type, and the key encapsulation of draft-eastlake-rfc9231bis-xmlsec-uris-12 §3.6.9, including those
-// this identity provider can't use.
-var keyTransportIdentifiers = []string{
-	algorithmRSAPKCS1v15,
-	algorithmRSAOAEPMGF1P,
-	algorithmRSAOAEP2009,
-	"http://www.w3.org/2001/04/xmlenc#dh",
-	"http://www.w3.org/2009/xmlenc11#dh-es",
-	"http://www.w3.org/2009/xmlenc11#ECDH-ES",
-	"http://www.w3.org/2026/08/xmldsig-more#ml-kem-512",
-	xmlenc.MLKEM768Algorithm,
-	xmlenc.MLKEM1024Algorithm,
-}
-
-const (
-	// minimumEncryptionKeySize is the size in bits of the smallest RSA key that an entity publishes or accepts as
-	// its own for encryption (SAML V2.0 Deployment Profile for Federation Interoperability
-	// SDP-MD06).
-	minimumEncryptionKeySize = 2048
-
-	// maxDecryptionKeys is the most DecryptionKeys an entity can have. Each of them may cost a private
-	// key operation for each EncryptedKey of a request, of which maxEncryptedKeys are tried.
-	maxDecryptionKeys = 4
-)
-
-const (
 	// SignResponseAndAssertion signs the Response and the Assertion in it. It is the default, and satisfies a
 	// service provider which verifies either.
 	SignResponseAndAssertion ResponseSigning = iota
@@ -479,8 +159,8 @@ const (
 	SignatureKeyNameKeyID
 
 	// SignatureKeyNameCertificateSubject sends the subject of the certificate of the key, as the distinguished name
-	// that [pkix.Name.String] writes, which follows RFC 2253, for a service provider such as AD FS that identifies a key
-	// that way. The subject must then not be empty.
+	// that [pkix.Name.String] writes, which follows RFC 2253, for a service provider such as AD FS that identifies a
+	// key that way. The subject must then not be empty.
 	SignatureKeyNameCertificateSubject
 )
 
@@ -503,43 +183,26 @@ const (
 	NoAssertionEncryption
 )
 
-// issuanceDigestMethods are the identifiers that Issuance.DigestMethod may have.
-var issuanceDigestMethods = []string{
-	"http://www.w3.org/2000/09/xmldsig#sha1",
-	"http://www.w3.org/2001/04/xmlenc#sha256",
-	"http://www.w3.org/2001/04/xmldsig-more#sha384",
-	"http://www.w3.org/2001/04/xmlenc#sha512",
-}
-
 // ErrPartialLogout is returned by LogoutSessionProvider.TerminateSession when the session at the
 // identity provider has ended, but other session participants are known to remain logged in. The
 // service provider receives a Success status with a PartialLogout second-level status.
 //
-// It is also returned by ServiceProvider.ValidateLogoutResponseRequest, ValidateLogoutResponseForm and
+// It is also returned by samlsp.Provider.ValidateLogoutResponseRequest, ValidateLogoutResponseForm and
 // ValidateLogoutResponseRedirect for a valid response that has this status (SAMLCore §3.7.3.2).
 var ErrPartialLogout = errors.New("other session participants were not logged out")
 
-// ErrNotSessionParticipant is returned by IdpLogoutRequest.MatchesSession, wrapped, when the requesting service
+// ErrNotSessionParticipant is returned by samlidp.LogoutRequest.MatchesSession, wrapped, when the requesting service
 // provider is not a participant of the session.
 var ErrNotSessionParticipant = errors.New("the service provider is not a participant of the session")
 
-// ErrCannotMatchSession is wrapped by the error of IdpLogoutRequest.MatchesSession when it can't tell whether the
-// request names the session, because something it reads failed, such as the SessionParticipants of the session. It
-// says nothing of whether the request names the session, and is answered as a failure of the identity provider.
+// ErrCannotMatchSession is wrapped by the error of samlidp.LogoutRequest.MatchesSession when it can't tell whether the
+// request names the session, because something it reads failed, such as the SessionParticipants of the session. It says
+// nothing of whether the request names the session, and is answered as a failure of the identity provider.
 var ErrCannotMatchSession = errors.New("cannot tell whether the logout request names the session")
 
 // ErrNoLogoutResponse is the Reason of a participant of a parallel logout that had not answered when
 // FinishParallelLogout was called.
 var ErrNoLogoutResponse = errors.New("the service provider did not answer the logout request")
-
-var (
-	// frontChannelLogoutBindings are the bindings a LogoutRequest is sent on while the browser is at the identity
-	// provider, in order of preference. A request on the SOAP binding is still sent without the browser.
-	frontChannelLogoutBindings = []string{HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding, SOAPBinding}
-
-	// backChannelLogoutBindings are the bindings a LogoutRequest is sent on without the browser.
-	backChannelLogoutBindings = []string{SOAPBinding}
-)
 
 // ErrLogoutNotPropagated is wrapped by the error of StartLogout when the session at the identity provider was ended,
 // but the logout could not begin, so no service provider was sent a LogoutRequest and each may still be logged in
@@ -564,9 +227,9 @@ const (
 // the revision that state follows, as another request has advanced, finished or abandoned the logout.
 var ErrLogoutStateConflict = errors.New("the logout state was changed by another request")
 
-// ErrIDPMetadataExpired is returned by a ServiceProvider for what can't be done because the validUntil of the metadata
+// ErrIDPMetadataExpired is returned by a samlsp.Provider for what can't be done because the validUntil of the metadata
 // of the identity provider, or that of each IDPSSODescriptor in it, has passed. See
-// ServiceProviderConfig.AllowExpiredIDPMetadata.
+// samlsp.Config.AllowExpiredIDPMetadata.
 var ErrIDPMetadataExpired = errors.New("the metadata of the identity provider has expired")
 
 // ErrServiceProviderMetadataExpired is the cause of the ErrUnknownServiceProvider of a message whose Issuer is a
@@ -578,102 +241,33 @@ var ErrIDPMetadataExpired = errors.New("the metadata of the identity provider ha
 // [os.ErrNotExist], and a ServiceProviderProvider may return such an error for metadata that it knows has expired.
 var ErrServiceProviderMetadataExpired = errors.New("the metadata of the service provider has expired")
 
-// errNoIDPMetadata is returned for what can't be done without the metadata of the identity provider.
-var errNoIDPMetadata = errors.New("ServiceProviderStore.IDPMetadata is not set")
-
-// contactTypes are the values of the contactType of a ContactPerson (SAMLMeta §2.3.2.2).
-var contactTypes = []string{"technical", "support", "administrative", "billing", "other"}
-
-// maxSPProvidedIDLength is the longest NewID, in characters, that a service provider may register as its
-// SPProvidedID. SAMLCore doesn't limit it; this is the limit that §8.3.7 puts on a persistent identifier, which
-// it is carried beside in every NameID from then on.
-const maxSPProvidedIDLength = 256
-
-// minPersistentNameIDSecretLength is the shortest PersistentNameIDProvider.Secret, in bytes, which is the size of
-// the output of the HMAC that it keys.
-const minPersistentNameIDSecretLength = 32
-
-// persistentNameIDLabel is the first field of what the secret authenticates to derive an identifier, which keeps
-// the derivation apart from any other use of the secret.
-const persistentNameIDLabel = "saml-persistent-nameid-v1"
-
-// persistentNameIDEncoding encodes a derived identifier. Base32 has one case, so the identifier survives a service
-// provider that compares or stores it without regard to case, and it only has characters that the uniqueID of a
-// pairwise-id may have.
-var persistentNameIDEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
-
 // ErrPersistentNameIDConflict is wrapped by the error of PersistentNameIDStore.SavePersistentNameID when the stored
 // record is not the revision that record follows, as another request has changed it.
 var ErrPersistentNameIDConflict = errors.New("the persistent NameID was changed by another request")
 
-// maxPersistentNameIDAttempts is how often a change of a record is tried while other requests keep changing it.
-const maxPersistentNameIDAttempts = 5
-
 // ErrSessionParticipantsClosed may be returned by SessionParticipantProvider.AddSessionParticipant for a session whose
 // participants were closed by CloseSessionParticipants.
 var ErrSessionParticipantsClosed = errors.New("the session is being logged out and takes no more participants")
-
-// samlAssertionNS is the namespace of SAML assertions and their content.
-const samlAssertionNS = "urn:oasis:names:tc:SAML:2.0:assertion"
-
-// The local names of the requests of the assertion query and request protocol (SAMLCore §3.3) that are served.
-const (
-	attributeQueryMessage     = "AttributeQuery"
-	authnQueryMessage         = "AuthnQuery"
-	assertionIDRequestMessage = "AssertionIDRequest"
-)
-
-// The kinds of request of the assertion query and request protocol (SAMLCore §3.3) that a service provider sends.
-var (
-	attributeQueryKind = &queryKind{
-		message:     attributeQueryMessage,
-		service:     "AttributeService",
-		description: "attribute query",
-		action:      "query attributes",
-		failure:     ErrAttributeQuery,
-	}
-
-	authnQueryKind = &queryKind{
-		message:     authnQueryMessage,
-		service:     "AuthnQueryService",
-		description: "authentication query",
-		action:      "query authentications",
-		failure:     ErrAuthnQuery,
-	}
-
-	assertionIDRequestKind = &queryKind{
-		message:     assertionIDRequestMessage,
-		service:     "AssertionIDRequestService",
-		description: "assertion ID request",
-		action:      "request assertions",
-		failure:     ErrAssertionIDRequest,
-	}
-)
-
-// maxAssertionIDRefs is the most assertions that one AssertionIDRequest may ask for. Each one is looked up and
-// encrypted, so this bounds the work of one request.
-const maxAssertionIDRefs = 32
-
-// assertionURIContentType is the MIME type of an assertion on the SAML URI binding (SAMLBind §3.7.4).
-const assertionURIContentType = "application/samlassertion+xml"
 
 // ErrReplayStoreFull is returned by MemoryReplayStore.Consume when the store holds its capacity of keys that
 // have not yet expired. The identity provider and the service provider treat it like any other failure of the store,
 // and refuse the message.
 var ErrReplayStoreFull = errors.New("the replay store is full")
 
-// DefaultMemoryReplayStoreCapacity is the capacity of the MemoryReplayStore that an IdentityProvider or a
-// ServiceProvider uses when it has no ReplayStore. Each key takes roughly 250 bytes, so a full store takes roughly 16 MB.
+// DefaultMemoryReplayStoreCapacity is the capacity of the MemoryReplayStore that a samlidp.Provider or a
+// samlsp.Provider uses when it has no ReplayStore. Each key takes roughly 250 bytes, so a full store takes roughly 16
+// MB.
 const DefaultMemoryReplayStoreCapacity = 65536
 
-// ErrReplayPrincipalLimit is returned by MemoryReplayStore.ConsumeForPrincipal when the store holds as many keys that have
-// not yet expired as it allows for the principal. The identity provider treats it like any other failure of the store, and
-// refuses the message.
+// ErrReplayPrincipalLimit is returned by MemoryReplayStore.ConsumeForPrincipal when the store holds as many keys that
+// have not yet expired as it allows for the principal. The identity provider treats it like any other failure of the
+// store, and refuses the message.
 var ErrReplayPrincipalLimit = errors.New("the replay store holds as many keys as it allows for the principal")
 
 // DefaultMemoryReplayStorePrincipalLimit is the PrincipalLimit of a MemoryReplayStore that doesn't set one. A key of an
-// AuthnRequest is held for up to ten and a half minutes with the default MaxIssueDelay and MaxClockSkew, in which no user
-// logs in to nearly as many service providers, and it takes hundreds of users to fill a store of the default capacity.
+// AuthnRequest is held for up to ten and a half minutes with the default MaxIssueDelay and MaxClockSkew, in which no
+// user logs in to nearly as many service providers, and it takes hundreds of users to fill a store of the default
+// capacity.
 const DefaultMemoryReplayStorePrincipalLimit = 256
 
 // ErrReplayServiceProviderLimit is returned by MemoryReplayStore.ConsumeForServiceProvider when the store holds as many
@@ -689,68 +283,6 @@ const (
 	replayServiceProviderPrefix = "serviceprovider"
 )
 
-const (
-	// replayKindPrincipal is the kind of the key that an identity provider gives a PrincipalReplayStore for a principal.
-	replayKindPrincipal = "principal"
-
-	// replayKindServiceProvider is the kind of the key that an identity provider gives a ServiceProviderReplayStore for
-	// a service provider.
-	replayKindServiceProvider = "serviceprovider"
-)
-
-// The kinds of value which a provider records in its ReplayStore, each the prefix of a key. The service provider
-// only records an assertion and an artifact, whose kind is replayKindArtifact.
-const (
-	replayKindAssertion = "assertion"
-
-	replayKindAuthnRequest       = "authnrequest"
-	replayKindLogoutRequest      = "logoutrequest"
-	replayKindAttributeQuery     = "attributequery"
-	replayKindAuthnQuery         = "authnquery"
-	replayKindAssertionIDRequest = "assertionidrequest"
-
-	replayKindManageNameIDRequest  = "managenameidrequest"
-	replayKindNameIDMappingRequest = "nameidmappingrequest"
-)
-
-// defaultStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
-var defaultStoreMu sync.Mutex
-
-// rsaSignatureMethods and ecdsaSignatureMethods are every signature method that each type of key can sign with. Those
-// of SHA-1 are only used when they are chosen.
-var (
-	rsaSignatureMethods   = slices.Concat(sigverify.NegotiatedRSASignatureMethods, []string{dsig.RSASHA1SignatureMethod})
-	ecdsaSignatureMethods = slices.Concat(sigverify.NegotiatedECDSASignatureMethods, []string{dsig.ECDSASHA1SignatureMethod})
-)
-
-const (
-	soapActorNext      = "http://schemas.xmlsoap.org/soap/actor/next"
-	soapMaxMessageSize = 64 << 10
-	soapActionSAML     = "http://www.oasis-open.org/committees/security"
-)
-
-const (
-	soapFaultStringEnvelope       = "the request is not a SOAP 1.1 envelope"
-	soapFaultStringMustUnderstand = "a header block that must be understood is not"
-	soapFaultStringProcessing     = "the request could not be processed"
-)
-
-var (
-	errSOAPNotXML         = errors.New("the message is not well-formed XML")
-	errSOAPNotEnvelope    = errors.New("the root element is not a SOAP 1.1 Envelope")
-	errSOAPHeaderNotFirst = errors.New("the Header is not the first element of the envelope")
-	errSOAPBody           = errors.New("the envelope does not have exactly one Body")
-	errSOAPFault          = errors.New("the answer is a SOAP Fault")
-	errSOAPBodyChildren   = errors.New("the Body does not have exactly one child element")
-	errSOAPContentType    = errors.New("the content type is not text/xml")
-	errSOAPReadFailed     = errors.New("the request body could not be read")
-	errSOAPMustUnderstand = errors.New("a header block that must be understood is not")
-	errSOAPSerialize      = errors.New("the message could not be serialized")
-)
-
-// defaultHTTPClientTimeout is the timeout of the client that httpClient returns when HTTPClient is not set.
-const defaultHTTPClientTimeout = 10 * time.Second
-
 // SubjectIDAttributeName and PairwiseIDAttributeName are the names of the attributes of the SAML V2.0 Subject
 // Identifier Attributes Profile, whose NameFormat is urn:oasis:names:tc:SAML:2.0:attrname-format:uri. Both have
 // one value, of the form uniqueID@scope, which is compared without regard to case. A subject-id is the same for
@@ -758,15 +290,6 @@ const defaultHTTPClientTimeout = 10 * time.Second
 const (
 	SubjectIDAttributeName  = "urn:oasis:names:tc:SAML:attribute:subject-id"
 	PairwiseIDAttributeName = "urn:oasis:names:tc:SAML:attribute:pairwise-id"
-)
-
-// subjectIdentifier and subjectIdentifierScope are the syntax that the profile gives the value of both attributes
-// and its scope: a uniqueID of 1 to 127 ASCII letters, digits, "=" and "-", then "@", then a scope of 1 to 127 ASCII
-// letters, digits, "-" and ".", each of which starts with a letter or a digit. \z rather than $ is the end of the
-// value, which a trailing newline is not part of.
-var (
-	subjectIdentifier      = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9=-]{0,126}@[A-Za-z0-9][A-Za-z0-9.-]{0,126}\z`)
-	subjectIdentifierScope = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9.-]{0,126}\z`)
 )
 
 const (
@@ -783,8 +306,8 @@ const HTTPPostBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
 // HTTPRedirectBinding is the official URN for the HTTP-Redirect binding (transport).
 const HTTPRedirectBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
 
-// HTTPPostSimpleSignBinding is the URN for the HTTP-POST-SimpleSign binding, which is that of HTTP-POST with a signature
-// over the octets of the message, in place of one in its XML or in addition to it.
+// HTTPPostSimpleSignBinding is the URN for the HTTP-POST-SimpleSign binding, which is that of HTTP-POST with a
+// signature over the octets of the message, in place of one in its XML or in addition to it.
 const HTTPPostSimpleSignBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST-SimpleSign"
 
 // HTTPArtifactBinding is the official URN for the HTTP-Artifact binding (transport).
@@ -906,8 +429,8 @@ const (
 	// the identity provider started with StartLogout, once it has ended.
 	EventLogout EventKind = "logout"
 
-	// EventLogoutPropagation is the logout of one session participant during a logout: its LogoutResponse at
-	// ServeSLO, or the exchange with it over SOAP. The ServiceProvider is the participant.
+	// EventLogoutPropagation is the logout of one session participant during a logout: its LogoutResponse at ServeSLO,
+	// or the exchange with it over SOAP. The samlsp.Provider is the participant.
 	EventLogoutPropagation EventKind = "logout_propagation"
 
 	// EventArtifactResolve is an ArtifactResolve at ServeArtifactResolution. An artifact that is not resolved is
@@ -936,13 +459,14 @@ const (
 	// reported when it fails.
 	EventMetadata EventKind = "metadata"
 
-	// EventMetadataRefresh is a refresh of a source of a ServiceProviderMetadataResolver or of an
-	// IdentityProviderMetadataResolver, or a request of a ServiceProviderMetadataQuery, which is only reported when it fails.
+	// EventMetadataRefresh is a refresh of a source of a samlidp.ServiceProviderMetadataResolver or of an
+	// samlsp.IdentityProviderMetadataResolver, or a request of a samlidp.ServiceProviderMetadataQuery, which is only
+	// reported when it fails.
 	EventMetadataRefresh EventKind = "metadata_refresh"
 )
 
-// ErrOperationPanicked is the Err of the OperationResult of an operation that panicked. The panic is not recovered, so it is
-// never returned.
+// ErrOperationPanicked is the Err of the OperationResult of an operation that panicked. The panic is not recovered, so
+// it is never returned.
 var ErrOperationPanicked = errors.New("the operation panicked")
 
 // The things that go wrong within an operation without failing it. They are reported with OutcomeWarning.
@@ -977,9 +501,9 @@ const (
 	// StatusError.WithStatusDetail describes.
 	EventStatusDetail EventKind = "status_detail"
 
-	// EventLogoutContext is a service provider that started a logout which could not be answered in the context
-	// that IdentityProviderConfig.LogoutContext derives for it, as the identity provider has another entity ID
-	// there than the one it asked, and which is answered in the context of the request instead.
+	// EventLogoutContext is a service provider that started a logout which could not be answered in the context that
+	// samlidp.Config.LogoutContext derives for it, as the identity provider has another entity ID there than the one it
+	// asked, and which is answered in the context of the request instead.
 	EventLogoutContext EventKind = "logout_context"
 )
 
@@ -999,7 +523,7 @@ const (
 const MaxRelayStateLength = 80
 
 // ErrRelayStateTooLong is matched by the error for a message that would be sent with a RelayState that is longer than
-// MaxRelayStateLength. See ServiceProviderConfig.AllowLongRelayState and IdentityProviderConfig.AllowLongRelayState.
+// MaxRelayStateLength. See samlsp.Config.AllowLongRelayState and samlidp.Config.AllowLongRelayState.
 var ErrRelayStateTooLong = errors.New("saml: the RelayState is too long")
 
 // The values of RequestedAuthnContext.Comparison, from SAMLCore §3.3.2.2.1. An empty Comparison
@@ -1011,7 +535,8 @@ const (
 	AuthnContextComparisonBetter  = "better"
 )
 
-// StatusSuccess means the request succeeded. Additional information MAY be returned in the <StatusMessage> and/or <StatusDetail> elements.
+// StatusSuccess means the request succeeded. Additional information MAY be returned in the <StatusMessage> and/or
+// <StatusDetail> elements.
 //
 // TODO(ross): this value is mostly constant, but is mutated in tests. Fix the hacky test so this can be const.
 var StatusSuccess = "urn:oasis:names:tc:SAML:2.0:status:Success"
@@ -1022,10 +547,12 @@ const (
 	// StatusRequester means the request could not be performed due to an error on the part of the requester.
 	StatusRequester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
 
-	// StatusResponder means the request could not be performed due to an error on the part of the SAML responder or SAML authority.
+	// StatusResponder means the request could not be performed due to an error on the part of the SAML responder or
+	// SAML authority.
 	StatusResponder = "urn:oasis:names:tc:SAML:2.0:status:Responder"
 
-	// StatusVersionMismatch means the SAML responder could not process the request because the version of the request message was incorrect.
+	// StatusVersionMismatch means the SAML responder could not process the request because the version of the request
+	// message was incorrect.
 	StatusVersionMismatch = "urn:oasis:names:tc:SAML:2.0:status:VersionMismatch"
 
 	// The following second-level status codes are referenced at various places in this specification. Additional
@@ -1035,58 +562,74 @@ const (
 	// StatusAuthnFailed means the responding provider was unable to successfully authenticate the principal.
 	StatusAuthnFailed = "urn:oasis:names:tc:SAML:2.0:status:AuthnFailed"
 
-	// StatusInvalidAttrNameOrValue means Unexpected or invalid content was encountered within a <saml:Attribute> or <saml:AttributeValue> element.
+	// StatusInvalidAttrNameOrValue means Unexpected or invalid content was encountered within a <saml:Attribute> or
+	// <saml:AttributeValue> element.
 	StatusInvalidAttrNameOrValue = "urn:oasis:names:tc:SAML:2.0:status:InvalidAttrNameOrValue"
 
-	// StatusInvalidNameIDPolicy means the responding provider cannot or will not support the requested name identifier policy.
+	// StatusInvalidNameIDPolicy means the responding provider cannot or will not support the requested name identifier
+	// policy.
 	StatusInvalidNameIDPolicy = "urn:oasis:names:tc:SAML:2.0:status:InvalidNameIDPolicy"
 
 	// StatusNoAuthnContext means the specified authentication context requirements cannot be met by the responder.
 	StatusNoAuthnContext = "urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext"
 
-	// StatusNoAvailableIDP is used by an intermediary to indicate that none of the supported identity provider <Loc> elements in an <IDPList> can be resolved or that none of the supported identity providers are available.
+	// StatusNoAvailableIDP is used by an intermediary to indicate that none of the supported identity provider <Loc>
+	// elements in an <IDPList> can be resolved or that none of the supported identity providers are available.
 	StatusNoAvailableIDP = "urn:oasis:names:tc:SAML:2.0:status:NoAvailableIDP"
 
-	// StatusNoPassive means Indicates the responding provider cannot authenticate the principal passively, as has been requested.
+	// StatusNoPassive means Indicates the responding provider cannot authenticate the principal passively, as has been
+	// requested.
 	StatusNoPassive = "urn:oasis:names:tc:SAML:2.0:status:NoPassive" //nolint:gosec
 
-	// StatusNoSupportedIDP is used by an intermediary to indicate that none of the identity providers in an <IDPList> are supported by the intermediary.
+	// StatusNoSupportedIDP is used by an intermediary to indicate that none of the identity providers in an <IDPList>
+	// are supported by the intermediary.
 	StatusNoSupportedIDP = "urn:oasis:names:tc:SAML:2.0:status:NoSupportedIDP"
 
-	// StatusPartialLogout is used by a session authority to indicate to a session participant that it was not able to propagate logout to all other session participants.
+	// StatusPartialLogout is used by a session authority to indicate to a session participant that it was not able to
+	// propagate logout to all other session participants.
 	StatusPartialLogout = "urn:oasis:names:tc:SAML:2.0:status:PartialLogout"
 
-	// StatusProxyCountExceeded means Indicates that a responding provider cannot authenticate the principal directly and is not permitted to proxy the request further.
+	// StatusProxyCountExceeded means Indicates that a responding provider cannot authenticate the principal directly
+	// and is not permitted to proxy the request further.
 	StatusProxyCountExceeded = "urn:oasis:names:tc:SAML:2.0:status:ProxyCountExceeded"
 
-	// StatusRequestDenied means the SAML responder or SAML authority is able to process the request but has chosen not to respond. This status code MAY be used when there is concern about the security context of the request message or the sequence of request messages received from a particular requester.
+	// StatusRequestDenied means the SAML responder or SAML authority is able to process the request but has chosen not
+	// to respond. This status code MAY be used when there is concern about the security context of the request message
+	// or the sequence of request messages received from a particular requester.
 	StatusRequestDenied = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied"
 
 	// StatusRequestUnsupported means the SAML responder or SAML authority does not support the request.
 	StatusRequestUnsupported = "urn:oasis:names:tc:SAML:2.0:status:RequestUnsupported"
 
-	// StatusRequestVersionDeprecated means the SAML responder cannot process any requests with the protocol version specified in the request.
+	// StatusRequestVersionDeprecated means the SAML responder cannot process any requests with the protocol version
+	// specified in the request.
 	StatusRequestVersionDeprecated = "urn:oasis:names:tc:SAML:2.0:status:RequestVersionDeprecated"
 
-	// StatusRequestVersionTooHigh means the SAML responder cannot process the request because the protocol version specified in the request message is a major upgrade from the highest protocol version supported by the responder.
+	// StatusRequestVersionTooHigh means the SAML responder cannot process the request because the protocol version
+	// specified in the request message is a major upgrade from the highest protocol version supported by the responder.
 	StatusRequestVersionTooHigh = "urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooHigh"
 
-	// StatusRequestVersionTooLow means the SAML responder cannot process the request because the protocol version specified in the request message is too low.
+	// StatusRequestVersionTooLow means the SAML responder cannot process the request because the protocol version
+	// specified in the request message is too low.
 	StatusRequestVersionTooLow = "urn:oasis:names:tc:SAML:2.0:status:RequestVersionTooLow"
 
 	// StatusResourceNotRecognized means the resource value provided in the request message is invalid or unrecognized.
 	StatusResourceNotRecognized = "urn:oasis:names:tc:SAML:2.0:status:ResourceNotRecognized"
 
-	// StatusTooManyResponses means the response message would contain more elements than the SAML responder is able to return.
+	// StatusTooManyResponses means the response message would contain more elements than the SAML responder is able to
+	// return.
 	StatusTooManyResponses = "urn:oasis:names:tc:SAML:2.0:status:TooManyResponses"
 
-	// StatusUnknownAttrProfile means an entity that has no knowledge of a particular attribute profile has been presented with an attribute means drawn from that profile.
+	// StatusUnknownAttrProfile means an entity that has no knowledge of a particular attribute profile has been
+	// presented with an attribute means drawn from that profile.
 	StatusUnknownAttrProfile = "urn:oasis:names:tc:SAML:2.0:status:UnknownAttrProfile"
 
-	// StatusUnknownPrincipal means the responding provider does not recognize the principal specified or implied by the request.
+	// StatusUnknownPrincipal means the responding provider does not recognize the principal specified or implied by the
+	// request.
 	StatusUnknownPrincipal = "urn:oasis:names:tc:SAML:2.0:status:UnknownPrincipal"
 
-	// StatusUnsupportedBinding means the SAML responder cannot properly fulfill the request using the protocol binding specified in the request.
+	// StatusUnsupportedBinding means the SAML responder cannot properly fulfill the request using the protocol binding
+	// specified in the request.
 	StatusUnsupportedBinding = "urn:oasis:names:tc:SAML:2.0:status:UnsupportedBinding"
 )
 
@@ -1201,7 +744,7 @@ const (
 	EntityNameIDFormat       NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:entity"
 )
 
-// DefaultMaxIssueDelay is the MaxIssueDelay of an IdentityProvider or a ServiceProvider that doesn't set one.
+// DefaultMaxIssueDelay is the MaxIssueDelay of a samlidp.Provider or a samlsp.Provider that doesn't set one.
 const DefaultMaxIssueDelay = 90 * time.Second
 
 // DefaultValidDuration is how long we assert that the SP metadata is valid.
@@ -1210,23 +753,8 @@ const DefaultValidDuration = time.Hour * 24 * 2
 // DefaultCacheDuration is how long we ask the IDP to cache the SP metadata.
 const DefaultCacheDuration = time.Hour * 24 * 1
 
-const (
-	signatureRequired signatureRequirement = iota
-	signatureNotRequired
-
-	// signatureOfBinding is that the signature of the binding has verified, and covers the whole Response as one of its
-	// own does.
-	signatureOfBinding
-)
-
-// errSignatureElementNotPresent is returned by verifySignature, as it is, for an element without a signature.
-var errSignatureElementNotPresent = responseFailure(ErrSignatureRequired, errors.New("signature element not present"))
-
-// logoutResponseFormPolicy is the Content-Security-Policy of the page that posts a LogoutResponse. The hash is that of
-// the script of the form that ServiceProvider.PostForm returns.
-const logoutResponseFormPolicy = "default-src 'none'; script-src 'sha256-ae3F9sw3MnGNUqmT+7gdyojm/I6ukOUOr9mHRkJJvCU='"
-
-// The defaults of a ServiceProviderMetadataQuery, where they differ from those of a ServiceProviderMetadataResolver.
+// The defaults of a samlidp.ServiceProviderMetadataQuery, where they differ from those of a
+// samlidp.ServiceProviderMetadataResolver.
 const (
 	// DefaultMetadataQueryRetryInterval is the time until a service provider is asked for again after it was not
 	// found or the request failed.
@@ -1246,14 +774,7 @@ const (
 	DefaultMetadataQueryMaxRequests = 10
 )
 
-// metadataQueryAccept is the media type that the SAML profile of the Metadata Query Protocol §2.1 has a request ask for.
-const metadataQueryAccept = "application/samlmetadata+xml"
-
-// maxServiceProviderIDLength is the longest entity identifier that SAMLCore §8.3.6 allows, in characters. A service
-// provider isn't held to the shorter one of SAML2Int, as maxEntityIDLength is for this identity provider.
-const maxServiceProviderIDLength = 1024
-
-// The defaults of a ServiceProviderMetadataResolver.
+// The defaults of a samlidp.ServiceProviderMetadataResolver.
 const (
 	// DefaultMetadataMaxValidity is how far in the future the validUntil of metadata may be, see
 	// MetadataSource.MaxValidity. It is how long a key that was withdrawn can still be used by someone who
@@ -1277,33 +798,9 @@ const (
 	DefaultMetadataMaxSize int64 = 128 << 20
 )
 
-// errMetadataNotFound is returned when a server answers that there is nothing at the URL.
-var errMetadataNotFound = errors.New("unexpected status 404 Not Found")
-
 // maxServiceProviderEntityIDLength is the longest entity identifier of a service provider, in characters, which is the
 // longest that the entityIDType of SAMLMeta §2.2.1 allows.
 const maxServiceProviderEntityIDLength = 1024
-
-// messageFormTemplate leaves an empty RelayState out of a form with a SimpleSignature, which covers the field if it is
-// there. The policies of the pages that it is on have the hash of the script for each Parameter.
-var messageFormTemplate = template.Must(template.New("saml-post-form").Parse(`` +
-	`<form method="post" action="{{.URL}}" id="{{.Parameter}}Form"><div>` +
-	`<input type="hidden" name="{{.Parameter}}" value="{{.Message}}" />` +
-	`{{if or .RelayState (not .Signature.Signature)}}<input type="hidden" name="RelayState" value="{{.RelayState}}" />{{end}}` +
-	`{{with .Signature}}{{if .Signature}}<input type="hidden" name="SigAlg" value="{{.SigAlg}}" />` +
-	`<input type="hidden" name="Signature" value="{{.Signature}}" />{{end}}{{end}}` +
-	`<input id="SAMLSubmitButton" type="submit" value="Submit" /></div>` +
-	`</form>` +
-	`<script type="text/javascript"{{if .Nonce}} nonce="{{.Nonce}}"{{end}}>document.getElementById('SAMLSubmitButton').style.visibility="hidden";` +
-	`document.getElementById('{{.Parameter}}Form').submit();</script>`))
-
-// These are variables so that they can be changed by tests.
-var (
-	// maxSOAPResponseSize limits the size of the answer to a message that the service provider sends over SOAP.
-	maxSOAPResponseSize int64 = 10 * 1024 * 1024
-	// defaultSOAPTimeout is used if neither HTTPClient nor [http.DefaultClient] has a timeout.
-	defaultSOAPTimeout = 30 * time.Second
-)
 
 // The errors of this package. Each is a template: add what is known of the failure with WithDebugf, WithWrap
 // and the other With methods, which return a copy.
@@ -1482,8 +979,8 @@ var (
 		HTTPStatusField:    http.StatusBadRequest,
 	}
 
-	// ErrUnknownPrincipal is returned by a NameIDManagementProvider or a NameIDMappingProvider which doesn't
-	// recognize the principal that a request names, and is the error of every request whose principal is not
+	// ErrUnknownPrincipal is returned by a samlidp.NameIDManagementProvider or a samlidp.NameIDMappingProvider which
+	// doesn't recognize the principal that a request names, and is the error of every request whose principal is not
 	// one that the requester shares with the identity provider.
 	ErrUnknownPrincipal = &StatusError{
 		ErrorField:         "unknown_principal",
@@ -1570,8 +1067,8 @@ var (
 		HTTPStatusField:    http.StatusForbidden,
 	}
 
-	// ErrRequiredAttributeUnavailable is returned by DefaultAssertionMaker when the service provider requires an
-	// attribute, or a subject identifier, that can't be released to it.
+	// ErrRequiredAttributeUnavailable is returned by samlidp.DefaultAssertionMaker when the service provider requires
+	// an attribute, or a subject identifier, that can't be released to it.
 	ErrRequiredAttributeUnavailable = &StatusError{
 		ErrorField:         "required_attribute_unavailable",
 		TopLevelField:      StatusResponder,
@@ -1589,7 +1086,7 @@ var (
 		HTTPStatusField:    http.StatusBadRequest,
 	}
 
-	// ErrLogoutResponseUncorrelated is returned by IdpLogoutResponse.Validate for a response that is not the
+	// ErrLogoutResponseUncorrelated is returned by samlidp.LogoutResponse.Validate for a response that is not the
 	// answer to the outstanding request of the logout: one with another InResponseTo, or from another issuer.
 	ErrLogoutResponseUncorrelated = &StatusError{
 		ErrorField:         "logout_response_uncorrelated",
@@ -1635,9 +1132,9 @@ var (
 		HTTPStatusField:    http.StatusBadRequest,
 	}
 
-	// ErrInResponseToMismatch is a response or an assertion that does not answer an outstanding request. It can be
-	// one that the user started in another browser or went back to, or one that nobody asked for while
-	// ServiceProviderConfig.AllowIDPInitiated is not set.
+	// ErrInResponseToMismatch is a response or an assertion that does not answer an outstanding request. It can be one
+	// that the user started in another browser or went back to, or one that nobody asked for while
+	// samlsp.Config.AllowIDPInitiated is not set.
 	ErrInResponseToMismatch = &StatusError{
 		ErrorField:         "in_response_to_mismatch",
 		TopLevelField:      StatusResponder,
@@ -1646,7 +1143,7 @@ var (
 	}
 
 	// ErrAudienceMismatch is an assertion whose AudienceRestriction does not have the service provider in it, or that
-	// has none, or that ServiceProviderConfig.ValidateAudienceRestriction refused.
+	// has none, or that samlsp.Config.ValidateAudienceRestriction refused.
 	ErrAudienceMismatch = &StatusError{
 		ErrorField:         "audience_mismatch",
 		TopLevelField:      StatusResponder,
@@ -1654,8 +1151,8 @@ var (
 		HTTPStatusField:    http.StatusBadRequest,
 	}
 
-	// ErrAuthnContextMismatch is an assertion that has no AuthnStatement which satisfies the RequestedAuthnContext of the
-	// service provider, such as one for a password when it asks for a second factor.
+	// ErrAuthnContextMismatch is an assertion that has no AuthnStatement which satisfies the RequestedAuthnContext of
+	// the service provider, such as one for a password when it asks for a second factor.
 	ErrAuthnContextMismatch = &StatusError{
 		ErrorField:         "authn_context_mismatch",
 		TopLevelField:      StatusResponder,
@@ -1663,8 +1160,8 @@ var (
 		HTTPStatusField:    http.StatusForbidden,
 	}
 
-	// ErrNameIDPolicyNotMet is an assertion whose identifier is not as the service provider requested: its Format is not
-	// ServiceProviderConfig.AuthnNameIDFormat, or it is not encrypted although ServiceProviderConfig.EncryptNameID is set.
+	// ErrNameIDPolicyNotMet is an assertion whose identifier is not as the service provider requested: its Format is
+	// not samlsp.Config.AuthnNameIDFormat, or it is not encrypted although samlsp.Config.EncryptNameID is set.
 	ErrNameIDPolicyNotMet = &StatusError{
 		ErrorField:         "name_id_policy_not_met",
 		TopLevelField:      StatusResponder,
@@ -1672,8 +1169,8 @@ var (
 		HTTPStatusField:    http.StatusForbidden,
 	}
 
-	// ErrAuthnTooOld is an assertion of a user who authenticated longer ago than ServiceProviderConfig.MaxAuthnAge allows, or
-	// MaxIssueDelay when ServiceProviderConfig.ForceAuthn is set without it, with MaxClockSkew allowed for.
+	// ErrAuthnTooOld is an assertion of a user who authenticated longer ago than samlsp.Config.MaxAuthnAge allows, or
+	// MaxIssueDelay when samlsp.Config.ForceAuthn is set without it, with MaxClockSkew allowed for.
 	ErrAuthnTooOld = &StatusError{
 		ErrorField:         "authn_too_old",
 		TopLevelField:      StatusResponder,
@@ -1701,8 +1198,8 @@ var (
 	}
 
 	// ErrAttributeQuery is an attribute query that could not be sent or had no answer: the metadata of the identity
-	// provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with an HTTP status
-	// of 200.
+	// provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with an HTTP
+	// status of 200.
 	ErrAttributeQuery = &StatusError{
 		ErrorField:         "attribute_query_failed",
 		TopLevelField:      StatusResponder,
@@ -1711,8 +1208,8 @@ var (
 	}
 
 	// ErrAuthnQuery is an authentication query that could not be sent or had no answer: the metadata of the identity
-	// provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with an HTTP status
-	// of 200.
+	// provider has no usable endpoint for it, or the endpoint could not be reached or did not answer with an HTTP
+	// status of 200.
 	ErrAuthnQuery = &StatusError{
 		ErrorField:         "authn_query_failed",
 		TopLevelField:      StatusResponder,
@@ -1747,9 +1244,9 @@ var (
 
 	// ErrCertificateNotCurrent is why a message is refused with ErrInvalidSignature, which the error then matches as
 	// well: the signature was made with the key of a certificate that the service provider trusts, but which has
-	// expired or is not valid yet. See ServiceProviderConfig.IgnoreSigningCertificateValidityPeriod.
+	// expired or is not valid yet. See samlsp.Config.IgnoreSigningCertificateValidityPeriod.
 	//
-	// A message that ServiceProviderConfig.SignatureVerifier refuses doesn't match this or ErrUntrustedCertificate, as only the
+	// A message that samlsp.Config.SignatureVerifier refuses doesn't match this or ErrUntrustedCertificate, as only the
 	// verifier knows why: its own error is in the chain of ErrInvalidSignature.
 	ErrCertificateNotCurrent = &StatusError{
 		ErrorField:         "certificate_not_current",
@@ -1771,15 +1268,8 @@ var (
 // maxReceivedDebugLength is how much of the StatusMessage, and of the StatusDetail, of another party is kept.
 const maxReceivedDebugLength = 1024
 
-// maxUntrustedValueLength is how much of a value that the other party chose freely, such as the Destination or the
-// Issuer of a message that is not yet authenticated, is kept in a debug message or an Event. A request on the
-// HTTP-Redirect binding is compressed, so without a limit a short query would put the whole of a 24 KiB request into
-// the log, once for each place that names the value. It is the longest entity ID (SAMLMeta §2.2.1), so that the
-// Issuer of a service provider is never cut.
-const maxUntrustedValueLength = 1024
-
-// StatusDetailDebugNamespace is the namespace of the Debug element, which holds the debug message of an error
-// in the StatusDetail of a response when IdentityProviderConfig.ExposeDebug is set.
+// StatusDetailDebugNamespace is the namespace of the Debug element, which holds the debug message of an error in the
+// StatusDetail of a response when samlidp.Config.ExposeDebug is set.
 const StatusDetailDebugNamespace = "urn:authelia:saml:2.0:status-detail"
 
 // statusCodePrefix is the prefix of the status codes of SAMLCore, which the formatted error leaves out.
@@ -1787,5 +1277,5 @@ const statusCodePrefix = "urn:oasis:names:tc:SAML:2.0:status:"
 
 // RandReader is the [io.Reader] that produces cryptographically random
 // bytes when they are need by the library. The default value is
-// rand.Reader, but it can be replaced for testing.
+// [rand.Reader], but it can be replaced for testing.
 var RandReader = rand.Reader
