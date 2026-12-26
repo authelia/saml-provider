@@ -389,6 +389,12 @@ func validateShape(signatureEl *etree.Element) error {
 	if !validateCount {
 		return ErrInvalidSignature
 	}
+
+	// SAMLCore §5.4.5 and SAMLMeta §3.1.5 (errata E91): an Object can carry unsigned data for an attacker.
+	if childCounts[ObjectTag] != 0 {
+		return profileError("the signature has an Object")
+	}
+
 	return nil
 }
 

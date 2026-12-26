@@ -51,6 +51,7 @@ const (
 	SignatureValueTag         = "SignatureValue"
 	KeyInfoTag                = "KeyInfo"
 	KeyNameTag                = "KeyName"
+	ObjectTag                 = "Object"
 	X509DataTag               = "X509Data"
 	X509CertificateTag        = "X509Certificate"
 	InclusiveNamespacesTag    = "InclusiveNamespaces"

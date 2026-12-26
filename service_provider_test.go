@@ -1364,7 +1364,7 @@ func TestXswPermutationsAreRejected(t *testing.T) {
 		{"Five", signedAssertions, false, "an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not 2"},
 		{"Six", signedAssertions, false, "cannot validate signature on Assertion: Invalid Signature: the signature has no Reference to \"#_evil_assertion_ID\""},
 		{"Seven", signedAssertions, true, "cannot validate signature on Assertion: crypto/rsa: verification error"},
-		{"Eight", signedAssertions, true, "cannot validate signature on Assertion: crypto/rsa: verification error"},
+		{"Eight", signedAssertions, true, "cannot validate signature on Assertion: Invalid Signature: the signature has an Object"},
 		{"Nine", signedAssertions, false, "cannot validate signature on Assertion: Invalid Signature: the signature has no Reference to \"#spoofed_assertion_id\""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
