@@ -1,0 +1,27 @@
+<SOAP-ENV:Envelope
+     xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+     <SOAP-ENV:Body>
+         <samlp:ArtifactResponse
+              xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+              xmlns="urn:oasis:names:tc:SAML:2.0:assertion"
+              ID="_FQvGknDfws2Z" Version="2.0"
+              InResponseTo="_ec36fa7c39"
+              IssueInstant="2004-01-21T19:05:49Z">
+              <Issuer>https://ServiceProvider.com/SAML</Issuer>
+             <samlp:Status>
+                    <samlp:StatusCode
+             Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
+             </samlp:Status>
+             <samlp:LogoutResponse ID="_b0730d21b628110d8b7e004005b13a2b"
+                    InResponseTo="_d2b7c388cec36fa7c39c28fd298644a8"
+                    IssueInstant="2004-01-21T19:05:49Z"
+                    Version="2.0">
+                    <Issuer>https://ServiceProvider.com/SAML</Issuer>
+                    <samlp:Status>
+                           <samlp:StatusCode
+             Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
+                    </samlp:Status>
+             </samlp:LogoutResponse>
+        </samlp:ArtifactResponse>
+    </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

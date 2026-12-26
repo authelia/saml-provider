@@ -1,0 +1,56 @@
+<md:EntityDescriptor
+       xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
+       xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+       xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  entityID="https://gs.org/gridshib">
+  <!-- insert ds:Signature element here -->
+  <md:RoleDescriptor
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:query="urn:oasis:names:tc:SAML:metadata:ext:query"
+    xsi:type="query:AttributeQueryDescriptorType"
+    protocolSupportEnumeration="urn:oasis:names:tc:SAML:1.1:protocol
+urn:oasis:names:tc:SAML:2.0:protocol">
+    <md:KeyDescriptor use="signing">
+      <ds:KeyInfo>
+        <ds:KeyName>Requester Key</ds:KeyName>
+      </ds:KeyInfo>
+    </md:KeyDescriptor>
+    <md:NameIDFormat>
+      urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName
+    </md:NameIDFormat>
+    <md:AttributeConsumingService isDefault="true" index="0">
+      <md:ServiceName xml:lang="en">
+        Shibbolized Grid Service
+      </md:ServiceName>
+      <md:RequestedAttribute
+        NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+        Name="urn:oid:1.3.6.1.4.1.5923.1.1.1.9"
+        FriendlyName="eduPersonScopedAffiliation">
+      </md:RequestedAttribute>
+      <md:RequestedAttribute
+        NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+        Name="urn:oid:1.3.6.1.4.1.5923.1.1.1.7"
+        FriendlyName="eduPersonEntitlement">
+        <saml:AttributeValue xsi:type="xsd:anyURI">
+          https://gs.org/gridshib/entitlements/123456789
+        </saml:AttributeValue>
+      </md:RequestedAttribute>
+    </md:AttributeConsumingService>
+  </md:RoleDescriptor>
+  <md:Organization>
+    <md:OrganizationName xml:lang="en">
+      GridShib Service Provider
+    </md:OrganizationName>
+    <md:OrganizationDisplayName xml:lang="en">
+      GridShib Service Provider @ Some Location
+    </md:OrganizationDisplayName>
+    <md:OrganizationURL xml:lang="en">
+      http://www.gs.org/
+    </md:OrganizationURL>
+  </md:Organization>
+  <md:ContactPerson contactType="technical">
+    <md:SurName>GridShib Support</md:SurName>
+    <md:EmailAddress>mailto:gridshib-support@gs.org</md:EmailAddress>
+  </md:ContactPerson>
+</md:EntityDescriptor>

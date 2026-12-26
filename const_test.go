@@ -1470,3 +1470,22 @@ const (
 	auditTestUserName     = "alice.audit"
 	auditTestSessionIndex = "index-audit"
 )
+
+var specNamespacePrefixes = map[string]string{
+	samlNamespace:                          "saml",
+	"urn:oasis:names:tc:SAML:2.0:protocol": "samlp",
+	metadataNamespace:                      "md",
+	xmldsigNamespace:                       "ds",
+	xsNamespace:                            "xs",
+	xsiNamespace:                           "xsi",
+	"urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE": "dce",
+	"urn:oasis:names:tc:SAML:metadata:X509:query":        "query",
+}
+
+// The content of a role that an extension defines isn't read.
+var specExtensionRoleLosses = []string{
+	"md:EntityDescriptor/md:RoleDescriptor/md:AttributeConsumingService",
+	"md:EntityDescriptor/md:RoleDescriptor/md:NameIDFormat",
+}
+
+var specFormField = regexp.MustCompile(`name="(\w+)"\s+value="([^"]*)"`)

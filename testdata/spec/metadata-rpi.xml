@@ -1,0 +1,53 @@
+<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata"
+                          xmlns:mdrpi="urn:oasis:names:tc:SAML:metadata:rpi">
+        <Extensions>
+          <mdrpi:PublicationInfo publisher="urn:example.org:md:publisher"
+                                 publicationId="1q2w3e4r" />
+        </Extensions>
+        <!-- SWITCH IDP -->
+        <EntityDescriptor entityID="https://aai-logon.switch.ch/idp/shibboleth">
+           <Extensions>
+             <mdrpi:RegistrationInfo
+                      registrationAuthority="urn:mace:switch.ch:SWITCHaai"
+                 registrationInstant="2006-05-29T11:34:27Z">
+          <mdrpi:RegistrationPolicy xml:lang="en">
+            http://www.switch.ch/aai/metadata/en_registration.html
+          </mdrpi:RegistrationPolicy>
+          <mdrpi:RegistrationPolicy xml:lang="de">
+            http://www.switch.ch/aai/metadata/de_registration.html
+          </mdrpi:RegistrationPolicy>
+        </mdrpi:RegistrationInfo>
+        <mdrpi:PublicationPath>
+          <mdrpi:Publication publisher="urn:mace:switch.ch:SWITCHaai"
+                             publicationId="k3klsoi"/>
+        </mdrpi:PublicationPath>
+      </Extensions>
+     <IDPSSODescriptor
+         protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+       <SingleSignOnService
+         Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+         Location="https://aai-logon.switch.ch/idp/profile/SAML2/POST/SSO"/>
+     </IDPSSODescriptor>
+   </EntityDescriptor>
+   <!-- Ohio State IDP -->
+   <EntityDescriptor entityID="urn:mace:incommon:osu.edu">
+      <Extensions>
+        <mdrpi:RegistrationInfo
+                 registrationAuthority="urn:mace:incommon">
+          <mdrpi:RegistrationPolicy xml:lang="en">
+            http://www.incommonfederation.org/metadata/en_registration.html
+          </mdrpi:RegistrationPolicy>
+        </mdrpi:RegistrationInfo>
+        <mdrpi:PublicationPath>
+          <mdrpi:Publication publisher="urn:mace:incommon"
+                             publicationId="i2lkd9c"/>
+        </mdrpi:PublicationPath>
+      </Extensions>
+     <IDPSSODescriptor
+         protocolSupportEnumeration="urn:oasis:names:tc:SAML:1.1:protocol">
+       <SingleSignOnService
+         Binding="urn:mace:shibboleth:1.0:profiles:AuthnRequest"
+         Location="https://idp.ohio-state.edu/idp/profile/Shibboleth/SSO"/>
+     </IDPSSODescriptor>
+   </EntityDescriptor>
+</EntitiesDescriptor>

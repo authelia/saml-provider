@@ -1,0 +1,61 @@
+<samlp:Response
+  xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+  xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+  InResponseTo="aaf23196-1773-2113-474a-fe114412ab72"
+  ID="b07b804c-7c29-ea16-7300-4f3d6f7928ac"
+  Version="2.0"
+  IssueInstant="2006-07-17T22:26:41Z">
+  <saml:Issuer>https://idp.example.org/saml</saml:Issuer>
+  <samlp:Status>
+    <samlp:StatusCode
+      Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
+  </samlp:Status>
+  <saml:Assertion
+    xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
+    ID="a144e8f3-adad-594a-9649-924517abe933"
+    Version="2.0"
+    IssueInstant="2006-07-17T22:26:41Z">
+    <saml:Issuer>https://idp.example.org/saml</saml:Issuer>
+    <saml:Subject>
+      <saml:NameID
+        Format="urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName">
+        CN=trscavo@uiuc.edu,OU=User,O=NCSA-TEST,C=US
+      </saml:NameID>
+    </saml:Subject>
+    <saml:Conditions
+      NotBefore="2006-07-17T22:21:41Z"
+      NotOnOrAfter="2006-07-17T22:51:41Z">
+      <saml:AudienceRestriction>
+        <saml:Audience>https://sp.example.org/saml</saml:Audience>
+      </saml:AudienceRestriction>
+    </saml:Conditions>
+    <saml:AttributeStatement>
+      <saml:Attribute
+        xmlns:x500="urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
+        x500:Encoding="LDAP"
+        NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+        Name="urn:oid:1.3.6.1.4.1.5923.1.1.1.6"
+        FriendlyName="eduPersonPrincipalName">
+        <saml:AttributeValue xsi:type="xs:string">
+          trscavo@uiuc.edu
+        </saml:AttributeValue>
+      </saml:Attribute>
+      <saml:Attribute
+        xmlns:x500="urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
+        x500:Encoding="LDAP"
+        NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+        Name="urn:oid:1.3.6.1.4.1.5923.1.1.1.1"
+        FriendlyName="eduPersonAffiliation">
+        <saml:AttributeValue xsi:type="xs:string">
+          member
+        </saml:AttributeValue>
+        <saml:AttributeValue xsi:type="xs:string">
+          staff
+        </saml:AttributeValue>
+      </saml:Attribute>
+    </saml:AttributeStatement>
+  </saml:Assertion>
+</samlp:Response>

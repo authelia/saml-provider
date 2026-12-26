@@ -1,0 +1,48 @@
+<saml:Assertion xmlns:dce="urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE"
+  xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  ID="_dce" Version="2.0" IssueInstant="2005-03-15T00:00:00Z">
+  <saml:Issuer>...</saml:Issuer>
+  <saml:Subject>...</saml:Subject>
+  <saml:AttributeStatement>
+  <saml:Attribute NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+       Name="urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE:realm">
+    <saml:AttributeValue xsi:type="dce:DCEValueType"
+dce:FriendlyName="example.com">
+    urn:uuid:003c6cc1-9ff8-10f9-990f-004005b13a2b
+    </saml:AttributeValue>
+  </saml:Attribute>
+  <saml:Attribute NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+       Name="urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE:principal">
+    <saml:AttributeValue xsi:type="dce:DCEValueType" dce:FriendlyName="jdoe">
+    urn:uuid:00305ed1-a1bd-10f9-a2d0-004005b13a2b
+    </saml:AttributeValue>
+  </saml:Attribute>
+  <saml:Attribute NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+       Name="urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE:primary-group">
+    <saml:AttributeValue xsi:type="dce:DCEValueType"
+       dce:FriendlyName="cubicle-dwellers">
+    urn:uuid:008c6181-a288-10f9-b6d6-004005b13a2b
+    </saml:AttributeValue>
+  </saml:Attribute>
+  <saml:Attribute NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+       Name="urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE:groups">
+    <saml:AttributeValue xsi:type="dce:DCEValueType"
+       dce:FriendlyName="cubicle-dwellers">
+    urn:uuid:008c6181-a288-10f9-b6d6-004005b13a2b
+    </saml:AttributeValue>
+    <saml:AttributeValue xsi:type="dce:DCEValueType"
+dce:FriendlyName="underpaid">
+    urn:uuid:006a5a91-a2b7-10f9-824d-004005b13a2b
+    </saml:AttributeValue>
+  </saml:Attribute>
+  <saml:Attribute NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+       Name="urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE:foreign-groups">
+    <saml:AttributeValue xsi:type="dce:DCEValueType"
+dce:FriendlyName="engineers"
+       dce:Realm="urn:uuid:00583221-a35f-10f9-8b6e-004005b13a2b">
+    urn:uuid:00099cf1-a355-10f9-9e95-004005b13a2b
+    </saml:AttributeValue>
+  </saml:Attribute>
+  </saml:AttributeStatement>
+</saml:Assertion>

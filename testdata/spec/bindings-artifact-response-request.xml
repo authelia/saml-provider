@@ -1,0 +1,24 @@
+<SOAP-ENV:Envelope
+    xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+    <SOAP-ENV:Body>
+        <samlp:ArtifactResponse
+             xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+             xmlns="urn:oasis:names:tc:SAML:2.0:assertion"
+             ID="_FQvGknDfws2Z" Version="2.0"
+             InResponseTo="_6c3a4f8b9c2d"
+             IssueInstant="2004-01-21T19:00:49Z">
+             <Issuer>https://IdentityProvider.com/SAML</Issuer>
+             <samlp:Status>
+                    <samlp:StatusCode
+             Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
+             </samlp:Status>
+             <samlp:LogoutRequest ID="d2b7c388cec36fa7c39c28fd298644a8"
+                    IssueInstant="2004-01-21T19:00:49Z"
+                    Version="2.0">
+                    <Issuer>https://IdentityProvider.com/SAML</Issuer>
+                    <NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">005a06e0-ad82-110d-a556-004005b13a2b</NameID>
+                    <samlp:SessionIndex>1</samlp:SessionIndex>
+             </samlp:LogoutRequest>
+        </samlp:ArtifactResponse>
+    </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

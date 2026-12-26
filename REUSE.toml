@@ -27,6 +27,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "OASIS Open"
 SPDX-License-Identifier = "LicenseRef-OASIS"
 
+# The examples of the specifications.
+[[annotations]]
+path = ["testdata/spec/*.html", "testdata/spec/*.url", "testdata/spec/*.xml"]
+precedence = "override"
+SPDX-FileCopyrightText = "OASIS Open"
+SPDX-License-Identifier = "LicenseRef-OASIS"
+
 [[annotations]]
 path = "spec/kantara-saml2int-v2.0.txt"
 precedence = "override"

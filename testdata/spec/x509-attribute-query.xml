@@ -1,0 +1,28 @@
+<samlp:AttributeQuery
+  xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+  xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+  ID="aaf23196-1773-2113-474a-fe114412ab72"
+  Version="2.0"
+  IssueInstant="2006-07-17T22:26:40Z">
+  <saml:Issuer>https://sp.example.org/saml</saml:Issuer>
+  <saml:Subject>
+    <saml:NameID
+      Format="urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName">
+      CN=trscavo@uiuc.edu,OU=User,O=NCSA-TEST,C=US
+    </saml:NameID>
+  </saml:Subject>
+  <saml:Attribute
+    xmlns:x500="urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
+    x500:Encoding="LDAP"
+    NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+    Name="urn:oid:1.3.6.1.4.1.5923.1.1.1.6"
+    FriendlyName="eduPersonPrincipalName">
+  </saml:Attribute>
+  <saml:Attribute
+    xmlns:x500="urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"
+    x500:Encoding="LDAP"
+    NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+    Name="urn:oid:1.3.6.1.4.1.5923.1.1.1.1"
+    FriendlyName="eduPersonAffiliation">
+  </saml:Attribute>
+</samlp:AttributeQuery>
