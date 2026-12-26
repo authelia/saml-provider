@@ -89,8 +89,8 @@ func AnonymousAccessAttributes() []Attribute {
 // principal by its NameID.
 //
 // A candidate is released if a RequestedAttribute has the same Name and a compatible NameFormat. The
-// Name must be identical, as SAMLCore §1.3.1 requires an exact binary comparison. FriendlyName is never
-// used, because SAMLCore §2.7.3.1 says it "MUST NOT be used as a basis for formally identifying SAML
+// Name must be identical, as SAMLCore §1.3.1 requires an exact binary comparison. FriendlyName is not
+// used unless MatchFriendlyName is set, because SAMLCore §2.7.3.1 says it "MUST NOT be used as a basis for formally identifying SAML
 // attributes". A missing NameFormat is urn:oasis:names:tc:SAML:2.0:attrname-format:unspecified, as
 // SAMLCore §2.7.3.1 and errata E89 say, and the unspecified format is compatible with any other,
 // since it leaves the interpretation of the name to the implementation (SAMLCore §8.2.1).
@@ -138,6 +138,16 @@ type DefaultAttributeReleasePolicy struct {
 	// attributes are the service provider's own to state and are not subject to it.
 	EntityCategoryTrust func(serviceProvider *EntityDescriptor) bool
 
+	// MatchFriendlyName has a RequestedAttribute that has no Name release the candidates with its FriendlyName, compared
+	// exactly, whatever the NameFormat. SAMLCore §2.7.3.1 requires the Name, so by default such a RequestedAttribute asks
+	// for nothing. It is for Keycloak as a service provider, whose metadata has no Name for an attribute that is only mapped
+	// by its Friendly Name. One that has a Name still only matches by that.
+	//
+	// SAMLCore §2.7.3.1 also says that a FriendlyName must not identify an attribute, as two may have the same. A service
+	// provider is then released both, so don't give a FriendlyName in Session.CustomAttributes that another attribute has.
+	// Only the candidates with the FriendlyName are released, and not another that has the Name of one of them.
+	MatchFriendlyName bool
+
 	// EnforceIsRequired refuses a request unless every RequestedAttribute of the AttributeConsumingService that
 	// is marked isRequired is released, with at least one of the values it lists if it lists any. The error
 	// wraps ErrRequiredAttributeUnavailable. By default isRequired is not acted on, and the service provider
@@ -155,7 +165,8 @@ type DefaultAttributeReleasePolicy struct {
 
 // ReleaseAttributes implements AttributeReleasePolicy.
 func (p DefaultAttributeReleasePolicy) ReleaseAttributes(ctx context.Context, req AttributeReleaseRequest, _ *Session, candidates []Attribute) ([]Attribute, error) {
-	wanted := p.wantedAttributes(req)
+	requested := requestedAttributes(req.Ceiling)
+	categories := p.entityCategoryAttributes(req)
 	requirement := req.ServiceProviderMetadata.SubjectIDRequirement()
 	identifier := requiredSubjectIdentifier(requirement, candidates)
 	stated := false
@@ -173,7 +184,7 @@ func (p DefaultAttributeReleasePolicy) ReleaseAttributes(ctx context.Context, re
 			continue
 		}
 
-		if attribute, ok := narrowAttribute(wanted, candidate); ok {
+		if attribute, ok := narrowAttribute(p.wantedAttributes(requested, categories, candidate), candidate); ok {
 			released = append(released, attribute)
 		}
 	}
@@ -186,8 +197,8 @@ func (p DefaultAttributeReleasePolicy) ReleaseAttributes(ctx context.Context, re
 		observeRelease(ctx, req, ErrRequiredAttributeUnavailable.WithDebugf("the service provider requires a subject identifier (%s) that can't be stated, which is left out", requirement))
 	}
 
-	if p.EnforceIsRequired && req.Ceiling != nil {
-		if missing := missingRequiredAttributes(req.Ceiling.RequestedAttributes, released); len(missing) != 0 {
+	if p.EnforceIsRequired {
+		if missing := p.missingRequiredAttributes(requested, released); len(missing) != 0 {
 			return nil, requiredAttributeUnavailable(strings.Join(missing, ", "))
 		}
 	}
@@ -195,26 +206,54 @@ func (p DefaultAttributeReleasePolicy) ReleaseAttributes(ctx context.Context, re
 	return narrowToQueriedAttributes(req.Requested, released), nil
 }
 
-// wantedAttributes returns what the service provider of req is released, but for a subject identifier that it
-// requires: the attributes that its service requests, and those of each of its entity categories that attributes
-// are released by.
-func (p DefaultAttributeReleasePolicy) wantedAttributes(req AttributeReleaseRequest) []Attribute {
-	var wanted []Attribute
+// requestedAttributes returns the RequestedAttributes of service, which may be nil.
+func requestedAttributes(service *AttributeConsumingService) []RequestedAttribute {
+	if service == nil {
+		return nil
+	}
 
-	if req.Ceiling != nil {
-		for _, requested := range req.Ceiling.RequestedAttributes {
-			wanted = append(wanted, requested.Attribute)
+	return service.RequestedAttributes
+}
+
+// selector returns the attribute that requested asks for, to match candidate against. With MatchFriendlyName one that
+// has no Name has the Name and NameFormat of candidate if that has its FriendlyName, so it matches no other candidate,
+// whatever its Name.
+func (p DefaultAttributeReleasePolicy) selector(requested RequestedAttribute, candidate Attribute) Attribute {
+	selector := requested.Attribute
+
+	if p.MatchFriendlyName && selector.Name == "" && selector.FriendlyName != "" && selector.FriendlyName == candidate.FriendlyName {
+		selector.Name, selector.NameFormat = candidate.Name, candidate.NameFormat
+	}
+
+	return selector
+}
+
+// wantedAttributes returns what candidate is matched against: the selector of each of requested for it, and
+// categories. A selector without a Name asks for nothing, so that it doesn't match a candidate that has none.
+func (p DefaultAttributeReleasePolicy) wantedAttributes(requested []RequestedAttribute, categories []Attribute, candidate Attribute) []Attribute {
+	wanted := make([]Attribute, 0, len(requested)+len(categories))
+	for _, attribute := range requested {
+		if selector := p.selector(attribute, candidate); selector.Name != "" {
+			wanted = append(wanted, selector)
 		}
 	}
 
+	return append(wanted, categories...)
+}
+
+// entityCategoryAttributes returns the attributes of each of the entity categories of the service provider of req that
+// attributes are released by.
+func (p DefaultAttributeReleasePolicy) entityCategoryAttributes(req AttributeReleaseRequest) []Attribute {
 	if len(p.EntityCategoryAttributes) == 0 {
-		return wanted
+		return nil
 	}
 
 	categories := req.ServiceProviderMetadata.EntityCategories()
 	if len(categories) == 0 || (p.EntityCategoryTrust != nil && !p.EntityCategoryTrust(req.ServiceProviderMetadata)) {
-		return wanted
+		return nil
 	}
+
+	var wanted []Attribute
 
 	for _, category := range categories {
 		wanted = append(wanted, p.EntityCategoryAttributes[category]...)
@@ -253,7 +292,7 @@ func requiredSubjectIdentifier(requirement SubjectIDRequirement, candidates []At
 
 // missingRequiredAttributes returns the quoted Name of each of requested that is marked isRequired and that
 // released has no part of.
-func missingRequiredAttributes(requested []RequestedAttribute, released []Attribute) []string {
+func (p DefaultAttributeReleasePolicy) missingRequiredAttributes(requested []RequestedAttribute, released []Attribute) []string {
 	var missing []string
 
 	for _, r := range requested {
@@ -264,13 +303,13 @@ func missingRequiredAttributes(requested []RequestedAttribute, released []Attrib
 		found := false
 
 		for _, attribute := range released {
-			if _, found = narrowAttribute([]Attribute{r.Attribute}, attribute); found {
+			if _, found = narrowAttribute([]Attribute{p.selector(r, attribute)}, attribute); found {
 				break
 			}
 		}
 
 		if !found {
-			missing = append(missing, fmt.Sprintf("%q", r.Name))
+			missing = append(missing, fmt.Sprintf("%q", firstSet(r.Name, r.FriendlyName)))
 		}
 	}
 
