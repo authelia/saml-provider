@@ -757,7 +757,8 @@ type encryptionKeyConfig struct {
 	key            crypto.PrivateKey
 	decryptionKeys []DecryptionKey
 
-	// fallback returns the key that is used when certificate and key are not set, if there is one. It may be nil.
+	// fallback returns the key that is used when certificate and key are not set, if there is one. It may be nil. Only
+	// the size of an RSA key is checked, see checkFallback.
 	fallback func() (decryptionKey, bool)
 
 	// rsaOnly refuses elliptic curve keys, for an entity that doesn't agree keys with ECDH-ES.
@@ -778,6 +779,10 @@ func (c encryptionKeyConfig) keys() (published *decryptionKey, keys []decryption
 		keys = append(keys, decryptionKey{certificate: c.certificate, key: c.key})
 	case c.fallback != nil:
 		if key, ok := c.fallback(); ok {
+			if err = c.checkFallback(key); err != nil {
+				return nil, nil, err
+			}
+
 			keys = append(keys, key)
 		}
 	}
@@ -813,6 +818,23 @@ func (c encryptionKeyConfig) keys() (published *decryptionKey, keys []decryption
 	}
 
 	return published, keys, nil
+}
+
+// checkFallback returns an error if key, which is the fallback, or the key of its certificate is an RSA key longer than
+// MaximumRSAKeySize. Nothing else about it is checked, as it is the Key and Certificate of the entity, which are for
+// signing.
+func (c encryptionKeyConfig) checkFallback(key decryptionKey) error {
+	if err := rsakey.CheckPrivate(key.key); err != nil {
+		return fmt.Errorf("%s.Key: %w", c.owner, err)
+	}
+
+	if key.certificate != nil {
+		if err := rsakey.Check(key.certificate.PublicKey); err != nil {
+			return fmt.Errorf("%s.Certificate: %w", c.owner, err)
+		}
+	}
+
+	return nil
 }
 
 // check returns an error unless cert and key are a key pair that the entity can be encrypted to. The errors name the

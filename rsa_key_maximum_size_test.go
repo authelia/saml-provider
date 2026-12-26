@@ -83,6 +83,20 @@ func TestMaximumRSAKeySize(t *testing.T) {
 			expected: "EncryptionCertificate: the RSA key is 16385-bit, longer than the maximum of 16384 bits",
 		},
 		{
+			name: "ShouldBoundTheSigningKeyThatAServiceProviderDecryptsWith",
+			have: func(bits int) error {
+				return (&ServiceProvider{Key: &rsa.PrivateKey{PublicKey: *testcert.RSAPublicKeyOfSize(bits)}}).CheckEncryptionKeys()
+			},
+			expected: "ServiceProvider.Key: the RSA key is 16385-bit, longer than the maximum of 16384 bits",
+		},
+		{
+			name: "ShouldBoundTheSigningCertificateThatAServiceProviderIsEncryptedTo",
+			have: func(bits int) error {
+				return (&ServiceProvider{Key: signer, Certificate: testcert.NewFor(t, testcert.RSAPublicKeyOfSize(bits), signer)}).CheckEncryptionKeys()
+			},
+			expected: "ServiceProvider.Certificate: the RSA key is 16385-bit, longer than the maximum of 16384 bits",
+		},
+		{
 			name: "ShouldBoundTheSigningCertificateOfAnIdentityProvider",
 			have: func(bits int) error {
 				_, err := signingCertsOf(keyDescriptorsOf(bits))
