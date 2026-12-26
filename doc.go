@@ -1515,7 +1515,8 @@
 // HTTP-POST-SimpleSign bindings. To accept both from every SP, set [IdentityProviderConfig.AcceptDERSignatures]. To
 // accept DER from one SP only, wrap the [IdentityProviderConfig] in a type of your own whose GetAcceptDERSignatures
 // returns true if [ServiceProviderFromContext] is that SP. It applies to an XML signature and to one of either of those
-// bindings, but not to a [MetadataVerifier], or to a [ServiceProvider], which only accepts r||s.
+// bindings, but not to a [MetadataVerifier], which only accepts r||s. A [ServiceProvider] has a setting of its own,
+// [ServiceProvider.AcceptDERSignatures].
 //
 // # Identity Provider: SP signing key policy
 //
