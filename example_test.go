@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml"
-	"authelia.com/provider/saml/samlsp"
+	"authelia.com/provider/saml/samlsp/middleware"
 )
 
 func ExampleNewIdentityProvider() {
@@ -251,7 +251,7 @@ func ExampleNewIdentityProviderMetadataResolver() {
 
 	signer, certificate := exampleKeyPair("sp.example.com")
 
-	middleware, err := samlsp.New(samlsp.Options{
+	mw, err := middleware.New(middleware.Options{
 		URL:                 url.URL{Scheme: "https", Host: "sp.example.com"},
 		Key:                 signer,
 		Certificate:         certificate,
@@ -261,7 +261,7 @@ func ExampleNewIdentityProviderMetadataResolver() {
 		panic(err)
 	}
 
-	http.Handle("/saml/", middleware)
+	http.Handle("/saml/", mw)
 }
 
 func ExampleDefaultIssuancePolicy() {

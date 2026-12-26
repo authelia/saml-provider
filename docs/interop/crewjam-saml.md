@@ -34,9 +34,9 @@ These work, with `ServiceProvider`:
   application fails to log out, the answer says `PartialLogout`, and `ServiceProvider` returns `ErrPartialLogout`.
 
 ```go
-metadata, err := samlsp.FetchMetadata(ctx, http.DefaultClient, url.URL{
+metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
 	Scheme: "https", Host: "gosaml.dev", Path: "/idp/comic-krill/metadata",
-}, samlsp.MetadataOptions{})
+}, middleware.MetadataOptions{})
 if err != nil {
 	return err
 }

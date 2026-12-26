@@ -10,7 +10,7 @@ What this library has been tried with, and what to know when you use it with eac
 tested. The pages mark each **spec violation**, with a link to the section of the specification. Other versions may differ, and so may a
 server that someone else has set up in another way, or built with one of these libraries.
 
-## Identity providers, for `ServiceProvider` and `samlsp`
+## Identity providers, for `ServiceProvider` and `samlsp/middleware`
 
 | Identity provider                                                        | Version   | Login             | Logout                          | Encrypted assertions            |
 | ------------------------------------------------------------------------ | --------- | ----------------- | ------------------------------- | ------------------------------- |
@@ -58,7 +58,7 @@ For `ServiceProviderConfig`:
 | `AcceptDERSignatures`                             | ECDSA signatures in DER, such as those of [Shibboleth](shibboleth.md#as-the-identity-provider) with the HTTP-Redirect binding                     | They are refused                           |
 | `SendUnsignedAuthnRequests`                       | An identity provider that refuses a signed request                                                                                                | Each request is signed if there is a `Key` |
 | `SignatureMethods`, `DigestMethods`               | An identity provider that can only sign with SHA-1                                                                                                | SHA-1 is refused                           |
-| `samlsp.Options.IgnoreSessionNotOnOrAfter`        | An identity provider that states a time which is of no use                                                                                        | The session ends at that time              |
+| `middleware.Options.IgnoreSessionNotOnOrAfter`        | An identity provider that states a time which is of no use                                                                                        | The session ends at that time              |
 
 For `IdentityProviderConfig`:
 

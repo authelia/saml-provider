@@ -30,9 +30,9 @@ These work, with `ServiceProvider`:
   HTTP-POST.
 
 ```go
-metadata, err := samlsp.FetchMetadata(ctx, http.DefaultClient, url.URL{
+metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
 	Scheme: "https", Host: "keycloak.example.com", Path: "/realms/example/protocol/saml/descriptor",
-}, samlsp.MetadataOptions{})
+}, middleware.MetadataOptions{})
 if err != nil {
 	return err
 }

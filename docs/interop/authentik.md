@@ -29,9 +29,9 @@ These work, with `ServiceProvider`:
 - Logout with HTTP-Redirect and HTTP-POST, and logout that authentik passes on through the browser or from its server.
 
 ```go
-metadata, err := samlsp.FetchMetadata(ctx, http.DefaultClient, url.URL{
+metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
 	Scheme: "https", Host: "authentik.example.com", Path: "/application/saml/example/metadata/",
-}, samlsp.MetadataOptions{})
+}, middleware.MetadataOptions{})
 if err != nil {
 	return err
 }
@@ -178,9 +178,9 @@ These work, with `IdentityProvider`:
 Single logout does not work.
 
 ```go
-metadata, err := samlsp.FetchMetadata(ctx, http.DefaultClient, url.URL{
+metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
 	Scheme: "https", Host: "authentik.example.com", Path: "/source/saml/example/metadata/",
-}, samlsp.MetadataOptions{})
+}, middleware.MetadataOptions{})
 if err != nil {
 	return err
 }

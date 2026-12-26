@@ -314,7 +314,7 @@ type ServiceProviderConfig struct {
 	//
 	// Anyone who knows the ID of the LogoutRequest, such as the user, can then make the answer. All that it can do is say
 	// that the logout which was asked for succeeded, or that it didn't, so end the session at the service provider before
-	// the LogoutRequest is sent, as samlsp does. A LogoutResponse that has a signature is still refused if that isn't valid.
+	// the LogoutRequest is sent, as samlsp/middleware does. A LogoutResponse that has a signature is still refused if that isn't valid.
 	// A LogoutRequest must always be signed.
 	AllowUnsignedLogoutResponse bool
 
@@ -570,7 +570,7 @@ type ServiceProviderConfig struct {
 	RequestAcsByIndex bool
 
 	// ScriptNonce, if it is not nil, returns the nonce of the script that submits the form of a page which HandleLogoutRequest
-	// or samlsp writes in answer to the request, or an empty string for none. It is for an application that is served with a
+	// or samlsp/middleware writes in answer to the request, or an empty string for none. It is for an application that is served with a
 	// Content-Security-Policy of its own, which must allow the script by that nonce. The policy that the page is sent with
 	// doesn't need it, as that allows the script by its hash. XHTML 1.0 has no nonce attribute, so the page isn't valid
 	// XHTML with one.

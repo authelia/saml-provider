@@ -31,9 +31,9 @@ These work, with `ServiceProvider`:
 - Attribute queries, and the Enhanced Client or Proxy profile.
 
 ```go
-metadata, err := samlsp.FetchMetadata(ctx, http.DefaultClient, url.URL{
+metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
 	Scheme: "https", Host: "idp.example.org", Path: "/idp/shibboleth",
-}, samlsp.MetadataOptions{})
+}, middleware.MetadataOptions{})
 if err != nil {
 	return err
 }
