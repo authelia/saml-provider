@@ -224,7 +224,19 @@ type ServiceProvider struct {
 
 	// AuthnNameIDFormat is the Format in the NameIDPolicy of authentication requests, and the NameIDFormat in the metadata.
 	// If it is empty, neither has one and the identity provider chooses, as SAML2Int SDP-SP04 recommends.
+	//
+	// The NameID of an assertion that answers a request must have the same Format, other than unspecified, which any
+	// identifier satisfies (SAMLCore §3.4.1.1, errata E15). One that hasn't is refused with ErrNameIDPolicyNotMet, see
+	// AllowOtherNameIDFormat. An assertion that answers no request, which AllowIDPInitiated accepts, may have any.
 	AuthnNameIDFormat NameIDFormat
+
+	// AllowOtherNameIDFormat accepts a NameID whose Format is not the AuthnNameIDFormat that was requested, which the
+	// identity provider must not send (SAMLCore §3.4.1.1, errata E15). It is for an identity provider that ignores the
+	// NameIDPolicy, or that is configured to send one format whatever is requested.
+	//
+	// Warning: the application must check the Format of the NameID before it uses it. An email address or a transient
+	// identifier that is taken for a persistent one can be reassigned to someone else, who then has the account.
+	AllowOtherNameIDFormat bool
 
 	// EncryptNameID keeps the name identifier from intermediaries, such as the browser. Authentication
 	// requests then have the encrypted format in the NameIDPolicy, which requires the identity provider to
@@ -234,8 +246,19 @@ type ServiceProvider struct {
 	// E6), so AuthnNameIDFormat is then only listed in the metadata, which the identity provider may use to
 	// choose one, and is the Format of the NameID that MakeLogoutRequest encrypts.
 	//
+	// An assertion that answers a request must then have an EncryptedID in its Subject, also if the whole assertion is
+	// encrypted. One that hasn't is refused with ErrNameIDPolicyNotMet, see AllowPlaintextNameID.
+	//
 	// An EncryptedID or EncryptedAttribute in an assertion is always decrypted, whether this is set or not.
 	EncryptNameID bool
+
+	// AllowPlaintextNameID accepts an assertion with no EncryptedID in its Subject although EncryptNameID is set, which
+	// the identity provider must not send (SAMLCore §3.4.1.1). It is for an identity provider that ignores the encrypted
+	// format, or that encrypts the whole assertion instead.
+	//
+	// Warning: unless the assertion is encrypted, the browser and anything else that the response passes through can read
+	// the identifier.
+	AllowPlaintextNameID bool
 
 	// ContentEncryptionMethods lists the identifiers of the block ciphers that the service provider decrypts an
 	// EncryptedAssertion, an EncryptedID or an EncryptedAttribute with, and anything encrypted with one that isn't
@@ -1838,6 +1861,8 @@ func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element
 		return nil, err
 	}
 
+	encrypted := hasEncryptedNameID(assertionEl)
+
 	assertion, err := sp.openAssertion(assertionEl)
 	if err != nil {
 		return nil, err
@@ -1847,7 +1872,59 @@ func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element
 		return nil, err
 	}
 
+	if err := sp.validateNameIDPolicy(assertion, possibleRequestIDs, now, encrypted); err != nil {
+		return nil, err
+	}
+
 	return assertion, nil
+}
+
+// hasEncryptedNameID returns whether the Subject of assertionEl, whose parts are not decrypted yet, has an EncryptedID.
+func hasEncryptedNameID(assertionEl *etree.Element) bool {
+	subjectEl, err := findChild(assertionEl, samlAssertionNamespace, "Subject")
+	if err != nil || subjectEl == nil {
+		return false
+	}
+
+	encryptedEl, err := findChild(subjectEl, samlAssertionNamespace, "EncryptedID")
+
+	return err == nil && encryptedEl != nil
+}
+
+// validateNameIDPolicy checks that the identifier of an assertion which answers a request is as the NameIDPolicy of the
+// request has it (SAMLCore §3.4.1.1, errata E15). encrypted is whether the assertion had it as an EncryptedID. It answers
+// a request if a bearer confirmation that is valid, which is the only kind that the assertion is accepted for, is in
+// response to one of possibleRequestIDs. The encrypted format asks for an EncryptedID as EncryptNameID does, and says
+// nothing of the format of the identifier that is encrypted.
+func (sp *ServiceProvider) validateNameIDPolicy(assertion *Assertion, possibleRequestIDs []string, now time.Time, encrypted bool) error {
+	solicited := slices.ContainsFunc(assertion.Subject.SubjectConfirmations, func(confirmation SubjectConfirmation) bool {
+		data := confirmation.SubjectConfirmationData
+
+		return confirmation.Method == bearerSubjectConfirmationMethod && data != nil && data.InResponseTo != "" &&
+			sp.validateBearerSubjectConfirmation(confirmation, possibleRequestIDs, now) == nil
+	})
+	if !solicited {
+		return nil
+	}
+
+	if sp.EncryptNameID || sp.AuthnNameIDFormat == EncryptedNameIDFormat {
+		if !encrypted && !sp.AllowPlaintextNameID {
+			return responseFailure(ErrNameIDPolicyNotMet, errors.New("the assertion Subject has no EncryptedID, which was requested"))
+		}
+
+		return nil
+	}
+
+	format := sp.nameIDFormat()
+	if format == "" || sp.AllowOtherNameIDFormat || assertion.Subject.NameID == nil {
+		return nil
+	}
+
+	if assertion.Subject.NameID.Format != format {
+		return responseFailure(ErrNameIDPolicyNotMet, fmt.Errorf("the Format of the NameID is %q and %q was requested", assertion.Subject.NameID.Format, format))
+	}
+
+	return nil
 }
 
 // verifyAssertion verifies the signature of an assertion as parseAssertion describes, and returns the assertion as a

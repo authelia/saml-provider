@@ -1716,6 +1716,15 @@ var (
 		HTTPStatusField:    http.StatusForbidden,
 	}
 
+	// ErrNameIDPolicyNotMet is an assertion whose identifier is not as the service provider requested: its Format is not
+	// ServiceProvider.AuthnNameIDFormat, or it is not encrypted although ServiceProvider.EncryptNameID is set.
+	ErrNameIDPolicyNotMet = &StatusError{
+		ErrorField:         "name_id_policy_not_met",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the name identifier is not of the kind that the service provider requested",
+		HTTPStatusField:    http.StatusForbidden,
+	}
+
 	// ErrAuthnTooOld is an assertion of a user who authenticated longer ago than ServiceProvider.MaxAuthnAge allows, or
 	// MaxIssueDelay when ServiceProvider.ForceAuthn is set without it, with MaxClockSkew allowed for.
 	ErrAuthnTooOld = &StatusError{

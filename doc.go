@@ -847,8 +847,8 @@
 // Why the SP refuses a response can be told with [errors.Is] too. InvalidResponseError, which ParseResponse and the
 // validation of a [LogoutResponse] return, wraps a [StatusError] for every failure: ErrInvalidSignature,
 // ErrSignatureRequired, [ErrIssuerMismatch], ErrDestinationMismatch, [ErrInResponseToMismatch], [ErrResponseExpired],
-// [ErrResponseNotYetValid], [ErrAudienceMismatch], [ErrAuthnContextMismatch], [ErrAuthnTooOld], [ErrDecryptionFailed],
-// ErrReplayed, [ErrArtifactResolution],
+// [ErrResponseNotYetValid], [ErrAudienceMismatch], [ErrAuthnContextMismatch], [ErrNameIDPolicyNotMet],
+// [ErrAuthnTooOld], [ErrDecryptionFailed], ErrReplayed, [ErrArtifactResolution],
 // ErrMalformedRequest, [ErrInvalidResponse], and ErrServerError for the configuration of the SP. The codes of these are
 // not those of the IdP, so check for ErrReceivedStatus first, as above. Error() still says nothing of the reason, and
 // neither should the page that the user gets.
@@ -1821,7 +1821,8 @@
 // [ServiceProvider.EncryptNameID], or samlsp.Options.EncryptNameID, to request the encrypted format and to send the
 // NameID of a [LogoutRequest] as an EncryptedID, encrypted to the IdP's encryption key with the algorithms its
 // [EncryptionMethod] elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. AuthnNameIDFormat is then only
-// listed in metadata. [ServiceProvider.DecryptNameID] decrypts the EncryptedID of a LogoutRequest, which
+// listed in metadata. An assertion that answers a request and has no EncryptedID is refused, unless
+// [ServiceProvider.AllowPlaintextNameID] is set. [ServiceProvider.DecryptNameID] decrypts the EncryptedID of a LogoutRequest, which
 // HandleLogoutRequest does itself.
 //
 // # Service Provider: Requesting the endpoint by index
