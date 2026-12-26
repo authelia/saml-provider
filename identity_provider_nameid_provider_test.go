@@ -31,9 +31,11 @@ func TestDefaultNameIDProviderTransientIsRandom(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, nameID := range []*NameID{first, second} {
-		assert.True(t, len(nameID.Value) >= 22, nameID.Value)
-		_, err = base64.RawURLEncoding.DecodeString(nameID.Value)
-		assert.NoError(t, err)
+		value, err := base64.RawURLEncoding.DecodeString(nameID.Value)
+		require.NoError(t, err)
+
+		// SAMLCore §1.3.4.
+		assert.Len(t, value, 20)
 		assert.True(t, nameID.Value != session.NameID)
 		assert.Equal(t, nameID.Format, transient)
 		assert.Equal(t, nameID.NameQualifier, "https://idp.example.com/saml/metadata")

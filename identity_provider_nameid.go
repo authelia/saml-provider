@@ -111,8 +111,9 @@ func (DefaultNameIDProvider) NameID(_ context.Context, _ *http.Request, req Name
 	case req.Format == string(PersistentNameIDFormat):
 		return nil, fmt.Errorf("%w: persistent NameIDs need a NameIDProvider that issues them, such as PersistentNameIDProvider", ErrInvalidNameIDPolicy)
 	case req.Format == string(TransientNameIDFormat):
-		// 128 bits from RandReader, which is crypto/rand unless a test replaces it.
-		value = base64.RawURLEncoding.EncodeToString(randomBytes(16))
+		// SAMLCore §8.3.8 has the value follow §1.3.4, which recommends 160 bits. They are from RandReader, which is
+		// crypto/rand unless a test replaces it.
+		value = base64.RawURLEncoding.EncodeToString(randomBytes(20))
 	case session.NameIDFormat != "" && canonicalNameIDFormat(session.NameIDFormat) == req.Format:
 		// Not ErrInvalidNameIDPolicy, which would fall back to another format: the session is incomplete.
 		if session.NameID == "" {
