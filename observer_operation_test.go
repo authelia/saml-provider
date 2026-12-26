@@ -116,7 +116,7 @@ func TestSSOOperation(t *testing.T) {
 	}
 
 	test.IDP.ServeIDPInitiated(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil),
-		IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+		IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 
 	assert.Equal(t, []OperationResult{{}}, recorder.only(t).results, "a login form is no outcome")
 	assert.True(t, session, "the session provider is given a request with the context of the operation")
@@ -402,7 +402,7 @@ func TestOperationHasEveryLookupOfTheConfiguration(t *testing.T) {
 	require.ErrorIs(t, err, ErrNoSession)
 	assert.Equal(t, []OperationResult{{Outcome: OutcomeFailure, Err: ErrNoSession}}, recorder.only(t).results)
 
-	_, err = idp.MakeIDPInitiatedResponse(t.Context(), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()}, auditSession())
+	_, err = idp.MakeIDPInitiatedResponse(t.Context(), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()}, auditSession())
 	require.NoError(t, err)
 	assert.Empty(t, config.outside)
 }

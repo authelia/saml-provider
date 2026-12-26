@@ -194,6 +194,36 @@ func ExampleNewServiceProviderMetadataQuery() {
 	_ = store
 }
 
+func ExampleNewServiceProvider() {
+	ctx := context.Background()
+
+	signer, certificate := exampleKeyPair("sp.example.com")
+
+	metadata := &saml.EntityDescriptor{
+		EntityID: "https://idp.example.com/metadata",
+		IDPSSODescriptors: []saml.IDPSSODescriptor{{
+			SingleSignOnServices: []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: "https://idp.example.com/sso"}},
+		}},
+	}
+
+	sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+		IDPMetadata: metadata,
+	}, &saml.ServiceProviderConfig{
+		Key:         signer,
+		Certificate: certificate,
+		MetadataURL: url.URL{Scheme: "https", Host: "sp.example.com", Path: "/saml/metadata"},
+		AcsURL:      url.URL{Scheme: "https", Host: "sp.example.com", Path: "/saml/acs"},
+	})
+
+	redirect, err := sp.MakeRedirectAuthenticationRequest(ctx, "")
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Println(redirect.Host)
+	// Output: idp.example.com
+}
+
 func ExampleNewIdentityProviderMetadataResolver() {
 	ctx := context.Background()
 

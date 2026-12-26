@@ -32,12 +32,12 @@ type AuthnQueryResult struct {
 // An error matches ErrAuthnQuery if there is no endpoint to ask or it did not answer, and otherwise one that
 // InvalidResponseError describes. Its text is not for the user agent.
 func (sp *ServiceProvider) QueryAuthentications(ctx context.Context, nameID NameID, sessionIndex string, requested *RequestedAuthnContext) (*AuthnQueryResult, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	query, err := sp.MakeAuthnQuery(nameID, sessionIndex, requested)
+	query, err := sp.MakeAuthnQuery(ctx, nameID, sessionIndex, requested)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (sp *ServiceProvider) QueryAuthentications(ctx context.Context, nameID Name
 		return nil, err
 	}
 
-	return sp.ParseXMLAuthnQueryResponse(response, query, nameID)
+	return sp.ParseXMLAuthnQueryResponse(ctx, response, query, nameID)
 }
 
 // MakeAuthnQuery produces a new AuthnQuery object for the AuthnQueryService on the SOAP binding that the metadata of the
@@ -61,8 +61,8 @@ func (sp *ServiceProvider) QueryAuthentications(ctx context.Context, nameID Name
 // exact. Its order means nothing for a query (errata E45). The query holds a copy of it.
 //
 // It is signed, and must be sent to an endpoint, as for MakeAttributeQuery.
-func (sp *ServiceProvider) MakeAuthnQuery(nameID NameID, sessionIndex string, requested *RequestedAuthnContext) (*AuthnQuery, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakeAuthnQuery(ctx context.Context, nameID NameID, sessionIndex string, requested *RequestedAuthnContext) (*AuthnQuery, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,25 +83,25 @@ func (sp *ServiceProvider) MakeAuthnQuery(nameID NameID, sessionIndex string, re
 		}
 	}
 
-	authority, location, err := sp.queryDestination(authnQueryKind)
+	authority, location, err := sp.queryDestination(ctx, authnQueryKind)
 	if err != nil {
 		return nil, err
 	}
 
 	// SAMLCore §6.2: the NameID is encrypted first, and the signature then covers the EncryptedID.
-	subject, err := sp.newQuerySubject(nameID, authority)
+	subject, err := sp.newQuerySubject(ctx, nameID, authority)
 	if err != nil {
 		return nil, err
 	}
 
 	query := &AuthnQuery{
-		RequestAbstractType:   sp.newQueryHeader(location),
+		RequestAbstractType:   sp.newQueryHeader(ctx, location),
 		Subject:               subject,
 		SessionIndex:          sessionIndex,
 		RequestedAuthnContext: requested,
 	}
 
-	if err := sp.signNewQuery(query); err != nil {
+	if err := sp.signNewQuery(ctx, query); err != nil {
 		return nil, err
 	}
 
@@ -110,8 +110,8 @@ func (sp *ServiceProvider) MakeAuthnQuery(nameID NameID, sessionIndex string, re
 
 // SignAuthnQuery adds the `Signature` element to the `AuthnQuery`, in place of any that it has. It signs with
 // SignatureMethod, or the default for the type of Key if that is empty.
-func (sp *ServiceProvider) SignAuthnQuery(query *AuthnQuery) error {
-	return sp.signQuery(query)
+func (sp *ServiceProvider) SignAuthnQuery(ctx context.Context, query *AuthnQuery) error {
+	return sp.signQuery(ctx, query)
 }
 
 // ParseXMLAuthnQueryResponse validates soapResponseXML, the SOAP envelope that an authentication authority answered
@@ -125,8 +125,8 @@ func (sp *ServiceProvider) SignAuthnQuery(query *AuthnQuery) error {
 // has one with the exact comparison. Whether a context satisfies another comparison is for the authority to judge
 // (SAMLCore §3.3.2.2.1), so that is not checked. The authority may also answer a context that it can't satisfy with a
 // Responder status and NoAuthnContext, which is then the error (errata E65), rather than with no assertion.
-func (sp *ServiceProvider) ParseXMLAuthnQueryResponse(soapResponseXML []byte, query *AuthnQuery, nameID NameID) (*AuthnQueryResult, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) ParseXMLAuthnQueryResponse(ctx context.Context, soapResponseXML []byte, query *AuthnQuery, nameID NameID) (*AuthnQueryResult, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, err)
 	}
@@ -136,7 +136,7 @@ func (sp *ServiceProvider) ParseXMLAuthnQueryResponse(soapResponseXML []byte, qu
 		id, destination = query.ID, query.Destination
 	}
 
-	assertions, now, err := sp.parseQueryResponse(authnQueryKind, soapResponseXML, id, destination)
+	assertions, now, err := sp.parseQueryResponse(ctx, authnQueryKind, soapResponseXML, id, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func (sp *ServiceProvider) ParseXMLAuthnQueryResponse(soapResponseXML []byte, qu
 	result := &AuthnQueryResult{Assertions: assertions}
 
 	for i := range assertions {
-		if err := sp.validateQueriedAssertion(authnQueryKind, &assertions[i], nameID, now); err != nil {
+		if err := sp.validateQueriedAssertion(ctx, authnQueryKind, &assertions[i], nameID, now); err != nil {
 			return nil, err
 		}
 

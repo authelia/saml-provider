@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/beevik/etree"
@@ -30,16 +31,21 @@ func TestSignatureObjectIsRefused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
 
-			response, err := (&ServiceProvider{
-				Clock: testClock{}, EntityID: f.sp.IDPMetadata.EntityID, Key: f.key, Certificate: f.cert,
-				IDPMetadata: f.sp.IDPMetadata, SignatureMethod: dsig.RSASHA256SignatureMethod,
-			}).MakeLogoutResponse(f.sp.SloURL.String(), "id-request")
+			response, err := (&ServiceProvider{Store: &ServiceProviderStore{
+				IDPMetadata: spStore(&f.sp).IDPMetadata,
+			}, Config: &ServiceProviderConfig{
+				Clock:           testClock{},
+				EntityID:        spStore(&f.sp).IDPMetadata.EntityID,
+				Key:             f.key,
+				Certificate:     f.cert,
+				SignatureMethod: dsig.RSASHA256SignatureMethod,
+			}}).MakeLogoutResponse(context.Background(), spConfig(&f.sp).SloURL.String(), "id-request")
 			require.NoError(t, err)
 
 			el := mustRootElement(elementBytes(t, response.Element()))
 			tc.have(el.FindElement("./Signature"))
 
-			_, err = f.sp.verifySignature(mustRootElement(elementBytes(t, el)))
+			_, err = f.sp.verifySignature(context.Background(), mustRootElement(elementBytes(t, el)))
 			if tc.expected != nil {
 				assert.ErrorIs(t, err, tc.expected)
 

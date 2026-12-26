@@ -98,7 +98,7 @@ func TestIDPAcceptsDERSignatureOnlyWhenConfigured(t *testing.T) {
 			r, err := http.NewRequest(http.MethodPost, soapLogoutTestURL, nil)
 			require.NoError(t, err)
 
-			_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), test.SP.MetadataURL.String())
+			_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), spConfig(&test.SP).MetadataURL.String())
 
 			return err
 		},
@@ -107,11 +107,11 @@ func TestIDPAcceptsDERSignatureOnlyWhenConfigured(t *testing.T) {
 			setup := func() (*IdentityProviderTest, *ecdsa.PrivateKey) {
 				test := signatureTestIDP(t)
 				key := ecdsaServiceProvider(t, test)
-				test.SP.Key = key
-				test.SP.SignatureMethod = dsig.ECDSASHA256SignatureMethod
-				test.SP.SendUnsignedAuthnRequests = false
+				spConfig(&test.SP).Key = key
+				spConfig(&test.SP).SignatureMethod = dsig.ECDSASHA256SignatureMethod
+				spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
-				useServiceProviderMetadata(test, test.SP.Metadata())
+				useServiceProviderMetadata(test, test.SP.Metadata(context.Background()))
 
 				return test, key
 			}
@@ -125,7 +125,7 @@ func TestIDPAcceptsDERSignatureOnlyWhenConfigured(t *testing.T) {
 			config := test.Config()
 			config.AcceptDERSignatures = false
 
-			test.IDP.Config = derAcceptedFrom{config, test.SP.MetadataURL.String()}
+			test.IDP.Config = derAcceptedFrom{config, spConfig(&test.SP).MetadataURL.String()}
 			assert.NoError(t, send(t, test, key))
 
 			test.IDP.Config = derAcceptedFrom{config, "https://other.example.com/metadata"}
@@ -139,7 +139,7 @@ func TestIDPRefusesDERSignatureOfAnotherKey(t *testing.T) {
 	test := signatureTestIDP(t)
 	ecdsaServiceProvider(t, test)
 	test.Config().AcceptDERSignatures = true
-	useServiceProviderMetadata(test, test.SP.Metadata())
+	useServiceProviderMetadata(test, test.SP.Metadata(context.Background()))
 
 	other := NewIdentityProviderTest(t)
 	key := ecdsaServiceProvider(t, other)

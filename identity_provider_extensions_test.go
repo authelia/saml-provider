@@ -6,6 +6,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"net/http"
@@ -105,7 +106,7 @@ func TestIssuanceResponseExtensionsOnErrorResponse(t *testing.T) {
 
 	doc, _ := postedResponse(t, w.Body.String())
 	assert.NotNil(t, doc.Root().FindElement("./Extensions/Hint"))
-	require.NoError(t, test.SP.validateSignature(doc.Root()))
+	require.NoError(t, test.SP.validateSignature(context.Background(), doc.Root()))
 
 	assertExtensionsTamperBreaksSignature(t, &test.SP, doc.Root())
 }
@@ -167,7 +168,7 @@ func TestIssuanceReleasesAttributeExtensions(t *testing.T) {
 func assertExtensionsTamperBreaksSignature(t *testing.T, sp *ServiceProvider, responseEl *etree.Element) {
 	t.Helper()
 
-	require.NoError(t, sp.validateSignature(responseEl.Copy()))
+	require.NoError(t, sp.validateSignature(context.Background(), responseEl.Copy()))
 
 	tampered := responseEl.Copy()
 	hint := tampered.FindElement("./Extensions/Hint")
@@ -175,5 +176,5 @@ func assertExtensionsTamperBreaksSignature(t *testing.T, sp *ServiceProvider, re
 	require.True(t, hint.SelectAttrValue("kind", "") == "a")
 	hint.CreateAttr("kind", "b")
 
-	assert.NotNil(t, sp.validateSignature(tampered))
+	assert.NotNil(t, sp.validateSignature(context.Background(), tampered))
 }

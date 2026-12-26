@@ -37,10 +37,10 @@ func mldsaServiceProvider(t *testing.T, parameters mldsa.Parameters) *IdentityPr
 	test.Config().IgnoreSigningCertificateValidityPeriod = true
 
 	key, certificate := mldsaTestKey(t, parameters)
-	test.SP.Key, test.SP.SignatureMethod = key, dsig.MLDSASignatureMethod(key.PublicKey())
-	test.SP.Certificate = certificate
+	spConfig(&test.SP).Key, spConfig(&test.SP).SignatureMethod = key, dsig.MLDSASignatureMethod(key.PublicKey())
+	spConfig(&test.SP).Certificate = certificate
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(certificate)
 	useServiceProviderMetadata(test, metadata)
 
@@ -57,13 +57,13 @@ var signedBindings = map[string]func(t *testing.T, test *IdentityProviderTest) e
 	"HTTP-POST-SimpleSign": func(t *testing.T, test *IdentityProviderTest) error {
 		message := simpleSignAuthnRequest(t, test, nil)
 
-		signingContext, err := GetSigningContext(&test.SP)
+		signingContext, err := GetSigningContext(context.Background(), &test.SP)
 		require.NoError(t, err)
 
 		signature, err := signSimple(signingContext, "SAMLRequest", []byte(message), "")
 		require.NoError(t, err)
 
-		form := simpleSignedForm(t, &ServiceProvider{Key: testcert.RSA(t)}, "SAMLRequest", message, "")
+		form := simpleSignedForm(t, &ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: testcert.RSA(t)}}, "SAMLRequest", message, "")
 		form.Set("SigAlg", signature.SigAlg)
 		form.Set("Signature", signature.Signature)
 
@@ -80,7 +80,7 @@ var signedBindings = map[string]func(t *testing.T, test *IdentityProviderTest) e
 		r, err := http.NewRequest(http.MethodPost, soapLogoutTestURL, nil)
 		require.NoError(t, err)
 
-		_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), test.SP.MetadataURL.String())
+		_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), spConfig(&test.SP).MetadataURL.String())
 
 		return err
 	},
@@ -99,13 +99,13 @@ func TestIDPAcceptsMLDSAFromServiceProviderThatRegisteredIt(t *testing.T) {
 				require.ErrorIs(t, err, ErrInvalidSignature)
 				assert.Contains(t, errorDebug(err), "is not allowed")
 
-				test.Config().SignatureMethods = []string{test.SP.SignatureMethod}
+				test.Config().SignatureMethods = []string{spConfig(&test.SP).SignatureMethod}
 				require.NoError(t, send(t, test))
 
 				// The same service provider with another key registered.
 				test.Config().SignatureMethods = nil
 				_, other := mldsaTestKey(t, parameters)
-				metadata := test.SP.Metadata()
+				metadata := test.SP.Metadata(context.Background())
 				metadata.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(other)
 				useServiceProviderMetadata(test, metadata)
 				require.ErrorIs(t, send(t, test), ErrInvalidSignature)
@@ -129,12 +129,12 @@ func TestIDPAcceptsMLDSAOnlyFromServiceProviderThatRegisteredIt(t *testing.T) {
 	_, second := mldsaTestKey(t, mldsa.MLDSA87())
 
 	registered := mustGetServiceProvider(t, test)
-	several := test.SP.Metadata()
+	several := test.SP.Metadata(ctx)
 	several.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(first, test.SPCertificate, second)
-	encryption := test.SP.Metadata()
+	encryption := test.SP.Metadata(ctx)
 	encryption.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(first)
 	encryption.SPSSODescriptors[0].KeyDescriptors[0].Use = "encryption"
-	none := test.SP.Metadata()
+	none := test.SP.Metadata(ctx)
 	none.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(test.SPCertificate)
 
 	assert.Equal(t, append(slices.Clone(defaultSignatureMethods), dsig.MLDSA65SignatureMethod), accepted(registered))
@@ -147,21 +147,21 @@ func TestIDPAcceptsMLDSAOnlyFromServiceProviderThatRegisteredIt(t *testing.T) {
 func TestServiceProviderMLDSAKeyNeedsSignatureMethod(t *testing.T) {
 	for _, parameters := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
 		key, certificate := mldsaTestKey(t, parameters)
-		sp := &ServiceProvider{Key: key, Certificate: certificate}
+		sp := &ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: key, Certificate: certificate}}
 
-		_, err := sp.defaultSigningContext()
-		require.ErrorContains(t, err, "ServiceProvider.SignatureMethod must be set to \""+dsig.MLDSASignatureMethod(key.PublicKey())+"\"")
+		_, err := sp.defaultSigningContext(context.Background())
+		require.ErrorContains(t, err, "ServiceProviderConfig.SignatureMethod must be set to \""+dsig.MLDSASignatureMethod(key.PublicKey())+"\"")
 
-		sp.SignatureMethod = dsig.MLDSASignatureMethod(key.PublicKey())
-		sp.SendUnsignedAuthnRequests = false
-		_, err = sp.defaultSigningContext()
+		spConfig(sp).SignatureMethod = dsig.MLDSASignatureMethod(key.PublicKey())
+		spConfig(sp).SendUnsignedAuthnRequests = false
+		_, err = sp.defaultSigningContext(context.Background())
 		require.NoError(t, err)
 	}
 
 	_, key, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
 
-	_, err = (&ServiceProvider{Key: key}).defaultSigningContext()
+	_, err = (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: key}}).defaultSigningContext(context.Background())
 	require.ErrorContains(t, err, "neither an RSA nor an ECDSA key")
 }
 
@@ -238,16 +238,16 @@ func TestIDPSignsWithMLDSAOnlyForServiceProviderThatListsIt(t *testing.T) {
 
 			expected := signingKeyCertificate(t, test, tc.key)
 			useIdentityProviderKeys(&test.SP, expected)
-			test.SP.IgnoreSigningCertificateValidityPeriod = true
+			spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = true
 
 			// A service provider doesn't accept ML-DSA either, unless it lists it.
 			if tc.key == "ml-dsa" {
-				test.SP.SignatureMethods = nil
-				_, err := test.SP.ParseXMLResponse(responseXML, []string{id}, test.SP.AcsURL)
+				spConfig(&test.SP).SignatureMethods = nil
+				_, err := test.SP.ParseXMLResponse(context.Background(), responseXML, []string{id}, spConfig(&test.SP).AcsURL)
 				require.Error(t, err)
 			}
 
-			test.SP.SignatureMethods = []string{tc.method}
+			spConfig(&test.SP).SignatureMethods = []string{tc.method}
 			issuanceAccept(t, &test.SP, responseXML, []string{id})
 		})
 	}

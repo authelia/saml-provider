@@ -5,12 +5,16 @@
 package samlsp
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml"
 )
 
 func TestCookieRequestTrackerGetTrackedRequestRejectsIndexMismatch(t *testing.T) {
@@ -24,6 +28,84 @@ func TestCookieRequestTrackerGetTrackedRequestsSkipsIndexMismatch(t *testing.T) 
 	tracker, req := newIndexMismatchRequest(t)
 
 	assert.Len(t, tracker.GetTrackedRequests(req), 0)
+}
+
+func TestCookieRequestTrackerUsesPathOfRequest(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     func(opts Options, sp *saml.ServiceProvider) CookieRequestTracker
+		expected string
+	}{
+		{
+			name:     "ShouldUseAcsURLForLogin",
+			have:     DefaultRequestTracker,
+			expected: "/tenant/acs",
+		},
+		{
+			name:     "ShouldUseSloURLForLogout",
+			have:     DefaultLogoutRequestTracker,
+			expected: "/tenant/slo",
+		},
+		{
+			name: "ShouldPreferPath",
+			have: func(opts Options, sp *saml.ServiceProvider) CookieRequestTracker {
+				tracker := DefaultLogoutRequestTracker(opts, sp)
+				tracker.Path = "/set"
+
+				return tracker
+			},
+			expected: "/set",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := NewMiddlewareTest(t)
+			sp := &test.Middleware.ServiceProvider
+			sp.Config = &tenantPathConfig{ServiceProviderConfig: sp.Config.(*saml.ServiceProviderConfig)}
+			tracker := tc.have(Options{URL: mustParseURL("https://15661444.ngrok.io/"), Key: test.JWTKey, Clock: testClock{}}, sp)
+
+			r := httptest.NewRequest(http.MethodGet, "https://15661444.ngrok.io/", nil)
+			r = r.WithContext(context.WithValue(r.Context(), tenantPathKey{}, "/tenant"))
+
+			w := httptest.NewRecorder()
+			index, err := tracker.TrackRequest(w, r, "id-1")
+			require.NoError(t, err)
+			require.Len(t, w.Result().Cookies(), 1)
+			assert.Equal(t, tc.expected, w.Result().Cookies()[0].Path)
+
+			r.AddCookie(w.Result().Cookies()[0])
+
+			w = httptest.NewRecorder()
+			require.NoError(t, tracker.StopTrackingRequest(w, r, index))
+			require.Len(t, w.Result().Cookies(), 1)
+			assert.Equal(t, tc.expected, w.Result().Cookies()[0].Path)
+		})
+	}
+}
+
+// tenantPathKey is the key of the path of the tenant in a context.
+type tenantPathKey struct{}
+
+// tenantPathConfig is a ServiceProviderConfig whose endpoints are under the path of the tenant in the context.
+type tenantPathConfig struct {
+	*saml.ServiceProviderConfig
+}
+
+// GetAcsURL implements saml.ServiceProviderEndpointConfigProvider.
+func (c *tenantPathConfig) GetAcsURL(ctx context.Context) url.URL {
+	return c.endpoint(ctx, "/acs")
+}
+
+// GetSloURL implements saml.ServiceProviderEndpointConfigProvider.
+func (c *tenantPathConfig) GetSloURL(ctx context.Context) url.URL {
+	return c.endpoint(ctx, "/slo")
+}
+
+func (c *tenantPathConfig) endpoint(ctx context.Context, path string) url.URL {
+	tenant, _ := ctx.Value(tenantPathKey{}).(string)
+
+	return url.URL{Scheme: "https", Host: "15661444.ngrok.io", Path: tenant + path}
 }
 
 func newIndexMismatchRequest(t *testing.T) (CookieRequestTracker, *http.Request) {

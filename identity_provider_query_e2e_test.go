@@ -122,13 +122,13 @@ func TestQueryEndToEnd(t *testing.T) {
 		assert.Len(t, response.Assertions, 0)
 	})
 
-	other := *sp
-	other.MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
-	other.AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
-	other.Key, other.Certificate = propagationServiceProviderKey(t)
-	f.entities[other.MetadataURL.String()] = other.Metadata()
+	other := *cloneSP(sp)
+	spConfig(&other).MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
+	spConfig(&other).AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
+	spConfig(&other).Key, spConfig(&other).Certificate = propagationServiceProviderKey(t)
+	f.entities[spConfig(&other).MetadataURL.String()] = other.Metadata(context.Background())
 
-	otherIssuer := &Issuer{Value: other.MetadataURL.String()}
+	otherIssuer := &Issuer{Value: spConfig(&other).MetadataURL.String()}
 
 	t.Run("another service provider cannot fetch the assertion", func(t *testing.T) {
 		request := f.assertionIDRequest(issued.ID)
@@ -141,7 +141,7 @@ func TestQueryEndToEnd(t *testing.T) {
 
 	t.Run("another service provider cannot query the NameID", func(t *testing.T) {
 		qualified := *subject.NameID
-		qualified.SPNameQualifier = sp.MetadataURL.String()
+		qualified.SPNameQualifier = spConfig(sp).MetadataURL.String()
 
 		query := f.attributeQuery()
 		query.Destination, query.Subject, query.Issuer = e.attributeService, &Subject{NameID: &qualified}, otherIssuer
@@ -157,9 +157,9 @@ func TestQueryEndToEnd(t *testing.T) {
 	})
 
 	t.Run("an unsigned query is refused", func(t *testing.T) {
-		unsigned := *sp
-		unsigned.SignatureMethod = ""
-		unsigned.SendUnsignedAuthnRequests = true
+		unsigned := *cloneSP(sp)
+		spConfig(&unsigned).SignatureMethod = ""
+		spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
 		query := f.attributeQuery()
 		query.Destination, query.Subject = e.attributeService, subject
@@ -199,7 +199,7 @@ func TestQueryEndToEnd(t *testing.T) {
 func TestSPQueriesEndToEnd(t *testing.T) {
 	e := newQueryE2E(t)
 	sp := &e.f.test.SP
-	sp.HTTPClient = e.server.Client()
+	spConfig(sp).HTTPClient = e.server.Client()
 
 	issued := e.sso(t)
 	require.True(t, issued.Subject != nil && issued.Subject.NameID != nil)
@@ -239,8 +239,8 @@ func TestSPQueriesEndToEnd(t *testing.T) {
 	})
 
 	t.Run("AuthnQuery with an encrypted NameID", func(t *testing.T) {
-		encrypting := *sp
-		encrypting.EncryptNameID = true
+		encrypting := *cloneSP(sp)
+		spConfig(&encrypting).EncryptNameID = true
 
 		result, err := encrypting.QueryAuthentications(context.Background(), nameID, "", nil)
 		require.NoError(t, err)
@@ -261,9 +261,9 @@ func TestSPQueriesEndToEnd(t *testing.T) {
 	})
 
 	t.Run("an unsigned request is refused", func(t *testing.T) {
-		unsigned := *sp
-		unsigned.Key, unsigned.SignatureMethod = nil, ""
-		unsigned.SendUnsignedAuthnRequests = true
+		unsigned := *cloneSP(sp)
+		spConfig(&unsigned).Key, spConfig(&unsigned).SignatureMethod = nil, ""
+		spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
 		_, err := unsigned.RequestAssertions(context.Background(), issued.ID)
 		require.ErrorIs(t, err, ErrReceivedStatus)
@@ -339,7 +339,7 @@ func newQueryE2E(t *testing.T) *queryE2E {
 
 	handler = idp.Handler(context.Background())
 
-	e.f.test.SP.AuthnNameIDFormat = EmailAddressNameIDFormat
+	spConfig(&e.f.test.SP).AuthnNameIDFormat = EmailAddressNameIDFormat
 	e.f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat), requested(affiliationAttributeName, uriAttrNameFormat))
 
 	res, err := http.Get(idpConfig(idp).MetadataURL.String())
@@ -353,7 +353,7 @@ func newQueryE2E(t *testing.T) *queryE2E {
 	metadata := &EntityDescriptor{}
 	require.NoError(t, xml.Unmarshal(body, metadata))
 
-	e.f.test.SP.IDPMetadata = metadata
+	spStore(&e.f.test.SP).IDPMetadata = metadata
 
 	soapLocation := func(endpoints []Endpoint) string {
 		t.Helper()
@@ -379,7 +379,7 @@ func (e *queryE2E) sso(t *testing.T) *Assertion {
 
 	sp := &e.f.test.SP
 
-	request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(HTTPPostBinding), HTTPPostBinding, HTTPPostBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), sp.GetSSOBindingLocation(context.Background(), HTTPPostBinding), HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -400,7 +400,7 @@ func (e *queryE2E) sso(t *testing.T) *Assertion {
 	responseXML, err := posted.WriteToBytes()
 	require.NoError(t, err)
 
-	assertion, err := sp.ParseXMLResponse(responseXML, []string{request.ID}, sp.AcsURL)
+	assertion, err := sp.ParseXMLResponse(context.Background(), responseXML, []string{request.ID}, spConfig(sp).AcsURL)
 	require.NoError(t, err)
 
 	return assertion
@@ -409,7 +409,7 @@ func (e *queryE2E) sso(t *testing.T) *Assertion {
 func (e *queryE2E) post(t *testing.T, sp *ServiceProvider, location string, message *etree.Element) *queryResponse {
 	t.Helper()
 
-	if sp.SignatureMethod != "" {
+	if spConfig(sp).SignatureMethod != "" {
 		message = signQueryElement(t, sp, message)
 	}
 

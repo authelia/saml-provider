@@ -48,18 +48,18 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 
 	classes := func(comparison string, refs ...string) func(*ServiceProvider) {
 		return func(sp *ServiceProvider) {
-			sp.RequestedAuthnContext = &RequestedAuthnContext{Comparison: comparison, AuthnContextClassRefs: refs}
+			spConfig(sp).RequestedAuthnContext = &RequestedAuthnContext{Comparison: comparison, AuthnContextClassRefs: refs}
 		}
 	}
 	ranked := func(comparison string, refs ...string) func(*ServiceProvider) {
 		return func(sp *ServiceProvider) {
 			classes(comparison, refs...)(sp)
-			sp.AuthnContextEnforcer = DefaultAuthnContextEnforcer{Strength: map[string]int{authnTestWeak: 1, authnTestStrong: 2}}
+			spConfig(sp).AuthnContextEnforcer = DefaultAuthnContextEnforcer{Strength: map[string]int{authnTestWeak: 1, authnTestStrong: 2}}
 		}
 	}
-	force := func(sp *ServiceProvider) { sp.ForceAuthn = new(true) }
+	force := func(sp *ServiceProvider) { spConfig(sp).ForceAuthn = new(true) }
 	maxAge := func(age time.Duration) func(*ServiceProvider) {
-		return func(sp *ServiceProvider) { sp.MaxAuthnAge = age }
+		return func(sp *ServiceProvider) { spConfig(sp).MaxAuthnAge = age }
 	}
 	all := func(configure ...func(*ServiceProvider)) func(*ServiceProvider) {
 		return func(sp *ServiceProvider) {
@@ -79,7 +79,7 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 	}{
 		"nothing requested":              {all(), []AuthnStatement{oldWeak}, nil},
 		"nothing requested or stated":    {all(), nil, nil},
-		"ForceAuthn false":               {func(sp *ServiceProvider) { sp.ForceAuthn = new(false) }, []AuthnStatement{oldWeak}, nil},
+		"ForceAuthn false":               {func(sp *ServiceProvider) { spConfig(sp).ForceAuthn = new(false) }, []AuthnStatement{oldWeak}, nil},
 		"context stated":                 {classes("exact", authnTestStrong), []AuthnStatement{oldStrong}, nil},
 		"context is the default":         {classes("", authnTestStrong), []AuthnStatement{strong}, nil},
 		"one of several contexts":        {classes("exact", authnTestStrong, authnTestWeak), []AuthnStatement{weak}, nil},
@@ -94,10 +94,10 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 		"no context listed":              {classes("exact"), []AuthnStatement{strong}, ErrAuthnContextMismatch},
 		"blank context is not a default": {classes("exact", authnTestWeak), []AuthnStatement{authnTestStatement(" ", "", 0)}, ErrAuthnContextMismatch},
 		"declaration": {func(sp *ServiceProvider) {
-			sp.RequestedAuthnContext = &RequestedAuthnContext{AuthnContextDeclRefs: []string{authnTestDecl}}
+			spConfig(sp).RequestedAuthnContext = &RequestedAuthnContext{AuthnContextDeclRefs: []string{authnTestDecl}}
 		}, []AuthnStatement{authnTestStatement("", authnTestDecl, 0)}, nil},
 		"declaration not stated": {func(sp *ServiceProvider) {
-			sp.RequestedAuthnContext = &RequestedAuthnContext{AuthnContextDeclRefs: []string{authnTestDecl}}
+			spConfig(sp).RequestedAuthnContext = &RequestedAuthnContext{AuthnContextDeclRefs: []string{authnTestDecl}}
 		}, []AuthnStatement{strong}, ErrAuthnContextMismatch},
 		"context without a statement":     {classes("exact", authnTestStrong), nil, ErrInvalidResponse},
 		"any statement will do":           {classes("exact", authnTestStrong), []AuthnStatement{weak, strong}, nil},
@@ -116,7 +116,7 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 			t.Run(name+"/"+kind, func(t *testing.T) {
 				f := newSPReplayFixture(t)
 				store := newTestReplayStore(0)
-				f.sp.ReplayStore = store
+				spStore(f.sp).ReplayStore = store
 				body := f.response(t, requestID, func(assertion *Assertion) { assertion.AuthnStatements = tc.statements })
 				tc.configure(f.sp)
 
@@ -147,14 +147,14 @@ func TestSPAsksItsAuthnContextEnforcer(t *testing.T) {
 				assertion.AuthnStatements[0].AuthnContext.AuthenticatingAuthorities = []string{"https://other.example.com"}
 			})
 
-			f.sp.RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{authnTestStrong}}
+			spConfig(f.sp).RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{authnTestStrong}}
 
 			calls := 0
-			f.sp.AuthnContextEnforcer = statementEnforcerFunc(func(serviceProvider *EntityDescriptor, requested *RequestedAuthnContext, session *Session) error {
+			spConfig(f.sp).AuthnContextEnforcer = statementEnforcerFunc(func(serviceProvider *EntityDescriptor, requested *RequestedAuthnContext, session *Session) error {
 				calls++
 
-				assert.Equal(t, serviceProvider.EntityID, f.sp.MetadataURL.String())
-				assert.True(t, requested == f.sp.RequestedAuthnContext)
+				assert.Equal(t, serviceProvider.EntityID, spConfig(f.sp).MetadataURL.String())
+				assert.True(t, requested == spConfig(f.sp).RequestedAuthnContext)
 				assert.Equal(t, session, &Session{
 					CreateTime:                testNow().Add(-time.Hour),
 					Index:                     "index",
@@ -184,7 +184,7 @@ func TestSPAsksItsAuthnContextEnforcer(t *testing.T) {
 
 func TestSPRefusesAnswerToRequestThatTheUserWeakened(t *testing.T) {
 	f := newSPReplayFixture(t)
-	f.sp.RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{authnTestStrong}}
+	spConfig(f.sp).RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{authnTestStrong}}
 
 	test := &IdentityProviderTest{IDP: *f.idp, SP: *f.sp}
 	useSession(test)

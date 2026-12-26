@@ -46,7 +46,7 @@ func TestServeECPSuccess(t *testing.T) {
 	require.NotNil(t, assertion)
 	assert.NotNil(t, assertion.Signature)
 	assert.Equal(t, assertion.Issuer.Value, test.Config().MetadataURL.String())
-	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, test.SP.MetadataURL.String())
+	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, spConfig(&test.SP).MetadataURL.String())
 
 	require.Len(t, assertion.Subject.SubjectConfirmations, 1)
 	confirmation := assertion.Subject.SubjectConfirmations[0]
@@ -58,23 +58,23 @@ func TestServeECPSuccess(t *testing.T) {
 	assert.Equal(t, confirmation.SubjectConfirmationData.Address, "192.0.2.1", "the address of the client")
 
 	assert.Equal(t, assertion.Conditions.AudienceRestrictions,
-		[]AudienceRestriction{{Audiences: []Audience{{Value: test.SP.MetadataURL.String()}}}})
+		[]AudienceRestriction{{Audiences: []Audience{{Value: spConfig(&test.SP).MetadataURL.String()}}}})
 	require.Len(t, assertion.AuthnStatements, 1)
 	assert.Equal(t, assertion.AuthnStatements[0].SessionIndex, "index-one")
 
 	require.Len(t, provider.participants, 1)
-	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, test.SP.MetadataURL.String())
+	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, spConfig(&test.SP).MetadataURL.String())
 	assert.Equal(t, provider.participants[0].SessionIndex, "index-one")
 
 	require.Len(t, provider.requests, 1)
 	assert.Equal(t, provider.requests[0].ACSEndpoint.Location, ecpTestPAOSURL)
-	assert.Equal(t, provider.requests[0].ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
+	assert.Equal(t, provider.requests[0].ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 }
 
 func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 	test.Config().WantAuthnRequestsSigned = true
 
 	w, id := serveECP(t, test, func(r *AuthnRequest) {
@@ -95,8 +95,8 @@ func TestServeECPSignedRequestIsReportedAuthenticated(t *testing.T) {
 
 func TestServeECPSignedRequestErrorIsReportedAuthenticated(t *testing.T) {
 	test, _ := ecpTestIDP(t, nil)
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 	w, id := serveECP(t, test, func(r *AuthnRequest) { r.Version = "3.0" })
 	response := assertECPStatus(t, w, id, StatusVersionMismatch, StatusRequestVersionTooHigh)
@@ -178,7 +178,7 @@ func TestServeECPEnvelopeFailures(t *testing.T) {
 	t.Run("not an AuthnRequest", func(t *testing.T) {
 		test, provider := ecpTestIDP(t, nil)
 
-		request, err := test.SP.MakeLogoutRequest(ecpTestURL, "alice")
+		request, err := test.SP.MakeLogoutRequest(context.Background(), ecpTestURL, "alice")
 		require.NoError(t, err)
 
 		w := httptest.NewRecorder()
@@ -254,12 +254,12 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 		{
 			name: "signed by another key",
 			idp: func(test *IdentityProviderTest) {
-				test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-				test.SP.SendUnsignedAuthnRequests = false
+				spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+				spConfig(&test.SP).SendUnsignedAuthnRequests = false
 				key, err := rsa.GenerateKey(rand.Reader, 2048)
 				require.NoError(t, err)
 
-				test.SP.Key = key
+				spConfig(&test.SP).Key = key
 			},
 		},
 		{
@@ -320,8 +320,8 @@ func TestServeECPTrustFailuresAreFaults(t *testing.T) {
 
 func TestServeECPInvalidSignatureIsFault(t *testing.T) {
 	test, provider := ecpTestIDP(t, nil)
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 	el := ecpAuthnRequest(t, &test.SP, nil).Element()
 	el.CreateAttr("ForceAuthn", "true")
@@ -708,7 +708,7 @@ func TestServeECPSavesAssertion(t *testing.T) {
 
 	require.NotNil(t, response.Response.Assertion)
 	require.Equal(t, store.saved, []string{response.Response.Assertion.ID})
-	assert.Equal(t, store.assertions[store.saved[0]].ServiceProvider, test.SP.MetadataURL.String())
+	assert.Equal(t, store.assertions[store.saved[0]].ServiceProvider, spConfig(&test.SP).MetadataURL.String())
 	assert.False(t, store.assertions[store.saved[0]].Encrypted, "it was sent in plaintext")
 
 	w, id := serveECP(t, test, func(r *AuthnRequest) {
@@ -821,7 +821,7 @@ func (p *ecpSessionProvider) SessionParticipants(context.Context, *Session) ([]S
 }
 
 func ecpTestMetadata(sp *ServiceProvider) *EntityDescriptor {
-	metadata := sp.Metadata()
+	metadata := sp.Metadata(context.Background())
 	descriptor := &metadata.SPSSODescriptors[0]
 
 	descriptor.KeyDescriptors = filterKeyDescriptors(descriptor.KeyDescriptors, "signing")
@@ -850,14 +850,14 @@ func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProvider
 	t.Helper()
 
 	test := signatureTestIDP(t)
-	test.SP.SignatureMethod = ""
-	test.SP.SendUnsignedAuthnRequests = true
+	spConfig(&test.SP).SignatureMethod = ""
+	spConfig(&test.SP).SendUnsignedAuthnRequests = true
 	test.Config().ECPURL = mustParseURL(ecpTestURL)
 	test.Config().Observer = logObserver(io.Discard)
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			if serviceProviderID != test.SP.MetadataURL.String() {
+			if serviceProviderID != spConfig(&test.SP).MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
 
@@ -886,10 +886,10 @@ func ecpTestIDP(t *testing.T, mutate func(*EntityDescriptor)) (*IdentityProvider
 func ecpAuthnRequest(t *testing.T, sp *ServiceProvider, mutate func(*AuthnRequest)) *AuthnRequest {
 	t.Helper()
 
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
-	request, err := unsigned.MakeAuthenticationRequest("", SOAPBinding, PAOSBinding)
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), "", SOAPBinding, PAOSBinding)
 	require.NoError(t, err)
 
 	request.AssertionConsumerServiceURL = ecpTestPAOSURL
@@ -898,8 +898,8 @@ func ecpAuthnRequest(t *testing.T, sp *ServiceProvider, mutate func(*AuthnReques
 		mutate(request)
 	}
 
-	if sp.SignatureMethod != "" {
-		require.NoError(t, sp.SignAuthnRequest(request))
+	if spConfig(sp).SignatureMethod != "" {
+		require.NoError(t, sp.SignAuthnRequest(context.Background(), request))
 	}
 
 	return request

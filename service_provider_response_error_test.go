@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -52,21 +53,21 @@ func TestResponseErrorsCanBeToldApart(t *testing.T) {
 		"audience":                      {setResponseText("./Assertion/Conditions/AudienceRestriction/Audience", "https://other.example.com"), ErrAudienceMismatch},
 		"no audience restriction":       {removeFromResponse("./Assertion/Conditions/AudienceRestriction"), ErrAudienceMismatch},
 		"ValidateAudienceRestriction": {func(sp *ServiceProvider, _ *etree.Element) {
-			sp.ValidateAudienceRestriction = func(*Assertion) error { return errCustomValidation }
+			spConfig(sp).ValidateAudienceRestriction = func(*Assertion) error { return errCustomValidation }
 		}, ErrAudienceMismatch},
 		"ValidateRequestID": {func(sp *ServiceProvider, _ *etree.Element) {
-			sp.ValidateRequestID = func(Response, []string) error { return errCustomValidation }
+			spConfig(sp).ValidateRequestID = func(Response, []string) error { return errCustomValidation }
 		}, ErrInResponseToMismatch},
-		"metadata": {func(sp *ServiceProvider, _ *etree.Element) { sp.IDPMetadata = nil }, ErrServerError},
+		"metadata": {func(sp *ServiceProvider, _ *etree.Element) { spStore(sp).IDPMetadata = nil }, ErrServerError},
 		"signature policy": {func(sp *ServiceProvider, _ *etree.Element) {
-			sp.SignatureMethods = []string{"unknown"}
+			spConfig(sp).SignatureMethods = []string{"unknown"}
 		}, ErrServerError},
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, response := responseOfUnsignedAssertion(t)
 			tc.change(&test.SP, response)
 
-			_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			requireOnlyResponseError(t, err, tc.expected)
 
 			if strings.HasPrefix(name, "Validate") {
@@ -84,7 +85,7 @@ func TestResponseErrorOfSeveralConfirmationsMatchesEach(t *testing.T) {
 	setResponse(confirmation+"[1]/SubjectConfirmationData", "Recipient", "https://other.example.com/acs")(&test.SP, response)
 	setResponse(confirmation+"[2]/SubjectConfirmationData", "NotOnOrAfter", testInstant(-24*time.Hour))(&test.SP, response)
 
-	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.ErrorIs(t, err, ErrDestinationMismatch)
 	require.ErrorIs(t, err, ErrResponseExpired)
 	assert.Contains(t, privateError(err).Error(), "; ")
@@ -94,7 +95,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 	parse := func(t *testing.T, sp *ServiceProvider, response *etree.Element) error {
 		t.Helper()
 
-		_, err := sp.ParseXMLResponse(receivedXML(t, response), []string{"id-request"}, sp.AcsURL)
+		_, err := sp.ParseXMLResponse(context.Background(), receivedXML(t, response), []string{"id-request"}, spConfig(sp).AcsURL)
 
 		return err
 	}
@@ -122,7 +123,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 
 	t.Run("SignatureVerifier", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
-		test.SP.SignatureVerifier = recordingVerifier{}
+		spConfig(&test.SP).SignatureVerifier = recordingVerifier{}
 		signed := signedByIDP(t, &test.IDP, response)
 		signed.CreateAttr("Consent", "urn:example:consent")
 
@@ -141,7 +142,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 	t.Run("another certificate than the fingerprint", func(t *testing.T) {
 		test, response := responseOfUnsignedAssertion(t)
 		fingerprint, algorithm := dsigFingerprintForTest(test.Certificate), dsig.SHA256DigestMethod
-		test.SP.IDPCertificateFingerprint, test.SP.IDPCertificateFingerprintAlgorithm = &fingerprint, &algorithm
+		spConfig(&test.SP).IDPCertificateFingerprint, spConfig(&test.SP).IDPCertificateFingerprintAlgorithm = &fingerprint, &algorithm
 
 		other := *cloneIDP(&test.IDP)
 		idpConfig(&other).SigningKeys[0].Signer, idpConfig(&other).SigningKeys[0].Certificate = negotiationKey()
@@ -174,7 +175,7 @@ func TestResponseErrorOfASignature(t *testing.T) {
 
 func TestResponseErrorOfACertificateOutsideItsValidityPeriod(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
-	test.SP.IgnoreSigningCertificateValidityPeriod = false
+	spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = false
 	key, now := test.Config().SigningKeys[0].Signer, testNow()
 	expired := certificateOfKey(t, key, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	current := certificateOfKey(t, newRSAKey(t), now.Add(-time.Hour), now.Add(time.Hour))
@@ -182,7 +183,7 @@ func TestResponseErrorOfACertificateOutsideItsValidityPeriod(t *testing.T) {
 	signed := signedByIDP(t, &test.IDP, response)
 
 	parse := func(message *etree.Element) error {
-		_, err := test.SP.ParseXMLResponse(receivedXML(t, message), []string{"id-request"}, test.SP.AcsURL)
+		_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, message), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 		return err
 	}
@@ -190,12 +191,12 @@ func TestResponseErrorOfACertificateOutsideItsValidityPeriod(t *testing.T) {
 	useIdentityProviderKeys(&test.SP, expired)
 	requireOnlyResponseError(t, parse(signed), ErrInvalidSignature, ErrCertificateNotCurrent)
 
-	test.SP.SignatureVerifier = recordingVerifier{}
+	spConfig(&test.SP).SignatureVerifier = recordingVerifier{}
 
 	requireOnlyResponseError(t, parse(signed), ErrInvalidSignature)
 	require.ErrorContains(t, errors.Unwrap(parse(signed)), "Cert is not valid at this time")
 
-	test.SP.SignatureVerifier = nil
+	spConfig(&test.SP).SignatureVerifier = nil
 
 	useIdentityProviderKeys(&test.SP, current, expired)
 	requireOnlyResponseError(t, parse(signed), ErrInvalidSignature, ErrCertificateNotCurrent)
@@ -211,13 +212,13 @@ func TestResponseErrorOfACertificateOutsideItsValidityPeriod(t *testing.T) {
 func TestResponseErrorOfDecryption(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
 	body := spEncryptedResponse(t, test, req)
-	test.SP.Key = encryptionTestKeys()[0]
+	spConfig(&test.SP).Key = encryptionTestKeys()[0]
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	requireOnlyResponseError(t, err, ErrDecryptionFailed)
 
-	test.SP.ContentEncryptionMethods = []string{"unknown"}
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	spConfig(&test.SP).ContentEncryptionMethods = []string{"unknown"}
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	requireOnlyResponseError(t, err, ErrServerError)
 }
 
@@ -225,10 +226,10 @@ func TestResponseErrorOfAReplay(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
 	body := receivedXML(t, signedByIDP(t, &test.IDP, response))
 
-	_, err := test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
 
-	_, err = test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	requireOnlyResponseError(t, err, ErrReplayed)
 }
 
@@ -241,7 +242,7 @@ func TestResponseErrorOfAMessageThatIsNotRead(t *testing.T) {
 		"no element": base64.StdEncoding.EncodeToString([]byte("<!-- -->")),
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := postForm(test.SP.AcsURL.String(), url.Values{"SAMLResponse": {message}})
+			r := postForm(spConfig(&test.SP).AcsURL.String(), url.Values{"SAMLResponse": {message}})
 			require.NoError(t, r.ParseForm())
 
 			_, err := test.SP.ParseResponse(r, []string{"id-request"})
@@ -251,7 +252,7 @@ func TestResponseErrorOfAMessageThatIsNotRead(t *testing.T) {
 				buf, err := base64.StdEncoding.DecodeString(message)
 				require.NoError(t, err)
 
-				_, err = test.SP.ParseXMLArtifactResponse(buf, []string{"id-request"}, "id-artifact", test.SP.AcsURL)
+				_, err = test.SP.ParseXMLArtifactResponse(context.Background(), buf, []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
 				requireOnlyResponseError(t, err, ErrMalformedRequest)
 			}
 		})
@@ -281,16 +282,16 @@ func TestResponseErrorOfAnArtifact(t *testing.T) {
 		"another issuer": {func(*ServiceProvider) string {
 			return artifactFor(&EntityDescriptor{EntityID: "https://other.example.com"}, 0, 1)
 		}, nil, ErrIssuerMismatch},
-		"unknown endpoint": {func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 1, 1) }, nil, ErrArtifactResolution},
-		"plain http":       {func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 4, 1) }, nil, ErrArtifactResolution},
-		"not reached":      {func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 7, 1) }, answer(0, errCustomValidation), ErrArtifactResolution},
-		"HTTP status":      {func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 7, 1) }, answer(http.StatusNotFound, nil), ErrArtifactResolution},
-		"empty answer":     {func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 7, 1) }, answer(http.StatusOK, nil), ErrMalformedRequest},
+		"unknown endpoint": {func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 1, 1) }, nil, ErrArtifactResolution},
+		"plain http":       {func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 4, 1) }, nil, ErrArtifactResolution},
+		"not reached":      {func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(0, errCustomValidation), ErrArtifactResolution},
+		"HTTP status":      {func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(http.StatusNotFound, nil), ErrArtifactResolution},
+		"empty answer":     {func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 7, 1) }, answer(http.StatusOK, nil), ErrMalformedRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sp, _ := artifactSP(t)
 			if tc.answer != nil {
-				sp.HTTPClient = &http.Client{Transport: tc.answer}
+				spConfig(sp).HTTPClient = &http.Client{Transport: tc.answer}
 			}
 
 			_, err := resolveArtifact(t, sp, tc.artifact(sp))
@@ -322,7 +323,7 @@ func TestResponseErrorOfAnArtifactResponse(t *testing.T) {
 			artifactResponse := artifactResponseOf(response)
 			tc.change(&test.SP, artifactResponse)
 
-			_, err := test.SP.ParseXMLArtifactResponse(soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact", test.SP.AcsURL)
+			_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
 			requireOnlyResponseError(t, err, tc.expected)
 		})
 	}
@@ -349,7 +350,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 		}, []*StatusError{ErrDestinationMismatch}},
 		"another request": {func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
-			f.setMessageInResponseTo(t, f.sp.SloURL.String(), ` InResponseTo="id-other"`)
+			f.setMessageInResponseTo(t, spConfig(&f.sp).SloURL.String(), ` InResponseTo="id-other"`)
 
 			return f.signed(t, "")
 		}, []*StatusError{ErrInResponseToMismatch}},
@@ -378,7 +379,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 		"expired certificate": {func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 
-			f.sp.IgnoreSigningCertificateValidityPeriod = false
+			spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
 			now := testNow()
 			useIdentityProviderKeys(&f.sp, certificateOfKey(t, f.key, now.Add(-2*time.Hour), now.Add(-time.Hour)))
 
@@ -387,7 +388,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 		"another key than that of an expired certificate": {func(t *testing.T, f *logoutResponseFixture) string {
 			t.Helper()
 
-			f.sp.IgnoreSigningCertificateValidityPeriod = false
+			spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
 			now := testNow()
 			useIdentityProviderKeys(&f.sp, certificateOfKey(t, f.key, now.Add(-2*time.Hour), now.Add(-time.Hour)))
 			f.key = newRSAKey(t)
@@ -398,7 +399,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 			t.Helper()
 
 			query := f.signed(t, "")
-			f.sp.IDPMetadata = nil
+			spStore(&f.sp).IDPMetadata = nil
 
 			return query
 		}, []*StatusError{ErrServerError}},
@@ -407,7 +408,7 @@ func TestLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 			f := newLogoutResponseFixture(t)
 			query := tc.query(t, f)
 
-			r := httptest.NewRequest(http.MethodGet, f.sp.SloURL.String()+"?"+query, nil)
+			r := httptest.NewRequest(http.MethodGet, spConfig(&f.sp).SloURL.String()+"?"+query, nil)
 			requireOnlyResponseError(t, f.sp.ValidateLogoutResponseRequest(r, []string{"id-request"}), tc.expected...)
 		})
 	}
@@ -427,13 +428,13 @@ func TestPostedLogoutResponseErrorsCanBeToldApart(t *testing.T) {
 		"another request": {signedLogoutResponseForm(t, f, "id-other"), ErrInResponseToMismatch},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := postForm(f.sp.SloURL.String(), url.Values{"SAMLResponse": {tc.message}})
+			r := postForm(spConfig(&f.sp).SloURL.String(), url.Values{"SAMLResponse": {tc.message}})
 			requireOnlyResponseError(t, f.sp.ValidateLogoutResponseRequest(r, []string{"id-request"}), tc.expected)
 		})
 	}
 
 	t.Run("unreadable form", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, f.sp.SloURL.String(), strings.NewReader("SAMLResponse=%zz"))
+		r := httptest.NewRequest(http.MethodPost, spConfig(&f.sp).SloURL.String(), strings.NewReader("SAMLResponse=%zz"))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		requireOnlyResponseError(t, f.sp.ValidateLogoutResponseRequest(r, []string{"id-request"}), ErrMalformedRequest)
 	})

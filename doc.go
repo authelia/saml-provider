@@ -66,6 +66,28 @@
 //  5. The middleware validates the response, issues a session cookie, and redirects the browser to the original URL.
 //  6. This time there is a valid session, and the page is served.
 //
+// # Service Provider Configuration
+//
+// A [ServiceProvider] has a Store, a [ServiceProviderStorage], for the metadata of the identity provider and what it
+// records, and a Config, a [ServiceProviderConfigurator], for its settings, like an [IdentityProvider]. It asks both
+// with the [context.Context] that each of its methods takes first, or that of the *[http.Request] it is given.
+// [ServiceProviderStore] and [ServiceProviderConfig] are the implementations with a field for each store and setting,
+// as the example of [NewServiceProvider] shows.
+//
+// Settings that differ by context: embed a ServiceProviderConfig or ServiceProviderStore and replace the methods that
+// differ, such as [ServiceProviderConfig.GetEntityID]. Each is composed of a small interface for each part, such as
+// [ServiceProviderEndpointConfigProvider]. The same context must always get the same answer. A storage whose
+// GetIdentityProviderMetadata depends on the context serves an identity provider for each, with the settings that the
+// configuration returns for that context.
+//
+// Settings against the specifications: those that give up something a specification requires or recommends, for an
+// identity provider that can't be changed, are the [ServiceProviderCompatibilityConfigProvider], and are all off by
+// default.
+//
+// Default stores: the replay stores that are used when none is set belong to the ServiceProviderStore, so every
+// ServiceProvider made with one store shares them. A storage that returns no [ReplayStore] has every assertion and
+// artifact refused.
+//
 // # Identity Provider Configuration
 //
 // An [IdentityProvider] has a Store, an [IdentityProviderStorage], for what it looks up and records, and a Config, an
@@ -751,12 +773,12 @@
 // which defaults to MaxIssueDelay and sets both the [Conditions] and the bearer [SubjectConfirmationData] NotOnOrAfter.
 // It is independent of [IdentityProviderConfig.MaxAuthnRequestAge], the oldest [AuthnRequest] accepted, which also
 // defaults to MaxIssueDelay. A [LogoutRequest] older than MaxIssueDelay is refused, and so is one that is past its
-// NotOnOrAfter. MaxIssueDelay is a setting of [IdentityProviderConfig] and of [ServiceProvider] each, and defaults to
+// NotOnOrAfter. MaxIssueDelay is a setting of [IdentityProviderConfig] and of [ServiceProviderConfig] each, and defaults to
 // [DefaultMaxIssueDelay], 90 seconds.
 //
 // # Identity Provider: Clock
 //
-// [Clock], a setting of [IdentityProviderConfig] and of [ServiceProvider] each, gives the time of what the provider
+// [Clock], a setting of [IdentityProviderConfig] and of [ServiceProviderConfig] each, gives the time of what the provider
 // issues and the time at which what it receives must be valid, the certificates of signatures included. It defaults to
 // the clock of the system. [FixedClock] is a Clock that stands still, for tests and to verify a message as of a given
 // time. The replay and artifact stores that a provider makes for itself follow its Clock, but a store that is set on it
@@ -767,7 +789,7 @@
 //
 // # Identity Provider: Clock skew
 //
-// MaxClockSkew, a setting of [IdentityProviderConfig] and of [ServiceProvider] each, is how far the clock of another
+// MaxClockSkew, a setting of [IdentityProviderConfig] and of [ServiceProviderConfig] each, is how far the clock of another
 // party may be behind or ahead, and is allowed for in the same way wherever a time that another party stated is
 // checked, by the IdP and by the SP (SAML2Int SDP-G01). A time is valid from MaxClockSkew before its NotBefore,
 // inclusive, until MaxClockSkew after its NotOnOrAfter, exclusive. An IssueInstant with a maximum age is the validity
@@ -1274,7 +1296,7 @@
 // identifier that isn't supported is a configuration error, which refuses every signed message. [MetadataVerifier] has
 // the same two fields, with the same default, for the signature of metadata. An empty SignatureMethods also means
 // ML-DSA for an SP that registered such a key (see Identity Provider: ML-DSA signatures). The lists don't restrict the
-// SignatureMethods of a [SigningKey], which are what the IdP signs with. A [ServiceProvider] has SignatureMethods and
+// SignatureMethods of a [SigningKey], which are what the IdP signs with. A [ServiceProviderConfig] has SignatureMethods and
 // DigestMethods of its own, with the same default, so it accepts SHA-1 from an IdP only when both list it.
 //
 // To accept SHA-1 from one SP only, replace GetSignatureMethods and GetDigestMethods of the
@@ -1319,13 +1341,13 @@
 // Profile treats a certificate in metadata only as a container for a key, which may be expired (§2.5.1), and doesn't
 // allow a consumer to use anything else in it (§2.6.1).
 //
-// Set IgnoreSigningCertificateValidityPeriod of the [IdentityProviderConfig], the [ServiceProvider] or samlsp.Options
+// Set IgnoreSigningCertificateValidityPeriod of the [IdentityProviderConfig], the [ServiceProviderConfig] or samlsp.Options
 // to follow the profile. The signature must still be made with a trusted key. On the SP it also applies to the
 // certificate of IDPCertificate or IDPCertificateFingerprint.
 //
 // A key is then trusted for as long as it is in the metadata, so refresh the metadata, or have it carry a validUntil,
 // so that a key which was withdrawn stops being trusted. The validUntil is still enforced, unless
-// [ServiceProvider.AllowExpiredIDPMetadata] is also set: then only replacing the metadata withdraws a key.
+// [ServiceProviderConfig.AllowExpiredIDPMetadata] is also set: then only replacing the metadata withdraws a key.
 //
 // The certificate whose validity period counts is the trusted one, never the one in the signature, which may be another
 // for the same key. With IDPCertificateFingerprint an XML signature must hold the certificate with that fingerprint, so
@@ -1515,8 +1537,8 @@
 // HTTP-POST-SimpleSign bindings. To accept both from every SP, set [IdentityProviderConfig.AcceptDERSignatures]. To
 // accept DER from one SP only, wrap the [IdentityProviderConfig] in a type of your own whose GetAcceptDERSignatures
 // returns true if [ServiceProviderFromContext] is that SP. It applies to an XML signature and to one of either of those
-// bindings, but not to a [MetadataVerifier], which only accepts r||s. A [ServiceProvider] has a setting of its own,
-// [ServiceProvider.AcceptDERSignatures].
+// bindings, but not to a [MetadataVerifier], which only accepts r||s. A [ServiceProviderConfig] has a setting of its own,
+// [ServiceProviderConfig.AcceptDERSignatures].
 //
 // # Identity Provider: SP signing key policy
 //
@@ -1637,7 +1659,7 @@
 // a LogoutResponse.
 //
 // A LogoutResponse on the front channel must be signed, as nothing else there authenticates the IdP (SAMLProf §4.4.4.2).
-// [ServiceProvider.AllowUnsignedLogoutResponse] accepts one that isn't, for an IdP that can't be made to sign it.
+// [ServiceProviderConfig.AllowUnsignedLogoutResponse] accepts one that isn't, for an IdP that can't be made to sign it.
 //
 // Logout messages are signed whenever the SP has a Key, also if SignatureMethod is empty.
 //
@@ -1667,7 +1689,7 @@
 // fields. samlsp uses it for an IdP that has neither HTTP Redirect nor HTTP POST, or for an [AuthnRequest] if
 // Middleware.Binding is set to it.
 //
-// An AuthnRequest is signed whenever the SP has a Key, unless [ServiceProvider.SendUnsignedAuthnRequests] is set (see
+// An AuthnRequest is signed whenever the SP has a Key, unless [ServiceProviderConfig.SendUnsignedAuthnRequests] is set (see
 // "Signed requests" below). Otherwise it is still sent to the endpoint of this binding, with no SigAlg or Signature field.
 // Logout messages are signed whenever the SP has a Key.
 //
@@ -1711,11 +1733,11 @@
 //
 // An artifact is resolved at the SOAP ArtifactResolutionService whose index is its EndpointIndex (SAMLBind §3.6.4.2).
 // It is refused without contacting the IdP if it isn't of type 0x0004, if no such endpoint is in the metadata, or if
-// its SourceID isn't the SHA-1 of the entity ID of the IdP. Set [ServiceProvider.IDPArtifactSourceID] for an IdP that
+// its SourceID isn't the SHA-1 of the entity ID of the IdP. Set [ServiceProviderConfig.IDPArtifactSourceID] for an IdP that
 // chose another SourceID.
 //
 // Each artifact is resolved once, even if that fails (SAMLBind §3.6.5.2). It is recorded in
-// [ServiceProvider.ReplayStore], or in an in-memory store of its own if none is set. Anyone can make up an artifact, so
+// [ServiceProviderStore.ReplayStore], or in an in-memory store of its own if none is set. Anyone can make up an artifact, so
 // a [ReplayStore] that is set needs room for them.
 //
 // The endpoint must be https, or http on a loopback host, unless AllowInsecureArtifactResolution is set.
@@ -1728,28 +1750,29 @@
 //
 // # Service Provider: ForceAuthn and RequestedAuthnContext
 //
-// [ServiceProvider.ForceAuthn] and [ServiceProvider.RequestedAuthnContext] are sent with every [AuthnRequest], and every
+// [ServiceProviderConfig.ForceAuthn] and [ServiceProviderConfig.RequestedAuthnContext] are sent with every [AuthnRequest], and every
 // assertion is held to them, also an unsolicited one. The user delivers the request, and can take them out of it unless
 // the IdP requires it to be signed, so that the IdP was asked is no reason to rely on the answer.
 //
 // At least one [AuthnStatement] of the assertion must satisfy RequestedAuthnContext, or it is refused with
-// ErrAuthnContextMismatch. [ServiceProvider.AuthnContextEnforcer] decides, and defaults to a
+// ErrAuthnContextMismatch. [ServiceProviderConfig.AuthnContextEnforcer] decides, and defaults to a
 // [DefaultAuthnContextEnforcer], which compares as that of an IdP does: the minimum and better comparisons need its
 // Strength to accept a stronger context than those listed, and better accepts nothing without it. An IdP that states
 // another context than the one it was asked for needs an enforcer that accepts it.
 //
-// The AuthnInstant of the same statement must be no older than [ServiceProvider.MaxAuthnAge], or the assertion is refused
+// The AuthnInstant of the same statement must be no older than [ServiceProviderConfig.MaxAuthnAge], or the assertion is refused
 // with ErrAuthnTooOld. With ForceAuthn it defaults to MaxIssueDelay, and otherwise to no limit. MaxClockSkew is allowed on
 // top of it, so a login that is only minutes old may still be accepted with ForceAuthn.
 //
-// They are settings of the [ServiceProvider]: what an application changes in a single AuthnRequest is not checked, and it
+// They are settings of the [ServiceProviderConfig]: what an application changes in a single AuthnRequest is not checked, and it
 // must check the AuthnStatements of the assertion itself, or parse the response with a ServiceProvider that has the same
 // settings. samlsp.Options has all four.
 //
 // # Service Provider: Scoping and ProxyRestriction
 //
-// [ServiceProvider.Scoping] is sent with every [AuthnRequest], under its signature when it is signed. samlsp.Options
-// has no setting for it; set it on Middleware.ServiceProvider. A [ProxyRestriction] of an assertion is returned in
+// [ServiceProviderConfig.Scoping] is sent with every [AuthnRequest], under its signature when it is signed. samlsp.Options
+// has no setting for it; set it on the ServiceProviderConfig of Middleware.ServiceProvider. A [ProxyRestriction] of an
+// assertion is returned in
 // Assertion.Conditions.ProxyRestriction and nothing more: it never makes an assertion invalid (SAMLCore §2.5.1.6), and
 // an application that issues assertions of its own on the basis of one must honour it itself.
 //
@@ -1767,11 +1790,12 @@
 //
 // # Service Provider: Replay detection
 //
-// The ID of every assertion that is accepted is recorded in [ServiceProvider.ReplayStore] until the assertion expires,
+// The ID of every assertion that is accepted is recorded in [ServiceProviderStore.ReplayStore] until the assertion expires,
 // and the same assertion presented again is refused with an error that matches [ErrReplayed] (SAMLProf §4.1.4.5), on
 // any binding and whether or not the response is solicited. A user who reloads the page that posted the response must
-// therefore log in again. The default store is a bounded [MemoryReplayStore] that is private to the [ServiceProvider],
-// so an SP which runs as several instances, or which makes a ServiceProvider for each request, must set a [ReplayStore]
+// therefore log in again. The default store is a bounded [MemoryReplayStore] that is private to the
+// [ServiceProviderStore], so an SP which runs as several instances, or which makes a ServiceProviderStore for each
+// request, must set a [ReplayStore]
 // they share, with samlsp.Options.ReplayStore for the middleware, and the same MaxClockSkew on each. If the store fails
 // or is full the assertion is refused. Artifacts are recorded too, see Service Provider: HTTP Artifact.
 //
@@ -1783,7 +1807,7 @@
 //
 // # Service Provider: Signed requests
 //
-// An AuthnRequest is signed whenever [ServiceProvider] has a Key, as SAMLCore §3.4.1 recommends, with the default
+// An AuthnRequest is signed whenever [ServiceProviderConfig] has a Key, as SAMLCore §3.4.1 recommends, with the default
 // algorithm for the key or the SignatureMethod that is set. The IdP must have the certificate, which the metadata lists.
 //
 // Without a SignatureMethod every message is signed with the first alg:SigningMethod in the metadata of the IdP that Key
@@ -1792,12 +1816,12 @@
 // those of the entity. If the IdP lists none that can be used the default for the key is. SHA-1 is only used if it is the
 // SignatureMethod.
 //
-// [ServiceProvider.SendUnsignedAuthnRequests] sends requests without one.
+// [ServiceProviderConfig.SendUnsignedAuthnRequests] sends requests without one.
 //
 // # Service Provider: ECDSA signatures
 //
 // Only the r||s form that XML Signature 1.1 §6.4.3 requires is accepted. For an IdP that writes DER instead, set
-// [ServiceProvider.AcceptDERSignatures], which accepts both.
+// [ServiceProviderConfig.AcceptDERSignatures], which accepts both.
 //
 // # Service Provider: Decrypt EncryptedAssertion
 //
@@ -1808,13 +1832,13 @@
 // GCM first, and both key transport algorithms.
 //
 // 3DES and RSA PKCS#1 v1.5 key transport, which SAMLConformance §4.2 requires implementations to have, are refused unless
-// [ServiceProvider.ContentEncryptionMethods] and [ServiceProvider.KeyTransportMethods] list them, as both are weak. They
+// [ServiceProviderConfig.ContentEncryptionMethods] and [ServiceProviderConfig.KeyTransportMethods] list them, as both are weak. They
 // are then last in the metadata, and are only decrypted when a signature that verified covers the ciphertext. Read the
 // warnings of the fields first. The IdP never encrypts with either.
 //
 // # Service Provider: Encryption key and its rollover
 //
-// [ServiceProvider.EncryptionCertificate] and EncryptionKey (samlsp.Options has both) are the key pair that the IdP
+// [ServiceProviderConfig.EncryptionCertificate] and EncryptionKey (samlsp.Options has both) are the key pair that the IdP
 // encrypts to, which the metadata publishes with use="encryption". Key then only signs, so it can be an ECDSA key or
 // one in an HSM that can't decrypt. The key is an RSA key of at least 2048 bits and any [crypto.Decrypter]; elliptic
 // curve keys are not supported, unlike in the IdP. When they are not set, Certificate and Key are used if Key is a
@@ -1832,16 +1856,16 @@
 // there may be one for each of several recipients (errata E43). Up to four are tried, those whose Recipient is the SP
 // first. An EncryptedID must hold a [NameID]. A Subject or SubjectConfirmation with a BaseID, or with more than one
 // identifier, is refused. One with no identifier is accepted (SAMLCore §2.4.1), and its NameID is then nil. Set
-// [ServiceProvider.EncryptNameID], or samlsp.Options.EncryptNameID, to request the encrypted format and to send the
+// [ServiceProviderConfig.EncryptNameID], or samlsp.Options.EncryptNameID, to request the encrypted format and to send the
 // NameID of a [LogoutRequest] as an EncryptedID, encrypted to the IdP's encryption key with the algorithms its
 // [EncryptionMethod] elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. AuthnNameIDFormat is then only
 // listed in metadata. An assertion that answers a request and has no EncryptedID is refused, unless
-// [ServiceProvider.AllowPlaintextNameID] is set. [ServiceProvider.DecryptNameID] decrypts the EncryptedID of a LogoutRequest, which
+// [ServiceProviderConfig.AllowPlaintextNameID] is set. [ServiceProvider.DecryptNameID] decrypts the EncryptedID of a LogoutRequest, which
 // HandleLogoutRequest does itself.
 //
 // # Service Provider: Requesting the endpoint by index
 //
-// Set RequestAcsByIndex on the [ServiceProvider] or samlsp.Options to send an AssertionConsumerServiceIndex instead of
+// Set RequestAcsByIndex on the [ServiceProviderConfig] or samlsp.Options to send an AssertionConsumerServiceIndex instead of
 // an AssertionConsumerServiceURL and a ProtocolBinding (SAMLCore §3.4.1). The index is that of the response's binding
 // in the SP's metadata, which the IdP must have.
 //
@@ -1891,12 +1915,12 @@
 // other the error wraps [ErrInsecureEndpoint]. AllowInsecureIdentityProviderEndpoints allows any http URL, only for testing.
 //
 // Metadata that refreshes itself: [IdentityProviderMetadataResolver] loads the metadata from a URL or a File and keeps
-// it fresh, for [ServiceProvider.IDPMetadataProvider] or the field of the same name of samlsp.Options, as the example
+// it fresh, for [ServiceProviderStore.IDPMetadataProvider] or the field of the same name of samlsp.Options, as the example
 // of [NewIdentityProviderMetadataResolver] shows.
 //
 // The lifecycle, the schedule, the conditional requests, the bounds and what happens when a refresh fails are those of
 // [ServiceProviderMetadataResolver], except that metadata is kept after it has expired, for AllowExpiredIDPMetadata.
-// [ServiceProvider.CurrentIDPMetadata] returns the metadata that is used at the time; [ServiceProvider.IDPMetadata] is
+// [ServiceProvider.CurrentIDPMetadata] returns the metadata that is used at the time; [ServiceProviderStore.IDPMetadata] is
 // not set by the resolver. Each message is made or validated with one version of the metadata, also if it is refreshed
 // meanwhile. The errors and the [Status] of a resolver leave out the password of a URL that has one.
 //
@@ -1911,7 +1935,7 @@
 // precludes signing (SAMLBind §3.4.3, §3.5.3 and §3.6.3.1).
 //
 // A request of the service provider or an IdP-initiated response with a longer RelayState is refused, with an error
-// that matches [ErrRelayStateTooLong] or with 400 Bad Request. Set [ServiceProvider.AllowLongRelayState],
+// that matches [ErrRelayStateTooLong] or with 400 Bad Request. Set [ServiceProviderConfig.AllowLongRelayState],
 // [IdentityProviderConfig.AllowLongRelayState] or the AllowLongRelayState option of the samlsp middleware to send it
 // anyway, such as for a deep link to a peer that is known to accept it. A response always returns the RelayState of its
 // request unchanged, whatever its length. [AuthnRequest.Post] and [LogoutRequest.Post] return no error, so check the

@@ -709,7 +709,7 @@ func TestPersistentNameIDEncrypted(t *testing.T) {
 	assert.NotNil(t, sent.FindElement("./Subject/EncryptedID"))
 	assert.False(t, strings.Contains(elementToString(sent.FindElement("./Subject")), want.Value))
 
-	assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
 	assert.Equal(t, *assertion.Subject.NameID, *want)
@@ -730,7 +730,7 @@ func TestPersistentNameIDLogoutMatchesSession(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil)
 	logout := func(nameID NameID) error {
-		req := &IdpLogoutRequest{IDP: &test.IDP, ServiceProviderMetadata: test.SP.Metadata(), Request: LogoutRequest{NameID: &nameID}}
+		req := &IdpLogoutRequest{IDP: &test.IDP, ServiceProviderMetadata: test.SP.Metadata(context.Background()), Request: LogoutRequest{NameID: &nameID}}
 
 		return req.MatchesSession(r, session)
 	}
@@ -915,7 +915,7 @@ func TestManagedPersistentNameIDManagementAffiliation(t *testing.T) {
 func TestManagedPersistentNameIDMapping(t *testing.T) {
 	allow := true
 	target := func(f *nameIDMappingFixture) *string {
-		id := f.b.MetadataURL.String()
+		id := spConfig(f.b).MetadataURL.String()
 
 		return &id
 	}
@@ -934,24 +934,24 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 		}})
 		checkStatus(t, result.Response.Status, StatusSuccess, "")
 
-		mapped, err := f.b.DecryptNameID(reparse(t, result.Element.FindElement("./EncryptedID")))
+		mapped, err := f.b.DecryptNameID(context.Background(), reparse(t, result.Element.FindElement("./EncryptedID")))
 		require.NoError(t, err)
 
-		want, err := provider.NameID(context.Background(), nil, persistentRequest(f.b.MetadataURL.String(), false, f.test.Store().PersistentNameIDStore), &Session{UserName: "alice"})
+		want, err := provider.NameID(context.Background(), nil, persistentRequest(spConfig(f.b).MetadataURL.String(), false, f.test.Store().PersistentNameIDStore), &Session{UserName: "alice"})
 		require.NoError(t, err)
 		assert.Equal(t, mapped, want)
 		assert.True(t, mapped.Value != issued.Value)
 
 		require.NoError(t, provider.SetSPProvidedID(context.Background(), nil, &IdpManageNameIDRequest{
 			IDP:                     &f.test.IDP,
-			ServiceProviderMetadata: f.b.Metadata(),
+			ServiceProviderMetadata: f.b.Metadata(context.Background()),
 			Request:                 ManageNameIDRequest{NameID: mapped},
 		}, "b-alias"))
 
 		result = f.send(t, nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) { request.NameID = issued }})
 		checkStatus(t, result.Response.Status, StatusSuccess, "")
 
-		mapped, err = f.b.DecryptNameID(reparse(t, result.Element.FindElement("./EncryptedID")))
+		mapped, err = f.b.DecryptNameID(context.Background(), reparse(t, result.Element.FindElement("./EncryptedID")))
 		require.NoError(t, err)
 		assert.Equal(t, mapped.Value, want.Value)
 		assert.Equal(t, mapped.SPProvidedID, "b-alias")
@@ -982,7 +982,7 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 
 		require.NoError(t, provider.TerminateNameID(context.Background(), nil, &IdpManageNameIDRequest{
 			IDP:                     &f.test.IDP,
-			ServiceProviderMetadata: f.a.Metadata(),
+			ServiceProviderMetadata: f.a.Metadata(context.Background()),
 			Request:                 ManageNameIDRequest{NameID: issued, Terminate: true},
 		}))
 
@@ -1289,7 +1289,7 @@ func TestServeAttributeQueryPairwiseID(t *testing.T) {
 		pairwise := attributeNamed(attributes, PairwiseIDAttributeName)
 		require.NotNil(t, pairwise)
 
-		want, err := pairwiseTestProvider().PairwiseID(context.Background(), nil, f.test.Config().MetadataURL.String(), f.test.SP.Metadata(), f.provider.subject)
+		want, err := pairwiseTestProvider().PairwiseID(context.Background(), nil, f.test.Config().MetadataURL.String(), f.test.SP.Metadata(context.Background()), f.provider.subject)
 		require.NoError(t, err)
 		assert.Equal(t, queryAttributeValues(*pairwise), []string{want})
 
@@ -1409,7 +1409,7 @@ func managedMappingFixture(t *testing.T) (*nameIDMappingFixture, ManagedPersiste
 	f.test.Config().NameIDProvider = provider
 	f.test.Store().PersistentNameIDStore = store
 
-	issued, err := provider.NameID(context.Background(), nil, persistentRequest(f.a.MetadataURL.String(), true, store), &Session{UserName: "alice"})
+	issued, err := provider.NameID(context.Background(), nil, persistentRequest(spConfig(f.a).MetadataURL.String(), true, store), &Session{UserName: "alice"})
 	require.NoError(t, err)
 
 	return f, provider, issued

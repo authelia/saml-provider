@@ -35,17 +35,17 @@ func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test := newExpiringIDPTest(t)
 			test.metadata.ValidUntil = RelaxedTime{Time: test.now.Add(tc.validUntil)}
-			test.sp.MaxClockSkew = tc.skew
+			spConfig(&test.sp).MaxClockSkew = tc.skew
 
-			_, requestErr := test.sp.MakeRedirectAuthenticationRequest("")
-			_, logoutErr := test.sp.MakeLogoutRequest("https://idp.example.org/slo", "alice")
+			_, requestErr := test.sp.MakeRedirectAuthenticationRequest(context.Background(), "")
+			_, logoutErr := test.sp.MakeLogoutRequest(context.Background(), "https://idp.example.org/slo", "alice")
 
 			if !tc.expired {
 				assert.NoError(t, test.validate())
 				assert.NoError(t, requestErr)
 				assert.NoError(t, logoutErr)
-				assert.Equal(t, "https://idp.example.org/sso", test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
-				assert.Equal(t, "https://idp.example.org/slo", test.sp.GetSLOBindingLocation(HTTPRedirectBinding))
+				assert.Equal(t, "https://idp.example.org/sso", test.sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
+				assert.Equal(t, "https://idp.example.org/slo", test.sp.GetSLOBindingLocation(context.Background(), HTTPRedirectBinding))
 
 				return
 			}
@@ -53,10 +53,10 @@ func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
 			assert.ErrorContains(t, test.validate(), "expired")
 			assert.ErrorContains(t, requestErr, "expired")
 			assert.ErrorContains(t, logoutErr, "expired")
-			assert.Empty(t, test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
-			assert.Empty(t, test.sp.GetSLOBindingLocation(HTTPRedirectBinding))
+			assert.Empty(t, test.sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
+			assert.Empty(t, test.sp.GetSLOBindingLocation(context.Background(), HTTPRedirectBinding))
 
-			_, err := test.sp.ParseXMLResponse([]byte("<Response/>"), nil, test.sp.AcsURL)
+			_, err := test.sp.ParseXMLResponse(context.Background(), []byte("<Response/>"), nil, spConfig(&test.sp).AcsURL)
 			assert.ErrorIs(t, err, ErrIDPMetadataExpired)
 		})
 	}
@@ -70,13 +70,13 @@ func TestServiceProviderLeavesOutAnExpiredIDPRole(t *testing.T) {
 	test.metadata.IDPSSODescriptors = append(test.metadata.IDPSSODescriptors, other)
 	test.metadata.IDPSSODescriptors[0].ValidUntil = past
 
-	assert.Equal(t, "https://idp.example.org/next", test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
+	assert.Equal(t, "https://idp.example.org/next", test.sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 	assert.Error(t, test.validate(), "the key of the expired role must not verify")
 	assert.Len(t, test.metadata.IDPSSODescriptors, 2, "the metadata of the application must not be changed")
 
 	test.metadata.IDPSSODescriptors[1].ValidUntil = past
 
-	assert.Empty(t, test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
+	assert.Empty(t, test.sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 	assert.ErrorContains(t, test.validate(), "expired")
 }
 
@@ -86,19 +86,19 @@ func TestServiceProviderAllowExpiredIDPMetadata(t *testing.T) {
 	test.metadata.ValidUntil = past
 	test.metadata.IDPSSODescriptors[0].ValidUntil = past
 
-	_, err := test.sp.CurrentIDPMetadata()
+	_, err := test.sp.CurrentIDPMetadata(context.Background())
 	assert.ErrorIs(t, err, ErrIDPMetadataExpired)
 
-	test.sp.AllowExpiredIDPMetadata = true
+	spConfig(&test.sp).AllowExpiredIDPMetadata = true
 
 	assert.NoError(t, test.validate())
-	assert.Equal(t, "https://idp.example.org/sso", test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
+	assert.Equal(t, "https://idp.example.org/sso", test.sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 }
 
 func TestServiceProviderRefusesExpiredIDPMetadataWithAConfiguredCertificate(t *testing.T) {
 	test := newExpiringIDPTest(t)
 	data := test.metadata.IDPSSODescriptors[0].KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data
-	test.sp.IDPCertificate = &data
+	spConfig(&test.sp).IDPCertificate = &data
 
 	require.NoError(t, test.validate())
 
@@ -111,8 +111,8 @@ func TestServiceProviderIDPMetadataProvider(t *testing.T) {
 	test := newExpiringIDPTest(t)
 	current, providerErr := test.metadata, error(nil)
 
-	test.sp.IDPMetadata = &EntityDescriptor{EntityID: "https://other.example.org"}
-	test.sp.IDPMetadataProvider = idpMetadataProviderFunc(func() (*EntityDescriptor, error) { return current, providerErr })
+	spStore(&test.sp).IDPMetadata = &EntityDescriptor{EntityID: "https://other.example.org"}
+	spStore(&test.sp).IDPMetadataProvider = idpMetadataProviderFunc(func() (*EntityDescriptor, error) { return current, providerErr })
 
 	assert.NoError(t, test.validate())
 
@@ -125,7 +125,7 @@ func TestServiceProviderIDPMetadataProvider(t *testing.T) {
 	current, providerErr = nil, errors.New("nothing was loaded")
 
 	assert.ErrorContains(t, test.validate(), "nothing was loaded")
-	assert.Empty(t, test.sp.GetSSOBindingLocation(HTTPRedirectBinding))
+	assert.Empty(t, test.sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 
 	providerErr = nil
 
@@ -269,8 +269,8 @@ func TestIdentityProviderMetadataResolverRefreshes(t *testing.T) {
 
 	require.NoError(t, resolver.Refresh(t.Context()))
 
-	sp := ServiceProvider{Clock: testClock{}, IDPMetadataProvider: resolver}
-	assert.Equal(t, idp1+"/sso", sp.GetSSOBindingLocation(HTTPRedirectBinding))
+	sp := ServiceProvider{Store: &ServiceProviderStore{IDPMetadataProvider: resolver}, Config: &ServiceProviderConfig{Clock: testClock{}}}
+	assert.Equal(t, idp1+"/sso", sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 	assert.True(t, resolver.Status().NextRefresh.Equal(rt.clock.Now().Add(time.Hour)))
 
 	require.NoError(t, resolver.Start(t.Context()))
@@ -282,7 +282,7 @@ func TestIdentityProviderMetadataResolverRefreshes(t *testing.T) {
 	rt.clock.Advance(time.Hour)
 	rt.waitTimers(1)
 
-	assert.Equal(t, idp2+"/sso", sp.GetSSOBindingLocation(HTTPRedirectBinding))
+	assert.Equal(t, idp2+"/sso", sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 }
 
 func TestIdentityProviderMetadataResolverReportsTheSourceOfAFailedRefresh(t *testing.T) {
@@ -310,23 +310,23 @@ func TestIdentityProviderMetadataResolverFailure(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(time.Hour))))
 	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
-	sp := ServiceProvider{Clock: testClock{}, IDPMetadataProvider: resolver}
+	sp := ServiceProvider{Store: &ServiceProviderStore{IDPMetadataProvider: resolver}, Config: &ServiceProviderConfig{Clock: testClock{}}}
 
 	require.NoError(t, resolver.Refresh(t.Context()))
 
 	server.set(func(s *metadataServer) { s.body = testIDP(idp2, rt.in(48*time.Hour)) })
 	assert.ErrorContains(t, resolver.Refresh(t.Context()), "not signed")
-	assert.Equal(t, idp1+"/sso", sp.GetSSOBindingLocation(HTTPRedirectBinding))
+	assert.Equal(t, idp1+"/sso", sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 
 	rt.clock.Advance(time.Hour + defaultMaxClockSkew)
 	require.Error(t, resolver.Refresh(t.Context()))
 
-	_, err := sp.CurrentIDPMetadata()
+	_, err := sp.CurrentIDPMetadata(context.Background())
 	assert.ErrorIs(t, err, ErrIDPMetadataExpired)
 
-	sp.AllowExpiredIDPMetadata = true
+	spConfig(&sp).AllowExpiredIDPMetadata = true
 
-	metadata, err := sp.CurrentIDPMetadata()
+	metadata, err := sp.CurrentIDPMetadata(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, idp1, metadata.EntityID)
 }
@@ -431,28 +431,29 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 	}
 
 	test := &expiringIDPTest{metadata: metadata, now: now}
-	test.sp = ServiceProvider{
+	test.sp = ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: metadata,
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         key,
 		Certificate: cert,
 		MetadataURL: mustParseURL("https://sp.example.org/saml/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.org/saml/acs"),
 		SloURL:      mustParseURL("https://sp.example.org/saml/slo"),
-		IDPMetadata: metadata,
-	}
+	}}
 
 	response := LogoutResponse{
 		ID:           "id-response",
 		InResponseTo: "id-request",
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: now},
-		Destination:  test.sp.SloURL.String(),
+		Destination:  spConfig(&test.sp).SloURL.String(),
 		Issuer:       &Issuer{Value: metadata.EntityID},
 		Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 	}
 
-	signer := ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}
-	require.NoError(t, signer.SignLogoutResponse(&response))
+	signer := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: key, Certificate: cert, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}}
+	require.NoError(t, signer.SignLogoutResponse(context.Background(), &response))
 
 	buf, err := elementToBytes(response.Element())
 	require.NoError(t, err)
@@ -463,7 +464,7 @@ func newExpiringIDPTest(t *testing.T) *expiringIDPTest {
 }
 
 func (test *expiringIDPTest) validate() error {
-	err := test.sp.ValidateLogoutResponseForm(test.response, []string{"id-request"})
+	err := test.sp.ValidateLogoutResponseForm(context.Background(), test.response, []string{"id-request"})
 
 	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 		return invalid.PrivateErr

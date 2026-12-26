@@ -7,6 +7,7 @@ package interop
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/url"
@@ -53,10 +54,10 @@ func TestInteropLiveCrewjamIDP(t *testing.T) {
 		{name: "ShouldGetEmail", format: saml.EmailAddressNameIDFormat},
 		{name: "ShouldGetPersistent", format: saml.PersistentNameIDFormat},
 		{name: "ShouldGetTransient", format: saml.TransientNameIDFormat},
-		{name: "ShouldUseACSByIndex", have: func(sp *liveSP) { sp.RequestAcsByIndex = true }},
+		{name: "ShouldUseACSByIndex", have: func(sp *liveSP) { sp.config().RequestAcsByIndex = true }},
 		{name: "ShouldSignWithECDSA", have: func(sp *liveSP) {
-			sp.EncryptionCertificate, sp.EncryptionKey = sp.Certificate, sp.Key
-			sp.Key, sp.Certificate = interopKey(sp.t, "sp-ec")
+			sp.config().EncryptionCertificate, sp.config().EncryptionKey = sp.config().Certificate, sp.config().Key
+			sp.config().Key, sp.config().Certificate = interopKey(sp.t, "sp-ec")
 		}},
 	}
 
@@ -64,7 +65,7 @@ func TestInteropLiveCrewjamIDP(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCrewjam(t, "idps", tc.settings)
 			sp := c.newSP(t, "sp", tc.have)
-			sp.AuthnNameIDFormat = tc.format
+			sp.config().AuthnNameIDFormat = tc.format
 
 			b := newLiveBrowser(sp)
 			sp.login(b, cmp.Or(tc.binding, saml.HTTPRedirectBinding), cmp.Or(tc.response, saml.HTTPPostBinding), nil)
@@ -182,7 +183,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 	})
 
 	t.Run("ShouldAuthenticateAgain", func(t *testing.T) {
-		_, sp, b := setup(t, nil, func(sp *liveSP) { sp.ForceAuthn = &yes })
+		_, sp, b := setup(t, nil, func(sp *liveSP) { sp.config().ForceAuthn = &yes })
 		login(sp, b, nil, nil)
 		index := sp.requireLogin(b).AuthnStatements[0].SessionIndex
 
@@ -193,32 +194,32 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 	t.Run("ShouldGetRequestedAuthnContext", func(t *testing.T) {
 		// SAMLCore §3.3.2.2.1.
 		_, sp, b := setup(t, nil, func(sp *liveSP) {
-			sp.RequestedAuthnContext = &saml.RequestedAuthnContext{Comparison: "exact", AuthnContextClassRefs: []string{crewjamX509}}
+			sp.config().RequestedAuthnContext = &saml.RequestedAuthnContext{Comparison: "exact", AuthnContextClassRefs: []string{crewjamX509}}
 		})
 		login(sp, b, nil, url.Values{"authn_context": {crewjamX509}})
 		sp.requireLogin(b)
 
-		sp.RequestedAuthnContext.AuthnContextClassRefs = []string{crewjamKerberos}
+		sp.config().RequestedAuthnContext.AuthnContextClassRefs = []string{crewjamKerberos}
 		login(sp, b, nil, nil)
 		requireStatus(t, sp, b, saml.StatusResponder, saml.StatusNoAuthnContext)
 	})
 
 	t.Run("ShouldGetEncryptedNameID", func(t *testing.T) {
 		// SAMLCore §3.4.1.1.
-		_, sp, b := setup(t, map[string]any{"encryption": "gcm"}, func(sp *liveSP) { sp.EncryptNameID = true })
+		_, sp, b := setup(t, map[string]any{"encryption": "gcm"}, func(sp *liveSP) { sp.config().EncryptNameID = true })
 		login(sp, b, nil, nil)
 
 		nameID := *sp.requireLogin(b).Subject.NameID
 		assert.Equal(t, "alice@example.com", nameID.Value)
 
-		_, err := sp.MakeSessionLogoutRequest(sp.GetSLOBindingLocation(saml.HTTPRedirectBinding), nameID)
+		_, err := sp.MakeSessionLogoutRequest(context.Background(), sp.GetSLOBindingLocation(context.Background(), saml.HTTPRedirectBinding), nameID)
 		require.ErrorContains(t, err, "has no encryption key")
 	})
 
 	t.Run("ShouldGetSameIdentifiersAsOthers", func(t *testing.T) {
 		// SAMLCore §8.3.7 and §2.7.2.
 		c := newCrewjam(t, "idps", nil)
-		persistent := func(sp *liveSP) { sp.AuthnNameIDFormat = saml.PersistentNameIDFormat }
+		persistent := func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat }
 		one, two := c.newSP(t, "one", persistent), c.newSP(t, "two", persistent)
 
 		b := newLiveBrowser(liveSPs(one, two))
@@ -231,7 +232,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 
 	t.Run("ShouldGetShortTransient", func(t *testing.T) {
 		// SAMLCore §8.3.8 and §1.3.4.
-		_, sp, b := setup(t, nil, func(sp *liveSP) { sp.AuthnNameIDFormat = saml.TransientNameIDFormat })
+		_, sp, b := setup(t, nil, func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.TransientNameIDFormat })
 		login(sp, b, nil, nil)
 		assert.LessOrEqual(t, len(sp.requireLogin(b).Subject.NameID.Value), 16)
 	})
@@ -239,7 +240,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 	t.Run("ShouldRefuseOtherNameIDFormat", func(t *testing.T) {
 		// SAMLCore §3.4.1.1.
 		_, sp, b := setup(t, nil, func(sp *liveSP) {
-			sp.AuthnNameIDFormat = saml.PersistentNameIDFormat
+			sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat
 		})
 		login(sp, b, nil, url.Values{"nameid_format": {"user"}})
 		requireStatus(t, sp, b, saml.StatusRequester, saml.StatusInvalidNameIDPolicy)
@@ -248,7 +249,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 	t.Run("ShouldAssertUnknownNameIDFormat", func(t *testing.T) {
 		// SAMLCore §8.3.3.
 		_, sp, b := setup(t, nil, func(sp *liveSP) {
-			sp.AuthnNameIDFormat = "urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName"
+			sp.config().AuthnNameIDFormat = "urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName"
 		})
 		login(sp, b, nil, nil)
 		assert.Equal(t, "alice@example.com", sp.requireLogin(b).Subject.NameID.Value)
@@ -270,15 +271,15 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 	})
 
 	t.Run("ShouldLogInUnsolicited", func(t *testing.T) {
-		c, sp, b := setup(t, nil, func(sp *liveSP) { sp.AllowIDPInitiated = true })
-		b.submit(t, c.ManageURL+"/initiate", url.Values{"entity_id": {sp.EntityID}, "relay_state": {"start"}})
+		c, sp, b := setup(t, nil, func(sp *liveSP) { sp.config().AllowIDPInitiated = true })
+		b.submit(t, c.ManageURL+"/initiate", url.Values{"entity_id": {sp.config().EntityID}, "relay_state": {"start"}})
 		b.settle(t, crewjamLogin(t, nil))
 		sp.requireLogin(b)
 		assert.Equal(t, "start", sp.relayState)
 	})
 
 	t.Run("ShouldAcceptUnsignedRequestByDefault", func(t *testing.T) {
-		_, sp, b := setup(t, nil, func(sp *liveSP) { sp.SendUnsignedAuthnRequests = true })
+		_, sp, b := setup(t, nil, func(sp *liveSP) { sp.config().SendUnsignedAuthnRequests = true })
 		login(sp, b, nil, nil)
 		sp.requireLogin(b)
 	})
@@ -290,7 +291,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 		change   func(request *saml.AuthnRequest)
 		expected string
 	}{
-		{name: "ShouldRefuseUnsignedRequest", settings: map[string]any{"require_signed_requests": true}, have: func(sp *liveSP) { sp.SendUnsignedAuthnRequests = true }, expected: "sign"},
+		{name: "ShouldRefuseUnsignedRequest", settings: map[string]any{"require_signed_requests": true}, have: func(sp *liveSP) { sp.config().SendUnsignedAuthnRequests = true }, expected: "sign"},
 		{
 			// SAMLBind §3.4.5.2.
 			name: "ShouldRefuseOtherDestination", change: func(request *saml.AuthnRequest) { request.Destination = "https://other.example.com/sso" }, expected: "expected destination to be",
@@ -303,7 +304,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
 			_, sp, b := setup(t, tc.settings, tc.have)
-			request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(saml.HTTPRedirectBinding), saml.HTTPRedirectBinding, saml.HTTPPostBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), sp.GetSSOBindingLocation(context.Background(), saml.HTTPRedirectBinding), saml.HTTPRedirectBinding, saml.HTTPPostBinding)
 			require.NoError(t, err)
 
 			target := mustParseURL(request.Destination)
@@ -312,7 +313,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 				tc.change(request)
 			}
 
-			sent, err := request.Redirect(liveRelayState, sp.ServiceProvider)
+			sent, err := request.Redirect(context.Background(), liveRelayState, sp.ServiceProvider)
 			require.NoError(t, err)
 
 			target.RawQuery = sent.RawQuery
@@ -347,16 +348,16 @@ func TestInteropLiveCrewjamIDPLogout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCrewjam(t, "idps", tc.settings)
 			one := c.newSP(t, "one", func(sp *liveSP) {
-				sp.LogoutBindings, sp.EncryptNameID = []string{tc.have}, tc.encrypt
+				sp.config().LogoutBindings, sp.config().EncryptNameID = []string{tc.have}, tc.encrypt
 
 				if tc.have == saml.SOAPBinding {
-					sp.SloURL = mustParseURL(liveBackChannel(t, sp) + "/slo")
+					sp.config().SloURL = mustParseURL(liveBackChannel(t, sp) + "/slo")
 				}
 			})
 			two := c.newSP(t, "two", nil)
 
 			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.fail && r.URL.Host == one.SloURL.Host && r.URL.Path == one.SloURL.Path {
+				if tc.fail && r.URL.Host == one.config().SloURL.Host && r.URL.Path == one.config().SloURL.Path {
 					_, err := one.HandleLogoutRequest(w, r, func(*saml.LogoutRequest) error { return assert.AnError })
 					assert.ErrorIs(t, err, assert.AnError)
 
@@ -404,10 +405,10 @@ func TestInteropLiveCrewjamIDPLogout(t *testing.T) {
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, crewjamLogin(t, nil))
 
-		request, err := sp.MakeSessionLogoutRequest(sp.GetSLOBindingLocation(saml.HTTPRedirectBinding), *sp.requireLogin(b).Subject.NameID)
+		request, err := sp.MakeSessionLogoutRequest(context.Background(), sp.GetSLOBindingLocation(context.Background(), saml.HTTPRedirectBinding), *sp.requireLogin(b).Subject.NameID)
 		require.NoError(t, err)
 
-		target, err := request.Redirect("logout", sp.ServiceProvider)
+		target, err := request.Redirect(context.Background(), "logout", sp.ServiceProvider)
 		require.NoError(t, err)
 
 		b.get(t, liveUnsigned(target))

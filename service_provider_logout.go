@@ -57,7 +57,9 @@ type receivedLogoutRequest struct {
 // returned. If it wrote none, the caller must: that is for a request on the front channel that can't be trusted, so
 // there is nowhere to send a LogoutResponse, or if one couldn't be made.
 func (sp *ServiceProvider) HandleLogoutRequest(w http.ResponseWriter, r *http.Request, endSessions func(*LogoutRequest) error) (answered bool, err error) {
-	current, err := sp.withCurrentIDPMetadata()
+	ctx := r.Context()
+
+	current, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -149,7 +151,7 @@ func (req *receivedLogoutRequest) validate(ctx context.Context) error {
 		return ErrRequestUnsupported.WithDebug("the message is not a LogoutRequest")
 	}
 
-	verified, err := req.verify(root)
+	verified, err := req.verify(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -166,11 +168,11 @@ func (req *receivedLogoutRequest) validate(ctx context.Context) error {
 
 	req.verified = verified
 
-	if err = req.checkContent(); err != nil {
+	if err = req.checkContent(ctx); err != nil {
 		return err
 	}
 
-	if err = req.identifyPrincipal(); err != nil {
+	if err = req.identifyPrincipal(ctx); err != nil {
 		return err
 	}
 
@@ -181,7 +183,7 @@ func (req *receivedLogoutRequest) validate(ctx context.Context) error {
 // the signature is in the query (SAMLBind §3.4.4.1), or else in the message as some identity providers send it. On the
 // HTTP-POST-SimpleSign binding it is in the form (SimpleSign §2.5). If there is one in the message as well, both must be
 // valid.
-func (req *receivedLogoutRequest) verify(root *etree.Element) (*etree.Element, error) {
+func (req *receivedLogoutRequest) verify(ctx context.Context, root *etree.Element) (*etree.Element, error) {
 	// The ID is only used as the InResponseTo of an answer to a request that isn't verified.
 	req.request.ID = root.SelectAttrValue("ID", "")
 
@@ -195,7 +197,7 @@ func (req *receivedLogoutRequest) verify(root *etree.Element) (*etree.Element, e
 	}
 
 	if req.detached.present() {
-		if err = req.sp.verifyDetachedSignature(req.detached, "SAMLRequest"); err != nil {
+		if err = req.sp.verifyDetachedSignature(ctx, req.detached, "SAMLRequest"); err != nil {
 			return nil, ToStatusError(err)
 		}
 	}
@@ -204,7 +206,7 @@ func (req *receivedLogoutRequest) verify(root *etree.Element) (*etree.Element, e
 		return root, nil
 	}
 
-	verified, err := req.sp.verifySignature(root)
+	verified, err := req.sp.verifySignature(ctx, root)
 	if err != nil {
 		return nil, ErrInvalidSignature.WithDebugError(err)
 	}
@@ -218,8 +220,8 @@ func (req *receivedLogoutRequest) checkSender() error {
 		return errors.New("invalid request ID")
 	}
 
-	if req.request.Issuer == nil || req.request.Issuer.Value != req.sp.IDPMetadata.EntityID {
-		return fmt.Errorf("the issuer of the logout request is not the identity provider %q", req.sp.IDPMetadata.EntityID)
+	if req.request.Issuer == nil || req.request.Issuer.Value != req.sp.metadata.EntityID {
+		return fmt.Errorf("the issuer of the logout request is not the identity provider %q", req.sp.metadata.EntityID)
 	}
 
 	return checkIssuerFormat("request", req.request.Issuer)
@@ -227,18 +229,18 @@ func (req *receivedLogoutRequest) checkSender() error {
 
 // checkContent checks the version and the age of the request, and that it is for SloURL. A Destination is required on the
 // front channel (SAMLBind §3.4.5.2, §3.5.5.2, SimpleSign §2.4), and over SOAP it must be right if it is there (SAMLCore §3.2.1).
-func (req *receivedLogoutRequest) checkContent() error {
+func (req *receivedLogoutRequest) checkContent(ctx context.Context) error {
 	if err := versionError(req.request.Version); err != nil {
 		return err
 	}
 
-	now := req.sp.now()
+	now := req.sp.now(ctx)
 
-	if err := req.sp.clockSkew().checkIssueInstant("request", req.request.IssueInstant.Time, now, req.sp.maxIssueDelay()); err != nil {
+	if err := req.sp.clockSkew(ctx).checkIssueInstant("request", req.request.IssueInstant.Time, now, req.sp.maxIssueDelay(ctx)); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
-	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew().pastValidity(notOnOrAfter.Time, now) {
+	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew(ctx).pastValidity(notOnOrAfter.Time, now) {
 		return ErrRequestNotCurrent.WithDebugf("request expired at %s", *notOnOrAfter)
 	}
 
@@ -247,7 +249,7 @@ func (req *receivedLogoutRequest) checkContent() error {
 	}
 
 	// An empty Destination would match a SloURL that isn't set.
-	if destination := req.sp.SloURL.String(); req.request.Destination == "" || req.request.Destination != destination {
+	if destination := urlString(req.sp.Config.GetSloURL(ctx)); req.request.Destination == "" || req.request.Destination != destination {
 		return ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, untrustedValue(req.request.Destination))
 	}
 
@@ -256,7 +258,7 @@ func (req *receivedLogoutRequest) checkContent() error {
 
 // identifyPrincipal checks that the request has one identifier of the principal, which isn't a BaseID, and decrypts an
 // EncryptedID into NameID. One that can't be decrypted is an error, as the sessions that are to be ended aren't known.
-func (req *receivedLogoutRequest) identifyPrincipal() error {
+func (req *receivedLogoutRequest) identifyPrincipal(ctx context.Context) error {
 	if err := checkIdentifier(req.verified); err != nil {
 		return ErrRequestDenied.WithDebugError(err)
 	}
@@ -267,7 +269,7 @@ func (req *receivedLogoutRequest) identifyPrincipal() error {
 	}
 
 	if encryptedID != nil {
-		if req.request.NameID, err = req.sp.DecryptNameID(encryptedID); err != nil {
+		if req.request.NameID, err = req.sp.DecryptNameID(ctx, encryptedID); err != nil {
 			return ErrUnknownPrincipal.WithDebugf("cannot decrypt the EncryptedID of the logout request: %s", err).WithWrap(err)
 		}
 	}
@@ -282,29 +284,31 @@ func (req *receivedLogoutRequest) identifyPrincipal() error {
 // checkReplay records the ID of the request in the ReplayStore of the service provider, as
 // IdpLogoutRequest.checkReplay does in that of the identity provider.
 func (req *receivedLogoutRequest) checkReplay(ctx context.Context) error {
-	expires := req.request.IssueInstant.Add(req.sp.maxIssueDelay())
+	expires := req.request.IssueInstant.Add(req.sp.maxIssueDelay(ctx))
 	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && notOnOrAfter.Before(expires) {
 		expires = notOnOrAfter.Time
 	}
 
-	return consumeMessage(ctx, req.sp.replayStore(), req.sp.Clock, req.sp.clockSkew(), replayKindLogoutRequest,
-		firstSet(req.sp.EntityID, req.sp.MetadataURL.String()), req.request.Issuer.Value, req.request.ID, expires)
+	return consumeMessage(ctx, req.sp.replayStore(ctx), req.sp.Config.GetClock(ctx), req.sp.clockSkew(ctx), replayKindLogoutRequest,
+		firstSet(req.sp.Config.GetEntityID(ctx), urlString(req.sp.Config.GetMetadataURL(ctx))), req.request.Issuer.Value, req.request.ID, expires)
 }
 
 // writeResponse answers the request with status. The LogoutResponse must be signed (SAMLProf §4.4.3.4).
 func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.Request, status Status) error {
+	ctx := r.Context()
+
 	var requestID string
 	if isValidAuthnRequestID(req.request.ID) {
 		requestID = req.request.ID
 	}
 
 	if req.binding == SOAPBinding {
-		signingContext, err := req.sp.messageSigningContext("")
+		signingContext, err := req.sp.messageSigningContext(ctx, "")
 		if err != nil {
 			return err
 		}
 
-		el, err := signMessageEnveloped(signingContext, req.sp.newLogoutResponse("", requestID, status))
+		el, err := signMessageEnveloped(signingContext, req.sp.newLogoutResponse(ctx, "", requestID, status))
 		if err != nil {
 			return err
 		}
@@ -314,10 +318,10 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 
 	bindings := []string{req.binding, HTTPRedirectBinding, HTTPPostBinding, HTTPPostSimpleSignBinding}
 
-	binding, location := req.sp.logoutResponseEndpoint(bindings...)
+	binding, location := req.sp.logoutResponseEndpoint(ctx, bindings...)
 	if location == "" {
 		for _, binding = range bindings {
-			if err := req.sp.noIDPEndpoint("SingleLogoutService", binding); errors.Is(err, ErrInsecureEndpoint) {
+			if err := req.sp.noIDPEndpoint(ctx, "SingleLogoutService", binding); errors.Is(err, ErrInsecureEndpoint) {
 				return err
 			}
 		}
@@ -325,12 +329,12 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return errors.New("the metadata of the identity provider has no SingleLogoutService that a LogoutResponse can be sent to")
 	}
 
-	signingContext, err := req.sp.messageSigningContext(location)
+	signingContext, err := req.sp.messageSigningContext(ctx, location)
 	if err != nil {
 		return err
 	}
 
-	response := req.sp.newLogoutResponse(location, requestID, status)
+	response := req.sp.newLogoutResponse(ctx, location, requestID, status)
 
 	if binding == HTTPRedirectBinding {
 		u, err := redirectURLWithContext(location, "SAMLResponse", response.Element(), req.relayState, signingContext)
@@ -351,7 +355,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 	form := response.PostWithNonce(req.relayState, req.sp.scriptNonce(r))
 
 	if binding == HTTPPostSimpleSignBinding {
-		if form, err = response.PostSimpleSign(req.relayState, req.sp.scriptNonce(r), req.sp); err != nil {
+		if form, err = response.PostSimpleSign(ctx, req.relayState, req.sp.scriptNonce(r), req.sp); err != nil {
 			return err
 		}
 	}
@@ -368,8 +372,8 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 // logoutResponseEndpoint returns the first of bindings that the identity provider has a SingleLogoutService for, and the
 // location there that receives responses, which is the ResponseLocation if there is one (SAMLMeta §2.2.2). They are
 // empty if there is none that AllowInsecureIdentityProviderEndpoints allows.
-func (sp *ServiceProvider) logoutResponseEndpoint(bindings ...string) (binding, location string) {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) logoutResponseEndpoint(ctx context.Context, bindings ...string) (binding, location string) {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return "", ""
 	}
@@ -378,7 +382,7 @@ func (sp *ServiceProvider) logoutResponseEndpoint(bindings ...string) (binding, 
 		for _, descriptor := range metadata.IDPSSODescriptors {
 			for _, endpoint := range descriptor.SingleLogoutServices {
 				location = endpointResponseLocation(endpoint)
-				if endpoint.Binding == binding && sp.checkIDPEndpoint(location) == nil {
+				if endpoint.Binding == binding && sp.checkIDPEndpoint(ctx, location) == nil {
 					return binding, location
 				}
 			}
@@ -389,16 +393,16 @@ func (sp *ServiceProvider) logoutResponseEndpoint(bindings ...string) (binding, 
 }
 
 // newLogoutResponse returns an unsigned LogoutResponse with status.
-func (sp *ServiceProvider) newLogoutResponse(location, logoutRequestID string, status Status) *LogoutResponse {
+func (sp *ServiceProvider) newLogoutResponse(ctx context.Context, location, logoutRequestID string, status Status) *LogoutResponse {
 	return &LogoutResponse{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		InResponseTo: logoutRequestID,
 		Version:      "2.0",
-		IssueInstant: RelaxedTime{Time: sp.now()},
+		IssueInstant: RelaxedTime{Time: sp.now(ctx)},
 		Destination:  location,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
+			Value:  firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))),
 		},
 		Status: status,
 	}
@@ -406,13 +410,13 @@ func (sp *ServiceProvider) newLogoutResponse(location, logoutRequestID string, s
 
 // signsLogoutMessages returns whether the service provider signs a LogoutRequest or a LogoutResponse, which it does
 // whenever it can: SAMLProf §4.4.3.1 and §4.4.3.4 require it on the HTTP-Redirect and HTTP-POST bindings.
-func (sp *ServiceProvider) signsLogoutMessages() bool {
-	return sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key)
+func (sp *ServiceProvider) signsLogoutMessages(ctx context.Context) bool {
+	return sp.Config.GetSignatureMethod(ctx) != "" || !isNilPrivateKey(sp.Config.GetKey(ctx))
 }
 
 // logoutRedirectURL is redirectURL for a logout message, which is signed as signsLogoutMessages describes.
-func logoutRedirectURL(destination, parameter string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	signingContext, err := sp.logoutSigningContext(destination)
+func logoutRedirectURL(ctx context.Context, destination, parameter string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
+	signingContext, err := sp.logoutSigningContext(ctx, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -422,10 +426,10 @@ func logoutRedirectURL(destination, parameter string, message *etree.Element, re
 
 // logoutSigningContext returns the context that signs logout messages outside of their XML, or nil if the service provider
 // doesn't sign them, as signsLogoutMessages describes. The message is sent to destination.
-func (sp *ServiceProvider) logoutSigningContext(destination string) (*dsig.SigningContext, error) {
-	if sp == nil || !sp.signsLogoutMessages() {
+func (sp *ServiceProvider) logoutSigningContext(ctx context.Context, destination string) (*dsig.SigningContext, error) {
+	if sp == nil || !sp.signsLogoutMessages(ctx) {
 		return nil, nil
 	}
 
-	return sp.messageSigningContext(destination)
+	return sp.messageSigningContext(ctx, destination)
 }

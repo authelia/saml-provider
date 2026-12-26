@@ -44,11 +44,11 @@ func TestServeMetadataIsSigned(t *testing.T) {
 
 func TestServeMetadataFailsWithoutAKeyToSignWith(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	test.Middleware.ServiceProvider.Key = nil
+	test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).Key = nil
 
 	w := httptest.NewRecorder()
 	test.Middleware.ServeMetadata(w, httptest.NewRequest(http.MethodGet, "/saml2/metadata", nil))
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.NotContains(t, w.Body.String(), "EntityDescriptor")
-	assert.NotContains(t, w.Body.String(), "ServiceProvider.Key")
+	assert.NotContains(t, w.Body.String(), "ServiceProviderConfig.Key")
 }

@@ -55,8 +55,8 @@ func TestServeQueryRejects(t *testing.T) {
 		{
 			name: "signed by another key",
 			request: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
-				other := f.test.SP
-				other.Key, other.Certificate = propagationServiceProviderKey(t)
+				other := *cloneSP(&f.test.SP)
+				spConfig(&other).Key, spConfig(&other).Certificate = propagationServiceProviderKey(t)
 
 				return queryPost(t, service.url, signQueryElement(t, &other, service.message(f)))
 			},
@@ -140,7 +140,7 @@ func TestServeQueryRejects(t *testing.T) {
 		{
 			name: "another message",
 			request: func(t *testing.T, f *queryFixture, service queryService) *http.Request {
-				request, err := f.test.SP.MakeLogoutRequest(service.url, "alice")
+				request, err := f.test.SP.MakeLogoutRequest(context.Background(), service.url, "alice")
 				require.NoError(t, err)
 
 				el := request.Element()
@@ -158,7 +158,7 @@ func TestServeQueryRejects(t *testing.T) {
 				f := newQueryFixture(t)
 				f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
 				f.store.assertions = map[string]*StoredAssertion{
-					queryTestStoredAssertionID: {ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: etree.NewElement("saml:Assertion")},
+					queryTestStoredAssertionID: {ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: etree.NewElement("saml:Assertion")},
 				}
 
 				response := f.answer(t, f.serve(service, tc.request(t, f, service)))
@@ -337,12 +337,12 @@ func TestServeAttributeQuery(t *testing.T) {
 	assert.Equal(t, attributeNames(assertion.AttributeStatements[0].Attributes), []string{uidAttributeName, mailAttributeName})
 
 	assert.Equal(t, f.provider.nameIDs, []NameID{*query.Subject.NameID})
-	assert.Equal(t, f.provider.serviceProviders, []string{f.test.SP.MetadataURL.String()})
+	assert.Equal(t, f.provider.serviceProviders, []string{spConfig(&f.test.SP).MetadataURL.String()})
 
 	require.Equal(t, f.store.saved, []string{assertion.ID})
 
 	saved := f.store.assertions[assertion.ID]
-	assert.Equal(t, saved.ServiceProvider, f.test.SP.MetadataURL.String())
+	assert.Equal(t, saved.ServiceProvider, spConfig(&f.test.SP).MetadataURL.String())
 	assert.True(t, saved.NotOnOrAfter.Equal(assertion.Conditions.NotOnOrAfter.Time))
 	assert.Equal(t, saved.Assertion.Tag, "Assertion")
 	assert.True(t, saved.Encrypted, "it was sent encrypted")
@@ -507,7 +507,7 @@ func TestServeAttributeQueryAttributeReleasePolicy(t *testing.T) {
 		require.True(t, got.Query != nil && got.Query.AttributeQuery != nil)
 		assert.Nil(t, got.AuthnRequest)
 		assert.NotNil(t, got.HTTPRequest)
-		assert.Equal(t, got.ServiceProviderMetadata.EntityID, f.test.SP.MetadataURL.String())
+		assert.Equal(t, got.ServiceProviderMetadata.EntityID, spConfig(&f.test.SP).MetadataURL.String())
 		require.NotNil(t, got.Ceiling)
 		assert.Equal(t, got.Ceiling.RequestedAttributes[0].Name, mailAttributeName)
 		require.Len(t, got.Requested, 1)
@@ -691,7 +691,7 @@ func TestServeQueryEncryption(t *testing.T) {
 			t.Run(service.name, func(t *testing.T) {
 				f := newQueryFixture(t)
 				f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
-				f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+				f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 				f.test.Config().EncryptionKeyEnforcer = nil
 
@@ -718,7 +718,7 @@ func TestServeQueryEncryption(t *testing.T) {
 		})
 
 		assertQueryStatus(t, f.queryAttributes(t, f.attributeQuery()), StatusSuccess, "")
-		assert.Equal(t, entityID, f.test.SP.MetadataURL.String())
+		assert.Equal(t, entityID, spConfig(&f.test.SP).MetadataURL.String())
 	})
 }
 
@@ -754,7 +754,7 @@ func TestServeAuthnQuery(t *testing.T) {
 	assert.Equal(t, two.SubjectLocality.Address, "192.0.2.7")
 
 	assert.Equal(t, f.provider.nameIDs, []NameID{*query.Subject.NameID})
-	assert.Equal(t, f.provider.serviceProviders, []string{f.test.SP.MetadataURL.String()})
+	assert.Equal(t, f.provider.serviceProviders, []string{spConfig(&f.test.SP).MetadataURL.String()})
 	assert.Equal(t, f.store.saved, []string{assertion.ID})
 }
 
@@ -874,7 +874,7 @@ func TestServeAuthnQueryPrincipal(t *testing.T) {
 
 func TestServeAssertionIDRequest(t *testing.T) {
 	f := newQueryFixture(t)
-	stored := f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	stored := f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 	before := elementString(t, stored)
 
@@ -928,7 +928,7 @@ func TestServeAssertionIDRequestSelects(t *testing.T) {
 				el := etree.NewElement("samlp:Response")
 				el.CreateAttr("xmlns:samlp", samlProtocolNS)
 				el.CreateAttr("ID", "id-response")
-				f.store.assertions["id-response"] = &StoredAssertion{ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: el}
+				f.store.assertions["id-response"] = &StoredAssertion{ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: el}
 			},
 			top: StatusSuccess,
 		},
@@ -949,8 +949,8 @@ func TestServeAssertionIDRequestSelects(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
-			f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
-			f.storeAssertion(t, "id-second", f.test.SP.MetadataURL.String())
+			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
+			f.storeAssertion(t, "id-second", spConfig(&f.test.SP).MetadataURL.String())
 			f.storeAssertion(t, "id-other", queryTestOtherProviderID)
 
 			if tc.setup != nil {
@@ -974,7 +974,7 @@ func TestServeAssertionIDRequestKeepsEncryption(t *testing.T) {
 	noEncryption := func(f *queryFixture) {
 		encryption := NoAssertionEncryption
 		f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-			f.test.SP.MetadataURL.String(): {AssertionEncryption: &encryption},
+			spConfig(&f.test.SP).MetadataURL.String(): {AssertionEncryption: &encryption},
 		}}
 	}
 
@@ -1009,7 +1009,7 @@ func TestServeAssertionIDRequestKeepsEncryption(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newQueryFixture(t)
-			f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 			f.store.assertions[queryTestStoredAssertionID].Encrypted = tc.sent
 
 			for _, setup := range tc.setup {
@@ -1074,7 +1074,7 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 		return &Session{ID: "session-one", Index: "index-one", NameID: "alice", UserName: "alice"}
 	}
 
-	request, err := f.test.SP.MakeAuthenticationRequest(f.test.Config().SSOURL.String(), HTTPPostBinding, HTTPPostBinding)
+	request, err := f.test.SP.MakeAuthenticationRequest(context.Background(), f.test.Config().SSOURL.String(), HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -1093,14 +1093,14 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 	posted, response := postedResponse(t, w.Body.String())
 	require.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 
-	assertionEl, err := f.test.SP.decryptElement(posted.FindElement("//EncryptedAssertion"))
+	assertionEl, err := f.test.SP.decryptElement(context.Background(), posted.FindElement("//EncryptedAssertion"))
 	require.NoError(t, err)
 
 	id := assertionEl.SelectAttrValue("ID", "")
 	require.Equal(t, f.store.saved, []string{id})
 
 	saved := f.store.assertions[id]
-	assert.Equal(t, saved.ServiceProvider, f.test.SP.MetadataURL.String())
+	assert.Equal(t, saved.ServiceProvider, spConfig(&f.test.SP).MetadataURL.String())
 	assert.True(t, saved.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 	assert.Equal(t, elementString(t, saved.Assertion), elementString(t, assertionEl))
 	assert.True(t, saved.Encrypted, "it was sent encrypted")
@@ -1216,7 +1216,7 @@ func TestQueryMetadata(t *testing.T) {
 func TestHandlerServesQueries(t *testing.T) {
 	f := newQueryFixture(t)
 	f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
-	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 	handler := f.test.IDP.Handler(context.Background())
 
@@ -1446,11 +1446,11 @@ func newQueryFixture(t *testing.T) *queryFixture {
 				return entity, nil
 			}
 
-			if serviceProviderID != f.test.SP.MetadataURL.String() {
+			if serviceProviderID != spConfig(&f.test.SP).MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
 
-			metadata := f.test.SP.Metadata()
+			metadata := f.test.SP.Metadata(context.Background())
 			if f.metadata != nil {
 				f.metadata(metadata)
 			}
@@ -1472,13 +1472,13 @@ func (f *queryFixture) subject() *Subject {
 	return &Subject{NameID: &NameID{
 		Format:          string(PersistentNameIDFormat),
 		NameQualifier:   f.test.Config().MetadataURL.String(),
-		SPNameQualifier: f.test.SP.MetadataURL.String(),
+		SPNameQualifier: spConfig(&f.test.SP).MetadataURL.String(),
 		Value:           queryTestPersistentNameID,
 	}}
 }
 
 func (f *queryFixture) issuer() *Issuer {
-	return &Issuer{Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity", Value: f.test.SP.MetadataURL.String()}
+	return &Issuer{Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity", Value: spConfig(&f.test.SP).MetadataURL.String()}
 }
 
 func (f *queryFixture) attributeQuery(attributes ...Attribute) *AttributeQuery {
@@ -1530,7 +1530,7 @@ type queryService struct {
 func signQueryElement(t *testing.T, sp *ServiceProvider, el *etree.Element) *etree.Element {
 	t.Helper()
 
-	signingContext, err := GetSigningContext(sp)
+	signingContext, err := GetSigningContext(context.Background(), sp)
 	require.NoError(t, err)
 
 	signed, err := signingContext.SignEnveloped(el)
@@ -1608,7 +1608,7 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 		case "EncryptedAssertion":
 			out.Encrypted++
 
-			assertionEl, err = sp.decryptElement(child)
+			assertionEl, err = sp.decryptElement(context.Background(), child)
 			require.NoError(t, err)
 		default:
 			t.Fatalf("unexpected %s in the response", child.Tag)
@@ -1698,7 +1698,7 @@ func (f *queryFixture) assertQueryAssertion(t *testing.T, assertion *Assertion, 
 	assert.True(t, assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
 	assert.True(t, assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 	require.Len(t, assertion.Conditions.AudienceRestrictions, 1)
-	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{{Value: f.test.SP.MetadataURL.String()}})
+	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{{Value: spConfig(&f.test.SP).MetadataURL.String()}})
 }
 
 func queryAttributeValues(attribute Attribute) []string {

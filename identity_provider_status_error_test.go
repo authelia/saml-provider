@@ -91,7 +91,7 @@ func TestServeSSODispositionFollowsTheRequestStage(t *testing.T) {
 				test := NewIdentityProviderTest(t, applyKey)
 				test.Config().ExposeDebug = exposeDebug
 
-				request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+				request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 				require.NoError(t, err)
 
 				tc.modify(test, request)
@@ -240,7 +240,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		assert.Equal(t, event.Kind, EventSSO)
 		assert.Equal(t, event.Outcome, OutcomeSuccess)
 		assert.Nil(t, event.Err)
-		assert.Equal(t, event.ServiceProvider, test.SP.MetadataURL.String())
+		assert.Equal(t, event.ServiceProvider, spConfig(&test.SP).MetadataURL.String())
 		assert.Equal(t, event.RequestID, id)
 		assert.False(t, event.Time.IsZero())
 
@@ -297,7 +297,7 @@ func TestServeSSOReportsOneEvent(t *testing.T) {
 		useSession(test)
 
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 		assert.Equal(t, w.Code, http.StatusOK)
 
 		event := lastEvent(t, test)
@@ -336,8 +336,8 @@ func TestServeSLOReportsAndEncodesErrors(t *testing.T) {
 	t.Run("not respondable", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
 
-		unsigned := test.SP
-		unsigned.SignatureMethod, unsigned.Key = "", nil
+		unsigned := *cloneSP(&test.SP)
+		spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 		r, _ := postLogoutRequest(t, &unsigned, nil)
 		w := serveSLO(test, r)
@@ -415,8 +415,8 @@ func TestSOAPErrorsOfUnverifiedRequestersSayNothing(t *testing.T) {
 		test.Config().Observer = test.Events
 		test.Config().ExposeDebug = true
 
-		unsigned := test.SP
-		unsigned.SignatureMethod, unsigned.Key = "", nil
+		unsigned := *cloneSP(&test.SP)
+		spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 		r, id := soapLogoutRequest(t, &unsigned, func(request *LogoutRequest) {
 			request.Destination = "https://" + hostileMarker + ".example.com/slo"
@@ -679,6 +679,6 @@ func postAuthnRequest(t *testing.T, request *AuthnRequest) *http.Request {
 func assertSignedByIDP(t *testing.T, test *IdentityProviderTest, el *etree.Element) {
 	t.Helper()
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	assert.NoError(t, test.SP.validateSignature(el))
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	assert.NoError(t, test.SP.validateSignature(context.Background(), el))
 }

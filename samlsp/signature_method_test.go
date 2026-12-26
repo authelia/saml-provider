@@ -5,6 +5,7 @@
 package samlsp
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,7 +41,7 @@ func TestDefaultServiceProviderSignatureMethod(t *testing.T) {
 				},
 			})
 
-			request, err := sp.MakeAuthenticationRequest("https://idp.example.com/sso", saml.HTTPPostBinding, saml.HTTPPostBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/sso", saml.HTTPPostBinding, saml.HTTPPostBinding)
 			require.NoError(t, err)
 			require.NotNil(t, request.Signature)
 			assert.Equal(t, tc.expected, request.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))

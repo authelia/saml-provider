@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -29,7 +30,7 @@ func TestLogoutRequestOutlivesTheAssertion(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, _ := logoutTestIDP(t)
-			metadata := test.SP.Metadata()
+			metadata := test.SP.Metadata(context.Background())
 
 			participants := make([]SessionParticipant, 0, len(tc.have))
 			for _, lifetime := range tc.have {

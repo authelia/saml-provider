@@ -39,7 +39,7 @@ func TestIdentityProviderAsksConfigWithContextOfRequest(t *testing.T) {
 	idp := NewIdentityProvider(store, config)
 	ctx := context.WithValue(context.Background(), tenantKey{}, "a")
 
-	test.SP.IDPMetadata = idp.Metadata(ctx)
+	spStore(&test.SP).IDPMetadata = idp.Metadata(ctx)
 	r := replayPostRequest(signedPostBody(t, &test.SP, nil), nil).WithContext(ctx)
 
 	w := httptest.NewRecorder()
@@ -49,7 +49,7 @@ func TestIdentityProviderAsksConfigWithContextOfRequest(t *testing.T) {
 	doc, _ := postedResponse(t, w.Body.String())
 	assert.Equal(t, "https://idp.example.com/a", doc.Root().FindElement("./Issuer").Text())
 
-	metadata, err := idp.serviceProvider(r, test.SP.MetadataURL.String())
+	metadata, err := idp.serviceProvider(r, spConfig(&test.SP).MetadataURL.String())
 	require.NoError(t, err)
 
 	var tenant any
@@ -155,7 +155,7 @@ func TestDefaultIssuancePolicyUsesRegistration(t *testing.T) {
 	metadata := mustGetServiceProvider(t, test)
 	assert.Same(t, registered.metadata, metadata)
 
-	metadata, err := test.IDP.serviceProvider(httptest.NewRequest(http.MethodGet, "/", nil), test.SP.MetadataURL.String())
+	metadata, err := test.IDP.serviceProvider(httptest.NewRequest(http.MethodGet, "/", nil), spConfig(&test.SP).MetadataURL.String())
 	require.NoError(t, err)
 
 	issuance, err := DefaultIssuancePolicy{}.Issuance(context.Background(), IssuanceRequest{ServiceProviderMetadata: metadata})
@@ -185,7 +185,7 @@ func TestServiceProviderNameIDFormats(t *testing.T) {
 }
 
 func registerTestServiceProvider(test *IdentityProviderTest) *registeredTestServiceProvider {
-	registered := &registeredTestServiceProvider{metadata: test.SP.Metadata()}
+	registered := &registeredTestServiceProvider{metadata: test.SP.Metadata(context.Background())}
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return registered, nil },

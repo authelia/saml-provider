@@ -369,11 +369,11 @@ func TestServeSSOReleasesAttributesOfRequestedService(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			if serviceProviderID != test.SP.MetadataURL.String() {
+			if serviceProviderID != spConfig(&test.SP).MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
 
-			metadata := test.SP.Metadata()
+			metadata := test.SP.Metadata(context.Background())
 			metadata.SPSSODescriptors[0].AttributeConsumingServices = []AttributeConsumingService{
 				service(1, &yes, requested(mailAttributeName, uriAttrNameFormat)),
 				service(2, nil, requested(uidAttributeName, uriAttrNameFormat)),
@@ -395,7 +395,7 @@ func TestServeSSOReleasesAttributesOfRequestedService(t *testing.T) {
 		assert.NotNil(t, req.AuthnRequest)
 		assert.Nil(t, req.Query)
 		assert.Len(t, req.Requested, 0)
-		assert.Equal(t, req.ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
+		assert.Equal(t, req.ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 		assert.NotNil(t, req.HTTPRequest)
 
 		released, err = DefaultAttributeReleasePolicy{}.ReleaseAttributes(requestContext(req.HTTPRequest), req, session, candidates)
@@ -403,7 +403,7 @@ func TestServeSSOReleasesAttributesOfRequestedService(t *testing.T) {
 		return released, err
 	})
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	request.AttributeConsumingServiceIndex = "2"
@@ -569,7 +569,7 @@ func attributeReleaseSession() *Session {
 func attributeReleaseRequest(t *testing.T, test *IdentityProviderTest, index string, services ...AttributeConsumingService) *IdpAuthnRequest {
 	t.Helper()
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].AttributeConsumingServices = services
 	req := &IdpAuthnRequest{
 		IDP:                     &test.IDP,

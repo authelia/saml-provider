@@ -244,7 +244,7 @@ func TestIssuanceRefusesEncryptionMethods(t *testing.T) {
 				assert.Contains(t, logs.String(), "IssuancePolicy")
 				assert.Contains(t, logs.String(), tc.reason)
 
-				_, err := test.IDP.signingContextFor(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), test.SP.Metadata())
+				_, err := test.IDP.signingContextFor(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), test.SP.Metadata(context.Background()))
 				assert.ErrorContains(t, err, tc.reason)
 			})
 		}
@@ -274,7 +274,7 @@ func TestIssuanceEncryptionOfParts(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
 	issuanceFor(test, issuanceLegacyEncryption)
 
-	serviceProviders := []string{test.SP.MetadataURL.String()}
+	serviceProviders := []string{spConfig(&test.SP).MetadataURL.String()}
 	test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
 		NameIDServiceProviders:    serviceProviders,
 		AttributeServiceProviders: serviceProviders,
@@ -291,7 +291,7 @@ func TestIssuanceEncryptionOfParts(t *testing.T) {
 	encryptedID := assertionEl.FindElement("./Subject/EncryptedID")
 	assert.Equal(t, issuanceEncryptionOf(t, encryptedID), issuanceLegacyEncrypted)
 
-	nameID, err := test.SP.DecryptNameID(reparse(t, encryptedID))
+	nameID, err := test.SP.DecryptNameID(context.Background(), reparse(t, encryptedID))
 	require.NoError(t, err)
 	assert.True(t, nameID.Value != "")
 
@@ -301,11 +301,11 @@ func TestIssuanceEncryptionOfParts(t *testing.T) {
 	for _, encryptedAttribute := range encryptedAttributes {
 		assert.Equal(t, issuanceEncryptionOf(t, encryptedAttribute), issuanceLegacyEncrypted)
 
-		_, err = test.SP.decryptElement(reparse(t, encryptedAttribute))
+		_, err = test.SP.decryptElement(context.Background(), reparse(t, encryptedAttribute))
 		assert.NoError(t, err)
 	}
 
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	assert.NoError(t, err)
 }
 
@@ -322,7 +322,7 @@ func TestIssuanceEncryptionArtifact(t *testing.T) {
 		encryptedAssertion := envelope.FindElement("./Body/ArtifactResponse/Response/EncryptedAssertion")
 		assert.Equal(t, issuanceEncryptionOf(t, encryptedAssertion), issuanceLegacyEncrypted)
 
-		_, err := test.SP.decryptElement(reparse(t, encryptedAssertion))
+		_, err := test.SP.decryptElement(context.Background(), reparse(t, encryptedAssertion))
 		assert.NoError(t, err)
 	})
 
@@ -358,7 +358,7 @@ func TestIssuanceEncryptionQueryResponses(t *testing.T) {
 
 	t.Run("AssertionIDRequest", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		issuanceFor(f.test, issuanceLegacyEncryption)
 
 		responseEl, response := issuanceQueryMessage(t, f, queryServices[2], f.assertionIDRequest(queryTestStoredAssertionID).Element())
@@ -385,9 +385,9 @@ func TestIssuanceEncryptionManageNameIDRequest(t *testing.T) {
 func TestIssuanceEncryptionLogoutRequest(t *testing.T) {
 	f := newPropagationFixture(t)
 	f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		f.a.MetadataURL.String(): issuanceLegacyEncryption,
+		spConfig(f.a).MetadataURL.String(): issuanceLegacyEncryption,
 	}}
-	f.encryptParticipants(f.a.MetadataURL.String())
+	f.encryptParticipants(spConfig(f.a).MetadataURL.String())
 
 	el := sentLogoutRequestElement(t, f.a, sentLogoutRequest(t, f.startLogout(t)))
 	assert.Nil(t, el.FindElement("./NameID"))
@@ -396,7 +396,7 @@ func TestIssuanceEncryptionLogoutRequest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, issuanceEncryptionOf(t, encryptedID), issuanceLegacyEncrypted)
 
-	nameID, err := f.a.DecryptNameID(encryptedID)
+	nameID, err := f.a.DecryptNameID(context.Background(), encryptedID)
 	require.NoError(t, err)
 	assert.Equal(t, nameID.Value, "alice")
 }
@@ -404,7 +404,7 @@ func TestIssuanceEncryptionLogoutRequest(t *testing.T) {
 func TestIssuanceEncryptionNameIDMapping(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 	f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		f.b.MetadataURL.String(): issuanceLegacyEncryption,
+		spConfig(f.b).MetadataURL.String(): issuanceLegacyEncryption,
 	}}
 
 	result := f.send(t, nameIDMappingOptions{})
@@ -413,7 +413,7 @@ func TestIssuanceEncryptionNameIDMapping(t *testing.T) {
 	encryptedID := result.Element.FindElement("./EncryptedID")
 	assert.Equal(t, issuanceEncryptionOf(t, encryptedID), issuanceLegacyEncrypted)
 
-	nameID, err := f.b.DecryptNameID(reparse(t, encryptedID))
+	nameID, err := f.b.DecryptNameID(context.Background(), reparse(t, encryptedID))
 	require.NoError(t, err)
 	assert.Equal(t, nameID.Value, "b-alice")
 }
@@ -493,7 +493,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		issuanceMetadata(test, issuanceUnencrypted)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: RequireAssertionEncryption,
-			ServiceProviders:    map[string]ServiceProviderIssuance{test.SP.MetadataURL.String(): {Sign: SignAssertion}},
+			ServiceProviders:    map[string]ServiceProviderIssuance{spConfig(&test.SP).MetadataURL.String(): {Sign: SignAssertion}},
 		}
 
 		refused(t, test)
@@ -504,7 +504,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		issuanceMetadata(test, issuanceUnencrypted)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: RequireAssertionEncryption,
-			ServiceProviders:    map[string]ServiceProviderIssuance{test.SP.MetadataURL.String(): {AssertionEncryption: &no}},
+			ServiceProviders:    map[string]ServiceProviderIssuance{spConfig(&test.SP).MetadataURL.String(): {AssertionEncryption: &no}},
 		}
 
 		plaintext(t, test)
@@ -532,7 +532,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 		test.Config().Observer = logObserver(logs)
 
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 		assert.Equal(t, w.Code, http.StatusInternalServerError)
 		assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 		assert.Contains(t, logs.String(), "has no encryption key")
@@ -552,7 +552,7 @@ func TestIssuanceRequireAssertionEncryption(t *testing.T) {
 
 	t.Run("an assertion that is requested by its ID", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		issuanceMetadata(f.test, issuanceUnencrypted)
 		issuanceFor(f.test, ServiceProviderIssuance{AssertionEncryption: &yes})
 
@@ -632,7 +632,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: NoAssertionEncryption,
-			ServiceProviders:    map[string]ServiceProviderIssuance{test.SP.MetadataURL.String(): {Sign: SignAssertion}},
+			ServiceProviders:    map[string]ServiceProviderIssuance{spConfig(&test.SP).MetadataURL.String(): {Sign: SignAssertion}},
 		}
 
 		plaintext(t, test)
@@ -642,7 +642,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: NoAssertionEncryption,
-			ServiceProviders:    map[string]ServiceProviderIssuance{test.SP.MetadataURL.String(): {AssertionEncryption: &whenPossible}},
+			ServiceProviders:    map[string]ServiceProviderIssuance{spConfig(&test.SP).MetadataURL.String(): {AssertionEncryption: &whenPossible}},
 		}
 
 		encrypted(t, test)
@@ -652,7 +652,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: NoAssertionEncryption,
-			ServiceProviders:    map[string]ServiceProviderIssuance{test.SP.MetadataURL.String(): {AssertionEncryption: &required}},
+			ServiceProviders:    map[string]ServiceProviderIssuance{spConfig(&test.SP).MetadataURL.String(): {AssertionEncryption: &required}},
 		}
 
 		encrypted(t, test)
@@ -662,7 +662,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		test := issuanceTestIDP(t)
 		test.Config().IssuancePolicy = DefaultIssuancePolicy{
 			AssertionEncryption: RequireAssertionEncryption,
-			ServiceProviders:    map[string]ServiceProviderIssuance{test.SP.MetadataURL.String(): {AssertionEncryption: &none}},
+			ServiceProviders:    map[string]ServiceProviderIssuance{spConfig(&test.SP).MetadataURL.String(): {AssertionEncryption: &none}},
 		}
 
 		plaintext(t, test)
@@ -693,7 +693,7 @@ func TestIssuanceNoAssertionEncryption(t *testing.T) {
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 		require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
 		doc, _ := postedResponse(t, w.Body.String())
@@ -742,20 +742,20 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		encryptedID := assertionEl.FindElement("./Subject/EncryptedID")
 		require.NotNil(t, encryptedID)
 
-		nameID, err := test.SP.DecryptNameID(reparse(t, encryptedID))
+		nameID, err := test.SP.DecryptNameID(context.Background(), reparse(t, encryptedID))
 		require.NoError(t, err)
 		assert.Equal(t, *nameID, *req.Assertion.Subject.NameID)
 
 		assert.NotNil(t, assertionEl.FindElement("./Signature"))
-		assert.NoError(t, test.SP.validateSignature(reparse(t, assertionEl)))
+		assert.NoError(t, test.SP.validateSignature(context.Background(), reparse(t, assertionEl)))
 
 		tampered := reparse(t, assertionEl)
 		cipherValue := tampered.FindElement("./Subject/EncryptedID/EncryptedData/CipherData/CipherValue")
 		require.NotNil(t, cipherValue)
 		cipherValue.SetText("AAAA" + cipherValue.Text())
-		assert.NotNil(t, test.SP.validateSignature(tampered))
+		assert.NotNil(t, test.SP.validateSignature(context.Background(), tampered))
 
-		assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
 		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
 	})
@@ -764,7 +764,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
 
-		serviceProviders := []string{test.SP.MetadataURL.String()}
+		serviceProviders := []string{spConfig(&test.SP).MetadataURL.String()}
 		test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{
 			NameIDServiceProviders:    serviceProviders,
 			AttributeServiceProviders: serviceProviders,
@@ -782,13 +782,13 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		require.True(t, len(encryptedAttributes) > 0)
 
 		for _, encryptedAttribute := range encryptedAttributes {
-			_, err := test.SP.decryptElement(reparse(t, encryptedAttribute))
+			_, err := test.SP.decryptElement(context.Background(), reparse(t, encryptedAttribute))
 			assert.NoError(t, err)
 		}
 
-		assert.NoError(t, test.SP.validateSignature(reparse(t, assertionEl)))
+		assert.NoError(t, test.SP.validateSignature(context.Background(), reparse(t, assertionEl)))
 
-		assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
 		assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
 		assert.Equal(t, friendlyNames(req.Assertion.AttributeStatements), friendlyNames(assertion.AttributeStatements))
@@ -824,7 +824,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		_, req = encryptedPartsRequest(t)
 		issuanceUnencrypted(req.SPSSODescriptor)
 		idpConfig(req.IDP).IssuancePolicy = test.Config().IssuancePolicy
-		idpConfig(req.IDP).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+		idpConfig(req.IDP).ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{spConfig(&test.SP).MetadataURL.String()}}
 
 		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, encryptedPartsSession))
 		assert.ErrorContains(t, req.MakeAssertionEl(), "has no encryption key")
@@ -847,7 +847,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 		assert.NotNil(t, assertionEl.FindElement("./Signature"))
 		assert.Equal(t, *asked, 0)
 
-		_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+		_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		assert.NoError(t, err)
 	})
 
@@ -895,7 +895,7 @@ func TestIssuanceNoAssertionEncryptionAndUnusableCertificate(t *testing.T) {
 	t.Run("a refused certificate stops an EncryptedAttribute that the policy asks for", func(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		issuanceFor(test, ServiceProviderIssuance{AssertionEncryption: &none})
-		test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+		test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{spConfig(&test.SP).MetadataURL.String()}}
 
 		asked := refusingEncryptionCertificate(&test.IDP)
 
@@ -969,7 +969,7 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 		encryptedID := subjectEl.FindElement("./EncryptedID")
 		require.NotNil(t, encryptedID)
 
-		decrypted, err := f.test.SP.DecryptNameID(encryptedID)
+		decrypted, err := f.test.SP.DecryptNameID(context.Background(), encryptedID)
 		require.NoError(t, err)
 		assert.Equal(t, *decrypted, *nameID)
 	})
@@ -988,7 +988,7 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 
 	t.Run("AssertionIDRequest", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		issuanceFor(f.test, ServiceProviderIssuance{AssertionEncryption: &none})
 
 		asked := refusingEncryptionCertificate(&f.test.IDP)
@@ -1003,7 +1003,7 @@ func TestIssuanceNoAssertionEncryptionQueryResponses(t *testing.T) {
 
 	t.Run("an AssertionIDRequest is still encrypted to by default", func(t *testing.T) {
 		f := newQueryFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 		response := f.requestAssertions(t, f.assertionIDRequest(queryTestStoredAssertionID))
 		assertQueryStatus(t, response, StatusSuccess, "")
@@ -1030,7 +1030,7 @@ func TestIssuanceRefusesUnknownAssertionEncryption(t *testing.T) {
 				assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 				assert.Contains(t, logs.String(), "unknown AssertionEncryption")
 
-				_, err := test.IDP.signingContextFor(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), test.SP.Metadata())
+				_, err := test.IDP.signingContextFor(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil), test.SP.Metadata(context.Background()))
 				assert.ErrorContains(t, err, "unknown AssertionEncryption")
 			})
 		}

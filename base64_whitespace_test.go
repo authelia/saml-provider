@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/beevik/etree"
@@ -16,24 +17,24 @@ func TestSPAcceptsIndentedSignatureAndCipherValues(t *testing.T) {
 	test, _, body := decryptionPolicyResponse(t, SignResponseAndAssertion, aes128GCM, false, false)
 	body = indentBase64(t, body, "./Signature/SignatureValue")
 
-	assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
 	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
 
 	test, _, body = decryptionPolicyResponse(t, SignAssertion, aes128GCM, false, false)
 	body = indentBase64(t, body, ".//CipherValue")
 
-	assertion, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	assertion, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
 	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
 }
 
 func TestIDPAcceptsIndentedSignatureValue(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.SignatureMethod = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
-	test.SP.SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).SignatureMethod = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
-	request, err := test.SP.MakeAuthenticationRequest(test.Config().SSOURL.String(), HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), test.Config().SSOURL.String(), HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	body := indentBase64(t, elementToString(request.Element()), "./Signature/SignatureValue")

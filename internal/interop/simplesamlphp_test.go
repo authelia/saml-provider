@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"cmp"
 	"compress/flate"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -61,7 +62,7 @@ func TestInteropLiveSimpleSAMLphpIDP(t *testing.T) {
 		{name: "ShouldGetPersistent", format: saml.PersistentNameIDFormat},
 		{name: "ShouldGetTransient", format: saml.TransientNameIDFormat},
 		{name: "ShouldGetUnspecified", format: saml.UnspecifiedNameIDFormat},
-		{name: "ShouldUseACSByIndex", configure: func(sp *liveSP) { sp.RequestAcsByIndex = true }},
+		{name: "ShouldUseACSByIndex", configure: func(sp *liveSP) { sp.config().RequestAcsByIndex = true }},
 	}
 
 	for _, tc := range testCases {
@@ -70,7 +71,7 @@ func TestInteropLiveSimpleSAMLphpIDP(t *testing.T) {
 			maps.Copy(s.idp, tc.idp)
 
 			sp := newLiveSP(t, "sp", s.idpMetadata(t))
-			sp.AuthnNameIDFormat = tc.format
+			sp.config().AuthnNameIDFormat = tc.format
 
 			if tc.configure != nil {
 				tc.configure(sp)
@@ -138,7 +139,7 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 		b.settle(t, nil)
 		sp.requireLogin(b)
 
-		sp.ForceAuthn = &yes
+		sp.config().ForceAuthn = &yes
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, nil)
 		assert.Nil(t, sp.assertion, "the user must be asked again")
@@ -149,7 +150,7 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 	t.Run("ShouldIgnoreRequestedAuthnContext", func(t *testing.T) {
 		// SAMLCore §3.3.2.2.1.
 		s, sp, b := setup(t, nil, nil)
-		sp.RequestedAuthnContext = &saml.RequestedAuthnContext{
+		sp.config().RequestedAuthnContext = &saml.RequestedAuthnContext{
 			Comparison: "exact", AuthnContextClassRefs: []string{"urn:oasis:names:tc:SAML:2.0:ac:classes:X509"},
 		}
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
@@ -160,12 +161,12 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 	t.Run("ShouldIgnoreNameIDPolicy", func(t *testing.T) {
 		// SAMLCore §3.4.1.1.
 		s, sp, b := setup(t, nil, nil)
-		sp.AuthnNameIDFormat = "urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName"
+		sp.config().AuthnNameIDFormat = "urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName"
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, s.login(t))
 		require.ErrorIs(t, sp.err, saml.ErrNameIDPolicyNotMet)
 
-		sp.AllowOtherNameIDFormat = true
+		sp.config().AllowOtherNameIDFormat = true
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, nil)
 		assert.Equal(t, string(saml.TransientNameIDFormat), sp.requireLogin(b).Subject.NameID.Format)
@@ -174,12 +175,12 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 	t.Run("ShouldIgnoreEncryptedNameIDPolicy", func(t *testing.T) {
 		// SAMLCore §3.4.1.1.
 		s, sp, b := setup(t, nil, nil)
-		sp.EncryptNameID = true
+		sp.config().EncryptNameID = true
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, s.login(t))
 		require.ErrorIs(t, sp.err, saml.ErrNameIDPolicyNotMet)
 
-		sp.AllowPlaintextNameID = true
+		sp.config().AllowPlaintextNameID = true
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, nil)
 		sp.requireLogin(b)
@@ -187,7 +188,7 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 
 	t.Run("ShouldEncryptNameIDBothWays", func(t *testing.T) {
 		s, sp, b := setup(t, nil, map[string]any{"nameid.encryption": true})
-		sp.EncryptNameID = true
+		sp.config().EncryptNameID = true
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, s.login(t))
 		sp.requireLogin(b)
@@ -199,12 +200,12 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 	t.Run("ShouldIgnoreDestination", func(t *testing.T) {
 		// SAMLBind §3.5.5.2.
 		s, sp, b := setup(t, nil, map[string]any{"validate.authnrequest": true})
-		request, err := sp.MakeAuthenticationRequest("https://other.example.com/sso", saml.HTTPPostBinding, saml.HTTPPostBinding)
+		request, err := sp.MakeAuthenticationRequest(context.Background(), "https://other.example.com/sso", saml.HTTPPostBinding, saml.HTTPPostBinding)
 		require.NoError(t, err)
 
 		sp.requestIDs = []string{request.ID}
 		_, values := liveFormFields(string(request.Post(liveRelayState)))
-		b.submit(t, sp.GetSSOBindingLocation(saml.HTTPPostBinding), values)
+		b.submit(t, sp.GetSSOBindingLocation(context.Background(), saml.HTTPPostBinding), values)
 		b.settle(t, s.login(t))
 		sp.requireLogin(b)
 	})
@@ -221,7 +222,7 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 
 	t.Run("ShouldRefuseUnsignedRequest", func(t *testing.T) {
 		s, sp, b := setup(t, nil, nil)
-		sp.SendUnsignedAuthnRequests = true
+		sp.config().SendUnsignedAuthnRequests = true
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, s.login(t))
 		assert.Nil(t, sp.assertion)
@@ -230,8 +231,8 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 
 	t.Run("ShouldLogInUnsolicited", func(t *testing.T) {
 		s, sp, b := setup(t, nil, nil)
-		sp.AllowIDPInitiated = true
-		b.get(t, s.base+"/module.php/saml/idp/singleSignOnService?"+url.Values{"spentityid": {sp.EntityID}, "RelayState": {"start"}}.Encode())
+		sp.config().AllowIDPInitiated = true
+		b.get(t, s.base+"/module.php/saml/idp/singleSignOnService?"+url.Values{"spentityid": {sp.config().EntityID}, "RelayState": {"start"}}.Encode())
 		b.settle(t, s.login(t))
 		sp.requireLogin(b)
 		assert.Equal(t, "start", sp.relayState)
@@ -248,7 +249,7 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 		require.True(t, sp.answered, b.where())
 		require.ErrorIs(t, sp.logoutErr, saml.ErrSignatureRequired)
 
-		sp.AllowUnsignedLogoutResponse = true
+		sp.config().AllowUnsignedLogoutResponse = true
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, s.login(t))
 		sp.requireLogin(b)
@@ -263,10 +264,10 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 		sp.login(b, saml.HTTPRedirectBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, s.login(t))
 
-		request, err := sp.MakeSessionLogoutRequest(sp.GetSLOBindingLocation(saml.HTTPRedirectBinding), *sp.requireLogin(b).Subject.NameID, "any")
+		request, err := sp.MakeSessionLogoutRequest(context.Background(), sp.GetSLOBindingLocation(context.Background(), saml.HTTPRedirectBinding), *sp.requireLogin(b).Subject.NameID, "any")
 		require.NoError(t, err)
 
-		target, err := request.Redirect("logout", sp.ServiceProvider)
+		target, err := request.Redirect(context.Background(), "logout", sp.ServiceProvider)
 		require.NoError(t, err)
 
 		sp.requestIDs = []string{request.ID}
@@ -318,13 +319,13 @@ func TestInteropLiveSimpleSAMLphpIDPLogout(t *testing.T) {
 			maps.Copy(s.idp, tc.idp)
 
 			one, two := newLiveSP(t, "one", s.idpMetadata(t)), newLiveSP(t, "two", s.idpMetadata(t))
-			one.LogoutBindings = []string{tc.binding}
+			one.config().LogoutBindings = []string{tc.binding}
 
 			s.addSP(t, one, nil)
 			s.addSP(t, two, nil)
 
 			b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.fail && r.URL.Host == one.SloURL.Host && r.URL.Path == one.SloURL.Path {
+				if tc.fail && r.URL.Host == one.config().SloURL.Host && r.URL.Path == one.config().SloURL.Path {
 					_, err := one.HandleLogoutRequest(w, r, func(*saml.LogoutRequest) error { return assert.AnError })
 					assert.ErrorIs(t, err, assert.AnError)
 
@@ -789,7 +790,7 @@ func (s *simpleSAMLphp) idpMetadata(t *testing.T) *saml.EntityDescriptor {
 func (s *simpleSAMLphp) addSP(t *testing.T, sp *liveSP, change map[string]any) {
 	t.Helper()
 
-	s.sps[sp.EntityID] = s.convert(t, "saml20-sp-remote", sp.metadata(), change)
+	s.sps[sp.config().EntityID] = s.convert(t, "saml20-sp-remote", sp.metadata(), change)
 	s.apply(t)
 }
 

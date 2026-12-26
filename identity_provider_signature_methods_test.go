@@ -58,11 +58,11 @@ func TestEnvelopedSignatureMethods(t *testing.T) {
 func TestEnvelopedSignatureRefusesSHA1DigestOfAnotherReference(t *testing.T) {
 	test := signatureTestIDP(t)
 
-	request, err := unsignedSP(test).MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := unsignedSP(test).MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	sign := func(mutate func(*etree.Element)) []byte {
-		return elementBytes(t, signElementWithMethods(t, request.Element(), test.SP.Key, test.SP.Certificate,
+		return elementBytes(t, signElementWithMethods(t, request.Element(), spConfig(&test.SP).Key, spConfig(&test.SP).Certificate,
 			dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod, mutate))
 	}
 
@@ -85,16 +85,16 @@ func TestRedirectSignatureMethods(t *testing.T) {
 		"AuthnRequest": func(t *testing.T, configure func(*IdentityProvider), signature string) error {
 			test := signatureTestIDP(t)
 			configure(&test.IDP)
-			test.SP.SignatureMethod = signature
-			test.SP.SendUnsignedAuthnRequests = false
+			spConfig(&test.SP).SignatureMethod = signature
+			spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 			return validateURL(t, test, signedRedirectURL(t, test).String())
 		},
 		"LogoutRequest": func(t *testing.T, configure func(*IdentityProvider), signature string) error {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
-			test.SP.SignatureMethod = signature
-			test.SP.SendUnsignedAuthnRequests = false
+			spConfig(&test.SP).SignatureMethod = signature
+			spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 			r, _ := redirectLogoutRequest(t, &test.SP, nil)
 
@@ -106,8 +106,8 @@ func TestRedirectSignatureMethods(t *testing.T) {
 		"LogoutResponse": func(t *testing.T, configure func(*IdentityProvider), signature string) error {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
-			test.SP.SignatureMethod = signature
-			test.SP.SendUnsignedAuthnRequests = false
+			spConfig(&test.SP).SignatureMethod = signature
+			spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 			r := signedLogoutResponse(t, HTTPRedirectBinding, &test.SP, &test.SP, nil)
 			_, err := validateLogoutResponse(test, r, logoutResponseState(test))
@@ -117,13 +117,13 @@ func TestRedirectSignatureMethods(t *testing.T) {
 		"front channel requester": func(t *testing.T, configure func(*IdentityProvider), signature string) error {
 			test, _ := logoutTestIDP(t)
 			configure(&test.IDP)
-			test.SP.SignatureMethod = signature
-			test.SP.SendUnsignedAuthnRequests = false
+			spConfig(&test.SP).SignatureMethod = signature
+			spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 			r, _ := redirectLogoutRequest(t, &test.SP, nil)
 			root := unsignedTestLogoutRequest(t, test, logoutTestSLOURL)
 
-			_, _, err := test.IDP.verifyFrontChannelRequester(r, root, detachedSignature{redirectQuery: r.URL.RawQuery}, test.SP.MetadataURL.String())
+			_, _, err := test.IDP.verifyFrontChannelRequester(r, root, detachedSignature{redirectQuery: r.URL.RawQuery}, spConfig(&test.SP).MetadataURL.String())
 
 			return err
 		},
@@ -201,8 +201,8 @@ func TestSignatureMethodsDependOnServiceProvider(t *testing.T) {
 func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 	t.Run("ServeSSO", func(t *testing.T) {
 		test := signatureTestIDP(t)
-		test.SP.SignatureMethod = dsig.RSASHA1SignatureMethod
-		test.SP.SendUnsignedAuthnRequests = false
+		spConfig(&test.SP).SignatureMethod = dsig.RSASHA1SignatureMethod
+		spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 		w := httptest.NewRecorder()
 		test.IDP.ServeSSO(w, httptest.NewRequest(http.MethodGet, signedRedirectURL(t, test).String(), nil))
@@ -211,8 +211,8 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 
 	t.Run("ServeSLO", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
-		test.SP.SignatureMethod = dsig.RSASHA1SignatureMethod
-		test.SP.SendUnsignedAuthnRequests = false
+		spConfig(&test.SP).SignatureMethod = dsig.RSASHA1SignatureMethod
+		spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 		for _, request := range []func(*testing.T, *ServiceProvider, func(*LogoutRequest)) (*http.Request, string){redirectLogoutRequest, postLogoutRequest} {
 			r, _ := request(t, &test.SP, nil)
@@ -224,8 +224,8 @@ func TestRefusedSignatureMethodIsAnsweredAsAnInvalidSignature(t *testing.T) {
 
 	t.Run("ServeSOAPLogout", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
-		test.SP.SignatureMethod = dsig.RSASHA1SignatureMethod
-		test.SP.SendUnsignedAuthnRequests = false
+		spConfig(&test.SP).SignatureMethod = dsig.RSASHA1SignatureMethod
+		spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 		r, _ := soapLogoutRequest(t, &test.SP, nil)
 		response := soapLogoutResponse(t, serveSOAPLogout(test, r))
@@ -284,7 +284,7 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 
 		el := signAsTestSP(t, test, unsignedTestLogoutRequest(t, test, soapLogoutTestURL), dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod)
 
-		_, _, err := test.IDP.verifySOAPRequester(soapLogoutPost(nil), el, test.SP.MetadataURL.String())
+		_, _, err := test.IDP.verifySOAPRequester(soapLogoutPost(nil), el, spConfig(&test.SP).MetadataURL.String())
 
 		statusErr, ok := errors.AsType[*StatusError](err)
 
@@ -310,7 +310,7 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 }
 
 func TestServiceProviderSignaturePolicyDefaults(t *testing.T) {
-	policy, err := (&ServiceProvider{Clock: testClock{}}).signaturePolicy()
+	policy, err := (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}}}).signaturePolicy(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, defaultSignatureMethods, policy.signatureMethods)
 	assert.Equal(t, defaultDigestMethods, policy.digestMethods)
@@ -318,7 +318,7 @@ func TestServiceProviderSignaturePolicyDefaults(t *testing.T) {
 	assert.False(t, slices.Contains(policy.digestMethods, dsig.SHA1DigestMethod))
 	assert.False(t, policy.requireExclusiveCanonicalization)
 
-	policy, err = (&ServiceProvider{Clock: testClock{}, RequireExclusiveCanonicalization: true}).signaturePolicy()
+	policy, err = (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, RequireExclusiveCanonicalization: true}}).signaturePolicy(context.Background())
 	require.NoError(t, err)
 	assert.True(t, policy.requireExclusiveCanonicalization)
 
@@ -332,11 +332,11 @@ func TestServiceProviderSignaturePolicyDefaults(t *testing.T) {
 func TestIdentityProviderRequireExclusiveCanonicalization(t *testing.T) {
 	test := signatureTestIDP(t)
 
-	request, err := unsignedSP(test).MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := unsignedSP(test).MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	sign := func(mutate func(*etree.Element)) []byte {
-		return elementBytes(t, signElementWithMethods(t, request.Element(), test.SP.Key, test.SP.Certificate,
+		return elementBytes(t, signElementWithMethods(t, request.Element(), spConfig(&test.SP).Key, spConfig(&test.SP).Certificate,
 			dsig.RSASHA256SignatureMethod, dsig.SHA256DigestMethod, mutate))
 	}
 
@@ -412,7 +412,7 @@ func signElementWithMethods(t *testing.T, el *etree.Element, key crypto.Signer, 
 func signAsTestSP(t *testing.T, test *IdentityProviderTest, el *etree.Element, signatureMethod, digestMethod string) *etree.Element {
 	t.Helper()
 
-	return signElementWithMethods(t, el, test.SP.Key, test.SP.Certificate, signatureMethod, digestMethod, nil)
+	return signElementWithMethods(t, el, spConfig(&test.SP).Key, spConfig(&test.SP).Certificate, signatureMethod, digestMethod, nil)
 }
 
 func elementBytes(t *testing.T, el *etree.Element) []byte {
@@ -427,8 +427,8 @@ func elementBytes(t *testing.T, el *etree.Element) []byte {
 }
 
 func unsignedSP(test *IdentityProviderTest) *ServiceProvider {
-	unsigned := test.SP
-	unsigned.SignatureMethod, unsigned.Key = "", nil
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 	return &unsigned
 }
@@ -436,7 +436,7 @@ func unsignedSP(test *IdentityProviderTest) *ServiceProvider {
 func unsignedTestLogoutRequest(t *testing.T, test *IdentityProviderTest, destination string) *etree.Element {
 	t.Helper()
 
-	request, err := unsignedSP(test).MakeLogoutRequest(destination, "alice")
+	request, err := unsignedSP(test).MakeLogoutRequest(context.Background(), destination, "alice")
 	require.NoError(t, err)
 
 	return request.Element()

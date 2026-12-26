@@ -25,40 +25,40 @@ func TestSPRequiresTheNameIDThatItRequested(t *testing.T) {
 		expected    *StatusError
 	}{
 		// SAMLCore §3.4.1.1 (errata E15).
-		{name: "ShouldAcceptRequestedFormat", have: func(sp *ServiceProvider) { sp.AuthnNameIDFormat = PersistentNameIDFormat }, issued: PersistentNameIDFormat},
-		{name: "ShouldRefuseOtherFormat", have: func(sp *ServiceProvider) { sp.AuthnNameIDFormat = PersistentNameIDFormat }, issued: EmailAddressNameIDFormat, expected: ErrNameIDPolicyNotMet},
-		{name: "ShouldRefuseOtherFormatThatIsEncrypted", have: func(sp *ServiceProvider) { sp.AuthnNameIDFormat = PersistentNameIDFormat }, issued: EmailAddressNameIDFormat, encrypt: true, expected: ErrNameIDPolicyNotMet},
-		{name: "ShouldRefuseNoFormat", have: func(sp *ServiceProvider) { sp.AuthnNameIDFormat = PersistentNameIDFormat }, expected: ErrNameIDPolicyNotMet},
+		{name: "ShouldAcceptRequestedFormat", have: func(sp *ServiceProvider) { spConfig(sp).AuthnNameIDFormat = PersistentNameIDFormat }, issued: PersistentNameIDFormat},
+		{name: "ShouldRefuseOtherFormat", have: func(sp *ServiceProvider) { spConfig(sp).AuthnNameIDFormat = PersistentNameIDFormat }, issued: EmailAddressNameIDFormat, expected: ErrNameIDPolicyNotMet},
+		{name: "ShouldRefuseOtherFormatThatIsEncrypted", have: func(sp *ServiceProvider) { spConfig(sp).AuthnNameIDFormat = PersistentNameIDFormat }, issued: EmailAddressNameIDFormat, encrypt: true, expected: ErrNameIDPolicyNotMet},
+		{name: "ShouldRefuseNoFormat", have: func(sp *ServiceProvider) { spConfig(sp).AuthnNameIDFormat = PersistentNameIDFormat }, expected: ErrNameIDPolicyNotMet},
 		{name: "ShouldAcceptOtherFormatWhenAllowed", have: func(sp *ServiceProvider) {
-			sp.AuthnNameIDFormat, sp.AllowOtherNameIDFormat = PersistentNameIDFormat, true
+			spConfig(sp).AuthnNameIDFormat, spConfig(sp).AllowOtherNameIDFormat = PersistentNameIDFormat, true
 		}, issued: EmailAddressNameIDFormat},
-		{name: "ShouldAcceptAnyFormatForUnspecified", have: func(sp *ServiceProvider) { sp.AuthnNameIDFormat = UnspecifiedNameIDFormat }, issued: EmailAddressNameIDFormat},
+		{name: "ShouldAcceptAnyFormatForUnspecified", have: func(sp *ServiceProvider) { spConfig(sp).AuthnNameIDFormat = UnspecifiedNameIDFormat }, issued: EmailAddressNameIDFormat},
 		{name: "ShouldAcceptAnyFormatByDefault", have: func(*ServiceProvider) {}, issued: EmailAddressNameIDFormat},
 		{name: "ShouldAcceptOtherFormatWithoutRequest", have: func(sp *ServiceProvider) {
-			sp.AuthnNameIDFormat, sp.AllowIDPInitiated = PersistentNameIDFormat, true
+			spConfig(sp).AuthnNameIDFormat, spConfig(sp).AllowIDPInitiated = PersistentNameIDFormat, true
 		}, issued: EmailAddressNameIDFormat, unsolicited: true},
 		// SAMLCore §3.4.1.1.
-		{name: "ShouldAcceptEncryptedID", have: func(sp *ServiceProvider) { sp.EncryptNameID = true }, issued: EmailAddressNameIDFormat, encrypt: true},
-		{name: "ShouldRefusePlaintext", have: func(sp *ServiceProvider) { sp.EncryptNameID = true }, issued: EmailAddressNameIDFormat, expected: ErrNameIDPolicyNotMet},
-		{name: "ShouldAcceptPlaintextWhenAllowed", have: func(sp *ServiceProvider) { sp.EncryptNameID, sp.AllowPlaintextNameID = true, true }, issued: EmailAddressNameIDFormat},
-		{name: "ShouldAcceptPlaintextWithoutRequest", have: func(sp *ServiceProvider) { sp.EncryptNameID, sp.AllowIDPInitiated = true, true }, issued: EmailAddressNameIDFormat, unsolicited: true},
+		{name: "ShouldAcceptEncryptedID", have: func(sp *ServiceProvider) { spConfig(sp).EncryptNameID = true }, issued: EmailAddressNameIDFormat, encrypt: true},
+		{name: "ShouldRefusePlaintext", have: func(sp *ServiceProvider) { spConfig(sp).EncryptNameID = true }, issued: EmailAddressNameIDFormat, expected: ErrNameIDPolicyNotMet},
+		{name: "ShouldAcceptPlaintextWhenAllowed", have: func(sp *ServiceProvider) { spConfig(sp).EncryptNameID, spConfig(sp).AllowPlaintextNameID = true, true }, issued: EmailAddressNameIDFormat},
+		{name: "ShouldAcceptPlaintextWithoutRequest", have: func(sp *ServiceProvider) { spConfig(sp).EncryptNameID, spConfig(sp).AllowIDPInitiated = true, true }, issued: EmailAddressNameIDFormat, unsolicited: true},
 		{name: "ShouldAcceptOtherFormatWithoutRequestThatAnotherConfirmationNames", have: func(sp *ServiceProvider) {
-			sp.AuthnNameIDFormat, sp.AllowIDPInitiated = PersistentNameIDFormat, true
+			spConfig(sp).AuthnNameIDFormat, spConfig(sp).AllowIDPInitiated = PersistentNameIDFormat, true
 		}, issued: EmailAddressNameIDFormat, unsolicited: true, other: func(*ServiceProvider) SubjectConfirmation {
 			return SubjectConfirmation{Method: "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches", SubjectConfirmationData: &SubjectConfirmationData{InResponseTo: "id-request"}}
 		}},
 		{name: "ShouldAcceptOtherFormatWithoutRequestThatAnExpiredConfirmationNames", have: func(sp *ServiceProvider) {
-			sp.AuthnNameIDFormat, sp.AllowIDPInitiated = PersistentNameIDFormat, true
+			spConfig(sp).AuthnNameIDFormat, spConfig(sp).AllowIDPInitiated = PersistentNameIDFormat, true
 		}, issued: EmailAddressNameIDFormat, unsolicited: true, other: func(sp *ServiceProvider) SubjectConfirmation {
 			return SubjectConfirmation{Method: bearerSubjectConfirmationMethod, SubjectConfirmationData: &SubjectConfirmationData{
-				InResponseTo: "id-request", Recipient: sp.AcsURL.String(), NotOnOrAfter: RelaxedTime{Time: time.Unix(0, 0)},
+				InResponseTo: "id-request", Recipient: spConfig(sp).AcsURL.String(), NotOnOrAfter: RelaxedTime{Time: time.Unix(0, 0)},
 			}}
 		}},
-		{name: "ShouldAcceptEncryptedIDForEncryptedFormat", have: func(sp *ServiceProvider) { sp.AuthnNameIDFormat = EncryptedNameIDFormat }, issued: EmailAddressNameIDFormat, encrypt: true},
-		{name: "ShouldRefusePlaintextForEncryptedFormat", have: func(sp *ServiceProvider) { sp.AuthnNameIDFormat = EncryptedNameIDFormat }, issued: EmailAddressNameIDFormat, expected: ErrNameIDPolicyNotMet},
+		{name: "ShouldAcceptEncryptedIDForEncryptedFormat", have: func(sp *ServiceProvider) { spConfig(sp).AuthnNameIDFormat = EncryptedNameIDFormat }, issued: EmailAddressNameIDFormat, encrypt: true},
+		{name: "ShouldRefusePlaintextForEncryptedFormat", have: func(sp *ServiceProvider) { spConfig(sp).AuthnNameIDFormat = EncryptedNameIDFormat }, issued: EmailAddressNameIDFormat, expected: ErrNameIDPolicyNotMet},
 		// SAMLCore §3.4.1.1 (errata E6).
 		{name: "ShouldAcceptAnyFormatThatIsEncrypted", have: func(sp *ServiceProvider) {
-			sp.EncryptNameID, sp.AuthnNameIDFormat = true, PersistentNameIDFormat
+			spConfig(sp).EncryptNameID, spConfig(sp).AuthnNameIDFormat = true, PersistentNameIDFormat
 		}, issued: EmailAddressNameIDFormat, encrypt: true},
 	}
 
@@ -87,7 +87,7 @@ func TestSPRequiresTheNameIDThatItRequested(t *testing.T) {
 			body, err := etree.NewDocumentWithRoot(req.ResponseEl).WriteToBytes()
 			require.NoError(t, err)
 
-			actual, err := test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
+			actual, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			if tc.expected != nil {
 				requireOnlyResponseError(t, err, tc.expected)
 				return

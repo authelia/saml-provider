@@ -68,39 +68,39 @@ func TestInteropLiveShibbolethIDP(t *testing.T) {
 		{name: "ShouldLogInWithEncryptedAssertionSigned", settings: map[string]string{"saml2/sso/browser/signResponses": "false"}, signed: []string{}},
 		{
 			name: "ShouldLogInWithAES256CBC", expected: []string{shibbolethAES256CBC},
-			have: func(sp *liveSP) { sp.ContentEncryptionMethods = []string{shibbolethAES256CBC} },
+			have: func(sp *liveSP) { sp.config().ContentEncryptionMethods = []string{shibbolethAES256CBC} },
 		},
 		{
 			name: "ShouldLogInWithAES256GCM", expected: []string{shibbolethAES256GCM},
-			have: func(sp *liveSP) { sp.ContentEncryptionMethods = []string{shibbolethAES256GCM} },
+			have: func(sp *liveSP) { sp.config().ContentEncryptionMethods = []string{shibbolethAES256GCM} },
 		},
 		{
 			name: "ShouldLogInWithOAEPSHA256", expected: []string{shibbolethOAEP, "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
 			have: func(sp *liveSP) {
-				sp.KeyTransportMethods = []string{shibbolethOAEP}
-				sp.KeyTransportDigestMethods = []string{shibbolethSHA256}
+				sp.config().KeyTransportMethods = []string{shibbolethOAEP}
+				sp.config().KeyTransportDigestMethods = []string{shibbolethSHA256}
 			},
 		},
 		{
 			name: "ShouldLogInWithRSASHA512", expected: []string{shibbolethRSASHA512, shibbolethSHA512},
 			have: func(sp *liveSP) {
-				sp.SignatureMethod = shibbolethRSASHA512
-				sp.SignatureMethods = []string{shibbolethRSASHA512}
-				sp.DigestMethods = []string{shibbolethSHA512}
+				sp.config().SignatureMethod = shibbolethRSASHA512
+				sp.config().SignatureMethods = []string{shibbolethRSASHA512}
+				sp.config().DigestMethods = []string{shibbolethSHA512}
 			},
 		},
 		{
 			name: "ShouldLogInWithECDSA", expected: []string{shibbolethECDSASHA256},
 			have: func(sp *liveSP) {
 				shibbolethECDSA(sp)
-				sp.LogoutBindings = []string{saml.HTTPPostBinding}
+				sp.config().LogoutBindings = []string{saml.HTTPPostBinding}
 			},
 		},
 		{
 			name: "ShouldLogInWithECDSASimpleSignInDER", response: saml.HTTPPostSimpleSignBinding,
 			have: func(sp *liveSP) {
 				shibbolethECDSA(sp)
-				sp.AcceptDERSignatures = true
+				sp.config().AcceptDERSignatures = true
 			},
 		},
 		{name: "ShouldLogInWithEmailAddress", have: shibbolethFormat(saml.EmailAddressNameIDFormat), format: saml.EmailAddressNameIDFormat},
@@ -109,9 +109,9 @@ func TestInteropLiveShibbolethIDP(t *testing.T) {
 		{name: "ShouldLogInWithUnspecified", have: shibbolethFormat(saml.UnspecifiedNameIDFormat), format: saml.TransientNameIDFormat},
 		{
 			name: "ShouldLogInWithEncryptedNameID", settings: map[string]string{"encryptAssertions": "false"},
-			have: func(sp *liveSP) { sp.EncryptNameID = true }, expected: []string{"EncryptedID"},
+			have: func(sp *liveSP) { sp.config().EncryptNameID = true }, expected: []string{"EncryptedID"},
 		},
-		{name: "ShouldLogInWithACSByIndex", have: func(sp *liveSP) { sp.RequestAcsByIndex = true }, response: saml.HTTPPostSimpleSignBinding},
+		{name: "ShouldLogInWithACSByIndex", have: func(sp *liveSP) { sp.config().RequestAcsByIndex = true }, response: saml.HTTPPostSimpleSignBinding},
 	}
 
 	for _, tc := range testCases {
@@ -186,10 +186,10 @@ func TestInteropLiveShibbolethIDPRequests(t *testing.T) {
 		expected string
 	}{
 		{name: "ShouldAnswerPassive", request: func(request *saml.AuthnRequest) { request.IsPassive = &yes }, expected: saml.StatusNoPassive},
-		{name: "ShouldAnswerContext", have: func(sp *liveSP) { sp.RequestedAuthnContext = context("exact", "PasswordProtectedTransport") }},
+		{name: "ShouldAnswerContext", have: func(sp *liveSP) { sp.config().RequestedAuthnContext = context("exact", "PasswordProtectedTransport") }},
 		{
 			name: "ShouldAnswerContextThatIsNotSupported", expected: saml.StatusNoAuthnContext,
-			have: func(sp *liveSP) { sp.RequestedAuthnContext = context("exact", "X509") },
+			have: func(sp *liveSP) { sp.config().RequestedAuthnContext = context("exact", "X509") },
 		},
 		{
 			name: "ShouldAnswerFormatThatIsNotSupported", expected: saml.StatusInvalidNameIDPolicy,
@@ -197,12 +197,12 @@ func TestInteropLiveShibbolethIDPRequests(t *testing.T) {
 		},
 		{
 			name: "ShouldAnswerScoping", have: func(sp *liveSP) {
-				sp.Scoping = &saml.Scoping{IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: sp.IDPMetadata.EntityID}}}}
+				sp.config().Scoping = &saml.Scoping{IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: sp.store().IDPMetadata.EntityID}}}}
 			},
 		},
 		{
 			name: "ShouldAnswerScopingToAnother", have: func(sp *liveSP) {
-				sp.Scoping = &saml.Scoping{IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: "https://another.example.org/idp"}}}}
+				sp.config().Scoping = &saml.Scoping{IDPList: &saml.IDPList{IDPEntries: []saml.IDPEntry{{ProviderID: "https://another.example.org/idp"}}}}
 			},
 		},
 	}
@@ -241,7 +241,7 @@ func TestInteropLiveShibbolethIDPRequests(t *testing.T) {
 		b.settle(t, s.proceed(t))
 		assert.Equal(t, first, sp.requireLogin(b).AuthnStatements[0].AuthnInstant)
 
-		sp.ForceAuthn = &yes
+		sp.config().ForceAuthn = &yes
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, s.proceed(t))
 		require.Nil(t, sp.assertion)
@@ -251,12 +251,12 @@ func TestInteropLiveShibbolethIDPRequests(t *testing.T) {
 
 	t.Run("ShouldLogInWithoutRequest", func(t *testing.T) {
 		sp := s.newSP(t, nil, func(sp *liveSP) {
-			sp.AllowIDPInitiated = true
-			sp.SendUnsignedAuthnRequests = true
+			sp.config().AllowIDPInitiated = true
+			sp.config().SendUnsignedAuthnRequests = true
 		}, nil)
 		b := newLiveBrowser(sp)
 
-		b.get(t, s.base+"/idp/profile/SAML2/Unsolicited/SSO?"+url.Values{"providerId": {sp.EntityID}, "target": {liveRelayState}}.Encode())
+		b.get(t, s.base+"/idp/profile/SAML2/Unsolicited/SSO?"+url.Values{"providerId": {sp.config().EntityID}, "target": {liveRelayState}}.Encode())
 		b.settle(t, s.login(t))
 		sp.requireLogin(b)
 		assert.Equal(t, liveRelayState, sp.relayState)
@@ -284,13 +284,13 @@ func TestInteropLiveShibbolethIDPLogoutPropagation(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			one := s.newSP(t, nil, func(sp *liveSP) {
-				sp.LogoutBindings = []string{tc.have}
+				sp.config().LogoutBindings = []string{tc.have}
 
 				switch {
 				case tc.unreachable:
-					sp.SloURL = mustParseURL("http://127.0.0.1:9/slo")
+					sp.config().SloURL = mustParseURL("http://127.0.0.1:9/slo")
 				case tc.have == saml.SOAPBinding:
-					sp.SloURL = mustParseURL(liveBackChannel(t, sp) + "/slo")
+					sp.config().SloURL = mustParseURL(liveBackChannel(t, sp) + "/slo")
 				}
 			}, nil)
 			two := s.newSP(t, nil, nil, nil)
@@ -340,7 +340,7 @@ func TestInteropLiveShibbolethIDPAttributeQuery(t *testing.T) {
 	}{
 		{name: "ShouldAnswerWithEveryAttribute", expected: 6},
 		{name: "ShouldAnswerWithOneAttribute", query: []saml.Attribute{{Name: saml.MailAttributeName, NameFormat: shibbolethURI}}, expected: 1},
-		{name: "ShouldAnswerWithEncryptedNameID", have: func(sp *liveSP) { sp.EncryptNameID = true }, expected: 6},
+		{name: "ShouldAnswerWithEncryptedNameID", have: func(sp *liveSP) { sp.config().EncryptNameID = true }, expected: 6},
 		{name: "ShouldAnswerWithECDSA", have: shibbolethECDSA, expected: 6},
 	}
 
@@ -378,7 +378,7 @@ func TestInteropLiveShibbolethIDPECP(t *testing.T) {
 				*services = append(*services, saml.IndexedEndpoint{Binding: saml.PAOSBinding, Location: (*services)[0].Location, Index: 9})
 			})
 
-			request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(saml.SOAPBinding), saml.HTTPPostBinding, saml.PAOSBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), sp.GetSSOBindingLocation(context.Background(), saml.SOAPBinding), saml.HTTPPostBinding, saml.PAOSBinding)
 			require.NoError(t, err)
 
 			status, answer := shibbolethSOAP(t, request.Destination, tc.have, request.Element())
@@ -387,7 +387,7 @@ func TestInteropLiveShibbolethIDPECP(t *testing.T) {
 			response := shibbolethSOAPBody(t, answer)
 			liveCapture(t, "response.xml", response)
 
-			assertion, err := sp.ParseXMLResponse(response, []string{request.ID}, sp.AcsURL)
+			assertion, err := sp.ParseXMLResponse(context.Background(), response, []string{request.ID}, sp.config().AcsURL)
 
 			if tc.expected != "" {
 				var refused *saml.StatusError
@@ -828,7 +828,7 @@ func (s *shibbolethIDP) newSP(t *testing.T, settings map[string]string, change f
 		change(sp)
 	}
 
-	metadata := sp.Metadata()
+	metadata := sp.Metadata(context.Background())
 	if describe != nil {
 		describe(metadata)
 	}
@@ -931,12 +931,12 @@ func shibbolethLogin(sp *liveSP, b *liveBrowser, binding, responseBinding string
 		return
 	}
 
-	request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(binding), binding, responseBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), sp.GetSSOBindingLocation(context.Background(), binding), binding, responseBinding)
 	require.NoError(sp.t, err)
 
 	sp.requestIDs, sp.assertion, sp.err = []string{request.ID}, nil, nil
 
-	page, err := request.PostSimpleSign(liveRelayState, "", sp.ServiceProvider)
+	page, err := request.PostSimpleSign(context.Background(), liveRelayState, "", sp.ServiceProvider)
 	require.NoError(sp.t, err)
 
 	action, values := liveFormFields(string(page))
@@ -952,12 +952,12 @@ func shibbolethLogout(sp *liveSP, b *liveBrowser, binding string) {
 		return
 	}
 
-	request, err := sp.MakeSessionLogoutRequest(sp.GetSLOBindingLocation(binding), *sp.assertion.Subject.NameID, sp.assertion.AuthnStatements[0].SessionIndex)
+	request, err := sp.MakeSessionLogoutRequest(context.Background(), sp.GetSLOBindingLocation(context.Background(), binding), *sp.assertion.Subject.NameID, sp.assertion.AuthnStatements[0].SessionIndex)
 	require.NoError(sp.t, err)
 
 	sp.requestIDs, sp.answered, sp.logoutErr = []string{request.ID}, false, nil
 
-	page, err := request.PostSimpleSign("logout", "", sp.ServiceProvider)
+	page, err := request.PostSimpleSign(context.Background(), "logout", "", sp.ServiceProvider)
 	require.NoError(sp.t, err)
 
 	action, values := liveFormFields(string(page))
@@ -965,13 +965,13 @@ func shibbolethLogout(sp *liveSP, b *liveBrowser, binding string) {
 }
 
 func shibbolethECDSA(sp *liveSP) {
-	sp.EncryptionCertificate, sp.EncryptionKey = sp.Certificate, sp.Key
-	sp.Key, sp.Certificate = interopKey(sp.t, "sp-ec")
-	sp.SignatureMethods = []string{shibbolethECDSASHA256}
+	sp.config().EncryptionCertificate, sp.config().EncryptionKey = sp.config().Certificate, sp.config().Key
+	sp.config().Key, sp.config().Certificate = interopKey(sp.t, "sp-ec")
+	sp.config().SignatureMethods = []string{shibbolethECDSASHA256}
 }
 
 func shibbolethFormat(format saml.NameIDFormat) func(sp *liveSP) {
-	return func(sp *liveSP) { sp.AuthnNameIDFormat = format }
+	return func(sp *liveSP) { sp.config().AuthnNameIDFormat = format }
 }
 
 func shibbolethSOAP(t *testing.T, location, password string, message *etree.Element) (status int, answer []byte) {

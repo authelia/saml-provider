@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"testing"
 
@@ -29,20 +30,20 @@ func TestSPReportsPartialLogout(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
-			idp := &ServiceProvider{EntityID: f.sp.IDPMetadata.EntityID, Key: f.key, Certificate: f.cert, IDPMetadata: f.sp.IDPMetadata, Clock: f.sp.Clock}
+			idp := &ServiceProvider{Store: &ServiceProviderStore{IDPMetadata: spStore(&f.sp).IDPMetadata}, Config: &ServiceProviderConfig{EntityID: spStore(&f.sp).IDPMetadata.EntityID, Key: f.key, Certificate: f.cert, Clock: spConfig(&f.sp).Clock}}
 
-			response, err := idp.MakeLogoutResponse(f.sp.SloURL.String(), "id-request")
+			response, err := idp.MakeLogoutResponse(context.Background(), spConfig(&f.sp).SloURL.String(), "id-request")
 			require.NoError(t, err)
 
 			response.Status = tc.have
-			require.NoError(t, idp.SignLogoutResponse(response))
+			require.NoError(t, idp.SignLogoutResponse(context.Background(), response))
 
-			location, err := response.Redirect("", idp)
+			location, err := response.Redirect(context.Background(), "", idp)
 			require.NoError(t, err)
 
 			for _, err := range []error{
-				f.sp.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString(elementBytes(t, response.Element())), tc.ids),
-				f.sp.ValidateLogoutResponseRedirect(location, tc.ids),
+				f.sp.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString(elementBytes(t, response.Element())), tc.ids),
+				f.sp.ValidateLogoutResponseRedirect(context.Background(), location, tc.ids),
 			} {
 				if tc.expected == nil {
 					assert.NoError(t, err)

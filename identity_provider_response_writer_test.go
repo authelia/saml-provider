@@ -20,7 +20,7 @@ func TestResponseFormWriterWritesTheResponse(t *testing.T) {
 
 	test.Config().ResponseFormWriter = func(w http.ResponseWriter, req *IdpAuthnRequest, form IdpAuthnRequestForm) error {
 		assert.Equal(t, "no-cache, no-store", w.Header().Get("Cache-Control"))
-		assert.Equal(t, test.SP.AcsURL.String(), form.URL)
+		assert.Equal(t, spConfig(&test.SP).AcsURL.String(), form.URL)
 		assert.Same(t, session, req.Session)
 		assert.Len(t, provider.added, 1)
 

@@ -6,6 +6,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 
 	"github.com/beevik/etree"
@@ -15,27 +16,27 @@ import (
 )
 
 // MakePostSimpleSignAuthenticationRequest is like MakePostAuthenticationRequest, for the HTTP-POST-SimpleSign binding.
-func (sp *ServiceProvider) MakePostSimpleSignAuthenticationRequest(relayState string) ([]byte, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (sp *ServiceProvider) MakePostSimpleSignAuthenticationRequest(ctx context.Context, relayState string) ([]byte, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	location := sp.GetSSOBindingLocation(HTTPPostSimpleSignBinding)
+	location := sp.GetSSOBindingLocation(ctx, HTTPPostSimpleSignBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleSignOnService", HTTPPostSimpleSignBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleSignOnService", HTTPPostSimpleSignBinding)
 	}
 
-	req, err := sp.MakeAuthenticationRequest(location, HTTPPostSimpleSignBinding, HTTPPostBinding)
+	req, err := sp.MakeAuthenticationRequest(ctx, location, HTTPPostSimpleSignBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
 	}
 
-	return req.PostSimpleSign(relayState, "", sp)
+	return req.PostSimpleSign(ctx, relayState, "", sp)
 }
 
 // PostSimpleSign returns an HTML form for the HTTP-POST-SimpleSign binding with the request, as PostWithNonce does for
@@ -43,16 +44,16 @@ func (sp *ServiceProvider) MakePostSimpleSignAuthenticationRequest(relayState st
 // service provider has no Key or sets SendUnsignedAuthnRequests, as it is optional (SimpleSign §2.4). A signature that the request
 // has is kept, so that a receiver which takes the form for one of the HTTP-POST binding can verify that.
 // It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
-func (r *AuthnRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (r *AuthnRequest) PostSimpleSign(ctx context.Context, relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
 	var signingContext *dsig.SigningContext
 
-	if sp != nil && sp.signsAuthnRequests() {
+	if sp != nil && sp.signsAuthnRequests(ctx) {
 		var err error
-		if signingContext, err = sp.messageSigningContext(r.Destination); err != nil {
+		if signingContext, err = sp.messageSigningContext(ctx, r.Destination); err != nil {
 			return nil, err
 		}
 	}
@@ -61,37 +62,37 @@ func (r *AuthnRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProvi
 }
 
 // MakePostSimpleSignLogoutRequest is like MakePostLogoutRequest, for the HTTP-POST-SimpleSign binding.
-func (sp *ServiceProvider) MakePostSimpleSignLogoutRequest(nameID, relayState string) ([]byte, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (sp *ServiceProvider) MakePostSimpleSignLogoutRequest(ctx context.Context, nameID, relayState string) ([]byte, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	location := sp.GetSLOBindingLocation(HTTPPostSimpleSignBinding)
+	location := sp.GetSLOBindingLocation(ctx, HTTPPostSimpleSignBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostSimpleSignBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPPostSimpleSignBinding)
 	}
 
-	req, err := sp.MakeLogoutRequest(location, nameID)
+	req, err := sp.MakeLogoutRequest(ctx, location, nameID)
 	if err != nil {
 		return nil, err
 	}
 
-	return req.PostSimpleSign(relayState, "", sp)
+	return req.PostSimpleSign(ctx, relayState, "", sp)
 }
 
 // PostSimpleSign is like AuthnRequest.PostSimpleSign, and signs in the form if the service provider has a Key, with
 // SignatureMethod or the default for the key.
-func (r *LogoutRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (r *LogoutRequest) PostSimpleSign(ctx context.Context, relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
-	signingContext, err := sp.logoutSigningContext(r.Destination)
+	signingContext, err := sp.logoutSigningContext(ctx, r.Destination)
 	if err != nil {
 		return nil, err
 	}
@@ -100,28 +101,28 @@ func (r *LogoutRequest) PostSimpleSign(relayState, nonce string, sp *ServiceProv
 }
 
 // MakePostSimpleSignLogoutResponse is like MakePostLogoutResponse, for the HTTP-POST-SimpleSign binding.
-func (sp *ServiceProvider) MakePostSimpleSignLogoutResponse(logoutRequestID, relayState string) ([]byte, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakePostSimpleSignLogoutResponse(ctx context.Context, logoutRequestID, relayState string) ([]byte, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	_, location := sp.logoutResponseEndpoint(HTTPPostSimpleSignBinding)
+	_, location := sp.logoutResponseEndpoint(ctx, HTTPPostSimpleSignBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostSimpleSignBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPPostSimpleSignBinding)
 	}
 
-	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)
+	resp, err := sp.MakeLogoutResponse(ctx, location, logoutRequestID)
 	if err != nil {
 		return nil, err
 	}
 
-	return resp.PostSimpleSign(relayState, "", sp)
+	return resp.PostSimpleSign(ctx, relayState, "", sp)
 }
 
 // PostSimpleSign is like LogoutRequest.PostSimpleSign. The relayState is that of the request, whatever its length.
-func (r *LogoutResponse) PostSimpleSign(relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
-	signingContext, err := sp.logoutSigningContext(r.Destination)
+func (r *LogoutResponse) PostSimpleSign(ctx context.Context, relayState, nonce string, sp *ServiceProvider) ([]byte, error) {
+	signingContext, err := sp.logoutSigningContext(ctx, r.Destination)
 	if err != nil {
 		return nil, err
 	}

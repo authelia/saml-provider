@@ -32,7 +32,7 @@ func TestServeSLOUnsignedRefusedByDefault(t *testing.T) {
 
 func TestServeSLOUnsignedRefusedForAnotherServiceProvider(t *testing.T) {
 	f, browser := newUnsignedLogoutFixture(t)
-	idpConfig(&f.test.IDP).UnsignedLogoutPolicy = UnsignedLogoutServiceProviders{f.b.MetadataURL.String()}
+	idpConfig(&f.test.IDP).UnsignedLogoutPolicy = UnsignedLogoutServiceProviders{spConfig(f.b).MetadataURL.String()}
 
 	r, _ := redirectLogoutRequest(t, unsignedLogoutSP(f.a), nil)
 
@@ -202,7 +202,7 @@ func TestServeSLOSignedRequestStillPropagatesWithUnsignedPolicy(t *testing.T) {
 
 	assert.Equal(t, browser.calls, 0)
 	assert.Equal(t, f.provider.terminated, []*Session{f.session})
-	assert.Equal(t, sentLogoutRequest(t, w).Host, f.b.SloURL.Host)
+	assert.Equal(t, sentLogoutRequest(t, w).Host, spConfig(f.b).SloURL.Host)
 }
 
 func TestUnsignedLogoutServiceProviders(t *testing.T) {
@@ -253,15 +253,15 @@ func newUnsignedLogoutFixture(t *testing.T) (*unsignedLogoutFixture, *browserLog
 	}
 
 	idpStore(&f.test.IDP).LogoutSessionProvider = browser
-	idpConfig(&f.test.IDP).UnsignedLogoutPolicy = UnsignedLogoutServiceProviders{f.a.MetadataURL.String()}
+	idpConfig(&f.test.IDP).UnsignedLogoutPolicy = UnsignedLogoutServiceProviders{spConfig(f.a).MetadataURL.String()}
 
 	return f, browser
 }
 
 func unsignedLogoutSP(sp *ServiceProvider) *ServiceProvider {
-	unsigned := *sp
-	unsigned.AuthnNameIDFormat = TransientNameIDFormat
-	unsigned.SignatureMethod, unsigned.Key = "", nil
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).AuthnNameIDFormat = TransientNameIDFormat
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 	return &unsigned
 }
@@ -270,11 +270,11 @@ func unsignedLogoutAnswer(t *testing.T, sp *ServiceProvider, w *httptest.Respons
 	t.Helper()
 
 	location, response := redirectedLogoutResponse(t, w)
-	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, sp.SloURL.String())
+	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, spConfig(sp).SloURL.String())
 	assert.Equal(t, response.InResponseTo, id)
 
 	if response.Status.StatusCode.Value == StatusSuccess {
-		assert.Equal(t, partialLogout(&response), sp.ValidateLogoutResponseRedirect(location, []string{id}))
+		assert.Equal(t, partialLogout(&response), sp.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 	}
 
 	return response

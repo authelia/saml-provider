@@ -38,11 +38,11 @@ func TestWriteErrorResponseWritesSignedStatus(t *testing.T) {
 	require.NotNil(t, response.Status.StatusMessage)
 	assert.Equal(t, response.Status.StatusMessage.Value, "cannot <authenticate> passively")
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	assert.NoError(t, test.SP.validateSignature(doc.Root()))
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	assert.NoError(t, test.SP.validateSignature(context.Background(), doc.Root()))
 
 	doc.Root().FindElement("./Status/StatusCode").CreateAttr("Value", StatusSuccess)
-	assert.NotNil(t, test.SP.validateSignature(doc.Root()))
+	assert.NotNil(t, test.SP.validateSignature(context.Background(), doc.Root()))
 }
 
 func TestWriteErrorResponseOmitsOptionalStatusParts(t *testing.T) {

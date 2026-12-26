@@ -29,7 +29,7 @@ func TestParseResponseRejectsExpiredResponseWithUnusedDeclarations(t *testing.T)
 	later := issued.Add(10 * time.Hour)
 	setTestNow(t, later)
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.True(t, err != nil, "the response must have expired for this test to mean anything")
 
 	now := later.UTC().Format(time.RFC3339)
@@ -39,7 +39,7 @@ func TestParseResponseRejectsExpiredResponseWithUnusedDeclarations(t *testing.T)
 	body = addAttributes(t, body, "<saml:Conditions ", `xmlns:NotOnOrAfter="`+far+`"`)
 	body = addAttributes(t, body, "<saml:SubjectConfirmationData ", `xmlns:NotOnOrAfter="`+far+`"`)
 
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	assert.NotNil(t, err)
 }
 
@@ -48,18 +48,18 @@ func TestParseResponseRejectsOtherRequestWithUnusedDeclarations(t *testing.T) {
 	body = addAttributes(t, body, "<samlp:Response ", `xmlns:InResponseTo="id-other"`)
 	body = addAttributes(t, body, "<saml:SubjectConfirmationData ", `xmlns:InResponseTo="id-other"`)
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-other"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-other"}, spConfig(&test.SP).AcsURL)
 	assert.NotNil(t, err)
 }
 
 func TestParseResponseRejectsOtherRecipientWithUnusedDeclarations(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	other := mustParseURL("https://other.example.com/acs")
-	test.SP.AcsURL = other
+	spConfig(&test.SP).AcsURL = other
 	body = addAttributes(t, body, "<samlp:Response ", `xmlns:Destination="`+other.String()+`"`)
 	body = addAttributes(t, body, "<saml:SubjectConfirmationData ", `xmlns:Recipient="`+other.String()+`"`)
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, other)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, other)
 	assert.NotNil(t, err)
 }
 
@@ -67,7 +67,7 @@ func TestParseResponseAcceptsUnusedDeclarationsThatChangeNothing(t *testing.T) {
 	test, body := signedResponseForSP(t)
 	body = addAttributes(t, body, "<samlp:Response ", `xmlns:unused="urn:example:unused"`)
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	assert.NoError(t, err)
 }
 
@@ -75,14 +75,14 @@ func TestValidateLogoutResponseRejectsDestinationInUnusedDeclaration(t *testing.
 	test := NewIdentityProviderTest(t, applyKey)
 	setTestClock(t, time.Now)
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
-	test.SP.MetadataURL = test.Config().MetadataURL
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).MetadataURL = test.Config().MetadataURL
 
 	sign := func(destination string) string {
-		response, err := test.SP.MakeLogoutResponse(destination, "id-request")
+		response, err := test.SP.MakeLogoutResponse(context.Background(), destination, "id-request")
 		require.NoError(t, err)
 
 		doc := etree.NewDocument()
@@ -94,10 +94,10 @@ func TestValidateLogoutResponseRejectsDestinationInUnusedDeclaration(t *testing.
 	}
 	encode := func(body string) string { return base64.StdEncoding.EncodeToString([]byte(body)) }
 
-	require.NoError(t, test.SP.ValidateLogoutResponseForm(encode(sign(test.SP.SloURL.String())), []string{"id-request"}))
+	require.NoError(t, test.SP.ValidateLogoutResponseForm(context.Background(), encode(sign(spConfig(&test.SP).SloURL.String())), []string{"id-request"}))
 
-	body := addAttributes(t, sign("https://other.example.com/slo"), "<samlp:LogoutResponse ", `xmlns:Destination="`+test.SP.SloURL.String()+`"`)
-	assert.ErrorContains(t, privateError(test.SP.ValidateLogoutResponseForm(encode(body), []string{"id-request"})), "Destination")
+	body := addAttributes(t, sign("https://other.example.com/slo"), "<samlp:LogoutResponse ", `xmlns:Destination="`+spConfig(&test.SP).SloURL.String()+`"`)
+	assert.ErrorContains(t, privateError(test.SP.ValidateLogoutResponseForm(context.Background(), encode(body), []string{"id-request"})), "Destination")
 }
 
 func TestRemoveUnusedNamespaceDeclarations(t *testing.T) {
@@ -148,7 +148,7 @@ func TestParseResponseChecksAssertionOnlySignature(t *testing.T) {
 	unsigned, err := doc.WriteToString()
 	require.NoError(t, err)
 
-	_, err = test.SP.ParseXMLResponse([]byte(unsigned), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(unsigned), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 
 	root.CreateAttr("IssueInstant", now)
@@ -158,13 +158,13 @@ func TestParseResponseChecksAssertionOnlySignature(t *testing.T) {
 
 	setTestNow(t, later)
 
-	_, err = test.SP.ParseXMLResponse([]byte(unsigned), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(unsigned), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.True(t, err != nil, "the assertion must have expired for this test to mean anything")
 
 	altered := addAttributes(t, unsigned, "<saml:Assertion ", `xmlns:IssueInstant="`+now+`"`)
 	altered = addAttributes(t, altered, "<saml:Conditions ", `xmlns:NotOnOrAfter="`+far+`"`)
 	altered = addAttributes(t, altered, "<saml:SubjectConfirmationData ", `xmlns:NotOnOrAfter="`+far+`"`)
-	_, err = test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(altered), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	assert.NotNil(t, err)
 }
 
@@ -184,20 +184,20 @@ func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *
 	test := NewIdentityProviderTest(t, applyKey)
 	setTestClock(t, time.Now)
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
-	test.SP.MetadataURL = test.Config().MetadataURL
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).MetadataURL = test.Config().MetadataURL
 
-	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
+	response, err := test.SP.MakeLogoutResponse(context.Background(), "https://other.example.com/slo", "id-request")
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
 	doc.SetRoot(response.Element())
 	body, err := doc.WriteToString()
 	require.NoError(t, err)
-	body = addAttributes(t, body, "<samlp:LogoutResponse ", `xmlns:Destination="`+test.SP.SloURL.String()+`"`)
+	body = addAttributes(t, body, "<samlp:LogoutResponse ", `xmlns:Destination="`+spConfig(&test.SP).SloURL.String()+`"`)
 
 	var compressed bytes.Buffer
 
@@ -207,7 +207,7 @@ func TestValidateLogoutResponseRedirectRejectsDestinationInUnusedDeclaration(t *
 	require.NoError(t, err)
 	require.NoError(t, w.Close())
 
-	err = test.SP.ValidateLogoutResponseRedirect(&url.URL{RawQuery: "SAMLResponse=" + url.QueryEscape(base64.StdEncoding.EncodeToString(compressed.Bytes()))}, []string{"id-request"})
+	err = test.SP.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: "SAMLResponse=" + url.QueryEscape(base64.StdEncoding.EncodeToString(compressed.Bytes()))}, []string{"id-request"})
 	assert.ErrorContains(t, privateError(err), "Destination")
 }
 
@@ -219,7 +219,7 @@ func TestParseResponseRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
 	body = useInSignature(t, body, "IssueInstant")
 	body = addAttributes(t, body, "<samlp:Response ", `xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`)
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 	invalid, ok := errors.AsType[*InvalidResponseError](err)
 	require.True(t, ok, "got %v", err)
@@ -229,7 +229,7 @@ func TestParseResponseRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
 func TestValidateLogoutResponseFormRejectsDeclarationUsedOnlyInSignature(t *testing.T) {
 	test, body := logoutResponseWithDeclarationUsedInSignature(t)
 
-	err := test.SP.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(body)), []string{"id-request"})
+	err := test.SP.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString([]byte(body)), []string{"id-request"})
 	assert.ErrorContains(t, privateError(err), "Destination")
 }
 
@@ -244,7 +244,7 @@ func TestValidateLogoutResponseRedirectRejectsDeclarationUsedOnlyInSignature(t *
 	require.NoError(t, err)
 	require.NoError(t, w.Close())
 
-	err = test.SP.ValidateLogoutResponseRedirect(&url.URL{RawQuery: "SAMLResponse=" + url.QueryEscape(base64.StdEncoding.EncodeToString(compressed.Bytes()))}, []string{"id-request"})
+	err = test.SP.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: "SAMLResponse=" + url.QueryEscape(base64.StdEncoding.EncodeToString(compressed.Bytes()))}, []string{"id-request"})
 	assert.ErrorContains(t, privateError(err), "Destination")
 }
 
@@ -288,21 +288,21 @@ func TestParseResponseRefusesASignatureReferencingTheDocument(t *testing.T) {
 	forgedBody, err := doc.WriteToString()
 	require.NoError(t, err)
 
-	_, err = test.SP.ParseXMLResponse([]byte(forgedBody), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(forgedBody), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 	invalid, ok := errors.AsType[*InvalidResponseError](err)
 	require.True(t, ok, "got %v", err)
 	assert.ErrorContains(t, invalid.PrivateErr, "cannot validate signature on Response")
 	assert.ErrorContains(t, invalid.PrivateErr, dsig.ErrInvalidSignature.Error())
 
-	test.SP.SignatureVerifier = acceptingVerifier{}
+	spConfig(&test.SP).SignatureVerifier = acceptingVerifier{}
 
-	_, err = test.SP.ParseXMLResponse([]byte(forgedBody), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(forgedBody), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	invalid, ok = errors.AsType[*InvalidResponseError](err)
 	require.True(t, ok, "got %v", err)
 	assert.ErrorContains(t, invalid.PrivateErr, dsig.ErrInvalidSignature.Error())
 
-	test.SP.SignatureVerifier = nil
+	spConfig(&test.SP).SignatureVerifier = nil
 
 	response.RemoveChild(forged)
 
@@ -315,13 +315,13 @@ func TestParseResponseRefusesASignatureReferencingTheDocument(t *testing.T) {
 	resignedBody, err := doc.WriteToString()
 	require.NoError(t, err)
 
-	_, err = test.SP.ParseXMLResponse([]byte(resignedBody), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(resignedBody), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 }
 
 func TestServiceProviderRequireExclusiveCanonicalization(t *testing.T) {
 	test, body := signedResponseForSP(t)
-	test.SP.ReplayStore = acceptingReplayStore{}
+	spStore(&test.SP).ReplayStore = acceptingReplayStore{}
 
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString(body))
@@ -345,21 +345,21 @@ func TestServiceProviderRequireExclusiveCanonicalization(t *testing.T) {
 	inclusiveBody, err := doc.WriteToString()
 	require.NoError(t, err)
 
-	_, err = test.SP.ParseXMLResponse([]byte(inclusiveBody), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(inclusiveBody), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 
-	test.SP.RequireExclusiveCanonicalization = true
+	spConfig(&test.SP).RequireExclusiveCanonicalization = true
 
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 
 	for _, verifier := range []SignatureVerifier{nil, acceptingVerifier{}} {
-		test.SP.SignatureVerifier = verifier
+		spConfig(&test.SP).SignatureVerifier = verifier
 
-		_, err = test.SP.ParseXMLResponse([]byte(inclusiveBody), []string{"id-request"}, test.SP.AcsURL)
+		_, err = test.SP.ParseXMLResponse(context.Background(), []byte(inclusiveBody), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 		invalid, ok := errors.AsType[*InvalidResponseError](err)
 		require.True(t, ok, "got %v", err)
@@ -386,8 +386,8 @@ func signedResponseForSP(t *testing.T) (*IdentityProviderTest, string) {
 
 	test, body := signedResponseWithAttributes(t)
 
-	probe := test.SP
-	_, err := probe.ParseXMLResponse([]byte(body), []string{"id-request"}, probe.AcsURL)
+	probe := *cloneSP(&test.SP)
+	_, err := probe.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&probe).AcsURL)
 	require.NoError(t, err)
 
 	return test, body
@@ -396,9 +396,9 @@ func signedResponseForSP(t *testing.T) (*IdentityProviderTest, string) {
 func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*IdentityProviderTest, string) {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	descriptor := &metadata.SPSSODescriptors[0]
 	descriptor.KeyDescriptors = nil
 	req := &IdpAuthnRequest{
@@ -410,7 +410,7 @@ func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*Ident
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
 	}
 	req.Request.ID = "id-request"
-	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
+	req.Request.Issuer = &Issuer{Value: spConfig(&test.SP).MetadataURL.String()}
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 
 	if len(attributes) != 0 {
@@ -441,13 +441,13 @@ func logoutResponseWithDeclarationUsedInSignature(t *testing.T) (*IdentityProvid
 	test := NewIdentityProviderTest(t, applyKey)
 	setTestClock(t, time.Now)
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
-	test.SP.MetadataURL = test.Config().MetadataURL
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).MetadataURL = test.Config().MetadataURL
 
-	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
+	response, err := test.SP.MakeLogoutResponse(context.Background(), "https://other.example.com/slo", "id-request")
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -457,7 +457,7 @@ func logoutResponseWithDeclarationUsedInSignature(t *testing.T) (*IdentityProvid
 
 	body = useInSignature(t, body, "Destination")
 
-	return test, addAttributes(t, body, "<samlp:LogoutResponse ", `xmlns:Destination="`+test.SP.SloURL.String()+`"`)
+	return test, addAttributes(t, body, "<samlp:LogoutResponse ", `xmlns:Destination="`+spConfig(&test.SP).SloURL.String()+`"`)
 }
 
 type acceptingVerifier struct{}

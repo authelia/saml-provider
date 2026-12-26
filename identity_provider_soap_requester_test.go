@@ -44,24 +44,24 @@ func TestVerifySOAPRequesterTransportAuthentication(t *testing.T) {
 				test.Config().SOAPRequesterAuthenticator = tc.authenticator
 			}
 
-			sp := test.SP
+			sp := *cloneSP(&test.SP)
 			if !tc.signed {
-				sp.SignatureMethod = ""
-				sp.SendUnsignedAuthnRequests = true
+				spConfig(&sp).SignatureMethod = ""
+				spConfig(&sp).SendUnsignedAuthnRequests = true
 			}
 
 			if tc.forged {
-				sp.Key, sp.Certificate = propagationServiceProviderKey(t)
+				spConfig(&sp).Key, spConfig(&sp).Certificate = propagationServiceProviderKey(t)
 			}
 
 			if tc.issuer != "" {
-				sp.MetadataURL = mustParseURL(tc.issuer)
+				spConfig(&sp).MetadataURL = mustParseURL(tc.issuer)
 			}
 
 			el := soapRequesterTestMessage(t, &sp)
 			r := httptest.NewRequest(http.MethodPost, artifactTestURL, nil)
 
-			metadata, verified, err := test.IDP.verifySOAPRequester(r, el, sp.MetadataURL.String())
+			metadata, verified, err := test.IDP.verifySOAPRequester(r, el, spConfig(&sp).MetadataURL.String())
 
 			if tc.authenticator != nil {
 				assert.Equal(t, tc.authenticator.calls > 0, tc.called)
@@ -76,12 +76,12 @@ func TestVerifySOAPRequesterTransportAuthentication(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, metadata.EntityID, test.SP.MetadataURL.String())
+			assert.Equal(t, metadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 			require.NotNil(t, verified)
 			assert.Equal(t, verified.SelectAttrValue("ID", ""), el.SelectAttrValue("ID", ""))
 
 			if tc.called {
-				assert.Equal(t, tc.authenticator.metadata.EntityID, test.SP.MetadataURL.String())
+				assert.Equal(t, tc.authenticator.metadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 				assert.Equal(t, tc.authenticator.request, r)
 			}
 		})
@@ -95,8 +95,8 @@ func TestServeArtifactResolutionTransportAuthentication(t *testing.T) {
 
 	test.Config().SOAPRequesterAuthenticator = &TLSClientCertificateAuthenticator{IgnoreCertificateValidityPeriod: true, SigningKeyEnforcer: legacyFixtureSigningKeyEnforcer}
 
-	unsigned := test.SP
-	unsigned.SignatureMethod, unsigned.Key = "", nil
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 	r, id := artifactResolvePost(t, &unsigned, artifact, nil)
 	assertEmptyArtifactResponse(t, serveArtifactResolution(test, r), id)
@@ -113,8 +113,8 @@ func TestServeSOAPLogoutTransportAuthentication(t *testing.T) {
 	test, provider := soapLogoutTestIDP(t)
 	test.Config().SOAPRequesterAuthenticator = &testSOAPRequesterAuthenticator{accept: true}
 
-	unsigned := test.SP
-	unsigned.SignatureMethod, unsigned.Key = "", nil
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 	r, id := soapLogoutRequest(t, &unsigned, nil)
 
@@ -198,7 +198,7 @@ func TestTLSClientCertificateAuthenticator(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			metadata := test.SP.Metadata()
+			metadata := test.SP.Metadata(context.Background())
 			if tc.metadata != nil {
 				metadata = tc.metadata()
 			}

@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"fmt"
 	"strings"
@@ -47,10 +48,10 @@ func TestParseResponseAcceptsAnyNumberOfAttributeValues(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			sp := test.SP
-			sp.SignatureVerifier = tc.verifier
+			sp := *cloneSP(&test.SP)
+			spConfig(&sp).SignatureVerifier = tc.verifier
 
-			assertion, err := sp.ParseXMLResponse([]byte(tc.body), []string{"id-request"}, sp.AcsURL)
+			assertion, err := sp.ParseXMLResponse(context.Background(), []byte(tc.body), []string{"id-request"}, spConfig(&sp).AcsURL)
 			require.NoError(t, privateError(err))
 
 			require.Len(t, assertion.AttributeStatements, 1)
@@ -70,7 +71,7 @@ func TestParseResponseRefusesAlteredResponseWithManyAttributeValues(t *testing.T
 	altered := strings.Replace(body, ">group-4321<", ">admins<", 1)
 	require.NotEqual(t, body, altered)
 
-	_, err := test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(altered), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.Error(t, err)
 	assert.ErrorContains(t, privateError(err), "Signature could not be verified")
 }
@@ -81,7 +82,7 @@ func TestParseResponseRefusesSignedInfoWithManyElements(t *testing.T) {
 	altered := strings.Replace(body, "</ds:SignedInfo>", strings.Repeat("<ds:Reference/>", manyElements)+"</ds:SignedInfo>", 1)
 	require.NotEqual(t, body, altered)
 
-	_, err := test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(altered), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.Error(t, err)
 	assert.ErrorContains(t, privateError(err), "traversal limit reached")
 }

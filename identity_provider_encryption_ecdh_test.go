@@ -188,7 +188,7 @@ func TestIssuanceECDHEndToEnd(t *testing.T) {
 	assertionDoc := etree.NewDocument()
 	require.NoError(t, assertionDoc.ReadFromBytes(plaintext))
 	assert.Equal(t, assertionDoc.Root().Tag, "Assertion")
-	require.NoError(t, test.SP.validateSignature(assertionDoc.Root()))
+	require.NoError(t, test.SP.validateSignature(context.Background(), assertionDoc.Root()))
 }
 
 func ecdhNegotiatedAssertion(t *testing.T, configure func(*IdentityProvider), issuance *ServiceProviderIssuance, methods ...EncryptionMethod) (*etree.Element, error) {

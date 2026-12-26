@@ -45,7 +45,7 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 		f.session.NameIDFormat = string(PersistentNameIDFormat)
 
 		f.provider.participants[f.session.ID] = []SessionParticipant{{
-			ServiceProviderEntityID: f.a.MetadataURL.String(),
+			ServiceProviderEntityID: spConfig(f.a).MetadataURL.String(),
 			NameID:                  NameID{Format: string(TransientNameIDFormat), Value: "transient-a"},
 			SessionIndex:            f.session.Index,
 			IssueInstant:            testNow(),
@@ -55,14 +55,14 @@ func TestLogoutRequestWithRegisteredSPProvidedIDEndsSession(t *testing.T) {
 			Format:          string(PersistentNameIDFormat),
 			Value:           "alice",
 			NameQualifier:   f.test.IDP.Metadata(context.Background()).EntityID,
-			SPNameQualifier: f.a.MetadataURL.String(),
+			SPNameQualifier: spConfig(f.a).MetadataURL.String(),
 			SPProvidedID:    "a-alias",
 		}
 
 		f.logout(t, f.a, nameID)
 		assert.Len(t, f.provider.terminated, 0)
 
-		f.names.aliases = map[string]string{aliasKey(f.a.MetadataURL.String(), "alice"): "a-alias"}
+		f.names.aliases = map[string]string{aliasKey(spConfig(f.a).MetadataURL.String(), "alice"): "a-alias"}
 
 		checkStatus(t, f.logout(t, f.a, nameID), StatusSuccess, "")
 		assert.Equal(t, f.provider.terminated, []*Session{f.session})
@@ -220,7 +220,7 @@ func newManagedLogoutFixture(t *testing.T) *managedLogoutFixture {
 
 func (f *managedLogoutFixture) asserted(sp *ServiceProvider) NameID {
 	for _, participant := range f.provider.participants[f.session.ID] {
-		if participant.ServiceProviderEntityID == sp.MetadataURL.String() {
+		if participant.ServiceProviderEntityID == spConfig(sp).MetadataURL.String() {
 			return participant.NameID
 		}
 	}
@@ -230,7 +230,7 @@ func (f *managedLogoutFixture) asserted(sp *ServiceProvider) NameID {
 
 func (f *managedLogoutFixture) only(sp *ServiceProvider) {
 	f.provider.participants[f.session.ID] = []SessionParticipant{{
-		ServiceProviderEntityID: sp.MetadataURL.String(),
+		ServiceProviderEntityID: spConfig(sp).MetadataURL.String(),
 		NameID:                  f.asserted(sp),
 		SessionIndex:            f.session.Index,
 		IssueInstant:            testNow(),
@@ -243,7 +243,7 @@ func (f *managedLogoutFixture) manage(t *testing.T, sp *ServiceProvider, mutate 
 	nameID := f.asserted(sp)
 
 	el, _ := manageNameIDRequestElement(f.test, soapManageNameIDTestURL, manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-		request.Issuer.Value = sp.MetadataURL.String()
+		request.Issuer.Value = spConfig(sp).MetadataURL.String()
 		request.NameID = &nameID
 
 		mutate(request)

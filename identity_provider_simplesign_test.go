@@ -203,7 +203,7 @@ func TestSimpleSignResponse(t *testing.T) {
 
 func TestPostFormHasNoSimpleSignature(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.SP.LogoutBindings = []string{HTTPPostBinding}
+	spConfig(&test.SP).LogoutBindings = []string{HTTPPostBinding}
 
 	r, _ := postLogoutRequest(t, &test.SP, nil)
 	fields := formFields(serveSLO(test, r).Body.String())
@@ -217,7 +217,7 @@ func TestSimpleSignLogout(t *testing.T) {
 	test, provider := logoutTestIDP(t)
 	withSimpleSignEndpoints(test)
 
-	request, err := withoutSignatures(test.SP).MakeLogoutRequest(logoutTestSLOURL, "alice")
+	request, err := withoutSignatures(test.SP).MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 
 	form := simpleSignedForm(t, &test.SP, "SAMLRequest", elementXML(t, request.Element()), "relay")
@@ -246,7 +246,7 @@ func TestSimpleSignLogoutPropagation(t *testing.T) {
 	withSimpleSignEndpoints(test)
 
 	w := httptest.NewRecorder()
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 	require.NoError(t, test.IDP.continueLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), &memoryLogoutStateProvider{}, state))
 
 	var request LogoutRequest
@@ -255,7 +255,7 @@ func TestSimpleSignLogoutPropagation(t *testing.T) {
 	assert.Equal(t, "alice", request.NameID.Value)
 	assert.Equal(t, state.ID, formFields(w.Body.String())["RelayState"])
 
-	response, err := withoutSignatures(test.SP).MakeLogoutResponse(logoutTestSLOURL, request.ID)
+	response, err := withoutSignatures(test.SP).MakeLogoutResponse(context.Background(), logoutTestSLOURL, request.ID)
 	require.NoError(t, err)
 
 	message := elementXML(t, response.Element())
@@ -279,7 +279,7 @@ func TestSimpleSignManageNameID(t *testing.T) {
 
 	request := &ManageNameIDRequest{
 		ID: "id-manage", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}, Destination: manageNameIDTestURL,
-		Issuer:    &Issuer{Value: test.SP.MetadataURL.String()},
+		Issuer:    &Issuer{Value: spConfig(&test.SP).MetadataURL.String()},
 		NameID:    &NameID{Value: "alice", Format: string(PersistentNameIDFormat)},
 		Terminate: true,
 	}
@@ -319,7 +319,7 @@ func simpleSign(t *testing.T, sp *ServiceProvider, signed string) string {
 	t.Helper()
 
 	digest := sha256.Sum256([]byte(signed))
-	signature, err := rsa.SignPKCS1v15(nil, sp.Key.(*rsa.PrivateKey), crypto.SHA256, digest[:])
+	signature, err := rsa.SignPKCS1v15(nil, spConfig(sp).Key.(*rsa.PrivateKey), crypto.SHA256, digest[:])
 	require.NoError(t, err)
 
 	return base64.StdEncoding.EncodeToString(signature)
@@ -344,9 +344,10 @@ func mustString(t *testing.T, doc *etree.Document) string {
 }
 
 func withoutSignatures(sp ServiceProvider) *ServiceProvider {
-	sp.SignatureMethod, sp.Key = "", nil
+	clone := cloneSP(&sp)
+	spConfig(clone).SignatureMethod, spConfig(clone).Key = "", nil
 
-	return &sp
+	return clone
 }
 
 func simpleSignedForm(t *testing.T, sp *ServiceProvider, parameter, message, relayState string) url.Values {
@@ -379,7 +380,7 @@ func postForm(target string, form url.Values) *http.Request {
 func simpleSignAuthnRequest(t *testing.T, test *IdentityProviderTest, mutate func(*AuthnRequest)) string {
 	t.Helper()
 
-	request, err := withoutSignatures(test.SP).MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := withoutSignatures(test.SP).MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	if mutate != nil {
@@ -431,7 +432,7 @@ func signEmptyRelayState(t *testing.T, test *IdentityProviderTest, form url.Valu
 }
 
 func withSimpleSignEndpoints(test *IdentityProviderTest) {
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	role := &metadata.SPSSODescriptors[0]
 	role.AssertionConsumerServices = []IndexedEndpoint{{Binding: simpleSignTestBinding, Location: "https://sp.example.com/saml2/acs", Index: 1}}
 	role.SingleLogoutServices = []Endpoint{{Binding: simpleSignTestBinding, Location: "https://sp.example.com/saml2/slo"}}

@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/rsa"
 	"errors"
 	"net/http"
@@ -22,7 +23,7 @@ func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 	test := issuanceTestIDP(t)
 	bits := test.Config().SigningKeys[0].Signer.(*rsa.PrivateKey).N.BitLen()
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	algorithmsListed([]SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: bits * 2}}, nil)(metadata)
 
 	for _, tc := range []struct {
@@ -99,7 +100,7 @@ func TestLogoutParticipantPartialLogoutIsWarning(t *testing.T) {
 			var outcomes []Outcome
 
 			for _, event := range eventsOfKind(&observer, EventLogoutPropagation) {
-				if event.ServiceProvider == f.a.MetadataURL.String() {
+				if event.ServiceProvider == spConfig(f.a).MetadataURL.String() {
 					outcomes = append(outcomes, event.Outcome)
 					assert.True(t, event.Verified)
 					assert.NotNil(t, event.Err)
@@ -123,7 +124,7 @@ func TestLogoutResponseWriteFailureKeepsBothCauses(t *testing.T) {
 
 	test.Config().Observer = &observer
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	req := &IdpLogoutRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil),

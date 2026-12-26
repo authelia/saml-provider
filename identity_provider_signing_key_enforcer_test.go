@@ -91,7 +91,7 @@ func TestIDPRefusesWeakSigningKeyOfServiceProvider(t *testing.T) {
 			r, err := http.NewRequest(http.MethodPost, soapLogoutTestURL, nil)
 			require.NoError(t, err)
 
-			_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), test.SP.MetadataURL.String())
+			_, _, err = test.IDP.verifySOAPRequester(r, doc.Root(), spConfig(&test.SP).MetadataURL.String())
 
 			return err
 		},
@@ -120,8 +120,8 @@ func TestIDPRefusesWeakSigningKeyOfServiceProvider(t *testing.T) {
 func TestIDPAcceptsUnsignedRequestFromServiceProviderWithWeakKey(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.Config().SigningKeyEnforcer = nil
-	test.SP.SignatureMethod = ""
-	test.SP.SendUnsignedAuthnRequests = true
+	spConfig(&test.SP).SignatureMethod = ""
+	spConfig(&test.SP).SendUnsignedAuthnRequests = true
 
 	assert.NoError(t, validateURL(t, test, signedRedirectURL(t, test).String()))
 }
@@ -131,14 +131,14 @@ func TestIDPTriesTheOtherSigningKeysOfServiceProvider(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.Config().SigningKeyEnforcer = nil
 
-	strong := test.SP
-	strong.Key = testcert.RSA(t)
-	strong.Certificate = testcert.New(t, strong.Key)
+	strong := *cloneSP(&test.SP)
+	spConfig(&strong).Key = testcert.RSA(t)
+	spConfig(&strong).Certificate = testcert.New(t, spConfig(&strong).Key)
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	keyDescriptors := &metadata.SPSSODescriptors[0].KeyDescriptors
 	*keyDescriptors = append(*keyDescriptors, KeyDescriptor{Use: "signing", KeyInfo: KeyInfo{X509Data: X509Data{
-		X509Certificates: []X509Certificate{{Data: base64.StdEncoding.EncodeToString(strong.Certificate.Raw)}},
+		X509Certificates: []X509Certificate{{Data: base64.StdEncoding.EncodeToString(spConfig(&strong).Certificate.Raw)}},
 	}}})
 
 	useServiceProviderMetadata(test, metadata)
@@ -157,7 +157,7 @@ func TestSigningKeyEnforcerIsAskedForEachServiceProvider(t *testing.T) {
 	var asked []ServiceProviderSigningKey
 
 	test.Config().SigningKeyEnforcer = signingKeyEnforcerFunc(func(serviceProvider *EntityDescriptor, key ServiceProviderSigningKey) error {
-		assert.Equal(t, test.SP.MetadataURL.String(), serviceProvider.EntityID)
+		assert.Equal(t, spConfig(&test.SP).MetadataURL.String(), serviceProvider.EntityID)
 
 		asked = append(asked, key)
 

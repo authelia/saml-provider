@@ -285,24 +285,32 @@ func newLiveSP(t *testing.T, name string, idp *saml.EntityDescriptor) *liveSP {
 	key, certificate := interopKey(t, "sp-rsa")
 	base := "https://" + name + ".example.com"
 
-	return &liveSP{t: t, ServiceProvider: &saml.ServiceProvider{
-		EntityID:       base + "/metadata",
-		Key:            key,
-		Certificate:    certificate,
-		MetadataURL:    mustParseURL(base + "/metadata"),
-		AcsURL:         mustParseURL(base + "/acs"),
-		SloURL:         mustParseURL(base + "/slo"),
-		LogoutBindings: []string{saml.HTTPPostBinding, saml.HTTPRedirectBinding},
-		IDPMetadata:    idp,
-		HTTPClient:     &http.Client{Transport: liveNetwork()},
-
+	return &liveSP{t: t, ServiceProvider: &saml.ServiceProvider{Store: &saml.ServiceProviderStore{
+		IDPMetadata: idp,
+	}, Config: &saml.ServiceProviderConfig{
+		EntityID:                               base + "/metadata",
+		Key:                                    key,
+		Certificate:                            certificate,
+		MetadataURL:                            mustParseURL(base + "/metadata"),
+		AcsURL:                                 mustParseURL(base + "/acs"),
+		SloURL:                                 mustParseURL(base + "/slo"),
+		LogoutBindings:                         []string{saml.HTTPPostBinding, saml.HTTPRedirectBinding},
+		HTTPClient:                             &http.Client{Transport: liveNetwork()},
 		AllowInsecureArtifactResolution:        true,
 		AllowInsecureIdentityProviderEndpoints: true,
-	}}
+	}}}
+}
+
+func (sp *liveSP) config() *saml.ServiceProviderConfig {
+	return sp.Config.(*saml.ServiceProviderConfig)
+}
+
+func (sp *liveSP) store() *saml.ServiceProviderStore {
+	return sp.Store.(*saml.ServiceProviderStore)
 }
 
 func (sp *liveSP) metadata() []byte {
-	metadata, err := xml.Marshal(sp.Metadata())
+	metadata, err := xml.Marshal(sp.Metadata(context.Background()))
 	require.NoError(sp.t, err)
 
 	return metadata
@@ -320,11 +328,11 @@ func (sp *liveSP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case r.URL.Path == sp.AcsURL.Path:
+	case r.URL.Path == sp.config().AcsURL.Path:
 		sp.assertion, sp.err = sp.ParseResponse(r, sp.requestIDs)
 		sp.relayState = r.Form.Get("RelayState")
 		sp.capture("response.xml", r.Form.Get("SAMLResponse"), r.Method)
-	case r.URL.Path == sp.SloURL.Path && (soap || r.Form.Has("SAMLRequest")):
+	case r.URL.Path == sp.config().SloURL.Path && (soap || r.Form.Has("SAMLRequest")):
 		sp.capture("logout-request.xml", r.Form.Get("SAMLRequest"), r.Method)
 
 		answered, err := sp.HandleLogoutRequest(w, r, func(request *saml.LogoutRequest) error {
@@ -336,7 +344,7 @@ func (sp *liveSP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if sp.logoutErr = err; !answered {
 			w.WriteHeader(http.StatusBadRequest)
 		}
-	case r.URL.Path == sp.SloURL.Path:
+	case r.URL.Path == sp.config().SloURL.Path:
 		sp.capture("logout-response.xml", r.Form.Get("SAMLResponse"), r.Method)
 		sp.logoutErr = sp.ValidateLogoutResponseRequest(r, sp.requestIDs)
 		sp.answered = true
@@ -365,7 +373,7 @@ func (sp *liveSP) capture(name, message, method string) {
 func (sp *liveSP) login(b *liveBrowser, binding, responseBinding string, change func(request *saml.AuthnRequest)) {
 	sp.t.Helper()
 
-	request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(binding), binding, responseBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), sp.GetSSOBindingLocation(context.Background(), binding), binding, responseBinding)
 	require.NoError(sp.t, err)
 
 	if change != nil {
@@ -374,14 +382,14 @@ func (sp *liveSP) login(b *liveBrowser, binding, responseBinding string, change 
 		request.Signature = nil
 
 		if binding == saml.HTTPPostBinding {
-			require.NoError(sp.t, sp.SignAuthnRequest(request))
+			require.NoError(sp.t, sp.SignAuthnRequest(context.Background(), request))
 		}
 	}
 
 	sp.requestIDs, sp.assertion, sp.err, sp.message = []string{request.ID}, nil, nil, nil
 
 	if binding == saml.HTTPRedirectBinding {
-		target, err := request.Redirect(liveRelayState, sp.ServiceProvider)
+		target, err := request.Redirect(context.Background(), liveRelayState, sp.ServiceProvider)
 		require.NoError(sp.t, err)
 		b.get(sp.t, target.String())
 
@@ -410,13 +418,13 @@ func (sp *liveSP) logout(b *liveBrowser, binding string) {
 		indexes = append(indexes, sp.assertion.AuthnStatements[0].SessionIndex)
 	}
 
-	request, err := sp.MakeSessionLogoutRequest(sp.GetSLOBindingLocation(binding), *sp.assertion.Subject.NameID, indexes...)
+	request, err := sp.MakeSessionLogoutRequest(context.Background(), sp.GetSLOBindingLocation(context.Background(), binding), *sp.assertion.Subject.NameID, indexes...)
 	require.NoError(sp.t, err)
 
 	sp.requestIDs, sp.answered, sp.logoutErr = []string{request.ID}, false, nil
 
 	if binding == saml.HTTPRedirectBinding {
-		target, err := request.Redirect("logout", sp.ServiceProvider)
+		target, err := request.Redirect(context.Background(), "logout", sp.ServiceProvider)
 		require.NoError(sp.t, err)
 		b.get(sp.t, target.String())
 
@@ -437,7 +445,7 @@ func (sp *liveSP) requireLogout(b *liveBrowser) {
 func liveSPs(sps ...*liveSP) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, sp := range sps {
-			if sp.AcsURL.Host == r.URL.Host {
+			if sp.config().AcsURL.Host == r.URL.Host {
 				sp.ServeHTTP(w, r)
 
 				return

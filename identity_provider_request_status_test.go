@@ -70,7 +70,7 @@ func TestServeSSOUnsupportedProtocolBinding(t *testing.T) {
 			assertRequestStatus(t, w, id, StatusResponder, StatusUnsupportedBinding)
 
 			_, response := postedResponse(t, w.Body.String())
-			assert.Equal(t, response.Destination, test.SP.AcsURL.String())
+			assert.Equal(t, response.Destination, spConfig(&test.SP).AcsURL.String())
 		})
 	}
 }
@@ -192,7 +192,7 @@ func TestRespondableAfterValidate(t *testing.T) {
 		t.Helper()
 
 		test := NewIdentityProviderTest(t, applyKey)
-		request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+		request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 		require.NoError(t, err)
 		modify(request)
 
@@ -221,7 +221,7 @@ func TestRespondableAfterValidate(t *testing.T) {
 func serveSSOModified(t *testing.T, test *IdentityProviderTest, modify func(*AuthnRequest)) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	modify(request)

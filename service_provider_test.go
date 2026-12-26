@@ -6,6 +6,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
@@ -50,7 +51,7 @@ func TestServiceProviderNameIDPolicy(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			sp := ServiceProvider{
+			sp := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{
 				Clock:             testClock{},
 				Key:               test.Key,
 				Certificate:       test.Certificate,
@@ -58,32 +59,33 @@ func TestServiceProviderNameIDPolicy(t *testing.T) {
 				AcsURL:            mustParseURL("https://15661444.ngrok.io/saml2/acs"),
 				AuthnNameIDFormat: tc.have,
 				EncryptNameID:     tc.encrypt,
-			}
+			}}
 
-			request, err := sp.MakeAuthenticationRequest("", HTTPRedirectBinding, HTTPPostBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), "", HTTPRedirectBinding, HTTPPostBinding)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, string(elementBytes(t, request.NameIDPolicy.Element())))
-			assert.Equal(t, tc.metadata, sp.Metadata().SPSSODescriptors[0].NameIDFormats)
+			assert.Equal(t, tc.metadata, sp.Metadata(context.Background()).SPSSODescriptors[0].NameIDFormats)
 		})
 	}
 }
 
 func TestSPCanProduceMetadataWithEncryptionCert(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
+	s := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:          testClock{},
 		Key:            test.Key,
 		Certificate:    test.Certificate,
 		MetadataURL:    mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:         mustParseURL("https://example.com/saml2/acs"),
 		SloURL:         mustParseURL("https://example.com/saml2/slo"),
-		IDPMetadata:    &EntityDescriptor{},
 		LogoutBindings: []string{HTTPPostBinding},
-	}
-	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
+	}}
+	err := xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata)
 	assert.NoError(t, err)
 
-	spMetadata, err := xml.MarshalIndent(s.Metadata(), "", "  ")
+	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
 	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
 }
@@ -91,48 +93,50 @@ func TestSPCanProduceMetadataWithEncryptionCert(t *testing.T) {
 func TestSPCanProduceMetadataWithBothCerts(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://example.com/saml2/metadata", "https://example.com/saml2/acs")
-	s.SloURL = mustParseURL("https://example.com/saml2/slo")
-	s.AuthnNameIDFormat = TransientNameIDFormat
-	s.LogoutBindings = []string{HTTPPostBinding}
-	s.SignatureMethod = "not-empty"
+	spConfig(&s).SloURL = mustParseURL("https://example.com/saml2/slo")
+	spConfig(&s).AuthnNameIDFormat = TransientNameIDFormat
+	spConfig(&s).LogoutBindings = []string{HTTPPostBinding}
+	spConfig(&s).SignatureMethod = "not-empty"
 
-	spMetadata, err := xml.MarshalIndent(s.Metadata(), "", "  ")
+	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
 	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
 }
 
 func TestCanProduceMetadataNoCerts(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
+	s := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:             testClock{},
 		MetadataURL:       mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:            mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata:       &EntityDescriptor{},
 		AuthnNameIDFormat: TransientNameIDFormat,
 		LogoutBindings:    []string{HTTPPostBinding},
-	}
-	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
+	}}
+	err := xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata)
 	assert.NoError(t, err)
 
-	spMetadata, err := xml.MarshalIndent(s.Metadata(), "", "  ")
+	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
 	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
 }
 
 func TestCanProduceMetadataEntityID(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
+	s := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:          testClock{},
 		EntityID:       "spn:11111111-2222-3333-4444-555555555555",
 		MetadataURL:    mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:         mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata:    &EntityDescriptor{},
 		LogoutBindings: []string{HTTPPostBinding},
-	}
-	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
+	}}
+	err := xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata)
 	assert.NoError(t, err)
 
-	spMetadata, err := xml.MarshalIndent(s.Metadata(), "", "  ")
+	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
 	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
 }
@@ -140,9 +144,9 @@ func TestCanProduceMetadataEntityID(t *testing.T) {
 func TestSPCanProduceMetadataWithNoLougoutBindings(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://example.com/saml2/metadata", "https://example.com/saml2/acs")
-	s.SloURL = mustParseURL("https://example.com/saml2/slo")
+	spConfig(&s).SloURL = mustParseURL("https://example.com/saml2/slo")
 
-	spMetadata, err := xml.MarshalIndent(s.Metadata(), "", "  ")
+	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
 	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
 }
@@ -150,10 +154,10 @@ func TestSPCanProduceMetadataWithNoLougoutBindings(t *testing.T) {
 func TestSPCanProduceMetadataWithBothLougoutBindings(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://example.com/saml2/metadata", "https://example.com/saml2/acs")
-	s.SloURL = mustParseURL("https://example.com/saml2/slo")
-	s.LogoutBindings = []string{HTTPPostBinding, HTTPRedirectBinding}
+	spConfig(&s).SloURL = mustParseURL("https://example.com/saml2/slo")
+	spConfig(&s).LogoutBindings = []string{HTTPPostBinding, HTTPRedirectBinding}
 
-	spMetadata, err := xml.MarshalIndent(s.Metadata(), "", "  ")
+	spMetadata, err := xml.MarshalIndent(s.Metadata(context.Background()), "", "  ")
 	assert.NoError(t, err)
 	golden.Assert(t, string(spMetadata), t.Name()+"_metadata")
 }
@@ -163,7 +167,7 @@ func TestSPCanProduceRedirectRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	redirectURL, err := s.MakeRedirectAuthenticationRequest("relayState")
+	redirectURL, err := s.MakeRedirectAuthenticationRequest(context.Background(), "relayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(redirectURL)
@@ -180,7 +184,7 @@ func TestSPCanProducePostRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 0, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	form, err := s.MakePostAuthenticationRequest("relayState")
+	form, err := s.MakePostAuthenticationRequest(context.Background(), "relayState")
 	assert.NoError(t, err)
 	golden.Assert(t, string(form), t.Name()+"_form")
 }
@@ -197,9 +201,9 @@ func TestSPCanProduceSignedRequestRedirectBinding(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 			s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
-			s.SignatureMethod = alg
+			spConfig(&s).SignatureMethod = alg
 
-			redirectURL, err := s.MakeRedirectAuthenticationRequest("relayState")
+			redirectURL, err := s.MakeRedirectAuthenticationRequest(context.Background(), "relayState")
 			require.NoError(t, err)
 			signed, signature := signedRedirectQuery(t, redirectURL.RawQuery)
 			assert.NoError(t, test.Certificate.CheckSignature(map[string]x509.SignatureAlgorithm{
@@ -225,9 +229,9 @@ func TestSPCanProduceSignedRequestPostBinding(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
-	s.SignatureMethod = dsig.RSASHA1SignatureMethod
+	spConfig(&s).SignatureMethod = dsig.RSASHA1SignatureMethod
 
-	htmlForm, err := s.MakePostAuthenticationRequest("relayState")
+	htmlForm, err := s.MakePostAuthenticationRequest(context.Background(), "relayState")
 	assert.NoError(t, err)
 
 	rgx := regexp.MustCompile(`\"SAMLRequest\" value=\"(.*?)\" /><input`)
@@ -243,9 +247,9 @@ func TestSPFailToProduceSignedRequestWithBogusSignatureMethod(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
-	s.SignatureMethod = "bogus"
+	spConfig(&s).SignatureMethod = "bogus"
 
-	_, err := s.MakeRedirectAuthenticationRequest("relayState")
+	_, err := s.MakeRedirectAuthenticationRequest(context.Background(), "relayState")
 	assert.ErrorContains(t, err, "invalid signing method bogus")
 }
 
@@ -254,7 +258,7 @@ func TestSPCanProducePostLogoutRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 0, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	form, err := s.MakePostLogoutRequest("ros@octolabs.io", "relayState")
+	form, err := s.MakePostLogoutRequest(context.Background(), "ros@octolabs.io", "relayState")
 	assert.NoError(t, err)
 	golden.Assert(t, string(form), t.Name()+"_form")
 }
@@ -264,7 +268,7 @@ func TestSPCanProduceRedirectLogoutRequest(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	redirectURL, err := s.MakeRedirectLogoutRequest("ross@octolabs.io", "relayState")
+	redirectURL, err := s.MakeRedirectLogoutRequest(context.Background(), "ross@octolabs.io", "relayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(redirectURL)
@@ -281,7 +285,7 @@ func TestSPCanProducePostLogoutResponse(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 0, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	form, err := s.MakePostLogoutResponse("id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
+	form, err := s.MakePostLogoutResponse(context.Background(), "id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
 	assert.NoError(t, err)
 	golden.Assert(t, string(form), t.Name()+"_form")
 }
@@ -291,7 +295,7 @@ func TestSPCanProduceRedirectLogoutResponse(t *testing.T) {
 	setTestNow(t, time.Date(2015, time.December, 1, 1, 31, 21, 123456789, time.UTC))
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	redirectURL, err := s.MakeRedirectLogoutResponse("id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
+	redirectURL, err := s.MakeRedirectLogoutResponse(context.Background(), "id-d40c15c104b52691eccf0a2a5c8a15595be75423", "relayState")
 	assert.NoError(t, err)
 
 	decodedResponse, err := testsaml.ParseRedirectResponse(redirectURL)
@@ -307,10 +311,10 @@ func TestSPCanHandleOneloginResponse(t *testing.T) {
 	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOneloginResponse_IDPMetadata")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
-	s.SignatureMethods = sha1SignatureFixtureMethods
-	s.DigestMethods = sha1DigestFixtureMethods
+	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
+	spConfig(&s).DigestMethods = sha1DigestFixtureMethods
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", string(SamlResponse))
 	assertion, err := s.ParseResponse(&req, []string{"id-d40c15c104b52691eccf0a2a5c8a15595be75423"})
 	assert.NoError(t, err)
@@ -378,7 +382,7 @@ func TestSPCanHandleOktaSignedResponseEncryptedAssertion(t *testing.T) {
 	test.IDPMetadata = golden.Get(t, "TestSPCanHandleOktaSignedResponseEncryptedAssertion_IDPMetadata")
 	s := test.serviceProvider(t, test.IDPMetadata, "http://localhost:8000/saml/metadata", "http://localhost:8000/saml/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", string(SamlResponse))
 	assertion, err := s.ParseResponse(&req, []string{"id-a7364d1e4432aa9085a7a8bd824ea2fa8fa8f684"})
 	assert.NoError(t, err)
@@ -407,9 +411,9 @@ func TestSPRefusesOktaResponseEncryptedSignedAssertion(t *testing.T) {
 	s := test.serviceProvider(t, test.IDPMetadata, "http://localhost:8000/saml/metadata", "http://localhost:8000/saml/acs")
 
 	for _, content := range [][]string{nil, {"http://www.w3.org/2001/04/xmlenc#aes256-cbc"}} {
-		s.ContentEncryptionMethods = content
+		spConfig(&s).ContentEncryptionMethods = content
 
-		req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+		req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 		assertion, err := s.ParseResponse(&req, []string{"id-6d976cdde8e76df5df0a8ff58148fc0b7ec6796d"})
 		require.Error(t, err)
@@ -426,7 +430,7 @@ func TestSPCanHandleOktaResponseEncryptedAssertionBothSigned(t *testing.T) {
 
 	s := test.serviceProvider(t, test.IDPMetadata, "http://localhost:8000/saml/metadata", "http://localhost:8000/saml/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", string(SamlResponse))
 	assertion, err := s.ParseResponse(&req, []string{"id-953d4cab69ff475c5901d12e585b0bb15a7b85fe"})
 	assert.NoError(t, err)
@@ -454,7 +458,7 @@ func TestSPCanHandlePlaintextResponse(t *testing.T) {
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", string(SamlResponse))
 	assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 	assert.NoError(t, err)
@@ -502,10 +506,10 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 	test.IDPMetadata = golden.Get(t, "TestSPRejectsInjectedComment_IDPMetadata")
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
-	s.ReplayStore = acceptingReplayStore{}
+	spStore(&s).ReplayStore = acceptingReplayStore{}
 
 	{
-		req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+		req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 		assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		assert.NoError(t, err)
@@ -517,7 +521,7 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 		y := strings.Replace(string(x), "ross@octolabs.io", "ross@<!-- and a comment -->octolabs.io", 1)
 		SamlResponse = []byte(base64.StdEncoding.EncodeToString([]byte(y)))
 
-		req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+		req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 
 		assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
@@ -532,7 +536,7 @@ func TestSPRejectsInjectedComment(t *testing.T) {
 		y := strings.Replace(string(x), "ross@<!-- and a comment -->octolabs.io", "ross@octolabs.io<!-- and a comment -->.example.com", 1)
 		SamlResponse = []byte(base64.StdEncoding.EncodeToString([]byte(y)))
 
-		req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+		req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 		_, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		assert.NotNil(t, err)
@@ -547,13 +551,13 @@ func TestSPCanParseResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.CapturedSamlResponse))
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	require.Error(t, err)
 	assert.ErrorContains(t, privateError(err), "not covered by a verified signature")
 
-	req = http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req = http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	assertion, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.NoError(t, err)
@@ -683,7 +687,7 @@ func TestSPCanProcessResponseWithoutDestination(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 
 	test.replaceDestination("")
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
@@ -695,8 +699,8 @@ func TestServiceProviderMismatchedDestinationsWithSignaturePresent(t *testing.T)
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
-	s.AcsURL = mustParseURL("https://wrong/saml2/acs")
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
+	spConfig(&s).AcsURL = mustParseURL("https://wrong/saml2/acs")
 	bytes, _ := test.responseDom(t).WriteToBytes()
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(bytes))
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
@@ -744,7 +748,7 @@ func TestServiceProviderMissingDestinationWithSignaturePresent(t *testing.T) {
 	test, response := unsignedResponseOfSignedAssertion(t)
 	response.RemoveAttr("Destination")
 
-	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"\", requested \"https://sp.example.com/saml2/acs\", acs \"https://sp.example.com/saml2/acs\")")
 }
@@ -753,7 +757,7 @@ func TestSPMismatchedDestinationsWithSignaturePresent(t *testing.T) {
 	test, response := unsignedResponseOfSignedAssertion(t)
 	response.CreateAttr("Destination", "https://wrong/saml2/acs")
 
-	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"https://wrong/saml2/acs\", requested \"https://sp.example.com/saml2/acs\", acs \"https://sp.example.com/saml2/acs\")")
 }
@@ -762,7 +766,7 @@ func TestSPMismatchedDestinationsWithNoSignaturePresent(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 
 	test.replaceDestination("https://wrong/saml2/acs")
 	bytes, _ := test.responseDom(t).WriteToBytes()
@@ -776,7 +780,7 @@ func TestSPMissingDestinationWithSignaturePresent(t *testing.T) {
 	test, response := unsignedResponseOfSignedAssertion(t)
 	response.CreateAttr("Destination", "")
 
-	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"\", requested \"https://sp.example.com/saml2/acs\", acs \"https://sp.example.com/saml2/acs\")")
 }
@@ -790,7 +794,7 @@ func TestSPInvalidAssertions(t *testing.T) {
 		doc := etree.NewDocument()
 		assert.NoError(t, doc.ReadFromBytes(test.SamlResponse))
 		encryptedEL := doc.Root().FindElement("//EncryptedAssertion")
-		assertionEl, err := s.decryptElement(encryptedEL)
+		assertionEl, err := s.decryptElement(context.Background(), encryptedEL)
 		assert.NoError(t, err)
 
 		doc = etree.NewDocument()
@@ -803,70 +807,70 @@ func TestSPInvalidAssertions(t *testing.T) {
 	err := xml.Unmarshal(assertionBuf, &assertion)
 	assert.NoError(t, err)
 
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow().Add(time.Hour))
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow().Add(time.Hour))
 	assert.EqualError(t, err, "assertion expired at 2015-12-01 01:57:51.375 +0000 UTC")
 
 	assertion.Issuer.Value = "bob"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "issuer is not \"https://idp.testshib.org/idp/shibboleth\"")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Subject.NameID.NameQualifier = "bob"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.NoError(t, err)
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Subject.NameID.SPNameQualifier = "bob"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.NoError(t, err)
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
-	err = s.validateAssertion(&assertion, []string{"any request id"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"any request id"}, testNow())
 	assert.EqualError(t, err, "assertion SubjectConfirmation one of the possible request IDs ([any request id])")
 
 	assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient = "wrong/acs/url"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion SubjectConfirmation Recipient is not https://15661444.ngrok.io/saml2/acs")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: testNow().Add(-1 * time.Hour)}
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion SubjectConfirmationData is expired")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Conditions.NotBefore = RelaxedTime{Time: testNow().Add(time.Hour)}
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions is not yet valid")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Conditions.NotOnOrAfter = RelaxedTime{Time: testNow().Add(-1 * time.Hour)}
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions is expired")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Conditions.AudienceRestrictions[0].Audiences[0].Value = "not/our/metadata/url"
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions AudienceRestriction does not contain \"https://15661444.ngrok.io/saml2/metadata\"")
 
 	assertion = Assertion{}
 	assert.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 
 	assertion.Conditions.AudienceRestrictions = []AudienceRestriction{}
-	err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+	err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 	assert.EqualError(t, err, "assertion Conditions does not contain an AudienceRestriction")
 }
 
@@ -937,13 +941,13 @@ func TestSPValidateRequestIDAllowIDPInitiated(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			s := ServiceProvider{
+			s := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{
 				Clock:             testClock{},
 				AllowIDPInitiated: tc.allowIDPInitiated,
 				ValidateRequestID: tc.validateRequestID,
-			}
+			}}
 
-			err := s.validateRequestID(Response{InResponseTo: tc.inResponseTo}, tc.possibleRequestIDs)
+			err := s.validateRequestID(context.Background(), Response{InResponseTo: tc.inResponseTo}, tc.possibleRequestIDs)
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1012,20 +1016,21 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			s := ServiceProvider{
+			s := ServiceProvider{Store: &ServiceProviderStore{
+				IDPMetadata: &EntityDescriptor{},
+			}, Config: &ServiceProviderConfig{
 				Clock:             testClock{},
 				Key:               test.Key,
 				Certificate:       test.Certificate,
 				MetadataURL:       mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
 				AcsURL:            mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-				IDPMetadata:       &EntityDescriptor{},
 				AllowIDPInitiated: tc.allowIDPInitiated,
-			}
-			require.NoError(t, xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata))
+			}}
+			require.NoError(t, xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata))
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromBytes(test.SamlResponse))
-			assertionEl, err := s.decryptElement(doc.Root().FindElement("//EncryptedAssertion"))
+			assertionEl, err := s.decryptElement(context.Background(), doc.Root().FindElement("//EncryptedAssertion"))
 			require.NoError(t, err)
 
 			doc = etree.NewDocument()
@@ -1037,7 +1042,7 @@ func TestSPValidateAssertionInResponseToAllowIDPInitiated(t *testing.T) {
 			require.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 			assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo = tc.inResponseTo
 
-			err = s.validateAssertion(&assertion, tc.possibleRequestIDs, testNow())
+			err = s.validateAssertion(context.Background(), &assertion, tc.possibleRequestIDs, testNow())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1107,16 +1112,16 @@ func TestSPValidateAudienceRestriction(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			s := ServiceProvider{
+			s := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{
 				Clock:                       testClock{},
 				MetadataURL:                 mustParseURL("https://sp.example.com/saml2/metadata"),
 				ValidateAudienceRestriction: tc.validateAudienceRestriction,
-			}
+			}}
 
 			conditions := &Conditions{}
 			require.NoError(t, xml.Unmarshal([]byte(`<saml:Conditions xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">`+tc.audiences+`</saml:Conditions>`), conditions))
 
-			err := s.validateAudienceRestriction(&Assertion{Conditions: conditions})
+			err := s.validateAudienceRestriction(context.Background(), &Assertion{Conditions: conditions})
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1148,20 +1153,21 @@ func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			s := ServiceProvider{
+			s := ServiceProvider{Store: &ServiceProviderStore{
+				IDPMetadata: &EntityDescriptor{},
+			}, Config: &ServiceProviderConfig{
 				Clock:                       testClock{},
 				Key:                         test.Key,
 				Certificate:                 test.Certificate,
 				MetadataURL:                 mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
 				AcsURL:                      mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-				IDPMetadata:                 &EntityDescriptor{},
 				ValidateAudienceRestriction: tc.validateAudienceRestriction,
-			}
-			require.NoError(t, xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata))
+			}}
+			require.NoError(t, xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata))
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromBytes(test.SamlResponse))
-			assertionEl, err := s.decryptElement(doc.Root().FindElement("//EncryptedAssertion"))
+			assertionEl, err := s.decryptElement(context.Background(), doc.Root().FindElement("//EncryptedAssertion"))
 			require.NoError(t, err)
 
 			doc = etree.NewDocument()
@@ -1173,7 +1179,7 @@ func TestSPValidateAssertionWithoutConditions(t *testing.T) {
 			require.NoError(t, xml.Unmarshal(assertionBuf, &assertion))
 			assertion.Conditions = nil
 
-			err = s.validateAssertion(&assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
+			err = s.validateAssertion(context.Background(), &assertion, []string{"id-9e61753d64e928af5a7a341a97f420c9"}, testNow())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1334,7 +1340,7 @@ func TestSPValidateAssertionSubjectConfirmations(t *testing.T) {
 			s, assertion := newTestAssertion(t)
 			assertion.Subject = tc.subject(assertion.Subject)
 
-			err := s.validateAssertion(assertion, []string{requestID}, testNow())
+			err := s.validateAssertion(context.Background(), assertion, []string{requestID}, testNow())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				return
@@ -1384,11 +1390,11 @@ func TestXswPermutationsAreRejected(t *testing.T) {
 			}
 
 			s := test.serviceProvider(t, golden.Get(t, tc.from.metadata), metadataURL, acsURL)
-			s.SignatureMethods = sha1SignatureFixtureMethods
-			s.DigestMethods = sha1DigestFixtureMethods
-			s.IgnoreSigningCertificateValidityPeriod = tc.ignoreValidity
+			spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
+			spConfig(&s).DigestMethods = sha1DigestFixtureMethods
+			spConfig(&s).IgnoreSigningCertificateValidityPeriod = tc.ignoreValidity
 
-			req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+			req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 			req.PostForm.Set("SAMLResponse", string(golden.Get(t, "TestXswPermutation"+tc.name+"IsRejected_response")))
 			_, err := s.ParseResponse(&req, []string{tc.from.requestID})
 			assert.EqualError(t, privateError(err), tc.err)
@@ -1402,10 +1408,10 @@ func TestSPRealWorldKeyInfoHasRSAPublicKeyNotX509Cert(t *testing.T) {
 	setTestNow(t, time.Date(2017, time.April, 21, 13, 12, 51, 0, time.UTC))
 	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "cert_2017.pem"))}
 	s := test.serviceProvider(t, idpMetadata, "https://preview.docrocket-ross.test.octolabs.io/saml/metadata", "https://preview.docrocket-ross.test.octolabs.io/saml/acs")
-	s.SignatureMethods = sha1SignatureFixtureMethods
-	s.DigestMethods = sha1DigestFixtureMethods
+	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
+	spConfig(&s).DigestMethods = sha1DigestFixtureMethods
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(respStr))
 
 	_, err := s.ParseResponse(&req, []string{"id-3992f74e652d89c3cf1efd6c7e472abaac9bc917"})
@@ -1424,10 +1430,10 @@ func TestSPRealWorldAssertionSignedNotResponse(t *testing.T) {
 
 	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "cert_2017.pem"))}
 	s := test.serviceProvider(t, idpMetadata, "https://preview.docrocket-ross.test.octolabs.io/saml/metadata", "https://preview.docrocket-ross.test.octolabs.io/saml/acs")
-	s.SignatureMethods = sha1SignatureFixtureMethods
-	s.DigestMethods = sha1DigestFixtureMethods
+	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
+	spConfig(&s).DigestMethods = sha1DigestFixtureMethods
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(respStr))
 
 	_, err := s.ParseResponse(&req, []string{"id-3992f74e652d89c3cf1efd6c7e472abaac9bc917"})
@@ -1445,22 +1451,22 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 
 	SamlResponse := golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestServiceProviderCanHandleSignedAssertionsResponse_IDPMetadata")
-	s := ServiceProvider{
-		Clock:            testClock{},
-		Key:              test.Key,
-		Certificate:      test.Certificate,
-		MetadataURL:      mustParseURL("http://sp.example.com/demo1/metadata.php"),
-		AcsURL:           mustParseURL("http://sp.example.com/demo1/index.php?acs"),
-		IDPMetadata:      &EntityDescriptor{},
-		SignatureMethods: sha1SignatureFixtureMethods,
-		DigestMethods:    sha1DigestFixtureMethods,
-
+	s := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
+		Clock:                                  testClock{},
+		Key:                                    test.Key,
+		Certificate:                            test.Certificate,
+		MetadataURL:                            mustParseURL("http://sp.example.com/demo1/metadata.php"),
+		AcsURL:                                 mustParseURL("http://sp.example.com/demo1/index.php?acs"),
+		SignatureMethods:                       sha1SignatureFixtureMethods,
+		DigestMethods:                          sha1DigestFixtureMethods,
 		IgnoreSigningCertificateValidityPeriod: true,
-	}
-	err := xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata)
+	}}
+	err := xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata)
 	assert.NoError(t, err)
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", string(SamlResponse))
 
 	assertion, err := s.ParseResponse(&req, []string{"ONELOGIN_4fee3b046395c4e751011e97f8900b5273d56685"})
@@ -1514,7 +1520,7 @@ func TestSPResponseWithNoIssuer(t *testing.T) {
 
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 
 	samlResponse := withGCMEncryptedAssertions(t, golden.Get(t, "TestSPResponseWithNoIssuer_response"), test.Key, test.Certificate)
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(samlResponse))
@@ -1526,38 +1532,40 @@ func TestGetArtifactBindingLocation(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
 
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
+	}}
 
-	location := sp.GetArtifactBindingLocation(SOAPBinding)
+	location := sp.GetArtifactBindingLocation(context.Background(), SOAPBinding)
 	assert.Equal(t, location, "")
 
-	err := xml.Unmarshal(test.IDPMetadata, &sp.IDPMetadata)
+	err := xml.Unmarshal(test.IDPMetadata, &spStore(&sp).IDPMetadata)
 	assert.NoError(t, err)
 
-	location = sp.GetArtifactBindingLocation(SOAPBinding)
+	location = sp.GetArtifactBindingLocation(context.Background(), SOAPBinding)
 	assert.Equal(t, location, "https://samltest.id/idp/profile/SAML2/SOAP/ArtifactResolution")
 }
 
 func TestMakeArtifactResolveRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
+	}}
 
-	req, err := sp.MakeArtifactResolveRequest("https://idp.example.com/saml/artifact", "artifactId")
+	req, err := sp.MakeArtifactResolveRequest(context.Background(), "https://idp.example.com/saml/artifact", "artifactId")
 	assert.NoError(t, err)
 
 	x, err := xml.Marshal(req)
@@ -1568,17 +1576,18 @@ func TestMakeArtifactResolveRequest(t *testing.T) {
 func TestMakeSignedArtifactResolveRequest(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
 		Key:             test.Key,
 		Certificate:     test.Certificate,
 		MetadataURL:     mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:          mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata:     &EntityDescriptor{},
 		SignatureMethod: dsig.RSASHA1SignatureMethod,
-	}
+	}}
 
-	req, err := sp.MakeArtifactResolveRequest("https://idp.example.com/saml/artifact", "artifactId")
+	req, err := sp.MakeArtifactResolveRequest(context.Background(), "https://idp.example.com/saml/artifact", "artifactId")
 	assert.NoError(t, err)
 
 	x, err := xml.Marshal(req)
@@ -1589,17 +1598,18 @@ func TestMakeSignedArtifactResolveRequest(t *testing.T) {
 func TestMakeSignedArtifactResolveRequestWithBogusSignatureMethod(t *testing.T) {
 	test := NewServiceProviderTest(t)
 
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
 		Key:             test.Key,
 		Certificate:     test.Certificate,
 		MetadataURL:     mustParseURL("https://example.com/saml2/metadata"),
 		AcsURL:          mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata:     &EntityDescriptor{},
 		SignatureMethod: "bogus",
-	}
+	}}
 
-	_, err := sp.MakeArtifactResolveRequest("https://idp.example.com/saml/artifact", "artifactId")
+	_, err := sp.MakeArtifactResolveRequest(context.Background(), "https://idp.example.com/saml/artifact", "artifactId")
 	assert.ErrorContains(t, err, "invalid signing method bogus")
 }
 
@@ -1610,22 +1620,23 @@ func TestParseXMLArtifactResponse(t *testing.T) {
 	samlResponse := golden.Get(t, "TestParseXMLArtifactResponse_response")
 	test.IDPMetadata = golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata")
 
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
 		AcsURL:      mustParseURL("http://localhost:8000/saml/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
+	}}
 
-	err := xml.Unmarshal(test.IDPMetadata, &sp.IDPMetadata)
+	err := xml.Unmarshal(test.IDPMetadata, &spStore(&sp).IDPMetadata)
 	assert.NoError(t, err)
 
 	possibleReqIDs := []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"}
 	reqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c7"
 
-	assertion, err := sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
+	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.NoError(t, err)
 
 	x, err := xml.Marshal(assertion)
@@ -1644,74 +1655,75 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	possibleReqIDs := []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"}
 	reqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c7"
 
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
 		AcsURL:      mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
+	}}
 
-	assertion, err := sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
+	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"cannot validate signature on ArtifactResponse: cannot find any signing certificate in the IDP SSO descriptor")
 	assert.Nil(t, assertion)
 
-	err = xml.Unmarshal(test.IDPMetadata, &sp.IDPMetadata)
+	err = xml.Unmarshal(test.IDPMetadata, &spStore(&sp).IDPMetadata)
 	assert.NoError(t, err)
 
-	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"http://localhost:8000/saml/acs\", requested \"https://example.com/saml2/acs\", acs \"https://example.com/saml2/acs\")")
 	assert.Nil(t, assertion)
 
-	sp.AcsURL = mustParseURL("http://localhost:8000/saml/acs")
+	spConfig(&sp).AcsURL = mustParseURL("http://localhost:8000/saml/acs")
 
 	setTestNow(t, time.Date(2022, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"response expired at 2021-08-17 10:28:50.146 +0000 UTC")
 	assert.Nil(t, assertion)
 
 	setTestNow(t, time.Date(2039, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-	sp.MaxClockSkew = 20 * 365 * 24 * time.Hour
+	spConfig(&sp).MaxClockSkew = 20 * 365 * 24 * time.Hour
 
-	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"cannot validate signature on ArtifactResponse: Cert is not valid at this time")
 	assert.Nil(t, assertion)
 
 	setTestNow(t, time.Date(2021, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-	sp.MaxClockSkew = 0
+	spConfig(&sp).MaxClockSkew = 0
 
 	wrongReqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c8"
-	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, wrongReqID, sp.AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, wrongReqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"`InResponseTo` does not match the artifact request ID (expected id-218eb155248f7db7c85fe4e2709a3f17a70d09c8)")
 	assert.Nil(t, assertion)
 
 	wrongPossibleReqIDs := []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b95"}
-	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, wrongPossibleReqIDs, reqID, sp.AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, wrongPossibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"`InResponseTo` does not match any of the possible request IDs (expected [id-f3c7bc7d626a4ededa6028b718e5252c6e770b95])")
 	assert.Nil(t, assertion)
 
-	sp.Key = mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey)
-	assertion, err = sp.ParseXMLArtifactResponse(samlResponse, possibleReqIDs, reqID, sp.AcsURL)
+	spConfig(&sp).Key = mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"failed to decrypt EncryptedAssertion: failed to decrypt key from response: certificate does not match provided key")
 	assert.Nil(t, assertion)
 
-	assertion, err = sp.ParseXMLArtifactResponse([]byte("<!-- no xml root -->"), possibleReqIDs, reqID, sp.AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), []byte("<!-- no xml root -->"), possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"the root element is not a SOAP 1.1 Envelope")
 	assert.Nil(t, assertion)
 
-	assertion, err = sp.ParseXMLArtifactResponse([]byte("<invalid xml"), possibleReqIDs, reqID, sp.AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), []byte("<invalid xml"), possibleReqIDs, reqID, spConfig(&sp).AcsURL)
 	assert.EqualError(t, privateError(err),
 		"the message is not well-formed XML: XML syntax error on line 1: unexpected EOF")
 	assert.Nil(t, assertion)
@@ -1721,21 +1733,22 @@ func TestParseBadXMLResponse(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	setTestNow(t, time.Date(2021, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
 		AcsURL:      mustParseURL("https://example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
+	}}
 
-	assertion, err := sp.ParseXMLResponse([]byte("<!-- no xml root -->"), []string{}, mustParseURL("http://test.com"))
+	assertion, err := sp.ParseXMLResponse(context.Background(), []byte("<!-- no xml root -->"), []string{}, mustParseURL("http://test.com"))
 	assert.EqualError(t, privateError(err),
 		"invalid xml: no root")
 	assert.Nil(t, assertion)
 
-	assertion, err = sp.ParseXMLResponse([]byte("<invalid xml"), []string{}, mustParseURL("http://test.com"))
+	assertion, err = sp.ParseXMLResponse(context.Background(), []byte("<invalid xml"), []string{}, mustParseURL("http://test.com"))
 	assert.EqualError(t, privateError(err),
 		"invalid xml: XML syntax error on line 1: unexpected EOF")
 	assert.Nil(t, assertion)
@@ -1747,10 +1760,10 @@ func TestMultipleAssertions(t *testing.T) {
 	setTestNow(t, time.Date(2017, time.April, 21, 13, 12, 51, 0, time.UTC))
 	test := &ServiceProviderTest{Key: mustParsePrivateKey(golden.Get(t, "key_2017.pem")).(*rsa.PrivateKey), Certificate: mustParseCertificate(golden.Get(t, "cert_2017.pem"))}
 	s := test.serviceProvider(t, idpMetadata, "https://preview.docrocket-ross.test.octolabs.io/saml/metadata", "https://preview.docrocket-ross.test.octolabs.io/saml/acs")
-	s.SignatureMethods = sha1SignatureFixtureMethods
-	s.DigestMethods = sha1DigestFixtureMethods
+	spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
+	spConfig(&s).DigestMethods = sha1DigestFixtureMethods
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(respStr))
 	profile, err := s.ParseResponse(&req, []string{"id-3992f74e652d89c3cf1efd6c7e472abaac9bc917"})
 
@@ -1769,7 +1782,7 @@ func TestSPRejectsMalformedResponse(t *testing.T) {
 	s := test.serviceProvider(t, test.IDPMetadata, "https://29ee6d2e.ngrok.io/saml/metadata", "https://29ee6d2e.ngrok.io/saml/acs")
 
 	{
-		req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+		req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 		assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		assert.NoError(t, err)
@@ -1781,7 +1794,7 @@ func TestSPRejectsMalformedResponse(t *testing.T) {
 		y := strings.Replace(string(x), "<saml2p:Response", "<saml2p:Response ::foo=\"bar\"", 1)
 		SamlResponse = []byte(base64.StdEncoding.EncodeToString([]byte(y)))
 
-		req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+		req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 		req.PostForm.Set("SAMLResponse", string(SamlResponse))
 		assertion, err := s.ParseResponse(&req, []string{"id-fd419a5ab0472645427f8e07d87a3a5dd0b2e9a6"})
 		assert.NotNil(t, err)
@@ -1793,7 +1806,7 @@ func TestSPInvalidResponses(t *testing.T) {
 	test := NewServiceProviderTest(t)
 	s := test.serviceProvider(t, test.IDPMetadata, "https://15661444.ngrok.io/saml2/metadata", "https://15661444.ngrok.io/saml2/acs")
 
-	req := http.Request{PostForm: url.Values{}, URL: &s.AcsURL}
+	req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 	req.PostForm.Set("SAMLResponse", "???")
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.EqualError(t, privateError(err),
@@ -1818,14 +1831,14 @@ func TestSPInvalidResponses(t *testing.T) {
 
 	setTestNow(t, fixtureNow)
 
-	s.IDPMetadata.EntityID = "http://snakeoil.com"
+	spStore(&s).IDPMetadata.EntityID = "http://snakeoil.com"
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.EqualError(t, privateError(err),
 		"response Issuer does not match the IDP metadata (expected \"http://snakeoil.com\")")
 
-	s.IDPMetadata.EntityID = "https://idp.testshib.org/idp/shibboleth"
+	spStore(&s).IDPMetadata.EntityID = "https://idp.testshib.org/idp/shibboleth"
 
 	oldSpStatusSuccess := StatusSuccess
 	StatusSuccess = "not:the:success:value"
@@ -1842,14 +1855,14 @@ func TestSPInvalidResponses(t *testing.T) {
 
 	StatusSuccess = oldSpStatusSuccess
 
-	s.IDPMetadata.IDPSSODescriptors[0].KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data = "invalid"
+	spStore(&s).IDPMetadata.IDPSSODescriptors[0].KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data = "invalid"
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.EqualError(t, privateError(err),
 		"cannot validate signature on Assertion: cannot parse certificate: illegal base64 data at input byte 4")
 
-	s.IDPMetadata.IDPSSODescriptors[0].KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data = "aW52YWxpZA=="
+	spStore(&s).IDPMetadata.IDPSSODescriptors[0].KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data = "aW52YWxpZA=="
 
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(test.SamlResponse))
 	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
@@ -1876,13 +1889,13 @@ func withGCMEncryptedAssertions(t *testing.T, response []byte, key *rsa.PrivateK
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(response))
 
-	sp := ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert}
+	sp := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: key, Certificate: cert}}
 
 	encrypter := xmlenc.OAEP()
 	encrypter.BlockCipher = xmlenc.AES128GCM
 
 	for _, encryptedEl := range doc.Root().FindElements("./EncryptedAssertion") {
-		assertionEl, err := sp.decryptElement(encryptedEl)
+		assertionEl, err := sp.decryptElement(context.Background(), encryptedEl)
 		require.NoError(t, err)
 
 		reencrypted, err := (&elementEncrypter{certificate: cert, encrypter: encrypter}).encrypt("EncryptedAssertion", assertionEl)
@@ -1943,15 +1956,16 @@ type xswPermutation struct {
 func (test *ServiceProviderTest) serviceProvider(t *testing.T, idpMetadata []byte, metadataURL, acsURL string) ServiceProvider {
 	t.Helper()
 
-	s := ServiceProvider{
+	s := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL(metadataURL),
 		AcsURL:      mustParseURL(acsURL),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(idpMetadata, s.IDPMetadata))
+	}}
+	require.NoError(t, xml.Unmarshal(idpMetadata, spStore(&s).IDPMetadata))
 
 	return s
 }
@@ -1984,19 +1998,20 @@ func overrideDestinationFromDocument(doc *etree.Document, newDestination string)
 
 func newTestAssertion(t *testing.T) (*ServiceProvider, *Assertion) {
 	test := NewServiceProviderTest(t)
-	s := &ServiceProvider{
+	s := &ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://15661444.ngrok.io/saml2/metadata"),
 		AcsURL:      mustParseURL("https://15661444.ngrok.io/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, &s.IDPMetadata))
+	}}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, &spStore(s).IDPMetadata))
 
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromBytes(test.SamlResponse))
-	assertionEl, err := s.decryptElement(doc.Root().FindElement("//EncryptedAssertion"))
+	assertionEl, err := s.decryptElement(context.Background(), doc.Root().FindElement("//EncryptedAssertion"))
 	require.NoError(t, err)
 
 	doc = etree.NewDocument()
@@ -2008,4 +2023,18 @@ func newTestAssertion(t *testing.T) (*ServiceProvider, *Assertion) {
 	require.NoError(t, xml.Unmarshal(assertionBuf, assertion))
 
 	return s, assertion
+}
+
+func spConfig(sp *ServiceProvider) *ServiceProviderConfig {
+	return sp.Config.(*ServiceProviderConfig)
+}
+
+func spStore(sp *ServiceProvider) *ServiceProviderStore {
+	return sp.Store.(*ServiceProviderStore)
+}
+
+func cloneSP(sp *ServiceProvider) *ServiceProvider {
+	store, config := *spStore(sp), *spConfig(sp)
+
+	return NewServiceProvider(&store, &config)
 }

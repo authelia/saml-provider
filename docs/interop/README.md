@@ -47,7 +47,7 @@ which run as servers. For crewjam/saml, which is a library too, that is the test
 By default this library does as the specifications say, which includes what they recommend. These settings are for others that don't. Each
 gives something up, which its documentation describes, so only use one if you can't change the other side.
 
-For `ServiceProvider`:
+For `ServiceProviderConfig`:
 
 | Setting                                           | What it is for                                                                                                                                    | Without it                                 |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |

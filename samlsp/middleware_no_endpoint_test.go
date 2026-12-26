@@ -23,7 +23,7 @@ func TestMiddlewareDoesNotStartAuthFlowWithoutAnEndpoint(t *testing.T) {
 		for _, binding := range []string{"", saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
 			t.Run(name+"/"+binding, func(t *testing.T) {
 				test := NewMiddlewareTest(t)
-				test.Middleware.ServiceProvider.IDPMetadata = metadata
+				test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata = metadata
 				test.Middleware.Binding = binding
 
 				handler := test.Middleware.RequireAccount(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

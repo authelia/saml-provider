@@ -5,6 +5,7 @@
 package samlsp
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -75,17 +76,19 @@ type Middleware struct {
 // m.ServiceProvider.AcsURL, and m.ServiceProvider.SloURL if there are
 // m.ServiceProvider.LogoutBindings.
 func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == m.ServiceProvider.MetadataURL.Path {
+	ctx := r.Context()
+
+	if r.URL.Path == m.ServiceProvider.Config.GetMetadataURL(ctx).Path {
 		m.ServeMetadata(w, r)
 		return
 	}
 
-	if r.URL.Path == m.ServiceProvider.AcsURL.Path {
+	if r.URL.Path == m.ServiceProvider.Config.GetAcsURL(ctx).Path {
 		m.ServeACS(w, r)
 		return
 	}
 
-	if len(m.ServiceProvider.LogoutBindings) != 0 && r.URL.Path == m.ServiceProvider.SloURL.Path {
+	if len(m.ServiceProvider.Config.GetLogoutBindings(ctx)) != 0 && r.URL.Path == m.ServiceProvider.Config.GetSloURL(ctx).Path {
 		m.ServeSLO(w, r)
 		return
 	}
@@ -98,7 +101,9 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // ServiceProvider are not valid, as an identity provider might send assertions in plaintext if it were served metadata
 // without one.
 func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
-	buf, err := m.ServiceProvider.SignedMetadata()
+	ctx := r.Context()
+
+	buf, err := m.ServiceProvider.SignedMetadata(ctx)
 	if err != nil {
 		internalServerError(w, r, "saml: cannot serve metadata", err)
 		return
@@ -113,6 +118,8 @@ func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
 
 // ServeACS handles requests for the SAML ACS endpoint.
 func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	err := r.ParseForm()
 	if err != nil {
 		m.OnError(w, r, err)
@@ -120,7 +127,7 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	possibleRequestIDs := []string{}
-	if m.ServiceProvider.AllowIDPInitiated {
+	if m.ServiceProvider.Config.GetAllowIDPInitiated(ctx) {
 		possibleRequestIDs = append(possibleRequestIDs, "")
 	}
 
@@ -140,7 +147,7 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m.CreateSessionFromAssertion(w, r, assertion, m.ServiceProvider.DefaultRedirectURI)
+	m.CreateSessionFromAssertion(w, r, assertion, m.ServiceProvider.Config.GetDefaultRedirectURI(ctx))
 }
 
 // RequireAccount is HTTP middleware that requires that each request be
@@ -179,25 +186,27 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 // HandleStartAuthFlow is called to start the SAML authentication process. If it can't be started the response is a 500
 // without the reason, which is logged with [slog.Default].
 func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	// If we try to redirect when the original request is the ACS URL we'll
 	// end up in a loop. This is a programming error, so we panic here. In
 	// general this means a 500 to the user, which is preferable to a
 	// redirect loop.
-	if r.URL.Path == m.ServiceProvider.AcsURL.Path {
+	if r.URL.Path == m.ServiceProvider.Config.GetAcsURL(ctx).Path {
 		panic("don't wrap Middleware with RequireAccount")
 	}
 
 	var binding, bindingLocation string
 	if m.Binding != "" {
 		binding = m.Binding
-		bindingLocation = m.ServiceProvider.GetSSOBindingLocation(binding)
+		bindingLocation = m.ServiceProvider.GetSSOBindingLocation(ctx, binding)
 	} else {
-		binding, bindingLocation = firstLocation(m.ServiceProvider.GetSSOBindingLocation)
+		binding, bindingLocation = firstLocation(func(binding string) string { return m.ServiceProvider.GetSSOBindingLocation(ctx, binding) })
 	}
 
 	// A request with no destination would be sent to the URL it is served at, which is also a loop.
 	if bindingLocation == "" {
-		if _, err := m.ServiceProvider.CurrentIDPMetadata(); err != nil {
+		if _, err := m.ServiceProvider.CurrentIDPMetadata(ctx); err != nil {
 			internalServerError(w, r, cannotStartAuthFlow, err)
 			return
 		}
@@ -207,7 +216,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	authReq, err := m.ServiceProvider.MakeAuthenticationRequest(bindingLocation, binding, m.ResponseBinding)
+	authReq, err := m.ServiceProvider.MakeAuthenticationRequest(ctx, bindingLocation, binding, m.ResponseBinding)
 	if err != nil {
 		internalServerError(w, r, cannotStartAuthFlow, err)
 		return
@@ -224,7 +233,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	}
 
 	// A RequestTracker may return any RelayState.
-	if err = m.ServiceProvider.CheckRelayState(relayState); err != nil {
+	if err = m.ServiceProvider.CheckRelayState(ctx, relayState); err != nil {
 		internalServerError(w, r, cannotStartAuthFlow, err)
 		return
 	}
@@ -234,7 +243,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Pragma", "no-cache")
 
 	if binding == saml.HTTPRedirectBinding {
-		redirectURL, err := authReq.Redirect(relayState, &m.ServiceProvider)
+		redirectURL, err := authReq.Redirect(ctx, relayState, &m.ServiceProvider)
 		if err != nil {
 			internalServerError(w, r, cannotStartAuthFlow, err)
 			return
@@ -250,7 +259,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		form := authReq.PostWithNonce(relayState, m.scriptNonce(r))
 
 		if binding == saml.HTTPPostSimpleSignBinding {
-			if form, err = authReq.PostSimpleSign(relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
+			if form, err = authReq.PostSimpleSign(ctx, relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
 				internalServerError(w, r, cannotStartAuthFlow, err)
 				return
 			}
@@ -287,11 +296,13 @@ func firstLocation(location func(binding string) string) (binding, found string)
 // RelayState, when it is a path on this service provider or an absolute URL with the same scheme
 // and host as the ACS URL. Otherwise, the user is redirected to redirectURI.
 func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.Request, assertion *saml.Assertion, redirectURI string) {
+	ctx := r.Context()
+
 	if trackedRequestIndex := relayState(r); trackedRequestIndex != "" {
 		trackedRequest, err := m.RequestTracker.GetTrackedRequest(r, trackedRequestIndex)
 		if err != nil {
-			if err == http.ErrNoCookie && m.ServiceProvider.AllowIDPInitiated {
-				if m.isLocalRedirect(trackedRequestIndex) {
+			if err == http.ErrNoCookie && m.ServiceProvider.Config.GetAllowIDPInitiated(ctx) {
+				if m.isLocalRedirect(ctx, trackedRequestIndex) {
 					redirectURI = trackedRequestIndex
 				}
 			} else {
@@ -304,7 +315,7 @@ func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.R
 				return
 			}
 
-			if m.isLocalRedirect(trackedRequest.URI) {
+			if m.isLocalRedirect(ctx, trackedRequest.URI) {
 				redirectURI = trackedRequest.URI
 			}
 		}
@@ -330,7 +341,7 @@ func relayState(r *http.Request) string {
 
 // isLocalRedirect reports whether uri is a path on this service provider, or
 // an absolute URL with the same scheme and host as the ACS URL.
-func (m *Middleware) isLocalRedirect(uri string) bool {
+func (m *Middleware) isLocalRedirect(ctx context.Context, uri string) bool {
 	if strings.ContainsFunc(uri, unicode.IsControl) {
 		return false
 	}
@@ -345,8 +356,8 @@ func (m *Middleware) isLocalRedirect(uri string) bool {
 	}
 
 	return u.User == nil &&
-		strings.EqualFold(u.Scheme, m.ServiceProvider.AcsURL.Scheme) &&
-		strings.EqualFold(u.Host, m.ServiceProvider.AcsURL.Host)
+		strings.EqualFold(u.Scheme, m.ServiceProvider.Config.GetAcsURL(ctx).Scheme) &&
+		strings.EqualFold(u.Host, m.ServiceProvider.Config.GetAcsURL(ctx).Host)
 }
 
 // RequireAttribute returns a middleware function that requires that the

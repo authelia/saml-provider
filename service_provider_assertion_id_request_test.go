@@ -78,54 +78,54 @@ func TestSPSendsAssertionIDRequestOnSOAP(t *testing.T) {
 func TestSPMakesAssertionIDRequest(t *testing.T) {
 	f := newAssertionIDRequestFixture(t)
 
-	request, err := f.sp.MakeAssertionIDRequest("id-one")
+	request, err := f.sp.MakeAssertionIDRequest(context.Background(), "id-one")
 	require.NoError(t, err)
 	assert.Equal(t, []AssertionIDRef{{Value: "id-one"}}, request.AssertionIDRefs)
 	assert.Equal(t, assertionIDRequestTestURL, request.Destination)
-	assert.Equal(t, f.sp.MetadataURL.String(), request.Issuer.Value)
+	assert.Equal(t, spConfig(f.sp).MetadataURL.String(), request.Issuer.Value)
 	assert.NotNil(t, request.Signature)
 
-	f.sp.Key, f.sp.SignatureMethod = nil, ""
+	spConfig(f.sp).Key, spConfig(f.sp).SignatureMethod = nil, ""
 
-	request, err = f.sp.MakeAssertionIDRequest("id-one")
+	request, err = f.sp.MakeAssertionIDRequest(context.Background(), "id-one")
 	require.NoError(t, err)
 	assert.Nil(t, request.Signature)
 }
 
 func TestSPSignsAssertionIDRequest(t *testing.T) {
 	f := newAssertionIDRequestFixture(t)
-	key := f.sp.Key
-	f.sp.Key, f.sp.SignatureMethod = nil, ""
+	key := spConfig(f.sp).Key
+	spConfig(f.sp).Key, spConfig(f.sp).SignatureMethod = nil, ""
 
-	request, err := f.sp.MakeAssertionIDRequest("id-one")
+	request, err := f.sp.MakeAssertionIDRequest(context.Background(), "id-one")
 	require.NoError(t, err)
 	require.Nil(t, request.Signature)
 
-	f.sp.Key = key
-	require.NoError(t, f.sp.SignAssertionIDRequest(request))
-	require.NoError(t, f.sp.SignAssertionIDRequest(request))
+	spConfig(f.sp).Key = key
+	require.NoError(t, f.sp.SignAssertionIDRequest(context.Background(), request))
+	require.NoError(t, f.sp.SignAssertionIDRequest(context.Background(), request))
 	assert.Len(t, request.Element().FindElements("./Signature"), 1)
 
 	answer, err := f.sp.postSOAP(context.Background(), request.Destination, request.SoapRequest(), ErrAssertionIDRequest)
 	require.NoError(t, err)
 
-	result, err := f.sp.ParseXMLAssertionIDRequestResponse(answer, request)
+	result, err := f.sp.ParseXMLAssertionIDRequestResponse(context.Background(), answer, request)
 	require.NoError(t, err)
 	assert.Empty(t, result.Assertions)
 }
 
 func TestSPSendsAssertionIDRequestToTheFirstRoleWithTheService(t *testing.T) {
 	f := newAssertionIDRequestFixture(t)
-	f.sp.IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices = []Endpoint{{Binding: URIBinding, Location: "https://idp.example.com/saml/assertion"}}
+	spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices = []Endpoint{{Binding: URIBinding, Location: "https://idp.example.com/saml/assertion"}}
 	f.authnAuthority().AssertionIDRequestServices = []Endpoint{{Binding: SOAPBinding, Location: "https://idp.example.com/saml/authn-assertion-id"}}
 
-	request, err := f.sp.MakeAssertionIDRequest("id-one")
+	request, err := f.sp.MakeAssertionIDRequest(context.Background(), "id-one")
 	require.NoError(t, err)
 	assert.Equal(t, "https://idp.example.com/saml/authn-assertion-id", request.Destination)
 
 	f.authnAuthority().AssertionIDRequestServices = nil
 
-	request, err = f.sp.MakeAssertionIDRequest("id-one")
+	request, err = f.sp.MakeAssertionIDRequest(context.Background(), "id-one")
 	require.NoError(t, err)
 	assert.Equal(t, assertionIDRequestTestURL, request.Destination)
 }
@@ -154,7 +154,7 @@ func TestSPRefusesToSendAssertionIDRequest(t *testing.T) {
 		},
 		"no service": {
 			configure: func(f *attributeQueryFixture) {
-				f.sp.IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices = nil
+				spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices = nil
 				f.authnAuthority().AssertionIDRequestServices = nil
 				f.authority().AssertionIDRequestServices = nil
 			},
@@ -165,7 +165,7 @@ func TestSPRefusesToSendAssertionIDRequest(t *testing.T) {
 		"only the URI binding": {
 			configure: func(f *attributeQueryFixture) {
 				uri := []Endpoint{{Binding: URIBinding, Location: "https://idp.example.com/saml/assertion"}}
-				f.sp.IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices = uri
+				spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices = uri
 				f.authnAuthority().AssertionIDRequestServices = uri
 				f.authority().AssertionIDRequestServices = uri
 			},
@@ -175,7 +175,7 @@ func TestSPRefusesToSendAssertionIDRequest(t *testing.T) {
 		},
 		"plain http endpoint": {
 			configure: func(f *attributeQueryFixture) {
-				f.sp.IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices[0].Location = "http://idp.example.com/saml/assertion-id"
+				spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices[0].Location = "http://idp.example.com/saml/assertion-id"
 			},
 			ids:    []string{"id-one"},
 			err:    ErrInsecureEndpoint,
@@ -183,7 +183,7 @@ func TestSPRefusesToSendAssertionIDRequest(t *testing.T) {
 		},
 		"expired metadata": {
 			configure: func(f *attributeQueryFixture) {
-				f.sp.IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+				spStore(f.sp).IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
 			ids:    []string{"id-one"},
 			err:    ErrIDPMetadataExpired,
@@ -210,15 +210,15 @@ func TestSPRefusesToSendAssertionIDRequest(t *testing.T) {
 
 func TestSPAllowsInsecureQuery(t *testing.T) {
 	f := newAssertionIDRequestFixture(t)
-	f.sp.IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices[0].Location = "http://idp.example.com/saml/assertion-id"
+	spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].AssertionIDRequestServices[0].Location = "http://idp.example.com/saml/assertion-id"
 	f.authnAuthority().AuthnQueryServices[0].Location = "http://idp.example.com/saml/authn-query"
-	f.sp.AllowInsecureQuery = true
+	spConfig(f.sp).AllowInsecureQuery = true
 
-	request, err := f.sp.MakeAssertionIDRequest("id-one")
+	request, err := f.sp.MakeAssertionIDRequest(context.Background(), "id-one")
 	require.NoError(t, err)
 	assert.Equal(t, "http://idp.example.com/saml/assertion-id", request.Destination)
 
-	query, err := f.sp.MakeAuthnQuery(f.nameID, "", nil)
+	query, err := f.sp.MakeAuthnQuery(context.Background(), f.nameID, "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "http://idp.example.com/saml/authn-query", query.Destination)
 }
@@ -271,7 +271,7 @@ func TestSPAcceptsAssertionIDRequestAnswer(t *testing.T) {
 			request := f.assertionIDRequest()
 			change(f, a, request)
 
-			result, err := f.sp.ParseXMLAssertionIDRequestResponse(a.bytes(t, f), request)
+			result, err := f.sp.ParseXMLAssertionIDRequestResponse(context.Background(), a.bytes(t, f), request)
 			require.NoError(t, err)
 			require.Len(t, result.Assertions, a.copies)
 			assert.Equal(t, "id-assertion", result.Assertions[0].ID)
@@ -325,7 +325,7 @@ func TestSPRefusesAssertionIDRequestAnswer(t *testing.T) {
 		},
 		"Response signed with a key of only another role": {
 			func(f *attributeQueryFixture, a *attributeAnswer, _ *AssertionIDRequest) {
-				f.sp.IDPMetadata.IDPSSODescriptors[0].KeyDescriptors, a.assertionKey = nil, nil
+				spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].KeyDescriptors, a.assertionKey = nil, nil
 			}, ErrServerError,
 		},
 		"Assertion signed with another key": {
@@ -387,7 +387,7 @@ func TestSPRefusesAssertionIDRequestAnswer(t *testing.T) {
 			request := f.assertionIDRequest()
 			tc.change(f, a, request)
 
-			result, err := f.sp.ParseXMLAssertionIDRequestResponse(a.bytes(t, f), request)
+			result, err := f.sp.ParseXMLAssertionIDRequestResponse(context.Background(), a.bytes(t, f), request)
 			require.ErrorIs(t, err, tc.err)
 			assert.Nil(t, result)
 		})
@@ -401,7 +401,7 @@ func TestSPRefusesAssertionIDRequestAnswerWithoutARequest(t *testing.T) {
 	answer := a.bytes(t, f)
 
 	for _, request := range []*AssertionIDRequest{nil, {Destination: assertionIDRequestTestURL}} {
-		_, err := f.sp.ParseXMLAssertionIDRequestResponse(answer, request)
+		_, err := f.sp.ParseXMLAssertionIDRequestResponse(context.Background(), answer, request)
 		assert.ErrorIs(t, err, ErrInResponseToMismatch)
 	}
 }

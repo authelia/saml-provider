@@ -28,7 +28,9 @@ import (
 //
 // A store that forgets a key at its expires does so by a clock of its own, which must not be ahead of the Clock of the
 // provider, or the message can be replayed. That is the case for a provider whose Clock is set to a time in the past and
-// a store that keeps the time of the system.
+// a store that keeps the time of the system. The default store goes by the Clock of the provider that uses it, so
+// providers that are made with one storage share it and must have Clocks with the same time: it forgets a key once any of
+// them is past its expires, and one whose Clock is behind would accept the message again.
 //
 // The store is not specific to a kind of message: each key names its kind, so one store also serves any other
 // value with a one-time-use property, such as an artifact (SAMLBind §3.6.5).
@@ -116,7 +118,7 @@ func (idp *IdentityProvider) replayStore(ctx context.Context) ReplayStore {
 	}
 }
 
-// noReplayStore is the ReplayStore of an identity provider whose Store has none.
+// noReplayStore is the ReplayStore of a provider whose Store has none.
 type noReplayStore struct{}
 
 // Consume implements ReplayStore.
@@ -124,14 +126,25 @@ func (noReplayStore) Consume(context.Context, string, time.Time) error {
 	return errors.New("the storage has no ReplayStore")
 }
 
-// replayStore returns the ReplayStore of the service provider, or the MemoryReplayStore that it uses when it has
-// none, which is made on first use.
-func (sp *ServiceProvider) replayStore() ReplayStore {
-	if sp.ReplayStore != nil {
-		return sp.ReplayStore
-	}
+// replayStore returns the ReplayStore of the service provider, or one that fails if the Store has none, so that every
+// assertion is refused rather than accepted without the check.
+func (sp *ServiceProvider) replayStore(ctx context.Context) ReplayStore {
+	return sp.storeWithClock(ctx, sp.Store.GetReplayStore(ctx))
+}
 
-	return defaultReplayStore{store: loadDefaultStore(&sp.defaultReplayStore, newDefaultMemoryReplayStore), clock: sp.Clock}
+// storeWithClock returns store with the Clock of the service provider if it is the one that a ServiceProviderStore
+// makes when it has none, and one that fails if it is nil.
+func (sp *ServiceProvider) storeWithClock(ctx context.Context, store ReplayStore) ReplayStore {
+	switch store := store.(type) {
+	case nil:
+		return noReplayStore{}
+	case defaultReplayStore:
+		store.clock = sp.Config.GetClock(ctx)
+
+		return store
+	default:
+		return store
+	}
 }
 
 // defaultReplayStore is the MemoryReplayStore of a provider that has no ReplayStore, with the Clock of the provider. A
@@ -583,10 +596,10 @@ func (sp *ServiceProvider) checkReplay(ctx context.Context, assertion *Assertion
 		}
 	}
 
-	if oldest := assertion.IssueInstant.Add(sp.maxIssueDelay()); oldest.Before(expires) {
+	if oldest := assertion.IssueInstant.Add(sp.maxIssueDelay(ctx)); oldest.Before(expires) {
 		expires = oldest
 	}
 
-	return consumeMessage(ctx, sp.replayStore(), sp.Clock, sp.clockSkew(), replayKindAssertion,
-		firstSet(sp.EntityID, sp.MetadataURL.String()), assertion.Issuer.Value, assertion.ID, expires)
+	return consumeMessage(ctx, sp.replayStore(ctx), sp.Config.GetClock(ctx), sp.clockSkew(ctx), replayKindAssertion,
+		firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))), assertion.Issuer.Value, assertion.ID, expires)
 }

@@ -42,7 +42,7 @@ type IdentityProviderMetadataResolverOptions struct {
 }
 
 // IdentityProviderMetadataResolver is an IdentityProviderMetadataProvider which loads the metadata of an identity
-// provider from a URL or a file, and keeps it fresh, for ServiceProvider.IDPMetadataProvider. It accepts what
+// provider from a URL or a file, and keeps it fresh, for ServiceProviderStore.IDPMetadataProvider. It accepts what
 // ParseIdentityProviderMetadata does, and asks again when the cacheDuration of the metadata has passed and before its
 // validUntil (SAMLMeta §4.3.1). It is safe for concurrent use.
 //

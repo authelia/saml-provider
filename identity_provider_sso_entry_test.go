@@ -78,7 +78,7 @@ func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 
 	assert.Equal(t, http.StatusOK, w.Code)
 

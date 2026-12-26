@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -39,9 +40,9 @@ func TestSPChecksInResponseToOfRedirectLogoutResponse(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
-			f.setMessageInResponseTo(t, f.sp.SloURL.String(), tc.inResponseTo)
+			f.setMessageInResponseTo(t, spConfig(&f.sp).SloURL.String(), tc.inResponseTo)
 
-			err := f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: f.signed(t, "")}, tc.possible)
+			err := f.sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: f.signed(t, "")}, tc.possible)
 			if tc.valid {
 				assert.NoError(t, err)
 				return
@@ -55,13 +56,13 @@ func TestSPChecksInResponseToOfRedirectLogoutResponse(t *testing.T) {
 
 func TestSPChecksInResponseToOfPostLogoutResponse(t *testing.T) {
 	f := newLogoutResponseFixture(t)
-	assert.NoError(t, f.sp.ValidateLogoutResponseForm(signedLogoutResponseForm(t, f, "id-request"), []string{"id-request"}))
+	assert.NoError(t, f.sp.ValidateLogoutResponseForm(context.Background(), signedLogoutResponseForm(t, f, "id-request"), []string{"id-request"}))
 
-	err := f.sp.ValidateLogoutResponseForm(signedLogoutResponseForm(t, f, "id-other"), []string{"id-request"})
+	err := f.sp.ValidateLogoutResponseForm(context.Background(), signedLogoutResponseForm(t, f, "id-other"), []string{"id-request"})
 	require.NotNil(t, err)
 	assert.ErrorContains(t, privateError(err), inResponseToError)
 
-	err = f.sp.ValidateLogoutResponseForm(signedLogoutResponseForm(t, f, ""), []string{"id-request"})
+	err = f.sp.ValidateLogoutResponseForm(context.Background(), signedLogoutResponseForm(t, f, ""), []string{"id-request"})
 	require.NotNil(t, err)
 	assert.ErrorContains(t, privateError(err), inResponseToError)
 }
@@ -89,28 +90,28 @@ func TestValidateLogoutResponseRequestPassesPossibleRequestIDs(t *testing.T) {
 func TestLogoutRequestIDCanBeTrackedAcrossBindings(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	sp := f.sp
-	sp.SignatureMethod = ""
-	sp.SendUnsignedAuthnRequests = true
+	spConfig(&sp).SignatureMethod = ""
+	spConfig(&sp).SendUnsignedAuthnRequests = true
 
-	request, err := sp.MakeLogoutRequest("https://idp.example.com/slo", "alice")
+	request, err := sp.MakeLogoutRequest(context.Background(), "https://idp.example.com/slo", "alice")
 	require.NoError(t, err)
 	require.True(t, request.ID != "")
-	_, err = request.Redirect("", &sp)
+	_, err = request.Redirect(context.Background(), "", &sp)
 	require.NoError(t, err)
 
-	f.setMessageInResponseTo(t, sp.SloURL.String(), ` InResponseTo="`+request.ID+`"`)
-	assert.NoError(t, sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: f.signed(t, "")}, []string{request.ID}))
+	f.setMessageInResponseTo(t, spConfig(&sp).SloURL.String(), ` InResponseTo="`+request.ID+`"`)
+	assert.NoError(t, sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: f.signed(t, "")}, []string{request.ID}))
 }
 
 func TestLogoutResponseExpiryUsesTimeNow(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	query := f.signed(t, "")
 	u := &url.URL{RawQuery: query}
-	assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(u, []string{"id-request"}))
+	assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(context.Background(), u, []string{"id-request"}))
 
 	setTestNow(t, time.Now().Add(DefaultMaxIssueDelay+time.Hour))
 
-	err := f.sp.ValidateLogoutResponseRedirect(u, []string{"id-request"})
+	err := f.sp.ValidateLogoutResponseRedirect(context.Background(), u, []string{"id-request"})
 	require.NotNil(t, err)
 	assert.ErrorContains(t, privateError(err), "expired")
 }
@@ -118,7 +119,7 @@ func TestLogoutResponseExpiryUsesTimeNow(t *testing.T) {
 func TestSPRejectsLogoutResponseWithoutIssuer(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	f.setMessageWithoutIssuer(t)
-	err := f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: f.signed(t, "")}, []string{"id-request"})
+	err := f.sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: f.signed(t, "")}, []string{"id-request"})
 	require.NotNil(t, err)
 	assert.ErrorContains(t, privateError(err), "issuer")
 }
@@ -134,15 +135,16 @@ func privateError(err error) error {
 func signedLogoutResponseForm(t *testing.T, f *logoutResponseFixture, inResponseTo string) string {
 	t.Helper()
 
-	idp := ServiceProvider{
+	idp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: spStore(&f.sp).IDPMetadata,
+	}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
-		EntityID:        f.sp.IDPMetadata.EntityID,
+		EntityID:        spStore(&f.sp).IDPMetadata.EntityID,
 		Key:             f.key,
 		Certificate:     f.cert,
-		IDPMetadata:     f.sp.IDPMetadata,
 		SignatureMethod: dsig.RSASHA256SignatureMethod,
-	}
-	response, err := idp.MakeLogoutResponse(f.sp.SloURL.String(), inResponseTo)
+	}}
+	response, err := idp.MakeLogoutResponse(context.Background(), spConfig(&f.sp).SloURL.String(), inResponseTo)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()

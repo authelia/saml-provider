@@ -42,7 +42,7 @@ func TestServeLogoutRequestWithEncryptedID(t *testing.T) {
 			assert.Equal(t, NameID{
 				Format:          string(TransientNameIDFormat),
 				NameQualifier:   test.IDP.Metadata(context.Background()).EntityID,
-				SPNameQualifier: test.SP.MetadataURL.String(),
+				SPNameQualifier: spConfig(&test.SP).MetadataURL.String(),
 				Value:           "alice",
 			}, *request.Request.NameID)
 			assert.Len(t, provider.terminated, 1)
@@ -186,7 +186,7 @@ func TestUnidentifiedLogoutRequestMatchesNoSession(t *testing.T) {
 func TestLogoutRequestWithNameIDAndEncryptedIDIsInvalid(t *testing.T) {
 	test, _ := encryptedLogoutIDP(t)
 
-	request, err := test.SP.MakeLogoutRequest(logoutTestSLOURL, "alice")
+	request, err := test.SP.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 
 	el := request.Element()
@@ -205,8 +205,8 @@ func TestLogoutRequestToParticipantWithEncryptedID(t *testing.T) {
 	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding} {
 		t.Run(binding, func(t *testing.T) {
 			f := newPropagationFixture(t)
-			f.a.LogoutBindings = []string{binding}
-			f.encryptParticipants(f.a.MetadataURL.String())
+			spConfig(f.a).LogoutBindings = []string{binding}
+			f.encryptParticipants(spConfig(f.a).MetadataURL.String())
 
 			location := sentLogoutRequest(t, f.startLogout(t))
 			checkEncryptedLogoutRequest(t, f.test, f.a, sentLogoutRequestElement(t, f.a, location))
@@ -215,7 +215,7 @@ func TestLogoutRequestToParticipantWithEncryptedID(t *testing.T) {
 
 	t.Run(SOAPBinding, func(t *testing.T) {
 		f, _, recorder := newSOAPLogoutFixture(t, nil)
-		f.encryptParticipants(f.b.MetadataURL.String())
+		f.encryptParticipants(spConfig(f.b).MetadataURL.String())
 
 		state := f.sendToB(t)
 		assert.Equal(t, LogoutOutcomeSuccess, state.Participants[0].Outcome, state.Participants[0].Reason)
@@ -230,7 +230,7 @@ func TestLogoutRequestToParticipantWithEncryptedID(t *testing.T) {
 
 func TestLogoutRequestToParticipantWithoutEncryptedID(t *testing.T) {
 	f := newPropagationFixture(t)
-	f.encryptParticipants(f.b.MetadataURL.String())
+	f.encryptParticipants(spConfig(f.b).MetadataURL.String())
 
 	el := sentLogoutRequestElement(t, f.a, sentLogoutRequest(t, f.startLogout(t)))
 	assert.Nil(t, el.FindElement("./EncryptedID"))
@@ -240,9 +240,9 @@ func TestLogoutRequestToParticipantWithoutEncryptedID(t *testing.T) {
 func TestLogoutRequestToParticipantWithoutEncryptionKeyIsSkipped(t *testing.T) {
 	t.Run("front channel", func(t *testing.T) {
 		f := newPropagationFixture(t)
-		f.encryptParticipants(f.a.MetadataURL.String())
+		f.encryptParticipants(spConfig(f.a).MetadataURL.String())
 
-		metadata := f.a.Metadata()
+		metadata := f.a.Metadata(context.Background())
 		for i := range metadata.SPSSODescriptors[0].KeyDescriptors {
 			metadata.SPSSODescriptors[0].KeyDescriptors[i].Use = "signing"
 		}
@@ -259,7 +259,7 @@ func TestLogoutRequestToParticipantWithoutEncryptionKeyIsSkipped(t *testing.T) {
 		}
 
 		location := sentLogoutRequest(t, f.startLogout(t))
-		assert.Equal(t, f.b.SloURL.Host, location.Host)
+		assert.Equal(t, spConfig(f.b).SloURL.Host, location.Host)
 
 		state, err := f.provider.LoadLogoutState(context.Background(), location.Query().Get("RelayState"))
 		require.NoError(t, err)
@@ -269,8 +269,8 @@ func TestLogoutRequestToParticipantWithoutEncryptionKeyIsSkipped(t *testing.T) {
 
 	t.Run("soap", func(t *testing.T) {
 		f, _, recorder := newSOAPLogoutFixture(t, nil)
-		f.encryptParticipants(f.b.MetadataURL.String())
-		f.b.Certificate = nil
+		f.encryptParticipants(spConfig(f.b).MetadataURL.String())
+		spConfig(f.b).Certificate = nil
 
 		state := f.sendToB(t)
 		assert.Equal(t, LogoutOutcomeSkipped, state.Participants[0].Outcome)
@@ -300,8 +300,8 @@ func encryptedLogoutIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProv
 	t.Helper()
 
 	test, provider := soapLogoutTestIDP(t)
-	test.SP.EncryptNameID = true
-	test.SP.AuthnNameIDFormat = TransientNameIDFormat
+	spConfig(&test.SP).EncryptNameID = true
+	spConfig(&test.SP).AuthnNameIDFormat = TransientNameIDFormat
 
 	return test, provider
 }
@@ -324,7 +324,7 @@ func flipCipherValue(t *testing.T) func(*LogoutRequest) {
 func sentLogoutRequestElement(t *testing.T, sp *ServiceProvider, location *url.URL) *etree.Element {
 	t.Helper()
 
-	certificates, err := sp.getIDPSigningCerts()
+	certificates, err := sp.getIDPSigningCerts(context.Background())
 	require.NoError(t, err)
 
 	encoded, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))
@@ -358,20 +358,20 @@ func checkEncryptedLogoutRequest(t *testing.T, test *IdentityProviderTest, sp *S
 
 	encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
 	require.NoError(t, err)
-	assert.Equal(t, sp.MetadataURL.String(), encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
+	assert.Equal(t, spConfig(sp).MetadataURL.String(), encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
 	assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
 	sessionIndex := el.FindElement("./SessionIndex")
 	require.NotNil(t, sessionIndex)
 	assert.True(t, encryptedID.Index() < sessionIndex.Index())
 
-	nameID, err := sp.DecryptNameID(encryptedID)
+	nameID, err := sp.DecryptNameID(context.Background(), encryptedID)
 	require.NoError(t, err)
 	assert.Equal(t, NameID{
 		Format:          string(PersistentNameIDFormat),
 		Value:           "alice",
 		NameQualifier:   test.IDP.Metadata(context.Background()).EntityID,
-		SPNameQualifier: sp.MetadataURL.String(),
+		SPNameQualifier: spConfig(sp).MetadataURL.String(),
 	}, *nameID)
 }
 

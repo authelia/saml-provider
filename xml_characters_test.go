@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/beevik/etree"
@@ -131,35 +132,36 @@ func TestMessageWithInvalidXMLCharacterIsNotSent(t *testing.T) {
 func TestSPDoesNotMakeUnsignedMessageWithInvalidXMLCharacter(t *testing.T) {
 	for name, send := range map[string]func(sp *ServiceProvider, value string) error{
 		"LogoutRequest": func(sp *ServiceProvider, value string) error {
-			_, err := sp.MakePostLogoutRequest(value, "")
+			_, err := sp.MakePostLogoutRequest(context.Background(), value, "")
 
 			return err
 		},
 		"LogoutRequest with a session index": func(sp *ServiceProvider, value string) error {
-			_, err := sp.MakeSessionLogoutRequest("https://idp.example.com/slo", NameID{Value: "bob"}, value)
+			_, err := sp.MakeSessionLogoutRequest(context.Background(), "https://idp.example.com/slo", NameID{Value: "bob"}, value)
 
 			return err
 		},
 		"LogoutResponse": func(sp *ServiceProvider, value string) error {
-			_, err := sp.MakePostLogoutResponse(value, "")
+			_, err := sp.MakePostLogoutResponse(context.Background(), value, "")
 
 			return err
 		},
 		"AuthnRequest": func(sp *ServiceProvider, value string) error {
-			sp.RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{value}}
-			_, err := sp.MakePostAuthenticationRequest("")
+			spConfig(sp).RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{value}}
+			_, err := sp.MakePostAuthenticationRequest(context.Background(), "")
 
 			return err
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sp := &ServiceProvider{
-				EntityID: "https://sp.example.com",
+			sp := &ServiceProvider{Store: &ServiceProviderStore{
 				IDPMetadata: &EntityDescriptor{IDPSSODescriptors: []IDPSSODescriptor{{
 					SSODescriptor:        SSODescriptor{SingleLogoutServices: []Endpoint{{Binding: HTTPPostBinding, Location: "https://idp.example.com/slo"}}},
 					SingleSignOnServices: []Endpoint{{Binding: HTTPPostBinding, Location: "https://idp.example.com/sso"}},
 				}}},
-			}
+			}, Config: &ServiceProviderConfig{
+				EntityID: "https://sp.example.com",
+			}}
 
 			require.NoError(t, send(sp, "bob"))
 
@@ -172,7 +174,7 @@ func TestSPDoesNotMakeUnsignedMessageWithInvalidXMLCharacter(t *testing.T) {
 
 func TestSPDoesNotSendUnsignedQueryWithInvalidXMLCharacter(t *testing.T) {
 	f := newAttributeQueryFixture(t)
-	f.sp.Key, f.sp.SignatureMethod = nil, ""
+	spConfig(f.sp).Key, spConfig(f.sp).SignatureMethod = nil, ""
 
 	for _, value := range []string{"bob\x01", "bob\xff"} {
 		_, err := f.sp.QueryAttributes(t.Context(), NameID{Value: value})

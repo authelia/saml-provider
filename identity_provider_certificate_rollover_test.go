@@ -116,10 +116,10 @@ func TestSPVerifiesResponseSignedWithAnyPublishedCertificate(t *testing.T) {
 
 	metadata := test.IDP.Metadata(context.Background())
 
-	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: metadata}
-	assert.NoError(t, sp.validateSignature(signedByOld))
-	assert.NoError(t, sp.validateSignature(signedByNew))
-	assert.True(t, sp.validateSignature(signedByOther) != nil, "a certificate the metadata doesn't publish must not verify")
+	sp := ServiceProvider{Store: &ServiceProviderStore{IDPMetadata: metadata}, Config: &ServiceProviderConfig{Clock: testClock{}}}
+	assert.NoError(t, sp.validateSignature(context.Background(), signedByOld))
+	assert.NoError(t, sp.validateSignature(context.Background(), signedByNew))
+	assert.True(t, sp.validateSignature(context.Background(), signedByOther) != nil, "a certificate the metadata doesn't publish must not verify")
 }
 
 func newRolloverTestRSAKey(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {

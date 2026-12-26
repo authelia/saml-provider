@@ -21,9 +21,9 @@ func TestServiceProviderValidatesWithOneVersionOfTheMetadata(t *testing.T) {
 		"Response": func(t *testing.T) error {
 			test, body := signedResponseForSP(t)
 			changeMetadataAfter(&test.SP, 1, other)
-			test.SP.ReplayStore = newTestReplayStore(0)
+			spStore(&test.SP).ReplayStore = newTestReplayStore(0)
 
-			_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 			return privateError(err)
 		},
@@ -59,13 +59,13 @@ func TestServiceProviderRefusesTheIssuerOfMetadataThatDidNotVerifyTheSignature(t
 			InResponseTo: "id-request",
 			Version:      "2.0",
 			IssueInstant: RelaxedTime{Time: test.now},
-			Destination:  test.sp.SloURL.String(),
+			Destination:  spConfig(&test.sp).SloURL.String(),
 			Issuer:       &Issuer{Value: other.EntityID},
 			Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 		}
 
-		signer := ServiceProvider{Clock: testClock{}, Key: test.sp.Key, Certificate: test.sp.Certificate, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}
-		require.NoError(t, signer.SignLogoutResponse(&response))
+		signer := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: spConfig(&test.sp).Key, Certificate: spConfig(&test.sp).Certificate, SignatureMethod: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"}}
+		require.NoError(t, signer.SignLogoutResponse(context.Background(), &response))
 
 		buf, err := elementToBytes(response.Element())
 		require.NoError(t, err)
@@ -95,7 +95,7 @@ func TestServiceProviderRefusesToSendAMessageWithoutAnEndpoint(t *testing.T) {
 	for name, send := range messagesToTheIDP {
 		t.Run(name, func(t *testing.T) {
 			sp := messageSendingSP(t)
-			sp.IDPMetadata = &EntityDescriptor{EntityID: "https://idp.example.org", IDPSSODescriptors: []IDPSSODescriptor{{}}}
+			spStore(sp).IDPMetadata = &EntityDescriptor{EntityID: "https://idp.example.org", IDPSSODescriptors: []IDPSSODescriptor{{}}}
 
 			_, err := send(sp)
 			assert.ErrorContains(t, err, "has no Single")
@@ -105,25 +105,25 @@ func TestServiceProviderRefusesToSendAMessageWithoutAnEndpoint(t *testing.T) {
 
 func TestServiceProviderKeepsItsDefaultReplayStoreWithAMetadataProvider(t *testing.T) {
 	test, body := signedResponseForSP(t)
-	metadata := test.SP.IDPMetadata
+	metadata := spStore(&test.SP).IDPMetadata
 
-	sp := ServiceProvider{
-		Clock:       testClock{},
-		Key:         test.SP.Key,
-		Certificate: test.SP.Certificate,
-		MetadataURL: test.SP.MetadataURL,
-		AcsURL:      test.SP.AcsURL,
+	sp := ServiceProvider{Store: &ServiceProviderStore{
 		IDPMetadataProvider: idpMetadataProviderFunc(func() (*EntityDescriptor, error) {
 			return metadata, nil
 		}),
-
+	}, Config: &ServiceProviderConfig{
+		Clock:                                  testClock{},
+		Key:                                    spConfig(&test.SP).Key,
+		Certificate:                            spConfig(&test.SP).Certificate,
+		MetadataURL:                            spConfig(&test.SP).MetadataURL,
+		AcsURL:                                 spConfig(&test.SP).AcsURL,
 		IgnoreSigningCertificateValidityPeriod: true,
-	}
+	}}
 
-	_, err := sp.ParseXMLResponse([]byte(body), []string{"id-request"}, sp.AcsURL)
+	_, err := sp.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&sp).AcsURL)
 	require.NoError(t, privateError(err))
 
-	_, err = sp.ParseXMLResponse([]byte(body), []string{"id-request"}, sp.AcsURL)
+	_, err = sp.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&sp).AcsURL)
 	assert.Error(t, err)
 }
 
@@ -150,10 +150,10 @@ func TestMetadataSourceDoesNotDisclosePasswords(t *testing.T) {
 }
 
 func changeMetadataAfter(sp *ServiceProvider, reads int, next *EntityDescriptor) {
-	current := sp.IDPMetadata
+	current := spStore(sp).IDPMetadata
 
-	sp.IDPMetadata = nil
-	sp.IDPMetadataProvider = idpMetadataProviderFunc(func() (*EntityDescriptor, error) {
+	spStore(sp).IDPMetadata = nil
+	spStore(sp).IDPMetadataProvider = idpMetadataProviderFunc(func() (*EntityDescriptor, error) {
 		if reads == 0 {
 			return next, nil
 		}

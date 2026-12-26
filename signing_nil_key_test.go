@@ -116,27 +116,27 @@ func TestGetSigningContextRefusesNilKeys(t *testing.T) {
 		sp   ServiceProvider
 		err  string
 	}{
-		{"typed-nil rsa key", ServiceProvider{Clock: testClock{}, Key: (*rsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"typed-nil ecdsa key", ServiceProvider{Clock: testClock{}, Key: (*ecdsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"typed-nil custom key", ServiceProvider{Clock: testClock{}, Key: (*wrappedSigner)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"nil key", ServiceProvider{Clock: testClock{}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"nil certificate", ServiceProvider{Clock: testClock{}, Key: test.Key, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Certificate is not set"},
+		{"typed-nil rsa key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: (*rsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "ServiceProviderConfig.Key is not set"},
+		{"typed-nil ecdsa key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: (*ecdsa.PrivateKey)(nil), Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, "ServiceProviderConfig.Key is not set"},
+		{"typed-nil custom key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: (*wrappedSigner)(nil), Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "ServiceProviderConfig.Key is not set"},
+		{"nil key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "ServiceProviderConfig.Key is not set"},
+		{"nil certificate", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: test.Key, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "ServiceProviderConfig.Certificate is not set"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.NotPanics(t, func() {
-				_, err := GetSigningContext(&tc.sp)
+				_, err := GetSigningContext(context.Background(), &tc.sp)
 				assert.ErrorContains(t, err, tc.err)
 			})
 
 			sp := tc.sp
-			sp.MetadataURL = mustParseURL("https://sp.example.com/saml2/metadata")
-			sp.AcsURL = mustParseURL("https://sp.example.com/saml2/acs")
+			spConfig(&sp).MetadataURL = mustParseURL("https://sp.example.com/saml2/metadata")
+			spConfig(&sp).AcsURL = mustParseURL("https://sp.example.com/saml2/acs")
 
 			require.NotPanics(t, func() {
-				assert.ErrorContains(t, sp.SignAuthnRequest(&AuthnRequest{ID: "id-1", Version: "2.0"}), tc.err)
-				assert.ErrorContains(t, sp.SignLogoutRequest(&LogoutRequest{ID: "id-1", Version: "2.0"}), tc.err)
+				assert.ErrorContains(t, sp.SignAuthnRequest(context.Background(), &AuthnRequest{ID: "id-1", Version: "2.0"}), tc.err)
+				assert.ErrorContains(t, sp.SignLogoutRequest(context.Background(), &LogoutRequest{ID: "id-1", Version: "2.0"}), tc.err)
 			})
 		})
 	}
@@ -153,10 +153,10 @@ func TestSPTypedNilKeyDoesNotDecrypt(t *testing.T) {
 		"ecdsa": (*ecdsa.PrivateKey)(nil),
 	} {
 		t.Run(name, func(t *testing.T) {
-			sp := ServiceProvider{Clock: testClock{}, Key: key, Certificate: test.Certificate, MetadataURL: mustParseURL(encryptedElementRecipient)}
+			sp := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: key, Certificate: test.Certificate, MetadataURL: mustParseURL(encryptedElementRecipient)}}
 
 			require.NotPanics(t, func() {
-				decrypter, err := sp.elementDecrypter(true)
+				decrypter, err := sp.elementDecrypter(context.Background(), true)
 				require.NoError(t, err)
 				assert.Empty(t, decrypter.keys)
 

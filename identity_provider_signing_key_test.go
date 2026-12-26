@@ -162,13 +162,13 @@ func TestIDPSigningKeyOfEachServiceProvider(t *testing.T) {
 	f := newPropagationFixture(t)
 	f.test.Config().SigningKeys = signingKeysTestIDP(t).Config().SigningKeys
 	f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		f.a.MetadataURL.String(): {SigningKeyID: "ecdsa"},
+		spConfig(f.a).MetadataURL.String(): {SigningKeyID: "ecdsa"},
 	}}
 
 	for sp, key := range map[*ServiceProvider]string{f.a: "ecdsa", f.b: "rsa"} {
 		exchange := &signingExchange{}
 
-		signingContext, err := f.test.IDP.exchangeSigningContext(httptest.NewRequest(http.MethodGet, "/", nil), sp.Metadata(), exchange)
+		signingContext, err := f.test.IDP.exchangeSigningContext(httptest.NewRequest(http.MethodGet, "/", nil), sp.Metadata(context.Background()), exchange)
 		require.NoError(t, err)
 
 		_, err = signingContext.SignString("message")

@@ -7,6 +7,7 @@ package samlsp
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
@@ -207,7 +208,7 @@ func TestRevocationStoreFailureRefusesTheSession(t *testing.T) {
 func TestServeSLORefusesWhatTheIdentityProviderDidNotSign(t *testing.T) {
 	f := newLogoutFixture(t)
 	cookie := f.login(t, "alice", "one")
-	f.idp.Key, f.idp.Certificate = newLogoutTestKey(t)
+	f.idp.Config.(*saml.ServiceProviderConfig).Key, f.idp.Config.(*saml.ServiceProviderConfig).Certificate = newLogoutTestKey(t)
 
 	for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding} {
 		f.errs = nil
@@ -246,7 +247,7 @@ func TestServeSLOLimitsTheBody(t *testing.T) {
 
 func TestSLOIsOnlyServedIfItIsListed(t *testing.T) {
 	f := newLogoutFixture(t)
-	f.Middleware.ServiceProvider.LogoutBindings = nil
+	f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).LogoutBindings = nil
 
 	w := httptest.NewRecorder()
 	f.Middleware.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/saml2/slo", nil))
@@ -254,9 +255,9 @@ func TestSLOIsOnlyServedIfItIsListed(t *testing.T) {
 }
 
 func TestDefaultLogoutBindings(t *testing.T) {
-	assert.Equal(t, []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding}, DefaultServiceProvider(Options{}).LogoutBindings)
-	assert.Empty(t, DefaultServiceProvider(Options{LogoutBindings: []string{}}).LogoutBindings)
-	assert.Equal(t, []string{saml.HTTPPostBinding}, DefaultServiceProvider(Options{LogoutBindings: []string{saml.HTTPPostBinding}}).LogoutBindings)
+	assert.Equal(t, []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding}, DefaultServiceProvider(Options{}).Config.(*saml.ServiceProviderConfig).LogoutBindings)
+	assert.Empty(t, DefaultServiceProvider(Options{LogoutBindings: []string{}}).Config.(*saml.ServiceProviderConfig).LogoutBindings)
+	assert.Equal(t, []string{saml.HTTPPostBinding}, DefaultServiceProvider(Options{LogoutBindings: []string{saml.HTTPPostBinding}}).Config.(*saml.ServiceProviderConfig).LogoutBindings)
 }
 
 func TestHandleStartLogout(t *testing.T) {
@@ -283,7 +284,7 @@ func TestHandleStartLogout(t *testing.T) {
 			assert.Equal(t, f.assertion("alice", "one", testNow()).Subject.NameID, request.NameID)
 			assert.Equal(t, []saml.SessionIndex{{Value: "one"}}, request.SessionIndexes)
 			assert.Equal(t, testLogoutURL, request.Destination)
-			assert.Equal(t, f.Middleware.ServiceProvider.MetadataURL.String(), request.Issuer.Value)
+			assert.Equal(t, f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).MetadataURL.String(), request.Issuer.Value)
 
 			assert.Equal(t, binding == saml.HTTPPostSimpleSignBinding, hiddenFields(w.Body.String())["Signature"] != "")
 
@@ -347,12 +348,12 @@ func TestServeSLOReportsPartialLogout(t *testing.T) {
 			started := f.startLogout(f.login(t, "alice", "one"))
 			request, relayState := sentLogoutRequest(t, started)
 
-			response, err := f.idp.MakeLogoutResponse(f.Middleware.ServiceProvider.SloURL.String(), request.ID)
+			response, err := f.idp.MakeLogoutResponse(context.Background(), f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.String(), request.ID)
 			require.NoError(t, err)
 
 			response.Status.StatusCode.StatusCode = &saml.StatusCode{Value: saml.StatusPartialLogout}
 
-			u, err := response.Redirect(relayState, f.idp)
+			u, err := response.Redirect(context.Background(), relayState, f.idp)
 			require.NoError(t, err)
 
 			r := httptest.NewRequest(http.MethodGet, u.String(), nil)
@@ -407,7 +408,7 @@ func TestHandleStartLogoutPrefersTheOtherBindings(t *testing.T) {
 	assert.Empty(t, hiddenFields(f.startLogout(f.login(t, "alice", "one")).Body.String())["Signature"])
 
 	f.setIDPLogoutServices(saml.HTTPPostSimpleSignBinding)
-	f.Middleware.ServiceProvider.LogoutBindings = []string{saml.HTTPPostSimpleSignBinding}
+	f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).LogoutBindings = []string{saml.HTTPPostSimpleSignBinding}
 	assert.NotEmpty(t, hiddenFields(f.startLogout(f.login(t, "bob", "two")).Body.String())["Signature"])
 }
 
@@ -423,19 +424,19 @@ func TestServeSLOReceivesSimpleSign(t *testing.T) {
 	w := f.startLogout(f.login(t, "bob", "two"))
 	request, relayState := sentLogoutRequest(t, w)
 
-	response, err := f.idp.MakeLogoutResponse(f.Middleware.ServiceProvider.SloURL.String(), request.ID)
+	response, err := f.idp.MakeLogoutResponse(context.Background(), f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.String(), request.ID)
 	require.NoError(t, err)
-	form, err := response.PostSimpleSign(relayState, "", f.idp)
+	form, err := response.PostSimpleSign(context.Background(), relayState, "", f.idp)
 	require.NoError(t, err)
 
 	fields := hiddenFields(string(form))
-	r := postFields(f.Middleware.ServiceProvider.SloURL.String(), fields)
+	r := postFields(f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.String(), fields)
 	r.AddCookie(w.Result().Cookies()[1])
 	assert.Equal(t, http.StatusFound, f.serve(r).Code)
 	assert.Empty(t, f.errs)
 
 	fields["RelayState"] = "other"
-	r = postFields(f.Middleware.ServiceProvider.SloURL.String(), fields)
+	r = postFields(f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.String(), fields)
 	r.AddCookie(w.Result().Cookies()[1])
 	f.serve(r)
 	require.Len(t, f.errs, 1)
@@ -458,7 +459,7 @@ func TestServeSLORefusesAChangedSimpleSignRequest(t *testing.T) {
 			cookie := f.login(t, "alice", "one")
 
 			request := f.logoutRequest(t, "alice", "one")
-			form, err := request.PostSimpleSign("relay", "", f.idp)
+			form, err := request.PostSimpleSign(context.Background(), "relay", "", f.idp)
 			require.NoError(t, err)
 
 			fields := hiddenFields(string(form))
@@ -520,7 +521,7 @@ func TestHandleStartLogoutWithoutARequest(t *testing.T) {
 	f.setIDPLogoutServices(saml.HTTPRedirectBinding)
 
 	for _, bindings := range [][]string{nil, {saml.SOAPBinding}} {
-		f.Middleware.ServiceProvider.LogoutBindings = bindings
+		f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).LogoutBindings = bindings
 		cookie = f.login(t, "carol", "index"+strings.Join(bindings, ""))
 		w = f.startLogout(cookie)
 		assert.Equal(t, "/", w.Header().Get("Location"))
@@ -528,7 +529,7 @@ func TestHandleStartLogoutWithoutARequest(t *testing.T) {
 		assert.False(t, f.loggedIn(t, cookie))
 	}
 
-	f.Middleware.ServiceProvider.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.SOAPBinding}
+	f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).LogoutBindings = []string{saml.HTTPRedirectBinding, saml.SOAPBinding}
 	cookie = f.login(t, "bob", "two")
 	f.serve(f.send(t, saml.SOAPBinding, f.logoutRequest(t, "bob")))
 	w = f.startLogout(cookie)
@@ -597,7 +598,7 @@ func newLogoutFixture(t *testing.T) *logoutFixture {
 	f := &logoutFixture{MiddlewareTest: NewMiddlewareTest(t)}
 	key, cert := newLogoutTestKey(t)
 
-	metadata := f.Middleware.ServiceProvider.IDPMetadata
+	metadata := f.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata
 	metadata.IDPSSODescriptors[0].KeyDescriptors = []saml.KeyDescriptor{{
 		Use:     "signing",
 		KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{X509Certificates: []saml.X509Certificate{{Data: base64.StdEncoding.EncodeToString(cert.Raw)}}}},
@@ -605,14 +606,15 @@ func newLogoutFixture(t *testing.T) *logoutFixture {
 
 	f.setIDPLogoutServices(saml.HTTPRedirectBinding, saml.HTTPPostBinding)
 
-	f.idp = &saml.ServiceProvider{
+	f.idp = &saml.ServiceProvider{Store: &saml.ServiceProviderStore{
+		IDPMetadata: metadata,
+	}, Config: &saml.ServiceProviderConfig{
 		Clock:           testClock{},
 		EntityID:        metadata.EntityID,
 		Key:             key,
 		Certificate:     cert,
-		IDPMetadata:     metadata,
 		SignatureMethod: dsig.ECDSASHA256SignatureMethod,
-	}
+	}}
 
 	f.provider = f.Middleware.Session.(CookieSessionProvider)
 	f.store = &recordingRevocationStore{SessionRevocationStore: f.provider.Revocations}
@@ -636,13 +638,13 @@ func (f *logoutFixture) setIDPLogoutServices(bindings ...string) {
 		services = append(services, saml.Endpoint{Binding: binding, Location: testLogoutURL})
 	}
 
-	f.Middleware.ServiceProvider.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = services
+	f.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = services
 }
 
 func (f *logoutFixture) assertion(name, index string, issued time.Time) *saml.Assertion {
 	return &saml.Assertion{
 		IssueInstant:    saml.RelaxedTime{Time: issued},
-		Issuer:          saml.Issuer{Value: f.Middleware.ServiceProvider.IDPMetadata.EntityID},
+		Issuer:          saml.Issuer{Value: f.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.EntityID},
 		Subject:         &saml.Subject{NameID: &saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: name, NameQualifier: "https://nq.example.com", SPNameQualifier: "https://spnq.example.com", SPProvidedID: "alias"}},
 		AuthnStatements: []saml.AuthnStatement{{SessionIndex: index}},
 	}
@@ -679,8 +681,8 @@ func (f *logoutFixture) loggedIn(t *testing.T, cookie *http.Cookie) bool {
 func (f *logoutFixture) logoutRequest(t *testing.T, name string, indexes ...string) *saml.LogoutRequest {
 	t.Helper()
 
-	location := f.Middleware.ServiceProvider.SloURL.String()
-	request, err := f.idp.MakeSessionLogoutRequest(location, saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: name}, indexes...)
+	location := f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.String()
+	request, err := f.idp.MakeSessionLogoutRequest(context.Background(), location, saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: name}, indexes...)
 	require.NoError(t, err)
 
 	return request
@@ -690,14 +692,14 @@ func (f *logoutFixture) send(t *testing.T, binding string, request *saml.LogoutR
 	t.Helper()
 
 	if binding == saml.HTTPRedirectBinding {
-		u, err := request.Redirect("relay", f.idp)
+		u, err := request.Redirect(context.Background(), "relay", f.idp)
 		require.NoError(t, err)
 
 		return httptest.NewRequest(http.MethodGet, u.String(), nil)
 	}
 
 	if binding == saml.HTTPPostSimpleSignBinding {
-		form, err := request.PostSimpleSign("relay", "", f.idp)
+		form, err := request.PostSimpleSign(context.Background(), "relay", "", f.idp)
 		require.NoError(t, err)
 
 		return postFields(request.Destination, hiddenFields(string(form)))
@@ -732,12 +734,12 @@ func (f *logoutFixture) send(t *testing.T, binding string, request *saml.LogoutR
 func (f *logoutFixture) sendResponse(t *testing.T, id, relayState, status string) *http.Request {
 	t.Helper()
 
-	response, err := f.idp.MakeLogoutResponse(f.Middleware.ServiceProvider.SloURL.String(), id)
+	response, err := f.idp.MakeLogoutResponse(context.Background(), f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.String(), id)
 	require.NoError(t, err)
 
 	response.Status.StatusCode.Value = status
 
-	u, err := response.Redirect(relayState, f.idp)
+	u, err := response.Redirect(context.Background(), relayState, f.idp)
 	require.NoError(t, err)
 
 	return httptest.NewRequest(http.MethodGet, u.String(), nil)

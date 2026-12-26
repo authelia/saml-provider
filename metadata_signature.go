@@ -48,17 +48,17 @@ func (idp *IdentityProvider) SignedMetadata(ctx context.Context) ([]byte, error)
 //
 // It returns an error if the keys for encryption are not valid, see CheckEncryptionKeys, as an identity provider might
 // send assertions in plaintext if it were given metadata without one.
-func (sp *ServiceProvider) SignedMetadata() ([]byte, error) {
-	if err := sp.CheckEncryptionKeys(); err != nil {
+func (sp *ServiceProvider) SignedMetadata(ctx context.Context) ([]byte, error) {
+	if err := sp.CheckEncryptionKeys(ctx); err != nil {
 		return nil, err
 	}
 
-	signingContext, err := sp.defaultSigningContext()
+	signingContext, err := sp.defaultSigningContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return signMetadata(sp.Metadata(), signingContext)
+	return signMetadata(sp.Metadata(ctx), signingContext)
 }
 
 // signMetadata returns metadata as an XML document with an enveloped signature, and gives it the random ID that the

@@ -108,7 +108,7 @@ func TestServeIDPInitiatedSkipsNameIDPolicyEnforcer(t *testing.T) {
 		return nil
 	})
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 	assert.Equal(t, w.Code, http.StatusOK)
 }
 
@@ -141,7 +141,7 @@ func serveSSOWithPolicy(t *testing.T, test *IdentityProviderTest, session *Sessi
 func postSSOWithPolicy(t *testing.T, test *IdentityProviderTest, policy *NameIDPolicy) Response {
 	t.Helper()
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	request.NameIDPolicy = policy

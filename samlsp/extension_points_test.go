@@ -5,6 +5,7 @@
 package samlsp
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -42,7 +43,7 @@ func TestOptionsPaths(t *testing.T) {
 
 			const host = "https://sp.example.com"
 
-			metadata := m.ServiceProvider.Metadata()
+			metadata := m.ServiceProvider.Metadata(context.Background())
 			descriptor := metadata.SPSSODescriptors[0]
 			assert.Equal(t, host+tc.expected[0], metadata.EntityID)
 			assert.Equal(t, host+tc.expected[1], descriptor.AssertionConsumerServices[0].Location)
@@ -60,7 +61,7 @@ func TestOptionsPaths(t *testing.T) {
 
 			tracker, ok := m.LogoutRequestTracker.(CookieRequestTracker)
 			require.True(t, ok)
-			assert.Equal(t, tc.expected[2], tracker.Path)
+			assert.Equal(t, tc.expected[2], tracker.path(t.Context()))
 		})
 	}
 }
@@ -88,7 +89,7 @@ func TestTrackedRequestCookiesHaveThePathThatABrowserRequests(t *testing.T) {
 
 	m, err := New(Options{
 		URL: mustParseURL("https://sp.example.com/"), Key: key, Certificate: certificate, Clock: testClock{},
-		IDPMetadata: test.Middleware.ServiceProvider.IDPMetadata, AcsPath: "/single sign-on/é", SloPath: "/log out",
+		IDPMetadata: test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata, AcsPath: "/single sign-on/é", SloPath: "/log out",
 	})
 	require.NoError(t, err)
 
@@ -169,7 +170,7 @@ func TestSessionKeySignsTheCookiesAndNothingElse(t *testing.T) {
 
 			m, err := New(opts)
 			require.NoError(t, err)
-			assert.Same(t, samlKey, m.ServiceProvider.Key)
+			assert.Same(t, samlKey, m.ServiceProvider.Config.(*saml.ServiceProviderConfig).Key)
 		})
 	}
 }
@@ -178,14 +179,14 @@ func TestScriptNonceIsOnTheScriptOfEachPage(t *testing.T) {
 	nonce := func(r *http.Request) string { return "n0nce-of-" + r.URL.Path[1:] }
 
 	t.Run("option", func(t *testing.T) {
-		require.NotNil(t, DefaultServiceProvider(Options{ScriptNonce: nonce}).ScriptNonce)
-		assert.Nil(t, DefaultServiceProvider(Options{}).ScriptNonce)
+		require.NotNil(t, DefaultServiceProvider(Options{ScriptNonce: nonce}).Config.(*saml.ServiceProviderConfig).ScriptNonce)
+		assert.Nil(t, DefaultServiceProvider(Options{}).Config.(*saml.ServiceProviderConfig).ScriptNonce)
 	})
 
 	t.Run("login", func(t *testing.T) {
 		test := NewMiddlewareTest(t)
 		test.Middleware.Binding = saml.HTTPPostBinding
-		test.Middleware.ServiceProvider.ScriptNonce = nonce
+		test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).ScriptNonce = nonce
 
 		w := httptest.NewRecorder()
 		test.Middleware.HandleStartAuthFlow(w, httptest.NewRequest(http.MethodGet, "/frob", nil))
@@ -196,7 +197,7 @@ func TestScriptNonceIsOnTheScriptOfEachPage(t *testing.T) {
 	t.Run("logout", func(t *testing.T) {
 		f := newLogoutFixture(t)
 		f.setIDPLogoutServices(saml.HTTPPostBinding)
-		f.Middleware.ServiceProvider.ScriptNonce = func(*http.Request) string { return "n0nce" }
+		f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).ScriptNonce = func(*http.Request) string { return "n0nce" }
 
 		w := f.startLogout(f.login(t, "alice", "one"))
 		assert.Contains(t, w.Body.String(), `<script type="text/javascript" nonce="n0nce">`)
@@ -207,11 +208,11 @@ func TestOptionsRequestAcsByIndex(t *testing.T) {
 	test := NewMiddlewareTest(t)
 	m, err := New(Options{
 		URL: mustParseURL("https://sp.example.com/"), Key: test.Key, Certificate: test.Certificate, Clock: testClock{},
-		IDPMetadata: test.Middleware.ServiceProvider.IDPMetadata, RequestAcsByIndex: true, UseArtifactResponse: true,
+		IDPMetadata: test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata, RequestAcsByIndex: true, UseArtifactResponse: true,
 	})
 	require.NoError(t, err)
 
-	request, err := m.ServiceProvider.MakeAuthenticationRequest("", saml.HTTPRedirectBinding, m.ResponseBinding)
+	request, err := m.ServiceProvider.MakeAuthenticationRequest(context.Background(), "", saml.HTTPRedirectBinding, m.ResponseBinding)
 	require.NoError(t, err)
 	assert.Equal(t, "2", request.AssertionConsumerServiceIndex)
 }

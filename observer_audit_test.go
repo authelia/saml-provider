@@ -44,7 +44,7 @@ func TestIDPInitiatedEventNamesTheSubjectAndWhatTheAssertionSays(t *testing.T) {
 	made := recordMadeAssertion(test)
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
 	event := auditEvent(t, recorder, EventIDPInitiatedSSO)
@@ -142,7 +142,7 @@ func TestIDPInitiatedEventOfAFailureNamesOnlyAPrincipalThatIsKnown(t *testing.T)
 		test.Config().AssertionMaker = assertionMakerFunc(func(*IdpAuthnRequest, *Session) error { return errors.New("boom") })
 
 		w := httptest.NewRecorder()
-		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+		test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 		require.Equal(t, w.Code, http.StatusInternalServerError)
 
 		event := auditEvent(t, recorder, EventIDPInitiatedSSO)

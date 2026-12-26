@@ -66,9 +66,9 @@ func TestMakeIDPInitiatedResponseChoosesACS(t *testing.T) {
 			acs, err := url.Parse(tc.location)
 			require.NoError(t, err)
 
-			test.SP.AcsURL, test.SP.AllowIDPInitiated = *acs, true
+			spConfig(&test.SP).AcsURL, spConfig(&test.SP).AllowIDPInitiated = *acs, true
 
-			assertion, err := test.SP.ParseXMLResponse(responseXML, nil, *acs)
+			assertion, err := test.SP.ParseXMLResponse(context.Background(), responseXML, nil, *acs)
 			require.NoError(t, err)
 
 			confirmation := assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
@@ -101,7 +101,7 @@ func TestMakeIDPInitiatedResponseRefusesWhatServeIDPInitiatedRefuses(t *testing.
 
 			request := tc.request
 			if request.ServiceProviderID == "sp" {
-				request.ServiceProviderID = test.SP.MetadataURL.String()
+				request.ServiceProviderID = spConfig(&test.SP).MetadataURL.String()
 			}
 
 			form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), request, idpInitiatedTestSession())
@@ -157,7 +157,7 @@ func TestMakeIDPInitiatedResponseAllowsLongRelayState(t *testing.T) {
 
 	relayState := strings.Repeat("r", MaxRelayStateLength+1)
 
-	form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: relayState}, idpInitiatedTestSession())
+	form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: relayState}, idpInitiatedTestSession())
 	require.NoError(t, err)
 	assert.Equal(t, relayState, form.RelayState)
 }
@@ -176,9 +176,9 @@ func TestMakeIDPInitiatedResponseStatesClientAddressOfSession(t *testing.T) {
 	require.NoError(t, err)
 
 	acs := mustParseURL(tenantACSA)
-	test.SP.AcsURL, test.SP.AllowIDPInitiated = acs, true
+	spConfig(&test.SP).AcsURL, spConfig(&test.SP).AllowIDPInitiated = acs, true
 
-	assertion, err := test.SP.ParseXMLResponse(responseXML, nil, acs)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), responseXML, nil, acs)
 	require.NoError(t, err)
 	assert.Equal(t, "198.51.100.7", assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Address)
 }
@@ -192,9 +192,9 @@ func TestMakeIDPInitiatedResponseRecordsSessionParticipant(t *testing.T) {
 		return nil
 	}
 
-	form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()}, session)
+	form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()}, session)
 	require.NoError(t, err)
-	assert.Equal(t, test.SP.AcsURL.String(), form.URL)
+	assert.Equal(t, spConfig(&test.SP).AcsURL.String(), form.URL)
 	assertParticipantRecorded(t, test, provider, capture, session)
 }
 
@@ -207,7 +207,7 @@ func TestMakeIDPInitiatedResponseFailsOnceALogoutHasBegun(t *testing.T) {
 
 	test.Config().Observer = ObserverFunc(func(_ context.Context, event Event) { events = append(events, event) })
 
-	form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()}, session)
+	form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()}, session)
 	assert.ErrorIs(t, err, ErrSessionParticipantsClosed)
 	assert.Equal(t, IdpAuthnRequestForm{}, form)
 
@@ -227,7 +227,7 @@ func TestMakeIDPInitiatedResponseAsksConfigWithContext(t *testing.T) {
 
 	config.Observer = ObserverFunc(func(ctx context.Context, _ Event) { observed = append(observed, ctx.Value(tenantKey{})) })
 
-	form, err := idp.MakeIDPInitiatedResponse(ctx, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()}, idpInitiatedTestSession())
+	form, err := idp.MakeIDPInitiatedResponse(ctx, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()}, idpInitiatedTestSession())
 	require.NoError(t, err)
 
 	doc, _ := idpInitiatedFormResponse(t, form)
@@ -246,7 +246,7 @@ func TestMakeIDPInitiatedResponseDoesNotUseArtifactBinding(t *testing.T) {
 		test, _ := artifactTestIDP(t)
 		artifactACSMetadata(test, artifact, post)
 
-		form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()}, idpInitiatedTestSession())
+		form, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()}, idpInitiatedTestSession())
 		require.NoError(t, err)
 		assert.Equal(t, post.Location, form.URL)
 		assert.Equal(t, 0, test.Store().loadDefaultArtifactStore().Len())
@@ -268,7 +268,7 @@ func TestMakeIDPInitiatedResponseDoesNotUseArtifactBinding(t *testing.T) {
 				artifactACSMetadata(test, artifact, post)
 			}
 
-			request.ServiceProviderID = test.SP.MetadataURL.String()
+			request.ServiceProviderID = spConfig(&test.SP).MetadataURL.String()
 
 			_, err := test.IDP.MakeIDPInitiatedResponse(context.Background(), request, idpInitiatedTestSession())
 
@@ -297,7 +297,7 @@ func makeIDPInitiatedTestIDP(t *testing.T) (*IdentityProviderTest, *[]Event) {
 }
 
 func makeIDPInitiatedResponse(test *IdentityProviderTest, request IDPInitiatedRequest, session *Session) (IdpAuthnRequestForm, error) {
-	request.ServiceProviderID, request.RelayState = test.SP.MetadataURL.String(), "tenant"
+	request.ServiceProviderID, request.RelayState = spConfig(&test.SP).MetadataURL.String(), "tenant"
 
 	return test.IDP.MakeIDPInitiatedResponse(context.Background(), request, session)
 }

@@ -57,7 +57,7 @@ func TestManageNameIDNewID(t *testing.T) {
 			assert.Equal(t, provider.calls[0].SPProvidedID, "sp-alias")
 			assert.False(t, provider.calls[0].Terminate)
 			assert.Equal(t, provider.calls[0].NameID, *testNameID(test, &test.SP))
-			assert.Equal(t, provider.calls[0].Request.ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
+			assert.Equal(t, provider.calls[0].Request.ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 			assert.False(t, provider.calls[0].Request.NameIDEncrypted)
 			assert.False(t, provider.calls[0].Request.NewIDEncrypted)
 			assert.False(t, provider.calls[0].Request.Unidentified)
@@ -338,7 +338,7 @@ func TestManageNameIDUnidentifiedNeverReachesProvider(t *testing.T) {
 		req := &IdpManageNameIDRequest{
 			IDP:                     &test.IDP,
 			Request:                 ManageNameIDRequest{NameID: &NameID{Value: "stand-in"}, NewID: "sp-alias", Terminate: terminate},
-			ServiceProviderMetadata: test.SP.Metadata(),
+			ServiceProviderMetadata: test.SP.Metadata(context.Background()),
 			Unidentified:            true,
 			NameIDEncrypted:         true,
 		}
@@ -362,7 +362,7 @@ func TestManageNameIDAffiliation(t *testing.T) {
 			if id == affiliation {
 				return &EntityDescriptor{EntityID: affiliation, AffiliationDescriptor: &AffiliationDescriptor{
 					AffiliationOwnerID: "https://owner.example.com",
-					AffiliateMembers:   []string{test.SP.MetadataURL.String()},
+					AffiliateMembers:   []string{spConfig(&test.SP).MetadataURL.String()},
 				}}, nil
 			}
 
@@ -411,8 +411,8 @@ func TestManageNameIDRejectsUnauthenticatedRequests(t *testing.T) {
 	otherSigner := func(t *testing.T, test *IdentityProviderTest) *ServiceProvider {
 		t.Helper()
 
-		other := test.SP
-		other.Key, other.Certificate = propagationServiceProviderKey(t)
+		other := *cloneSP(&test.SP)
+		spConfig(&other).Key, spConfig(&other).Certificate = propagationServiceProviderKey(t)
 
 		return &other
 	}
@@ -704,7 +704,7 @@ func TestHandlerServesNameIDServices(t *testing.T) {
 	assert.Len(t, provider.calls, 1)
 
 	el, id := manageNameIDRequestElement(test, manageNameIDTestURL, manageNameIDOptions{})
-	u, err := redirectURL(manageNameIDTestURL, el, "relay", &test.SP)
+	u, err := redirectURL(context.Background(), manageNameIDTestURL, el, "relay", &test.SP)
 	require.NoError(t, err)
 
 	w = httptest.NewRecorder()
@@ -736,14 +736,14 @@ func TestHandlerServesNameIDServicesAtOneSOAPPath(t *testing.T) {
 	idpConfig(idp).ManageNameIDURL = idpConfig(idp).NameIDMappingURL
 
 	handler := idp.Handler(context.Background())
-	target := f.b.MetadataURL.String()
+	target := spConfig(f.b).MetadataURL.String()
 
 	mapping := &NameIDMappingRequest{
 		ID:           "id-mapping-request",
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  nameIDMappingTestURL,
-		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
+		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: spConfig(f.a).MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
 		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
 	}
@@ -842,13 +842,13 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		}
 
 		el, olderID := manageNameIDRequestElement(test, manageNameIDTestURL, newID("alias-one"))
-		older, err := redirectURL(manageNameIDTestURL, el, "relay", &test.SP)
+		older, err := redirectURL(context.Background(), manageNameIDTestURL, el, "relay", &test.SP)
 		require.NoError(t, err)
 
 		checkStatus(t, serve(older, olderID).Response.Status, StatusSuccess, "")
 
 		el, newerID := manageNameIDRequestElement(test, manageNameIDTestURL, newID("alias-two"))
-		newer, err := redirectURL(manageNameIDTestURL, el, "relay", &test.SP)
+		newer, err := redirectURL(context.Background(), manageNameIDTestURL, el, "relay", &test.SP)
 		require.NoError(t, err)
 
 		checkStatus(t, serve(newer, newerID).Response.Status, StatusSuccess, "")
@@ -971,11 +971,11 @@ func nameIDTestServiceProviders(test *IdentityProviderTest, edit func(*EntityDes
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range sps {
-				if serviceProviderID != sp.MetadataURL.String() {
+				if serviceProviderID != spConfig(sp).MetadataURL.String() {
 					continue
 				}
 
-				metadata := sp.Metadata()
+				metadata := sp.Metadata(context.Background())
 				if edit != nil {
 					edit(metadata)
 				}
@@ -1002,7 +1002,7 @@ func manageNameIDTestIDP(t *testing.T, bindings ...string) (*IdentityProviderTes
 
 	provider := &nameIDManagementProvider{known: []string{"p-alice"}}
 	test.Config().NameIDProvider = provider
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	nameIDTestServiceProviders(test, func(metadata *EntityDescriptor) {
 		for _, binding := range bindings {
@@ -1028,7 +1028,7 @@ func testNameID(test *IdentityProviderTest, sp *ServiceProvider) *NameID {
 	return &NameID{
 		Format:          string(PersistentNameIDFormat),
 		NameQualifier:   test.Config().MetadataURL.String(),
-		SPNameQualifier: sp.MetadataURL.String(),
+		SPNameQualifier: spConfig(sp).MetadataURL.String(),
 		Value:           "p-alice",
 	}
 }
@@ -1039,7 +1039,7 @@ func manageNameIDRequestElement(test *IdentityProviderTest, destination string, 
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  destination,
-		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: test.SP.MetadataURL.String()},
+		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: spConfig(&test.SP).MetadataURL.String()},
 		NameID:       testNameID(test, &test.SP),
 		NewID:        "sp-alias",
 	}
@@ -1075,7 +1075,7 @@ func signTestElement(t *testing.T, signer *ServiceProvider, el *etree.Element) *
 		return el
 	}
 
-	signingContext, err := GetSigningContext(signer)
+	signingContext, err := GetSigningContext(context.Background(), signer)
 	require.NoError(t, err)
 
 	signed, err := signingContext.SignEnveloped(el)
@@ -1207,7 +1207,7 @@ func checkStatus(t *testing.T, status Status, top, second string) {
 func idpEncrypter(t *testing.T, test *IdentityProviderTest) *elementEncrypter {
 	t.Helper()
 
-	encrypter, err := test.SP.idpElementEncrypter()
+	encrypter, err := test.SP.idpElementEncrypter(context.Background())
 	require.NoError(t, err)
 
 	return encrypter

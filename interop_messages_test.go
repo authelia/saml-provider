@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
@@ -23,7 +24,7 @@ import (
 )
 
 func TestInteropMessagesMetadata(t *testing.T) {
-	metadata, err := xml.MarshalIndent(newInteropSP(t, "").Metadata(), "", "  ")
+	metadata, err := xml.MarshalIndent(newInteropSP(t, "").Metadata(context.Background()), "", "  ")
 	require.NoError(t, err)
 
 	requireInteropRecorded(t, filepath.Join("messages", "sp.xml"), string(metadata))
@@ -66,13 +67,13 @@ func TestInteropMessages(t *testing.T) {
 func TestInteropDecryptsTripleDESOnRequest(t *testing.T) {
 	// SAMLConformance §4.2.
 	sp := newInteropSP(t, "idp.xml")
-	sp.ContentEncryptionMethods = []string{aes128GCM, aes256GCM, tripleDES}
+	spConfig(sp).ContentEncryptionMethods = []string{aes128GCM, aes256GCM, tripleDES}
 
 	cases := readInteropMessages(t)
 	i := slices.IndexFunc(cases, func(m interopMessage) bool { return m.ID == "idp-encrypted" })
 	require.GreaterOrEqual(t, i, 0)
 
-	r := cases[i].request(t, sp.AcsURL.String())
+	r := cases[i].request(t, spConfig(sp).AcsURL.String())
 	require.NoError(t, r.ParseForm())
 
 	assertion, err := sp.ParseResponse(r, []string{interopMessageRequestID})
@@ -83,19 +84,19 @@ func TestInteropDecryptsTripleDESOnRequest(t *testing.T) {
 func TestInteropMessagesSent(t *testing.T) {
 	sp := newInteropSP(t, "idp.xml")
 
-	redirect, err := sp.MakeRedirectAuthenticationRequest("relay state")
+	redirect, err := sp.MakeRedirectAuthenticationRequest(context.Background(), "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "authn-request-redirect", redirect.RawQuery)
 
-	post, err := sp.MakePostAuthenticationRequest("relay state")
+	post, err := sp.MakePostAuthenticationRequest(context.Background(), "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "authn-request-post", interopForm(t, string(post), "SAMLRequest").Encode())
 
-	redirect, err = sp.MakeRedirectLogoutRequest("alice@example.com", "relay state")
+	redirect, err = sp.MakeRedirectLogoutRequest(context.Background(), "alice@example.com", "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "logout-request-redirect", redirect.RawQuery)
 
-	post, err = sp.MakePostLogoutRequest("alice@example.com", "relay state")
+	post, err = sp.MakePostLogoutRequest(context.Background(), "alice@example.com", "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "logout-request-post", interopForm(t, string(post), "SAMLRequest").Encode())
 }
@@ -132,18 +133,19 @@ func newInteropSP(t *testing.T, metadata string) *ServiceProvider {
 	setTestNow(t, interopInstant)
 
 	key, cert := interopKey(t, "sp-rsa")
-	sp := &ServiceProvider{
-		Key: key, Certificate: cert, Clock: testClock{},
-		MetadataURL: mustParseURL(interopEntityID),
-		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		SloURL:      mustParseURL("https://sp.example.com/saml2/slo"),
-
+	sp := &ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{
+		Key:            key,
+		Certificate:    cert,
+		Clock:          testClock{},
+		MetadataURL:    mustParseURL(interopEntityID),
+		AcsURL:         mustParseURL("https://sp.example.com/saml2/acs"),
+		SloURL:         mustParseURL("https://sp.example.com/saml2/slo"),
 		LogoutBindings: []string{HTTPRedirectBinding, HTTPPostBinding},
-	}
+	}}
 
 	if metadata != "" {
-		sp.IDPMetadata = &EntityDescriptor{}
-		require.NoError(t, xml.Unmarshal([]byte(readInteropFile(t, filepath.Join("messages", metadata))), sp.IDPMetadata))
+		spStore(sp).IDPMetadata = &EntityDescriptor{}
+		require.NoError(t, xml.Unmarshal([]byte(readInteropFile(t, filepath.Join("messages", metadata))), spStore(sp).IDPMetadata))
 	}
 
 	return sp
@@ -153,7 +155,7 @@ func parseInteropResponse(t *testing.T, tc interopMessage) {
 	t.Helper()
 
 	sp := newInteropSP(t, "idp.xml")
-	r := tc.request(t, sp.AcsURL.String())
+	r := tc.request(t, spConfig(sp).AcsURL.String())
 	require.NoError(t, r.ParseForm())
 
 	requestIDs := []string{interopMessageRequestID}
@@ -162,7 +164,7 @@ func parseInteropResponse(t *testing.T, tc interopMessage) {
 		_, err := sp.ParseResponse(r, nil)
 		require.Error(t, err)
 
-		sp.AllowIDPInitiated, requestIDs = true, nil
+		spConfig(sp).AllowIDPInitiated, requestIDs = true, nil
 	}
 
 	assertion, err := sp.ParseResponse(r, requestIDs)
@@ -203,7 +205,7 @@ func handleInteropLogoutRequest(t *testing.T, tc interopMessage) {
 
 	var ended *LogoutRequest
 
-	answered, err := sp.HandleLogoutRequest(w, tc.request(t, sp.SloURL.String()), func(request *LogoutRequest) error {
+	answered, err := sp.HandleLogoutRequest(w, tc.request(t, spConfig(sp).SloURL.String()), func(request *LogoutRequest) error {
 		ended = request
 
 		return nil
@@ -220,8 +222,8 @@ func validateInteropLogoutResponse(t *testing.T, tc interopMessage) {
 	t.Helper()
 
 	sp := newInteropSP(t, "idp.xml")
-	require.NoError(t, sp.ValidateLogoutResponseRequest(tc.request(t, sp.SloURL.String()), []string{interopMessageRequestID}))
-	require.Error(t, sp.ValidateLogoutResponseRequest(tc.request(t, sp.SloURL.String()), []string{"id-other"}))
+	require.NoError(t, sp.ValidateLogoutResponseRequest(tc.request(t, spConfig(sp).SloURL.String()), []string{interopMessageRequestID}))
+	require.Error(t, sp.ValidateLogoutResponseRequest(tc.request(t, spConfig(sp).SloURL.String()), []string{"id-other"}))
 }
 
 func answerInteropLogoutRequest(t *testing.T, tc interopMessage) {

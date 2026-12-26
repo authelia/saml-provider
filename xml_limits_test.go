@@ -52,7 +52,7 @@ func TestIDPLogoutRequestRefusedOverXMLLimits(t *testing.T) {
 			logs := &bytes.Buffer{}
 			test.Config().Observer = logObserver(logs)
 
-			request, err := test.SP.MakeLogoutRequest(logoutTestSLOURL, "alice")
+			request, err := test.SP.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 			require.NoError(t, err)
 
 			body := m.mutate(t, xmlLimitBytes(t, request.Element()), "LogoutRequest")
@@ -100,7 +100,7 @@ func TestSPResponseRefusedOverXMLLimits(t *testing.T) {
 		t.Run(m.name, func(t *testing.T) {
 			test, body := signedResponseForSP(t)
 
-			_, err := test.SP.ParseXMLResponse(m.mutate(t, []byte(body), "Response"), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), m.mutate(t, []byte(body), "Response"), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.Error(t, err)
 
 			private := privateError(err)
@@ -115,20 +115,21 @@ func TestSPArtifactResponseRefusedOverXMLLimits(t *testing.T) {
 			test := NewServiceProviderTest(t)
 			setTestNow(t, time.Date(2021, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-			sp := ServiceProvider{
+			sp := ServiceProvider{Store: &ServiceProviderStore{
+				IDPMetadata: &EntityDescriptor{},
+			}, Config: &ServiceProviderConfig{
 				Clock:       testClock{},
 				Key:         test.Key,
 				Certificate: test.Certificate,
 				MetadataURL: mustParseURL("http://localhost:8000/saml/metadata"),
 				AcsURL:      mustParseURL("http://localhost:8000/saml/acs"),
-				IDPMetadata: &EntityDescriptor{},
-			}
-			require.NoError(t, xml.Unmarshal(golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata"), &sp.IDPMetadata))
+			}}
+			require.NoError(t, xml.Unmarshal(golden.Get(t, "TestGetArtifactBindingLocation_IDPMetadata"), &spStore(&sp).IDPMetadata))
 
 			body := m.mutate(t, golden.Get(t, "TestParseXMLArtifactResponse_response"), "ArtifactResponse")
 
-			_, err := sp.ParseXMLArtifactResponse(body, []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"},
-				"id-218eb155248f7db7c85fe4e2709a3f17a70d09c7", sp.AcsURL)
+			_, err := sp.ParseXMLArtifactResponse(context.Background(), body, []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"},
+				"id-218eb155248f7db7c85fe4e2709a3f17a70d09c7", spConfig(&sp).AcsURL)
 			require.Error(t, err)
 
 			private := privateError(err)
@@ -147,7 +148,7 @@ func TestSPLogoutResponseRefusedOverXMLLimits(t *testing.T) {
 
 			form := base64.StdEncoding.EncodeToString(m.mutate(t, body, "LogoutResponse"))
 
-			err = f.sp.ValidateLogoutResponseForm(form, []string{"id-request"})
+			err = f.sp.ValidateLogoutResponseForm(context.Background(), form, []string{"id-request"})
 			require.Error(t, err)
 
 			private := privateError(err)
@@ -160,20 +161,21 @@ func TestSPDecryptedAssertionRefusedOverXMLLimits(t *testing.T) {
 	for _, m := range xmlLimitMutations[1:] {
 		t.Run(m.name, func(t *testing.T) {
 			test := NewServiceProviderTest(t)
-			sp := ServiceProvider{
+			sp := ServiceProvider{Store: &ServiceProviderStore{
+				IDPMetadata: &EntityDescriptor{},
+			}, Config: &ServiceProviderConfig{
 				Clock:       testClock{},
 				Key:         test.Key,
 				Certificate: test.Certificate,
 				MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 				AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-				IDPMetadata: &EntityDescriptor{},
-			}
-			require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
+			}}
+			require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&sp).IDPMetadata))
 
 			plaintext := m.mutate(t, []byte(`<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-a" Version="2.0"/>`), "Assertion")
 
-			_, err := sp.ParseXMLResponse(unsignedResponseWith(t, &sp, encryptedAssertionTo(t, sp.Certificate, plaintext)),
-				[]string{"id-1"}, sp.AcsURL)
+			_, err := sp.ParseXMLResponse(context.Background(), unsignedResponseWith(t, &sp, encryptedAssertionTo(t, spConfig(&sp).Certificate, plaintext)),
+				[]string{"id-1"}, spConfig(&sp).AcsURL)
 			require.Error(t, err)
 
 			private := privateError(err)
@@ -188,7 +190,7 @@ func TestMetadataRefusedOverXMLLimits(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
 
 			t.Run("service providers", func(t *testing.T) {
-				metadata, err := xml.Marshal(test.SP.Metadata())
+				metadata, err := xml.Marshal(test.SP.Metadata(context.Background()))
 				require.NoError(t, err)
 
 				_, err = ParseServiceProvidersMetadata(m.mutate(t, metadata, "EntityDescriptor"))
@@ -323,8 +325,8 @@ func unsignedResponseWith(t *testing.T, sp *ServiceProvider, content ...string) 
 
 	return []byte(`<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"` +
 		` ID="id-unsigned" InResponseTo="id-1" Version="2.0" IssueInstant="` + testNow().UTC().Format(time.RFC3339) + `"` +
-		` Destination="` + sp.AcsURL.String() + `">` +
-		`<saml:Issuer>` + sp.IDPMetadata.EntityID + `</saml:Issuer>` +
+		` Destination="` + spConfig(sp).AcsURL.String() + `">` +
+		`<saml:Issuer>` + spStore(sp).IDPMetadata.EntityID + `</saml:Issuer>` +
 		`<samlp:Status><samlp:StatusCode Value="` + StatusSuccess + `"/></samlp:Status>` +
 		strings.Join(content, "") + `</samlp:Response>`)
 }

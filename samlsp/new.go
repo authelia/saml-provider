@@ -5,6 +5,7 @@
 package samlsp
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -302,8 +303,8 @@ func DefaultRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) 
 }
 
 // DefaultLogoutRequestTracker returns the default tracker of the LogoutRequests of Middleware.HandleStartLogout for the
-// provided options, a CookieRequestTracker whose cookies are for the path of the SloURL of serviceProvider. It doesn't use
-// RelayStateFunc, as a user returns from a logout to LogoutRedirectURI.
+// provided options, a CookieRequestTracker whose cookies are for the path of the SloURL that serviceProvider has for the
+// request. It doesn't use RelayStateFunc, as a user returns from a logout to LogoutRedirectURI.
 func DefaultLogoutRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) CookieRequestTracker {
 	return CookieRequestTracker{
 		ServiceProvider: serviceProvider,
@@ -311,7 +312,7 @@ func DefaultLogoutRequestTracker(opts Options, serviceProvider *saml.ServiceProv
 		Codec:           DefaultTrackedRequestCodec(opts),
 		MaxAge:          maxIssueDelay(opts),
 		SameSite:        opts.CookieSameSite,
-		Path:            serviceProvider.SloURL.EscapedPath(),
+		logout:          true,
 	}
 }
 
@@ -333,37 +334,37 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		opts.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding}
 	}
 
-	return saml.ServiceProvider{
-		EntityID:                opts.EntityID,
-		Key:                     opts.Key,
-		Certificate:             opts.Certificate,
-		HTTPClient:              opts.HTTPClient,
-		Intermediates:           opts.Intermediates,
-		MetadataURL:             endpointURL(opts, opts.MetadataPath, "saml/metadata"),
-		AcsURL:                  endpointURL(opts, opts.AcsPath, "saml/acs"),
-		SloURL:                  endpointURL(opts, opts.SloPath, "saml/slo"),
-		IDPMetadata:             opts.IDPMetadata,
-		IDPMetadataProvider:     opts.IDPMetadataProvider,
-		AllowExpiredIDPMetadata: opts.AllowExpiredIDPMetadata,
-		ForceAuthn:              forceAuthn,
-		MaxAuthnAge:             opts.MaxAuthnAge,
-		RequestedAuthnContext:   opts.RequestedAuthnContext,
-		AuthnContextEnforcer:    opts.AuthnContextEnforcer,
-		AllowIDPInitiated:       opts.AllowIDPInitiated,
-		DefaultRedirectURI:      opts.DefaultRedirectURI,
-		LogoutBindings:          opts.LogoutBindings,
-		EncryptNameID:           opts.EncryptNameID,
-		AllowPlaintextNameID:    opts.AllowPlaintextNameID,
-		EncryptionCertificate:   opts.EncryptionCertificate,
-		EncryptionKey:           opts.EncryptionKey,
-		DecryptionKeys:          opts.DecryptionKeys,
-		MaxClockSkew:            opts.MaxClockSkew,
-		MaxIssueDelay:           opts.MaxIssueDelay,
-		Clock:                   opts.Clock,
-		ReplayStore:             opts.ReplayStore,
-		RequestAcsByIndex:       opts.RequestAcsByIndex,
-		ScriptNonce:             opts.ScriptNonce,
-
+	return saml.ServiceProvider{Store: &saml.ServiceProviderStore{
+		IDPMetadata:         opts.IDPMetadata,
+		IDPMetadataProvider: opts.IDPMetadataProvider,
+		ReplayStore:         opts.ReplayStore,
+	}, Config: &saml.ServiceProviderConfig{
+		EntityID:                               opts.EntityID,
+		Key:                                    opts.Key,
+		Certificate:                            opts.Certificate,
+		HTTPClient:                             opts.HTTPClient,
+		Intermediates:                          opts.Intermediates,
+		MetadataURL:                            endpointURL(opts, opts.MetadataPath, "saml/metadata"),
+		AcsURL:                                 endpointURL(opts, opts.AcsPath, "saml/acs"),
+		SloURL:                                 endpointURL(opts, opts.SloPath, "saml/slo"),
+		AllowExpiredIDPMetadata:                opts.AllowExpiredIDPMetadata,
+		ForceAuthn:                             forceAuthn,
+		MaxAuthnAge:                            opts.MaxAuthnAge,
+		RequestedAuthnContext:                  opts.RequestedAuthnContext,
+		AuthnContextEnforcer:                   opts.AuthnContextEnforcer,
+		AllowIDPInitiated:                      opts.AllowIDPInitiated,
+		DefaultRedirectURI:                     opts.DefaultRedirectURI,
+		LogoutBindings:                         opts.LogoutBindings,
+		EncryptNameID:                          opts.EncryptNameID,
+		AllowPlaintextNameID:                   opts.AllowPlaintextNameID,
+		EncryptionCertificate:                  opts.EncryptionCertificate,
+		EncryptionKey:                          opts.EncryptionKey,
+		DecryptionKeys:                         opts.DecryptionKeys,
+		MaxClockSkew:                           opts.MaxClockSkew,
+		MaxIssueDelay:                          opts.MaxIssueDelay,
+		Clock:                                  opts.Clock,
+		RequestAcsByIndex:                      opts.RequestAcsByIndex,
+		ScriptNonce:                            opts.ScriptNonce,
 		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
 		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
 		AllowInsecureIdentityProviderEndpoints: opts.AllowInsecureIdentityProviderEndpoints,
@@ -372,7 +373,7 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		AllowUnsignedLogoutResponse:            opts.AllowUnsignedLogoutResponse,
 		AcceptDERSignatures:                    opts.AcceptDERSignatures,
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,
-	}
+	}}
 }
 
 // DefaultAssertionHandler returns the default AssertionHandler for the provided options,
@@ -392,6 +393,9 @@ func DefaultAssertionHandler(_ Options) NopAssertionHandler {
 // encryption keys are not valid, and an error if two endpoints have the same path,
 // or if that of the ACS or the single logout endpoint has a semicolon.
 func New(opts Options) (*Middleware, error) {
+	// The configuration is the ServiceProviderConfig that is made here, which is the same for every context.
+	ctx := context.Background()
+
 	m := &Middleware{
 		ServiceProvider:  DefaultServiceProvider(opts),
 		Binding:          "",
@@ -403,11 +407,11 @@ func New(opts Options) (*Middleware, error) {
 		LogoutRedirectURI: opts.LogoutRedirectURI,
 	}
 
-	if err := m.ServiceProvider.CheckEncryptionKeys(); err != nil {
+	if err := m.ServiceProvider.CheckEncryptionKeys(ctx); err != nil {
 		return nil, err
 	}
 
-	metadataPath, acsPath, sloPath := m.ServiceProvider.MetadataURL.Path, m.ServiceProvider.AcsURL.Path, m.ServiceProvider.SloURL.Path
+	metadataPath, acsPath, sloPath := m.ServiceProvider.Config.GetMetadataURL(ctx).Path, m.ServiceProvider.Config.GetAcsURL(ctx).Path, m.ServiceProvider.Config.GetSloURL(ctx).Path
 	if metadataPath == acsPath || metadataPath == sloPath || acsPath == sloPath {
 		return nil, fmt.Errorf("saml: the paths of the metadata, the AssertionConsumerService and the SingleLogoutService must differ: %q, %q and %q", metadataPath, acsPath, sloPath)
 	}

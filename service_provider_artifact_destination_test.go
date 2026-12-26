@@ -47,19 +47,20 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 			} {
 				t.Run(name, func(t *testing.T) {
 					test := NewServiceProviderTest(t)
-					sp := ServiceProvider{
+					sp := ServiceProvider{Store: &ServiceProviderStore{
+						IDPMetadata: &EntityDescriptor{},
+					}, Config: &ServiceProviderConfig{
 						Clock:       testClock{},
 						Key:         test.Key,
 						Certificate: test.Certificate,
 						MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 						AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-						IDPMetadata: &EntityDescriptor{},
 						HTTPClient:  client,
-					}
-					require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
-					sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: idp.URL}}
+					}}
+					require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&sp).IDPMetadata))
+					spStore(&sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: idp.URL}}
 
-					req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {artifactFor(sp.IDPMetadata, 0, 1)}}.Encode()))
+					req, err := http.NewRequest(http.MethodPost, spConfig(&sp).AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {artifactFor(spStore(&sp).IDPMetadata, 0, 1)}}.Encode()))
 					require.NoError(t, err)
 					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 					require.NoError(t, req.ParseForm())
@@ -76,17 +77,18 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 	t.Run("the client of the caller is not changed", func(t *testing.T) {
 		client := &http.Client{}
 		test := NewServiceProviderTest(t)
-		sp := ServiceProvider{
+		sp := ServiceProvider{Store: &ServiceProviderStore{
+			IDPMetadata: &EntityDescriptor{},
+		}, Config: &ServiceProviderConfig{
 			Clock:       testClock{},
 			Key:         test.Key,
 			Certificate: test.Certificate,
 			MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 			AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-			IDPMetadata: &EntityDescriptor{},
 			HTTPClient:  client,
-		}
-		require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
-		_, _ = sp.handleArtifactRequest(context.Background(), artifactFor(sp.IDPMetadata, 0, 1), nil)
+		}}
+		require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&sp).IDPMetadata))
+		_, _ = sp.handleArtifactRequest(context.Background(), artifactFor(spStore(&sp).IDPMetadata, 0, 1), nil)
 
 		assert.Nil(t, client.CheckRedirect)
 		assert.Nil(t, http.DefaultClient.CheckRedirect)
@@ -150,7 +152,7 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 
 	t.Run("the client of the caller decides", func(t *testing.T) {
 		sp, req := artifactRequestTo(t, idp.URL)
-		sp.HTTPClient = &http.Client{}
+		spConfig(sp).HTTPClient = &http.Client{}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
@@ -185,18 +187,19 @@ func artifactFor(metadata *EntityDescriptor, index uint16, handle byte) string {
 func artifactRequestTo(t *testing.T, location string) (*ServiceProvider, *http.Request) {
 	t.Helper()
 	test := NewServiceProviderTest(t)
-	sp := &ServiceProvider{
+	sp := &ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
-	sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: location}}
+	}}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(sp).IDPMetadata))
+	spStore(sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: location}}
 
-	req, err := http.NewRequest(http.MethodPost, sp.AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {artifactFor(sp.IDPMetadata, 0, 1)}}.Encode()))
+	req, err := http.NewRequest(http.MethodPost, spConfig(sp).AcsURL.String(), strings.NewReader(url.Values{"SAMLart": {artifactFor(spStore(sp).IDPMetadata, 0, 1)}}.Encode()))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	require.NoError(t, req.ParseForm())

@@ -262,7 +262,7 @@ func TestServeSSOSubjectIdentifierRules(t *testing.T) {
 func TestServeSSOEncryptedSubjectMustBeSigned(t *testing.T) {
 	f := newEncryptedSubjectFixture(t)
 
-	signingContext, err := GetSigningContext(&f.test.SP)
+	signingContext, err := GetSigningContext(context.Background(), &f.test.SP)
 	require.NoError(t, err)
 
 	signed, err := signingContext.SignEnveloped(f.requestElement(t, HTTPPostBinding, f.alice().Element()))
@@ -299,14 +299,14 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 		provider.session.NameIDFormat = string(EmailAddressNameIDFormat)
 
 		if signed {
-			test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-			test.SP.SendUnsignedAuthnRequests = false
+			spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+			spConfig(&test.SP).SendUnsignedAuthnRequests = false
 		}
 
 		if encryptionKey {
 			test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 				GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
-					metadata := test.SP.Metadata()
+					metadata := test.SP.Metadata(context.Background())
 					descriptor := &metadata.SPSSODescriptors[0]
 					descriptor.AssertionConsumerServices = append(descriptor.AssertionConsumerServices,
 						IndexedEndpoint{Binding: PAOSBinding, Location: ecpTestPAOSURL, Index: 3})
@@ -360,7 +360,7 @@ func TestServeECPEncryptedSubject(t *testing.T) {
 func TestEncryptedSubjectSurvivesResume(t *testing.T) {
 	f := newEncryptedSubjectFixture(t)
 
-	u, err := redirectURL(signatureTestSSOURL,
+	u, err := redirectURL(context.Background(), signatureTestSSOURL,
 		f.requestElement(t, HTTPRedirectBinding, f.encrypted(t, f.alice())), "relay", &f.test.SP)
 	require.NoError(t, err)
 
@@ -403,11 +403,11 @@ func newEncryptedSubjectFixture(t *testing.T) *encryptedSubjectFixture {
 	}
 	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			if serviceProviderID != f.test.SP.MetadataURL.String() {
+			if serviceProviderID != spConfig(&f.test.SP).MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
 
-			metadata := f.test.SP.Metadata()
+			metadata := f.test.SP.Metadata(context.Background())
 			if f.metadata != nil {
 				f.metadata(metadata)
 			}
@@ -426,11 +426,11 @@ func (f *encryptedSubjectFixture) alice() *NameID {
 func (f *encryptedSubjectFixture) requestElement(t *testing.T, binding string, identifiers ...*etree.Element) *etree.Element {
 	t.Helper()
 
-	unsigned := f.test.SP
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
+	unsigned := *cloneSP(&f.test.SP)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, binding, HTTPPostBinding)
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, binding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	request.NameIDPolicy = nil
@@ -473,7 +473,7 @@ func (f *encryptedSubjectFixture) post(t *testing.T, el *etree.Element, signed b
 	t.Helper()
 
 	if signed {
-		signingContext, err := GetSigningContext(&f.test.SP)
+		signingContext, err := GetSigningContext(context.Background(), &f.test.SP)
 		require.NoError(t, err)
 
 		el, err = signingContext.SignEnveloped(el)
@@ -499,13 +499,13 @@ func (f *encryptedSubjectFixture) post(t *testing.T, el *etree.Element, signed b
 func (f *encryptedSubjectFixture) redirect(t *testing.T, el *etree.Element, signed bool) *httptest.ResponseRecorder {
 	t.Helper()
 
-	sp := f.test.SP
+	sp := *cloneSP(&f.test.SP)
 	if !signed {
-		sp.SignatureMethod = ""
-		sp.SendUnsignedAuthnRequests = true
+		spConfig(&sp).SignatureMethod = ""
+		spConfig(&sp).SendUnsignedAuthnRequests = true
 	}
 
-	u, err := redirectURL(signatureTestSSOURL, el, "relay", &sp)
+	u, err := redirectURL(context.Background(), signatureTestSSOURL, el, "relay", &sp)
 	require.NoError(t, err)
 	assert.Equal(t, u.Query().Has("Signature"), signed)
 
@@ -543,7 +543,7 @@ func sentAssertionEl(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequ
 	require.NotNil(t, req.AssertionEl)
 	require.Equal(t, req.AssertionEl.Tag, "EncryptedAssertion")
 
-	assertionEl, err := test.SP.decryptElement(req.AssertionEl)
+	assertionEl, err := test.SP.decryptElement(context.Background(), req.AssertionEl)
 	require.NoError(t, err)
 
 	return assertionEl
@@ -562,7 +562,7 @@ func assertEncryptedIDIssued(t *testing.T, test *IdentityProviderTest, req *IdpA
 	encryptedID := subjectEl.FindElement("./EncryptedID")
 	require.NotNil(t, encryptedID)
 
-	decrypted, err := test.SP.DecryptNameID(encryptedID)
+	decrypted, err := test.SP.DecryptNameID(context.Background(), encryptedID)
 	require.NoError(t, err)
 	assert.Equal(t, decrypted.Value, "alice")
 	assert.Equal(t, decrypted.Format, string(EmailAddressNameIDFormat))

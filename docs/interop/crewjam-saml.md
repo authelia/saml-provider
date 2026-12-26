@@ -41,7 +41,9 @@ if err != nil {
 	return err
 }
 
-sp := &saml.ServiceProvider{
+sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+	IDPMetadata: metadata,
+}, &saml.ServiceProviderConfig{
 	EntityID:       "https://app.example.com/saml/metadata",
 	Key:            key,
 	Certificate:    certificate,
@@ -49,8 +51,7 @@ sp := &saml.ServiceProvider{
 	AcsURL:         url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/acs"},
 	SloURL:         url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/slo"},
 	LogoutBindings: []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding},
-	IDPMetadata:    metadata,
-}
+})
 ```
 
 #### Before you start

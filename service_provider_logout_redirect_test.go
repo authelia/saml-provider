@@ -40,10 +40,10 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 		redirect  func(*ServiceProvider) (*url.URL, error)
 	}{
 		"request": {"SAMLRequest", func(s *ServiceProvider) (*url.URL, error) {
-			return s.MakeRedirectLogoutRequest("alice", "relay state&more")
+			return s.MakeRedirectLogoutRequest(context.Background(), "alice", "relay state&more")
 		}},
 		"response": {"SAMLResponse", func(s *ServiceProvider) (*url.URL, error) {
-			return s.MakeRedirectLogoutResponse("id-request", "relay state&more")
+			return s.MakeRedirectLogoutResponse(context.Background(), "id-request", "relay state&more")
 		}},
 	}
 	decode := func(t *testing.T, parameter string, u *url.URL) []byte {
@@ -67,7 +67,7 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 	for name, tc := range messages {
 		t.Run(name+"/rsa", func(t *testing.T) {
 			s, test := logoutRedirectSP(t)
-			s.SignatureMethod = dsig.RSASHA256SignatureMethod
+			spConfig(&s).SignatureMethod = dsig.RSASHA256SignatureMethod
 
 			u, err := tc.redirect(&s)
 			require.NoError(t, err)
@@ -83,7 +83,7 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 			t.Run(name+"/"+curve.name, func(t *testing.T) {
 				s, _ := logoutRedirectSP(t)
 				key, cert := newECDSATestKey(t, curve.curve)
-				s.Key, s.Certificate, s.SignatureMethod = key, cert, curve.method
+				spConfig(&s).Key, spConfig(&s).Certificate, spConfig(&s).SignatureMethod = key, cert, curve.method
 
 				u, err := tc.redirect(&s)
 				require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 
 		t.Run(name+"/unsigned", func(t *testing.T) {
 			s, _ := logoutRedirectSP(t)
-			s.Key = nil
+			spConfig(&s).Key = nil
 
 			u, err := tc.redirect(&s)
 			require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 
 		t.Run(name+"/without a signature method", func(t *testing.T) {
 			s, test := logoutRedirectSP(t)
-			require.Empty(t, s.SignatureMethod)
+			require.Empty(t, spConfig(&s).SignatureMethod)
 
 			u, err := tc.redirect(&s)
 			require.NoError(t, err)
@@ -128,12 +128,12 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 
 func TestLogoutRedirectRemovesEmbeddedSignatureWithoutChangingTheMessage(t *testing.T) {
 	s, _ := logoutRedirectSP(t)
-	s.SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&s).SignatureMethod = dsig.RSASHA256SignatureMethod
 
-	request, err := s.MakeLogoutRequest("https://idp.example.com/slo?tenant=a", "alice")
+	request, err := s.MakeLogoutRequest(context.Background(), "https://idp.example.com/slo?tenant=a", "alice")
 	require.NoError(t, err)
 	require.NotNil(t, request.Signature)
-	u, err := request.Redirect("", &s)
+	u, err := request.Redirect(context.Background(), "", &s)
 	require.NoError(t, err)
 	assert.NotNil(t, request.Signature)
 	assertRedirectParameterOrder(t, u.RawQuery, "tenant", "SAMLRequest", "SigAlg", "Signature")
@@ -144,10 +144,10 @@ func TestLogoutRedirectRemovesEmbeddedSignatureWithoutChangingTheMessage(t *test
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(string(decoded), "Signature>"))
 
-	response, err := s.MakeLogoutResponse("https://idp.example.com/slo", "id-request")
+	response, err := s.MakeLogoutResponse(context.Background(), "https://idp.example.com/slo", "id-request")
 	require.NoError(t, err)
 	require.NotNil(t, response.Signature)
-	u, err = response.Redirect("", &s)
+	u, err = response.Redirect(context.Background(), "", &s)
 	require.NoError(t, err)
 	assert.NotNil(t, response.Signature)
 
@@ -184,7 +184,7 @@ func TestSPValidatesRedirectLogoutResponseSignedInTheQuery(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		key, cert := newECDSATestKey(t, elliptic.P256())
 		certificate := base64.StdEncoding.EncodeToString(cert.Raw)
-		f.sp.IDPCertificate = &certificate
+		spConfig(&f.sp).IDPCertificate = &certificate
 
 		assert.NoError(t, f.validate(signQuery(t, key, dsig.ECDSASHA256SignatureMethod, f.message, "")))
 	})
@@ -192,7 +192,7 @@ func TestSPValidatesRedirectLogoutResponseSignedInTheQuery(t *testing.T) {
 	t.Run("pinned certificate", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		certificate := base64.StdEncoding.EncodeToString(f.cert.Raw)
-		f.sp.IDPCertificate = &certificate
+		spConfig(&f.sp).IDPCertificate = &certificate
 		assert.NoError(t, f.validate(f.signed(t, "")))
 	})
 
@@ -272,7 +272,7 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 		key, cert := newECDSATestKey(t, elliptic.P256())
 		certificate := base64.StdEncoding.EncodeToString(cert.Raw)
-		f.sp.IDPCertificate = &certificate
+		spConfig(&f.sp).IDPCertificate = &certificate
 
 		query := "SAMLResponse=" + url.QueryEscape(f.message) + "&SigAlg=" + url.QueryEscape(dsig.ECDSASHA256SignatureMethod)
 		h := crypto.SHA256.New()
@@ -285,8 +285,8 @@ func TestSPRejectsInvalidRedirectLogoutResponseSignature(t *testing.T) {
 
 	t.Run("expired certificate", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
-		f.sp.IgnoreSigningCertificateValidityPeriod = false
-		f.sp.MaxClockSkew = 100 * 365 * 24 * time.Hour
+		spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
+		spConfig(&f.sp).MaxClockSkew = 100 * 365 * 24 * time.Hour
 
 		setTestNow(t, f.cert.NotAfter.Add(-time.Hour))
 
@@ -309,22 +309,22 @@ func TestSPValidatesRedirectLogoutResponseWithFingerprint(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	sum := dsigFingerprintForTest(f.cert)
 	algorithm := "http://www.w3.org/2001/04/xmlenc#sha256"
-	f.sp.IDPCertificateFingerprint = &sum
-	f.sp.IDPCertificateFingerprintAlgorithm = &algorithm
+	spConfig(&f.sp).IDPCertificateFingerprint = &sum
+	spConfig(&f.sp).IDPCertificateFingerprintAlgorithm = &algorithm
 	assert.NoError(t, f.validate(f.signed(t, "")))
 
 	other := strings.Repeat("00", 32)
-	f.sp.IDPCertificateFingerprint = &other
+	spConfig(&f.sp).IDPCertificateFingerprint = &other
 	require.True(t, f.validate(f.signed(t, "")) != nil)
 }
 
 func TestSPStillAcceptsEmbeddedSignatureOnRedirectLogoutResponse(t *testing.T) {
 	f := newLogoutResponseFixture(t)
-	idp := ServiceProvider{Clock: testClock{}, Key: f.key, Certificate: f.cert, SignatureMethod: dsig.RSASHA256SignatureMethod}
-	idp.EntityID = f.sp.IDPMetadata.EntityID
-	idp.IDPMetadata = f.sp.IDPMetadata
+	idp := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: f.key, Certificate: f.cert, SignatureMethod: dsig.RSASHA256SignatureMethod}}
+	spConfig(&idp).EntityID = spStore(&f.sp).IDPMetadata.EntityID
+	spStore(&idp).IDPMetadata = spStore(&f.sp).IDPMetadata
 
-	response, err := idp.MakeLogoutResponse(f.sp.SloURL.String(), "id-request")
+	response, err := idp.MakeLogoutResponse(context.Background(), spConfig(&f.sp).SloURL.String(), "id-request")
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -345,37 +345,39 @@ func TestSPStillAcceptsEmbeddedSignatureOnRedirectLogoutResponse(t *testing.T) {
 
 func TestLogoutResponseRedirectRoundTrip(t *testing.T) {
 	f := newLogoutResponseFixture(t)
-	sender := ServiceProvider{
+	sender := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: spStore(&f.sp).IDPMetadata,
+	}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
-		EntityID:        f.sp.IDPMetadata.EntityID,
+		EntityID:        spStore(&f.sp).IDPMetadata.EntityID,
 		Key:             f.key,
 		Certificate:     f.cert,
-		IDPMetadata:     f.sp.IDPMetadata,
 		SignatureMethod: dsig.RSASHA256SignatureMethod,
-	}
-	response, err := sender.MakeLogoutResponse(f.sp.SloURL.String(), "id-request")
+	}}
+	response, err := sender.MakeLogoutResponse(context.Background(), spConfig(&f.sp).SloURL.String(), "id-request")
 	require.NoError(t, err)
-	u, err := response.Redirect("relay state&more", &sender)
+	u, err := response.Redirect(context.Background(), "relay state&more", &sender)
 	require.NoError(t, err)
 
-	assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(u, []string{"id-request"}))
+	assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(context.Background(), u, []string{"id-request"}))
 
 	u.RawQuery = strings.Replace(u.RawQuery, "RelayState=relay", "RelayState=other", 1)
-	require.True(t, f.sp.ValidateLogoutResponseRedirect(u, []string{"id-request"}) != nil)
+	require.True(t, f.sp.ValidateLogoutResponseRedirect(context.Background(), u, []string{"id-request"}) != nil)
 }
 
 func logoutRedirectSP(t *testing.T) (ServiceProvider, *ServiceProviderTest) {
 	t.Helper()
 	test := NewServiceProviderTest(t)
-	s := ServiceProvider{
+	s := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, s.IDPMetadata))
+	}}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&s).IDPMetadata))
 
 	return s, test
 }
@@ -405,11 +407,11 @@ func newLogoutResponseFixture(t *testing.T) *logoutResponseFixture {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
 
-	sp := test.SP
-	sp.IDPMetadata = test.IDP.Metadata(context.Background())
-	sp.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	sp := *cloneSP(&test.SP)
+	spStore(&sp).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&sp).SloURL = mustParseURL("https://sp.example.com/saml2/slo")
 	f := &logoutResponseFixture{sp: sp, key: test.Config().SigningKeys[0].Signer, cert: test.Certificate}
-	f.setMessage(t, sp.SloURL.String())
+	f.setMessage(t, spConfig(&sp).SloURL.String())
 
 	return f
 }
@@ -421,12 +423,12 @@ func (f *logoutResponseFixture) setMessage(t *testing.T, destination string) {
 
 func (f *logoutResponseFixture) setMessageInResponseTo(t *testing.T, destination, inResponseTo string) {
 	t.Helper()
-	f.setMessageBody(t, destination, inResponseTo, "<saml:Issuer>"+f.sp.IDPMetadata.EntityID+"</saml:Issuer>")
+	f.setMessageBody(t, destination, inResponseTo, "<saml:Issuer>"+spStore(&f.sp).IDPMetadata.EntityID+"</saml:Issuer>")
 }
 
 func (f *logoutResponseFixture) setMessageWithoutIssuer(t *testing.T) {
 	t.Helper()
-	f.setMessageBody(t, f.sp.SloURL.String(), ` InResponseTo="id-request"`, "")
+	f.setMessageBody(t, spConfig(&f.sp).SloURL.String(), ` InResponseTo="id-request"`, "")
 }
 
 func (f *logoutResponseFixture) setMessageBody(t *testing.T, destination, inResponseTo, issuer string) {
@@ -480,7 +482,7 @@ func (f *logoutResponseFixture) signed(t *testing.T, relayState string) string {
 }
 
 func (f *logoutResponseFixture) validate(rawQuery string) error {
-	return f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: rawQuery}, []string{"id-request"})
+	return f.sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: rawQuery}, []string{"id-request"})
 }
 
 func dsigFingerprintForTest(cert *x509.Certificate) string {

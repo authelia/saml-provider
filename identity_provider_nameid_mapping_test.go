@@ -36,26 +36,26 @@ func TestNameIDMappingAllowed(t *testing.T) {
 
 	encryptedKey := encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey")
 	require.NotNil(t, encryptedKey)
-	assert.Equal(t, encryptedKey.SelectAttrValue("Recipient", ""), f.b.MetadataURL.String())
+	assert.Equal(t, encryptedKey.SelectAttrValue("Recipient", ""), spConfig(f.b).MetadataURL.String())
 
-	nameID, err := f.b.DecryptNameID(reparse(t, encryptedID))
+	nameID, err := f.b.DecryptNameID(context.Background(), reparse(t, encryptedID))
 	require.NoError(t, err)
 	assert.Equal(t, *nameID, NameID{
 		Format:          string(PersistentNameIDFormat),
 		NameQualifier:   f.test.Config().MetadataURL.String(),
-		SPNameQualifier: f.b.MetadataURL.String(),
+		SPNameQualifier: spConfig(f.b).MetadataURL.String(),
 		SPProvidedID:    "b-alias",
 		Value:           "b-alice",
 	})
 
-	_, err = f.a.DecryptNameID(reparse(t, encryptedID))
+	_, err = f.a.DecryptNameID(context.Background(), reparse(t, encryptedID))
 	assert.NotNil(t, err)
 
 	require.Len(t, f.provider.calls, 1)
 
 	call := f.provider.calls[0]
-	assert.Equal(t, call.ServiceProviderMetadata.EntityID, f.a.MetadataURL.String())
-	assert.Equal(t, call.TargetMetadata.EntityID, f.b.MetadataURL.String())
+	assert.Equal(t, call.ServiceProviderMetadata.EntityID, spConfig(f.a).MetadataURL.String())
+	assert.Equal(t, call.TargetMetadata.EntityID, spConfig(f.b).MetadataURL.String())
 	assert.Equal(t, *call.Request.NameID, *testNameID(f.test, f.a))
 	assert.Equal(t, call.Format, "")
 	assert.False(t, call.AllowCreate)
@@ -100,13 +100,13 @@ func TestNameIDMappingToRequester(t *testing.T) {
 	assert.Len(t, f.provider.calls, 0)
 
 	f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
-		f.a.MetadataURL.String(): {f.a.MetadataURL.String()},
+		spConfig(f.a).MetadataURL.String(): {spConfig(f.a).MetadataURL.String()},
 	}}
 
 	result := f.send(t, nameIDMappingOptions{mutate: self})
 	checkStatus(t, result.Response.Status, StatusSuccess, "")
 
-	nameID, err := f.a.DecryptNameID(reparse(t, result.Element.FindElement("./EncryptedID")))
+	nameID, err := f.a.DecryptNameID(context.Background(), reparse(t, result.Element.FindElement("./EncryptedID")))
 	require.NoError(t, err)
 	assert.Equal(t, *nameID, NameID{
 		Format: string(EmailAddressNameIDFormat),
@@ -125,7 +125,7 @@ func TestNameIDMappingWithEncryptedID(t *testing.T) {
 	}})
 	checkStatus(t, result.Response.Status, StatusSuccess, "")
 
-	nameID, err := f.b.DecryptNameID(reparse(t, result.Element.FindElement("./EncryptedID")))
+	nameID, err := f.b.DecryptNameID(context.Background(), reparse(t, result.Element.FindElement("./EncryptedID")))
 	require.NoError(t, err)
 	assert.Equal(t, nameID.Value, "b-alice")
 
@@ -150,12 +150,14 @@ func TestNameIDMappingDenied(t *testing.T) {
 			configure: func(f *nameIDMappingFixture) { f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{} },
 		},
 		"another target": {
-			mutate: func(f *nameIDMappingFixture) func(*NameIDMappingRequest) { return target(f.c.MetadataURL.String()) },
+			mutate: func(f *nameIDMappingFixture) func(*NameIDMappingRequest) {
+				return target(spConfig(f.c).MetadataURL.String())
+			},
 		},
 		"another requester": {
 			configure: func(f *nameIDMappingFixture) {
 				f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
-					f.c.MetadataURL.String(): {f.b.MetadataURL.String()},
+					spConfig(f.c).MetadataURL.String(): {spConfig(f.b).MetadataURL.String()},
 				}}
 			},
 		},
@@ -167,7 +169,7 @@ func TestNameIDMappingDenied(t *testing.T) {
 		"allowed target without an encryption key": {
 			configure: func(f *nameIDMappingFixture) {
 				nameIDTestServiceProviders(f.test, func(metadata *EntityDescriptor) {
-					if metadata.EntityID != f.b.MetadataURL.String() {
+					if metadata.EntityID != spConfig(f.b).MetadataURL.String() {
 						return
 					}
 
@@ -208,8 +210,8 @@ func TestNameIDMappingCustomPolicy(t *testing.T) {
 	f.test.Config().NameIDMappingPolicy = policy
 
 	f.send(t, nameIDMappingOptions{}).checkNoIdentifier(t, StatusRequester, StatusInvalidNameIDPolicy)
-	assert.Equal(t, policy.requester, f.a.MetadataURL.String())
-	assert.Equal(t, policy.target, f.b.MetadataURL.String())
+	assert.Equal(t, policy.requester, spConfig(f.a).MetadataURL.String())
+	assert.Equal(t, policy.target, spConfig(f.b).MetadataURL.String())
 
 	policy.allow = true
 
@@ -239,7 +241,7 @@ func TestNameIDMappingUnknownPrincipal(t *testing.T) {
 		},
 		"encrypted identifier of another service provider": {
 			mutate: func(t *testing.T, f *nameIDMappingFixture, request *NameIDMappingRequest) {
-				request.NameID.SPNameQualifier = f.c.MetadataURL.String()
+				request.NameID.SPNameQualifier = spConfig(f.c).MetadataURL.String()
 
 				var err error
 
@@ -250,7 +252,7 @@ func TestNameIDMappingUnknownPrincipal(t *testing.T) {
 		},
 		"identifier of another service provider": {
 			mutate: func(_ *testing.T, f *nameIDMappingFixture, request *NameIDMappingRequest) {
-				request.NameID.SPNameQualifier = f.c.MetadataURL.String()
+				request.NameID.SPNameQualifier = spConfig(f.c).MetadataURL.String()
 			},
 		},
 	} {
@@ -392,21 +394,21 @@ func TestNameIDMappingRejectsAlteredRequest(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
 	f.test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
-		f.a.MetadataURL.String(): {f.b.MetadataURL.String(), f.c.MetadataURL.String()},
+		spConfig(f.a).MetadataURL.String(): {spConfig(f.b).MetadataURL.String(), spConfig(f.c).MetadataURL.String()},
 	}}
 
-	target := f.b.MetadataURL.String()
+	target := spConfig(f.b).MetadataURL.String()
 	request := &NameIDMappingRequest{
 		ID:           "id-altered",
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: testNow()},
-		Issuer:       &Issuer{Value: f.a.MetadataURL.String()},
+		Issuer:       &Issuer{Value: spConfig(f.a).MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
 		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
 	}
 
 	el := signTestElement(t, f.a, request.Element())
-	el.FindElement("./NameIDPolicy").CreateAttr("SPNameQualifier", f.c.MetadataURL.String())
+	el.FindElement("./NameIDPolicy").CreateAttr("SPNameQualifier", spConfig(f.c).MetadataURL.String())
 
 	w := httptest.NewRecorder()
 	f.test.IDP.ServeNameIDMapping(w, nameIDTestSOAPPost(t, nameIDMappingTestURL, el))
@@ -513,12 +515,12 @@ func TestServeNameIDMappingEnvelope(t *testing.T) {
 func TestNameIDMappingUsesSignedContent(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 
-	target := f.b.MetadataURL.String()
+	target := spConfig(f.b).MetadataURL.String()
 	request := &NameIDMappingRequest{
 		ID:           "id-old",
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: testNow().Add(-time.Hour)},
-		Issuer:       &Issuer{Value: f.a.MetadataURL.String()},
+		Issuer:       &Issuer{Value: spConfig(f.a).MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
 		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
 	}
@@ -540,14 +542,14 @@ func TestNameIDMappingRefusesReplay(t *testing.T) {
 	store := newRecordingReplayStore()
 	f.test.Store().ReplayStore = store
 
-	target := f.b.MetadataURL.String()
+	target := spConfig(f.b).MetadataURL.String()
 
 	request := &NameIDMappingRequest{
 		ID:           "id-mapping-request",
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  nameIDMappingTestURL,
-		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
+		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: spConfig(f.a).MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
 		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
 	}
@@ -631,10 +633,10 @@ func newNameIDMappingFixture(t *testing.T) *nameIDMappingFixture {
 	f := &nameIDMappingFixture{test: test, a: &test.SP}
 
 	other := func(name string) *ServiceProvider {
-		sp := test.SP
-		sp.MetadataURL = mustParseURL("https://" + name + ".example.com/saml2/metadata")
-		sp.AcsURL = mustParseURL("https://" + name + ".example.com/saml2/acs")
-		sp.Key, sp.Certificate = propagationServiceProviderKey(t)
+		sp := *cloneSP(&test.SP)
+		spConfig(&sp).MetadataURL = mustParseURL("https://" + name + ".example.com/saml2/metadata")
+		spConfig(&sp).AcsURL = mustParseURL("https://" + name + ".example.com/saml2/acs")
+		spConfig(&sp).Key, spConfig(&sp).Certificate = propagationServiceProviderKey(t)
 
 		return &sp
 	}
@@ -643,18 +645,18 @@ func newNameIDMappingFixture(t *testing.T) *nameIDMappingFixture {
 
 	f.provider = &nameIDMappingProvider{mapped: map[string]map[string]NameID{
 		"p-alice": {
-			f.a.MetadataURL.String(): {Format: string(EmailAddressNameIDFormat), Value: "alice@example.com"},
-			f.b.MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "b-alice", SPProvidedID: "b-alias"},
-			f.c.MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "c-alice"},
+			spConfig(f.a).MetadataURL.String(): {Format: string(EmailAddressNameIDFormat), Value: "alice@example.com"},
+			spConfig(f.b).MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "b-alice", SPProvidedID: "b-alias"},
+			spConfig(f.c).MetadataURL.String(): {Format: string(PersistentNameIDFormat), Value: "c-alice"},
 		},
 	}}
 	test.Config().NameIDProvider = f.provider
 	test.Config().NameIDMappingPolicy = DefaultNameIDMappingPolicy{Targets: map[string][]string{
-		f.a.MetadataURL.String(): {f.b.MetadataURL.String()},
+		spConfig(f.a).MetadataURL.String(): {spConfig(f.b).MetadataURL.String()},
 	}}
 
 	for _, sp := range []*ServiceProvider{f.a, f.b, f.c} {
-		sp.IDPMetadata = test.IDP.Metadata(context.Background())
+		spStore(sp).IDPMetadata = test.IDP.Metadata(context.Background())
 	}
 
 	nameIDTestServiceProviders(test, nil, f.a, f.b, f.c)
@@ -683,14 +685,14 @@ type nameIDMappingResult struct {
 func (f *nameIDMappingFixture) send(t *testing.T, opts nameIDMappingOptions) nameIDMappingResult {
 	t.Helper()
 
-	target := f.b.MetadataURL.String()
+	target := spConfig(f.b).MetadataURL.String()
 
 	request := &NameIDMappingRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
 		IssueInstant: RelaxedTime{Time: testNow()},
 		Destination:  nameIDMappingTestURL,
-		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: f.a.MetadataURL.String()},
+		Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: spConfig(f.a).MetadataURL.String()},
 		NameID:       testNameID(f.test, f.a),
 		NameIDPolicy: &NameIDPolicy{SPNameQualifier: &target},
 	}

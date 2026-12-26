@@ -663,7 +663,7 @@ func (policy *encryptionPolicy) keyTransportFor(method EncryptionMethod) (xmlenc
 
 // DecryptionKey is a key pair that an identity provider or a service provider decrypts with: an RSA key of at least
 // 2048 bits, or for an identity provider also an elliptic curve key on P-256, P-384 or P-521, and the certificate that
-// its peer encrypted to. See IdentityProviderConfig.DecryptionKeys and ServiceProvider.DecryptionKeys.
+// its peer encrypted to. See IdentityProviderConfig.DecryptionKeys and ServiceProviderConfig.DecryptionKeys.
 type DecryptionKey struct {
 	// Certificate is the certificate of Key. Nothing but its key and, if it has the extension, its key usage is
 	// looked at, so it may have expired.

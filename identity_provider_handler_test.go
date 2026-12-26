@@ -67,7 +67,7 @@ func TestHandlerServesSOAPServicesAtOnePath(t *testing.T) {
 	})
 
 	t.Run("ArtifactResolve", func(t *testing.T) {
-		request, err := sp.MakeArtifactResolveRequest("", "unknown")
+		request, err := sp.MakeArtifactResolveRequest(context.Background(), "", "unknown")
 		require.NoError(t, err)
 
 		message := handlerAnswer(t, serve(handlerSOAPPost(soapLogoutEnvelope(t, request.Element()))))
@@ -206,7 +206,7 @@ func newHandlerFixture(t *testing.T, urlOf func(field string) string) *queryFixt
 	t.Helper()
 
 	f := newQueryFixture(t)
-	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 	f.metadata = func(metadata *EntityDescriptor) {
 		descriptor := &metadata.SPSSODescriptors[0]

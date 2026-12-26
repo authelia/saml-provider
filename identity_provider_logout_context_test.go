@@ -37,8 +37,8 @@ func TestLogoutRequestsAreIssuedInTheContextOfEachParticipant(t *testing.T) {
 
 		require.NotNil(t, f.provider.result)
 		assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
-			f.a.MetadataURL.String(): LogoutOutcomeSuccess,
-			f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+			spConfig(f.a).MetadataURL.String(): LogoutOutcomeSuccess,
+			spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 		})
 
 		for _, participant := range f.provider.result.Participants {
@@ -76,7 +76,7 @@ func TestLogoutRequestsAreIssuedInTheContextOfEachParticipant(t *testing.T) {
 
 		require.NotNil(t, f.provider.result)
 		assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
-			f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+			spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 		})
 	})
 
@@ -85,7 +85,7 @@ func TestLogoutRequestsAreIssuedInTheContextOfEachParticipant(t *testing.T) {
 		server, recorder := soapLogoutSP(t, f.b, nil)
 		idpConfig(&f.test.IDP).HTTPClient = server.Client()
 
-		state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+		state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], spConfig(f.a).MetadataURL.String())
 		f.test.IDP.backChannelLogout(httptest.NewRequest(http.MethodGet, "/logout", nil), state)
 
 		received := recorder.Received()
@@ -124,7 +124,7 @@ func TestLogoutResponseToTheOriginOfAnotherIdentityIsStillSent(t *testing.T) {
 	location := sentLogoutRequest(t, w)
 
 	idpConfig(&f.test.IDP).LogoutContext = func(ctx context.Context, serviceProviderEntityID, identityProviderEntityID string) context.Context {
-		if serviceProviderEntityID == f.a.MetadataURL.String() {
+		if serviceProviderEntityID == spConfig(f.a).MetadataURL.String() {
 			return ctx
 		}
 
@@ -150,7 +150,7 @@ func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
 
 		w := f.startLogout(t)
 		location := sentLogoutRequest(t, w)
-		assert.Equal(t, location.Host, f.b.SloURL.Host)
+		assert.Equal(t, location.Host, spConfig(f.b).SloURL.Host)
 		assert.Equal(t, sentLogoutRequestIssuer(t, location), f.test.Config().MetadataURL.String())
 
 		w = serveSLO(f.test, respondAsSP(t, f.b, location))
@@ -158,8 +158,8 @@ func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
 
 		require.NotNil(t, f.provider.result)
 		assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
-			f.a.MetadataURL.String(): LogoutOutcomeSkipped,
-			f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+			spConfig(f.a).MetadataURL.String(): LogoutOutcomeSkipped,
+			spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 		})
 		assert.Contains(t, f.provider.result.Participants[0].Reason, logoutIdentityA)
 	})
@@ -175,8 +175,8 @@ func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
 
 		require.NotNil(t, f.provider.result)
 		assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
-			f.a.MetadataURL.String(): LogoutOutcomeSkipped,
-			f.b.MetadataURL.String(): LogoutOutcomeSkipped,
+			spConfig(f.a).MetadataURL.String(): LogoutOutcomeSkipped,
+			spConfig(f.b).MetadataURL.String(): LogoutOutcomeSkipped,
 		})
 	})
 
@@ -185,7 +185,7 @@ func TestLogoutSkipsAParticipantOfAnotherIdentity(t *testing.T) {
 		server, recorder := soapLogoutSP(t, f.b, nil)
 		idpConfig(&f.test.IDP).HTTPClient = server.Client()
 
-		state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+		state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], spConfig(f.a).MetadataURL.String())
 		f.test.IDP.backChannelLogout(httptest.NewRequest(http.MethodGet, "/logout", nil), state)
 
 		assert.Len(t, recorder.Received(), 0)
@@ -211,7 +211,7 @@ func TestLogoutResponseIsValidatedInTheContextOfItsParticipant(t *testing.T) {
 	location := sentLogoutRequest(t, f.startLogout(t))
 
 	idpConfig(&f.test.IDP).LogoutContext = func(ctx context.Context, serviceProviderEntityID, identityProviderEntityID string) context.Context {
-		if serviceProviderEntityID == f.a.MetadataURL.String() {
+		if serviceProviderEntityID == spConfig(f.a).MetadataURL.String() {
 			return ctx
 		}
 
@@ -221,7 +221,7 @@ func TestLogoutResponseIsValidatedInTheContextOfItsParticipant(t *testing.T) {
 	w := serveSLO(f.test, respondAsSP(t, f.a, location))
 
 	location = sentLogoutRequest(t, w)
-	assert.Equal(t, location.Host, f.b.SloURL.Host)
+	assert.Equal(t, location.Host, spConfig(f.b).SloURL.Host)
 
 	saved, err := f.provider.LoadLogoutState(context.Background(), location.Query().Get("RelayState"))
 	require.NoError(t, err)
@@ -325,13 +325,13 @@ func TestParallelLogoutPolicyAndRefusedParticipantsUseTheContextOfEachParticipan
 	idpConfig(&f.test.IDP).ParallelLogoutPolicy = func(ctx context.Context, participant *LogoutParticipant, _ *EntityDescriptor) bool {
 		asked[participant.ServiceProviderEntityID] = ctx.Value(logoutIdentityKey{})
 
-		return participant.ServiceProviderEntityID != f.b.MetadataURL.String()
+		return participant.ServiceProviderEntityID != spConfig(f.b).MetadataURL.String()
 	}
 
 	f.startLogout(t)
 	assert.Equal(t, map[string]any{
-		f.a.MetadataURL.String(): logoutIdentityA,
-		f.b.MetadataURL.String(): logoutIdentityB,
+		spConfig(f.a).MetadataURL.String(): logoutIdentityA,
+		spConfig(f.b).MetadataURL.String(): logoutIdentityB,
 	}, asked)
 
 	require.Len(t, handler.logouts, 1)
@@ -352,8 +352,8 @@ func TestParallelLogoutPolicyAndRefusedParticipantsUseTheContextOfEachParticipan
 
 	require.NotNil(t, f.provider.result)
 	assert.Equal(t, map[string]LogoutOutcome{
-		f.a.MetadataURL.String(): LogoutOutcomeSuccess,
-		f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+		spConfig(f.a).MetadataURL.String(): LogoutOutcomeSuccess,
+		spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 	}, participantOutcomes(f.provider.result.Participants))
 }
 
@@ -375,7 +375,7 @@ func TestParallelLogoutPolicyIsTheOneOfTheContextOfEachParticipant(t *testing.T)
 
 func TestMessageFormWriterWritesTheLogoutRequestInTheContextOfTheParticipant(t *testing.T) {
 	f := newLogoutIdentityFixture(t, true)
-	f.a.LogoutBindings = []string{HTTPPostBinding}
+	spConfig(f.a).LogoutBindings = []string{HTTPPostBinding}
 
 	var (
 		identities []any

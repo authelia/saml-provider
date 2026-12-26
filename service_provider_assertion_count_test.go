@@ -22,7 +22,7 @@ import (
 func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 	sp, decryptions := countingSP(t)
 	plaintext := []byte(`<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-a" Version="2.0"/>`)
-	encrypted := encryptedAssertionTo(t, sp.Certificate, plaintext)
+	encrypted := encryptedAssertionTo(t, spConfig(sp).Certificate, plaintext)
 
 	for _, tc := range []struct {
 		name    string
@@ -37,7 +37,7 @@ func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			decryptions.Store(0)
 
-			_, err := sp.ParseXMLResponse(unsignedResponseWith(t, sp, tc.content...), []string{"id-1"}, sp.AcsURL)
+			_, err := sp.ParseXMLResponse(context.Background(), unsignedResponseWith(t, sp, tc.content...), []string{"id-1"}, spConfig(sp).AcsURL)
 			require.Error(t, err)
 			assert.EqualError(t, privateError(err), unsignedResponseAssertionsError+tc.count)
 			assert.Equal(t, int32(0), decryptions.Load())
@@ -47,7 +47,7 @@ func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 	t.Run("one encrypted assertion", func(t *testing.T) {
 		decryptions.Store(0)
 
-		_, err := sp.ParseXMLResponse(unsignedResponseWith(t, sp, encrypted), []string{"id-1"}, sp.AcsURL)
+		_, err := sp.ParseXMLResponse(context.Background(), unsignedResponseWith(t, sp, encrypted), []string{"id-1"}, spConfig(sp).AcsURL)
 		require.Error(t, err)
 		assert.NotContains(t, privateError(err).Error(), unsignedResponseAssertionsError)
 		assert.Positive(t, decryptions.Load())
@@ -56,9 +56,9 @@ func TestSPRefusesUnsignedResponseWithAssertionsBeforeDecryption(t *testing.T) {
 
 func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	descriptor := &metadata.SPSSODescriptors[0]
 	descriptor.KeyDescriptors = nil
 	req := &IdpAuthnRequest{
@@ -70,7 +70,7 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
 	}
 	req.Request.ID = "id-request"
-	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
+	req.Request.Issuer = &Issuer{Value: spConfig(&test.SP).MetadataURL.String()}
 
 	assertionEls := make([]*etree.Element, 0, 2)
 
@@ -106,7 +106,7 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	body, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
-	assertion, err := test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 	assert.Equal(t, assertionEls[0].SelectAttrValue("ID", ""), assertion.ID)
 	assert.NotEqual(t, assertionEls[1].SelectAttrValue("ID", ""), assertion.ID)
@@ -122,7 +122,7 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 	body, err = unsigned.WriteToBytes()
 	require.NoError(t, err)
 
-	_, err = test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.Error(t, err)
 	assert.EqualError(t, privateError(err), unsignedResponseAssertionsError+"2")
 }
@@ -144,15 +144,16 @@ func countingSP(t *testing.T) (*ServiceProvider, *atomic.Int32) {
 
 	test := NewServiceProviderTest(t)
 	decryptions := &atomic.Int32{}
-	sp := &ServiceProvider{
+	sp := &ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         countingKey{PrivateKey: test.Key, decryptions: decryptions},
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
+	}}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(sp).IDPMetadata))
 
 	return sp, decryptions
 }

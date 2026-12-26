@@ -40,7 +40,7 @@ func TestServeSOAPLogoutSuccess(t *testing.T) {
 	assertLogoutStatus(t, response, StatusSuccess, "")
 
 	require.Len(t, provider.lookups, 1)
-	assert.Equal(t, provider.lookups[0].ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
+	assert.Equal(t, provider.lookups[0].ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 	assert.Len(t, provider.terminated, 1)
 }
 
@@ -64,8 +64,8 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 		{
 			name: "unsigned",
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
-				unsigned := test.SP
-				unsigned.SignatureMethod, unsigned.Key = "", nil
+				unsigned := *cloneSP(&test.SP)
+				spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 
 				return soapLogoutRequest(t, &unsigned, nil)
 			},
@@ -76,7 +76,7 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				b := soapLogoutServiceProviderB(t, test)
 
-				return soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) { request.Issuer.Value = b.MetadataURL.String() })
+				return soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) { request.Issuer.Value = spConfig(b).MetadataURL.String() })
 			},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -148,7 +148,7 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 		{
 			name: "not a LogoutRequest",
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
-				request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+				request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 				require.NoError(t, err)
 
 				return soapLogoutPost(soapLogoutEnvelope(t, request.Element())), request.ID
@@ -258,8 +258,8 @@ func TestServeSOAPLogoutInheritedNamespacePrefix(t *testing.T) {
 
 	t.Run("unsigned", func(t *testing.T) {
 		test, provider := soapLogoutTestIDP(t)
-		unsigned := test.SP
-		unsigned.SignatureMethod, unsigned.Key = "", nil
+		unsigned := *cloneSP(&test.SP)
+		spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 		el, id := soapLogoutRequestElement(t, &unsigned, nil)
 
 		response := soapLogoutResponse(t, serveSOAPLogout(test, soapLogoutInheritedNamespaces(t, el)))
@@ -413,17 +413,17 @@ func soapLogoutTestIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProvi
 func soapLogoutRequestElement(t *testing.T, sp *ServiceProvider, mutate func(*LogoutRequest)) (*etree.Element, string) {
 	t.Helper()
 
-	unsigned := *sp
-	unsigned.SignatureMethod, unsigned.Key = "", nil
-	request, err := unsigned.MakeLogoutRequest(soapLogoutTestURL, "alice")
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
+	request, err := unsigned.MakeLogoutRequest(context.Background(), soapLogoutTestURL, "alice")
 	require.NoError(t, err)
 
 	if mutate != nil {
 		mutate(request)
 	}
 
-	if sp.SignatureMethod != "" {
-		require.NoError(t, sp.SignLogoutRequest(request))
+	if spConfig(sp).SignatureMethod != "" {
+		require.NoError(t, sp.SignLogoutRequest(context.Background(), request))
 	}
 
 	return request.Element(), request.ID
@@ -524,18 +524,18 @@ func assertLogoutStatus(t *testing.T, response *LogoutResponse, top, second stri
 func soapLogoutServiceProviderB(t *testing.T, test *IdentityProviderTest) *ServiceProvider {
 	t.Helper()
 
-	b := test.SP
-	b.MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
-	b.AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
-	b.Key, b.Certificate = propagationServiceProviderKey(t)
+	b := *cloneSP(&test.SP)
+	spConfig(&b).MetadataURL = mustParseURL("https://sp-b.example.com/saml2/metadata")
+	spConfig(&b).AcsURL = mustParseURL("https://sp-b.example.com/saml2/acs")
+	spConfig(&b).Key, spConfig(&b).Certificate = propagationServiceProviderKey(t)
 
 	a := &test.SP
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range []*ServiceProvider{a, &b} {
-				if serviceProviderID == sp.MetadataURL.String() {
-					return sp.Metadata(), nil
+				if serviceProviderID == spConfig(sp).MetadataURL.String() {
+					return sp.Metadata(context.Background()), nil
 				}
 			}
 

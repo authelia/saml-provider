@@ -39,7 +39,7 @@ func TestSignedMessagesWithLineBreaksVerifyOnceParsed(t *testing.T) {
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(normalizedByXMLParser(message)))
 
-			certificates := certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate, test.SP.Certificate})
+			certificates := certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate, spConfig(&test.SP).Certificate})
 
 			verified, err := verifyEnvelopedSignature(doc.Root(), certificates, anySignaturePolicy)
 			require.NoError(t, err)
@@ -80,7 +80,7 @@ func TestServiceProviderReadsLineBreaksOfAnAttribute(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, encrypted, strings.Contains(string(message), "EncryptedAssertion"))
 
-			assertion, err := test.SP.ParseXMLResponse(message, []string{"id-request"}, test.SP.AcsURL)
+			assertion, err := test.SP.ParseXMLResponse(context.Background(), message, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, privateError(err))
 
 			require.Len(t, assertion.AttributeStatements, 1)
@@ -112,7 +112,7 @@ func TestSOAPMessageWithLineBreaksIsVerifiedAsItWasSent(t *testing.T) {
 	parsed := etree.NewDocument()
 	require.NoError(t, parsed.ReadFromString(normalizedByXMLParser(string(message))))
 
-	_, err = verifyEnvelopedSignature(parsed.Root(), certificateVerificationKeys([]*x509.Certificate{test.SP.Certificate}), anySignaturePolicy)
+	_, err = verifyEnvelopedSignature(parsed.Root(), certificateVerificationKeys([]*x509.Certificate{spConfig(&test.SP).Certificate}), anySignaturePolicy)
 	assert.NoError(t, err)
 }
 
@@ -120,7 +120,7 @@ func TestRedirectBindingKeepsLineBreaks(t *testing.T) {
 	test := lineBreakIDP(t)
 	request := lineBreakLogoutRequest(t, test)
 
-	u, err := request.Redirect("relay", &test.SP)
+	u, err := request.Redirect(context.Background(), "relay", &test.SP)
 	require.NoError(t, err)
 
 	compressed, err := base64.StdEncoding.DecodeString(u.Query().Get("SAMLRequest"))
@@ -136,7 +136,7 @@ func TestRedirectBindingKeepsLineBreaks(t *testing.T) {
 
 func TestAssertionURIKeepsLineBreaks(t *testing.T) {
 	f := newURIFixture(t)
-	stored := f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	stored := f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 	stored.CreateElement("saml:Advice").SetText(lineBreakText)
 
 	w := f.get("ID=" + queryTestStoredAssertionID)
@@ -166,9 +166,9 @@ func lineBreakIDP(t *testing.T) *IdentityProviderTest {
 	test := NewIdentityProviderTest(t, applyKey)
 	holdCertificatesToValidity(test)
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 	return test
 }
@@ -176,7 +176,7 @@ func lineBreakIDP(t *testing.T) *IdentityProviderTest {
 func lineBreakAuthnRequest(t *testing.T, test *IdentityProviderTest, encrypted bool) *IdpAuthnRequest {
 	t.Helper()
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	descriptor := &metadata.SPSSODescriptors[0]
 
 	if !encrypted {
@@ -194,7 +194,7 @@ func lineBreakAuthnRequest(t *testing.T, test *IdentityProviderTest, encrypted b
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
 	}
 	req.Request.ID = "id-request"
-	req.Request.Issuer = &Issuer{Value: test.SP.MetadataURL.String()}
+	req.Request.Issuer = &Issuer{Value: spConfig(&test.SP).MetadataURL.String()}
 
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 
@@ -211,15 +211,15 @@ func lineBreakAuthnRequest(t *testing.T, test *IdentityProviderTest, encrypted b
 func lineBreakLogoutRequest(t *testing.T, test *IdentityProviderTest) *LogoutRequest {
 	t.Helper()
 
-	unsigned := test.SP
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
-	request, err := unsigned.MakeLogoutRequest("https://idp.example.com/slo", lineBreakText)
+	request, err := unsigned.MakeLogoutRequest(context.Background(), "https://idp.example.com/slo", lineBreakText)
 	require.NoError(t, err)
 
 	request.Extensions = lineBreakExtensions()
-	require.NoError(t, test.SP.SignLogoutRequest(request))
+	require.NoError(t, test.SP.SignLogoutRequest(context.Background(), request))
 
 	return request
 }

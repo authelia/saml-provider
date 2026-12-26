@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"net/url"
 	"testing"
 
@@ -22,23 +23,23 @@ func TestServiceProviderSignsAuthnRequest(t *testing.T) {
 	}{
 		// SAMLCore §3.4.1.
 		{name: "ShouldSignByDefault", have: func(sp *ServiceProvider) {}, expected: dsig.RSASHA256SignatureMethod},
-		{name: "ShouldSignWithSignatureMethod", have: func(sp *ServiceProvider) { sp.SignatureMethod = dsig.RSASHA512SignatureMethod }, expected: dsig.RSASHA512SignatureMethod},
-		{name: "ShouldNotSignWhenOptedOut", have: func(sp *ServiceProvider) { sp.SendUnsignedAuthnRequests = true }},
+		{name: "ShouldSignWithSignatureMethod", have: func(sp *ServiceProvider) { spConfig(sp).SignatureMethod = dsig.RSASHA512SignatureMethod }, expected: dsig.RSASHA512SignatureMethod},
+		{name: "ShouldNotSignWhenOptedOut", have: func(sp *ServiceProvider) { spConfig(sp).SendUnsignedAuthnRequests = true }},
 		{name: "ShouldNotSignWhenOptedOutWithSignatureMethod", have: func(sp *ServiceProvider) {
-			sp.SendUnsignedAuthnRequests, sp.SignatureMethod = true, dsig.RSASHA256SignatureMethod
+			spConfig(sp).SendUnsignedAuthnRequests, spConfig(sp).SignatureMethod = true, dsig.RSASHA256SignatureMethod
 		}},
-		{name: "ShouldNotSignWithoutKey", have: func(sp *ServiceProvider) { sp.Key = nil }},
+		{name: "ShouldNotSignWithoutKey", have: func(sp *ServiceProvider) { spConfig(sp).Key = nil }},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			sp := NewIdentityProviderTest(t, applyKey).SP
-			sp.SendUnsignedAuthnRequests = false
+			spConfig(&sp).SendUnsignedAuthnRequests = false
 			tc.have(&sp)
 
-			assert.Equal(t, tc.expected != "", *sp.Metadata().SPSSODescriptors[0].AuthnRequestsSigned)
+			assert.Equal(t, tc.expected != "", *sp.Metadata(context.Background()).SPSSODescriptors[0].AuthnRequestsSigned)
 
-			request, err := sp.MakeAuthenticationRequest("https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
 			require.NoError(t, err)
 
 			if tc.expected == "" {
@@ -48,11 +49,11 @@ func TestServiceProviderSignsAuthnRequest(t *testing.T) {
 				assert.Equal(t, tc.expected, request.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
 			}
 
-			location, err := request.Redirect("", &sp)
+			location, err := request.Redirect(context.Background(), "", &sp)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, location.Query().Get("SigAlg"))
 
-			form, err := request.PostSimpleSign("", "", &sp)
+			form, err := request.PostSimpleSign(context.Background(), "", "", &sp)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, simpleSignFields(form).Get("SigAlg"))
 		})

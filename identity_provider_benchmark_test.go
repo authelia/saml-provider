@@ -101,17 +101,18 @@ func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 		SSOURL:                mustParseURL(signatureTestSSOURL),
 	}}
 
-	sp := &ServiceProvider{
+	sp := &ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: idp.Metadata(context.Background()),
+	}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
 		Key:             spKey,
 		Certificate:     spCertificate,
 		MetadataURL:     mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:          mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata:     idp.Metadata(context.Background()),
 		SignatureMethod: dsig.RSASHA256SignatureMethod,
-	}
+	}}
 
-	metadata := sp.Metadata()
+	metadata := sp.Metadata(context.Background())
 
 	idpStore(idp).ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
@@ -129,13 +130,13 @@ func benchmarkIDP(b *testing.B) (*IdentityProvider, *ServiceProvider) {
 func benchmarkSignedRequest(b *testing.B, sp *ServiceProvider) string {
 	b.Helper()
 
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(b, err)
-	require.NoError(b, sp.SignAuthnRequest(request))
+	require.NoError(b, sp.SignAuthnRequest(context.Background(), request))
 
 	root := request.Element()
 

@@ -25,7 +25,7 @@ import (
 func TestSPResolvesAnArtifactAtTheEndpointOfItsIndex(t *testing.T) {
 	sp, transport := artifactSP(t)
 
-	_, err := resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 7, 1))
+	_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 7, 1))
 	require.ErrorContains(t, privateError(err), "request recorded")
 	require.Len(t, transport.requests, 1)
 
@@ -41,7 +41,7 @@ func TestSPResolvesAnArtifactAtTheEndpointOfItsIndex(t *testing.T) {
 	resolve := doc.FindElement("./Envelope/Body/ArtifactResolve")
 	require.NotNil(t, resolve)
 	assert.Equal(t, "https://idp.example.com/seven", resolve.SelectAttrValue("Destination", ""))
-	assert.Equal(t, artifactFor(sp.IDPMetadata, 7, 1), resolve.FindElement("./Artifact").Text())
+	assert.Equal(t, artifactFor(spStore(sp).IDPMetadata, 7, 1), resolve.FindElement("./Artifact").Text())
 }
 
 func TestSPRefusesAnArtifactWithoutContactingTheIDP(t *testing.T) {
@@ -56,7 +56,7 @@ func TestSPRefusesAnArtifactWithoutContactingTheIDP(t *testing.T) {
 			func(*ServiceProvider) string { return "</samlp:Artifact><samlp:Artifact>forged" }, "44 bytes of base64",
 		},
 		"another type": {
-			func(sp *ServiceProvider) string { return "AAEA" + artifactFor(sp.IDPMetadata, 0, 1)[4:] }, "type 0x0004",
+			func(sp *ServiceProvider) string { return "AAEA" + artifactFor(spStore(sp).IDPMetadata, 0, 1)[4:] }, "type 0x0004",
 		},
 		"another issuer": {
 			func(*ServiceProvider) string {
@@ -64,22 +64,22 @@ func TestSPRefusesAnArtifactWithoutContactingTheIDP(t *testing.T) {
 			}, "SourceID",
 		},
 		"unknown index": {
-			func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 1, 1) }, "index 1",
+			func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 1, 1) }, "index 1",
 		},
 		"endpoint of another binding": {
-			func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 3, 1) }, "index 3",
+			func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 3, 1) }, "index 3",
 		},
 		"plain http endpoint": {
-			func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 4, 1) }, "not https",
+			func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 4, 1) }, "not https",
 		},
 		"endpoint without a location": {
-			func(sp *ServiceProvider) string { return artifactFor(sp.IDPMetadata, 5, 1) }, "not https",
+			func(sp *ServiceProvider) string { return artifactFor(spStore(sp).IDPMetadata, 5, 1) }, "not https",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sp, transport := artifactSP(t)
 			store := newRecordingReplayStore()
-			sp.ReplayStore = store
+			spStore(sp).ReplayStore = store
 
 			_, err := resolveArtifact(t, sp, tc.artifact(sp))
 			require.ErrorContains(t, privateError(err), tc.err)
@@ -105,10 +105,10 @@ func TestSPResolvesAnArtifactOverHTTP(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			sp, transport := artifactSP(t)
-			sp.AllowInsecureArtifactResolution = tc.allow
-			sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: tc.location}}
+			spConfig(sp).AllowInsecureArtifactResolution = tc.allow
+			spStore(sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{{Binding: SOAPBinding, Location: tc.location}}
 
-			_, err := resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 1))
+			_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
 			require.Error(t, err)
 			assert.Equal(t, tc.contacts, len(transport.requests) == 1)
 			assert.Equal(t, !tc.contacts, errors.Is(err, ErrInsecureEndpoint))
@@ -118,12 +118,12 @@ func TestSPResolvesAnArtifactOverHTTP(t *testing.T) {
 
 func TestSPAcceptsTheConfiguredArtifactSourceID(t *testing.T) {
 	sp, transport := artifactSP(t)
-	sp.IDPArtifactSourceID = &[20]byte{1, 2, 3}
+	spConfig(sp).IDPArtifactSourceID = &[20]byte{1, 2, 3}
 
-	_, err := resolveArtifact(t, sp, Artifact{SourceID: *sp.IDPArtifactSourceID}.String())
+	_, err := resolveArtifact(t, sp, Artifact{SourceID: *spConfig(sp).IDPArtifactSourceID}.String())
 	require.ErrorContains(t, privateError(err), "request recorded")
 
-	_, err = resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 1))
+	_, err = resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
 	require.ErrorContains(t, privateError(err), "SourceID")
 	assert.Len(t, transport.requests, 1)
 }
@@ -132,29 +132,29 @@ func TestSPResolvesAnArtifactOnce(t *testing.T) {
 	t.Run("after a failure, whatever its index", func(t *testing.T) {
 		sp, transport := artifactSP(t)
 
-		_, err := resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 1))
+		_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
 		require.ErrorContains(t, privateError(err), "request recorded")
 
 		for _, index := range []uint16{0, 7} {
-			_, err = resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, index, 1))
+			_, err = resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, index, 1))
 			require.ErrorIs(t, err, ErrReplayed)
 		}
 
 		assert.Len(t, transport.requests, 1)
 
-		_, err = resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 2))
+		_, err = resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 2))
 		require.ErrorContains(t, privateError(err), "request recorded")
 		assert.Len(t, transport.requests, 2)
 	})
 
 	t.Run("in the store that is set", func(t *testing.T) {
 		sp, _ := artifactSP(t)
-		sp.MaxIssueDelay, sp.MaxClockSkew = 10*time.Minute, time.Minute
+		spConfig(sp).MaxIssueDelay, spConfig(sp).MaxClockSkew = 10*time.Minute, time.Minute
 
 		store := newRecordingReplayStore()
-		sp.ReplayStore = store
+		spStore(sp).ReplayStore = store
 
-		_, err := resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 1))
+		_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
 		require.Error(t, err)
 		require.Equal(t, 1, store.calls())
 		assert.True(t, strings.HasPrefix(store.keys[0], "artifact:"), store.keys[0])
@@ -165,9 +165,9 @@ func TestSPResolvesAnArtifactOnce(t *testing.T) {
 		sp, transport := artifactSP(t)
 		store := newRecordingReplayStore()
 		store.err = errors.New("the store is down")
-		sp.ReplayStore = store
+		spStore(sp).ReplayStore = store
 
-		_, err := resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 1))
+		_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
 		require.ErrorIs(t, err, ErrServerError)
 		require.ErrorIs(t, err, store.err)
 		assert.Empty(t, transport.requests)
@@ -176,17 +176,17 @@ func TestSPResolvesAnArtifactOnce(t *testing.T) {
 
 func TestSPArtifactsDoNotFillTheReplayStoreOfAssertions(t *testing.T) {
 	sp, transport := artifactSP(t)
-	sp.defaultArtifactReplayStore = unsafe.Pointer(NewMemoryReplayStore(1))
-	sp.defaultReplayStore = unsafe.Pointer(NewMemoryReplayStore(1))
+	spStore(sp).defaultArtifactReplayStore = unsafe.Pointer(NewMemoryReplayStore(1))
+	spStore(sp).defaultReplayStore = unsafe.Pointer(NewMemoryReplayStore(1))
 
-	_, err := resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 1))
+	_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
 	require.ErrorContains(t, privateError(err), "request recorded")
 
-	_, err = resolveArtifact(t, sp, artifactFor(sp.IDPMetadata, 0, 2))
+	_, err = resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 2))
 	require.ErrorIs(t, err, ErrReplayStoreFull)
 	assert.Len(t, transport.requests, 1)
 
-	assert.NoError(t, sp.replayStore().Consume(t.Context(), "assertion:1", testNow().Add(time.Minute)))
+	assert.NoError(t, sp.replayStore(context.Background()).Consume(t.Context(), "assertion:1", testNow().Add(time.Minute)))
 }
 
 func TestSPSignsAnArtifactResolve(t *testing.T) {
@@ -201,14 +201,14 @@ func TestSPSignsAnArtifactResolve(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			sp, _ := artifactSP(t)
-			sp.SignatureMethod = tc.method
-			sp.SendUnsignedAuthnRequests = false
+			spConfig(sp).SignatureMethod = tc.method
+			spConfig(sp).SendUnsignedAuthnRequests = false
 
 			if !tc.keyed {
-				sp.Key = nil
+				spConfig(sp).Key = nil
 			}
 
-			resolve, err := sp.MakeArtifactResolveRequest("https://idp.example.com/zero", artifactFor(sp.IDPMetadata, 0, 1))
+			resolve, err := sp.MakeArtifactResolveRequest(context.Background(), "https://idp.example.com/zero", artifactFor(spStore(sp).IDPMetadata, 0, 1))
 			require.NoError(t, err)
 			assert.Equal(t, "https://idp.example.com/zero", resolve.Destination)
 
@@ -226,11 +226,11 @@ func TestSPSignsAnArtifactResolve(t *testing.T) {
 
 func TestSPWithoutSignatureMethodResolvesAnArtifactEndToEnd(t *testing.T) {
 	test, logs := artifactTestIDP(t)
-	signed := test.SP
-	test.SP.SignatureMethod = ""
-	test.SP.SendUnsignedAuthnRequests = true
+	signed := *cloneSP(&test.SP)
+	spConfig(&test.SP).SignatureMethod = ""
+	spConfig(&test.SP).SendUnsignedAuthnRequests = true
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	require.False(t, *metadata.SPSSODescriptors[0].AuthnRequestsSigned)
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
@@ -238,7 +238,7 @@ func TestSPWithoutSignatureMethodResolvesAnArtifactEndToEnd(t *testing.T) {
 	}}
 	artifact, id := issueTestArtifact(t, test, &signed)
 
-	test.SP.HTTPClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+	spConfig(&test.SP).HTTPClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		test.IDP.ServeArtifactResolution(w, req)
 
@@ -278,7 +278,7 @@ func TestSPChecksTheEnvelopeOfAnArtifactResponse(t *testing.T) {
 
 			envelope = strings.Replace(envelope, "</soapenv:Body>", tc.body+"</soapenv:Body>", 1)
 
-			assertion, err := test.SP.ParseXMLArtifactResponse([]byte(envelope), []string{id}, resolveID, test.SP.AcsURL)
+			assertion, err := test.SP.ParseXMLArtifactResponse(context.Background(), []byte(envelope), []string{id}, resolveID, spConfig(&test.SP).AcsURL)
 			if tc.err != "" {
 				require.ErrorContains(t, privateError(err), tc.err)
 				assert.Nil(t, assertion)
@@ -296,8 +296,8 @@ func artifactSP(t *testing.T) (*ServiceProvider, *recordingTransport) {
 
 	sp, _ := artifactRequestTo(t, "https://idp.example.com/zero")
 	transport := &recordingTransport{}
-	sp.HTTPClient = &http.Client{Transport: transport}
-	sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{
+	spConfig(sp).HTTPClient = &http.Client{Transport: transport}
+	spStore(sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []IndexedEndpoint{
 		{Binding: SOAPBinding, Location: "https://idp.example.com/zero", Index: 0},
 		{Binding: HTTPPostBinding, Location: "https://idp.example.com/three", Index: 3},
 		{Binding: SOAPBinding, Location: "http://idp.example.com/four", Index: 4},
@@ -311,7 +311,7 @@ func artifactSP(t *testing.T) (*ServiceProvider, *recordingTransport) {
 func resolveArtifact(t *testing.T, sp *ServiceProvider, artifact string, requestIDs ...string) (*Assertion, error) {
 	t.Helper()
 
-	r := httptest.NewRequest(http.MethodGet, sp.AcsURL.String()+"?"+url.Values{"SAMLart": {artifact}}.Encode(), nil)
+	r := httptest.NewRequest(http.MethodGet, spConfig(sp).AcsURL.String()+"?"+url.Values{"SAMLart": {artifact}}.Encode(), nil)
 	require.NoError(t, r.ParseForm())
 
 	return sp.ParseResponse(r, requestIDs)

@@ -35,7 +35,7 @@ func TestServeIDPInitiatedRecordsSessionParticipant(t *testing.T) {
 	test, provider, capture := newParticipantTest(t, session)
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 	assert.Equal(t, w.Code, http.StatusOK)
 	assertSuccessStatus(t, w)
 	assertParticipantRecorded(t, test, provider, capture, session)
@@ -231,7 +231,7 @@ func newParticipantTest(t *testing.T, session *Session) (*IdentityProviderTest, 
 func serveParticipantSSO(t *testing.T, test *IdentityProviderTest, policy *NameIDPolicy) *httptest.ResponseRecorder {
 	t.Helper()
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	request.NameIDPolicy = policy
@@ -258,7 +258,7 @@ func assertParticipantRecorded(t *testing.T, test *IdentityProviderTest, provide
 
 	call := provider.added[0]
 	assert.True(t, call.session == session)
-	assert.Equal(t, call.participant.ServiceProviderEntityID, test.SP.MetadataURL.String())
+	assert.Equal(t, call.participant.ServiceProviderEntityID, spConfig(&test.SP).MetadataURL.String())
 	assert.Equal(t, call.participant.NameID.Value, capture.assertion.Subject.NameID.Value)
 	assert.True(t, call.participant.NameID.Value != "")
 	assert.Equal(t, call.participant.SessionIndex, session.Index)

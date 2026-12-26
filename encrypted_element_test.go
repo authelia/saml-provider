@@ -516,7 +516,7 @@ func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
 	require.Equal(t, 0, len(plaintext)%16, "the last block must hold only padding")
 
 	key, cert := negotiationKey()
-	sp := &ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}
+	sp := &ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}}
 
 	for _, tc := range []struct {
 		name      string
@@ -546,17 +546,17 @@ func TestElementDecrypterCBCFailuresAreIndistinguishable(t *testing.T) {
 			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
 			assert.EqualError(t, err, "xmlenc: decryption failed")
 
-			nameID, err = sp.DecryptNameID(encryptedID)
+			nameID, err = sp.DecryptNameID(context.Background(), encryptedID)
 			assert.Nil(t, nameID)
 			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
 			assert.EqualError(t, err, "xmlenc: decryption failed")
 
-			assertion, err := sp.parseEncryptedAssertion(encryptedAssertion, nil, testNow(), signatureRequired, true)
+			assertion, err := sp.parseEncryptedAssertion(context.Background(), encryptedAssertion, nil, testNow(), signatureRequired, true)
 			assert.Nil(t, assertion)
 			assert.ErrorIs(t, err, xmlenc.ErrDecryptionFailed)
 			assert.EqualError(t, err, "failed to decrypt EncryptedAssertion: xmlenc: decryption failed")
 
-			assertion, err = sp.parseEncryptedAssertion(encryptedAssertion, nil, testNow(), signatureRequired, false)
+			assertion, err = sp.parseEncryptedAssertion(context.Background(), encryptedAssertion, nil, testNow(), signatureRequired, false)
 			assert.Nil(t, assertion)
 			assert.ErrorContains(t, err, "not covered by a verified signature")
 		})
@@ -578,7 +578,7 @@ func TestElementDecrypterCBCFailuresIgnoreForeignElements(t *testing.T) {
 	}
 
 	key, cert := negotiationKey()
-	sp := &ServiceProvider{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}
+	sp := &ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: key, Certificate: cert, EntityID: encryptedElementRecipient}}
 
 	for _, tag := range []string{"EncryptedData", "EncryptionMethod"} {
 		for name, plaintext := range map[string]string{
@@ -601,7 +601,7 @@ func TestElementDecrypterCBCFailuresIgnoreForeignElements(t *testing.T) {
 				_, err := testElementDecrypter().decryptNameID(el)
 				assert.EqualError(t, err, "xmlenc: decryption failed")
 
-				_, err = sp.DecryptNameID(el)
+				_, err = sp.DecryptNameID(context.Background(), el)
 				assert.EqualError(t, err, "xmlenc: decryption failed")
 			})
 		}

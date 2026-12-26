@@ -21,7 +21,7 @@ func TestParallelLogoutSendsEveryRequestAtOnce(t *testing.T) {
 	for _, binding := range []string{HTTPRedirectBinding, HTTPPostBinding} {
 		t.Run(binding, func(t *testing.T) {
 			f, handler := newParallelLogoutFixture(t)
-			f.b.LogoutBindings = []string{binding}
+			spConfig(f.b).LogoutBindings = []string{binding}
 
 			w := f.startLogout(t)
 			assert.Equal(t, w.Code, http.StatusOK)
@@ -34,17 +34,17 @@ func TestParallelLogoutSendsEveryRequestAtOnce(t *testing.T) {
 			require.Len(t, logout.Requests, 2)
 
 			a, b := logout.Requests[0], logout.Requests[1]
-			assert.Equal(t, a.ServiceProviderEntityID, f.a.MetadataURL.String())
+			assert.Equal(t, a.ServiceProviderEntityID, spConfig(f.a).MetadataURL.String())
 			assert.Equal(t, a.Binding, HTTPRedirectBinding)
 			assert.NotEmpty(t, a.URL)
 			assert.Nil(t, a.Form)
-			assert.Equal(t, b.ServiceProviderEntityID, f.b.MetadataURL.String())
+			assert.Equal(t, b.ServiceProviderEntityID, spConfig(f.b).MetadataURL.String())
 			assert.Equal(t, b.Binding, binding)
 
 			if binding == HTTPPostBinding {
 				require.NotNil(t, b.Form)
 				assert.Empty(t, b.URL)
-				assert.Equal(t, b.Form.URL, f.b.SloURL.String())
+				assert.Equal(t, b.Form.URL, spConfig(f.b).SloURL.String())
 				assert.Equal(t, b.Form.RelayState, logout.StateID)
 			}
 
@@ -64,10 +64,10 @@ func TestParallelLogoutSendsEveryRequestAtOnce(t *testing.T) {
 			assert.Equal(t, w.Code, http.StatusAccepted)
 
 			require.Len(t, handler.frames, 2)
-			assert.Equal(t, handler.frames[0].Participant.ServiceProviderEntityID, f.b.MetadataURL.String())
+			assert.Equal(t, handler.frames[0].Participant.ServiceProviderEntityID, spConfig(f.b).MetadataURL.String())
 			assert.Equal(t, handler.frames[0].Participant.Outcome, LogoutOutcomeSuccess)
 			assert.Equal(t, handler.frames[0].Pending, 1)
-			assert.Equal(t, handler.frames[1].Participant.ServiceProviderEntityID, f.a.MetadataURL.String())
+			assert.Equal(t, handler.frames[1].Participant.ServiceProviderEntityID, spConfig(f.a).MetadataURL.String())
 			assert.Equal(t, handler.frames[1].Pending, 0)
 			assert.Equal(t, handler.frames[1].StateID, logout.StateID)
 			assert.Nil(t, f.provider.result)
@@ -79,8 +79,8 @@ func TestParallelLogoutSendsEveryRequestAtOnce(t *testing.T) {
 			require.NotNil(t, f.provider.result)
 			assert.False(t, f.provider.result.Partial())
 			assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
-				f.a.MetadataURL.String(): LogoutOutcomeSuccess,
-				f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+				spConfig(f.a).MetadataURL.String(): LogoutOutcomeSuccess,
+				spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 			})
 			assert.Len(t, f.provider.states, 0)
 		})
@@ -137,8 +137,8 @@ func TestParallelLogoutRecordsResponsesThatSaveAtTheSameTime(t *testing.T) {
 
 	state := f.provider.states[logout.StateID]
 	assert.Equal(t, participantOutcomes(state.Participants), map[string]LogoutOutcome{
-		f.a.MetadataURL.String(): LogoutOutcomeSuccess,
-		f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+		spConfig(f.a).MetadataURL.String(): LogoutOutcomeSuccess,
+		spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 	})
 	assert.Equal(t, state.Revision, stale.Revision+2)
 }
@@ -233,7 +233,7 @@ func TestParallelLogoutStartedByAServiceProvider(t *testing.T) {
 
 	logout := handler.logouts[0]
 	require.Len(t, logout.Requests, 1)
-	assert.Equal(t, logout.Requests[0].ServiceProviderEntityID, f.b.MetadataURL.String())
+	assert.Equal(t, logout.Requests[0].ServiceProviderEntityID, spConfig(f.b).MetadataURL.String())
 
 	w = serveSLO(f.test, respondAsSP(t, f.b, parallelLogoutLocation(t, logout.Requests[0])))
 	assert.Equal(t, w.Code, http.StatusAccepted)
@@ -242,11 +242,11 @@ func TestParallelLogoutStartedByAServiceProvider(t *testing.T) {
 	require.NoError(t, f.test.IDP.FinishParallelLogout(w, httptest.NewRequest(http.MethodGet, "/logout/done", nil), logout.StateID))
 
 	location, response := redirectedLogoutResponse(t, w)
-	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, f.a.SloURL.String())
+	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, spConfig(f.a).SloURL.String())
 	assert.Equal(t, response.InResponseTo, requestID)
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	assert.Nil(t, response.Status.StatusCode.StatusCode)
-	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{requestID}))
+	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(context.Background(), location, []string{requestID}))
 }
 
 func TestParallelLogoutWithoutFrontChannelParticipantsFinishesAtOnce(t *testing.T) {
@@ -311,22 +311,22 @@ func TestParallelLogoutPolicyVisitsRefusedParticipantsAfterTheFrames(t *testing.
 	f.test.Config().ParallelLogoutPolicy = func(_ context.Context, participant *LogoutParticipant, metadata *EntityDescriptor) bool {
 		calls = append(calls, asked{participant: *participant, metadata: metadata.EntityID})
 
-		return participant.ServiceProviderEntityID != f.b.MetadataURL.String()
+		return participant.ServiceProviderEntityID != spConfig(f.b).MetadataURL.String()
 	}
 
 	w := f.startLogout(t)
 	assert.Equal(t, http.StatusOK, w.Code)
 
 	require.Len(t, calls, 2)
-	assert.Equal(t, f.a.MetadataURL.String(), calls[0].metadata)
-	assert.Equal(t, f.a.MetadataURL.String(), calls[0].participant.ServiceProviderEntityID)
+	assert.Equal(t, spConfig(f.a).MetadataURL.String(), calls[0].metadata)
+	assert.Equal(t, spConfig(f.a).MetadataURL.String(), calls[0].participant.ServiceProviderEntityID)
 	assert.Equal(t, "alice", calls[0].participant.NameID.Value)
-	assert.Equal(t, f.b.MetadataURL.String(), calls[1].metadata)
+	assert.Equal(t, spConfig(f.b).MetadataURL.String(), calls[1].metadata)
 
 	require.Len(t, handler.logouts, 1)
 	logout := handler.logouts[0]
 	require.Len(t, logout.Requests, 1)
-	assert.Equal(t, f.a.MetadataURL.String(), logout.Requests[0].ServiceProviderEntityID)
+	assert.Equal(t, spConfig(f.a).MetadataURL.String(), logout.Requests[0].ServiceProviderEntityID)
 
 	state := f.provider.states[logout.StateID]
 	require.NotNil(t, state)
@@ -358,8 +358,8 @@ func TestParallelLogoutPolicyVisitsRefusedParticipantsAfterTheFrames(t *testing.
 	require.NotNil(t, f.provider.result)
 	assert.False(t, f.provider.result.Partial())
 	assert.Equal(t, map[string]LogoutOutcome{
-		f.a.MetadataURL.String(): LogoutOutcomeSuccess,
-		f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+		spConfig(f.a).MetadataURL.String(): LogoutOutcomeSuccess,
+		spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 	}, participantOutcomes(f.provider.result.Participants))
 	assert.Len(t, f.provider.states, 0)
 	assert.Equal(t, 1, f.provider.finished)
@@ -368,7 +368,7 @@ func TestParallelLogoutPolicyVisitsRefusedParticipantsAfterTheFrames(t *testing.
 func TestParallelLogoutPolicyFailsOnlyTheFramesThatDidNotAnswer(t *testing.T) {
 	f, handler := newParallelLogoutFixture(t)
 	f.test.Config().ParallelLogoutPolicy = func(_ context.Context, participant *LogoutParticipant, _ *EntityDescriptor) bool {
-		return participant.ServiceProviderEntityID == f.a.MetadataURL.String()
+		return participant.ServiceProviderEntityID == spConfig(f.a).MetadataURL.String()
 	}
 
 	f.startLogout(t)
@@ -427,7 +427,7 @@ func TestParallelLogoutPolicyIsNotAskedOfSOAPParticipants(t *testing.T) {
 
 	w := f.startLogout(t)
 	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, []string{f.a.MetadataURL.String()}, asked)
+	assert.Equal(t, []string{spConfig(f.a).MetadataURL.String()}, asked)
 	assert.Len(t, recorder.Received(), 1)
 	require.Len(t, handler.logouts, 1)
 	assert.Len(t, handler.logouts[0].Requests, 1)

@@ -43,17 +43,18 @@ if err = resolver.Start(ctx); err != nil {
 	return err
 }
 
-sp := &saml.ServiceProvider{
-	EntityID:            "https://app.example.com/saml/metadata",
-	Key:                 key,
-	Certificate:         certificate,
-	MetadataURL:         url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/metadata"},
-	AcsURL:              url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/acs"},
-	SloURL:              url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/slo"},
-	LogoutBindings:      []string{saml.HTTPPostBinding, saml.HTTPRedirectBinding},
+sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 	IDPMetadataProvider: resolver, // The metadata is only valid for an hour.
-	AuthnNameIDFormat:   saml.EmailAddressNameIDFormat,
-}
+}, &saml.ServiceProviderConfig{
+	EntityID:          "https://app.example.com/saml/metadata",
+	Key:               key,
+	Certificate:       certificate,
+	MetadataURL:       url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/metadata"},
+	AcsURL:            url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/acs"},
+	SloURL:            url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/slo"},
+	LogoutBindings:    []string{saml.HTTPPostBinding, saml.HTTPRedirectBinding},
+	AuthnNameIDFormat: saml.EmailAddressNameIDFormat,
+})
 ```
 
 #### Before you start

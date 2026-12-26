@@ -72,7 +72,7 @@ func TestInteropLiveKeycloakIDP(t *testing.T) {
 			name: "ShouldLogInWithOnlyTheAssertionSigned",
 			have: have{
 				attributes: keycloakPlain(map[string]string{"saml.server.signature": "false"}),
-				configure:  func(sp *liveSP) { sp.AllowUnsignedLogoutResponse = true },
+				configure:  func(sp *liveSP) { sp.config().AllowUnsignedLogoutResponse = true },
 			},
 			expected: expected{signed: []string{"Assertion"}},
 		},
@@ -97,17 +97,17 @@ func TestInteropLiveKeycloakIDP(t *testing.T) {
 		},
 		{
 			name:     "ShouldLogInWithEmailAddress",
-			have:     have{configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.EmailAddressNameIDFormat }},
+			have:     have{configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.EmailAddressNameIDFormat }},
 			expected: expected{format: saml.EmailAddressNameIDFormat},
 		},
 		{
 			name:     "ShouldLogInWithPersistentNameID",
-			have:     have{configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.PersistentNameIDFormat }},
+			have:     have{configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat }},
 			expected: expected{format: saml.PersistentNameIDFormat},
 		},
 		{
 			name:     "ShouldLogInWithTransientNameID",
-			have:     have{configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.TransientNameIDFormat }},
+			have:     have{configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.TransientNameIDFormat }},
 			expected: expected{format: saml.TransientNameIDFormat},
 		},
 		{
@@ -120,7 +120,7 @@ func TestInteropLiveKeycloakIDP(t *testing.T) {
 			name: "ShouldRefuseAnotherFormatThanRequested",
 			have: have{
 				attributes: map[string]string{keycloakFormat: "email", "saml_force_name_id_format": "true"},
-				configure:  func(sp *liveSP) { sp.AuthnNameIDFormat = saml.PersistentNameIDFormat },
+				configure:  func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat },
 			},
 			expected: expected{err: "the Format of the NameID is"},
 		},
@@ -129,14 +129,14 @@ func TestInteropLiveKeycloakIDP(t *testing.T) {
 			have: have{
 				attributes: map[string]string{keycloakFormat: "email", "saml_force_name_id_format": "true"},
 				configure: func(sp *liveSP) {
-					sp.AuthnNameIDFormat, sp.AllowOtherNameIDFormat = saml.PersistentNameIDFormat, true
+					sp.config().AuthnNameIDFormat, sp.config().AllowOtherNameIDFormat = saml.PersistentNameIDFormat, true
 				},
 			},
 			expected: expected{format: saml.EmailAddressNameIDFormat},
 		},
 		{
 			name: "ShouldLogInWithAssertionConsumerServiceIndex",
-			have: have{configure: func(sp *liveSP) { sp.RequestAcsByIndex = true }},
+			have: have{configure: func(sp *liveSP) { sp.config().RequestAcsByIndex = true }},
 		},
 		{
 			name: "ShouldLogOutWithRedirect",
@@ -228,7 +228,7 @@ func TestInteropLiveKeycloakRequests(t *testing.T) {
 		b.settle(t, nil)
 		sp.requireLogin(b)
 
-		sp.ForceAuthn = &yes
+		sp.config().ForceAuthn = &yes
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, nil)
 		require.Nil(t, sp.assertion)
@@ -240,7 +240,7 @@ func TestInteropLiveKeycloakRequests(t *testing.T) {
 	t.Run("ShouldNotBeAnsweredForEncryptedNameID", func(t *testing.T) {
 		// SAMLCore §3.4.1.1.
 		sp, b := newSP(t, "encrypted", nil)
-		sp.EncryptNameID = true
+		sp.config().EncryptNameID = true
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, k.login(t))
 
@@ -253,7 +253,7 @@ func TestInteropLiveKeycloakRequests(t *testing.T) {
 	t.Run("ShouldRefuseAnotherAuthnContext", func(t *testing.T) {
 		// SAMLCore §3.3.2.2.1.
 		sp, b := newSP(t, "context", keycloakPlain(nil))
-		sp.RequestedAuthnContext = &saml.RequestedAuthnContext{
+		sp.config().RequestedAuthnContext = &saml.RequestedAuthnContext{
 			Comparison: "exact", AuthnContextClassRefs: []string{"urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"},
 		}
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
@@ -266,7 +266,7 @@ func TestInteropLiveKeycloakRequests(t *testing.T) {
 
 	t.Run("ShouldLogInWithoutRequest", func(t *testing.T) {
 		sp, b := newSP(t, "initiated", map[string]string{"saml_idp_initiated_sso_url_name": "initiated"})
-		sp.AllowIDPInitiated = true
+		sp.config().AllowIDPInitiated = true
 
 		b.get(t, k.realm+"/protocol/saml/clients/initiated")
 		b.settle(t, k.login(t))
@@ -310,7 +310,7 @@ func TestInteropLiveKeycloakLogoutPropagation(t *testing.T) {
 					back = liveBackChannel(t, one)
 				}
 
-				one.SloURL = mustParseURL(back + "/slo")
+				one.config().SloURL = mustParseURL(back + "/slo")
 				attributes = map[string]string{tc.have.attribute: back + "/slo"}
 			}
 
@@ -555,7 +555,7 @@ func TestInteropLiveKeycloakSPInitiated(t *testing.T) {
 	k.addIDP(t, idp, "initiated", false, nil)
 
 	sp := newLiveSP(t, "initiated", k.metadata(t))
-	sp.AllowIDPInitiated = true
+	sp.config().AllowIDPInitiated = true
 	k.addSP(t, sp, true, map[string]string{"saml_idp_initiated_sso_url_name": "initiated"})
 
 	endpoint := k.realm + "/broker/initiated/endpoint"

@@ -35,8 +35,8 @@ func TestSPQueriesAttributes(t *testing.T) {
 		"every attribute":      {values: []string{"alice@example.com", "Smith"}},
 		"one attribute":        {attributes: []Attribute{{Name: mailAttributeName, NameFormat: uriAttrNameFormat}}, values: []string{"alice@example.com"}},
 		"nothing to state":     {attributes: []Attribute{{Name: "unknown"}}},
-		"no signature method":  {configure: func(f *attributeQueryFixture) { f.sp.SignatureMethod = "" }, values: []string{"alice@example.com", "Smith"}},
-		"encrypted identifier": {configure: func(f *attributeQueryFixture) { f.sp.EncryptNameID = true }, values: []string{"alice@example.com", "Smith"}},
+		"no signature method":  {configure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = "" }, values: []string{"alice@example.com", "Smith"}},
+		"encrypted identifier": {configure: func(f *attributeQueryFixture) { spConfig(f.sp).EncryptNameID = true }, values: []string{"alice@example.com", "Smith"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
@@ -96,7 +96,7 @@ func TestSPSendsAttributeQueryOnSOAP(t *testing.T) {
 	}
 
 	assert.Equal(t, []string{"Issuer", "Signature", "Subject", "Attribute"}, tags)
-	assert.Equal(t, f.sp.MetadataURL.String(), message.FindElement("./Issuer").Text())
+	assert.Equal(t, spConfig(f.sp).MetadataURL.String(), message.FindElement("./Issuer").Text())
 }
 
 func TestSPMakesAttributeQuery(t *testing.T) {
@@ -131,9 +131,9 @@ func TestSPMakesAttributeQuery(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newAttributeQueryFixture(t)
-			idp, sp := f.sp.IDPMetadata.EntityID, f.sp.MetadataURL.String()
+			idp, sp := spStore(f.sp).IDPMetadata.EntityID, spConfig(f.sp).MetadataURL.String()
 
-			query, err := f.sp.MakeAttributeQuery(tc.nameID(idp, sp))
+			query, err := f.sp.MakeAttributeQuery(context.Background(), tc.nameID(idp, sp))
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected(idp, sp), *query.Subject.NameID)
 			assert.NotNil(t, query.Signature)
@@ -143,10 +143,10 @@ func TestSPMakesAttributeQuery(t *testing.T) {
 
 func TestSPAttributeQueryHidesAnEncryptedNameID(t *testing.T) {
 	f := newAttributeQueryFixture(t)
-	f.sp.EncryptNameID = true
-	f.sp.IDPMetadata.IDPSSODescriptors[0].KeyDescriptors = nil
+	spConfig(f.sp).EncryptNameID = true
+	spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].KeyDescriptors = nil
 
-	query, err := f.sp.MakeAttributeQuery(f.nameID)
+	query, err := f.sp.MakeAttributeQuery(context.Background(), f.nameID)
 	require.NoError(t, err)
 	assert.Nil(t, query.Subject.NameID)
 	assert.NotNil(t, query.Subject.EncryptedID)
@@ -155,10 +155,10 @@ func TestSPAttributeQueryHidesAnEncryptedNameID(t *testing.T) {
 
 func TestSPWithoutAKeySendsAnUnsignedAttributeQuery(t *testing.T) {
 	f := newAttributeQueryFixture(t)
-	f.sp.Key, f.sp.SignatureMethod = nil, ""
-	f.sp.SendUnsignedAuthnRequests = true
+	spConfig(f.sp).Key, spConfig(f.sp).SignatureMethod = nil, ""
+	spConfig(f.sp).SendUnsignedAuthnRequests = true
 
-	query, err := f.sp.MakeAttributeQuery(f.nameID)
+	query, err := f.sp.MakeAttributeQuery(context.Background(), f.nameID)
 	require.NoError(t, err)
 	assert.Nil(t, query.Signature)
 }
@@ -185,7 +185,7 @@ func TestSPRefusesToSendAttributeQuery(t *testing.T) {
 			reason:     "twice",
 		},
 		"no attribute authority": {
-			configure: func(f *attributeQueryFixture) { f.sp.IDPMetadata.AttributeAuthorityDescriptors = nil },
+			configure: func(f *attributeQueryFixture) { spStore(f.sp).IDPMetadata.AttributeAuthorityDescriptors = nil },
 			err:       ErrAttributeQuery,
 			reason:    "no AttributeService",
 		},
@@ -210,22 +210,22 @@ func TestSPRefusesToSendAttributeQuery(t *testing.T) {
 		},
 		"nothing to encrypt the NameID to": {
 			configure: func(f *attributeQueryFixture) {
-				f.sp.EncryptNameID = true
+				spConfig(f.sp).EncryptNameID = true
 				f.authority().KeyDescriptors = nil
 			},
 			reason: "no encryption key",
 		},
 		"a signature method without a key": {
-			configure: func(f *attributeQueryFixture) { f.sp.Key = nil },
+			configure: func(f *attributeQueryFixture) { spConfig(f.sp).Key = nil },
 			reason:    "Key is not set",
 		},
 		"a signature method of another key": {
-			configure: func(f *attributeQueryFixture) { f.sp.SignatureMethod = dsig.ECDSASHA256SignatureMethod },
+			configure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = dsig.ECDSASHA256SignatureMethod },
 			reason:    "requires an ECDSA key",
 		},
 		"expired metadata": {
 			configure: func(f *attributeQueryFixture) {
-				f.sp.IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+				spStore(f.sp).IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
 			err:    ErrIDPMetadataExpired,
 			reason: "expired",
@@ -254,8 +254,8 @@ func TestSPQueriesTheAttributeAuthorityThatHasNotExpired(t *testing.T) {
 	expired := *f.authority()
 	expired.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 	expired.AttributeServices = []Endpoint{{Binding: SOAPBinding, Location: "https://old.example.com/saml/attributes"}}
-	f.sp.IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{expired, *f.authority()}
-	f.sp.IDPMetadata.IDPSSODescriptors = nil
+	spStore(f.sp).IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{expired, *f.authority()}
+	spStore(f.sp).IDPMetadata.IDPSSODescriptors = nil
 
 	result, err := f.sp.QueryAttributes(context.Background(), f.nameID)
 	require.NoError(t, err)
@@ -266,9 +266,9 @@ func TestSPQueriesTheAttributeAuthorityThatHasNotExpired(t *testing.T) {
 func TestSPRefusesAnAttributeQueryAnswerReceivedAfterTheMetadataExpired(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	clock := newFakeClockAt(testNow())
-	f.sp.Clock = clock
-	f.sp.MaxClockSkew = time.Second
-	f.sp.IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(time.Second)}
+	spConfig(f.sp).Clock = clock
+	spConfig(f.sp).MaxClockSkew = time.Second
+	spStore(f.sp).IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(time.Second)}
 
 	answer := f.answer
 	f.answer = func(r *http.Request) (*http.Response, error) {
@@ -286,14 +286,14 @@ func TestSPRefusesAnAttributeQueryAnswerReceivedAfterTheMetadataExpired(t *testi
 func TestSPAllowsInsecureAttributeQuery(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	f.authority().AttributeServices[0].Location = "http://idp.example.com/saml/attributes"
-	f.sp.AllowInsecureQuery = true
+	spConfig(f.sp).AllowInsecureQuery = true
 
-	query, err := f.sp.MakeAttributeQuery(f.nameID)
+	query, err := f.sp.MakeAttributeQuery(context.Background(), f.nameID)
 	require.NoError(t, err)
 	assert.Equal(t, "http://idp.example.com/saml/attributes", query.Destination)
 
 	f.authority().AttributeServices[0].Location = "/saml/attributes"
-	_, err = f.sp.MakeAttributeQuery(f.nameID)
+	_, err = f.sp.MakeAttributeQuery(context.Background(), f.nameID)
 	assert.ErrorIs(t, err, ErrInsecureEndpoint)
 }
 
@@ -369,13 +369,17 @@ func TestSPAttributeQueryUsesTheContext(t *testing.T) {
 
 func TestSPAcceptsAttributeQueryAnswer(t *testing.T) {
 	for name, change := range map[string]func(f *attributeQueryFixture, a *attributeAnswer){
-		"signed Response":              func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = nil },
-		"signed Assertion":             func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey = nil },
-		"both signed":                  func(*attributeQueryFixture, *attributeAnswer) {},
-		"encrypted, signed Assertion":  func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.encrypt = nil, true },
-		"Destination of the entity ID": func(f *attributeQueryFixture, a *attributeAnswer) { a.response.Destination = f.sp.MetadataURL.String() },
-		"Destination of the ACS":       func(f *attributeQueryFixture, a *attributeAnswer) { a.response.Destination = f.sp.AcsURL.String() },
-		"Issuer without a Format":      func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.Issuer.Format = "" },
+		"signed Response":             func(_ *attributeQueryFixture, a *attributeAnswer) { a.assertionKey = nil },
+		"signed Assertion":            func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey = nil },
+		"both signed":                 func(*attributeQueryFixture, *attributeAnswer) {},
+		"encrypted, signed Assertion": func(_ *attributeQueryFixture, a *attributeAnswer) { a.responseKey, a.encrypt = nil, true },
+		"Destination of the entity ID": func(f *attributeQueryFixture, a *attributeAnswer) {
+			a.response.Destination = spConfig(f.sp).MetadataURL.String()
+		},
+		"Destination of the ACS": func(f *attributeQueryFixture, a *attributeAnswer) {
+			a.response.Destination = spConfig(f.sp).AcsURL.String()
+		},
+		"Issuer without a Format": func(_ *attributeQueryFixture, a *attributeAnswer) { a.response.Issuer.Format = "" },
 		"persistent without qualifiers": func(_ *attributeQueryFixture, a *attributeAnswer) {
 			a.assertion.Subject.NameID.NameQualifier, a.assertion.Subject.NameID.SPNameQualifier = "", ""
 		},
@@ -388,7 +392,7 @@ func TestSPAcceptsAttributeQueryAnswer(t *testing.T) {
 		},
 		"certificate that is configured": func(f *attributeQueryFixture, _ *attributeAnswer) {
 			f.authority().KeyDescriptors = nil
-			f.sp.IDPCertificate = new(base64.StdEncoding.EncodeToString(f.idpCertificate().Raw))
+			spConfig(f.sp).IDPCertificate = new(base64.StdEncoding.EncodeToString(f.idpCertificate().Raw))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -412,7 +416,7 @@ func TestSPAcceptsTheSameAssertionInTwoAnswers(t *testing.T) {
 		a := f.newAnswer(t)
 		a.response.ID, a.response.InResponseTo = id+"-response", id
 
-		result, err := f.sp.ParseXMLAttributeQueryResponse(a.bytes(t, f), &AttributeQuery{ID: id, Destination: attributeServiceTestURL}, f.nameID)
+		result, err := f.sp.ParseXMLAttributeQueryResponse(context.Background(), a.bytes(t, f), &AttributeQuery{ID: id, Destination: attributeServiceTestURL}, f.nameID)
 		require.NoError(t, err)
 		require.Len(t, result.Assertions, 1)
 		assert.Equal(t, "id-assertion", result.Assertions[0].ID)
@@ -425,7 +429,7 @@ func TestSPVerifiesAnAnswerWithTheKeysOfTheQueriedAuthority(t *testing.T) {
 	other := *f.authority()
 	other.KeyDescriptors = []KeyDescriptor{signingKeyDescriptor(encodeCertificate(certificate))}
 	other.AttributeServices = []Endpoint{{Binding: SOAPBinding, Location: "https://other.example.com/saml/attributes"}}
-	f.sp.IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{other, *f.authority()}
+	spStore(f.sp).IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{other, *f.authority()}
 
 	_, err := f.parse(t, f.newAnswer(t).bytes(t, f))
 	require.NoError(t, err)
@@ -435,7 +439,7 @@ func TestSPVerifiesAnAnswerWithTheKeysOfTheQueriedAuthority(t *testing.T) {
 	_, err = f.parse(t, a.bytes(t, f))
 	require.ErrorIs(t, err, ErrInvalidSignature)
 
-	f.sp.IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{other}
+	spStore(f.sp).IDPMetadata.AttributeAuthorityDescriptors = []AttributeAuthorityDescriptor{other}
 	_, err = f.parse(t, f.newAnswer(t).bytes(t, f))
 	assert.ErrorIs(t, err, ErrServerError)
 }
@@ -696,7 +700,7 @@ func TestSPRefusesAttributeQueryAnswerWithoutAQuery(t *testing.T) {
 	answer := a.bytes(t, f)
 
 	for _, query := range []*AttributeQuery{nil, {Destination: attributeServiceTestURL}} {
-		_, err := f.sp.ParseXMLAttributeQueryResponse(answer, query, f.nameID)
+		_, err := f.sp.ParseXMLAttributeQueryResponse(context.Background(), answer, query, f.nameID)
 		assert.ErrorIs(t, err, ErrInResponseToMismatch)
 	}
 }
@@ -708,28 +712,28 @@ func TestSPSingleSignOnDoesNotUseTheAttributeAuthority(t *testing.T) {
 		Method: bearerSubjectConfirmationMethod,
 		SubjectConfirmationData: &SubjectConfirmationData{
 			InResponseTo: attributeQueryTestID,
-			Recipient:    f.sp.AcsURL.String(),
+			Recipient:    spConfig(f.sp).AcsURL.String(),
 			NotOnOrAfter: RelaxedTime{Time: testNow().Add(time.Minute)},
 		},
 	}}
-	a.response.Destination = f.sp.AcsURL.String()
+	a.response.Destination = spConfig(f.sp).AcsURL.String()
 	response := elementToString(a.element(t, f))
 
-	_, err := f.sp.ParseXMLResponse([]byte(response), []string{attributeQueryTestID}, f.sp.AcsURL)
+	_, err := f.sp.ParseXMLResponse(context.Background(), []byte(response), []string{attributeQueryTestID}, spConfig(f.sp).AcsURL)
 	require.NoError(t, privateError(err))
 
-	f.sp.ReplayStore = NewMemoryReplayStore(8)
-	f.sp.IDPMetadata.IDPSSODescriptors[0].KeyDescriptors = nil
-	_, err = f.sp.ParseXMLResponse([]byte(response), []string{attributeQueryTestID}, f.sp.AcsURL)
+	spStore(f.sp).ReplayStore = NewMemoryReplayStore(8)
+	spStore(f.sp).IDPMetadata.IDPSSODescriptors[0].KeyDescriptors = nil
+	_, err = f.sp.ParseXMLResponse(context.Background(), []byte(response), []string{attributeQueryTestID}, spConfig(f.sp).AcsURL)
 	assert.ErrorIs(t, err, ErrServerError)
 }
 
 func TestSPSingleSignOnRefusesAttributeQueryAnswer(t *testing.T) {
 	f := newAttributeQueryFixture(t)
 	a := f.newAnswer(t)
-	a.response.Destination = f.sp.AcsURL.String()
+	a.response.Destination = spConfig(f.sp).AcsURL.String()
 
-	_, err := f.sp.ParseXMLResponse([]byte(elementToString(a.element(t, f))), []string{attributeQueryTestID}, f.sp.AcsURL)
+	_, err := f.sp.ParseXMLResponse(context.Background(), []byte(elementToString(a.element(t, f))), []string{attributeQueryTestID}, spConfig(f.sp).AcsURL)
 	assert.ErrorContains(t, privateError(err), "bearer SubjectConfirmation")
 }
 
@@ -752,14 +756,14 @@ func newAttributeQueryFixture(t *testing.T) *attributeQueryFixture {
 
 	f := &attributeQueryFixture{idp: idp, sp: &idp.test.SP, nameID: *idp.subject().NameID}
 	f.otherKey, _ = propagationServiceProviderKey(t)
-	f.sp.IDPMetadata = idp.test.IDP.Metadata(context.Background())
+	spStore(f.sp).IDPMetadata = idp.test.IDP.Metadata(context.Background())
 	f.answer = func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		idp.test.IDP.ServeAttributeQuery(w, r)
 
 		return w.Result(), nil
 	}
-	f.sp.HTTPClient = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+	spConfig(f.sp).HTTPClient = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			return nil, err
@@ -777,7 +781,7 @@ func newAttributeQueryFixture(t *testing.T) *attributeQueryFixture {
 }
 
 func (f *attributeQueryFixture) authority() *AttributeAuthorityDescriptor {
-	return &f.sp.IDPMetadata.AttributeAuthorityDescriptors[0]
+	return &spStore(f.sp).IDPMetadata.AttributeAuthorityDescriptors[0]
 }
 
 func (f *attributeQueryFixture) idpCertificate() *x509.Certificate {
@@ -787,7 +791,7 @@ func (f *attributeQueryFixture) idpCertificate() *x509.Certificate {
 func (f *attributeQueryFixture) parse(t *testing.T, answer []byte) (*AttributeQueryResult, error) {
 	t.Helper()
 
-	return f.sp.ParseXMLAttributeQueryResponse(answer, &AttributeQuery{ID: attributeQueryTestID, Destination: attributeServiceTestURL}, f.nameID)
+	return f.sp.ParseXMLAttributeQueryResponse(context.Background(), answer, &AttributeQuery{ID: attributeQueryTestID, Destination: attributeServiceTestURL}, f.nameID)
 }
 
 type attributeAnswer struct {
@@ -805,7 +809,7 @@ func (f *attributeQueryFixture) newAnswer(t *testing.T) *attributeAnswer {
 	t.Helper()
 
 	key := mustParsePrivateKey(golden.Get(t, "idp_key.pem")).(*rsa.PrivateKey)
-	issuer := Issuer{Format: string(EntityNameIDFormat), Value: f.sp.IDPMetadata.EntityID}
+	issuer := Issuer{Format: string(EntityNameIDFormat), Value: spStore(f.sp).IDPMetadata.EntityID}
 	nameID := f.nameID
 
 	return &attributeAnswer{
@@ -817,7 +821,7 @@ func (f *attributeQueryFixture) newAnswer(t *testing.T) *attributeAnswer {
 			ID: "id-assertion", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}, Issuer: issuer, Subject: &Subject{NameID: &nameID},
 			Conditions: &Conditions{
 				NotBefore: RelaxedTime{Time: testNow()}, NotOnOrAfter: RelaxedTime{Time: testNow().Add(time.Minute)},
-				AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: f.sp.MetadataURL.String()}}}},
+				AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: spConfig(f.sp).MetadataURL.String()}}}},
 			},
 			AttributeStatements: []AttributeStatement{{Attributes: []Attribute{{
 				Name: mailAttributeName, NameFormat: uriAttrNameFormat, Values: []AttributeValue{{Type: "xs:string", Value: "alice@example.com"}},
@@ -878,10 +882,10 @@ func (f *attributeQueryFixture) encryptAssertion(t *testing.T, assertionEl *etre
 	policy, err := newEncryptionPolicy("IdentityProviderConfig", false, nil, nil, nil, nil)
 	require.NoError(t, err)
 
-	encrypter, err := policy.encrypterFor([]EncryptionMethod{{Algorithm: method}}, Issuance{}, f.sp.Certificate.PublicKey)
+	encrypter, err := policy.encrypterFor([]EncryptionMethod{{Algorithm: method}}, Issuance{}, spConfig(f.sp).Certificate.PublicKey)
 	require.NoError(t, err)
 
-	encryptedEl, err := (&elementEncrypter{certificate: f.sp.Certificate, encrypter: encrypter, recipient: f.sp.MetadataURL.String()}).encryptAssertion(assertionEl)
+	encryptedEl, err := (&elementEncrypter{certificate: spConfig(f.sp).Certificate, encrypter: encrypter, recipient: spConfig(f.sp).MetadataURL.String()}).encryptAssertion(assertionEl)
 	require.NoError(t, err)
 
 	return encryptedEl
@@ -894,7 +898,7 @@ func signAnswer(t *testing.T, f *attributeQueryFixture, el *etree.Element, key *
 		return el
 	}
 
-	signer := ServiceProvider{Key: key, Certificate: f.idpCertificate(), SignatureMethod: dsig.RSASHA256SignatureMethod}
+	signer := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: key, Certificate: f.idpCertificate(), SignatureMethod: dsig.RSASHA256SignatureMethod}}
 
 	return signQueryElement(t, &signer, el)
 }

@@ -56,14 +56,14 @@ func TestValidateRejectsSignatureByAnotherKeyThanTheKeyValue(t *testing.T) {
 
 	t.Run("post", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
-		test.SP.Key = test.SPKey
+		spConfig(&test.SP).Key = test.SPKey
 
 		assert.ErrorContains(t, validatePost(t, test, signedPostBody(t, &test.SP, nil)), "signature")
 	})
 
 	t.Run("redirect", func(t *testing.T) {
 		test := signingKeyValueIDP(t, key, &key.PublicKey)
-		test.SP.Key = test.SPKey
+		spConfig(&test.SP).Key = test.SPKey
 
 		assert.ErrorContains(t, validateURL(t, test, signedRedirectURL(t, test).String()), "signature")
 	})
@@ -116,7 +116,7 @@ func TestSigningKeysSkipKeyValueOfAnotherType(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.Config().WantAuthnRequestsSigned = true
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	for i := range metadata.SPSSODescriptors {
 		metadata.SPSSODescriptors[i].KeyDescriptors = []KeyDescriptor{keyValueKeyDescriptor(t, dsaKeyValueXML)}
 	}
@@ -179,7 +179,7 @@ func TestServeSLOAcceptsRequestSignedWithKeyValueKey(t *testing.T) {
 		t.Helper()
 
 		test, provider := logoutTestIDP(t)
-		test.SP.Key = key
+		spConfig(&test.SP).Key = key
 
 		useServiceProviderMetadata(test, signingKeyValueMetadata(t, &test.SP, KeyInfo{KeyValues: []KeyValue{NewRSAKeyValue(&key.PublicKey)}}))
 
@@ -208,7 +208,7 @@ func TestServeSLOAcceptsRequestSignedWithKeyValueKey(t *testing.T) {
 
 	t.Run("another key", func(t *testing.T) {
 		test, provider := setup(t)
-		test.SP.Key = test.SPKey
+		spConfig(&test.SP).Key = test.SPKey
 
 		for _, r := range []*http.Request{
 			first(redirectLogoutRequest(t, &test.SP, nil)),
@@ -225,7 +225,7 @@ func TestServeSLOAcceptsRequestSignedWithKeyValueKey(t *testing.T) {
 func signingKeyValueMetadata(t *testing.T, sp *ServiceProvider, keyInfo KeyInfo) *EntityDescriptor {
 	t.Helper()
 
-	metadata := sp.Metadata()
+	metadata := sp.Metadata(context.Background())
 	replaced := 0
 
 	for i := range metadata.SPSSODescriptors {
@@ -258,7 +258,7 @@ func signingKeyValueIDP(t *testing.T, key *rsa.PrivateKey, published *rsa.Public
 
 	test := signatureTestIDP(t)
 	test.Config().WantAuthnRequestsSigned = true
-	test.SP.Key = key
+	spConfig(&test.SP).Key = key
 
 	metadata := signingKeyValueMetadata(t, &test.SP, KeyInfo{KeyValues: []KeyValue{NewRSAKeyValue(published)}})
 

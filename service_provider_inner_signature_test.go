@@ -22,7 +22,7 @@ func TestSignedResponseVerifiesTheSignatureOfItsAssertion(t *testing.T) {
 			test, response := unsignedResponseOfSignedAssertion(t)
 			tc.change(t, &test.IDP, response.FindElement("./Assertion"))
 
-			assertion, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+			assertion, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			if tc.err == "" {
 				require.NoError(t, privateError(err))
 				assert.Equal(t, response.FindElement("./Assertion").SelectAttrValue("ID", ""), assertion.ID)
@@ -45,10 +45,10 @@ func TestSignedResponseVerifiesTheSignatureOfAnEncryptedAssertion(t *testing.T) 
 			response.RemoveChild(assertionEl)
 
 			encrypted := etree.NewDocument()
-			require.NoError(t, encrypted.ReadFromString(encryptedAssertionTo(t, test.SP.Certificate, receivedXML(t, assertionEl))))
+			require.NoError(t, encrypted.ReadFromString(encryptedAssertionTo(t, spConfig(&test.SP).Certificate, receivedXML(t, assertionEl))))
 			response.AddChild(encrypted.Root())
 
-			_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			if tc.err == "" {
 				require.NoError(t, privateError(err))
 
@@ -92,7 +92,7 @@ func TestSignedResponseSkipsAnAssertionWithAnInvalidSignature(t *testing.T) {
 	invalid.CreateAttr("ID", "id-invalid")
 	response.InsertChildAt(valid.Index(), invalid)
 
-	assertion, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, test.SP.AcsURL)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, response)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
 	assert.Equal(t, valid.SelectAttrValue("ID", ""), assertion.ID)
 }
@@ -133,7 +133,7 @@ func TestInnerSignaturesAreVerifiedInTheNamespacesTheyWereReceivedWith(t *testin
 	received := response.Copy()
 	received.CreateAttr(declaration, namespace)
 
-	_, err := test.SP.ParseXMLResponse(receivedXML(t, signedByIDP(t, &test.IDP, received)), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signedByIDP(t, &test.IDP, received)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
 
 	artifactResponse := artifactResponseOf(response)
@@ -142,8 +142,8 @@ func TestInnerSignaturesAreVerifiedInTheNamespacesTheyWereReceivedWith(t *testin
 	artifactResponse.AddChild(inclusive(t, &test.IDP, inner, artifactResponse))
 	artifactResponse.CreateAttr(declaration, namespace)
 
-	test.SP.ReplayStore = NewMemoryReplayStore(0)
-	_, err = test.SP.ParseXMLArtifactResponse(soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact", test.SP.AcsURL)
+	spStore(&test.SP).ReplayStore = NewMemoryReplayStore(0)
+	_, err = test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
 }
 
@@ -157,13 +157,13 @@ func TestInvalidSignatureIsRefusedBeforeTheMessageIsUsed(t *testing.T) {
 		signed := signedByIDP(t, &test.IDP, response)
 		status(signed)
 
-		test.SP.ValidateRequestID = func(Response, []string) error {
+		spConfig(&test.SP).ValidateRequestID = func(Response, []string) error {
 			assert.Fail(t, "the response was used")
 
 			return nil
 		}
 
-		_, err := test.SP.ParseXMLResponse(receivedXML(t, signed), []string{"id-request"}, test.SP.AcsURL)
+		_, err := test.SP.ParseXMLResponse(context.Background(), receivedXML(t, signed), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.ErrorContains(t, privateError(err), "cannot validate signature on Response")
 	})
 
@@ -172,7 +172,7 @@ func TestInvalidSignatureIsRefusedBeforeTheMessageIsUsed(t *testing.T) {
 		signed := signedByIDP(t, &test.IDP, artifactResponseOf(response))
 		status(signed)
 
-		_, err := test.SP.ParseXMLArtifactResponse(soapMessage(t, signed), []string{"id-request"}, "id-artifact", test.SP.AcsURL)
+		_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signed), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
 		require.ErrorContains(t, privateError(err), "cannot validate signature on ArtifactResponse")
 	})
 }
@@ -283,9 +283,9 @@ func artifactResponseOf(response *etree.Element) *etree.Element {
 func parseSignedArtifactResponse(t *testing.T, test *IdentityProviderTest, response *etree.Element) error {
 	t.Helper()
 
-	test.SP.ReplayStore = NewMemoryReplayStore(0)
+	spStore(&test.SP).ReplayStore = NewMemoryReplayStore(0)
 	signed := signedByIDP(t, &test.IDP, artifactResponseOf(response))
-	_, err := test.SP.ParseXMLArtifactResponse(soapMessage(t, signed), []string{"id-request"}, "id-artifact", test.SP.AcsURL)
+	_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signed), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
 
 	return privateError(err)
 }

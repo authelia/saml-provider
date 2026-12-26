@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -172,7 +173,7 @@ func TestLogoutResponseOutcome(t *testing.T) {
 }
 
 func logoutResponseState(test *IdentityProviderTest) *LogoutState {
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 	state.Participants[0].RequestID = logoutResponseTestRequestID
 
 	return state
@@ -181,9 +182,9 @@ func logoutResponseState(test *IdentityProviderTest) *LogoutState {
 func signedLogoutResponse(t *testing.T, binding string, sp, signer *ServiceProvider, mutate func(*LogoutResponse)) *http.Request {
 	t.Helper()
 
-	unsigned := *sp
-	unsigned.SignatureMethod, unsigned.Key = "", nil
-	response, err := unsigned.MakeLogoutResponse(logoutTestSLOURL, logoutResponseTestRequestID)
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
+	response, err := unsigned.MakeLogoutResponse(context.Background(), logoutTestSLOURL, logoutResponseTestRequestID)
 	require.NoError(t, err)
 
 	if mutate != nil {
@@ -191,14 +192,14 @@ func signedLogoutResponse(t *testing.T, binding string, sp, signer *ServiceProvi
 	}
 
 	if binding == HTTPRedirectBinding {
-		u, err := response.Redirect("state-id", signer)
+		u, err := response.Redirect(context.Background(), "state-id", signer)
 		require.NoError(t, err)
 
 		return httptest.NewRequest(http.MethodGet, u.String(), nil)
 	}
 
 	if signer != nil {
-		require.NoError(t, signer.SignLogoutResponse(response))
+		require.NoError(t, signer.SignLogoutResponse(context.Background(), response))
 	}
 
 	doc := etree.NewDocument()
