@@ -8,7 +8,7 @@ go 1.27
 
 require (
 	authelia.com/provider/saml v0.0.0
-	github.com/go-resilient/resilient v0.1.1
+	github.com/go-resilient/resilient v0.2.0
 	github.com/go-resilient/resilient/otel v0.1.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/otel v1.48.0
