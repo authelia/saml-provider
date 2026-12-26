@@ -24,3 +24,15 @@ var (
 )
 
 const simpleSAMLphpEntityID = "urn:x-simplesamlphp:interop"
+
+const (
+	wso2Applications    = "/api/server/v1/applications"
+	wso2Providers       = "/api/server/v1/identity-providers"
+	wso2Password        = "Interop-2026"
+	wso2Authenticator   = "U0FNTFNTT0F1dGhlbnRpY2F0b3I"
+	wso2AES128GCM       = "http://www.w3.org/2009/xmlenc11#aes128-gcm"
+	wso2AES256GCM       = "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+	wso2RSAOAEP11       = "http://www.w3.org/2009/xmlenc11#rsa-oaep"
+	wso2ClassRef        = "urn:oasis:names:tc:SAML:2.0:ac:classes:"
+	wso2ServiceProvider = "https://wso2-federated.example.com/wso2"
+)
