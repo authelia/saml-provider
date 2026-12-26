@@ -19,14 +19,14 @@ func TestSPAcceptsIndentedSignatureAndCipherValues(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
-	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+	assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 
 	test, _, body = decryptionPolicyResponse(t, SignAssertion, aes128GCM, false, false)
 	body = indentBase64(t, body, ".//CipherValue")
 
 	assertion, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, privateError(err))
-	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
+	assert.Equal(t, "alice@example.com", assertion.Assertion().Subject.NameID.Value)
 }
 
 func TestIDPAcceptsIndentedSignatureValue(t *testing.T) {

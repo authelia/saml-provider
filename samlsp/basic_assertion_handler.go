@@ -12,7 +12,7 @@ import (
 type NopAssertionHandler struct{}
 
 // HandleAssertion is called and passed a SAML assertion. This implementation does nothing.
-func (as NopAssertionHandler) HandleAssertion(_ *saml.Assertion) error {
+func (as NopAssertionHandler) HandleAssertion(_ *saml.VerifiedAssertion) error {
 	return nil
 }
 

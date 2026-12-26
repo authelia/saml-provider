@@ -32,6 +32,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/internal/xhtml"
+	"authelia.com/provider/saml/testsaml/verified"
 )
 
 func TestServeSLOEndsTheSessionInEveryBrowser(t *testing.T) {
@@ -104,7 +105,7 @@ func TestLateAssertionOfAnEndedSessionIsRefused(t *testing.T) {
 
 	create := func(issued time.Time, index string) error {
 		w := httptest.NewRecorder()
-		err := f.Middleware.Session.CreateSession(w, httptest.NewRequest(http.MethodPost, "/saml2/acs", nil), f.assertion("alice", index, issued))
+		err := f.Middleware.Session.CreateSession(w, httptest.NewRequest(http.MethodPost, "/saml2/acs", nil), verified.NewAssertion(f.assertion("alice", index, issued)))
 		assert.Equal(t, err != nil, len(w.Result().Cookies()) == 0)
 
 		return err
@@ -125,7 +126,7 @@ func TestLogoutEndsASessionWhoseAssertionHasALaterClock(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "https://15661444.ngrok.io/saml2/acs", nil)
-	require.NoError(t, f.Middleware.Session.CreateSession(w, r, f.assertion("alice", "one", testNow().Add(time.Minute))))
+	require.NoError(t, f.Middleware.Session.CreateSession(w, r, verified.NewAssertion(f.assertion("alice", "one", testNow().Add(time.Minute)))))
 	advanceTestNow(t, time.Second)
 	f.serve(f.send(t, saml.SOAPBinding, f.logoutRequest(t, "alice", "one")))
 
@@ -201,7 +202,7 @@ func TestRevocationStoreFailureRefusesTheSession(t *testing.T) {
 	require.Len(t, f.errs, 1)
 	assert.ErrorIs(t, f.errs[0], f.store.lookupErr)
 
-	err := f.Middleware.Session.CreateSession(httptest.NewRecorder(), r, f.assertion("alice", "one", testNow()))
+	err := f.Middleware.Session.CreateSession(httptest.NewRecorder(), r, verified.NewAssertion(f.assertion("alice", "one", testNow())))
 	assert.ErrorIs(t, err, f.store.lookupErr)
 }
 
@@ -499,7 +500,7 @@ func TestHandleStartLogoutAllowsAnotherLogin(t *testing.T) {
 
 	later := testNow()
 	w := httptest.NewRecorder()
-	require.NoError(t, f.Middleware.Session.CreateSession(w, httptest.NewRequest(http.MethodPost, "/saml2/acs", nil), f.assertion("alice", "one", later)))
+	require.NoError(t, f.Middleware.Session.CreateSession(w, httptest.NewRequest(http.MethodPost, "/saml2/acs", nil), verified.NewAssertion(f.assertion("alice", "one", later))))
 	assert.True(t, f.loggedIn(t, w.Result().Cookies()[0]))
 }
 
@@ -655,7 +656,7 @@ func (f *logoutFixture) login(t *testing.T, name, index string) *http.Cookie {
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "https://15661444.ngrok.io/saml2/acs", nil)
-	require.NoError(t, f.Middleware.Session.CreateSession(w, r, f.assertion(name, index, testNow())))
+	require.NoError(t, f.Middleware.Session.CreateSession(w, r, verified.NewAssertion(f.assertion(name, index, testNow()))))
 	require.Len(t, w.Result().Cookies(), 1)
 
 	cookie := w.Result().Cookies()[0]

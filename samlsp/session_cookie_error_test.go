@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/testsaml/verified"
 )
 
 func TestGetSessionKeepsTheReasonThatACookieIsNotASession(t *testing.T) {
@@ -107,7 +108,7 @@ func TestCreateSessionRefusesACookieThatABrowserDrops(t *testing.T) {
 			provider := CookieSessionProvider{Name: "token", Codec: sizedSessionCodec{size: tc.size - len("token"), suffix: tc.suffix}}
 			recorder := httptest.NewRecorder()
 
-			err := provider.CreateSession(recorder, httptest.NewRequest(http.MethodPost, "/saml/acs", nil), &saml.Assertion{})
+			err := provider.CreateSession(recorder, httptest.NewRequest(http.MethodPost, "/saml/acs", nil), verified.NewAssertion(&saml.Assertion{}))
 			if tc.err == nil {
 				require.NoError(t, err)
 				assert.NotEmpty(t, recorder.Header().Values("Set-Cookie"))
@@ -130,7 +131,7 @@ func TestMiddlewareDoesNotRedirectWithASessionThatABrowserDrops(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	output := captureLog(t, func() {
-		test.Middleware.CreateSessionFromAssertion(recorder, httptest.NewRequest(http.MethodPost, "/saml2/acs", nil), assertion, "/")
+		test.Middleware.CreateSessionFromAssertion(recorder, httptest.NewRequest(http.MethodPost, "/saml2/acs", nil), verified.NewAssertion(assertion), "/")
 	})
 
 	assert.Equal(t, http.StatusForbidden, recorder.Code)

@@ -49,8 +49,8 @@ type CookieSessionProvider struct {
 //
 // It returns ErrSessionEnded if the identity provider has ended the session since it issued the assertion (SAMLCore
 // §3.7.3.1), and ErrSessionCookieTooLarge if a browser would drop the cookie.
-func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Request, assertion *saml.Assertion) error {
-	session, err := c.Codec.New(assertion)
+func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Request, assertion *saml.VerifiedAssertion) error {
+	session, err := c.Codec.New(assertion.Assertion())
 	if err != nil {
 		return err
 	}

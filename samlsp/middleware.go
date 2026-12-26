@@ -295,7 +295,7 @@ func firstLocation(location func(binding string) string) (binding, found string)
 // The user is redirected to the URI of the tracked request, or for an IdP-initiated flow to the
 // RelayState, when it is a path on this service provider or an absolute URL with the same scheme
 // and host as the ACS URL. Otherwise, the user is redirected to redirectURI.
-func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.Request, assertion *saml.Assertion, redirectURI string) {
+func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.Request, assertion *saml.VerifiedAssertion, redirectURI string) {
 	ctx := r.Context()
 
 	if trackedRequestIndex := relayState(r); trackedRequestIndex != "" {

@@ -219,7 +219,7 @@ func TestSPRequestsAndReceivesASimpleSignResponse(t *testing.T) {
 
 	assertion, err := test.SP.ParseResponse(r, []string{request.ID})
 	require.NoError(t, privateError(err))
-	assert.NotEmpty(t, assertion.Subject.NameID.Value)
+	assert.NotEmpty(t, assertion.Assertion().Subject.NameID.Value)
 }
 
 func TestSPSendsSimpleSignAuthnRequest(t *testing.T) {
@@ -484,5 +484,7 @@ func parsePostedResponse(t *testing.T, sp *ServiceProvider, form url.Values) (*A
 	r := postForm(spConfig(sp).AcsURL.String(), form)
 	require.NoError(t, r.ParseForm())
 
-	return sp.ParseResponse(r, []string{"id-request"})
+	assertion, err := sp.ParseResponse(r, []string{"id-request"})
+
+	return assertion.Assertion(), err
 }

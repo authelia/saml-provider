@@ -71,8 +71,8 @@ func TestIDPEncryptsToKeyValueKey(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
-	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
-	assert.Equal(t, req.Assertion.AttributeStatements, assertion.AttributeStatements)
+	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Assertion().Subject.NameID)
+	assert.Equal(t, req.Assertion.AttributeStatements, assertion.Assertion().AttributeStatements)
 }
 
 func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {

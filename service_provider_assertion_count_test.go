@@ -108,8 +108,8 @@ func TestSPAcceptsSignedResponseWithTwoAssertions(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
-	assert.Equal(t, assertionEls[0].SelectAttrValue("ID", ""), assertion.ID)
-	assert.NotEqual(t, assertionEls[1].SelectAttrValue("ID", ""), assertion.ID)
+	assert.Equal(t, assertionEls[0].SelectAttrValue("ID", ""), assertion.Assertion().ID)
+	assert.NotEqual(t, assertionEls[1].SelectAttrValue("ID", ""), assertion.Assertion().ID)
 
 	unsigned := etree.NewDocument()
 	unsignedEl := mustElement(req.newResponse(Status{StatusCode: StatusCode{Value: StatusSuccess}}).Element())

@@ -329,7 +329,8 @@ func (sp *liveSP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.URL.Path == sp.config().AcsURL.Path:
-		sp.assertion, sp.err = sp.ParseResponse(r, sp.requestIDs)
+		verified, err := sp.ParseResponse(r, sp.requestIDs)
+		sp.assertion, sp.err = verified.Assertion(), err
 		sp.relayState = r.Form.Get("RelayState")
 		sp.capture("response.xml", r.Form.Get("SAMLResponse"), r.Method)
 	case r.URL.Path == sp.config().SloURL.Path && (soap || r.Form.Has("SAMLRequest")):

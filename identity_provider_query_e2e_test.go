@@ -403,7 +403,7 @@ func (e *queryE2E) sso(t *testing.T) *Assertion {
 	assertion, err := sp.ParseXMLResponse(context.Background(), responseXML, []string{request.ID}, spConfig(sp).AcsURL)
 	require.NoError(t, err)
 
-	return assertion
+	return assertion.Assertion()
 }
 
 func (e *queryE2E) post(t *testing.T, sp *ServiceProvider, location string, message *etree.Element) *queryResponse {

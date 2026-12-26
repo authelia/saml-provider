@@ -1688,13 +1688,13 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 	}
 
 	require.NoError(t, err)
-	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
-	assert.Equal(t, assertion.Issuer.Value, "https://idp.example.com/saml/metadata")
+	require.True(t, assertion.Assertion().Subject != nil && assertion.Assertion().Subject.NameID != nil)
+	assert.Equal(t, assertion.Assertion().Issuer.Value, "https://idp.example.com/saml/metadata")
 
-	require.Len(t, assertion.Subject.SubjectConfirmations, 1)
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].Method, bearerSubjectConfirmationMethod)
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, spConfig(&test.SP).AcsURL.String())
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo, request.ID)
+	require.Len(t, assertion.Assertion().Subject.SubjectConfirmations, 1)
+	assert.Equal(t, assertion.Assertion().Subject.SubjectConfirmations[0].Method, bearerSubjectConfirmationMethod)
+	assert.Equal(t, assertion.Assertion().Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, spConfig(&test.SP).AcsURL.String())
+	assert.Equal(t, assertion.Assertion().Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo, request.ID)
 
 	replayed := httptest.NewRequest(http.MethodGet, spConfig(&test.SP).AcsURL.String()+"?"+url.Values{"SAMLart": {acs.Form.Get("SAMLart")}}.Encode(), nil)
 	require.NoError(t, replayed.ParseForm())

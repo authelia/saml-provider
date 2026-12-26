@@ -711,8 +711,8 @@ func TestPersistentNameIDEncrypted(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
-	require.True(t, assertion.Subject != nil && assertion.Subject.NameID != nil)
-	assert.Equal(t, *assertion.Subject.NameID, *want)
+	require.True(t, assertion.Assertion().Subject != nil && assertion.Assertion().Subject.NameID != nil)
+	assert.Equal(t, *assertion.Assertion().Subject.NameID, *want)
 }
 
 func TestPersistentNameIDLogoutMatchesSession(t *testing.T) {

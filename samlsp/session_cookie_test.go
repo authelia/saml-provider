@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/testsaml/verified"
 )
 
 func TestCookieSameSite(t *testing.T) {
@@ -30,7 +31,7 @@ func TestCookieSameSite(t *testing.T) {
 	getSessionCookie := func(tb testing.TB) *http.Cookie {
 		resp := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		err := csp.CreateSession(resp, req, &saml.Assertion{})
+		err := csp.CreateSession(resp, req, verified.NewAssertion(&saml.Assertion{}))
 		assert.NoError(tb, err)
 
 		result := resp.Result()

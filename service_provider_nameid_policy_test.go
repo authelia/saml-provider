@@ -94,7 +94,7 @@ func TestSPRequiresTheNameIDThatItRequested(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, NameID{Format: string(tc.issued), Value: "alice"}, *actual.Subject.NameID)
+			assert.Equal(t, NameID{Format: string(tc.issued), Value: "alice"}, *actual.Assertion().Subject.NameID)
 		})
 	}
 }

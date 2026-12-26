@@ -336,12 +336,12 @@ func TestSPRefusesAssertionReplayedAcrossBindings(t *testing.T) {
 	require.NoError(t, err)
 
 	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), resolved, []string{id}, resolveID, spConfig(sp).AcsURL)
-	assertReplayed(t, assertion, err)
+	assertReplayed(t, assertion.Assertion(), err)
 
 	message.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
 
 	assertion, err = sp.ParseXMLResponse(context.Background(), elementDocument(t, message), []string{id}, spConfig(sp).AcsURL)
-	assertReplayed(t, assertion, err)
+	assertReplayed(t, assertion.Assertion(), err)
 }
 
 func TestServiceProviderDefaultReplayStore(t *testing.T) {
@@ -445,7 +445,9 @@ func elementDocument(t *testing.T, el *etree.Element) []byte {
 }
 
 func (f *spReplayFixture) parse(body []byte, requestIDs ...string) (*Assertion, error) {
-	return f.sp.ParseXMLResponse(context.Background(), body, requestIDs, spConfig(f.sp).AcsURL)
+	assertion, err := f.sp.ParseXMLResponse(context.Background(), body, requestIDs, spConfig(f.sp).AcsURL)
+
+	return assertion.Assertion(), err
 }
 
 func assertReplayed(t *testing.T, assertion *Assertion, err error) {

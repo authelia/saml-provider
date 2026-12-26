@@ -71,7 +71,7 @@ func TestMakeIDPInitiatedResponseChoosesACS(t *testing.T) {
 			assertion, err := test.SP.ParseXMLResponse(context.Background(), responseXML, nil, *acs)
 			require.NoError(t, err)
 
-			confirmation := assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
+			confirmation := assertion.Assertion().Subject.SubjectConfirmations[0].SubjectConfirmationData
 			assert.Equal(t, tc.location, confirmation.Recipient)
 			assert.Equal(t, "", confirmation.InResponseTo)
 			assert.Equal(t, "", confirmation.Address)
@@ -180,7 +180,7 @@ func TestMakeIDPInitiatedResponseStatesClientAddressOfSession(t *testing.T) {
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), responseXML, nil, acs)
 	require.NoError(t, err)
-	assert.Equal(t, "198.51.100.7", assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Address)
+	assert.Equal(t, "198.51.100.7", assertion.Assertion().Subject.SubjectConfirmations[0].SubjectConfirmationData.Address)
 }
 
 func TestMakeIDPInitiatedResponseRecordsSessionParticipant(t *testing.T) {
