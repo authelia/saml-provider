@@ -143,18 +143,19 @@ func TestSatisfiesConfirmationDataPeriod(t *testing.T) {
 		asserted  *SubjectConfirmationData
 		satisfied bool
 	}{
-		"no asserted data":            {SubjectConfirmationData{Recipient: "r"}, nil, false},
-		"same not before":             {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, true},
-		"later not before":            {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now.Add(time.Second)}}, true},
-		"earlier not before":          {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now.Add(-time.Second)}}, false},
-		"no asserted not before":      {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{}, false},
-		"same not on or after":        {SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, true},
-		"no asserted not on or after": {SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, &SubjectConfirmationData{}, false},
-		"same address":                {SubjectConfirmationData{Address: "192.0.2.1"}, &SubjectConfirmationData{Address: "192.0.2.1"}, true},
-		"address in other notation":   {SubjectConfirmationData{Address: "2001:DB8:0::1"}, &SubjectConfirmationData{Address: "2001:db8::1"}, true},
-		"other address":               {SubjectConfirmationData{Address: "2001:db8::1"}, &SubjectConfirmationData{Address: "2001:db8::2"}, false},
-		"invalid requested address":   {SubjectConfirmationData{Address: "192.0.2.1:443"}, &SubjectConfirmationData{Address: "192.0.2.1"}, false},
-		"no asserted address":         {SubjectConfirmationData{Address: "192.0.2.1"}, &SubjectConfirmationData{}, false},
+		"no asserted data":             {SubjectConfirmationData{Recipient: "r"}, nil, false},
+		"same not before":              {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, true},
+		"later not before":             {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now.Add(time.Second)}}, true},
+		"earlier not before":           {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotBefore: RelaxedTime{Time: now.Add(-time.Second)}}, false},
+		"no asserted not before":       {SubjectConfirmationData{NotBefore: RelaxedTime{Time: now}}, &SubjectConfirmationData{}, false},
+		"same not on or after":         {SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, &SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, true},
+		"no asserted not on or after":  {SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now}}, &SubjectConfirmationData{}, false},
+		"same address":                 {SubjectConfirmationData{Address: "192.0.2.1"}, &SubjectConfirmationData{Address: "192.0.2.1"}, true},
+		"address in other notation":    {SubjectConfirmationData{Address: "2001:DB8:0::1"}, &SubjectConfirmationData{Address: "2001:db8::1"}, true},
+		"ShouldMatchMappedIPv4Address": {SubjectConfirmationData{Address: "::ffff:192.0.2.1"}, &SubjectConfirmationData{Address: "192.0.2.1"}, true},
+		"other address":                {SubjectConfirmationData{Address: "2001:db8::1"}, &SubjectConfirmationData{Address: "2001:db8::2"}, false},
+		"invalid requested address":    {SubjectConfirmationData{Address: "192.0.2.1:443"}, &SubjectConfirmationData{Address: "192.0.2.1"}, false},
+		"no asserted address":          {SubjectConfirmationData{Address: "192.0.2.1"}, &SubjectConfirmationData{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			requested := tc.requested

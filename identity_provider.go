@@ -2356,8 +2356,8 @@ func satisfiesConfirmationData(requested, asserted *SubjectConfirmationData) boo
 	return true
 }
 
-// sameAddress reports whether two IP addresses are equal, however each is written. It returns false if
-// either isn't an IP address.
+// sameAddress reports whether two IP addresses are equal, however each is written, so an IPv4 address is equal to
+// the IPv6 address that it is mapped to. It returns false if either isn't an IP address.
 func sameAddress(a, b string) bool {
 	x, err := netip.ParseAddr(a)
 	if err != nil {
@@ -2366,7 +2366,7 @@ func sameAddress(a, b string) bool {
 
 	y, err := netip.ParseAddr(b)
 
-	return err == nil && x == y
+	return err == nil && x.Unmap() == y.Unmap()
 }
 
 // DefaultNameIDPolicyEnforcer applies the rules of SAMLCore §3.4.1.1, as changed by errata E15.
@@ -2813,7 +2813,8 @@ func clientAddress(r *http.Request, session *Session) string {
 		return ""
 	}
 
-	return ip.WithZone("").String()
+	// SAMLCore §2.4.1.2 has an IPv4 address in dotted decimal, and not as ::ffff:192.0.2.1.
+	return ip.Unmap().WithZone("").String()
 }
 
 // MakeAssertionEl sets `AssertionEl` to a signed, possibly encrypted, version of `Assertion`. The assertion is
