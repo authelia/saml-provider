@@ -327,11 +327,11 @@ func (idp *IdentityProvider) describeMetadata(ctx context.Context, ed *EntityDes
 		role := &ed.IDPSSODescriptors[i].RoleDescriptor
 		role.ErrorURL = info.ErrorURL
 
-		if ui := cloneUIInfo(info.UIInfo); !ui.isEmpty() {
+		if ui := cloneUIInfo(info.UIInfo); !ui.IsEmpty() {
 			extensionsOfRole(role).UIInfo = ui
 		}
 
-		if hints := cloneDiscoHints(info.DiscoHints); !hints.isEmpty() {
+		if hints := cloneDiscoHints(info.DiscoHints); !hints.IsEmpty() {
 			extensionsOfRole(role).DiscoHints = hints
 		}
 

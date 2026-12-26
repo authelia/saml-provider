@@ -112,6 +112,16 @@ func (m *EntityDescriptor) Registration() RegisteredServiceProvider {
 	return m.registration
 }
 
+// WithRegistration returns a copy of m whose Registration is registered, which is what an IdentityProvider makes of the
+// metadata that a ServiceProviderProvider returned with a service provider that isn't the metadata itself. The copy
+// shares what m holds, and m is not changed, as it belongs to the application.
+func (m *EntityDescriptor) WithRegistration(registered RegisteredServiceProvider) *EntityDescriptor {
+	carrier := *m
+	carrier.registration = registered
+
+	return &carrier
+}
+
 // AdditionalMetadataLocation represents the SAML element AdditionalMetadataLocation, which says where there is more
 // metadata of the entity.
 //

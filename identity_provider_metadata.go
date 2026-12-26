@@ -220,7 +220,7 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 		return nil, err
 	}
 
-	entities, err := parseIdentityProviders(data)
+	entities, err := ParseIdentityProvidersMetadata(data)
 	if err != nil {
 		return nil, err
 	}
@@ -271,9 +271,18 @@ func chooseIdentityProvider(entities []*EntityDescriptor, entityID string) (*Ent
 	return chosen, nil
 }
 
-// parseIdentityProviders returns each entity in data, which has been validated, that has an identity provider
-// descriptor.
-func parseIdentityProviders(data []byte) ([]*EntityDescriptor, error) {
+// ParseIdentityProvidersMetadata parses metadata which is an EntityDescriptor, or an EntitiesDescriptor, such as the
+// aggregate of a federation, and returns each entity in it, or in a group within it, that has an identity provider
+// descriptor, the entities of a group before those of the groups within it. There may be none. Each has the earliest
+// validUntil, and the shortest cacheDuration, of its own and those of the groups around it (SAMLMeta §2.3.1 and
+// §4.3.1), and the entity attributes of those groups after its own. Metadata from a source that doesn't authenticate it
+// must be verified with a MetadataVerifier first, and the XML that it returns parsed: ParseIdentityProviderMetadata does
+// that, chooses the identity provider and refuses metadata that has expired.
+func ParseIdentityProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
+	if err := xmlrv.Validate(data); err != nil {
+		return nil, err
+	}
+
 	var root struct {
 		XMLName xml.Name
 	}

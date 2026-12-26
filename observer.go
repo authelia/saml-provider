@@ -594,7 +594,7 @@ func (idp *IdentityProvider) ErrorStatus(r *http.Request, err error) Status {
 // status is the one place where an error becomes the Status of a response, for every profile. A request that
 // is not respondable only gets the status codes, as requestState describes.
 func (idp *IdentityProvider) status(r *http.Request, err error, state requestState) Status {
-	status, refused := ToStatusError(err).status(state.respondable, idp.Config.GetExposeDebug(requestContext(r)))
+	status, refused := ToStatusError(err).Status(state.respondable, idp.Config.GetExposeDebug(requestContext(r)))
 
 	for _, reason := range refused {
 		idp.observe(r, state.warning(EventStatusDetail, ErrServerError.WithDebugError(reason)))

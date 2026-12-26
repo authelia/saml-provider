@@ -354,7 +354,7 @@ func (m ExtensionElement) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 // isEmpty reports whether there is nothing to marshal.
 func (m *Extensions) isEmpty() bool {
 	return m == nil || (m.RegistrationInfo == nil && m.PublicationInfo == nil && m.EntityAttributes.isEmpty() &&
-		m.UIInfo.isEmpty() && m.DiscoHints.isEmpty() && len(m.Scopes) == 0 && len(m.DigestMethods) == 0 &&
+		m.UIInfo.IsEmpty() && m.DiscoHints.IsEmpty() && len(m.Scopes) == 0 && len(m.DigestMethods) == 0 &&
 		len(m.SigningMethods) == 0 && len(m.Other) == 0)
 }
 
@@ -362,12 +362,16 @@ func (m *EntityAttributes) isEmpty() bool {
 	return m == nil || len(m.Attributes) == 0
 }
 
-func (m *UIInfo) isEmpty() bool {
+// IsEmpty returns whether m is nil or has nothing that is written, so that an identity provider or a service provider
+// that describes itself leaves the element out.
+func (m *UIInfo) IsEmpty() bool {
 	return m == nil || (len(m.DisplayNames) == 0 && len(m.Descriptions) == 0 && len(m.Keywords) == 0 &&
 		len(m.Logos) == 0 && len(m.InformationURLs) == 0 && len(m.PrivacyStatementURLs) == 0)
 }
 
-func (m *DiscoHints) isEmpty() bool {
+// IsEmpty returns whether m is nil or has no hint, so that an identity provider that describes itself leaves the
+// element out.
+func (m *DiscoHints) IsEmpty() bool {
 	return m == nil || (len(m.IPHints) == 0 && len(m.DomainHints) == 0 && len(m.GeolocationHints) == 0)
 }
 
@@ -502,7 +506,7 @@ func attributeValueTypeAttrs(valueType string) []xml.Attr {
 }
 
 func (m *UIInfo) write(w *extensionWriter) {
-	if m.isEmpty() {
+	if m.IsEmpty() {
 		return
 	}
 
@@ -534,7 +538,7 @@ func (m *UIInfo) write(w *extensionWriter) {
 }
 
 func (m *DiscoHints) write(w *extensionWriter) {
-	if m.isEmpty() {
+	if m.IsEmpty() {
 		return
 	}
 

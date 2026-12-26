@@ -90,7 +90,7 @@ func (sp *ServiceProvider) HandleLogoutRequest(w http.ResponseWriter, r *http.Re
 
 	status := Status{StatusCode: StatusCode{Value: StatusSuccess}}
 	if err != nil {
-		status, _ = ToStatusError(err).status(received.verified != nil, false)
+		status, _ = ToStatusError(err).Status(received.verified != nil, false)
 	}
 
 	if writeErr := received.writeResponse(w, r, status); writeErr != nil {

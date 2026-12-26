@@ -113,10 +113,7 @@ func (idp *IdentityProvider) registeredMetadata(ctx context.Context, entityID st
 	}
 
 	// The metadata belongs to the application, which may share it, so the registration is set on a copy.
-	carrier := *metadata
-	carrier.registration = registered
-
-	return &carrier, nil
+	return metadata.WithRegistration(registered), nil
 }
 
 // ParseServiceProviderMetadata parses the metadata of a service provider. If data is a group of
@@ -227,7 +224,7 @@ func inheritEntityAttributes(extensions *Extensions, inherited []Attribute) *Ext
 	}
 
 	for _, attribute := range inherited {
-		attributes = append(attributes, attribute.clone())
+		attributes = append(attributes, attribute.Clone())
 	}
 
 	result.EntityAttributes = &EntityAttributes{Attributes: attributes}

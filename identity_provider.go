@@ -489,7 +489,7 @@ func (e DefaultAuthnContextEnforcer) requestedReferences(requested *RequestedAut
 	case len(requested.AuthnContextDeclRefs) != 0:
 		asserted, wanted = strings.TrimSpace(session.AuthnContextDeclRef), requested.AuthnContextDeclRefs
 	default:
-		asserted, wanted = sessionAuthnContextClassRef(session), requested.AuthnContextClassRefs
+		asserted, wanted = session.AuthnContextClass(), requested.AuthnContextClassRefs
 	}
 
 	if asserted == "" {
@@ -499,11 +499,12 @@ func (e DefaultAuthnContextEnforcer) requestedReferences(requested *RequestedAut
 	return asserted, wanted, nil
 }
 
-// sessionAuthnContextClassRef returns the authentication context class of session. That is
-// PasswordProtectedTransport when it sets neither a class nor a declaration reference, and empty when it
-// sets only a declaration reference. A class or declaration reference that is blank is absent.
-func sessionAuthnContextClassRef(session *Session) string {
-	class, declRef := strings.TrimSpace(session.AuthnContextClassRef), strings.TrimSpace(session.AuthnContextDeclRef)
+// AuthnContextClass returns the authentication context class that is stated for the session, which an
+// AuthnContextEnforcer compares with the classes that a request lists. That is PasswordProtectedTransport when the
+// session sets neither a class nor a declaration reference, and empty when it sets only a declaration reference. A class
+// or declaration reference that is blank is absent.
+func (s *Session) AuthnContextClass() string {
+	class, declRef := strings.TrimSpace(s.AuthnContextClassRef), strings.TrimSpace(s.AuthnContextDeclRef)
 	if class != "" || declRef != "" {
 		return class
 	}
@@ -517,7 +518,7 @@ func sessionAuthnContextClassRef(session *Session) string {
 func sessionAuthnContext(session *Session) AuthnContext {
 	var authn AuthnContext
 
-	if class := sessionAuthnContextClassRef(session); class != "" {
+	if class := session.AuthnContextClass(); class != "" {
 		authn.AuthnContextClassRef = &AuthnContextClassRef{Value: class}
 	}
 
@@ -2682,7 +2683,7 @@ func sessionAttributes(session *Session) []Attribute {
 
 	// The policy may change its candidates, so it gets copies of the custom attributes of the session.
 	for _, attribute := range session.CustomAttributes {
-		attributes = append(attributes, attribute.clone())
+		attributes = append(attributes, attribute.Clone())
 	}
 
 	if len(session.Groups) != 0 {
@@ -2866,8 +2867,9 @@ func attributeValuesEqual(a AttributeValue, b AttributeValue) bool {
 	return a.Value == b.Value
 }
 
-// clone returns a copy of a which shares none of its values.
-func (a Attribute) clone() Attribute {
+// Clone returns a copy of a which shares none of its values with it, for one that is given the attribute of another,
+// such as an entity that inherits the attributes of its group, and may change it.
+func (a Attribute) Clone() Attribute {
 	a.Attrs = slices.Clone(a.Attrs)
 
 	a.Values = slices.Clone(a.Values)
@@ -3211,7 +3213,7 @@ func (req *IdpAuthnRequest) sentAssertion(resolveEncrypter func() (*elementEncry
 		for i := range statement.Attributes {
 			attribute := &statement.Attributes[i]
 
-			if !policy.EncryptAttribute(requestContext(req.HTTPRequest), req, attribute.clone()) {
+			if !policy.EncryptAttribute(requestContext(req.HTTPRequest), req, attribute.Clone()) {
 				out.Attributes = append(out.Attributes, *attribute)
 
 				continue
