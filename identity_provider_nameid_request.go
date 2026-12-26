@@ -17,11 +17,11 @@ import (
 	"github.com/beevik/etree"
 )
 
-// checkTrust makes the checks on the identity of a request that are needed before its issuer can be looked up,
-// which are those of checkIdentity and that its Issuer is of the entity format. Nothing in the request is acted on
+// checkRequestTrust makes the checks on the identity of a request that are needed before its issuer can be looked up,
+// which are those of checkRequestIdentity and that its Issuer is of the entity format. Nothing in the request is acted on
 // before these pass.
-func (h *RequestAbstractType) checkTrust() error {
-	if err := h.checkIdentity(); err != nil {
+func checkRequestTrust(h *RequestAbstractType) error {
+	if err := checkRequestIdentity(h); err != nil {
 		return err
 	}
 
@@ -29,9 +29,9 @@ func (h *RequestAbstractType) checkTrust() error {
 	return checkIssuerFormat("request", h.Issuer)
 }
 
-// checkIdentity checks that a request has a valid ID and an Issuer, which every request needs before its issuer
+// checkRequestIdentity checks that a request has a valid ID and an Issuer, which every request needs before its issuer
 // can be looked up.
-func (h *RequestAbstractType) checkIdentity() error {
+func checkRequestIdentity(h *RequestAbstractType) error {
 	if !isValidAuthnRequestID(h.ID) {
 		// The value is not included: it is arbitrary text of a request that is not authenticated.
 		return errors.New("invalid request ID")
@@ -58,10 +58,10 @@ func checkIssuerFormat(what string, issuer *Issuer) error {
 	return nil
 }
 
-// checkRequestStage makes the checks on the content of a request that are reported to the requester as a SAML
+// checkRequestHeaderStage makes the checks on the content of a request that are reported to the requester as a SAML
 // status: its version, its age, and its Destination, which must be the endpoint when it is present. The request
 // must have been verified, and the error is a StatusError.
-func (h *RequestAbstractType) checkRequestStage(skew clockSkew, maxAge time.Duration, now time.Time, endpoint string) error {
+func checkRequestHeaderStage(h *RequestAbstractType, skew clockSkew, maxAge time.Duration, now time.Time, endpoint string) error {
 	if err := versionError(h.Version); err != nil {
 		return err
 	}
@@ -404,11 +404,11 @@ func isAuthenticatedEncryptionData(encryptedDataEl *etree.Element) bool {
 	return methodEl != nil && strings.HasSuffix(methodEl.SelectAttrValue("Algorithm", ""), "-gcm")
 }
 
-// checkReplay consumes the ID of the request in the ReplayStore of idp, for the kind of the message. It must be
+// checkRequestHeaderReplay consumes the ID of the request in the ReplayStore of idp, for the kind of the message. It must be
 // the last check of the request, once it is verified, so that only a registered service provider can add to the
 // store. The ID is recorded until the request would be refused for its age, which is MaxIssueDelay and
 // MaxClockSkew after its IssueInstant, and MaxClockSkew longer. The error is a StatusError, as
 // IdentityProvider.checkReplay describes.
-func (h *RequestAbstractType) checkReplay(idp *IdentityProvider, r *http.Request, kind string) error {
+func checkRequestHeaderReplay(h *RequestAbstractType, idp *IdentityProvider, r *http.Request, kind string) error {
 	return idp.checkReplay(requestContext(r), kind, h.Issuer.Value, h.ID, h.IssueInstant.Add(idp.maxIssueDelay(requestContext(r))))
 }

@@ -285,8 +285,8 @@ func (req *IdpLogoutRequest) matchesParticipantNameID(r *http.Request, participa
 			return true, nil
 		}
 
-		recorded := p.NameID.withoutImpliedQualifiers(identityProvider, p.ServiceProviderEntityID)
-		received := nameID.withoutImpliedQualifiers(identityProvider, p.ServiceProviderEntityID)
+		recorded := nameIDWithoutImpliedQualifiers(p.NameID, identityProvider, p.ServiceProviderEntityID)
+		received := nameIDWithoutImpliedQualifiers(*nameID, identityProvider, p.ServiceProviderEntityID)
 
 		if recorded.Format != received.Format || recorded.NameQualifier != received.NameQualifier || recorded.SPNameQualifier != received.SPNameQualifier {
 			continue
@@ -343,7 +343,7 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 		// Only a NameID of a format that defines the qualifiers is asserted with them, and one of the entity format never is
 		// (SAMLCore §2.2.2, §8.3.6).
 		nameQualifier, spNameQualifier := req.IDP.entityID(requestContext(r)), req.serviceProviderMetadata.EntityID
-		received := nameID.withoutImpliedQualifiers(nameQualifier, spNameQualifier)
+		received := nameIDWithoutImpliedQualifiers(*nameID, nameQualifier, spNameQualifier)
 
 		if !nameIDFormatDefinesQualifiers(nameID.Format) {
 			nameQualifier, spNameQualifier = "", ""

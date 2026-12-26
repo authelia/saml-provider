@@ -385,7 +385,7 @@ func (req *IdpQueryRequest) checkReplay() error {
 		kind = replayKindAuthnQuery
 	}
 
-	return req.header().checkReplay(req.IDP, req.HTTPRequest, kind)
+	return checkRequestHeaderReplay(req.header(), req.IDP, req.HTTPRequest, kind)
 }
 
 // unmarshal replaces the request field of the message of the service with one that decode fills.
@@ -438,7 +438,7 @@ func (req *IdpQueryRequest) header() *RequestAbstractType {
 // checkTrust makes the checks on the identity of the request that are needed before the service provider can
 // be looked up. SAMLProfiles §6.4.1 requires the Issuer, but not that it is of the entity format.
 func (req *IdpQueryRequest) checkTrust() error {
-	return req.header().checkIdentity()
+	return checkRequestIdentity(req.header())
 }
 
 // checkRequestStage makes the checks on the content of the request that are reported to the service provider
@@ -447,7 +447,7 @@ func (req *IdpQueryRequest) checkTrust() error {
 func (req *IdpQueryRequest) checkRequestStage() error {
 	ctx := requestContext(req.HTTPRequest)
 
-	return req.header().checkRequestStage(req.IDP.clockSkew(ctx), req.IDP.maxIssueDelay(ctx), req.Now, req.endpoint)
+	return checkRequestHeaderStage(req.header(), req.IDP.clockSkew(ctx), req.IDP.maxIssueDelay(ctx), req.Now, req.endpoint)
 }
 
 // querySubject is the principal that the Subject of a query names.

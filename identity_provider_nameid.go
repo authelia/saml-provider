@@ -152,10 +152,10 @@ func nameIDFormatDefinesQualifiers(format string) bool {
 	return format == string(PersistentNameIDFormat) || format == string(TransientNameIDFormat)
 }
 
-// withoutImpliedQualifiers returns nameID, between an identity provider and a service provider with these entity IDs,
+// nameIDWithoutImpliedQualifiers returns nameID, between an identity provider and a service provider with these entity IDs,
 // without the qualifiers that only name them, if its format does not define any. An identifier then has the same meaning
 // with them and without them, so one that has them matches one that omits them.
-func (nameID NameID) withoutImpliedQualifiers(identityProvider, serviceProvider string) NameID {
+func nameIDWithoutImpliedQualifiers(nameID NameID, identityProvider, serviceProvider string) NameID {
 	if nameIDFormatDefinesQualifiers(nameID.Format) || !nameIDFormatHasQualifiers(nameID.Format) {
 		return nameID
 	}

@@ -57,10 +57,10 @@ func parseMLKEMPublicKey(der []byte) (crypto.Encapsulator, error) {
 	return key, nil
 }
 
-// mlkemKeyValue returns the first ML-KEM key that keyInfo gives as a dsig11:DEREncodedKeyValue (XML Signature 1.1
+// mlkemKeyValueOf returns the first ML-KEM key that keyInfo gives as a dsig11:DEREncodedKeyValue (XML Signature 1.1
 // §4.5.9), or nil if there is none. One that holds a key of another type is passed over, as is one that is empty, and one that
 // can't be read is an error.
-func (k KeyInfo) mlkemKeyValue() (crypto.Encapsulator, error) {
+func mlkemKeyValueOf(k KeyInfo) (crypto.Encapsulator, error) {
 	for _, value := range k.DEREncodedKeyValues {
 		der, err := base64binary.Decode(value)
 		if err != nil {

@@ -83,11 +83,11 @@ func (m MetadataInfo) Validate() error {
 		return fmt.Errorf("MetadataInfo.ErrorURL: %q is not an https URL", m.ErrorURL)
 	}
 
-	if err := m.UIInfo.validate("MetadataInfo.UIInfo", m.AllowInsecureURLs); err != nil {
+	if err := validateUIInfo(m.UIInfo, "MetadataInfo.UIInfo", m.AllowInsecureURLs); err != nil {
 		return err
 	}
 
-	if err := m.Organization.validate("MetadataInfo.Organization"); err != nil {
+	if err := validateOrganization(m.Organization, "MetadataInfo.Organization"); err != nil {
 		return err
 	}
 
@@ -126,7 +126,7 @@ func (c ContactPerson) empty() bool {
 	return c.Extensions == nil && c.Company == "" && c.GivenName == "" && c.SurName == "" && len(c.EmailAddresses) == 0 && len(c.TelephoneNumbers) == 0
 }
 
-func (m *UIInfo) validate(field string, allowInsecureURLs bool) error {
+func validateUIInfo(m *UIInfo, field string, allowInsecureURLs bool) error {
 	if m == nil {
 		return nil
 	}
@@ -178,7 +178,7 @@ func (m *UIInfo) validate(field string, allowInsecureURLs bool) error {
 	return nil
 }
 
-func (m *Organization) validate(field string) error {
+func validateOrganization(m *Organization, field string) error {
 	if m == nil {
 		return nil
 	}

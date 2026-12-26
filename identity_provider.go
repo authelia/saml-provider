@@ -2373,8 +2373,8 @@ func (DefaultSubjectEnforcer) EnforceSubject(ctx context.Context, req *IdpAuthnR
 	resolved := *requested
 	resolved.Format = asserted.Format
 
-	implied := resolved.withoutImpliedQualifiers(identityProvider, serviceProvider)
-	stated := asserted.withoutImpliedQualifiers(identityProvider, serviceProvider)
+	implied := nameIDWithoutImpliedQualifiers(resolved, identityProvider, serviceProvider)
+	stated := nameIDWithoutImpliedQualifiers(*asserted, identityProvider, serviceProvider)
 
 	for _, qualifier := range []struct{ name, named, requested, asserted string }{
 		{"NameQualifier", requested.NameQualifier, implied.NameQualifier, stated.NameQualifier},
@@ -3526,7 +3526,7 @@ func keyDescriptorEncryptionKey(keyDescriptor *KeyDescriptor) (key ServiceProvid
 		return ServiceProviderEncryptionKey{PublicKey: public}, true, nil
 	}
 
-	public, err := keyDescriptor.KeyInfo.mlkemKeyValue()
+	public, err := mlkemKeyValueOf(keyDescriptor.KeyInfo)
 
 	return ServiceProviderEncryptionKey{PublicKey: public}, public != nil, err
 }

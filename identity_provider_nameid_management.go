@@ -261,7 +261,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
-	if err = req.header().checkTrust(); err != nil {
+	if err = checkRequestTrust(req.header()); err != nil {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
@@ -270,7 +270,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, endpoint); err != nil {
+	if err = checkRequestHeaderStage(req.header(), req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, endpoint); err != nil {
 		return err
 	}
 
@@ -285,7 +285,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 
 	req.Request.NameID, req.NameIDEncrypted, req.Unidentified = subject.NameID, subject.Encrypted, subject.Unidentified
 
-	return req.header().checkReplay(req.IDP, req.HTTPRequest, replayKindManageNameIDRequest)
+	return checkRequestHeaderReplay(req.header(), req.IDP, req.HTTPRequest, replayKindManageNameIDRequest)
 }
 
 // verifyRequester verifies the signature of the request, whose root element is given, against the service
@@ -336,7 +336,7 @@ func (req *IdpManageNameIDRequest) useVerifiedRequest() error {
 		return err
 	}
 
-	if err := req.header().checkTrust(); err != nil {
+	if err := checkRequestTrust(req.header()); err != nil {
 		return err
 	}
 

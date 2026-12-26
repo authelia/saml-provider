@@ -160,7 +160,7 @@ func (req *IdpNameIDMappingRequest) Validate() error {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
-	if err = req.header().checkTrust(); err != nil {
+	if err = checkRequestTrust(req.header()); err != nil {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
@@ -168,7 +168,7 @@ func (req *IdpNameIDMappingRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, urlString(req.IDP.Config.GetNameIDMappingURL(requestContext(req.HTTPRequest)))); err != nil {
+	if err = checkRequestHeaderStage(req.header(), req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, urlString(req.IDP.Config.GetNameIDMappingURL(requestContext(req.HTTPRequest)))); err != nil {
 		return err
 	}
 
@@ -176,7 +176,7 @@ func (req *IdpNameIDMappingRequest) Validate() error {
 		return err
 	}
 
-	return req.header().checkReplay(req.IDP, req.HTTPRequest, replayKindNameIDMappingRequest)
+	return checkRequestHeaderReplay(req.header(), req.IDP, req.HTTPRequest, replayKindNameIDMappingRequest)
 }
 
 // verifyRequester authenticates the service provider of the Issuer of the request, whose root element is given, by
@@ -196,7 +196,7 @@ func (req *IdpNameIDMappingRequest) verifyRequester(root *etree.Element) error {
 		return err
 	}
 
-	if err = req.header().checkTrust(); err != nil {
+	if err = checkRequestTrust(req.header()); err != nil {
 		return err
 	}
 
