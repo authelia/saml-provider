@@ -1103,26 +1103,22 @@ type shibbolethNoSession struct {
 	*liveSessions
 }
 
-func (s shibbolethNoSession) GetSession(_ context.Context, w http.ResponseWriter, _ *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
-	if err := req.WriteErrorResponse(w, saml.ErrNoPassive); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
-
-	return nil
+func (s shibbolethNoSession) GetSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) (*saml.Session, error) {
+	return nil, saml.ErrNoPassive
 }
 
 type shibbolethECPSessions struct {
 	*liveSessions
 }
 
-func (s shibbolethECPSessions) GetECPSession(_ context.Context, w http.ResponseWriter, r *http.Request, _ *saml.IdpAuthnRequest) *saml.Session {
+func (s shibbolethECPSessions) GetECPSession(_ context.Context, w http.ResponseWriter, r *http.Request, _ *saml.IdpAuthnRequest) (*saml.Session, error) {
 	if user, password, ok := r.BasicAuth(); !ok || user != s.session.UserName || password != shibbolethUser {
 		w.WriteHeader(http.StatusUnauthorized)
 
-		return nil
+		return nil, nil
 	}
 
-	return s.session
+	return s.session, nil
 }
 
 type shibbolethQuerySessions struct {

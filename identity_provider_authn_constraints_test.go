@@ -108,26 +108,27 @@ func TestServeIDPInitiatedUsesGetSession(t *testing.T) {
 
 type constraintSessionProvider struct {
 	session *Session
+	err     error
 	calls   []string
 }
 
-func (p *constraintSessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+func (p *constraintSessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) (*Session, error) {
 	p.calls = append(p.calls, "GetSession")
-	return p.session
+	return p.session, p.err
 }
 
 type passiveProvider struct{ *constraintSessionProvider }
 
-func (p passiveProvider) GetPassiveSession(context.Context, *http.Request, *IdpAuthnRequest) *Session {
+func (p passiveProvider) GetPassiveSession(context.Context, *http.Request, *IdpAuthnRequest) (*Session, error) {
 	p.calls = append(p.calls, "GetPassiveSession")
-	return p.session
+	return p.session, p.err
 }
 
 type forceProvider struct{ *constraintSessionProvider }
 
-func (p forceProvider) GetForcedSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
+func (p forceProvider) GetForcedSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) (*Session, error) {
 	p.calls = append(p.calls, "GetForcedSession")
-	return p.session
+	return p.session, p.err
 }
 
 type fullProvider struct {
@@ -135,7 +136,7 @@ type fullProvider struct {
 	forceProvider
 }
 
-func (p fullProvider) GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+func (p fullProvider) GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) (*Session, error) {
 	return p.passiveProvider.GetSession(ctx, w, r, req)
 }
 

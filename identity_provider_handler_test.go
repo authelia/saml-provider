@@ -198,8 +198,8 @@ type handlerSessionProvider struct {
 	*querySessionProvider
 }
 
-func (p *handlerSessionProvider) GetECPSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-	return &Session{ID: "session-one", Index: "index-one", CreateTime: testNow(), NameID: "alice", UserName: "alice"}
+func (p *handlerSessionProvider) GetECPSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) (*Session, error) {
+	return &Session{ID: "session-one", Index: "index-one", CreateTime: testNow(), NameID: "alice", UserName: "alice"}, nil
 }
 
 func newHandlerFixture(t *testing.T, urlOf func(field string) string) *queryFixture {

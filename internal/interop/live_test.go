@@ -502,14 +502,14 @@ type liveSessions struct {
 	result       *saml.LogoutResult
 }
 
-func (s *liveSessions) GetSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) *saml.Session {
-	return s.session
+func (s *liveSessions) GetSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) (*saml.Session, error) {
+	return s.session, nil
 }
 
-func (s *liveSessions) GetForcedSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) *saml.Session {
+func (s *liveSessions) GetForcedSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) (*saml.Session, error) {
 	s.session.CreateTime = time.Now()
 
-	return s.session
+	return s.session, nil
 }
 
 func (s *liveSessions) GetLogoutSessions(context.Context, *http.Request, *saml.IdpLogoutRequest) ([]*saml.Session, error) {

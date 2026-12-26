@@ -781,29 +781,34 @@ type ecpSessionProvider struct {
 	requests     []*IdpAuthnRequest
 	participants []SessionParticipant
 	getSession   func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	err          error
 }
 
-func (p *ecpSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
+func (p *ecpSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) (*Session, error) {
 	http.Error(w, "the browser login page", http.StatusTeapot)
 
-	return nil
+	return nil, nil
 }
 
-func (p *ecpSessionProvider) GetECPSession(_ context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+func (p *ecpSessionProvider) GetECPSession(_ context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) (*Session, error) {
 	p.requests = append(p.requests, req)
 
+	if p.err != nil {
+		return nil, p.err
+	}
+
 	if p.getSession != nil {
-		return p.getSession(w, r, req)
+		return p.getSession(w, r, req), nil
 	}
 
 	if username, password, ok := r.BasicAuth(); !ok || username != "alice" || password != "secret" {
 		w.Header().Set("WWW-Authenticate", `Basic realm="idp"`)
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 
-		return nil
+		return nil, nil
 	}
 
-	return p.session
+	return p.session, nil
 }
 
 func (p *ecpSessionProvider) AddSessionParticipant(_ context.Context, _ *Session, participant SessionParticipant) error {

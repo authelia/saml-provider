@@ -60,13 +60,7 @@ func TestSSOEventOfAFailureNamesOnlyAPrincipalThatIsKnown(t *testing.T) {
 		test := issuanceTestIDP(t)
 		recorder := &RecordingObserver{}
 		test.Config().Observer = recorder
-		test.Config().SessionProvider = &mockSessionProvider{
-			GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
-				require.NoError(t, req.WriteErrorResponse(w, ErrAuthnFailed))
-
-				return nil
-			},
-		}
+		test.Config().SessionProvider = &mockSessionProvider{Err: ErrAuthnFailed}
 
 		w := serveSSO(test, replayPostRequest(signedPostBody(t, &test.SP, nil), nil))
 		require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())

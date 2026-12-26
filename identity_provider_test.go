@@ -1084,10 +1084,15 @@ func withoutAlgorithms(metadata *EntityDescriptor) *EntityDescriptor {
 
 type mockSessionProvider struct {
 	GetSessionFunc func(w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	Err            error
 }
 
-func (msp *mockSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
-	return msp.GetSessionFunc(w, r, req)
+func (msp *mockSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) (*Session, error) {
+	if msp.Err != nil {
+		return nil, msp.Err
+	}
+
+	return msp.GetSessionFunc(w, r, req), nil
 }
 
 type mockServiceProviderProvider struct {
