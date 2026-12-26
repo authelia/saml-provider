@@ -91,7 +91,7 @@ func (kind *queryKind) roles(metadata *EntityDescriptor) []queryRole {
 // queryAuthority returns the first role in IDPMetadata with an endpoint of the kind of request on the SOAP binding, and
 // the location of that. If location isn't empty, it must be the one of the endpoint.
 func (sp *ServiceProvider) queryAuthority(kind *queryKind, location string) (*queryRole, string, error) {
-	roles := kind.roles(sp.IDPMetadata)
+	roles := kind.roles(sp.metadata)
 
 	for i := range roles {
 		for _, endpoint := range roles[i].endpoints {
@@ -122,13 +122,13 @@ func (sp *ServiceProvider) queryAuthoritySigningCerts(kind *queryKind, location 
 
 // queryDestination returns the role that a new request of the kind is sent to, and the location of its endpoint, which
 // must be https, or http on a loopback host unless AllowInsecureQuery is set.
-func (sp *ServiceProvider) queryDestination(kind *queryKind) (*queryRole, string, error) {
+func (sp *ServiceProvider) queryDestination(ctx context.Context, kind *queryKind) (*queryRole, string, error) {
 	role, location, err := sp.queryAuthority(kind, "")
 	if err != nil {
 		return nil, "", err
 	}
 
-	if !isSecureEndpointLocation(location) && (!sp.AllowInsecureQuery || endpointScheme(location) != "http") {
+	if !isSecureEndpointLocation(location) && (!sp.Config.GetAllowInsecureQuery(ctx) || endpointScheme(location) != "http") {
 		return nil, "", responseFailure(kind.failure, fmt.Errorf("cannot %s at %q: %w", kind.action, location, ErrInsecureEndpoint))
 	}
 
@@ -137,15 +137,15 @@ func (sp *ServiceProvider) queryDestination(kind *queryKind) (*queryRole, string
 
 // newQueryHeader returns the common content of a new request to location, with the service provider as its Issuer,
 // which SAMLProf §6.4.1 requires.
-func (sp *ServiceProvider) newQueryHeader(location string) RequestAbstractType {
+func (sp *ServiceProvider) newQueryHeader(ctx context.Context, location string) RequestAbstractType {
 	return RequestAbstractType{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
 		Version:      "2.0",
-		IssueInstant: RelaxedTime{Time: sp.now()},
+		IssueInstant: RelaxedTime{Time: sp.now(ctx)},
 		Destination:  location,
 		Issuer: &Issuer{
 			Format: string(EntityNameIDFormat),
-			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
+			Value:  firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))),
 		},
 	}
 }
@@ -154,14 +154,14 @@ func (sp *ServiceProvider) newQueryHeader(location string) RequestAbstractType {
 // persistent format is sent with both of its qualifiers, which are the two providers if it has none, as only the issuer
 // of the identifier may leave out the NameQualifier (SAMLCore §8.3.7). With EncryptNameID it is sent as an EncryptedID,
 // encrypted to the key of role.
-func (sp *ServiceProvider) newQuerySubject(nameID NameID, role *queryRole) (*Subject, error) {
-	nameID = sp.withPersistentQualifiers(nameID)
+func (sp *ServiceProvider) newQuerySubject(ctx context.Context, nameID NameID, role *queryRole) (*Subject, error) {
+	nameID = sp.withPersistentQualifiers(ctx, nameID)
 
-	if !sp.EncryptNameID {
+	if !sp.Config.GetEncryptNameID(ctx) {
 		return &Subject{NameID: &nameID}, nil
 	}
 
-	encrypter, err := encrypterTo(sp.IDPMetadata.EntityID, role.keyDescriptors)
+	encrypter, err := encrypterTo(sp.metadata.EntityID, role.keyDescriptors)
 	if err != nil {
 		return nil, err
 	}
@@ -177,20 +177,20 @@ func (sp *ServiceProvider) newQuerySubject(nameID NameID, role *queryRole) (*Sub
 // signNewQuery signs a request that was just made, if the service provider has a Key or a SignatureMethod. It is made
 // whole first, as SAMLCore §6.2 has an EncryptedID encrypted before the signature covers it. Without a Key, HTTPClient
 // must authenticate the service provider, such as with a TLS client certificate (SAMLProf §6.3.1).
-func (sp *ServiceProvider) signNewQuery(message signableMessage) error {
-	if sp.SignatureMethod == "" && isNilPrivateKey(sp.Key) {
+func (sp *ServiceProvider) signNewQuery(ctx context.Context, message signableMessage) error {
+	if sp.Config.GetSignatureMethod(ctx) == "" && isNilPrivateKey(sp.Config.GetKey(ctx)) {
 		return nil
 	}
 
-	return sp.signQuery(message)
+	return sp.signQuery(ctx, message)
 }
 
 // signQuery adds the Signature element to message, in place of any that it has. It signs with SignatureMethod, or the
 // default for the type of Key if that is empty.
-func (sp *ServiceProvider) signQuery(message signableMessage) error {
+func (sp *ServiceProvider) signQuery(ctx context.Context, message signableMessage) error {
 	el := message.Element()
 
-	signingContext, err := sp.signingContextOf(el.SelectAttrValue("Destination", ""), el.Tag)
+	signingContext, err := sp.signingContextOf(ctx, el.SelectAttrValue("Destination", ""), el.Tag)
 	if err != nil {
 		return err
 	}
@@ -215,7 +215,7 @@ func (sp *ServiceProvider) sendQuery(ctx context.Context, kind *queryKind, locat
 // answered the request of the kind whose ID is requestID with, decrypted, with every signature verified, and without
 // their SubjectConfirmations. It validates everything but the content of the assertions, as
 // ParseXMLAttributeQueryResponse describes, and returns the time it is validated at, which they are validated at.
-func (sp *ServiceProvider) parseQueryResponse(kind *queryKind, soapResponseXML []byte, requestID, destination string) ([]Assertion, time.Time, error) {
+func (sp *ServiceProvider) parseQueryResponse(ctx context.Context, kind *queryKind, soapResponseXML []byte, requestID, destination string) ([]Assertion, time.Time, error) {
 	if requestID == "" {
 		return nil, time.Time{}, responseFailure(ErrInResponseToMismatch, fmt.Errorf("there is no %s with an ID that the response could answer", kind.description))
 	}
@@ -230,7 +230,7 @@ func (sp *ServiceProvider) parseQueryResponse(kind *queryKind, soapResponseXML [
 	receivedEl, requirement := responseEl, signatureRequired
 
 	// SAMLCore §3.2.2: nothing in a response whose signature is invalid may be relied on.
-	switch verifiedEl, err := sp.verifySignatureOfRole(receivedEl, signingCerts); err {
+	switch verifiedEl, err := sp.verifySignatureOfRole(ctx, receivedEl, signingCerts); err {
 	case nil:
 		responseEl, requirement = verifiedEl, signatureNotRequired
 	case errSignatureElementNotPresent:
@@ -243,13 +243,13 @@ func (sp *ServiceProvider) parseQueryResponse(kind *queryKind, soapResponseXML [
 		return nil, time.Time{}, responseFailure(ErrMalformedRequest, fmt.Errorf("cannot unmarshal response: %w", err))
 	}
 
-	now := sp.now()
+	now := sp.now(ctx)
 
-	if err := sp.validateQueryResponse(kind, &response, requestID, now); err != nil {
+	if err := sp.validateQueryResponse(ctx, kind, &response, requestID, now); err != nil {
 		return nil, time.Time{}, err
 	}
 
-	assertions, err := sp.openQueriedAssertions(responseEl, receivedEl, requirement, signingCerts)
+	assertions, err := sp.openQueriedAssertions(ctx, responseEl, receivedEl, requirement, signingCerts)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -258,7 +258,7 @@ func (sp *ServiceProvider) parseQueryResponse(kind *queryKind, soapResponseXML [
 }
 
 // validateQueryResponse checks everything in the Response but its signature and its assertions.
-func (sp *ServiceProvider) validateQueryResponse(kind *queryKind, response *Response, requestID string, now time.Time) error {
+func (sp *ServiceProvider) validateQueryResponse(ctx context.Context, kind *queryKind, response *Response, requestID string, now time.Time) error {
 	if err := checkAnswerVersion("response", response.Version); err != nil {
 		return err
 	}
@@ -267,13 +267,13 @@ func (sp *ServiceProvider) validateQueryResponse(kind *queryKind, response *Resp
 		return responseFailure(ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match the ID of the %s (expected %q)", kind.description, requestID))
 	}
 
-	if err := sp.checkResponseInstant("response", response.IssueInstant.Time, now); err != nil {
+	if err := sp.checkResponseInstant(ctx, "response", response.IssueInstant.Time, now); err != nil {
 		return err
 	}
 
 	// SAMLProf §6.4.2 requires the Issuer, and that its Format is that of an entity.
-	if response.Issuer == nil || response.Issuer.Value != sp.IDPMetadata.EntityID {
-		return responseFailure(ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", sp.IDPMetadata.EntityID))
+	if response.Issuer == nil || response.Issuer.Value != sp.metadata.EntityID {
+		return responseFailure(ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", sp.metadata.EntityID))
 	}
 
 	if err := checkIssuerFormat("the response", response.Issuer); err != nil {
@@ -281,7 +281,7 @@ func (sp *ServiceProvider) validateQueryResponse(kind *queryKind, response *Resp
 	}
 
 	// SAMLCore §3.2.2 has a Destination that isn't where the message was received be refused.
-	if entityID := firstSet(sp.EntityID, sp.MetadataURL.String()); !slices.Contains([]string{"", entityID, sp.AcsURL.String()}, response.Destination) {
+	if entityID := firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))); !slices.Contains([]string{"", entityID, urlString(sp.Config.GetAcsURL(ctx))}, response.Destination) {
 		return responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` is not the service provider (destination %q, expected %q)", untrustedValue(response.Destination), entityID))
 	}
 
@@ -295,7 +295,7 @@ func (sp *ServiceProvider) validateQueryResponse(kind *queryKind, response *Resp
 // openQueriedAssertions returns the assertions in responseEl in their order, decrypted and with every signature verified.
 // receivedEl is the same Response as it was received (see receivedChildren). With signatureRequired there must be at least
 // one, and each must be signed, as nothing else authenticates the answer.
-func (sp *ServiceProvider) openQueriedAssertions(responseEl, receivedEl *etree.Element, requirement signatureRequirement, signingCerts func() ([]*x509.Certificate, error)) ([]Assertion, error) {
+func (sp *ServiceProvider) openQueriedAssertions(ctx context.Context, responseEl, receivedEl *etree.Element, requirement signatureRequirement, signingCerts func() ([]*x509.Certificate, error)) ([]Assertion, error) {
 	assertionEls, receivedEls, err := receivedChildren(responseEl, receivedEl, samlAssertionNS, "Assertion")
 	if err != nil {
 		return nil, responseFailure(ErrMalformedRequest, err)
@@ -315,7 +315,7 @@ func (sp *ServiceProvider) openQueriedAssertions(responseEl, receivedEl *etree.E
 			received = receivedEls[next]
 			next++
 		case el.Tag == "EncryptedAssertion" && el.NamespaceURI() == samlAssertionNS:
-			if el, err = sp.decryptAssertion(el, requirement == signatureNotRequired); err != nil {
+			if el, err = sp.decryptAssertion(ctx, el, requirement == signatureNotRequired); err != nil {
 				return nil, err
 			}
 
@@ -324,7 +324,7 @@ func (sp *ServiceProvider) openQueriedAssertions(responseEl, receivedEl *etree.E
 			continue
 		}
 
-		assertion, err := sp.openQueriedAssertion(el, received, requirement, signingCerts)
+		assertion, err := sp.openQueriedAssertion(ctx, el, received, requirement, signingCerts)
 		if err != nil {
 			return nil, err
 		}
@@ -341,8 +341,8 @@ func (sp *ServiceProvider) openQueriedAssertions(responseEl, receivedEl *etree.E
 
 // openQueriedAssertion returns the assertion in assertionEl once its signature is verified, without its
 // SubjectConfirmations. Those are not used, so one that can't be decrypted or isn't supported is no reason to refuse it.
-func (sp *ServiceProvider) openQueriedAssertion(assertionEl, receivedEl *etree.Element, requirement signatureRequirement, signingCerts func() ([]*x509.Certificate, error)) (*Assertion, error) {
-	assertionEl, err := sp.verifyAssertion(assertionEl, receivedEl, requirement, signingCerts)
+func (sp *ServiceProvider) openQueriedAssertion(ctx context.Context, assertionEl, receivedEl *etree.Element, requirement signatureRequirement, signingCerts func() ([]*x509.Certificate, error)) (*Assertion, error) {
+	assertionEl, err := sp.verifyAssertion(ctx, assertionEl, receivedEl, requirement, signingCerts)
 	if err != nil {
 		return nil, err
 	}
@@ -363,17 +363,17 @@ func (sp *ServiceProvider) openQueriedAssertion(assertionEl, receivedEl *etree.E
 		}
 	}
 
-	return sp.openAssertion(assertionEl)
+	return sp.openAssertion(ctx, assertionEl)
 }
 
 // validateQueriedAssertion checks that the assertion is about the principal that nameID identifies, and that it is valid
 // now and for this service provider.
-func (sp *ServiceProvider) validateQueriedAssertion(kind *queryKind, assertion *Assertion, nameID NameID, now time.Time) error {
+func (sp *ServiceProvider) validateQueriedAssertion(ctx context.Context, kind *queryKind, assertion *Assertion, nameID NameID, now time.Time) error {
 	if err := checkAnswerVersion("assertion", assertion.Version); err != nil {
 		return err
 	}
 
-	if err := sp.validateAssertionIssue(assertion, now); err != nil {
+	if err := sp.validateAssertionIssue(ctx, assertion, now); err != nil {
 		return err
 	}
 
@@ -382,11 +382,11 @@ func (sp *ServiceProvider) validateQueriedAssertion(kind *queryKind, assertion *
 	}
 
 	// The identifiers are not in the error, as a persistent one must not be logged (SAMLCore §8.3.7).
-	if !sp.sameQueriedNameID(nameID, *assertion.Subject.NameID) {
+	if !sp.sameQueriedNameID(ctx, nameID, *assertion.Subject.NameID) {
 		return responseFailure(ErrInvalidResponse, fmt.Errorf("assertion Subject is not the NameID of the %s", kind.description))
 	}
 
-	return sp.validateConditions(assertion, now)
+	return sp.validateConditions(ctx, assertion, now)
 }
 
 // checkAnswerVersion returns an error unless version, that of what, is 2.0. An assertion of another major version must not
@@ -401,8 +401,8 @@ func checkAnswerVersion(what, version string) error {
 
 // sameQueriedNameID reports whether two identifiers are identical, as SAMLCore §3.3.4 defines it, with the values that the
 // specification gives to what they omit.
-func (sp *ServiceProvider) sameQueriedNameID(queried, asserted NameID) bool {
-	queried, asserted = sp.withPersistentQualifiers(queried), sp.withPersistentQualifiers(asserted)
+func (sp *ServiceProvider) sameQueriedNameID(ctx context.Context, queried, asserted NameID) bool {
+	queried, asserted = sp.withPersistentQualifiers(ctx, queried), sp.withPersistentQualifiers(ctx, asserted)
 
 	if isUnspecifiedNameIDFormat(queried.Format) && isUnspecifiedNameIDFormat(asserted.Format) {
 		queried.Format, asserted.Format = "", ""
@@ -413,10 +413,10 @@ func (sp *ServiceProvider) sameQueriedNameID(queried, asserted NameID) bool {
 
 // withPersistentQualifiers returns nameID with the qualifiers that a persistent identifier between the identity provider
 // and this service provider may omit (SAMLCore §8.3.7). Those of another format have no such default.
-func (sp *ServiceProvider) withPersistentQualifiers(nameID NameID) NameID {
+func (sp *ServiceProvider) withPersistentQualifiers(ctx context.Context, nameID NameID) NameID {
 	if nameID.Format == string(PersistentNameIDFormat) {
-		nameID.NameQualifier = firstSet(nameID.NameQualifier, sp.IDPMetadata.EntityID)
-		nameID.SPNameQualifier = firstSet(nameID.SPNameQualifier, firstSet(sp.EntityID, sp.MetadataURL.String()))
+		nameID.NameQualifier = firstSet(nameID.NameQualifier, sp.metadata.EntityID)
+		nameID.SPNameQualifier = firstSet(nameID.SPNameQualifier, firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))))
 	}
 
 	return nameID

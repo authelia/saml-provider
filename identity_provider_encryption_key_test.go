@@ -333,7 +333,7 @@ func TestServeLogoutRequestWithEncryptedIDToEachKey(t *testing.T) {
 					encryptedID, err := encrypterToCertificate(t, test, cert).encryptNameID(&NameID{
 						Format:          string(TransientNameIDFormat),
 						NameQualifier:   test.IDP.entityID(context.Background()),
-						SPNameQualifier: test.SP.MetadataURL.String(),
+						SPNameQualifier: spConfig(&test.SP).MetadataURL.String(),
 						Value:           "alice",
 					})
 					require.NoError(t, err)
@@ -410,7 +410,7 @@ func TestManagedPersistentNameIDProviderWithDecryptionKey(t *testing.T) {
 	t.Run("mapping", func(t *testing.T) {
 		f, provider, issued := managedMappingFixture(t)
 		cert := encryptionKeyConfigurations["decryption key"](t, f.test)
-		target := f.b.MetadataURL.String()
+		target := spConfig(f.b).MetadataURL.String()
 
 		result := f.send(t, nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) {
 			var err error
@@ -422,7 +422,7 @@ func TestManagedPersistentNameIDProviderWithDecryptionKey(t *testing.T) {
 		}})
 		checkStatus(t, result.Response.Status, StatusSuccess, "")
 
-		mapped, err := f.b.DecryptNameID(reparse(t, result.Element.FindElement("./EncryptedID")))
+		mapped, err := f.b.DecryptNameID(context.Background(), reparse(t, result.Element.FindElement("./EncryptedID")))
 		require.NoError(t, err)
 
 		want, err := provider.NameID(context.Background(), nil, persistentRequest(target, false, f.test.Store().PersistentNameIDStore), &Session{UserName: "alice"})
@@ -449,7 +449,7 @@ func TestManagedPersistentNameIDProviderWithDecryptionKey(t *testing.T) {
 			require.True(t, result.Response != nil, "HTTP status %d", result.Code)
 			checkStatus(t, result.Response.Status, StatusSuccess, "")
 
-			alias, err := provider.SPProvidedID(context.Background(), nil, &test.IDP, test.SP.MetadataURL.String(), issued)
+			alias, err := provider.SPProvidedID(context.Background(), nil, &test.IDP, spConfig(&test.SP).MetadataURL.String(), issued)
 			require.NoError(t, err)
 			assert.Equal(t, alias, "sp-secret-alias")
 		})
@@ -656,7 +656,7 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 
 	test, provider := encryptedLogoutIDP(t)
 	test.Config().EncryptionCertificate, test.Config().EncryptionKey = old.Certificate, old.Key
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	published := func() string {
 		t.Helper()
@@ -686,7 +686,7 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 	assert.True(t, logout())
 
 	test.Config().DecryptionKeys = []DecryptionKey{next}
-	stale := test.SP.IDPMetadata
+	stale := spStore(&test.SP).IDPMetadata
 
 	assert.Equal(t, encodeCertificate(old.Certificate), published())
 	assert.False(t, strings.Contains(metadataString(t, &test.IDP), encodeCertificate(next.Certificate)))
@@ -699,7 +699,7 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 	assert.False(t, strings.Contains(metadataString(t, &test.IDP), encodeCertificate(old.Certificate)))
 	assert.True(t, logout())
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	assert.True(t, logout())
 
@@ -708,7 +708,7 @@ func TestIDPEncryptionKeyRollover(t *testing.T) {
 	assert.Equal(t, encodeCertificate(next.Certificate), published())
 	assert.True(t, logout())
 
-	test.SP.IDPMetadata = stale
+	spStore(&test.SP).IDPMetadata = stale
 
 	assert.False(t, logout())
 }

@@ -39,19 +39,19 @@ func TestServeSLORedirect(t *testing.T) {
 	w := serveSLO(test, r)
 
 	location, response := redirectedLogoutResponse(t, w)
-	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, test.SP.SloURL.String())
+	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, spConfig(&test.SP).SloURL.String())
 	assert.Equal(t, location.Query().Get("RelayState"), "relay")
 	assert.Equal(t, response.InResponseTo, id)
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	assert.True(t, response.Signature == nil, "the signature is in the query")
-	assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 	assert.True(t, strings.Contains(w.Header().Get("Set-Cookie"), "session="))
 
 	require.Len(t, provider.lookups, 1)
 	lookup := provider.lookups[0]
 	assert.Equal(t, lookup.Request.NameID.Value, "alice")
 	assert.Equal(t, lookup.Request.SessionIndexes, []SessionIndex{{Value: "one"}, {Value: "two"}})
-	assert.Equal(t, lookup.ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
+	assert.Equal(t, lookup.ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 	assert.Equal(t, lookup.RelayState, "relay")
 	assert.Len(t, provider.terminated, 1)
 }
@@ -64,10 +64,10 @@ func TestServeSLOPost(t *testing.T) {
 	encoded, relayState, response := postedLogoutResponse(t, w)
 	assert.Equal(t, relayState, "relay")
 	assert.Equal(t, response.InResponseTo, id)
-	assert.Equal(t, response.Destination, test.SP.SloURL.String())
+	assert.Equal(t, response.Destination, spConfig(&test.SP).SloURL.String())
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	assert.NotNil(t, response.Signature)
-	assert.NoError(t, test.SP.ValidateLogoutResponseForm(encoded, []string{id}))
+	assert.NoError(t, test.SP.ValidateLogoutResponseForm(context.Background(), encoded, []string{id}))
 
 	buf, err := base64.StdEncoding.DecodeString(encoded)
 	require.NoError(t, err)
@@ -85,7 +85,7 @@ func TestServeSLOPost(t *testing.T) {
 func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 	t.Run("post only", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
-		test.SP.LogoutBindings = []string{HTTPPostBinding}
+		spConfig(&test.SP).LogoutBindings = []string{HTTPPostBinding}
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
 		_, _, response := postedLogoutResponse(t, serveSLO(test, r))
 		assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
@@ -93,7 +93,7 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 
 	t.Run("redirect only", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
-		test.SP.LogoutBindings = []string{HTTPRedirectBinding}
+		spConfig(&test.SP).LogoutBindings = []string{HTTPRedirectBinding}
 		r, _ := postLogoutRequest(t, &test.SP, nil)
 		_, response := redirectedLogoutResponse(t, serveSLO(test, r))
 		assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
@@ -101,7 +101,7 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 
 	t.Run("response location", func(t *testing.T) {
 		test, _ := logoutTestIDP(t)
-		metadata := test.SP.Metadata()
+		metadata := test.SP.Metadata(context.Background())
 		metadata.SPSSODescriptors[0].SingleLogoutServices = []Endpoint{{
 			Binding:          HTTPRedirectBinding,
 			Location:         "https://sp.example.com/saml2/slo-request",
@@ -118,7 +118,7 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 
 	t.Run("no endpoint", func(t *testing.T) {
 		test, provider := logoutTestIDP(t)
-		test.SP.LogoutBindings = nil
+		spConfig(&test.SP).LogoutBindings = nil
 		r, _ := redirectLogoutRequest(t, &test.SP, nil)
 		assert.Equal(t, serveSLO(test, r).Code, http.StatusBadRequest)
 		assert.Len(t, provider.terminated, 0)
@@ -128,15 +128,15 @@ func TestServeSLOChoosesResponseEndpoint(t *testing.T) {
 func TestServeSLORejectsUnauthenticatedRequests(t *testing.T) {
 	for name, request := range map[string]func(*testing.T, *IdentityProviderTest) *http.Request{
 		"unsigned redirect": func(t *testing.T, test *IdentityProviderTest) *http.Request {
-			unsigned := test.SP
-			unsigned.SignatureMethod, unsigned.Key = "", nil
+			unsigned := *cloneSP(&test.SP)
+			spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 			r, _ := redirectLogoutRequest(t, &unsigned, nil)
 
 			return r
 		},
 		"unsigned post": func(t *testing.T, test *IdentityProviderTest) *http.Request {
-			unsigned := test.SP
-			unsigned.SignatureMethod, unsigned.Key = "", nil
+			unsigned := *cloneSP(&test.SP)
+			spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
 			r, _ := postLogoutRequest(t, &unsigned, nil)
 
 			return r
@@ -226,7 +226,7 @@ func TestServeSLOWrongDestinationDenied(t *testing.T) {
 
 func TestServeSLONoSLOEndpointStays400(t *testing.T) {
 	test, provider := logoutTestIDP(t)
-	test.SP.LogoutBindings = nil
+	spConfig(&test.SP).LogoutBindings = nil
 	r, _ := redirectLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.Version = "3.0" })
 	assert.Equal(t, serveSLO(test, r).Code, http.StatusBadRequest)
 	assert.Len(t, provider.terminated, 0)
@@ -300,7 +300,7 @@ func TestServeSLOTerminatesEverySession(t *testing.T) {
 	location, response := redirectedLogoutResponse(t, serveSLO(test, r))
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	assert.Nil(t, response.Status.StatusCode.StatusCode)
-	assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 	assert.Equal(t, provider.terminated, provider.sessions)
 }
 
@@ -310,7 +310,7 @@ func TestServeSLONoSessionIsSuccess(t *testing.T) {
 	r, id := redirectLogoutRequest(t, &test.SP, nil)
 	location, response := redirectedLogoutResponse(t, serveSLO(test, r))
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
-	assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 	assert.Len(t, provider.lookups, 1)
 	assert.Len(t, provider.terminated, 0)
 }
@@ -351,7 +351,7 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 		assert.Equal(t, response.InResponseTo, id)
 		assert.Equal(t, response.Status.StatusCode.Value, StatusResponder)
 
-		err := test.SP.ValidateLogoutResponseRedirect(location, []string{id})
+		err := test.SP.ValidateLogoutResponseRedirect(context.Background(), location, []string{id})
 		assert.ErrorContains(t, privateError(err), "status code")
 	})
 
@@ -372,7 +372,7 @@ func TestServeSLOReportsTerminationFailure(t *testing.T) {
 		assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 		require.NotNil(t, response.Status.StatusCode.StatusCode)
 		assert.Equal(t, response.Status.StatusCode.StatusCode.Value, StatusPartialLogout)
-		assert.ErrorIs(t, test.SP.ValidateLogoutResponseRedirect(location, []string{id}), ErrPartialLogout)
+		assert.ErrorIs(t, test.SP.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}), ErrPartialLogout)
 	})
 }
 
@@ -380,16 +380,16 @@ func TestServeSLOSignsWithECDSA(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	key, certificate := ecdsaIdentityProviderKey(t, test)
 	test.Config().SigningKeys[0].Signer, test.Config().SigningKeys[0].Certificate = key, certificate
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	for binding, request := range map[string]func(*testing.T, *ServiceProvider, func(*LogoutRequest)) (*http.Request, string){
 		"redirect": redirectLogoutRequest,
 		"post":     postLogoutRequest,
 	} {
 		t.Run(binding, func(t *testing.T) {
-			test.SP.LogoutBindings = []string{HTTPRedirectBinding}
+			spConfig(&test.SP).LogoutBindings = []string{HTTPRedirectBinding}
 			if binding == "post" {
-				test.SP.LogoutBindings = []string{HTTPPostBinding}
+				spConfig(&test.SP).LogoutBindings = []string{HTTPPostBinding}
 			}
 
 			r, id := request(t, &test.SP, nil)
@@ -397,14 +397,14 @@ func TestServeSLOSignsWithECDSA(t *testing.T) {
 			w := serveSLO(test, r)
 			if binding == "post" {
 				encoded, _, _ := postedLogoutResponse(t, w)
-				assert.NoError(t, test.SP.ValidateLogoutResponseForm(encoded, []string{id}))
+				assert.NoError(t, test.SP.ValidateLogoutResponseForm(context.Background(), encoded, []string{id}))
 
 				return
 			}
 
 			location, _ := redirectedLogoutResponse(t, w)
 			assert.Equal(t, location.Query().Get("SigAlg"), dsig.ECDSASHA256SignatureMethod)
-			assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(location, []string{id}))
+			assert.NoError(t, test.SP.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 		})
 	}
 }
@@ -477,9 +477,9 @@ func logoutTestIDP(t *testing.T) (*IdentityProviderTest, *logoutSessionProvider)
 	t.Helper()
 	test := signatureTestIDP(t)
 	test.Config().LogoutURL = mustParseURL(logoutTestSLOURL)
-	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	test.SP.LogoutBindings = []string{HTTPRedirectBinding, HTTPPostBinding}
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	spConfig(&test.SP).LogoutBindings = []string{HTTPRedirectBinding, HTTPPostBinding}
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	provider := &logoutSessionProvider{sessions: []*Session{{ID: "session-one", NameID: "alice", Index: "index-one"}}}
 	useSessionProvider(&test.IDP, provider)
@@ -497,7 +497,7 @@ func serveSLO(test *IdentityProviderTest, r *http.Request) *httptest.ResponseRec
 func redirectLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*LogoutRequest)) (*http.Request, string) {
 	t.Helper()
 
-	request, err := sp.MakeLogoutRequest(logoutTestSLOURL, "alice")
+	request, err := sp.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 
 	if mutate != nil {
@@ -506,7 +506,7 @@ func redirectLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*Logou
 
 	unsigned := *request
 	unsigned.Signature = nil
-	u, err := redirectURL(logoutTestSLOURL, unsigned.Element(), "relay", sp)
+	u, err := redirectURL(context.Background(), logoutTestSLOURL, unsigned.Element(), "relay", sp)
 	require.NoError(t, err)
 
 	return httptest.NewRequest(http.MethodGet, u.String(), nil), request.ID
@@ -515,17 +515,17 @@ func redirectLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*Logou
 func postLogoutRequest(t *testing.T, sp *ServiceProvider, mutate func(*LogoutRequest)) (*http.Request, string) {
 	t.Helper()
 
-	unsigned := *sp
-	unsigned.SignatureMethod, unsigned.Key = "", nil
-	request, err := unsigned.MakeLogoutRequest(logoutTestSLOURL, "alice")
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
+	request, err := unsigned.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 
 	if mutate != nil {
 		mutate(request)
 	}
 
-	if sp.SignatureMethod != "" {
-		require.NoError(t, sp.SignLogoutRequest(request))
+	if spConfig(sp).SignatureMethod != "" {
+		require.NoError(t, sp.SignLogoutRequest(context.Background(), request))
 	}
 
 	doc := etree.NewDocument()

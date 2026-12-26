@@ -24,10 +24,10 @@ import (
 func TestECPEndToEnd(t *testing.T) {
 	test, provider, sp := newECPEndToEnd(t)
 
-	idpURL := sp.GetSSOBindingLocation(SOAPBinding)
+	idpURL := sp.GetSSOBindingLocation(context.Background(), SOAPBinding)
 	require.Equal(t, idpURL, test.Config().ECPURL.String())
 
-	request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), "", HTTPPostBinding, PAOSBinding)
 	require.NoError(t, err)
 	require.NotNil(t, request.Signature)
 
@@ -36,27 +36,27 @@ func TestECPEndToEnd(t *testing.T) {
 
 	assert.Equal(t, client.statuses, []int{http.StatusUnauthorized, http.StatusOK})
 
-	assertion, err := sp.ParseXMLResponse(responseXML, []string{request.ID}, sp.AcsURL)
+	assertion, err := sp.ParseXMLResponse(context.Background(), responseXML, []string{request.ID}, spConfig(sp).AcsURL)
 	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
 	}
 
 	require.NoError(t, err)
 
-	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, sp.MetadataURL.String())
+	assert.Equal(t, assertion.Subject.NameID.SPNameQualifier, spConfig(sp).MetadataURL.String())
 	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, ecpTestPAOSURL)
 	assert.Equal(t, assertion.AuthnStatements[0].SessionIndex, "index-one")
 
 	assert.Len(t, provider.requests, 2, "once for the challenge and once with credentials")
 	require.Len(t, provider.participants, 1)
-	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, sp.MetadataURL.String())
+	assert.Equal(t, provider.participants[0].ServiceProviderEntityID, spConfig(sp).MetadataURL.String())
 	assert.Equal(t, provider.participants[0].NameID, *assertion.Subject.NameID)
 }
 
 func TestECPEndToEndWrongCredentials(t *testing.T) {
 	_, provider, sp := newECPEndToEnd(t)
 
-	request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), "", HTTPPostBinding, PAOSBinding)
 	require.NoError(t, err)
 
 	_, _, message, err := parseSOAPEnvelope(ecpTestPAOSRequest(t, request, ecpTestPAOSURL))
@@ -64,7 +64,7 @@ func TestECPEndToEndWrongCredentials(t *testing.T) {
 
 	client := &ecpTestClient{t: t, username: "alice", password: "wrong"}
 
-	res := client.post(sp.GetSSOBindingLocation(SOAPBinding), ecpEnvelope(t, message), true)
+	res := client.post(sp.GetSSOBindingLocation(context.Background(), SOAPBinding), ecpEnvelope(t, message), true)
 	defer res.Body.Close()
 
 	assert.Equal(t, res.StatusCode, http.StatusUnauthorized)
@@ -185,18 +185,18 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 	test := signatureTestIDP(t)
 	test.Config().Observer = logObserver(io.Discard)
 
-	sp := test.SP
-	sp.AcsURL = mustParseURL(ecpTestPAOSURL)
-	sp.SignatureMethod = dsig.RSASHA256SignatureMethod
-	sp.SendUnsignedAuthnRequests = false
+	sp := *cloneSP(&test.SP)
+	spConfig(&sp).AcsURL = mustParseURL(ecpTestPAOSURL)
+	spConfig(&sp).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&sp).SendUnsignedAuthnRequests = false
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			if serviceProviderID != sp.MetadataURL.String() {
+			if serviceProviderID != spConfig(&sp).MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
 
-			metadata := sp.Metadata()
+			metadata := sp.Metadata(context.Background())
 			metadata.SPSSODescriptors[0].AssertionConsumerServices = []IndexedEndpoint{
 				{Binding: PAOSBinding, Location: ecpTestPAOSURL, Index: 1},
 			}
@@ -223,7 +223,7 @@ func newECPEndToEnd(t *testing.T) (*IdentityProviderTest, *ecpSessionProvider, *
 	test.Config().SSOURL = mustParseURL(server.URL + "/saml/sso")
 	test.Config().ECPURL = mustParseURL(server.URL + "/saml/ecp")
 
-	sp.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&sp).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return test, provider, &sp
 }

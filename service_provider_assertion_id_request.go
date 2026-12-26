@@ -30,12 +30,12 @@ type AssertionIDRequestResult struct {
 // An error matches ErrAssertionIDRequest if there is no endpoint to ask or it did not answer, and otherwise one that
 // InvalidResponseError describes. Its text is not for the user agent.
 func (sp *ServiceProvider) RequestAssertions(ctx context.Context, ids ...string) (*AssertionIDRequestResult, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	request, err := sp.MakeAssertionIDRequest(ids...)
+	request, err := sp.MakeAssertionIDRequest(ctx, ids...)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func (sp *ServiceProvider) RequestAssertions(ctx context.Context, ids ...string)
 		return nil, err
 	}
 
-	return sp.ParseXMLAssertionIDRequestResponse(response, request)
+	return sp.ParseXMLAssertionIDRequestResponse(ctx, response, request)
 }
 
 // MakeAssertionIDRequest produces a new AssertionIDRequest object for the assertions with the given IDs, of which there
@@ -55,8 +55,8 @@ func (sp *ServiceProvider) RequestAssertions(ctx context.Context, ids ...string)
 // its IDPSSODescriptor (SAMLMeta §2.4.3), or else in an AuthnAuthorityDescriptor (§2.4.5) or an
 // AttributeAuthorityDescriptor (§2.4.7), and whose location is the Destination. One on the URI binding is not used
 // (SAMLBind §3.7). It is signed, and must be sent to an endpoint, as for MakeAttributeQuery.
-func (sp *ServiceProvider) MakeAssertionIDRequest(ids ...string) (*AssertionIDRequest, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakeAssertionIDRequest(ctx context.Context, ids ...string) (*AssertionIDRequest, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -79,17 +79,17 @@ func (sp *ServiceProvider) MakeAssertionIDRequest(ids ...string) (*AssertionIDRe
 		return nil, fmt.Errorf("cannot make an AssertionIDRequest: the assertion ID %q is given twice", id)
 	}
 
-	_, location, err := sp.queryDestination(assertionIDRequestKind)
+	_, location, err := sp.queryDestination(ctx, assertionIDRequestKind)
 	if err != nil {
 		return nil, err
 	}
 
 	request := &AssertionIDRequest{
-		RequestAbstractType: sp.newQueryHeader(location),
+		RequestAbstractType: sp.newQueryHeader(ctx, location),
 		AssertionIDRefs:     refs,
 	}
 
-	if err := sp.signNewQuery(request); err != nil {
+	if err := sp.signNewQuery(ctx, request); err != nil {
 		return nil, err
 	}
 
@@ -98,8 +98,8 @@ func (sp *ServiceProvider) MakeAssertionIDRequest(ids ...string) (*AssertionIDRe
 
 // SignAssertionIDRequest adds the `Signature` element to the `AssertionIDRequest`, in place of any that it has. It
 // signs with SignatureMethod, or the default for the type of Key if that is empty.
-func (sp *ServiceProvider) SignAssertionIDRequest(request *AssertionIDRequest) error {
-	return sp.signQuery(request)
+func (sp *ServiceProvider) SignAssertionIDRequest(ctx context.Context, request *AssertionIDRequest) error {
+	return sp.signQuery(ctx, request)
 }
 
 // ParseXMLAssertionIDRequestResponse validates soapResponseXML, the SOAP envelope that the identity provider answered
@@ -115,8 +115,8 @@ func (sp *ServiceProvider) SignAssertionIDRequest(request *AssertionIDRequest) e
 // issued, so it is not refused for being old: its IssueInstant must only not be in the future, and its Conditions limit
 // how long it may be used. No SubjectConfirmation is looked at or returned, as nobody presents the assertion, and the
 // assertion isn't recorded in the ReplayStore, as it may be one that single sign-on has already consumed.
-func (sp *ServiceProvider) ParseXMLAssertionIDRequestResponse(soapResponseXML []byte, request *AssertionIDRequest) (*AssertionIDRequestResult, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) ParseXMLAssertionIDRequestResponse(ctx context.Context, soapResponseXML []byte, request *AssertionIDRequest) (*AssertionIDRequestResult, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, err)
 	}
@@ -135,7 +135,7 @@ func (sp *ServiceProvider) ParseXMLAssertionIDRequestResponse(soapResponseXML []
 		}
 	}
 
-	assertions, now, err := sp.parseQueryResponse(assertionIDRequestKind, soapResponseXML, id, destination)
+	assertions, now, err := sp.parseQueryResponse(ctx, assertionIDRequestKind, soapResponseXML, id, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (sp *ServiceProvider) ParseXMLAssertionIDRequestResponse(soapResponseXML []
 	}
 
 	for i := range assertions {
-		if err := sp.validateRequestedAssertion(&assertions[i], now); err != nil {
+		if err := sp.validateRequestedAssertion(ctx, &assertions[i], now); err != nil {
 			return nil, err
 		}
 	}
@@ -168,7 +168,7 @@ func (sp *ServiceProvider) ParseXMLAssertionIDRequestResponse(soapResponseXML []
 
 // validateRequestedAssertion checks that the identity provider issued the assertion, and that it is valid now and for
 // this service provider.
-func (sp *ServiceProvider) validateRequestedAssertion(assertion *Assertion, now time.Time) error {
+func (sp *ServiceProvider) validateRequestedAssertion(ctx context.Context, assertion *Assertion, now time.Time) error {
 	if err := checkAnswerVersion("assertion", assertion.Version); err != nil {
 		return err
 	}
@@ -177,15 +177,15 @@ func (sp *ServiceProvider) validateRequestedAssertion(assertion *Assertion, now 
 		return responseFailure(ErrInvalidResponse, errors.New("the assertion has no IssueInstant"))
 	}
 
-	if sp.clockSkew().beforeValidity(assertion.IssueInstant.Time, now) {
+	if sp.clockSkew(ctx).beforeValidity(assertion.IssueInstant.Time, now) {
 		return responseFailure(ErrResponseNotYetValid, fmt.Errorf("assertion issued in the future at %s", assertion.IssueInstant.Time))
 	}
 
-	if err := sp.validateAssertionIssuer(assertion); err != nil {
+	if err := sp.validateAssertionIssuer(ctx, assertion); err != nil {
 		return err
 	}
 
-	return sp.validateConditions(assertion, now)
+	return sp.validateConditions(ctx, assertion, now)
 }
 
 // duplicateID returns an ID that ids has more than once, sorting a copy of them so that a duplicate is next to its

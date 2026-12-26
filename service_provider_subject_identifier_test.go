@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/beevik/etree"
@@ -140,5 +141,5 @@ func parseAssertionChangedBeforeSigning(t *testing.T, test *IdentityProviderTest
 	body, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
-	return test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
+	return test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 }

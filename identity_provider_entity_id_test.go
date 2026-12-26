@@ -69,13 +69,13 @@ func TestIDPEntityIDInErrorResponse(t *testing.T) {
 func TestIDPEntityIDInLogoutResponse(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	test.Config().EntityID = entityIDTestValue
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	r, id := postLogoutRequest(t, &test.SP, nil)
 	encoded, _, response := postedLogoutResponse(t, serveSLO(test, r))
 	require.NotNil(t, response.Issuer)
 	assert.Equal(t, response.Issuer.Value, entityIDTestValue)
-	assert.NoError(t, test.SP.ValidateLogoutResponseForm(encoded, []string{id}))
+	assert.NoError(t, test.SP.ValidateLogoutResponseForm(context.Background(), encoded, []string{id}))
 }
 
 func TestIDPEntityIDInLogoutRequest(t *testing.T) {
@@ -97,7 +97,7 @@ func TestIDPEntityIDInArtifactSourceID(t *testing.T) {
 
 	message := etree.NewElement("samlp:Response")
 
-	artifact, _, err := test.IDP.issueArtifact(t.Context(), test.SP.EntityID, "", message)
+	artifact, _, err := test.IDP.issueArtifact(t.Context(), spConfig(&test.SP).EntityID, "", message)
 	require.NoError(t, err)
 	assert.Equal(t, artifact.SourceID, ArtifactSourceID(test.IDP.Metadata(context.Background()).EntityID))
 	assert.Equal(t, artifact.SourceID, ArtifactSourceID(entityIDTestValue))

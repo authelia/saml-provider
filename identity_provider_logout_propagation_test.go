@@ -30,7 +30,7 @@ import (
 func TestContinueLogoutRedirect(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	provider := &memoryLogoutStateProvider{}
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/logout", nil)
@@ -71,9 +71,9 @@ func TestContinueLogoutRedirect(t *testing.T) {
 
 func TestContinueLogoutPost(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.SP.LogoutBindings = []string{HTTPPostBinding}
+	spConfig(&test.SP).LogoutBindings = []string{HTTPPostBinding}
 	provider := &memoryLogoutStateProvider{}
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/logout", nil)
@@ -110,7 +110,7 @@ func TestContinueLogoutPost(t *testing.T) {
 func TestContinueLogoutSkipsUnknownServiceProvider(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	provider := &memoryLogoutStateProvider{}
-	state := propagationState("https://unknown.example.com/metadata", test.SP.MetadataURL.String())
+	state := propagationState("https://unknown.example.com/metadata", spConfig(&test.SP).MetadataURL.String())
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/logout", nil)
@@ -127,14 +127,14 @@ func TestContinueLogoutSkipsUnknownServiceProvider(t *testing.T) {
 
 func TestContinueLogoutSkipsInsecureEndpoint(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPRedirectBinding, Location: "http://sp.example.com/slo"}}
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 
 	provider := &memoryLogoutStateProvider{}
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/logout", nil)
@@ -148,7 +148,7 @@ func TestContinueLogoutSkipsInsecureEndpoint(t *testing.T) {
 func TestContinueLogoutNoPendingFinishes(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	provider := &memoryLogoutStateProvider{}
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 	state.Participants[0].Outcome = LogoutOutcomeSuccess
 
 	w := httptest.NewRecorder()
@@ -160,7 +160,7 @@ func TestContinueLogoutNoPendingFinishes(t *testing.T) {
 func TestContinueLogoutSaveFailureFinishes(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	provider := &memoryLogoutStateProvider{saveErr: errors.New("boom")}
-	state := propagationState(test.SP.MetadataURL.String(), test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String(), spConfig(&test.SP).MetadataURL.String())
 	state.SessionTerminated = true
 	state.ReturnURL = "https://idp.example.com/done"
 
@@ -185,7 +185,7 @@ func TestContinueLogoutSigningFailureFinishes(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	test.Config().SigningKeys[0].Signer = nil
 	provider := &memoryLogoutStateProvider{}
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 	state.Participants = append(state.Participants, LogoutParticipant{ServiceProviderEntityID: "done", Outcome: LogoutOutcomeSuccess})
 	state.ReturnURL = "https://idp.example.com/done"
 
@@ -201,11 +201,11 @@ func TestContinueLogoutSigningFailureFinishes(t *testing.T) {
 func TestFinishLogoutSaveFailureKeepsNewerState(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 
-	newer := propagationState(test.SP.MetadataURL.String())
+	newer := propagationState(spConfig(&test.SP).MetadataURL.String())
 	newer.Revision, newer.Participants[0].RequestID = 5, "id-newer"
 	provider := &memoryLogoutStateProvider{states: map[string]*LogoutState{newer.ID: newer}}
 
-	stale := propagationState(test.SP.MetadataURL.String())
+	stale := propagationState(spConfig(&test.SP).MetadataURL.String())
 	stale.Revision = 4
 	stale.Participants[0].Outcome = LogoutOutcomeSuccess
 	stale.ReturnURL = "https://idp.example.com/done"

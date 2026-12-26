@@ -113,9 +113,9 @@ func TestSPEncryptsToECKeyOfIDP(t *testing.T) {
 	for name, private := range map[string]crypto.PrivateKey{"ecdsa": key, "ecdh": ecdhKey, "key agreer": &hsmKeyAgreer{key: key}} {
 		t.Run(name, func(t *testing.T) {
 			test := ecdhIDP(t, private, cert)
-			test.SP.EncryptNameID = true
+			spConfig(&test.SP).EncryptNameID = true
 
-			request, err := test.SP.MakeLogoutRequest("https://idp.example.com/saml/slo", "alice")
+			request, err := test.SP.MakeLogoutRequest(context.Background(), "https://idp.example.com/saml/slo", "alice")
 			require.NoError(t, err)
 			require.NotNil(t, request.EncryptedID)
 			assert.NotNil(t, request.EncryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey/KeyInfo/AgreementMethod"))
@@ -379,7 +379,7 @@ func ecdhIDP(t *testing.T, key crypto.PrivateKey, cert *x509.Certificate) *Ident
 	test.Config().EncryptionCertificate, test.Config().EncryptionKey = cert, key
 	require.NoError(t, test.IDP.CheckEncryptionKeys(context.Background()))
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return test
 }

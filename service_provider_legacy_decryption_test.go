@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/beevik/etree"
@@ -41,14 +42,14 @@ func TestSPDecryptsLegacyAlgorithmsOnRequest(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test, key, plaintext := decryptionPolicyResponse(t, SignAssertion, aes128GCM, false, true)
-			test.SP.ContentEncryptionMethods, test.SP.KeyTransportMethods = tc.ciphers, tc.transports
+			spConfig(&test.SP).ContentEncryptionMethods, spConfig(&test.SP).KeyTransportMethods = tc.ciphers, tc.transports
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(plaintext))
 
 			tc.transport.BlockCipher = tc.content
 			assertionEl := doc.Root().FindElement("./Assertion")
-			encryptedEl, err := (&elementEncrypter{certificate: test.SP.Certificate, encrypter: tc.transport}).encrypt("EncryptedAssertion", assertionEl.Copy())
+			encryptedEl, err := (&elementEncrypter{certificate: spConfig(&test.SP).Certificate, encrypter: tc.transport}).encrypt("EncryptedAssertion", assertionEl.Copy())
 			require.NoError(t, err)
 
 			doc.Root().RemoveChild(assertionEl)
@@ -59,7 +60,7 @@ func TestSPDecryptsLegacyAlgorithmsOnRequest(t *testing.T) {
 				responseEl = signedByIDP(t, &test.IDP, responseEl)
 			}
 
-			assertion, err := test.SP.ParseXMLResponse(elementBytes(t, responseEl), []string{"id-request"}, test.SP.AcsURL)
+			assertion, err := test.SP.ParseXMLResponse(context.Background(), elementBytes(t, responseEl), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			if tc.expected != "" {
 				require.Error(t, err)
 				assert.ErrorContains(t, privateError(err), tc.expected)
@@ -76,11 +77,11 @@ func TestSPDecryptsLegacyAlgorithmsOnRequest(t *testing.T) {
 
 func TestSPMetadataListsLegacyAlgorithmsLast(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.ContentEncryptionMethods = []string{tripleDES, aes128CBC, aes128GCM}
-	test.SP.KeyTransportMethods = []string{rsaPKCS1v15, rsaOAEP}
-	test.SP.KeyTransportDigestMethods = []string{digestSHA256}
+	spConfig(&test.SP).ContentEncryptionMethods = []string{tripleDES, aes128CBC, aes128GCM}
+	spConfig(&test.SP).KeyTransportMethods = []string{rsaPKCS1v15, rsaOAEP}
+	spConfig(&test.SP).KeyTransportDigestMethods = []string{digestSHA256}
 
-	descriptor := encryptionKeyDescriptor(test.SP.Metadata())
+	descriptor := encryptionKeyDescriptor(test.SP.Metadata(context.Background()))
 	require.NotNil(t, descriptor)
 	assert.Equal(t, []string{aes128GCM, aes128CBC, tripleDES, rsaOAEP, rsaPKCS1v15}, encryptionMethodAlgorithms(descriptor))
 	assert.NotNil(t, descriptor.EncryptionMethods[3].DigestMethod)

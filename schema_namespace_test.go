@@ -381,7 +381,7 @@ func TestParseResponseIgnoresNameIDOfOtherNamespace(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, string(body), `<x:NameID xmlns:x="urn:evil">mallory</x:NameID>`)
 
-			assertion, err := test.SP.ParseXMLResponse(body, []string{"id-request"}, test.SP.AcsURL)
+			assertion, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
 			require.NotNil(t, assertion.Subject)
 

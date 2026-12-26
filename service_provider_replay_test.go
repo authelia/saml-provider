@@ -68,14 +68,14 @@ func TestSPRefusesReplayedAssertionInAnotherResponse(t *testing.T) {
 	assertion, err := f.parse(body)
 	assertReplayed(t, assertion, err)
 
-	f.sp.ReplayStore = newTestReplayStore(0)
+	spStore(f.sp).ReplayStore = newTestReplayStore(0)
 	_, err = f.parse(body)
 	assert.NoError(t, err)
 }
 
 func TestSPRefusesReplayUntilLastConfirmationExpires(t *testing.T) {
 	f := newSPReplayFixture(t)
-	f.sp.MaxClockSkew = -1
+	spConfig(f.sp).MaxClockSkew = -1
 
 	body := f.response(t, "", func(a *Assertion) {
 		confirmation := a.Subject.SubjectConfirmations[0]
@@ -97,7 +97,7 @@ func TestSPRefusesReplayUntilLastConfirmationExpires(t *testing.T) {
 	assertion, err := f.parse(body)
 	assertReplayed(t, assertion, err)
 
-	f.sp.ReplayStore = newTestReplayStore(0)
+	spStore(f.sp).ReplayStore = newTestReplayStore(0)
 	_, err = f.parse(body)
 	assert.NoError(t, err)
 }
@@ -116,10 +116,10 @@ func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
-			f.sp.MaxClockSkew = tc.skew
+			spConfig(f.sp).MaxClockSkew = tc.skew
 
 			store := newRecordingReplayStore()
-			f.sp.ReplayStore = store
+			spStore(f.sp).ReplayStore = store
 
 			issued := testNow()
 			body := f.response(t, "", func(a *Assertion) {
@@ -149,10 +149,10 @@ func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
-			f.sp.MaxClockSkew = tc.setting
+			spConfig(f.sp).MaxClockSkew = tc.setting
 
 			store := &delayedReplayStore{ReplayStore: newTestReplayStore(0), delay: func() {}}
-			f.sp.ReplayStore = store
+			spStore(f.sp).ReplayStore = store
 
 			body := f.response(t, "", func(a *Assertion) {
 				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: testNow().Add(validity)}
@@ -181,7 +181,7 @@ func TestSPRecordsAssertionForIssuerAndServiceProvider(t *testing.T) {
 	store := newTestReplayStore(0)
 	consume := func(sp, idp, id string) error {
 		provider, assertion := clockSkewAssertion(testNow())
-		provider.EntityID, provider.ReplayStore = sp, store
+		spConfig(provider).EntityID, spStore(provider).ReplayStore = sp, store
 		assertion.Issuer.Value, assertion.ID = idp, id
 
 		return provider.checkReplay(context.Background(), assertion)
@@ -197,7 +197,7 @@ func TestSPRecordsAssertionForIssuerAndServiceProvider(t *testing.T) {
 func TestSPDoesNotRecordRefusedAssertion(t *testing.T) {
 	f := newSPReplayFixture(t)
 	store := newRecordingReplayStore()
-	f.sp.ReplayStore = store
+	spStore(f.sp).ReplayStore = store
 
 	body := f.response(t, "id-request", func(a *Assertion) { a.Subject.NameID.Value = "alice" })
 
@@ -222,7 +222,7 @@ func TestSPFailsClosedWhenReplayStoreFails(t *testing.T) {
 			f := newSPReplayFixture(t)
 			store := newRecordingReplayStore()
 			store.err = storeErr
-			f.sp.ReplayStore = store
+			spStore(f.sp).ReplayStore = store
 
 			assertion, err := f.parse(f.response(t, "", nil))
 			require.Error(t, err)
@@ -236,7 +236,7 @@ func TestSPFailsClosedWhenReplayStoreFails(t *testing.T) {
 func TestSPRefusesAssertionWithoutID(t *testing.T) {
 	f := newSPReplayFixture(t)
 	store := newRecordingReplayStore()
-	f.sp.ReplayStore = store
+	spStore(f.sp).ReplayStore = store
 
 	_, assertion := clockSkewAssertion(testNow())
 	assertion.ID = ""
@@ -274,7 +274,7 @@ func TestSPConcurrentFirstUseSharesDefaultReplayStore(t *testing.T) {
 	f := newSPReplayFixture(t)
 
 	for range 500 {
-		sp := &ServiceProvider{Clock: f.sp.Clock, IDPMetadata: f.sp.IDPMetadata}
+		sp := &ServiceProvider{Store: &ServiceProviderStore{IDPMetadata: spStore(f.sp).IDPMetadata}, Config: &ServiceProviderConfig{Clock: spConfig(f.sp).Clock}}
 
 		var wg sync.WaitGroup
 
@@ -289,8 +289,8 @@ func TestSPConcurrentFirstUseSharesDefaultReplayStore(t *testing.T) {
 
 				<-start
 
-				if current, err := sp.withCurrentIDPMetadata(); err == nil {
-					stores[i] = current.ReplayStore
+				if current, err := sp.withCurrentIDPMetadata(context.Background()); err == nil {
+					stores[i] = current.replayStore(context.Background())
 				}
 			}()
 		}
@@ -308,10 +308,10 @@ func TestSPConcurrentFirstUseSharesDefaultReplayStore(t *testing.T) {
 func TestSPParseResponseGivesReplayStoreContext(t *testing.T) {
 	f := newSPReplayFixture(t)
 	store := newRecordingReplayStore()
-	f.sp.ReplayStore = store
+	spStore(f.sp).ReplayStore = store
 
 	form := url.Values{"SAMLResponse": {base64.StdEncoding.EncodeToString(f.response(t, "", nil))}}
-	r := httptest.NewRequest(http.MethodPost, f.sp.AcsURL.String(), strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, spConfig(f.sp).AcsURL.String(), strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r = r.WithContext(context.WithValue(r.Context(), replayTestContextKey{}, "value"))
 	require.NoError(t, r.ParseForm())
@@ -332,32 +332,32 @@ func TestSPRefusesAssertionReplayedAcrossBindings(t *testing.T) {
 	resolved := w.Body.Bytes()
 	message := assertResolvedArtifactResponse(t, w, resolveID, id)
 
-	_, err := sp.ParseXMLArtifactResponse(resolved, []string{id}, resolveID, sp.AcsURL)
+	_, err := sp.ParseXMLArtifactResponse(context.Background(), resolved, []string{id}, resolveID, spConfig(sp).AcsURL)
 	require.NoError(t, err)
 
-	assertion, err := sp.ParseXMLArtifactResponse(resolved, []string{id}, resolveID, sp.AcsURL)
+	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), resolved, []string{id}, resolveID, spConfig(sp).AcsURL)
 	assertReplayed(t, assertion, err)
 
 	message.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
 
-	assertion, err = sp.ParseXMLResponse(elementDocument(t, message), []string{id}, sp.AcsURL)
+	assertion, err = sp.ParseXMLResponse(context.Background(), elementDocument(t, message), []string{id}, spConfig(sp).AcsURL)
 	assertReplayed(t, assertion, err)
 }
 
 func TestServiceProviderDefaultReplayStore(t *testing.T) {
-	sp := &ServiceProvider{Clock: testClock{}}
+	sp := &ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}}}
 
-	store := sp.replayStore()
+	store := sp.replayStore(context.Background())
 	require.NotNil(t, store)
-	assert.True(t, store == sp.replayStore())
+	assert.True(t, store == sp.replayStore(context.Background()))
 
 	duplicate := *sp
-	assert.True(t, duplicate.replayStore() == store)
-	assert.True(t, (&ServiceProvider{Clock: testClock{}}).replayStore() != store)
+	assert.True(t, duplicate.replayStore(context.Background()) == store)
+	assert.True(t, (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}}}).replayStore(context.Background()) != store)
 
 	custom := newRecordingReplayStore()
-	sp.ReplayStore = custom
-	assert.True(t, sp.replayStore() == ReplayStore(custom))
+	spStore(sp).ReplayStore = custom
+	assert.True(t, sp.replayStore(context.Background()) == ReplayStore(custom))
 }
 
 type acceptingReplayStore struct{}
@@ -385,11 +385,11 @@ func newSPReplayFixture(t *testing.T) *spReplayFixture {
 	t.Helper()
 
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.AllowIDPInitiated = true
+	spConfig(&test.SP).AllowIDPInitiated = true
 
 	advance := replayTestClock(t)
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	previousRand, previousEncryptionRand := RandReader, xmlenc.RandReader
 
@@ -403,7 +403,7 @@ func newSPReplayFixture(t *testing.T) *spReplayFixture {
 func (f *spReplayFixture) request(t *testing.T, requestID string, mutate func(*Assertion)) *IdpAuthnRequest {
 	t.Helper()
 
-	metadata := f.sp.Metadata()
+	metadata := f.sp.Metadata(context.Background())
 	descriptor := &metadata.SPSSODescriptors[0]
 	descriptor.KeyDescriptors = nil
 	req := &IdpAuthnRequest{
@@ -415,7 +415,7 @@ func (f *spReplayFixture) request(t *testing.T, requestID string, mutate func(*A
 		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
 	}
 	req.Request.ID = requestID
-	req.Request.Issuer = &Issuer{Value: f.sp.MetadataURL.String()}
+	req.Request.Issuer = &Issuer{Value: spConfig(f.sp).MetadataURL.String()}
 
 	require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "session", NameID: "alice"}))
 
@@ -445,7 +445,7 @@ func elementDocument(t *testing.T, el *etree.Element) []byte {
 }
 
 func (f *spReplayFixture) parse(body []byte, requestIDs ...string) (*Assertion, error) {
-	return f.sp.ParseXMLResponse(body, requestIDs, f.sp.AcsURL)
+	return f.sp.ParseXMLResponse(context.Background(), body, requestIDs, spConfig(f.sp).AcsURL)
 }
 
 func assertReplayed(t *testing.T, assertion *Assertion, err error) {

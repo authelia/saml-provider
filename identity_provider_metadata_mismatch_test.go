@@ -17,7 +17,9 @@ import (
 func TestIDPRefusesMetadataOfAnotherEntity(t *testing.T) {
 	test := signatureTestIDP(t)
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return test.SP.Metadata(), nil },
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
+			return test.SP.Metadata(context.Background()), nil
+		},
 	}
 
 	require.NoError(t, validatePost(t, test, signedPostBody(t, &test.SP, nil)))
@@ -33,12 +35,12 @@ func TestIDPRefusesMetadataOfAnotherEntity(t *testing.T) {
 	assert.Equal(t, EventMetadataMismatch, events[0].Kind)
 	assert.Equal(t, OutcomeWarning, events[0].Outcome)
 	assert.Equal(t, "https://SP.example.com/saml2/metadata", events[0].ServiceProvider)
-	assert.Contains(t, errorDebug(events[0].Err), test.SP.MetadataURL.String())
+	assert.Contains(t, errorDebug(events[0].Err), spConfig(&test.SP).MetadataURL.String())
 }
 
 func TestIDPRefusesMetadataOfAnotherAffiliation(t *testing.T) {
 	test := signatureTestIDP(t)
-	serviceProviderID := test.SP.MetadataURL.String()
+	serviceProviderID := spConfig(&test.SP).MetadataURL.String()
 
 	withAffiliation(test, nil)
 	require.NoError(t, test.IDP.checkAffiliation(nil, serviceProviderID, testAffiliationID))

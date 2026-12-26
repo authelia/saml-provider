@@ -21,7 +21,7 @@ import (
 
 func TestServeAssertionURI(t *testing.T) {
 	f := newURIFixture(t)
-	stored := f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	stored := f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 	before := elementString(t, stored)
 
 	w := f.get("ID=" + queryTestStoredAssertionID)
@@ -44,7 +44,7 @@ func TestServeAssertionURI(t *testing.T) {
 	event := f.lastEvent(t)
 	assert.Equal(t, EventAssertionURI, event.Kind)
 	assert.Equal(t, OutcomeSuccess, event.Outcome)
-	assert.Equal(t, f.test.SP.MetadataURL.String(), event.ServiceProvider)
+	assert.Equal(t, spConfig(&f.test.SP).MetadataURL.String(), event.ServiceProvider)
 	assert.True(t, event.Verified)
 }
 
@@ -52,7 +52,7 @@ func TestServeAssertionURIMethod(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodHead} {
 		t.Run(method, func(t *testing.T) {
 			f := newURIFixture(t)
-			f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 			w := f.do(method, "ID="+queryTestStoredAssertionID)
 
@@ -69,7 +69,7 @@ func TestServeAssertionURIQuery(t *testing.T) {
 	for _, rawQuery := range []string{"", "ID=", "ID=%20", "ID=a&ID=b", "ID=a&x=1", "id=" + queryTestStoredAssertionID} {
 		t.Run(rawQuery, func(t *testing.T) {
 			f := newURIFixture(t)
-			f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 			w := f.get(rawQuery)
 
@@ -84,7 +84,7 @@ func TestServeAssertionURIQuery(t *testing.T) {
 
 	t.Run("whitespace is collapsed", func(t *testing.T) {
 		f := newURIFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 		w := f.get("ID=%20" + queryTestStoredAssertionID + "%20")
 
@@ -125,7 +125,7 @@ func TestServeAssertionURIRequester(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newURIFixture(t)
-			f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 			tc.setup(f)
 
 			w := f.get("ID=" + queryTestStoredAssertionID)
@@ -145,7 +145,7 @@ func TestServeAssertionURIRequester(t *testing.T) {
 
 func TestServeAssertionURIExpiredMetadata(t *testing.T) {
 	f := newURIFixture(t)
-	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 	f.metadata = func(metadata *EntityDescriptor) {
 		stripEncryptionKeys(metadata)
 		metadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
@@ -169,7 +169,7 @@ func TestServeAssertionURIExpiredMetadata(t *testing.T) {
 
 func TestServeAssertionURIWriteFails(t *testing.T) {
 	f := newURIFixture(t)
-	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 	w := failingResponseWriter{httptest.NewRecorder()}
 	f.test.IDP.ServeAssertionURI(w, httptest.NewRequest(http.MethodGet, assertionURITestURL+"?ID="+queryTestStoredAssertionID, nil))
@@ -214,8 +214,8 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 		{
 			name: "store returns another assertion",
 			setup: func(f *uriFixture) {
-				other := f.storeAssertion(t, "id-else", f.test.SP.MetadataURL.String())
-				f.store.assertions[queryTestStoredAssertionID] = &StoredAssertion{ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: other, NotOnOrAfter: testNow()}
+				other := f.storeAssertion(t, "id-else", spConfig(&f.test.SP).MetadataURL.String())
+				f.store.assertions[queryTestStoredAssertionID] = &StoredAssertion{ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: other, NotOnOrAfter: testNow()}
 			},
 		},
 		{
@@ -224,7 +224,7 @@ func TestServeAssertionURIHidesOtherServiceProviders(t *testing.T) {
 				el := etree.NewElement("saml:Response")
 				el.CreateAttr("xmlns:saml", samlAssertionNS)
 				el.CreateAttr("ID", queryTestStoredAssertionID)
-				f.store.assertions = map[string]*StoredAssertion{queryTestStoredAssertionID: {ServiceProvider: f.test.SP.MetadataURL.String(), Assertion: el, NotOnOrAfter: testNow()}}
+				f.store.assertions = map[string]*StoredAssertion{queryTestStoredAssertionID: {ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: el, NotOnOrAfter: testNow()}}
 			},
 		},
 	}
@@ -249,7 +249,7 @@ func TestServeAssertionURIRefusesWhenEncrypted(t *testing.T) {
 	policy := func(encryption AssertionEncryption) func(f *uriFixture) {
 		return func(f *uriFixture) {
 			f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-				f.test.SP.MetadataURL.String(): {AssertionEncryption: &encryption},
+				spConfig(&f.test.SP).MetadataURL.String(): {AssertionEncryption: &encryption},
 			}}
 		}
 	}
@@ -272,7 +272,7 @@ func TestServeAssertionURIRefusesWhenEncrypted(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newURIFixture(t)
-			f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 			for _, setup := range tc.setup {
 				setup(f)
@@ -299,7 +299,7 @@ func TestServeAssertionURIDisabled(t *testing.T) {
 	for name, setup := range testCases {
 		t.Run(name, func(t *testing.T) {
 			f := newURIFixture(t)
-			f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+			f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 			setup(f)
 
 			w := f.get("ID=" + queryTestStoredAssertionID)
@@ -364,7 +364,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 
 	t.Run("own path", func(t *testing.T) {
 		f := newURIFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 
 		w := get(t, f, assertionURITestURL)
 		assert.Equal(t, http.StatusOK, w.Code)
@@ -373,7 +373,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 
 	t.Run("shared path", func(t *testing.T) {
 		f := newURIFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		f.test.Config().AssertionURIURL = mustParseURL(assertionIDRequestTestURL)
 
 		w := get(t, f, assertionIDRequestTestURL)
@@ -391,7 +391,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 
 	t.Run("disabled", func(t *testing.T) {
 		f := newURIFixture(t)
-		f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+		f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 		f.test.Config().URIRequesterAuthenticator = nil
 
 		w := get(t, f, assertionURITestURL)
@@ -401,7 +401,7 @@ func TestHandlerServesAssertionURI(t *testing.T) {
 
 func TestServeAssertionURIIssuancePolicyFails(t *testing.T) {
 	f := newURIFixture(t)
-	f.storeAssertion(t, queryTestStoredAssertionID, f.test.SP.MetadataURL.String())
+	f.storeAssertion(t, queryTestStoredAssertionID, spConfig(&f.test.SP).MetadataURL.String())
 	f.test.Config().IssuancePolicy = issuancePolicyFunc(func(IssuanceRequest) (Issuance, error) {
 		return Issuance{}, errors.New("boom")
 	})
@@ -448,7 +448,7 @@ func newURIFixture(t *testing.T) *uriFixture {
 		observer:      &RecordingObserver{},
 	}
 
-	f.authenticator.entityID = f.test.SP.MetadataURL.String()
+	f.authenticator.entityID = spConfig(&f.test.SP).MetadataURL.String()
 	f.test.Config().AssertionURIURL = mustParseURL(assertionURITestURL)
 	f.test.Config().URIRequesterAuthenticator = f.authenticator
 	f.test.Config().Observer = f.observer

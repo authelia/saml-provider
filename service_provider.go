@@ -26,7 +26,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/beevik/etree"
 
@@ -70,491 +69,94 @@ type SignatureVerifier interface {
 // See the example directory for an example of a web application using
 // the service provider interface.
 type ServiceProvider struct {
-	// Entity ID is optional - if not specified then MetadataURL will be used.
-	EntityID string
+	// Store has the metadata of the identity provider, and what the service provider records. It is asked like Config,
+	// and is required. ServiceProviderStore is the implementation with a field for each.
+	Store ServiceProviderStorage
 
-	// Key is private key we use to sign requests. Its public key must be either
-	// an *rsa.PublicKey or an *ecdsa.PublicKey.
-	Key crypto.Signer
+	// Config is asked for each setting whenever it is needed, with the context that the caller passed or that of the
+	// request that is served, so one that depends on the context can configure each operation differently. It is
+	// required. ServiceProviderConfig is the implementation with a field for each setting.
+	Config ServiceProviderConfigurator
 
-	// Certificate is the public part of Key. The metadata publishes it for
-	// signing, and also for encryption if there is no EncryptionCertificate.
-	Certificate *x509.Certificate
+	// metadata is the metadata of the identity provider that an operation uses throughout, which withCurrentIDPMetadata
+	// sets on the copy that it returns.
+	metadata *EntityDescriptor
+}
 
-	// Intermediates are the certificates which the one of Certificate was issued through, its issuer first. They are
-	// sent after Certificate in the KeyInfo of each XML signature, for an identity provider that validates a path to
-	// a certificate it trusts. The metadata doesn't publish them, as a KeyDescriptor holds a single certificate
-	// (Metadata Interoperability Profile §2.5.1).
-	Intermediates []*x509.Certificate
-
-	// EncryptionCertificate and EncryptionKey are the key pair that the identity provider encrypts to, which the
-	// metadata publishes in the KeyDescriptor for encryption (SAMLMeta §2.4.1.1, errata E62). Key then only signs,
-	// and may be an elliptic curve key. They decrypt an EncryptedAssertion, an EncryptedID and an
-	// EncryptedAttribute.
-	//
-	// The key is an RSA key of at least 2048 bits, as an *rsa.PrivateKey or any other crypto.Decrypter, such as a
-	// key in a hardware security module, which is given *rsa.OAEPOptions with the digest and the hash of the MGF1
-	// mask generation function that the sender chose, and no label. If it can't decrypt with every combination,
-	// set KeyTransportMethods and KeyTransportDigestMethods to those it can.
-	//
-	// If they are nil, Certificate and Key are used, when Key is a crypto.Decrypter. The metadata then lists them
-	// for encryption if Certificate has an RSA key, and otherwise lists no encryption key, so that the identity
-	// provider has no key to encrypt to. See CheckEncryptionKeys for what is required of them, and DecryptionKeys
-	// for how to change them.
-	EncryptionCertificate *x509.Certificate
-	EncryptionKey         crypto.PrivateKey
-
-	// DecryptionKeys are further key pairs which the service provider decrypts with (SAML2Int SDP-SP38), and which
-	// the metadata never publishes. They allow the encryption key to be changed without downtime:
-	//
-	//  1. Add the next key pair here, on every instance. Nothing is encrypted to it yet.
-	//  2. Make it EncryptionCertificate and EncryptionKey, and move the previous pair here. What the identity
-	//     provider encrypts to either key is decrypted, whichever metadata it holds.
-	//  3. Remove the previous pair once the identity provider uses the new metadata, and no message encrypted to it
-	//     can still arrive. A compromised key MUST be removed at once instead.
-	//
-	// The next certificate is not published ahead of the switch, because an identity provider may encrypt to any
-	// encryption key that it finds in the metadata (Metadata Interoperability Profile §2.6.1), so a key must be
-	// decrypted with before it is published, not after.
-	//
-	// When the signing key is also the encryption key, because EncryptionCertificate is nil, and it is replaced, or
-	// an EncryptionCertificate is first set, the previous certificate and its key belong here in the same way.
-	//
-	// The requirements, and the limit of four keys, are those of IdentityProviderConfig.DecryptionKeys, except that only
-	// RSA keys are supported, and the key to decrypt with is chosen in the same way.
-	DecryptionKeys []DecryptionKey
-
-	// HTTPClient to use during SAML artifact resolution and for an AttributeQuery. It should have a timeout, as
-	// the default of 30 seconds only applies when this is not set. Its CheckRedirect is not used because
-	// redirects are not followed.
-	HTTPClient *http.Client
-
-	// IDPArtifactSourceID is the SourceID of the artifacts of the identity provider, by which an artifact says who
-	// issued it (SAMLBind §3.6.4.2). An artifact with any other is refused without contacting the identity provider.
-	// If it is nil, it is ArtifactSourceID of the entity ID in the metadata of the identity provider, as SAMLBind §3.6.4
-	// recommends. Set it only for an identity provider that chose another.
-	IDPArtifactSourceID *[20]byte
-
-	// AllowInsecureArtifactResolution allows an artifact to be resolved at an ArtifactResolutionService whose URL is
-	// plain http, on a host which is not loopback. By default such an artifact is refused.
-	//
-	// Enabling this is a risk. SAMLBind §3.6.5.2 leaves the protection of the exchange to the environment, and the
-	// response holds an assertion, which anyone who can read it in transit sees unless it is encrypted. It is only meant
-	// for testing, or for a network where something other than TLS provides that confidentiality.
-	AllowInsecureArtifactResolution bool
-
-	// AllowInsecureQuery allows an AttributeQuery, an AuthnQuery or an AssertionIDRequest to be sent to an endpoint whose
-	// URL is plain http, on a host which is not loopback. By default such a request is not sent.
-	//
-	// Enabling this is a risk. A query names a principal, and the answer to any of them holds assertions about one, which
-	// anyone who can read them in transit sees unless they are encrypted. It is only meant for testing, or for a network
-	// where something other than TLS provides that confidentiality.
-	AllowInsecureQuery bool
-
-	// AllowInsecureIdentityProviderEndpoints allows a user to be sent to a SingleSignOnService or SingleLogoutService of
-	// the identity provider whose URL is plain http, on a host which is not loopback. By default such an endpoint is used
-	// as little as if the metadata did not have it, as SAMLProf §4.1.3.3 and §4.4.3.1 recommend TLS for these exchanges.
-	//
-	// Enabling this is a risk. Anyone who can read or change what is sent there can send the user to a page of their own
-	// that asks for the password, and sees who logs in where. It is only meant for testing.
-	AllowInsecureIdentityProviderEndpoints bool
-
-	// AllowLongRelayState allows a request to be sent with a RelayState that is longer than MaxRelayStateLength, which
-	// SAMLBind §3.4.3 and §3.5.3 forbid. An identity provider may refuse or truncate it. A LogoutResponse returns the
-	// RelayState of its request whatever its length, as §3.1.1 requires.
-	AllowLongRelayState bool
-
-	// AllowUnsignedLogoutResponse accepts a LogoutResponse on the front channel that has no signature. SAMLProf
-	// §4.4.4.2 requires that the identity provider authenticates itself, which on the HTTP-Redirect and HTTP-POST bindings
-	// only a signature does (SAMLBind §3.4.5.2 and §3.5.5.2). It is for an identity provider that can't be made to sign it, such as Keycloak when Sign documents is off for the client and its administrator won't turn it on.
-	//
-	// Anyone who knows the ID of the LogoutRequest, such as the user, can then make the answer. All that it can do is say
-	// that the logout which was asked for succeeded, or that it didn't, so end the session at the service provider before
-	// the LogoutRequest is sent, as samlsp does. A LogoutResponse that has a signature is still refused if that isn't valid.
-	// A LogoutRequest must always be signed.
-	AllowUnsignedLogoutResponse bool
-
-	// AcceptDERSignatures accepts an ECDSA signature of the identity provider whose value is the DER encoding of r and s,
-	// as well as one that is r||s. It applies to every signature the service provider verifies, except one that a
-	// SignatureVerifier does.
-	//
-	// XML Signature 1.1 §6.4.3 requires r||s, so unset, a signature in DER is refused. Some implementations write DER all
-	// the same, among them OpenSAML on the HTTP-Redirect and HTTP-POST-SimpleSign bindings. The encoding doesn't change
-	// which keys and algorithms are accepted. What the service provider signs is always r||s.
-	AcceptDERSignatures bool
-
-	// MetadataURL is the full URL to the metadata endpoint on this host,
-	// i.e. https://example.com/saml/metadata
-	MetadataURL url.URL
-
-	// AcsURL is the full URL to the SAML Assertion Customer Service endpoint
-	// on this host, i.e. https://example.com/saml/acs
-	AcsURL url.URL
-
-	// SloURL is the full URL to the SAML Single Logout endpoint on this host.
-	// i.e. https://example.com/saml/slo
-	SloURL url.URL
-
-	// IDPMetadata is the metadata from the identity provider. It isn't used once its validUntil has passed, see
-	// AllowExpiredIDPMetadata, so metadata that has one needs an IDPMetadataProvider, or an application that replaces
-	// it in time. ParseIdentityProviderMetadata parses and checks it.
-	IDPMetadata *EntityDescriptor
-
-	// IDPMetadataProvider, if it isn't nil, gives the metadata of the identity provider, and IDPMetadata isn't used. An
-	// IdentityProviderMetadataResolver is one, which loads the metadata and keeps it fresh.
-	IDPMetadataProvider IdentityProviderMetadataProvider
-
-	// AllowExpiredIDPMetadata uses the metadata of the identity provider, and each IDPSSODescriptor in it, also after
-	// its validUntil, against SAMLMeta §4.3.1. By default nothing is accepted from the identity provider or sent to it
-	// then, with ErrIDPMetadataExpired as the reason. With it a key that the identity provider has withdrawn, as it may
-	// be compromised, is trusted for as long as no newer metadata is loaded. It doesn't make
-	// ParseIdentityProviderMetadata or an IdentityProviderMetadataResolver accept metadata that has already expired.
-	AllowExpiredIDPMetadata bool
-
-	// IDPCertificateFingerprint is fingerprint of the idp public certificate. If this field is specified,
-	// IDPCertificateFingerprintAlgorithm must also be specified, and IDPCertificate must not be specified.
-	IDPCertificateFingerprint *string
-	// IDPCertificateFingerprintAlgorithm is fingerprint algorithm used to obtain fingerprint of the idp public
-	// certificate.
-	// If this field is specified, IDPCertificateFingerprint must also be specified, and IDPCertificate must not be specified.
-	IDPCertificateFingerprintAlgorithm *string
-
-	// IDPCertificate to use as idp public certificate. If this field is specified, IDPCertificateFingerprint and
-	// IDPCertificateFingerprintAlgorithm must not be specified.
-	IDPCertificate *string
-
-	// AuthnNameIDFormat is the Format in the NameIDPolicy of authentication requests, and the NameIDFormat in the metadata.
-	// If it is empty, neither has one and the identity provider chooses, as SAML2Int SDP-SP04 recommends.
-	//
-	// The NameID of an assertion that answers a request must have the same Format, other than unspecified, which any
-	// identifier satisfies (SAMLCore §3.4.1.1, errata E15). One that hasn't is refused with ErrNameIDPolicyNotMet, see
-	// AllowOtherNameIDFormat. An assertion that answers no request, which AllowIDPInitiated accepts, may have any.
-	AuthnNameIDFormat NameIDFormat
-
-	// AllowOtherNameIDFormat accepts a NameID whose Format is not the AuthnNameIDFormat that was requested, which the
-	// identity provider must not send (SAMLCore §3.4.1.1, errata E15). It is for an identity provider that ignores the
-	// NameIDPolicy, or that is configured to send one format whatever is requested.
-	//
-	// Warning: the application must check the Format of the NameID before it uses it. An email address or a transient
-	// identifier that is taken for a persistent one can be reassigned to someone else, who then has the account.
-	AllowOtherNameIDFormat bool
-
-	// EncryptNameID keeps the name identifier from intermediaries, such as the browser. Authentication
-	// requests then have the encrypted format in the NameIDPolicy, which requires the identity provider to
-	// send an EncryptedID (SAMLCore §3.4.1.1), and MakeLogoutRequest sends the identifier as an EncryptedID,
-	// encrypted to the encryption key in the metadata of the identity provider (SAMLProfiles §4.4.5), or fails
-	// if it has none. A service provider can't request a particular kind of identifier to be encrypted (errata
-	// E6), so AuthnNameIDFormat is then only listed in the metadata, which the identity provider may use to
-	// choose one, and is the Format of the NameID that MakeLogoutRequest encrypts.
-	//
-	// An assertion that answers a request must then have an EncryptedID in its Subject, also if the whole assertion is
-	// encrypted. One that hasn't is refused with ErrNameIDPolicyNotMet, see AllowPlaintextNameID.
-	//
-	// An EncryptedID or EncryptedAttribute in an assertion is always decrypted, whether this is set or not.
-	EncryptNameID bool
-
-	// AllowPlaintextNameID accepts an assertion with no EncryptedID in its Subject although EncryptNameID is set, which
-	// the identity provider must not send (SAMLCore §3.4.1.1). It is for an identity provider that ignores the encrypted
-	// format, or that encrypts the whole assertion instead.
-	//
-	// Warning: unless the assertion is encrypted, the browser and anything else that the response passes through can read
-	// the identifier.
-	AllowPlaintextNameID bool
-
-	// ContentEncryptionMethods lists the identifiers of the block ciphers that the service provider decrypts an
-	// EncryptedAssertion, an EncryptedID or an EncryptedAttribute with, and anything encrypted with one that isn't
-	// listed is refused before any key is decrypted. The supported algorithms are AES-128, AES-192 and AES-256,
-	// each in GCM and in CBC mode, and empty means all of them.
-	//
-	// Triple DES, "http://www.w3.org/2001/04/xmlenc#tripledes-cbc", is only decrypted if it is listed, together with every
-	// other algorithm that is to be. SAMLConformance §4.2 requires implementations to have it. It is for an identity
-	// provider that can't encrypt with anything else.
-	//
-	// Warning: Triple DES is disallowed for encryption since 2024 (NIST SP 800-131A). Its block of 64 bits leaks plaintext
-	// when much is encrypted with one key, and as the metadata lists it, an identity provider may choose it over AES.
-	//
-	// A block cipher in CBC mode doesn't protect the integrity of what it encrypts, so a tampered ciphertext is a
-	// chosen-ciphertext oracle (errata E93). Whether it is listed or not, CBC is therefore only decrypted when a
-	// signature that verified covers the ciphertext: that of the Response for an EncryptedAssertion, or of an
-	// ArtifactResponse that holds the Response, and for an EncryptedID or EncryptedAttribute also that of the
-	// assertion it is in (SAMLCore §6.2). The signature of an assertion inside an EncryptedAssertion doesn't cover
-	// the EncryptedAssertion, and an identity provider which signs only that assertion must encrypt with GCM.
-	//
-	// The metadata lists them as the md:EncryptionMethod of the encryption key, those in GCM mode first, so that an
-	// identity provider which follows the Metadata Profile for Algorithm Support §2.5 chooses GCM. An identifier
-	// that isn't supported is an error, which refuses everything that is encrypted, and the metadata then has no
-	// encryption key.
-	ContentEncryptionMethods []string
-
-	// KeyTransportMethods lists the identifiers of the key transport algorithms that the service provider decrypts
-	// the key of an encrypted element with, and is used like ContentEncryptionMethods. The supported algorithms are
-	// RSA-OAEP-MGF1P, "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p", and the RSA-OAEP of XML Encryption 1.1,
-	// "http://www.w3.org/2009/xmlenc11#rsa-oaep", and empty means both. The key must be an RSA key, as the
-	// service provider doesn't agree keys with ECDH-ES.
-	//
-	// RSA PKCS #1 v1.5, "http://www.w3.org/2001/04/xmlenc#rsa-1_5", is only decrypted if it is listed, together with every
-	// other algorithm that is to be, whether or not xmlenc.PKCS1v15 is registered. SAMLConformance §4.2 requires
-	// implementations to have it. It is for an identity provider that can't use RSA-OAEP.
-	//
-	// Warning: whoever can have many ciphertexts decrypted, and can tell which of them had valid padding, such as by the
-	// time it takes, can decrypt any message to the key (Bleichenbacher). It is therefore only decrypted when a signature
-	// that verified covers it, as for CBC above, also with content in GCM mode. That leaves whoever can sign as the
-	// identity provider. Use an EncryptionKey for this service provider alone, that signs nothing and is used nowhere else.
-	KeyTransportMethods []string
-
-	// KeyTransportDigestMethods lists the identifiers of the digests that the service provider accepts for
-	// RSA-OAEP, and also limits the hash of the MGF1 mask generation function of the RSA-OAEP of XML Encryption
-	// 1.1 to those digests. The supported digests are SHA-1, SHA-256, SHA-384 and SHA-512, and empty means
-	// all of them. SHA-1 is safe in OAEP, and is the default of XML Encryption §5.4.2, which an identity provider that
-	// names no digest uses. When it is not listed, the metadata states the first digest that is. SHA-384 has two
-	// standard identifiers, and either one allows both: "http://www.w3.org/2001/04/xmldsig-more#sha384" (RFC 9231
-	// §2.1.3), which the metadata states, and "http://www.w3.org/2001/04/xmlenc#sha384" (XML Encryption 1.1 §5.8.3).
-	KeyTransportDigestMethods []string
-
-	// MetadataValidDuration is a duration used to calculate validUntil
-	// attribute in the metadata endpoint.
-	MetadataValidDuration time.Duration
-
-	// ForceAuthn allows you to force re-authentication of users even if the user
-	// has a SSO session at the IdP. Whoever delivers the request can take it out unless the identity provider requires a
-	// signature, so the assertion is held to it too: one that states an older authentication than MaxAuthnAge allows is
-	// refused with ErrAuthnTooOld.
-	ForceAuthn *bool
-
-	// MaxAuthnAge is the longest time between the AuthnInstant of an assertion, which is when the user authenticated at the
-	// identity provider, and the time at which the assertion is received. MaxClockSkew is allowed on top of it. An
-	// assertion with no AuthnStatement that is recent enough is refused with ErrAuthnTooOld, whether or not the
-	// response is solicited. Zero means MaxIssueDelay when ForceAuthn is true, and otherwise no limit. Set it if a user
-	// may take longer than that to complete a login. It must not be negative, as every assertion would be refused.
-	MaxAuthnAge time.Duration
-
-	// RequestedAuthnContext allow you to specify the requested authentication
-	// context in authentication requests. Whoever delivers the request can take it out unless the identity provider
-	// requires a signature, so the assertion is held to it too: one with no AuthnStatement that satisfies it, by
-	// AuthnContextEnforcer, is refused with ErrAuthnContextMismatch, whether or not the response is solicited.
-	RequestedAuthnContext *RequestedAuthnContext
-
-	// AuthnContextEnforcer decides whether an assertion satisfies RequestedAuthnContext, and isn't used without one. If it
-	// is nil, a DefaultAuthnContextEnforcer without a ranking is used, which needs the context to be one of those that
-	// are requested, and which nothing satisfies with the better comparison. Set one with a Strength to accept a stronger
-	// context with the minimum or better comparison, or one of your own for an identity provider that states another
-	// context than it was asked for.
-	AuthnContextEnforcer AuthnContextEnforcer
-
-	// Scoping is sent with every AuthnRequest if it is set: the identity providers that are accepted, how far the
-	// request may be proxied, and on whose behalf it is made (SAMLCore §3.4.1.2).
-	Scoping *Scoping
-
-	// AllowIdpInitiated.
-	AllowIDPInitiated bool
-
-	// DefaultRedirectURI where untracked requests (as of IDPInitiated) are redirected to.
-	DefaultRedirectURI string
-
-	// SignatureVerifier, if non-nil, allows you to implement an alternative way
-	// to verify signatures. A signature whose algorithms SignatureMethods and DigestMethods don't allow is
-	// refused before it is given one.
-	SignatureVerifier SignatureVerifier
-
-	// RequireExclusiveCanonicalization is the IdentityProvider field of the same name: when it is set, every XML
-	// signature that the service provider verifies (on a Response, Assertion, ArtifactResponse, LogoutRequest,
-	// LogoutResponse, and the rest) must use exclusive canonicalization (SAMLCore §5.4.3 and §5.4.4), and is
-	// refused otherwise. It is held to before a SignatureVerifier is used, as the rest of the SAML profile is. It
-	// doesn't apply to a signature on the HTTP-Redirect binding, which isn't an XML signature, or to the metadata
-	// of the identity provider, which a MetadataVerifier verifies with a field of its own.
-	RequireExclusiveCanonicalization bool
-
-	// IgnoreSigningCertificateValidityPeriod is the IdentityProvider field of the same name: when it is set, a
-	// signature of the identity provider is verified with the key of its certificate even if that certificate is
-	// expired or not yet valid, as the Metadata Interoperability Profile expects (MetaIOP §2.5.1 and §2.6.1). It
-	// applies to XML signatures and to those of the HTTP-Redirect binding, to the certificates of IDPMetadata, and
-	// to the one that IDPCertificate or IDPCertificateFingerprint gives. It doesn't apply to the certificates of a
-	// MetadataVerifier. The ValidationContext that a SignatureVerifier is given has it set, but a SignatureVerifier
-	// that doesn't use that context to verify the signature has to see to the validity period itself.
-	IgnoreSigningCertificateValidityPeriod bool
-
-	// SignatureMethods lists the identifiers of the signature algorithms that the service provider accepts on what
-	// it receives: the SignatureMethod of the XML signature of a Response, an Assertion, an ArtifactResponse and a
-	// LogoutResponse, and the SigAlg of a LogoutResponse signed on the HTTP-Redirect binding. A message signed with
-	// an algorithm that isn't listed is refused as one whose signature is invalid. The supported algorithms are RSA
-	// and ECDSA, each with SHA-1, SHA-256, SHA-384 or SHA-512, and empty means all of them but those with SHA-1,
-	// which is no longer collision resistant (RFC 6194). To accept SHA-1 from an identity provider that can't sign
-	// with anything else, list every algorithm to accept, with "http://www.w3.org/2000/09/xmldsig#rsa-sha1" or
-	// "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1" among them, and list the SHA-1 digest in DigestMethods.
-	// An identifier that isn't supported is an error, which refuses every signed message. They are the
-	// IdentityProvider fields of the same name, and have no effect on SignatureMethod, which is what the service
-	// provider signs with, or on the MetadataVerifier of a MetadataResolver, which has lists of its own.
-	//
-	// ML-DSA is supported too, and only accepted if it is listed: "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44",
-	// "#ml-dsa-65" or "#ml-dsa-87" of the same namespace, which are the identifiers of an Internet-Draft and may change.
-	SignatureMethods []string
-
-	// DigestMethods lists the identifiers of the digest algorithms that the service provider accepts in the XML
-	// signature of what it receives, and is used like SignatureMethods. Every Reference of a signature must name
-	// one of them. The supported digests are SHA-1, SHA-256, SHA-384 and SHA-512, and empty means all of them but
-	// SHA-1, which is "http://www.w3.org/2000/09/xmldsig#sha1". It doesn't apply to a signature on the
-	// HTTP-Redirect binding, which has no digest of its own, or to KeyTransportDigestMethods, which is for
-	// encryption.
-	DigestMethods []string
-
-	// SignatureMethod is the signature algorithm for what the service provider signs: its authentication requests, logout
-	// messages, artifact resolution requests, queries and metadata. If it is empty, a message is signed with the first
-	// alg:SigningMethod in the metadata of the identity provider that Key can be used with, and the first alg:DigestMethod,
-	// but never with SHA-1 (Metadata Profile for Algorithm Support §2.5). For metadata, and an identity provider that lists
-	// none of them, the default for Key is used, which is RSA-SHA256, or ECDSA with the hash that matches the curve. An
-	// ML-DSA key has no default.
-	//
-	// The method specified here must be consistent with the type of Key.
-	//
-	// If Key is an RSA key, then this must be one of dsig.RSASHA1SignatureMethod,
-	// dsig.RSASHA256SignatureMethod, dsig.RSASHA384SignatureMethod, or
-	// dsig.RSASHA512SignatureMethod:
-	//
-	// If Key is an ECDSA key, then this must be one of dsig.ECDSASHA1SignatureMethod,
-	// dsig.ECDSASHA256SignatureMethod, dsig.ECDSASHA384SignatureMethod, or
-	// dsig.ECDSASHA512SignatureMethod.
-	SignatureMethod string
-
-	// SendUnsignedAuthnRequests sends an AuthnRequest without a signature, although SAMLCore §3.4.1 says that it SHOULD be
-	// signed, and makes the metadata say that they aren't. Without it each is signed if Key is set. Only set it for an
-	// identity provider that refuses a signed request, for example as it can't be given Certificate. Without a signature
-	// anybody can make a request that is taken for one of this service provider, and can change what one asks for, such
-	// as ForceAuthn or the RequestedAuthnContext, on its way through the browser. It doesn't apply to other messages.
-	SendUnsignedAuthnRequests bool
-
-	// LogoutBindings are the bindings that the metadata lists a SingleLogoutService at SloURL for. If it is empty the
-	// metadata lists none. HandleLogoutRequest serves HTTPRedirectBinding, HTTPPostBinding,
-	// HTTPPostSimpleSignBinding and SOAPBinding.
-	LogoutBindings []string
-
-	// RequestAcsByIndex has an AuthnRequest name the AssertionConsumerService by its index in Metadata, in an
-	// AssertionConsumerServiceIndex, instead of by AcsURL and the binding of the response, which are mutually exclusive
-	// with it (SAMLCore §3.4.1). The identity provider must have the metadata of this service provider, with the indexes that
-	// Metadata gives. The response is still only accepted at AcsURL.
-	RequestAcsByIndex bool
-
-	// ScriptNonce, if it is not nil, returns the nonce of the script that submits the form of a page which HandleLogoutRequest
-	// or samlsp writes in answer to the request, or an empty string for none. It is for an application that is served with a
-	// Content-Security-Policy of its own, which must allow the script by that nonce. The policy that the page is sent with
-	// doesn't need it, as that allows the script by its hash. XHTML 1.0 has no nonce attribute, so the page isn't valid
-	// XHTML with one.
-	ScriptNonce func(r *http.Request) string
-
-	// ValidateAudienceRestriction allows you to override the default audience validation
-	// for an assertion. If nil, the default audience validation is used.
-	ValidateAudienceRestriction func(assertion *Assertion) error
-
-	// ValidateRequestID allows you to override the default request ID validation.
-	// If nil, the default request ID validation is used.
-	ValidateRequestID func(response Response, possibleRequestIDs []string) error
-
-	// MaxClockSkew is how far the clock of the identity provider may be behind or ahead of the clock of this service
-	// provider. It is allowed for, in either direction, on every IssueInstant, NotBefore and NotOnOrAfter that the
-	// identity provider states (SAML2Int SDP-G01). Zero means three minutes, and a negative value means none,
-	// so that every time is checked exactly.
-	MaxClockSkew time.Duration
-
-	// MaxIssueDelay is the longest time between the IssueInstant of a message or an assertion and the time at which it is
-	// received, so that an old one is not accepted. MaxClockSkew is allowed on top of it, at both ends: a message is
-	// accepted from MaxClockSkew before its IssueInstant until MaxIssueDelay and MaxClockSkew after it. Defaults to
-	// DefaultMaxIssueDelay, and must not be negative, as every message would be refused.
-	MaxIssueDelay time.Duration
-
-	// Clock gives the time of what the service provider issues, and the time at which what it receives must
-	// be valid, including the certificates that signatures are verified with. If it is nil, it is that of the system.
-	// A ReplayStore with a clock of its own must agree with it, as a MemoryReplayStore does when its Clock
-	// is this one: see ReplayStore.
-	Clock Clock
-
-	// ReplayStore records the ID of every assertion the service provider accepts until the assertion expires, so that
-	// an assertion which is presented again is refused with ErrReplayed, on any binding and whether or not the response
-	// is solicited (SAMLProf §4.1.4.5). Defaults to a MemoryReplayStore of DefaultMemoryReplayStoreCapacity, which is
-	// private to this ServiceProvider: service providers that run as several instances, or that are made anew for each
-	// request, must set a store that they share, or an assertion can be used once at each of them.
-	//
-	// It also records every artifact of the HTTP-Artifact binding before it is resolved, for MaxIssueDelay and twice
-	// MaxClockSkew, so that each is resolved once whether or not that succeeds (SAMLBind §3.6.5.2). Anyone can make up an
-	// artifact, so without a ReplayStore they have a MemoryReplayStore of their own, which doesn't take the place of
-	// assertions. A store that is set should have room for both.
-	ReplayStore ReplayStore
-
-	// defaultReplayStore is the *MemoryReplayStore that replayStore makes when ReplayStore is not set, kept like the
-	// IdentityProvider field of the same name.
-	defaultReplayStore unsafe.Pointer
-
-	// defaultArtifactReplayStore is the *MemoryReplayStore that artifactReplayStore makes when ReplayStore is not set.
-	defaultArtifactReplayStore unsafe.Pointer
+// NewServiceProvider returns a ServiceProvider with the store and the config.
+func NewServiceProvider(store ServiceProviderStorage, config ServiceProviderConfigurator) *ServiceProvider {
+	return &ServiceProvider{Store: store, Config: config}
 }
 
 // clockSkew returns the clock skew that MaxClockSkew allows.
-func (sp *ServiceProvider) clockSkew() clockSkew {
-	return newClockSkew(sp.MaxClockSkew)
+func (sp *ServiceProvider) clockSkew(ctx context.Context) clockSkew {
+	return newClockSkew(sp.Config.GetMaxClockSkew(ctx))
 }
 
 // now returns the time of the Clock.
-func (sp *ServiceProvider) now() time.Time {
-	return clockTime(sp.Clock)
+func (sp *ServiceProvider) now(ctx context.Context) time.Time {
+	return clockTime(sp.Config.GetClock(ctx))
 }
 
 // maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
-func (sp *ServiceProvider) maxIssueDelay() time.Duration {
-	if sp.MaxIssueDelay == 0 {
+func (sp *ServiceProvider) maxIssueDelay(ctx context.Context) time.Duration {
+	if sp.Config.GetMaxIssueDelay(ctx) == 0 {
 		return DefaultMaxIssueDelay
 	}
 
-	return sp.MaxIssueDelay
+	return sp.Config.GetMaxIssueDelay(ctx)
 }
 
 // Metadata returns the service provider metadata. It lists SignatureMethods and DigestMethods, or their defaults, as the
 // algorithms that the service provider accepts.
-func (sp *ServiceProvider) Metadata() *EntityDescriptor {
+func (sp *ServiceProvider) Metadata(ctx context.Context) *EntityDescriptor {
 	validDuration := DefaultValidDuration
-	if sp.MetadataValidDuration > 0 {
-		validDuration = sp.MetadataValidDuration
+	if sp.Config.GetMetadataValidDuration(ctx) > 0 {
+		validDuration = sp.Config.GetMetadataValidDuration(ctx)
 	}
 
-	authnRequestsSigned := sp.signsAuthnRequests()
+	authnRequestsSigned := sp.signsAuthnRequests(ctx)
 	wantAssertionsSigned := true
-	validUntil := RelaxedTime{Time: sp.now().Add(validDuration)}
+	validUntil := RelaxedTime{Time: sp.now(ctx).Add(validDuration)}
 
 	var keyDescriptors []KeyDescriptor
 
 	// The signing key is first, as WSO2 Identity Server only imports the first key, and only if it is for signing. The key is
 	// published even if SignatureMethod is empty, as an ArtifactResolve and logout messages are signed with it all the same.
-	if sp.Certificate != nil && (sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key)) {
+	if sp.Config.GetCertificate(ctx) != nil && (sp.Config.GetSignatureMethod(ctx) != "" || !isNilPrivateKey(sp.Config.GetKey(ctx))) {
 		keyDescriptors = append(keyDescriptors, KeyDescriptor{
 			Use: "signing",
 			KeyInfo: KeyInfo{
 				X509Data: X509Data{
 					X509Certificates: []X509Certificate{
-						{Data: base64.StdEncoding.EncodeToString(sp.Certificate.Raw)},
+						{Data: base64.StdEncoding.EncodeToString(sp.Config.GetCertificate(ctx).Raw)},
 					},
 				},
 			},
 		})
 	}
 
-	if descriptor, ok := sp.encryptionKeyDescriptor(); ok {
+	if descriptor, ok := sp.encryptionKeyDescriptor(ctx); ok {
 		keyDescriptors = append(keyDescriptors, descriptor)
 	}
 
-	sloEndpoints := make([]Endpoint, len(sp.LogoutBindings))
-	for i, binding := range sp.LogoutBindings {
-		sloEndpoints[i] = Endpoint{Binding: binding, Location: sp.SloURL.String()}
+	sloEndpoints := make([]Endpoint, len(sp.Config.GetLogoutBindings(ctx)))
+	for i, binding := range sp.Config.GetLogoutBindings(ctx) {
+		sloEndpoints[i] = Endpoint{Binding: binding, Location: urlString(sp.Config.GetSloURL(ctx))}
 
 		// A response over SOAP comes back on the connection of the request.
 		if binding != SOAPBinding {
-			sloEndpoints[i].ResponseLocation = sp.SloURL.String()
+			sloEndpoints[i].ResponseLocation = urlString(sp.Config.GetSloURL(ctx))
 		}
 	}
 
 	var nameIDFormats []NameIDFormat
-	if sp.AuthnNameIDFormat != "" {
-		nameIDFormats = append(nameIDFormats, sp.AuthnNameIDFormat)
+	if sp.Config.GetAuthnNameIDFormat(ctx) != "" {
+		nameIDFormats = append(nameIDFormats, sp.Config.GetAuthnNameIDFormat(ctx))
 	}
 
 	metadata := &EntityDescriptor{
-		EntityID:   firstSet(sp.EntityID, sp.MetadataURL.String()),
+		EntityID:   firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))),
 		ValidUntil: validUntil,
 
 		SPSSODescriptors: []SPSSODescriptor{
@@ -570,14 +172,14 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 				AuthnRequestsSigned:  &authnRequestsSigned,
 				WantAssertionsSigned: &wantAssertionsSigned,
 
-				AssertionConsumerServices: sp.assertionConsumerServices(),
+				AssertionConsumerServices: sp.assertionConsumerServices(ctx),
 			},
 		},
 	}
 
 	// Metadata Profile for Algorithm Support §2.4. Nothing is listed when the lists can't be used, as every signed message
 	// is then refused.
-	if policy, err := sp.signaturePolicy(); err == nil {
+	if policy, err := sp.signaturePolicy(ctx); err == nil {
 		metadata.describeSignaturePolicy(policy)
 	}
 
@@ -585,21 +187,21 @@ func (sp *ServiceProvider) Metadata() *EntityDescriptor {
 }
 
 // assertionConsumerServices returns the endpoints that the metadata lists for responses.
-func (sp *ServiceProvider) assertionConsumerServices() []IndexedEndpoint {
+func (sp *ServiceProvider) assertionConsumerServices(ctx context.Context) []IndexedEndpoint {
 	return []IndexedEndpoint{
 		{
 			Binding:  HTTPPostBinding,
-			Location: sp.AcsURL.String(),
+			Location: urlString(sp.Config.GetAcsURL(ctx)),
 			Index:    1,
 		},
 		{
 			Binding:  HTTPArtifactBinding,
-			Location: sp.AcsURL.String(),
+			Location: urlString(sp.Config.GetAcsURL(ctx)),
 			Index:    2,
 		},
 		{
 			Binding:  HTTPPostSimpleSignBinding,
-			Location: sp.AcsURL.String(),
+			Location: urlString(sp.Config.GetAcsURL(ctx)),
 			Index:    3,
 		},
 	}
@@ -607,14 +209,14 @@ func (sp *ServiceProvider) assertionConsumerServices() []IndexedEndpoint {
 
 // requestAcs has req name the AssertionConsumerService that receives the response on binding: by its location and binding,
 // or by its index if RequestAcsByIndex is set. A request must not have both (SAMLCore §3.4.1).
-func (sp *ServiceProvider) requestAcs(req *AuthnRequest, binding string) error {
-	if !sp.RequestAcsByIndex {
-		req.AssertionConsumerServiceURL, req.ProtocolBinding = sp.AcsURL.String(), binding
+func (sp *ServiceProvider) requestAcs(ctx context.Context, req *AuthnRequest, binding string) error {
+	if !sp.Config.GetRequestAcsByIndex(ctx) {
+		req.AssertionConsumerServiceURL, req.ProtocolBinding = urlString(sp.Config.GetAcsURL(ctx)), binding
 
 		return nil
 	}
 
-	for _, endpoint := range sp.assertionConsumerServices() {
+	for _, endpoint := range sp.assertionConsumerServices(ctx) {
 		if endpoint.Binding == binding {
 			req.AssertionConsumerServiceIndex = strconv.Itoa(endpoint.Index)
 
@@ -627,40 +229,42 @@ func (sp *ServiceProvider) requestAcs(req *AuthnRequest, binding string) error {
 
 // scriptNonce returns the nonce of ScriptNonce for r, or an empty string if it is not set.
 func (sp *ServiceProvider) scriptNonce(r *http.Request) string {
-	if sp.ScriptNonce == nil {
+	ctx := r.Context()
+
+	if sp.Config.GetScriptNonce(ctx) == nil {
 		return ""
 	}
 
-	return sp.ScriptNonce(r)
+	return sp.Config.GetScriptNonce(ctx)(r)
 }
 
 // MakeRedirectAuthenticationRequest creates a SAML authentication request using
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // in order to start the auth process.
-func (sp *ServiceProvider) MakeRedirectAuthenticationRequest(relayState string) (*url.URL, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakeRedirectAuthenticationRequest(ctx context.Context, relayState string) (*url.URL, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	location := sp.GetSSOBindingLocation(HTTPRedirectBinding)
+	location := sp.GetSSOBindingLocation(ctx, HTTPRedirectBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleSignOnService", HTTPRedirectBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleSignOnService", HTTPRedirectBinding)
 	}
 
-	req, err := sp.MakeAuthenticationRequest(location, HTTPRedirectBinding, HTTPPostBinding)
+	req, err := sp.MakeAuthenticationRequest(ctx, location, HTTPRedirectBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
 	}
 
-	return req.Redirect(relayState, sp)
+	return req.Redirect(ctx, relayState, sp)
 }
 
 // Redirect returns a URL suitable for using the redirect binding with the request, which is signed in
 // the query if the service provider has a signature method.
 // It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
-func (r *AuthnRequest) Redirect(relayState string, sp *ServiceProvider) (*url.URL, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (r *AuthnRequest) Redirect(ctx context.Context, relayState string, sp *ServiceProvider) (*url.URL, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
@@ -668,17 +272,17 @@ func (r *AuthnRequest) Redirect(relayState string, sp *ServiceProvider) (*url.UR
 	unsigned := *r
 	unsigned.Signature = nil
 
-	return redirectURL(r.Destination, unsigned.Element(), relayState, sp)
+	return redirectURL(ctx, r.Destination, unsigned.Element(), relayState, sp)
 }
 
 // redirectURL returns a URL for the HTTP-Redirect binding which delivers the request, signed in the
 // query if the service provider has a signature method, as SAMLBind §3.4.4.1 describes.
-func redirectURL(destination string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
+func redirectURL(ctx context.Context, destination string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
 	var signingContext *dsig.SigningContext
 
-	if sp != nil && sp.signsAuthnRequests() {
+	if sp != nil && sp.signsAuthnRequests(ctx) {
 		var err error
-		if signingContext, err = sp.messageSigningContext(destination); err != nil {
+		if signingContext, err = sp.messageSigningContext(ctx, destination); err != nil {
 			return nil, err
 		}
 	}
@@ -747,15 +351,15 @@ func redirectURLWithContext(destination, parameter string, message *etree.Elemen
 // of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
 // is none or CurrentIDPMetadata returns an error. One that is not https is passed over, unless
 // AllowInsecureIdentityProviderEndpoints is set.
-func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) GetSSOBindingLocation(ctx context.Context, binding string) string {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return ""
 	}
 
 	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, singleSignOnService := range idpSSODescriptor.SingleSignOnServices {
-			if singleSignOnService.Binding == binding && sp.checkIDPEndpoint(singleSignOnService.Location) == nil {
+			if singleSignOnService.Binding == binding && sp.checkIDPEndpoint(ctx, singleSignOnService.Location) == nil {
 				return singleSignOnService.Location
 			}
 		}
@@ -768,8 +372,8 @@ func (sp *ServiceProvider) GetSSOBindingLocation(binding string) string {
 // specified type, or "" if there
 // is none or CurrentIDPMetadata returns an error. If there are several, it is the first, but an artifact is resolved at
 // the one that its EndpointIndex names.
-func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) GetArtifactBindingLocation(ctx context.Context, binding string) string {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return ""
 	}
@@ -789,15 +393,15 @@ func (sp *ServiceProvider) GetArtifactBindingLocation(binding string) string {
 // of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
 // is none or CurrentIDPMetadata returns an error. One that is not https is passed over, unless
 // AllowInsecureIdentityProviderEndpoints is set.
-func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) GetSLOBindingLocation(ctx context.Context, binding string) string {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return ""
 	}
 
 	for _, idpSSODescriptor := range metadata.IDPSSODescriptors {
 		for _, singleLogoutService := range idpSSODescriptor.SingleLogoutServices {
-			if singleLogoutService.Binding == binding && sp.checkIDPEndpoint(singleLogoutService.Location) == nil {
+			if singleLogoutService.Binding == binding && sp.checkIDPEndpoint(ctx, singleLogoutService.Location) == nil {
 				return singleLogoutService.Location
 			}
 		}
@@ -808,8 +412,8 @@ func (sp *ServiceProvider) GetSLOBindingLocation(binding string) string {
 
 // getIDPSigningCerts returns the certificates which we can use to verify things
 // signed by the IDP in PEM format, or nil if no such certificate is found.
-func (sp *ServiceProvider) getIDPSigningCerts() ([]*x509.Certificate, error) {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) getIDPSigningCerts(ctx context.Context) ([]*x509.Certificate, error) {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -867,7 +471,7 @@ func signingCertsOf(keyDescriptors []KeyDescriptor) ([]*x509.Certificate, error)
 	return certs, nil
 }
 
-func (sp *ServiceProvider) getCertBasedOnFingerprint(el *etree.Element) ([]*x509.Certificate, error) {
+func (sp *ServiceProvider) getCertBasedOnFingerprint(ctx context.Context, el *etree.Element) ([]*x509.Certificate, error) {
 	x509CertEl := el.FindElement("./Signature/KeyInfo/X509Data/X509Certificate")
 	if x509CertEl == nil {
 		return nil, fmt.Errorf("cannot validate signature on %s: no certificate present", el.Tag)
@@ -887,12 +491,12 @@ func (sp *ServiceProvider) getCertBasedOnFingerprint(el *etree.Element) ([]*x509
 		return nil, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
 	}
 
-	finP, err := fingerprint(cert, *sp.IDPCertificateFingerprintAlgorithm)
+	finP, err := fingerprint(cert, *sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx))
 	if err != nil {
 		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
-	if *sp.IDPCertificateFingerprint != finP {
+	if *sp.Config.GetIDPCertificateFingerprint(ctx) != finP {
 		return nil, responseFailure(ErrUntrustedCertificate, fmt.Errorf("cannot validate signature on %s: fingerprint mismatch", el.Tag))
 	}
 
@@ -958,21 +562,21 @@ func fingerprintFormat(fp []byte) (string, error) {
 // Key, HTTPClient must authenticate the service provider, such as with a TLS client certificate, which SAMLProf §4.1.4.4
 // and §5.4.1 allow in place of the signature. The IdentityProvider of this package only accepts that when its
 // SOAPRequesterAuthenticator does, such as a TLSClientCertificateAuthenticator, and otherwise requires the signature.
-func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string) (*ArtifactResolve, error) {
+func (sp *ServiceProvider) MakeArtifactResolveRequest(ctx context.Context, idpURL, artifactID string) (*ArtifactResolve, error) {
 	req := ArtifactResolve{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: RelaxedTime{Time: sp.now()},
+		IssueInstant: RelaxedTime{Time: sp.now(ctx)},
 		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
+			Value:  firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))),
 		},
 		Destination: idpURL,
 		Artifact:    artifactID,
 	}
 
-	if sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key) {
-		if err := sp.SignArtifactResolve(&req); err != nil {
+	if sp.Config.GetSignatureMethod(ctx) != "" || !isNilPrivateKey(sp.Config.GetKey(ctx)) {
+		if err := sp.SignArtifactResolve(ctx, &req); err != nil {
 			return nil, err
 		}
 	}
@@ -984,33 +588,33 @@ func (sp *ServiceProvider) MakeArtifactResolveRequest(idpURL, artifactID string)
 // that uses the specified binding (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding). The response is requested on resultBinding.
 // It returns an error that wraps ErrInsecureEndpoint if idpURL is not https, unless
 // AllowInsecureIdentityProviderEndpoints is set.
-func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding string, resultBinding string) (*AuthnRequest, error) {
-	if err := sp.checkIDPEndpoint(idpURL); err != nil {
+func (sp *ServiceProvider) MakeAuthenticationRequest(ctx context.Context, idpURL string, binding string, resultBinding string) (*AuthnRequest, error) {
+	if err := sp.checkIDPEndpoint(ctx, idpURL); err != nil {
 		return nil, err
 	}
 
 	req := AuthnRequest{
 		Destination:  idpURL,
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: RelaxedTime{Time: sp.now()},
+		IssueInstant: RelaxedTime{Time: sp.now(ctx)},
 		Version:      "2.0",
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
+			Value:  firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))),
 		},
-		NameIDPolicy:          sp.nameIDPolicy(),
-		ForceAuthn:            sp.ForceAuthn,
-		RequestedAuthnContext: sp.RequestedAuthnContext,
-		Scoping:               sp.Scoping,
+		NameIDPolicy:          sp.nameIDPolicy(ctx),
+		ForceAuthn:            sp.Config.GetForceAuthn(ctx),
+		RequestedAuthnContext: sp.Config.GetRequestedAuthnContext(ctx),
+		Scoping:               sp.Config.GetScoping(ctx),
 	}
 
-	if err := sp.requestAcs(&req, resultBinding); err != nil {
+	if err := sp.requestAcs(ctx, &req, resultBinding); err != nil {
 		return nil, err
 	}
 
 	// We don't need to sign the XML document if the IDP uses HTTP-Redirect binding.
-	if sp.signsAuthnRequests() && (binding == HTTPPostBinding || binding == HTTPPostSimpleSignBinding) {
-		if err := sp.SignAuthnRequest(&req); err != nil {
+	if sp.signsAuthnRequests(ctx) && (binding == HTTPPostBinding || binding == HTTPPostSimpleSignBinding) {
+		if err := sp.SignAuthnRequest(ctx, &req); err != nil {
 			return nil, err
 		}
 	} else if err := checkXMLCharacters(req.Element()); err != nil {
@@ -1022,8 +626,8 @@ func (sp *ServiceProvider) MakeAuthenticationRequest(idpURL string, binding stri
 
 // GetSigningContext returns the dsig.SigningContext that the service provider signs a message to the identity provider
 // with, which has the algorithms that SignatureMethod describes.
-func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
-	return sp.messageSigningContext("")
+func GetSigningContext(ctx context.Context, sp *ServiceProvider) (*dsig.SigningContext, error) {
+	return sp.messageSigningContext(ctx, "")
 }
 
 // messageSigningContext returns a context which signs a message to the identity provider with SignatureMethod. If that is
@@ -1032,19 +636,19 @@ func GetSigningContext(sp *ServiceProvider) (*dsig.SigningContext, error) {
 // none. SHA-1 is not chosen this way, as §2.6 warns of metadata that has a peer step down to a weaker algorithm. The
 // algorithms are those of the role that has an endpoint at destination, which a message is sent to, or of the first
 // IDPSSODescriptor if none has.
-func (sp *ServiceProvider) messageSigningContext(destination string) (*dsig.SigningContext, error) {
-	return sp.signingContextOf(destination, "")
+func (sp *ServiceProvider) messageSigningContext(ctx context.Context, destination string) (*dsig.SigningContext, error) {
+	return sp.signingContextOf(ctx, destination, "")
 }
 
 // signingContextOf is messageSigningContext for a message with the element name message, which says which role it is
 // for if more than one kind of role has an endpoint at destination. See identityProviderRole.
-func (sp *ServiceProvider) signingContextOf(destination, message string) (*dsig.SigningContext, error) {
-	signingContext, err := sp.defaultSigningContext()
-	if err != nil || sp.SignatureMethod != "" {
+func (sp *ServiceProvider) signingContextOf(ctx context.Context, destination, message string) (*dsig.SigningContext, error) {
+	signingContext, err := sp.defaultSigningContext(ctx)
+	if err != nil || sp.Config.GetSignatureMethod(ctx) != "" {
 		return signingContext, err
 	}
 
-	metadata, err := sp.CurrentIDPMetadata()
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return signingContext, nil
 	}
@@ -1054,7 +658,7 @@ func (sp *ServiceProvider) signingContextOf(destination, message string) (*dsig.
 		return signingContext, nil
 	}
 
-	keys := []SigningKey{{Certificate: sp.Certificate}}
+	keys := []SigningKey{{Certificate: sp.Config.GetCertificate(ctx)}}
 
 	if _, method, ok := negotiateSigningKey(metadata.SigningMethods(role), keys); ok {
 		if err = signingContext.SetSignatureMethod(method); err != nil {
@@ -1073,53 +677,53 @@ func (sp *ServiceProvider) signingContextOf(destination, message string) (*dsig.
 
 // signsAuthnRequests returns whether the service provider signs an AuthnRequest, which it does whenever it can, as SAMLCore
 // §3.4.1 recommends, unless SendUnsignedAuthnRequests is set.
-func (sp *ServiceProvider) signsAuthnRequests() bool {
-	return !sp.SendUnsignedAuthnRequests && (sp.SignatureMethod != "" || !isNilPrivateKey(sp.Key))
+func (sp *ServiceProvider) signsAuthnRequests(ctx context.Context) bool {
+	return !sp.Config.GetSendUnsignedAuthnRequests(ctx) && (sp.Config.GetSignatureMethod(ctx) != "" || !isNilPrivateKey(sp.Config.GetKey(ctx)))
 }
 
 // defaultSigningContext returns a context which signs with SignatureMethod, or the default for the key if that is empty.
-func (sp *ServiceProvider) defaultSigningContext() (*dsig.SigningContext, error) {
-	if sp.SignatureMethod != "" || isNilPrivateKey(sp.Key) {
-		return sp.signingContextWith(sp.SignatureMethod)
+func (sp *ServiceProvider) defaultSigningContext(ctx context.Context) (*dsig.SigningContext, error) {
+	if sp.Config.GetSignatureMethod(ctx) != "" || isNilPrivateKey(sp.Config.GetKey(ctx)) {
+		return sp.signingContextWith(ctx, sp.Config.GetSignatureMethod(ctx))
 	}
 
-	if method := dsig.DefaultSignatureMethod(sp.Key.Public()); method != "" {
-		return sp.signingContextWith(method)
+	if method := dsig.DefaultSignatureMethod(sp.Config.GetKey(ctx).Public()); method != "" {
+		return sp.signingContextWith(ctx, method)
 	}
 
 	// The identifiers of ML-DSA are experimental, so it is not a default, but the key has only one.
-	if public, ok := sp.Key.Public().(*mldsa.PublicKey); ok {
-		return nil, fmt.Errorf("cannot sign: ServiceProvider.SignatureMethod must be set to %q to sign with the ML-DSA key of ServiceProvider.Key", dsig.MLDSASignatureMethod(public))
+	if public, ok := sp.Config.GetKey(ctx).Public().(*mldsa.PublicKey); ok {
+		return nil, fmt.Errorf("cannot sign: ServiceProviderConfig.SignatureMethod must be set to %q to sign with the ML-DSA key of ServiceProviderConfig.Key", dsig.MLDSASignatureMethod(public))
 	}
 
-	return nil, fmt.Errorf("cannot sign: ServiceProvider.Key is a %T, which is neither an RSA nor an ECDSA key", sp.Key)
+	return nil, fmt.Errorf("cannot sign: ServiceProviderConfig.Key is a %T, which is neither an RSA nor an ECDSA key", sp.Config.GetKey(ctx))
 }
 
 // signingContextWith returns a context which signs with Key and the signature method, and whose signatures have
 // Certificate and then each of Intermediates in their KeyInfo.
-func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.SigningContext, error) {
+func (sp *ServiceProvider) signingContextWith(ctx context.Context, signatureMethod string) (*dsig.SigningContext, error) {
 	// A key that is a typed nil, such as the *rsa.PrivateKey of a failed parse, is not nil as an interface, and
 	// panics when it is used.
-	if isNilPrivateKey(sp.Key) {
-		return nil, errors.New("cannot sign: ServiceProvider.Key is not set")
+	if isNilPrivateKey(sp.Config.GetKey(ctx)) {
+		return nil, errors.New("cannot sign: ServiceProviderConfig.Key is not set")
 	}
 
-	if sp.Certificate == nil {
-		return nil, errors.New("cannot sign: ServiceProvider.Certificate is not set")
+	if sp.Config.GetCertificate(ctx) == nil {
+		return nil, errors.New("cannot sign: ServiceProviderConfig.Certificate is not set")
 	}
 
-	chain := make([][]byte, 0, 1+len(sp.Intermediates))
+	chain := make([][]byte, 0, 1+len(sp.Config.GetIntermediates(ctx)))
 
-	chain = append(chain, sp.Certificate.Raw)
-	for i, cert := range sp.Intermediates {
+	chain = append(chain, sp.Config.GetCertificate(ctx).Raw)
+	for i, cert := range sp.Config.GetIntermediates(ctx) {
 		if cert == nil {
-			return nil, fmt.Errorf("cannot sign: ServiceProvider.Intermediates[%d] is nil", i)
+			return nil, fmt.Errorf("cannot sign: ServiceProviderConfig.Intermediates[%d] is nil", i)
 		}
 
 		chain = append(chain, cert.Raw)
 	}
 
-	public := sp.Key.Public()
+	public := sp.Config.GetKey(ctx).Public()
 
 	method, ok := dsig.LookupSignatureMethod(signatureMethod)
 	if !ok {
@@ -1127,10 +731,10 @@ func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.Sig
 	}
 
 	if !method.IsFor(public) {
-		return nil, fmt.Errorf("signature method %s requires an %s key, not %T", signatureMethod, method.PublicKeyAlgorithm, sp.Key)
+		return nil, fmt.Errorf("signature method %s requires an %s key, not %T", signatureMethod, method.PublicKeyAlgorithm, sp.Config.GetKey(ctx))
 	}
 
-	signingContext, err := dsig.NewSigningContext(sp.Key, chain)
+	signingContext, err := dsig.NewSigningContext(sp.Config.GetKey(ctx), chain)
 	if err != nil {
 		return nil, err
 	}
@@ -1145,8 +749,8 @@ func (sp *ServiceProvider) signingContextWith(signatureMethod string) (*dsig.Sig
 
 // SignArtifactResolve adds the `Signature` element to the `ArtifactResolve`. It signs with SignatureMethod, or the default
 // for the type of Key if that is empty.
-func (sp *ServiceProvider) SignArtifactResolve(req *ArtifactResolve) error {
-	signingContext, err := sp.messageSigningContext(req.Destination)
+func (sp *ServiceProvider) SignArtifactResolve(ctx context.Context, req *ArtifactResolve) error {
+	signingContext, err := sp.messageSigningContext(ctx, req.Destination)
 	if err != nil {
 		return err
 	}
@@ -1157,8 +761,8 @@ func (sp *ServiceProvider) SignArtifactResolve(req *ArtifactResolve) error {
 }
 
 // SignAuthnRequest adds the `Signature` element to the `AuthnRequest`.
-func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
-	signingContext, err := sp.messageSigningContext(req.Destination)
+func (sp *ServiceProvider) SignAuthnRequest(ctx context.Context, req *AuthnRequest) error {
+	signingContext, err := sp.messageSigningContext(ctx, req.Destination)
 	if err != nil {
 		return err
 	}
@@ -1171,22 +775,22 @@ func (sp *ServiceProvider) SignAuthnRequest(req *AuthnRequest) error {
 // MakePostAuthenticationRequest creates a SAML authentication request using
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser to initiate the login process.
-func (sp *ServiceProvider) MakePostAuthenticationRequest(relayState string) ([]byte, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (sp *ServiceProvider) MakePostAuthenticationRequest(ctx context.Context, relayState string) ([]byte, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	location := sp.GetSSOBindingLocation(HTTPPostBinding)
+	location := sp.GetSSOBindingLocation(ctx, HTTPPostBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleSignOnService", HTTPPostBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleSignOnService", HTTPPostBinding)
 	}
 
-	req, err := sp.MakeAuthenticationRequest(location, HTTPPostBinding, HTTPPostBinding)
+	req, err := sp.MakeAuthenticationRequest(ctx, location, HTTPPostBinding, HTTPPostBinding)
 	if err != nil {
 		return nil, err
 	}
@@ -1302,18 +906,18 @@ func (sp *ServiceProvider) ParseResponse(req *http.Request, possibleRequestIDs [
 }
 
 func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*Assertion, error) {
-	retErr := &InvalidResponseError{Now: sp.now()}
+	retErr := &InvalidResponseError{Now: sp.now(ctx)}
 
 	// The copy of the service provider that is made next has the store for assertions as its ReplayStore.
-	store := sp.artifactReplayStore()
+	store := sp.artifactReplayStore(ctx)
 
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrServerError, err)
 		return nil, retErr
 	}
 
-	artifact, err := sp.receiveArtifact(artifactID)
+	artifact, err := sp.receiveArtifact(ctx, artifactID)
 	if err != nil {
 		retErr.PrivateErr = fmt.Errorf("invalid artifact: %w", err)
 		return nil, retErr
@@ -1324,7 +928,7 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 		return nil, retErr
 	}
 
-	artifactResolveRequest, err := sp.MakeArtifactResolveRequest(artifact.location, artifactID)
+	artifactResolveRequest, err := sp.MakeArtifactResolveRequest(ctx, artifact.location, artifactID)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrServerError, fmt.Errorf("cannot generate artifact resolution request: %w", err))
 		return nil, retErr
@@ -1351,8 +955,10 @@ func (sp *ServiceProvider) handleArtifactRequest(ctx context.Context, artifactID
 }
 
 func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestIDs []string) (*Assertion, error) {
+	ctx := req.Context()
+
 	retErr := &InvalidResponseError{
-		Now: sp.now(),
+		Now: sp.now(ctx),
 	}
 
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(req.PostForm.Get("SAMLResponse"))
@@ -1383,14 +989,13 @@ func (sp *ServiceProvider) parseResponseHTTP(req *http.Request, possibleRequestI
 // information, the Error() method returns a static string.
 //
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
-// ErrReplayed, as ServiceProvider.ReplayStore describes. ParseResponse gives the store the context of its request,
-// which this function has none of.
-func (sp *ServiceProvider) ParseXMLArtifactResponse(soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
-	return sp.parseXMLArtifactResponse(context.Background(), soapResponseXML, possibleRequestIDs, artifactRequestID, currentURL)
+// ErrReplayed, as ServiceProviderStore.ReplayStore describes. The store is given ctx.
+func (sp *ServiceProvider) ParseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
+	return sp.parseXMLArtifactResponse(ctx, soapResponseXML, possibleRequestIDs, artifactRequestID, currentURL)
 }
 
 func (sp *ServiceProvider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*Assertion, error) {
-	now := sp.now()
+	now := sp.now(ctx)
 	retErr := &InvalidResponseError{
 		Response: string(soapResponseXML),
 		Now:      now,
@@ -1411,19 +1016,19 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 		Response: elementToString(artifactResponseEl),
 	}
 
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrServerError, err)
 		return nil, retErr
 	}
 
-	metadata := sp.IDPMetadata
+	metadata := sp.metadata
 
 	receivedArtifactResponseEl := artifactResponseEl
 	signatureRequirement := signatureRequired
 
 	// SAMLCore §3.2.2: nothing in a response whose signature is invalid may be relied on.
-	switch verifiedEl, err := sp.verifySignature(artifactResponseEl); err {
+	switch verifiedEl, err := sp.verifySignature(ctx, artifactResponseEl); err {
 	case nil:
 		artifactResponseEl = verifiedEl
 		signatureRequirement = signatureNotRequired
@@ -1445,7 +1050,7 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 			return nil, retErr
 		}
 
-		if err := sp.checkResponseInstant("response", artifactResponse.IssueInstant.Time, now); err != nil {
+		if err := sp.checkResponseInstant(ctx, "response", artifactResponse.IssueInstant.Time, now); err != nil {
 			retErr.PrivateErr = err
 			return nil, retErr
 		}
@@ -1495,15 +1100,14 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 // information, the Error() method returns a static string.
 //
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
-// ErrReplayed, as ServiceProvider.ReplayStore describes. ParseResponse gives the store the context of its request,
-// which this function has none of.
-func (sp *ServiceProvider) ParseXMLResponse(decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
-	return sp.parseXMLResponse(context.Background(), decodedResponseXML, detachedSignature{}, possibleRequestIDs, currentURL)
+// ErrReplayed, as ServiceProviderStore.ReplayStore describes. The store is given ctx.
+func (sp *ServiceProvider) ParseXMLResponse(ctx context.Context, decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
+	return sp.parseXMLResponse(ctx, decodedResponseXML, detachedSignature{}, possibleRequestIDs, currentURL)
 }
 
 // parseXMLResponse is ParseXMLResponse for a response that detached is the signature of, if it is present.
 func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponseXML []byte, detached detachedSignature, possibleRequestIDs []string, currentURL url.URL) (*Assertion, error) {
-	now := sp.now()
+	now := sp.now(ctx)
 
 	var err error
 
@@ -1532,12 +1136,12 @@ func (sp *ServiceProvider) parseXMLResponse(ctx context.Context, decodedResponse
 	requirement := signatureRequired
 
 	if detached.present() {
-		if sp, err = sp.withCurrentIDPMetadata(); err != nil {
+		if sp, err = sp.withCurrentIDPMetadata(ctx); err != nil {
 			retErr.PrivateErr = responseFailure(ErrServerError, err)
 			return nil, retErr
 		}
 
-		if err = sp.verifyDetachedSignature(detached, "SAMLResponse"); err != nil {
+		if err = sp.verifyDetachedSignature(ctx, detached, "SAMLResponse"); err != nil {
 			retErr.PrivateErr = err
 			return nil, retErr
 		}
@@ -1569,12 +1173,12 @@ type signatureRequirement int
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*Assertion, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, err)
 	}
 
-	metadata := sp.IDPMetadata
+	metadata := sp.metadata
 
 	// destinationRequired is whether the signature of the Response is what authenticates it, and not that of an
 	// ArtifactResponse.
@@ -1586,7 +1190,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 	// SAMLCore §3.2.2 has a signature that is present be verified, also where that of an ArtifactResponse covers the
 	// Response, and nothing in a Response whose signature is invalid be relied on. So it is refused here, before any
 	// of it is used. Without a signature its assertions must be signed, or be covered by that of the ArtifactResponse.
-	switch verifiedEl, err := sp.verifySignature(receivedEl); err {
+	switch verifiedEl, err := sp.verifySignature(ctx, receivedEl); err {
 	case nil:
 		if signatureRequirement == signatureRequired {
 			responseEl = verifiedEl
@@ -1610,16 +1214,16 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 			// Per section 3.4.5.2 of the SAML spec, Destination must match the location at which the response was received, i.e. currentURL.
 			// Historically, we checked against the SP's ACS URL instead of currentURL, which is usually the same but may differ in query params.
 			// To mitigate the risk of switching to comparing against currentURL, we still allow it if the ACS URL matches, even if the current URL doesn't.
-			if response.Destination != currentURL.String() && response.Destination != sp.AcsURL.String() {
-				return nil, responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", untrustedValue(response.Destination), currentURL.String(), sp.AcsURL.String()))
+			if response.Destination != currentURL.String() && response.Destination != urlString(sp.Config.GetAcsURL(ctx)) {
+				return nil, responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", untrustedValue(response.Destination), currentURL.String(), urlString(sp.Config.GetAcsURL(ctx))))
 			}
 		}
 
-		if err := sp.validateRequestID(response, possibleRequestIDs); err != nil {
+		if err := sp.validateRequestID(ctx, response, possibleRequestIDs); err != nil {
 			return nil, err
 		}
 
-		if err := sp.checkResponseInstant("response", response.IssueInstant.Time, now); err != nil {
+		if err := sp.checkResponseInstant(ctx, "response", response.IssueInstant.Time, now); err != nil {
 			return nil, err
 		}
 
@@ -1665,7 +1269,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 	)
 
 	for _, encryptedAssertionEl := range encryptedAssertionEls {
-		assertion, err := sp.parseEncryptedAssertion(encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement, covered)
+		assertion, err := sp.parseEncryptedAssertion(ctx, encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement, covered)
 		if err == nil {
 			err = sp.validateAuthentication(ctx, assertion, now)
 		}
@@ -1679,7 +1283,7 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 	}
 
 	for i, assertionEl := range assertionEls {
-		assertion, err := sp.parseAssertion(assertionEl, receivedAssertionEls[i], possibleRequestIDs, now, signatureRequirement)
+		assertion, err := sp.parseAssertion(ctx, assertionEl, receivedAssertionEls[i], possibleRequestIDs, now, signatureRequirement)
 		if err == nil {
 			err = sp.validateAuthentication(ctx, assertion, now)
 		}
@@ -1715,13 +1319,13 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 	return assertion, nil
 }
 
-func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestIDs []string) error {
-	if sp.ValidateRequestID != nil {
-		return responseFailure(ErrInResponseToMismatch, sp.ValidateRequestID(response, possibleRequestIDs))
+func (sp *ServiceProvider) validateRequestID(ctx context.Context, response Response, possibleRequestIDs []string) error {
+	if sp.Config.GetValidateRequestID(ctx) != nil {
+		return responseFailure(ErrInResponseToMismatch, sp.Config.GetValidateRequestID(ctx)(response, possibleRequestIDs))
 	}
 
 	requestIDvalid := false
-	if sp.AllowIDPInitiated && response.InResponseTo == "" {
+	if sp.Config.GetAllowIDPInitiated(ctx) && response.InResponseTo == "" {
 		requestIDvalid = true
 	} else {
 		for _, possibleRequestID := range possibleRequestIDs {
@@ -1742,19 +1346,19 @@ func (sp *ServiceProvider) validateRequestID(response Response, possibleRequestI
 // verified covers encryptedAssertionEl: that of the Response it is in, or of the ArtifactResponse that holds the
 // Response. Otherwise only a block cipher in GCM mode is decrypted, as the signature of the assertion is inside the
 // ciphertext and can only be verified once it is decrypted.
-func (sp *ServiceProvider) parseEncryptedAssertion(encryptedAssertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, covered bool) (*Assertion, error) {
-	assertionEl, err := sp.decryptAssertion(encryptedAssertionEl, covered)
+func (sp *ServiceProvider) parseEncryptedAssertion(ctx context.Context, encryptedAssertionEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, covered bool) (*Assertion, error) {
+	assertionEl, err := sp.decryptAssertion(ctx, encryptedAssertionEl, covered)
 	if err != nil {
 		return nil, err
 	}
 
-	return sp.parseAssertion(assertionEl, assertionEl, possibleRequestIDs, now, signatureRequirement)
+	return sp.parseAssertion(ctx, assertionEl, assertionEl, possibleRequestIDs, now, signatureRequirement)
 }
 
 // decryptAssertion returns the Assertion that encryptedAssertionEl holds, with covered as parseEncryptedAssertion
 // describes it.
-func (sp *ServiceProvider) decryptAssertion(encryptedAssertionEl *etree.Element, covered bool) (*etree.Element, error) {
-	decrypter, err := sp.elementDecrypter(covered)
+func (sp *ServiceProvider) decryptAssertion(ctx context.Context, encryptedAssertionEl *etree.Element, covered bool) (*etree.Element, error) {
+	decrypter, err := sp.elementDecrypter(ctx, covered)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, err)
 	}
@@ -1772,8 +1376,8 @@ func (sp *ServiceProvider) decryptAssertion(encryptedAssertionEl *etree.Element,
 // encryptionPolicy returns the algorithms the service provider decrypts with, or an error if it is configured with
 // an algorithm that is not supported. No key wrap is allowed, as the service provider decrypts with an RSA key and
 // doesn't agree keys with ECDH-ES.
-func (sp *ServiceProvider) encryptionPolicy() (*encryptionPolicy, error) {
-	policy, err := newEncryptionPolicy("ServiceProvider", true, sp.ContentEncryptionMethods, sp.KeyTransportMethods, sp.KeyTransportDigestMethods, nil)
+func (sp *ServiceProvider) encryptionPolicy(ctx context.Context) (*encryptionPolicy, error) {
+	policy, err := newEncryptionPolicy("ServiceProviderConfig", true, sp.Config.GetContentEncryptionMethods(ctx), sp.Config.GetKeyTransportMethods(ctx), sp.Config.GetKeyTransportDigestMethods(ctx), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1792,42 +1396,42 @@ func (sp *ServiceProvider) encryptionPolicy() (*encryptionPolicy, error) {
 //
 // A service provider with keys that are not valid decrypts nothing, and its Metadata has no encryption key, so that an
 // identity provider might send it assertions in plaintext. An application should call this when it is configured.
-func (sp *ServiceProvider) CheckEncryptionKeys() error {
-	_, _, err := sp.encryptionKeys()
+func (sp *ServiceProvider) CheckEncryptionKeys(ctx context.Context) error {
+	_, _, err := sp.encryptionKeys(ctx)
 
 	return err
 }
 
 // encryptionKeys returns the key that the identity provider is to encrypt to, which is nil if there is none, and every
 // key that the service provider decrypts with, that one first.
-func (sp *ServiceProvider) encryptionKeys() (published *decryptionKey, keys []decryptionKey, err error) {
+func (sp *ServiceProvider) encryptionKeys(ctx context.Context) (published *decryptionKey, keys []decryptionKey, err error) {
 	return encryptionKeyConfig{
-		owner:          "ServiceProvider",
-		certificate:    sp.EncryptionCertificate,
-		key:            sp.EncryptionKey,
-		decryptionKeys: sp.DecryptionKeys,
-		fallback:       sp.signingKeyForDecryption,
+		owner:          "ServiceProviderConfig",
+		certificate:    sp.Config.GetEncryptionCertificate(ctx),
+		key:            sp.Config.GetEncryptionKey(ctx),
+		decryptionKeys: sp.Config.GetDecryptionKeys(ctx),
+		fallback:       func() (decryptionKey, bool) { return sp.signingKeyForDecryption(ctx) },
 		rsaOnly:        true,
 	}.keys()
 }
 
 // signingKeyForDecryption returns Certificate, which may be nil, and Key as a key to decrypt with, if Key can decrypt.
 // xmlenc refuses one that is not an RSA key.
-func (sp *ServiceProvider) signingKeyForDecryption() (decryptionKey, bool) {
-	key, ok := sp.Key.(crypto.Decrypter)
-	if !ok || isNilPrivateKey(sp.Key) {
+func (sp *ServiceProvider) signingKeyForDecryption(ctx context.Context) (decryptionKey, bool) {
+	key, ok := sp.Config.GetKey(ctx).(crypto.Decrypter)
+	if !ok || isNilPrivateKey(sp.Config.GetKey(ctx)) {
 		return decryptionKey{}, false
 	}
 
-	return decryptionKey{certificate: sp.Certificate, key: key}, true
+	return decryptionKey{certificate: sp.Config.GetCertificate(ctx), key: key}, true
 }
 
 // encryptionKeyDescriptor returns the KeyDescriptor which publishes the key that the identity provider is to encrypt
 // to, with exactly the algorithms that are decrypted, if there is one. One that nothing can be decrypted with must not
 // be published: decryption requires an RSA key, and valid keys and algorithms. Only the one key is published, and
 // never one of DecryptionKeys, as a peer may encrypt to any that it finds (Metadata Interoperability Profile §2.6.1).
-func (sp *ServiceProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
-	published, _, err := sp.encryptionKeys()
+func (sp *ServiceProvider) encryptionKeyDescriptor(ctx context.Context) (KeyDescriptor, bool) {
+	published, _, err := sp.encryptionKeys(ctx)
 	if err != nil || published == nil || published.certificate == nil {
 		return KeyDescriptor{}, false
 	}
@@ -1836,7 +1440,7 @@ func (sp *ServiceProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
 		return KeyDescriptor{}, false
 	}
 
-	policy, err := sp.encryptionPolicy()
+	policy, err := sp.encryptionPolicy(ctx)
 	if err != nil {
 		return KeyDescriptor{}, false
 	}
@@ -1859,18 +1463,18 @@ func (sp *ServiceProvider) encryptionKeyDescriptor() (KeyDescriptor, bool) {
 // only accepts the algorithms of its encryptionPolicy. With covered a signature that verified covers what is decrypted,
 // or the caller has authenticated it otherwise; without it only a block cipher in GCM mode is decrypted (errata
 // E93). The policy must be valid.
-func (sp *ServiceProvider) elementDecrypter(covered bool) (elementDecrypter, error) {
-	policy, err := sp.encryptionPolicy()
+func (sp *ServiceProvider) elementDecrypter(ctx context.Context, covered bool) (elementDecrypter, error) {
+	policy, err := sp.encryptionPolicy(ctx)
 	if err != nil {
 		return elementDecrypter{}, err
 	}
 
-	_, keys, err := sp.encryptionKeys()
+	_, keys, err := sp.encryptionKeys(ctx)
 	if err != nil {
 		return elementDecrypter{}, err
 	}
 
-	return elementDecrypter{keys: keys, recipient: firstSet(sp.EntityID, sp.MetadataURL.String()), policy: policy, uncovered: !covered}, nil
+	return elementDecrypter{keys: keys, recipient: firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))), policy: policy, uncovered: !covered}, nil
 }
 
 // parseAssertion verifies the signature of an assertion, if it has one, and then parses and validates the assertion.
@@ -1880,24 +1484,24 @@ func (sp *ServiceProvider) elementDecrypter(covered bool) (elementDecrypter, err
 // its own may be absent but not invalid.
 //
 // receivedEl is the same assertion as it was received, which its signature is verified on (see receivedChildren).
-func (sp *ServiceProvider) parseAssertion(assertionEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
-	assertionEl, err := sp.verifyAssertion(assertionEl, receivedEl, signatureRequirement, sp.getIDPSigningCerts)
+func (sp *ServiceProvider) parseAssertion(ctx context.Context, assertionEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement) (*Assertion, error) {
+	assertionEl, err := sp.verifyAssertion(ctx, assertionEl, receivedEl, signatureRequirement, func() ([]*x509.Certificate, error) { return sp.getIDPSigningCerts(ctx) })
 	if err != nil {
 		return nil, err
 	}
 
 	encrypted := hasEncryptedNameID(assertionEl)
 
-	assertion, err := sp.openAssertion(assertionEl)
+	assertion, err := sp.openAssertion(ctx, assertionEl)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := sp.validateAssertion(assertion, possibleRequestIDs, now); err != nil {
+	if err := sp.validateAssertion(ctx, assertion, possibleRequestIDs, now); err != nil {
 		return nil, err
 	}
 
-	if err := sp.validateNameIDPolicy(assertion, possibleRequestIDs, now, encrypted); err != nil {
+	if err := sp.validateNameIDPolicy(ctx, assertion, possibleRequestIDs, now, encrypted); err != nil {
 		return nil, err
 	}
 
@@ -1921,27 +1525,27 @@ func hasEncryptedNameID(assertionEl *etree.Element) bool {
 // a request if a bearer confirmation that is valid, which is the only kind that the assertion is accepted for, is in
 // response to one of possibleRequestIDs. The encrypted format asks for an EncryptedID as EncryptNameID does, and says
 // nothing of the format of the identifier that is encrypted.
-func (sp *ServiceProvider) validateNameIDPolicy(assertion *Assertion, possibleRequestIDs []string, now time.Time, encrypted bool) error {
+func (sp *ServiceProvider) validateNameIDPolicy(ctx context.Context, assertion *Assertion, possibleRequestIDs []string, now time.Time, encrypted bool) error {
 	solicited := slices.ContainsFunc(assertion.Subject.SubjectConfirmations, func(confirmation SubjectConfirmation) bool {
 		data := confirmation.SubjectConfirmationData
 
 		return confirmation.Method == bearerSubjectConfirmationMethod && data != nil && data.InResponseTo != "" &&
-			sp.validateBearerSubjectConfirmation(confirmation, possibleRequestIDs, now) == nil
+			sp.validateBearerSubjectConfirmation(ctx, confirmation, possibleRequestIDs, now) == nil
 	})
 	if !solicited {
 		return nil
 	}
 
-	if sp.EncryptNameID || sp.AuthnNameIDFormat == EncryptedNameIDFormat {
-		if !encrypted && !sp.AllowPlaintextNameID {
+	if sp.Config.GetEncryptNameID(ctx) || sp.Config.GetAuthnNameIDFormat(ctx) == EncryptedNameIDFormat {
+		if !encrypted && !sp.Config.GetAllowPlaintextNameID(ctx) {
 			return responseFailure(ErrNameIDPolicyNotMet, errors.New("the assertion Subject has no EncryptedID, which was requested"))
 		}
 
 		return nil
 	}
 
-	format := sp.nameIDFormat()
-	if format == "" || sp.AllowOtherNameIDFormat || assertion.Subject.NameID == nil {
+	format := sp.nameIDFormat(ctx)
+	if format == "" || sp.Config.GetAllowOtherNameIDFormat(ctx) || assertion.Subject.NameID == nil {
 		return nil
 	}
 
@@ -1955,8 +1559,8 @@ func (sp *ServiceProvider) validateNameIDPolicy(assertion *Assertion, possibleRe
 // verifyAssertion verifies the signature of an assertion as parseAssertion describes, and returns the assertion as a
 // signature covers it. The signature is one of the role whose certificates roleCerts returns, as for
 // verifySignatureOfRole.
-func (sp *ServiceProvider) verifyAssertion(assertionEl, receivedEl *etree.Element, signatureRequirement signatureRequirement, roleCerts func() ([]*x509.Certificate, error)) (*etree.Element, error) {
-	verifiedEl, err := sp.verifySignatureOfRole(receivedEl, roleCerts)
+func (sp *ServiceProvider) verifyAssertion(ctx context.Context, assertionEl, receivedEl *etree.Element, signatureRequirement signatureRequirement, roleCerts func() ([]*x509.Certificate, error)) (*etree.Element, error) {
+	verifiedEl, err := sp.verifySignatureOfRole(ctx, receivedEl, roleCerts)
 
 	switch {
 	case signatureRequirement == signatureNotRequired && (err == nil || err == errSignatureElementNotPresent):
@@ -1971,13 +1575,13 @@ func (sp *ServiceProvider) verifyAssertion(assertionEl, receivedEl *etree.Elemen
 }
 
 // openAssertion decrypts the parts of an assertion that verifyAssertion returned, and parses it.
-func (sp *ServiceProvider) openAssertion(assertionEl *etree.Element) (*Assertion, error) {
+func (sp *ServiceProvider) openAssertion(ctx context.Context, assertionEl *etree.Element) (*Assertion, error) {
 	// SAMLCore §6.2: an encrypted NameID or Attribute was encrypted before the assertion was signed, so it is
 	// decrypted after the signature is verified, from the content that the signature covers. A signature that
 	// verified now covers the whole of assertionEl: its own, or else that of the Response or ArtifactResponse, which
 	// covers it directly or through the ciphertext of the EncryptedAssertion it was decrypted from. So every part is
 	// covered, also one in CBC mode.
-	if err := sp.decryptAssertionParts(assertionEl); err != nil {
+	if err := sp.decryptAssertionParts(ctx, assertionEl); err != nil {
 		return nil, err
 	}
 
@@ -1997,7 +1601,7 @@ func (sp *ServiceProvider) openAssertion(assertionEl *etree.Element) (*Assertion
 // supported, and neither is a BaseID, see checkIdentifier.
 //
 // It must only be given an assertion that a verified signature covers, as parseAssertion does.
-func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) error {
+func (sp *ServiceProvider) decryptAssertionParts(ctx context.Context, assertionEl *etree.Element) error {
 	subjectEls, err := findChildren(assertionEl, samlAssertionNamespace, "Subject")
 	if err != nil {
 		return responseFailure(ErrMalformedRequest, err)
@@ -2019,7 +1623,7 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 				return responseFailure(ErrInvalidResponse, err)
 			}
 
-			if err = sp.decryptChildElements(parentEl, "EncryptedID", "NameID"); err != nil {
+			if err = sp.decryptChildElements(ctx, parentEl, "EncryptedID", "NameID"); err != nil {
 				return err
 			}
 		}
@@ -2031,7 +1635,7 @@ func (sp *ServiceProvider) decryptAssertionParts(assertionEl *etree.Element) err
 	}
 
 	for _, statementEl := range statementEls {
-		if err = sp.decryptChildElements(statementEl, "EncryptedAttribute", "Attribute"); err != nil {
+		if err = sp.decryptChildElements(ctx, statementEl, "EncryptedAttribute", "Attribute"); err != nil {
 			return err
 		}
 	}
@@ -2071,13 +1675,13 @@ func checkIdentifier(parentEl *etree.Element) error {
 // decryptChildElements replaces each child of parentEl which is the SAML encrypted element named encryptedTag with
 // the element named tag that it holds. A parentEl with nothing to decrypt is accepted whether or not the
 // encryptionPolicy is valid.
-func (sp *ServiceProvider) decryptChildElements(parentEl *etree.Element, encryptedTag, tag string) error {
+func (sp *ServiceProvider) decryptChildElements(ctx context.Context, parentEl *etree.Element, encryptedTag, tag string) error {
 	encryptedEls, err := findChildren(parentEl, samlAssertionNamespace, encryptedTag)
 	if err != nil || len(encryptedEls) == 0 {
 		return responseFailure(ErrMalformedRequest, err)
 	}
 
-	decrypter, err := sp.elementDecrypter(true)
+	decrypter, err := sp.elementDecrypter(ctx, true)
 	if err != nil {
 		return responseFailure(ErrServerError, err)
 	}
@@ -2102,12 +1706,12 @@ func (sp *ServiceProvider) decryptChildElements(parentEl *etree.Element, encrypt
 // content that the signature covers (SAMLCore §6.2, errata E93), as it is decrypted as one that is covered, also in
 // CBC mode. Only the algorithms of ContentEncryptionMethods, KeyTransportMethods and KeyTransportDigestMethods are
 // decrypted. The error may describe why decryption failed, and must not be sent to the peer.
-func (sp *ServiceProvider) DecryptNameID(encryptedID *etree.Element) (*NameID, error) {
+func (sp *ServiceProvider) DecryptNameID(ctx context.Context, encryptedID *etree.Element) (*NameID, error) {
 	if encryptedID == nil {
 		return nil, errors.New("there is no EncryptedID")
 	}
 
-	decrypter, err := sp.elementDecrypter(true)
+	decrypter, err := sp.elementDecrypter(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -2120,8 +1724,8 @@ func (sp *ServiceProvider) DecryptNameID(encryptedID *etree.Element) (*NameID, e
 // negotiated from the EncryptionMethods of that key (SAMLProfiles §4.4.5, SAMLMeta §2.4.1.1). The key is an RSA
 // key, which the key is transported to with RSA-OAEP, or an elliptic curve key on P-256, P-384 or P-521, with which
 // a key is agreed by ECDH-ES.
-func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) idpElementEncrypter(ctx context.Context) (*elementEncrypter, error) {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("cannot encrypt to the identity provider without its metadata: %w", err)
 	}
@@ -2136,7 +1740,7 @@ func (sp *ServiceProvider) idpElementEncrypter() (*elementEncrypter, error) {
 
 // encrypterTo is idpElementEncrypter for the keyDescriptors of a role of the identity provider with that entity ID.
 func encrypterTo(entityID string, keyDescriptors []KeyDescriptor) (*elementEncrypter, error) {
-	policy, err := newEncryptionPolicy("ServiceProvider", false, nil, nil, nil, nil)
+	policy, err := newEncryptionPolicy("ServiceProviderConfig", false, nil, nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2172,16 +1776,16 @@ func encrypterTo(entityID string, keyDescriptors []KeyDescriptor) (*elementEncry
 // the requirements to accept. If validation fails, it returns an error describing
 // the failure. (The digital signature on the assertion is not checked -- this
 // should be done before calling this function).
-func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
-	if err := sp.validateAssertionIssue(assertion, now); err != nil {
+func (sp *ServiceProvider) validateAssertion(ctx context.Context, assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
+	if err := sp.validateAssertionIssue(ctx, assertion, now); err != nil {
 		return err
 	}
 
-	if err := sp.validateSubjectConfirmations(assertion, possibleRequestIDs, now); err != nil {
+	if err := sp.validateSubjectConfirmations(ctx, assertion, possibleRequestIDs, now); err != nil {
 		return err
 	}
 
-	return sp.validateConditions(assertion, now)
+	return sp.validateConditions(ctx, assertion, now)
 }
 
 // validateAuthentication checks that the user authenticated in the way that RequestedAuthnContext asks for, and as recently
@@ -2189,8 +1793,8 @@ func (sp *ServiceProvider) validateAssertion(assertion *Assertion, possibleReque
 // identity provider may never have been asked for either. One AuthnStatement must meet both, as an old authentication with
 // a strong context and a recent one with a weak context are not a recent one with a strong context.
 func (sp *ServiceProvider) validateAuthentication(ctx context.Context, assertion *Assertion, now time.Time) error {
-	maxAge, limited := sp.maxAuthnAge()
-	if !limited && sp.RequestedAuthnContext == nil {
+	maxAge, limited := sp.maxAuthnAge(ctx)
+	if !limited && sp.Config.GetRequestedAuthnContext(ctx) == nil {
 		return nil
 	}
 
@@ -2214,11 +1818,11 @@ func (sp *ServiceProvider) validateAuthentication(ctx context.Context, assertion
 
 // validateAuthnStatement is validateAuthentication for one AuthnStatement, whose age is only checked if limited is set.
 func (sp *ServiceProvider) validateAuthnStatement(ctx context.Context, statement AuthnStatement, maxAge time.Duration, limited bool, now time.Time) error {
-	if limited && sp.clockSkew().pastValidity(statement.AuthnInstant.Add(maxAge), now) {
+	if limited && sp.clockSkew(ctx).pastValidity(statement.AuthnInstant.Add(maxAge), now) {
 		return responseFailure(ErrAuthnTooOld, fmt.Errorf("the user authenticated at %s, which is longer than %s ago", statement.AuthnInstant.Time, maxAge))
 	}
 
-	if sp.RequestedAuthnContext == nil {
+	if sp.Config.GetRequestedAuthnContext(ctx) == nil {
 		return nil
 	}
 
@@ -2227,12 +1831,12 @@ func (sp *ServiceProvider) validateAuthnStatement(ctx context.Context, statement
 		return responseFailure(ErrAuthnContextMismatch, err)
 	}
 
-	enforcer := sp.AuthnContextEnforcer
+	enforcer := sp.Config.GetAuthnContextEnforcer(ctx)
 	if enforcer == nil {
 		enforcer = DefaultAuthnContextEnforcer{}
 	}
 
-	if err := enforcer.SatisfiesAuthnContext(ctx, sp.Metadata(), sp.RequestedAuthnContext, session); err != nil {
+	if err := enforcer.SatisfiesAuthnContext(ctx, sp.Metadata(ctx), sp.Config.GetRequestedAuthnContext(ctx), session); err != nil {
 		return responseFailure(ErrAuthnContextMismatch, err)
 	}
 
@@ -2241,29 +1845,29 @@ func (sp *ServiceProvider) validateAuthnStatement(ctx context.Context, statement
 
 // maxAuthnAge returns the longest time since the user authenticated that an assertion is accepted for, and whether there
 // is any limit.
-func (sp *ServiceProvider) maxAuthnAge() (maxAge time.Duration, limited bool) {
+func (sp *ServiceProvider) maxAuthnAge(ctx context.Context) (maxAge time.Duration, limited bool) {
 	switch {
-	case sp.MaxAuthnAge != 0:
-		return sp.MaxAuthnAge, true
-	case sp.ForceAuthn != nil && *sp.ForceAuthn:
-		return sp.maxIssueDelay(), true
+	case sp.Config.GetMaxAuthnAge(ctx) != 0:
+		return sp.Config.GetMaxAuthnAge(ctx), true
+	case sp.Config.GetForceAuthn(ctx) != nil && *sp.Config.GetForceAuthn(ctx):
+		return sp.maxIssueDelay(ctx), true
 	default:
 		return 0, false
 	}
 }
 
 // validateAssertionIssue checks that the identity provider issued the assertion, and did so recently.
-func (sp *ServiceProvider) validateAssertionIssue(assertion *Assertion, now time.Time) error {
-	if err := sp.checkResponseInstant("assertion", assertion.IssueInstant.Time, now); err != nil {
+func (sp *ServiceProvider) validateAssertionIssue(ctx context.Context, assertion *Assertion, now time.Time) error {
+	if err := sp.checkResponseInstant(ctx, "assertion", assertion.IssueInstant.Time, now); err != nil {
 		return err
 	}
 
-	return sp.validateAssertionIssuer(assertion)
+	return sp.validateAssertionIssuer(ctx, assertion)
 }
 
 // validateAssertionIssuer checks that the identity provider issued the assertion.
-func (sp *ServiceProvider) validateAssertionIssuer(assertion *Assertion) error {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) validateAssertionIssuer(ctx context.Context, assertion *Assertion) error {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return responseFailure(ErrServerError, err)
 	}
@@ -2276,21 +1880,21 @@ func (sp *ServiceProvider) validateAssertionIssuer(assertion *Assertion) error {
 }
 
 // validateConditions checks that the assertion is valid now, and for this service provider.
-func (sp *ServiceProvider) validateConditions(assertion *Assertion, now time.Time) error {
+func (sp *ServiceProvider) validateConditions(ctx context.Context, assertion *Assertion, now time.Time) error {
 	if assertion.Conditions != nil {
-		if sp.clockSkew().beforeValidity(assertion.Conditions.NotBefore.Time, now) {
+		if sp.clockSkew(ctx).beforeValidity(assertion.Conditions.NotBefore.Time, now) {
 			return responseFailure(ErrResponseNotYetValid, errors.New("assertion Conditions is not yet valid"))
 		}
 
-		if sp.clockSkew().pastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
+		if sp.clockSkew(ctx).pastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
 			return responseFailure(ErrResponseExpired, errors.New("assertion Conditions is expired"))
 		}
 	}
 
-	return sp.validateAudienceRestriction(assertion)
+	return sp.validateAudienceRestriction(ctx, assertion)
 }
 
-func (sp *ServiceProvider) validateSubjectConfirmations(assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
+func (sp *ServiceProvider) validateSubjectConfirmations(ctx context.Context, assertion *Assertion, possibleRequestIDs []string, now time.Time) error {
 	if assertion.Subject == nil {
 		return responseFailure(ErrInvalidResponse, errors.New("assertion Subject does not contain a bearer SubjectConfirmation"))
 	}
@@ -2302,7 +1906,7 @@ func (sp *ServiceProvider) validateSubjectConfirmations(assertion *Assertion, po
 			continue
 		}
 
-		err := sp.validateBearerSubjectConfirmation(subjectConfirmation, possibleRequestIDs, now)
+		err := sp.validateBearerSubjectConfirmation(ctx, subjectConfirmation, possibleRequestIDs, now)
 		if err == nil {
 			return nil
 		}
@@ -2319,32 +1923,32 @@ func (sp *ServiceProvider) validateSubjectConfirmations(assertion *Assertion, po
 	return failures
 }
 
-func (sp *ServiceProvider) validateBearerSubjectConfirmation(subjectConfirmation SubjectConfirmation, possibleRequestIDs []string, now time.Time) error {
+func (sp *ServiceProvider) validateBearerSubjectConfirmation(ctx context.Context, subjectConfirmation SubjectConfirmation, possibleRequestIDs []string, now time.Time) error {
 	data := subjectConfirmation.SubjectConfirmationData
 	if data == nil {
 		return responseFailure(ErrInvalidResponse, errors.New("assertion SubjectConfirmation does not contain SubjectConfirmationData"))
 	}
 
-	if !sp.AllowIDPInitiated || data.InResponseTo != "" {
+	if !sp.Config.GetAllowIDPInitiated(ctx) || data.InResponseTo != "" {
 		if !slices.Contains(possibleRequestIDs, data.InResponseTo) {
 			return responseFailure(ErrInResponseToMismatch, fmt.Errorf("assertion SubjectConfirmation one of the possible request IDs (%v)", possibleRequestIDs))
 		}
 	}
 
-	if data.Recipient != sp.AcsURL.String() {
-		return responseFailure(ErrDestinationMismatch, fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", sp.AcsURL.String()))
+	if data.Recipient != urlString(sp.Config.GetAcsURL(ctx)) {
+		return responseFailure(ErrDestinationMismatch, fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", urlString(sp.Config.GetAcsURL(ctx))))
 	}
 
-	if sp.clockSkew().pastValidity(data.NotOnOrAfter.Time, now) {
+	if sp.clockSkew(ctx).pastValidity(data.NotOnOrAfter.Time, now) {
 		return responseFailure(ErrResponseExpired, errors.New("assertion SubjectConfirmationData is expired"))
 	}
 
 	return nil
 }
 
-func (sp *ServiceProvider) validateAudienceRestriction(assertion *Assertion) error {
-	if sp.ValidateAudienceRestriction != nil {
-		if err := sp.ValidateAudienceRestriction(assertion); err != nil {
+func (sp *ServiceProvider) validateAudienceRestriction(ctx context.Context, assertion *Assertion) error {
+	if sp.Config.GetValidateAudienceRestriction(ctx) != nil {
+		if err := sp.Config.GetValidateAudienceRestriction(ctx)(assertion); err != nil {
 			return responseFailure(ErrAudienceMismatch, fmt.Errorf("audience restriction validation failed: %w", err))
 		}
 
@@ -2355,7 +1959,7 @@ func (sp *ServiceProvider) validateAudienceRestriction(assertion *Assertion) err
 		return responseFailure(ErrAudienceMismatch, errors.New("assertion Conditions does not contain an AudienceRestriction"))
 	}
 
-	audience := firstSet(sp.EntityID, sp.MetadataURL.String())
+	audience := firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx)))
 
 	for _, audienceRestriction := range assertion.Conditions.AudienceRestrictions {
 		if !slices.ContainsFunc(audienceRestriction.Audiences, func(a Audience) bool { return a.Value == audience }) {
@@ -2368,22 +1972,22 @@ func (sp *ServiceProvider) validateAudienceRestriction(assertion *Assertion) err
 
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
 // exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
-func (sp *ServiceProvider) signaturePolicy() (*signaturePolicy, error) {
-	policy, err := newSignaturePolicy("ServiceProvider", sp.SignatureMethods, sp.DigestMethods, sp.RequireExclusiveCanonicalization)
+func (sp *ServiceProvider) signaturePolicy(ctx context.Context) (*signaturePolicy, error) {
+	policy, err := newSignaturePolicy("ServiceProviderConfig", sp.Config.GetSignatureMethods(ctx), sp.Config.GetDigestMethods(ctx), sp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
 		return nil, err
 	}
 
-	policy.ignoreCertificateValidityPeriod = sp.IgnoreSigningCertificateValidityPeriod
-	policy.acceptDERSignatures = sp.AcceptDERSignatures
-	policy.clock = sp.Clock
+	policy.ignoreCertificateValidityPeriod = sp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
+	policy.acceptDERSignatures = sp.Config.GetAcceptDERSignatures(ctx)
+	policy.clock = sp.Config.GetClock(ctx)
 
 	return policy, nil
 }
 
 // validateSignature returns nil iff the Signature embedded in the element is valid.
-func (sp *ServiceProvider) validateSignature(el *etree.Element) error {
-	_, err := sp.verifySignature(el)
+func (sp *ServiceProvider) validateSignature(ctx context.Context, el *etree.Element) error {
+	_, err := sp.verifySignature(ctx, el)
 	return err
 }
 
@@ -2393,15 +1997,15 @@ func (sp *ServiceProvider) validateSignature(el *etree.Element) error {
 // canonicalization omits unused namespace declarations, while encoding/xml matches attributes against
 // xmlns:name. A SignatureVerifier doesn't return this content, so el is returned after it succeeds and
 // unmarshalElement is left to remove those declarations.
-func (sp *ServiceProvider) verifySignature(el *etree.Element) (*etree.Element, error) {
-	return sp.verifySignatureOfRole(el, sp.getIDPSigningCerts)
+func (sp *ServiceProvider) verifySignature(ctx context.Context, el *etree.Element) (*etree.Element, error) {
+	return sp.verifySignatureOfRole(ctx, el, func() ([]*x509.Certificate, error) { return sp.getIDPSigningCerts(ctx) })
 }
 
 // verifySignatureOfRole is verifySignature for a role of the identity provider whose signing certificates in its metadata
 // are what roleCerts returns. They are only used if no certificate or fingerprint is configured.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
-func (sp *ServiceProvider) verifySignatureOfRole(el *etree.Element, roleCerts func() ([]*x509.Certificate, error)) (*etree.Element, error) {
+func (sp *ServiceProvider) verifySignatureOfRole(ctx context.Context, el *etree.Element, roleCerts func() ([]*x509.Certificate, error)) (*etree.Element, error) {
 	sigEl, err := findChild(el, "http://www.w3.org/2000/09/xmldsig#", "Signature")
 	if err != nil {
 		return nil, responseFailure(ErrInvalidSignature, err)
@@ -2412,20 +2016,20 @@ func (sp *ServiceProvider) verifySignatureOfRole(el *etree.Element, roleCerts fu
 	}
 
 	// This is also for a certificate that is configured, as the entity ID and the endpoints are those of the metadata.
-	if _, err = sp.CurrentIDPMetadata(); err != nil {
+	if _, err = sp.CurrentIDPMetadata(ctx); err != nil {
 		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
 	var certs []*x509.Certificate
-	if sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate == nil {
+	if sp.Config.GetIDPCertificateFingerprint(ctx) == nil && sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx) == nil && sp.Config.GetIDPCertificate(ctx) == nil {
 		certs, err = roleCerts()
 		if err != nil {
 			return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 	}
 
-	if sp.IDPCertificateFingerprint != nil && sp.IDPCertificateFingerprintAlgorithm != nil && sp.IDPCertificate == nil {
-		certs, err = sp.getCertBasedOnFingerprint(el)
+	if sp.Config.GetIDPCertificateFingerprint(ctx) != nil && sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx) != nil && sp.Config.GetIDPCertificate(ctx) == nil {
+		certs, err = sp.getCertBasedOnFingerprint(ctx, el)
 		if err != nil {
 			err = fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err)
 			if errors.Is(err, ErrServerError) {
@@ -2436,8 +2040,8 @@ func (sp *ServiceProvider) verifySignatureOfRole(el *etree.Element, roleCerts fu
 		}
 	}
 
-	if sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil && sp.IDPCertificate != nil {
-		cert, err := parseCert(*sp.IDPCertificate)
+	if sp.Config.GetIDPCertificateFingerprint(ctx) == nil && sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx) == nil && sp.Config.GetIDPCertificate(ctx) != nil {
+		cert, err := parseCert(*sp.Config.GetIDPCertificate(ctx))
 		if err != nil {
 			return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
@@ -2449,7 +2053,7 @@ func (sp *ServiceProvider) verifySignatureOfRole(el *etree.Element, roleCerts fu
 		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: saml config not set up properly, specify either idp metadata url, fingerprints or actual certificate", el.Tag))
 	}
 
-	policy, err := sp.signaturePolicy()
+	policy, err := sp.signaturePolicy(ctx)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
@@ -2459,7 +2063,7 @@ func (sp *ServiceProvider) verifySignatureOfRole(el *etree.Element, roleCerts fu
 		return nil, responseFailure(ErrInvalidSignature, err)
 	}
 
-	if sp.SignatureVerifier != nil {
+	if sp.Config.GetSignatureVerifier(ctx) != nil {
 		// A SignatureVerifier needn't hold the signature to the SAML profile as Validate does, so it is done here.
 		if err := validationContext.CheckSignatureProfile(detached); err != nil {
 			return nil, responseFailure(ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
@@ -2470,7 +2074,7 @@ func (sp *ServiceProvider) verifySignatureOfRole(el *etree.Element, roleCerts fu
 			return nil, responseFailure(ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 
-		if err := sp.SignatureVerifier.VerifySignature(validationContext, detached); err != nil {
+		if err := sp.Config.GetSignatureVerifier(ctx).VerifySignature(validationContext, detached); err != nil {
 			return nil, responseFailure(ErrInvalidSignature, err)
 		}
 
@@ -2536,8 +2140,8 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 
 // SignLogoutRequest adds the `Signature` element to the `LogoutRequest`. It replaces the one that is there, and signs
 // with SignatureMethod, or the default for the type of Key if that is empty.
-func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
-	signingContext, err := sp.messageSigningContext(req.Destination)
+func (sp *ServiceProvider) SignLogoutRequest(ctx context.Context, req *LogoutRequest) error {
+	signingContext, err := sp.messageSigningContext(ctx, req.Destination)
 	if err != nil {
 		return err
 	}
@@ -2551,19 +2155,19 @@ func (sp *ServiceProvider) SignLogoutRequest(req *LogoutRequest) error {
 // the entity IDs of both providers as its qualifiers if the format defines them, and for no session index. Such a
 // request only ends the session if that is the NameID that the identity provider asserted, and if it doesn't need the
 // index, which SAMLProf §4.4.4.1 requires. Use MakeSessionLogoutRequest if the assertion is at hand.
-func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequest, error) {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) MakeLogoutRequest(ctx context.Context, idpURL, nameID string) (*LogoutRequest, error) {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	identifier := NameID{Format: sp.nameIDFormat(), Value: nameID}
+	identifier := NameID{Format: sp.nameIDFormat(ctx), Value: nameID}
 	if nameIDFormatDefinesQualifiers(identifier.Format) {
 		identifier.NameQualifier = metadata.EntityID
-		identifier.SPNameQualifier = firstSet(sp.EntityID, sp.MetadataURL.String())
+		identifier.SPNameQualifier = firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx)))
 	}
 
-	return sp.MakeSessionLogoutRequest(idpURL, identifier)
+	return sp.MakeSessionLogoutRequest(ctx, idpURL, identifier)
 }
 
 // MakeSessionLogoutRequest produces a new LogoutRequest object for idpURL, the Location of a SingleLogoutService of the
@@ -2572,24 +2176,24 @@ func (sp *ServiceProvider) MakeLogoutRequest(idpURL, nameID string) (*LogoutRequ
 // With EncryptNameID it identifies the principal with an EncryptedID in place of the NameID. It is signed if the service
 // provider has a Key, with SignatureMethod or the default for the key. It returns an error that wraps ErrInsecureEndpoint
 // if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
-func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID, sessionIndexes ...string) (*LogoutRequest, error) {
-	if err := sp.checkIDPEndpoint(idpURL); err != nil {
+func (sp *ServiceProvider) MakeSessionLogoutRequest(ctx context.Context, idpURL string, nameID NameID, sessionIndexes ...string) (*LogoutRequest, error) {
+	if err := sp.checkIDPEndpoint(ctx, idpURL); err != nil {
 		return nil, err
 	}
 
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	req := LogoutRequest{
 		ID:           fmt.Sprintf("id-%x", randomBytes(20)),
-		IssueInstant: RelaxedTime{Time: sp.now()},
+		IssueInstant: RelaxedTime{Time: sp.now(ctx)},
 		Version:      "2.0",
 		Destination:  idpURL,
 		Issuer: &Issuer{
 			Format: "urn:oasis:names:tc:SAML:2.0:nameid-format:entity",
-			Value:  firstSet(sp.EntityID, sp.MetadataURL.String()),
+			Value:  firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))),
 		},
 		NameID: &nameID,
 	}
@@ -2600,8 +2204,8 @@ func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID
 
 	// SAMLCore §6.2: the NameID is encrypted first, and the signature is then calculated over the message
 	// which contains the EncryptedID.
-	if sp.EncryptNameID {
-		encrypter, err := sp.idpElementEncrypter()
+	if sp.Config.GetEncryptNameID(ctx) {
+		encrypter, err := sp.idpElementEncrypter(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -2613,8 +2217,8 @@ func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID
 		req.NameID = nil
 	}
 
-	if sp.signsLogoutMessages() {
-		if err := sp.SignLogoutRequest(&req); err != nil {
+	if sp.signsLogoutMessages(ctx) {
+		if err := sp.SignLogoutRequest(ctx, &req); err != nil {
 			return nil, err
 		}
 	} else if err := checkXMLCharacters(req.Element()); err != nil {
@@ -2627,30 +2231,30 @@ func (sp *ServiceProvider) MakeSessionLogoutRequest(idpURL string, nameID NameID
 // MakeRedirectLogoutRequest creates a SAML authentication request using
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // in order to start the auth process.
-func (sp *ServiceProvider) MakeRedirectLogoutRequest(nameID, relayState string) (*url.URL, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakeRedirectLogoutRequest(ctx context.Context, nameID, relayState string) (*url.URL, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	location := sp.GetSLOBindingLocation(HTTPRedirectBinding)
+	location := sp.GetSLOBindingLocation(ctx, HTTPRedirectBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPRedirectBinding)
 	}
 
-	req, err := sp.MakeLogoutRequest(location, nameID)
+	req, err := sp.MakeLogoutRequest(ctx, location, nameID)
 	if err != nil {
 		return nil, err
 	}
 
-	return req.Redirect(relayState, sp)
+	return req.Redirect(ctx, relayState, sp)
 }
 
 // Redirect returns a URL suitable for using the redirect binding with the request, which is signed in
 // the query if the service provider has a Key, with SignatureMethod or the default for the key.
 // It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
-func (r *LogoutRequest) Redirect(relayState string, sp *ServiceProvider) (*url.URL, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (r *LogoutRequest) Redirect(ctx context.Context, relayState string, sp *ServiceProvider) (*url.URL, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
@@ -2658,28 +2262,28 @@ func (r *LogoutRequest) Redirect(relayState string, sp *ServiceProvider) (*url.U
 	unsigned := *r
 	unsigned.Signature = nil
 
-	return logoutRedirectURL(r.Destination, "SAMLRequest", unsigned.Element(), relayState, sp)
+	return logoutRedirectURL(ctx, r.Destination, "SAMLRequest", unsigned.Element(), relayState, sp)
 }
 
 // MakePostLogoutRequest creates a SAML authentication request using
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser to initiate the logout process.
-func (sp *ServiceProvider) MakePostLogoutRequest(nameID, relayState string) ([]byte, error) {
-	if err := sp.CheckRelayState(relayState); err != nil {
+func (sp *ServiceProvider) MakePostLogoutRequest(ctx context.Context, nameID, relayState string) ([]byte, error) {
+	if err := sp.CheckRelayState(ctx, relayState); err != nil {
 		return nil, err
 	}
 
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	location := sp.GetSLOBindingLocation(HTTPPostBinding)
+	location := sp.GetSLOBindingLocation(ctx, HTTPPostBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPPostBinding)
 	}
 
-	req, err := sp.MakeLogoutRequest(location, nameID)
+	req, err := sp.MakeLogoutRequest(ctx, location, nameID)
 	if err != nil {
 		return nil, err
 	}
@@ -2701,15 +2305,15 @@ func (r *LogoutRequest) PostWithNonce(relayState, nonce string) []byte {
 
 // MakeLogoutResponse produces a new LogoutResponse object for idpURL and logoutRequestID. It returns an error that wraps
 // ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
-func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*LogoutResponse, error) {
-	if err := sp.checkIDPEndpoint(idpURL); err != nil {
+func (sp *ServiceProvider) MakeLogoutResponse(ctx context.Context, idpURL, logoutRequestID string) (*LogoutResponse, error) {
+	if err := sp.checkIDPEndpoint(ctx, idpURL); err != nil {
 		return nil, err
 	}
 
-	response := sp.newLogoutResponse(idpURL, logoutRequestID, Status{StatusCode: StatusCode{Value: StatusSuccess}})
+	response := sp.newLogoutResponse(ctx, idpURL, logoutRequestID, Status{StatusCode: StatusCode{Value: StatusSuccess}})
 
-	if sp.signsLogoutMessages() {
-		if err := sp.SignLogoutResponse(response); err != nil {
+	if sp.signsLogoutMessages(ctx) {
+		if err := sp.SignLogoutResponse(ctx, response); err != nil {
 			return nil, err
 		}
 	} else if err := checkXMLCharacters(response.Element()); err != nil {
@@ -2722,50 +2326,50 @@ func (sp *ServiceProvider) MakeLogoutResponse(idpURL, logoutRequestID string) (*
 // MakeRedirectLogoutResponse creates a SAML LogoutResponse using
 // the HTTP-Redirect binding. It returns a URL that we will redirect the user to
 // for LogoutResponse.
-func (sp *ServiceProvider) MakeRedirectLogoutResponse(logoutRequestID, relayState string) (*url.URL, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakeRedirectLogoutResponse(ctx context.Context, logoutRequestID, relayState string) (*url.URL, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	_, location := sp.logoutResponseEndpoint(HTTPRedirectBinding)
+	_, location := sp.logoutResponseEndpoint(ctx, HTTPRedirectBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPRedirectBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPRedirectBinding)
 	}
 
-	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)
+	resp, err := sp.MakeLogoutResponse(ctx, location, logoutRequestID)
 	if err != nil {
 		return nil, err
 	}
 
-	return resp.Redirect(relayState, sp)
+	return resp.Redirect(ctx, relayState, sp)
 }
 
 // Redirect returns a URL suitable for using the redirect binding with the LogoutResponse, which is
 // signed in the query if the service provider has a Key, with SignatureMethod or the default for the key.
-func (r *LogoutResponse) Redirect(relayState string, sp *ServiceProvider) (*url.URL, error) {
+func (r *LogoutResponse) Redirect(ctx context.Context, relayState string, sp *ServiceProvider) (*url.URL, error) {
 	// SAMLBind §3.4.4.1 requires any signature on the message to be removed, as it is signed in the query.
 	unsigned := *r
 	unsigned.Signature = nil
 
-	return logoutRedirectURL(r.Destination, "SAMLResponse", unsigned.Element(), relayState, sp)
+	return logoutRedirectURL(ctx, r.Destination, "SAMLResponse", unsigned.Element(), relayState, sp)
 }
 
 // MakePostLogoutResponse creates a SAML LogoutResponse using
 // the HTTP-POST binding. It returns HTML text representing an HTML form that
 // can be sent presented to a browser for LogoutResponse.
-func (sp *ServiceProvider) MakePostLogoutResponse(logoutRequestID, relayState string) ([]byte, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakePostLogoutResponse(ctx context.Context, logoutRequestID, relayState string) ([]byte, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	_, location := sp.logoutResponseEndpoint(HTTPPostBinding)
+	_, location := sp.logoutResponseEndpoint(ctx, HTTPPostBinding)
 	if location == "" {
-		return nil, sp.noIDPEndpoint("SingleLogoutService", HTTPPostBinding)
+		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPPostBinding)
 	}
 
-	resp, err := sp.MakeLogoutResponse(location, logoutRequestID)
+	resp, err := sp.MakeLogoutResponse(ctx, location, logoutRequestID)
 	if err != nil {
 		return nil, err
 	}
@@ -2787,8 +2391,8 @@ func (r *LogoutResponse) PostWithNonce(relayState, nonce string) []byte {
 
 // SignLogoutResponse adds the `Signature` element to the `LogoutResponse`. It replaces the one that is there, and signs
 // with SignatureMethod, or the default for the type of Key if that is empty.
-func (sp *ServiceProvider) SignLogoutResponse(resp *LogoutResponse) error {
-	signingContext, err := sp.messageSigningContext(resp.Destination)
+func (sp *ServiceProvider) SignLogoutResponse(ctx context.Context, resp *LogoutResponse) error {
+	signingContext, err := sp.messageSigningContext(ctx, resp.Destination)
 	if err != nil {
 		return err
 	}
@@ -2800,9 +2404,9 @@ func (sp *ServiceProvider) SignLogoutResponse(resp *LogoutResponse) error {
 
 // nameIDPolicy returns the NameIDPolicy of an authentication request. AllowCreate SHOULD be true unless it means something
 // to the service provider, and MUST NOT be used with the transient format (SAMLCore §3.4.1.1, errata E14).
-func (sp *ServiceProvider) nameIDPolicy() *NameIDPolicy {
-	format := sp.nameIDFormat()
-	if sp.EncryptNameID {
+func (sp *ServiceProvider) nameIDPolicy(ctx context.Context) *NameIDPolicy {
+	format := sp.nameIDFormat(ctx)
+	if sp.Config.GetEncryptNameID(ctx) {
 		format = string(EncryptedNameIDFormat)
 	}
 
@@ -2820,31 +2424,33 @@ func (sp *ServiceProvider) nameIDPolicy() *NameIDPolicy {
 }
 
 // nameIDFormat returns AuthnNameIDFormat, or "" for the unspecified format, which is what leaving out the Format means.
-func (sp *ServiceProvider) nameIDFormat() string {
-	if sp.AuthnNameIDFormat == UnspecifiedNameIDFormat {
+func (sp *ServiceProvider) nameIDFormat(ctx context.Context) string {
+	if sp.Config.GetAuthnNameIDFormat(ctx) == UnspecifiedNameIDFormat {
 		return ""
 	}
 
-	return string(sp.AuthnNameIDFormat)
+	return string(sp.Config.GetAuthnNameIDFormat(ctx))
 }
 
 // ValidateLogoutResponseRequest validates the LogoutResponse content from the request. See
 // ValidateLogoutResponseForm for possibleRequestIDs, and for ErrPartialLogout, which a valid response may return.
 func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, possibleRequestIDs []string) error {
+	ctx := req.Context()
+
 	parameters, err := redirectParameters(req.URL.RawQuery)
 	if err != nil {
-		return &InvalidResponseError{Now: sp.now(), PrivateErr: responseFailure(ErrMalformedRequest, err)}
+		return &InvalidResponseError{Now: sp.now(ctx), PrivateErr: responseFailure(ErrMalformedRequest, err)}
 	}
 
 	if parameters["SAMLResponse"] != "" {
-		return sp.ValidateLogoutResponseRedirect(req.URL, possibleRequestIDs)
+		return sp.ValidateLogoutResponseRedirect(ctx, req.URL, possibleRequestIDs)
 	}
 
 	if err = req.ParseForm(); err != nil {
-		return &InvalidResponseError{Now: sp.now(), PrivateErr: responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse form: %w", err))}
+		return &InvalidResponseError{Now: sp.now(ctx), PrivateErr: responseFailure(ErrMalformedRequest, fmt.Errorf("unable to parse form: %w", err))}
 	}
 
-	return sp.validateLogoutResponseForm(req.PostForm, possibleRequestIDs)
+	return sp.validateLogoutResponseForm(ctx, req.PostForm, possibleRequestIDs)
 }
 
 // ValidateLogoutResponseForm returns a nil error if the logout response is valid and everything was logged out. It returns
@@ -2858,15 +2464,15 @@ func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, poss
 // caller has sent and not yet received a response to. Use MakeLogoutRequest to obtain the ID of a
 // request, then send it with its Redirect or Post method. A caller should stop accepting an ID once it
 // has been used, or a response can be replayed until it expires.
-func (sp *ServiceProvider) ValidateLogoutResponseForm(postFormData string, possibleRequestIDs []string) error {
-	return sp.validateLogoutResponseForm(url.Values{"SAMLResponse": {postFormData}}, possibleRequestIDs)
+func (sp *ServiceProvider) ValidateLogoutResponseForm(ctx context.Context, postFormData string, possibleRequestIDs []string) error {
+	return sp.validateLogoutResponseForm(ctx, url.Values{"SAMLResponse": {postFormData}}, possibleRequestIDs)
 }
 
 // validateLogoutResponseForm validates the logout response in the form, which is on the HTTP-POST-SimpleSign binding if
 // it has a signature there, and otherwise on the HTTP-POST binding.
-func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleRequestIDs []string) error {
+func (sp *ServiceProvider) validateLogoutResponseForm(ctx context.Context, form url.Values, possibleRequestIDs []string) error {
 	retErr := &InvalidResponseError{
-		Now: sp.now(),
+		Now: sp.now(ctx),
 	}
 
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(form.Get("SAMLResponse"))
@@ -2889,7 +2495,7 @@ func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleR
 		return retErr
 	}
 
-	sp, err = sp.withCurrentIDPMetadata()
+	sp, err = sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", responseEl.Tag, err))
 		return retErr
@@ -2897,17 +2503,17 @@ func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleR
 
 	detached := detachedSignature{simple: readSimpleSignature(form), message: rawResponseBuf, relayState: form.Get("RelayState")}
 	if detached.present() {
-		if err = sp.verifyDetachedSignature(detached, "SAMLResponse"); err != nil {
+		if err = sp.verifyDetachedSignature(ctx, detached, "SAMLResponse"); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
 	}
 
-	verifiedEl, err := sp.verifySignature(responseEl)
+	verifiedEl, err := sp.verifySignature(ctx, responseEl)
 
 	switch {
 	case err == nil:
-	case err == errSignatureElementNotPresent && (detached.present() || sp.AllowUnsignedLogoutResponse):
+	case err == errSignatureElementNotPresent && (detached.present() || sp.Config.GetAllowUnsignedLogoutResponse(ctx)):
 		// The signature in the form covers the whole message.
 		verifiedEl = responseEl
 	default:
@@ -2921,7 +2527,7 @@ func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleR
 		return retErr
 	}
 
-	if err = sp.validateLogoutResponse(&resp, possibleRequestIDs); err != nil {
+	if err = sp.validateLogoutResponse(ctx, &resp, possibleRequestIDs); err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
@@ -2938,9 +2544,9 @@ func (sp *ServiceProvider) validateLogoutResponseForm(form url.Values, possibleR
 //
 // URL Binding appears to be gzip / flate encoded
 // See https://www.oasis-open.org/committees/download.php/20645/sstc-saml-tech-overview-2%200-draft-10.pdf  6.6.
-func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRequestIDs []string) error {
+func (sp *ServiceProvider) ValidateLogoutResponseRedirect(ctx context.Context, u *url.URL, possibleRequestIDs []string) error {
 	retErr := &InvalidResponseError{
-		Now: sp.now(),
+		Now: sp.now(ctx),
 	}
 
 	parameters, err := redirectParameters(u.RawQuery)
@@ -2949,7 +2555,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 		return retErr
 	}
 
-	sp, err = sp.withCurrentIDPMetadata()
+	sp, err = sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrServerError, fmt.Errorf("cannot validate signature: %w", err))
 		return retErr
@@ -2960,7 +2566,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	signedInQuery := hasSignature || hasAlgorithm
 	if signedInQuery {
-		if err = sp.verifyDetachedSignature(detachedSignature{redirectQuery: u.RawQuery}, "SAMLResponse"); err != nil {
+		if err = sp.verifyDetachedSignature(ctx, detachedSignature{redirectQuery: u.RawQuery}, "SAMLResponse"); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
@@ -2999,7 +2605,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 	// A signature in the query covers the whole message, so all of it is verified content.
 	if !signedInQuery {
-		if verifiedEl, err = sp.verifyLogoutResponseSignature(verifiedEl); err != nil {
+		if verifiedEl, err = sp.verifyLogoutResponseSignature(ctx, verifiedEl); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
@@ -3011,7 +2617,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 		return retErr
 	}
 
-	if err = sp.validateLogoutResponse(&resp, possibleRequestIDs); err != nil {
+	if err = sp.validateLogoutResponse(ctx, &resp, possibleRequestIDs); err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
@@ -3021,9 +2627,9 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(u *url.URL, possibleRe
 
 // verifyLogoutResponseSignature returns the content that the signature embedded in a LogoutResponse covers, or all of el
 // if it has none and AllowUnsignedLogoutResponse is set.
-func (sp *ServiceProvider) verifyLogoutResponseSignature(el *etree.Element) (*etree.Element, error) {
-	signedEl, err := sp.verifySignature(el)
-	if err == errSignatureElementNotPresent && sp.AllowUnsignedLogoutResponse {
+func (sp *ServiceProvider) verifyLogoutResponseSignature(ctx context.Context, el *etree.Element) (*etree.Element, error) {
+	signedEl, err := sp.verifySignature(ctx, el)
+	if err == errSignatureElementNotPresent && sp.Config.GetAllowUnsignedLogoutResponse(ctx) {
 		return el, nil
 	}
 
@@ -3050,37 +2656,37 @@ func rootElement(buf []byte) (*etree.Element, error) {
 // form, which is optional, is not read.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
-func (sp *ServiceProvider) detachedSigningCertificates() ([]*x509.Certificate, error) {
-	hasFingerprint := sp.IDPCertificateFingerprint != nil && sp.IDPCertificateFingerprintAlgorithm != nil
+func (sp *ServiceProvider) detachedSigningCertificates(ctx context.Context) ([]*x509.Certificate, error) {
+	hasFingerprint := sp.Config.GetIDPCertificateFingerprint(ctx) != nil && sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx) != nil
 
-	if _, err := sp.CurrentIDPMetadata(); err != nil {
+	if _, err := sp.CurrentIDPMetadata(ctx); err != nil {
 		return nil, fmt.Errorf("cannot validate signature: %w", err)
 	}
 
 	switch {
-	case sp.IDPCertificate != nil && sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil:
-		certificate, err := parseCert(*sp.IDPCertificate)
+	case sp.Config.GetIDPCertificate(ctx) != nil && sp.Config.GetIDPCertificateFingerprint(ctx) == nil && sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx) == nil:
+		certificate, err := parseCert(*sp.Config.GetIDPCertificate(ctx))
 		if err != nil {
 			return nil, fmt.Errorf("cannot validate signature: %w", err)
 		}
 
 		return []*x509.Certificate{certificate}, nil
-	case sp.IDPCertificate == nil && sp.IDPCertificateFingerprint == nil && sp.IDPCertificateFingerprintAlgorithm == nil:
-		return sp.getIDPSigningCerts()
-	case sp.IDPCertificate == nil && hasFingerprint:
-		certificates, err := sp.getIDPSigningCerts()
+	case sp.Config.GetIDPCertificate(ctx) == nil && sp.Config.GetIDPCertificateFingerprint(ctx) == nil && sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx) == nil:
+		return sp.getIDPSigningCerts(ctx)
+	case sp.Config.GetIDPCertificate(ctx) == nil && hasFingerprint:
+		certificates, err := sp.getIDPSigningCerts(ctx)
 		if err != nil {
 			return nil, err
 		}
 
 		matching := make([]*x509.Certificate, 0, len(certificates))
 		for _, certificate := range certificates {
-			value, err := fingerprint(certificate, *sp.IDPCertificateFingerprintAlgorithm)
+			value, err := fingerprint(certificate, *sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx))
 			if err != nil {
 				return nil, fmt.Errorf("cannot validate signature: %w", err)
 			}
 
-			if value == *sp.IDPCertificateFingerprint {
+			if value == *sp.Config.GetIDPCertificateFingerprint(ctx) {
 				matching = append(matching, certificate)
 			}
 		}
@@ -3106,16 +2712,16 @@ func partialLogout(resp *LogoutResponse) error {
 }
 
 // validateLogoutResponse validates the LogoutResponse fields. Returns a nil error if the LogoutResponse is valid.
-func (sp *ServiceProvider) validateLogoutResponse(resp *LogoutResponse, possibleRequestIDs []string) error {
-	if resp.Destination != sp.SloURL.String() {
-		return responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match SloURL (expected %q)", sp.SloURL.String()))
+func (sp *ServiceProvider) validateLogoutResponse(ctx context.Context, resp *LogoutResponse, possibleRequestIDs []string) error {
+	if resp.Destination != urlString(sp.Config.GetSloURL(ctx)) {
+		return responseFailure(ErrDestinationMismatch, fmt.Errorf("`Destination` does not match SloURL (expected %q)", urlString(sp.Config.GetSloURL(ctx))))
 	}
 
-	if err := sp.checkResponseInstant("response", resp.IssueInstant.Time, sp.now()); err != nil {
+	if err := sp.checkResponseInstant(ctx, "response", resp.IssueInstant.Time, sp.now(ctx)); err != nil {
 		return err
 	}
 
-	metadata, err := sp.CurrentIDPMetadata()
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return responseFailure(ErrServerError, err)
 	}

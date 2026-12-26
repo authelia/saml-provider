@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -229,8 +230,8 @@ func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
 func TestSendManageNameIDRequestBadlySignedResponse(t *testing.T) {
 	test, sp, _ := sendManageNameIDFixture(t)
 
-	other := test.SP
-	other.Key, other.Certificate = propagationServiceProviderKey(t)
+	other := *cloneSP(&test.SP)
+	spConfig(&other).Key, spConfig(&other).Certificate = propagationServiceProviderKey(t)
 
 	sp.respond = func(w http.ResponseWriter, response *ManageNameIDResponse) bool {
 		_ = writeSOAPResponse(w, nil, signTestElement(t, &other, response.Element()))
@@ -349,7 +350,7 @@ func (m *manageNameIDSP) serve(t *testing.T, test *IdentityProviderTest, server 
 			InResponseTo: request.ID,
 			Version:      "2.0",
 			IssueInstant: RelaxedTime{Time: testNow()},
-			Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: sp.MetadataURL.String()},
+			Issuer:       &Issuer{Format: string(EntityNameIDFormat), Value: spConfig(sp).MetadataURL.String()},
 			Status:       Status{StatusCode: StatusCode{Value: StatusSuccess}},
 		}
 
@@ -391,7 +392,7 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 		return nil, errors.New(fault.String)
 	}
 
-	certificates, err := sp.getIDPSigningCerts()
+	certificates, err := sp.getIDPSigningCerts(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -409,13 +410,13 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 	nameID, newID := request.NameID, request.NewID
 
 	if encryptedID := verified.FindElement("./EncryptedID"); encryptedID != nil {
-		if nameID, err = sp.DecryptNameID(encryptedID); err != nil {
+		if nameID, err = sp.DecryptNameID(context.Background(), encryptedID); err != nil {
 			return nil, err
 		}
 	}
 
 	if newEncryptedID := verified.FindElement("./NewEncryptedID"); newEncryptedID != nil {
-		el, err := sp.decryptElement(newEncryptedID)
+		el, err := sp.decryptElement(context.Background(), newEncryptedID)
 		if err != nil {
 			return nil, err
 		}
@@ -449,5 +450,5 @@ func sendManageNameIDFixture(t *testing.T) (*IdentityProviderTest, *manageNameID
 }
 
 func sendManageNameID(test *IdentityProviderTest, change NameIDChange) error {
-	return test.IDP.SendManageNameIDRequest(httptest.NewRequest(http.MethodPost, "/admin", nil), test.SP.MetadataURL.String(), change)
+	return test.IDP.SendManageNameIDRequest(httptest.NewRequest(http.MethodPost, "/admin", nil), spConfig(&test.SP).MetadataURL.String(), change)
 }

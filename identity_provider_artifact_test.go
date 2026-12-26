@@ -216,7 +216,7 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 
 			w := httptest.NewRecorder()
 			test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/launch", nil), IDPInitiatedRequest{
-				ServiceProviderID: test.SP.MetadataURL.String(), ProtocolBinding: HTTPArtifactBinding,
+				ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), ProtocolBinding: HTTPArtifactBinding,
 			})
 
 			return w.Code
@@ -224,8 +224,8 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 		"nobody logged in": func(t *testing.T, test *IdentityProviderTest) int {
 			useSessionProvider(&test.IDP, session(""))
 
-			test.SP.SignatureMethod = ""
-			test.SP.SendUnsignedAuthnRequests = true
+			spConfig(&test.SP).SignatureMethod = ""
+			spConfig(&test.SP).SendUnsignedAuthnRequests = true
 
 			w, _ := serveSSOModified(t, test, func(request *AuthnRequest) {
 				request.ProtocolBinding = HTTPArtifactBinding
@@ -237,7 +237,7 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, _ := artifactTestIDP(t)
-			signatureMethod := test.SP.SignatureMethod
+			signatureMethod := spConfig(&test.SP).SignatureMethod
 
 			store := newTestArtifactStore(8)
 			store.PrincipalLimit = 2
@@ -251,8 +251,8 @@ func TestArtifactStoreCannotBeFilledByOneUserOrAnonymously(t *testing.T) {
 			assert.Equal(t, codes, map[int]int{http.StatusOK: 2, http.StatusInternalServerError: 18})
 			assert.Equal(t, store.Len(), 2)
 
-			test.SP.SignatureMethod = signatureMethod
-			test.SP.SendUnsignedAuthnRequests = false
+			spConfig(&test.SP).SignatureMethod = signatureMethod
+			spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 			useSessionProvider(&test.IDP, session("alice"))
 
@@ -337,8 +337,8 @@ func TestMetadataArtifactResolutionService(t *testing.T) {
 		assert.True(t, endpoint.Binding != HTTPArtifactBinding)
 	}
 
-	test.SP.IDPMetadata = &parsed
-	assert.Equal(t, test.SP.GetArtifactBindingLocation(SOAPBinding), artifactTestURL)
+	spStore(&test.SP).IDPMetadata = &parsed
+	assert.Equal(t, test.SP.GetArtifactBindingLocation(context.Background(), SOAPBinding), artifactTestURL)
 }
 
 func TestHandlerServesArtifactResolution(t *testing.T) {
@@ -804,7 +804,7 @@ func TestServeIDPInitiatedDeliversResponseByArtifact(t *testing.T) {
 	artifactACSMetadata(test, IndexedEndpoint{Binding: HTTPArtifactBinding, Location: "https://sp.example.com/saml2/acs", Index: 1})
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
 
 	form := postedArtifact(t, w)
 	assert.Equal(t, form.Get("RelayState"), "ThisIsTheRelayState")
@@ -1033,9 +1033,9 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		},
 		"unsigned": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
-				unsigned := f.test.SP
-				unsigned.SignatureMethod = ""
-				unsigned.SendUnsignedAuthnRequests = true
+				unsigned := *cloneSP(&f.test.SP)
+				spConfig(&unsigned).SignatureMethod = ""
+				spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
 				return artifactResolvePost(t, &unsigned, f.artifact, nil)
 			},
@@ -1044,8 +1044,8 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		},
 		"signed with another key": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
-				forger := f.test.SP
-				forger.Key, forger.Certificate = propagationServiceProviderKey(t)
+				forger := *cloneSP(&f.test.SP)
+				spConfig(&forger).Key, spConfig(&forger).Certificate = propagationServiceProviderKey(t)
 
 				return artifactResolvePost(t, &forger, f.artifact, nil)
 			},
@@ -1054,7 +1054,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		},
 		"changed after it was signed": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
-				request, err := f.test.SP.MakeArtifactResolveRequest("", unknown.String())
+				request, err := f.test.SP.MakeArtifactResolveRequest(context.Background(), "", unknown.String())
 				require.NoError(t, err)
 
 				el := request.Element()
@@ -1067,8 +1067,8 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		},
 		"unknown issuer": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
-				stranger := f.test.SP
-				stranger.MetadataURL = mustParseURL("https://stranger.example.com/metadata")
+				stranger := *cloneSP(&f.test.SP)
+				spConfig(&stranger).MetadataURL = mustParseURL("https://stranger.example.com/metadata")
 
 				return artifactResolvePost(t, &stranger, f.artifact, nil)
 			},
@@ -1258,7 +1258,7 @@ func TestServeArtifactResolutionErrorStatuses(t *testing.T) {
 		artifact := Artifact{SourceID: ArtifactSourceID(test.Config().MetadataURL.String()), MessageHandle: [20]byte{9}}
 
 		require.NoError(t, test.IDP.artifactStore(context.Background()).SaveArtifact(context.Background(), test.IDP.artifactKey(context.Background(), artifact), ArtifactEntry{
-			ServiceProviderEntityID: test.SP.MetadataURL.String(),
+			ServiceProviderEntityID: spConfig(&test.SP).MetadataURL.String(),
 			Message:                 []byte("not xml <"),
 			Expires:                 testNow().Add(time.Minute),
 		}))
@@ -1311,11 +1311,11 @@ func TestArtifactEndToEnd(t *testing.T) {
 
 		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-				if serviceProviderID != sp.MetadataURL.String() {
+				if serviceProviderID != spConfig(sp).MetadataURL.String() {
 					return nil, os.ErrNotExist
 				}
 
-				metadata := sp.Metadata()
+				metadata := sp.Metadata(context.Background())
 
 				descriptor := &metadata.SPSSODescriptors[0]
 				descriptor.KeyDescriptors = slices.DeleteFunc(descriptor.KeyDescriptors, func(key KeyDescriptor) bool {
@@ -1353,7 +1353,7 @@ func artifactTestIDP(t *testing.T) (*IdentityProviderTest, *bytes.Buffer) {
 
 	test.Config().ArtifactResolutionURL = mustParseURL(artifactTestURL)
 	test.Config().Observer = logObserver(logs)
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return test, logs
 }
@@ -1433,17 +1433,17 @@ func issueTestArtifact(t *testing.T, test *IdentityProviderTest, sp *ServiceProv
 func artifactResolvePost(t *testing.T, sp *ServiceProvider, artifact string, mutate func(*ArtifactResolve)) (*http.Request, string) {
 	t.Helper()
 
-	unsigned := *sp
-	unsigned.SignatureMethod, unsigned.Key = "", nil
-	request, err := unsigned.MakeArtifactResolveRequest("", artifact)
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).SignatureMethod, spConfig(&unsigned).Key = "", nil
+	request, err := unsigned.MakeArtifactResolveRequest(context.Background(), "", artifact)
 	require.NoError(t, err)
 
 	if mutate != nil {
 		mutate(request)
 	}
 
-	if sp.SignatureMethod != "" {
-		require.NoError(t, sp.SignArtifactResolve(request))
+	if spConfig(sp).SignatureMethod != "" {
+		require.NoError(t, sp.SignArtifactResolve(context.Background(), request))
 	}
 
 	return artifactSOAPPost(soapLogoutEnvelope(t, request.Element())), request.ID
@@ -1565,15 +1565,15 @@ func assertArtifactResponseStatus(t *testing.T, w *httptest.ResponseRecorder, id
 }
 
 func artifactACSMetadata(test *IdentityProviderTest, endpoints ...IndexedEndpoint) {
-	sp := test.SP
+	sp := *cloneSP(&test.SP)
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			if serviceProviderID != sp.MetadataURL.String() {
+			if serviceProviderID != spConfig(&sp).MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
 
-			metadata := sp.Metadata()
+			metadata := sp.Metadata(context.Background())
 			metadata.SPSSODescriptors[0].AssertionConsumerServices = endpoints
 
 			return metadata, nil
@@ -1655,14 +1655,14 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 
 	test.Config().ArtifactResolutionURL = mustParseURL(server.URL + "/saml/artifact")
 	server.Config.Handler = test.IDP.Handler(context.Background())
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
-	require.Equal(t, test.SP.GetArtifactBindingLocation(SOAPBinding), server.URL+"/saml/artifact")
+	require.Equal(t, test.SP.GetArtifactBindingLocation(context.Background(), SOAPBinding), server.URL+"/saml/artifact")
 
-	request, err := test.SP.MakeAuthenticationRequest(test.SP.GetSSOBindingLocation(HTTPRedirectBinding), HTTPRedirectBinding, HTTPArtifactBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), test.SP.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding), HTTPRedirectBinding, HTTPArtifactBinding)
 	require.NoError(t, err)
 
-	redirect, err := request.Redirect("relay-state", &test.SP)
+	redirect, err := request.Redirect(context.Background(), "relay-state", &test.SP)
 	require.NoError(t, err)
 
 	w := serveSSO(test, httptest.NewRequest(http.MethodGet, redirect.String(), nil))
@@ -1673,7 +1673,7 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 		location, _ := redirectedArtifact(t, w)
 		acs = httptest.NewRequest(http.MethodGet, location.String(), nil)
 	} else {
-		acs = httptest.NewRequest(http.MethodPost, test.SP.AcsURL.String(), strings.NewReader(postedArtifact(t, w).Encode()))
+		acs = httptest.NewRequest(http.MethodPost, spConfig(&test.SP).AcsURL.String(), strings.NewReader(postedArtifact(t, w).Encode()))
 		acs.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
@@ -1693,17 +1693,17 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 
 	require.Len(t, assertion.Subject.SubjectConfirmations, 1)
 	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].Method, bearerSubjectConfirmationMethod)
-	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, test.SP.AcsURL.String())
+	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient, spConfig(&test.SP).AcsURL.String())
 	assert.Equal(t, assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo, request.ID)
 
-	replayed := httptest.NewRequest(http.MethodGet, test.SP.AcsURL.String()+"?"+url.Values{"SAMLart": {acs.Form.Get("SAMLart")}}.Encode(), nil)
+	replayed := httptest.NewRequest(http.MethodGet, spConfig(&test.SP).AcsURL.String()+"?"+url.Values{"SAMLart": {acs.Form.Get("SAMLart")}}.Encode(), nil)
 	require.NoError(t, replayed.ParseForm())
 
 	_, err = test.SP.ParseResponse(replayed, []string{request.ID})
 	require.ErrorIs(t, err, ErrReplayed)
 	assert.NotContains(t, logs.String(), "already resolved")
 
-	test.SP.ReplayStore = newTestReplayStore(0)
+	spStore(&test.SP).ReplayStore = newTestReplayStore(0)
 
 	_, err = test.SP.ParseResponse(replayed, []string{request.ID})
 	require.Error(t, err)

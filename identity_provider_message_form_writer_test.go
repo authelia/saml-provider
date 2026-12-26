@@ -42,15 +42,15 @@ func TestMessageFormWriterWritesTheLogoutResponse(t *testing.T) {
 	assert.Equal(t, "relay", relayState)
 	assert.Equal(t, id, response.InResponseTo)
 	assert.Equal(t, StatusSuccess, response.Status.StatusCode.Value)
-	assert.NoError(t, test.SP.ValidateLogoutResponseForm(encoded, []string{id}))
+	assert.NoError(t, test.SP.ValidateLogoutResponseForm(context.Background(), encoded, []string{id}))
 	assert.Equal(t, "script-src 'nonce-n0nce'", w.Header().Get("Content-Security-Policy"))
 	assert.Contains(t, w.Body.String(), `nonce="n0nce"`)
 	assert.Len(t, provider.terminated, 1)
 
 	require.Len(t, forms, 1)
-	assert.Equal(t, test.SP.MetadataURL.String(), forms[0].ServiceProviderEntityID)
+	assert.Equal(t, spConfig(&test.SP).MetadataURL.String(), forms[0].ServiceProviderEntityID)
 	assert.Equal(t, HTTPPostBinding, forms[0].Binding)
-	assert.Equal(t, test.SP.SloURL.String(), forms[0].URL)
+	assert.Equal(t, spConfig(&test.SP).SloURL.String(), forms[0].URL)
 	assert.Equal(t, "SAMLResponse", forms[0].Parameter)
 	assert.Equal(t, encoded, forms[0].Message)
 	assert.Equal(t, SimpleSignature{}, forms[0].Signature)
@@ -58,9 +58,9 @@ func TestMessageFormWriterWritesTheLogoutResponse(t *testing.T) {
 
 func TestMessageFormWriterWritesTheLogoutRequest(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.SP.LogoutBindings = []string{HTTPPostBinding}
+	spConfig(&test.SP).LogoutBindings = []string{HTTPPostBinding}
 	provider := &memoryLogoutStateProvider{}
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 
 	var forms []MessageForm
 
@@ -81,9 +81,9 @@ func TestMessageFormWriterWritesTheLogoutRequest(t *testing.T) {
 	require.Len(t, forms, 1)
 	assert.Equal(t, "SAMLRequest", forms[0].Parameter)
 	assert.Equal(t, HTTPPostBinding, forms[0].Binding)
-	assert.Equal(t, test.SP.SloURL.String(), forms[0].URL)
+	assert.Equal(t, spConfig(&test.SP).SloURL.String(), forms[0].URL)
 	assert.Equal(t, state.ID, forms[0].RelayState)
-	assert.Equal(t, test.SP.MetadataURL.String(), forms[0].ServiceProviderEntityID)
+	assert.Equal(t, spConfig(&test.SP).MetadataURL.String(), forms[0].ServiceProviderEntityID)
 
 	fields := formFields(w.Body.String())
 	assert.Equal(t, forms[0].Message, fields["SAMLRequest"])
@@ -103,7 +103,7 @@ func TestMessageFormWriterSimpleSign(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 	require.NoError(t, test.IDP.continueLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), &memoryLogoutStateProvider{}, state))
 
 	var request LogoutRequest
@@ -134,7 +134,7 @@ func TestMessageFormWriterWritesTheManageNameIDResponse(t *testing.T) {
 
 	request := &ManageNameIDRequest{
 		ID: "id-manage", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}, Destination: manageNameIDTestURL,
-		Issuer:    &Issuer{Value: test.SP.MetadataURL.String()},
+		Issuer:    &Issuer{Value: spConfig(&test.SP).MetadataURL.String()},
 		NameID:    &NameID{Value: "alice", Format: string(PersistentNameIDFormat)},
 		Terminate: true,
 	}
@@ -191,7 +191,7 @@ func TestMessageFormWriterErrors(t *testing.T) {
 
 	t.Run("logout request not built", func(t *testing.T) {
 		f := newPropagationFixture(t)
-		f.a.LogoutBindings, f.b.LogoutBindings = []string{HTTPPostBinding}, []string{HTTPPostBinding}
+		spConfig(f.a).LogoutBindings, spConfig(f.b).LogoutBindings = []string{HTTPPostBinding}, []string{HTTPPostBinding}
 
 		calls := 0
 		f.test.Config().MessageFormWriter = func(http.ResponseWriter, *http.Request, MessageForm) error {
@@ -207,8 +207,8 @@ func TestMessageFormWriterErrors(t *testing.T) {
 		require.NotNil(t, f.provider.result)
 		assert.True(t, f.provider.result.Partial())
 		assert.Equal(t, participantOutcomes(f.provider.result.Participants), map[string]LogoutOutcome{
-			f.a.MetadataURL.String(): LogoutOutcomeFailed,
-			f.b.MetadataURL.String(): LogoutOutcomeFailed,
+			spConfig(f.a).MetadataURL.String(): LogoutOutcomeFailed,
+			spConfig(f.b).MetadataURL.String(): LogoutOutcomeFailed,
 		})
 		assert.Contains(t, f.provider.result.Participants[0].Reason, ErrResponseNotBuilt.Error())
 		assert.Len(t, f.provider.states, 0)
@@ -216,7 +216,7 @@ func TestMessageFormWriterErrors(t *testing.T) {
 
 	t.Run("logout request after writing", func(t *testing.T) {
 		f := newPropagationFixture(t)
-		f.a.LogoutBindings = []string{HTTPPostBinding}
+		spConfig(f.a).LogoutBindings = []string{HTTPPostBinding}
 
 		f.test.Config().MessageFormWriter = func(w http.ResponseWriter, _ *http.Request, _ MessageForm) error {
 			_, _ = w.Write([]byte("partial"))
@@ -247,11 +247,11 @@ func TestMessageFormTemplatesAreTheDefault(t *testing.T) {
 	assert.True(t, strings.HasPrefix(w.Body.String(), "response "), w.Body.String())
 	assert.True(t, strings.HasSuffix(w.Body.String(), " relay"), w.Body.String())
 
-	test.SP.LogoutBindings = []string{HTTPPostBinding}
+	spConfig(&test.SP).LogoutBindings = []string{HTTPPostBinding}
 	test.Config().LogoutRequestFormTemplate = mustParseTestTemplate(t, `request {{.SAMLRequest}} {{.RelayState}}`)
 
 	w = httptest.NewRecorder()
-	state := propagationState(test.SP.MetadataURL.String())
+	state := propagationState(spConfig(&test.SP).MetadataURL.String())
 	require.NoError(t, test.IDP.continueLogout(w, httptest.NewRequest(http.MethodGet, "/logout", nil), &memoryLogoutStateProvider{}, state))
 	assert.True(t, strings.HasPrefix(w.Body.String(), "request "), w.Body.String())
 	assert.True(t, strings.HasSuffix(w.Body.String(), " "+state.ID), w.Body.String())

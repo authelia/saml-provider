@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -89,7 +90,7 @@ func TestIDPUnvalidatedLogoutRequestReturnsErrors(t *testing.T) {
 		"no service provider": {IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: testNow()},
 		"no endpoint": {
 			IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: testNow(),
-			ServiceProviderMetadata: test.SP.Metadata(),
+			ServiceProviderMetadata: test.SP.Metadata(context.Background()),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -106,7 +107,7 @@ func TestIDPUnvalidatedLogoutRequestReturnsErrors(t *testing.T) {
 }
 
 func unvalidatedAuthnRequest(test *IdentityProviderTest) *IdpAuthnRequest {
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 
 	return &IdpAuthnRequest{
 		IDP:                     &test.IDP,

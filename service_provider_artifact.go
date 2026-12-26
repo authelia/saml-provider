@@ -24,7 +24,7 @@ type receivedArtifact struct {
 // SAMLBind §3.6.4.2 has the receiver determine whether the SourceID belongs to an issuer it knows, and obtain the
 // location to resolve the artifact at with the EndpointIndex, which is the index of an ArtifactResolutionService
 // (SAMLProf §5.5). There is no other endpoint to fall back to, as an index is what tells them apart.
-func (sp *ServiceProvider) receiveArtifact(artifactID string) (receivedArtifact, error) {
+func (sp *ServiceProvider) receiveArtifact(ctx context.Context, artifactID string) (receivedArtifact, error) {
 	var received receivedArtifact
 
 	artifact, err := ParseArtifact(artifactID)
@@ -32,9 +32,9 @@ func (sp *ServiceProvider) receiveArtifact(artifactID string) (receivedArtifact,
 		return received, responseFailure(ErrMalformedRequest, err)
 	}
 
-	sourceID := ArtifactSourceID(sp.IDPMetadata.EntityID)
-	if sp.IDPArtifactSourceID != nil {
-		sourceID = *sp.IDPArtifactSourceID
+	sourceID := ArtifactSourceID(sp.metadata.EntityID)
+	if sp.Config.GetIDPArtifactSourceID(ctx) != nil {
+		sourceID = *sp.Config.GetIDPArtifactSourceID(ctx)
 	}
 
 	if artifact.SourceID != sourceID {
@@ -42,13 +42,13 @@ func (sp *ServiceProvider) receiveArtifact(artifactID string) (receivedArtifact,
 			fmt.Errorf("the SourceID %x of the artifact is not %x, that of the identity provider", artifact.SourceID, sourceID))
 	}
 
-	for _, descriptor := range sp.IDPMetadata.IDPSSODescriptors {
+	for _, descriptor := range sp.metadata.IDPSSODescriptors {
 		for _, service := range descriptor.ArtifactResolutionServices {
 			if service.Binding != SOAPBinding || service.Index != int(artifact.EndpointIndex) {
 				continue
 			}
 
-			if err = sp.checkArtifactResolutionLocation(service.Location); err != nil {
+			if err = sp.checkArtifactResolutionLocation(ctx, service.Location); err != nil {
 				return received, responseFailure(ErrArtifactResolution, err)
 			}
 
@@ -63,24 +63,17 @@ func (sp *ServiceProvider) receiveArtifact(artifactID string) (receivedArtifact,
 
 // checkArtifactResolutionLocation returns an error that wraps ErrInsecureEndpoint unless location is an absolute https
 // URL, or an http URL that is on a loopback host or that AllowInsecureArtifactResolution allows.
-func (sp *ServiceProvider) checkArtifactResolutionLocation(location string) error {
-	if isSecureEndpointLocation(location) || sp.AllowInsecureArtifactResolution && endpointScheme(location) == "http" {
+func (sp *ServiceProvider) checkArtifactResolutionLocation(ctx context.Context, location string) error {
+	if isSecureEndpointLocation(location) || sp.Config.GetAllowInsecureArtifactResolution(ctx) && endpointScheme(location) == "http" {
 		return nil
 	}
 
 	return fmt.Errorf("cannot resolve an artifact at %q: %w", location, ErrInsecureEndpoint)
 }
 
-// artifactReplayStore returns the ReplayStore of the service provider, or a MemoryReplayStore for artifacts alone when
-// it has none, which is made on first use. Anyone can make up an artifact, so they can fill the store that they are
-// recorded in, and then no artifact can be resolved until the first of them expires. An assertion is only recorded once
-// the identity provider is known to have issued it, so those that come by another binding are still accepted.
-func (sp *ServiceProvider) artifactReplayStore() ReplayStore {
-	if sp.ReplayStore != nil {
-		return sp.ReplayStore
-	}
-
-	return defaultReplayStore{store: loadDefaultStore(&sp.defaultArtifactReplayStore, newDefaultMemoryReplayStore), clock: sp.Clock}
+// artifactReplayStore returns the ReplayStore that artifacts are recorded in, or one that fails if the Store has none.
+func (sp *ServiceProvider) artifactReplayStore(ctx context.Context) ReplayStore {
+	return sp.storeWithClock(ctx, sp.Store.GetArtifactReplayStore(ctx))
 }
 
 // consumeArtifact records artifact in store, and returns ErrReplayed if it was recorded before. SAMLBind §3.6.5.2
@@ -91,6 +84,6 @@ func (sp *ServiceProvider) artifactReplayStore() ReplayStore {
 // The artifact doesn't say when it was issued. It was before now, and so was the message it stands for, which is
 // refused for its age once MaxIssueDelay has passed. So there is no use in the artifact after that.
 func (sp *ServiceProvider) consumeArtifact(ctx context.Context, store ReplayStore, artifact Artifact) error {
-	return consumeMessage(ctx, store, sp.Clock, sp.clockSkew(), replayKindArtifact, firstSet(sp.EntityID, sp.MetadataURL.String()),
-		string(artifact.SourceID[:]), string(artifact.MessageHandle[:]), sp.now().Add(sp.maxIssueDelay()))
+	return consumeMessage(ctx, store, sp.Config.GetClock(ctx), sp.clockSkew(ctx), replayKindArtifact, firstSet(sp.Config.GetEntityID(ctx), urlString(sp.Config.GetMetadataURL(ctx))),
+		string(artifact.SourceID[:]), string(artifact.MessageHandle[:]), sp.now(ctx).Add(sp.maxIssueDelay(ctx)))
 }

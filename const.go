@@ -113,7 +113,7 @@ const maxAuthnRequestIDLength = 256
 
 // ErrInsecureEndpoint is returned when the endpoint that a message would be sent to is not secure.
 // See IdentityProviderConfig.AllowInsecureServiceProviderEndpoints and
-// ServiceProvider.AllowInsecureIdentityProviderEndpoints.
+// ServiceProviderConfig.AllowInsecureIdentityProviderEndpoints.
 var ErrInsecureEndpoint = errors.New("the endpoint is not https")
 
 // maxEntityIDLength is the longest entity identifier that SAML2Int SDP-G04 allows a deployment to be named by, in
@@ -399,13 +399,13 @@ var keyTransportAlgorithms = []string{
 }
 
 // legacyContentEncryptionCiphers are the block ciphers that a service provider only decrypts with if
-// ServiceProvider.ContentEncryptionMethods lists them, and that nothing is encrypted with.
+// ServiceProviderConfig.ContentEncryptionMethods lists them, and that nothing is encrypted with.
 var legacyContentEncryptionCiphers = []xmlenc.BlockCipher{
 	xmlenc.TripleDES,
 }
 
 // legacyKeyTransportAlgorithms are the key transport algorithms that a service provider only decrypts with if
-// ServiceProvider.KeyTransportMethods lists them, and that nothing is encrypted with.
+// ServiceProviderConfig.KeyTransportMethods lists them, and that nothing is encrypted with.
 var legacyKeyTransportAlgorithms = []string{
 	algorithmRSAPKCS1v15,
 }
@@ -587,7 +587,7 @@ var ErrLogoutStateConflict = errors.New("the logout state was changed by another
 
 // ErrIDPMetadataExpired is returned by a ServiceProvider for what can't be done because the validUntil of the metadata
 // of the identity provider, or that of each IDPSSODescriptor in it, has passed. See
-// ServiceProvider.AllowExpiredIDPMetadata.
+// ServiceProviderConfig.AllowExpiredIDPMetadata.
 var ErrIDPMetadataExpired = errors.New("the metadata of the identity provider has expired")
 
 // ErrServiceProviderMetadataExpired is the cause of the ErrUnknownServiceProvider of a message whose Issuer is a
@@ -600,7 +600,7 @@ var ErrIDPMetadataExpired = errors.New("the metadata of the identity provider ha
 var ErrServiceProviderMetadataExpired = errors.New("the metadata of the service provider has expired")
 
 // errNoIDPMetadata is returned for what can't be done without the metadata of the identity provider.
-var errNoIDPMetadata = errors.New("ServiceProvider.IDPMetadata is not set")
+var errNoIDPMetadata = errors.New("ServiceProviderStore.IDPMetadata is not set")
 
 // contactTypes are the values of the contactType of a ContactPerson (SAMLMeta §2.3.2.2).
 var contactTypes = []string{"technical", "support", "administrative", "billing", "other"}
@@ -1050,7 +1050,7 @@ const (
 const MaxRelayStateLength = 80
 
 // ErrRelayStateTooLong is matched by the error for a message that would be sent with a RelayState that is longer than
-// MaxRelayStateLength. See ServiceProvider.AllowLongRelayState and IdentityProviderConfig.AllowLongRelayState.
+// MaxRelayStateLength. See ServiceProviderConfig.AllowLongRelayState and IdentityProviderConfig.AllowLongRelayState.
 var ErrRelayStateTooLong = errors.New("saml: the RelayState is too long")
 
 // The values of RequestedAuthnContext.Comparison, from SAMLCore §3.3.2.2.1. An empty Comparison
@@ -1714,7 +1714,7 @@ var (
 
 	// ErrInResponseToMismatch is a response or an assertion that does not answer an outstanding request. It can be
 	// one that the user started in another browser or went back to, or one that nobody asked for while
-	// ServiceProvider.AllowIDPInitiated is not set.
+	// ServiceProviderConfig.AllowIDPInitiated is not set.
 	ErrInResponseToMismatch = &StatusError{
 		ErrorField:         "in_response_to_mismatch",
 		TopLevelField:      StatusResponder,
@@ -1723,7 +1723,7 @@ var (
 	}
 
 	// ErrAudienceMismatch is an assertion whose AudienceRestriction does not have the service provider in it, or that
-	// has none, or that ServiceProvider.ValidateAudienceRestriction refused.
+	// has none, or that ServiceProviderConfig.ValidateAudienceRestriction refused.
 	ErrAudienceMismatch = &StatusError{
 		ErrorField:         "audience_mismatch",
 		TopLevelField:      StatusResponder,
@@ -1741,7 +1741,7 @@ var (
 	}
 
 	// ErrNameIDPolicyNotMet is an assertion whose identifier is not as the service provider requested: its Format is not
-	// ServiceProvider.AuthnNameIDFormat, or it is not encrypted although ServiceProvider.EncryptNameID is set.
+	// ServiceProviderConfig.AuthnNameIDFormat, or it is not encrypted although ServiceProviderConfig.EncryptNameID is set.
 	ErrNameIDPolicyNotMet = &StatusError{
 		ErrorField:         "name_id_policy_not_met",
 		TopLevelField:      StatusResponder,
@@ -1749,8 +1749,8 @@ var (
 		HTTPStatusField:    http.StatusForbidden,
 	}
 
-	// ErrAuthnTooOld is an assertion of a user who authenticated longer ago than ServiceProvider.MaxAuthnAge allows, or
-	// MaxIssueDelay when ServiceProvider.ForceAuthn is set without it, with MaxClockSkew allowed for.
+	// ErrAuthnTooOld is an assertion of a user who authenticated longer ago than ServiceProviderConfig.MaxAuthnAge allows, or
+	// MaxIssueDelay when ServiceProviderConfig.ForceAuthn is set without it, with MaxClockSkew allowed for.
 	ErrAuthnTooOld = &StatusError{
 		ErrorField:         "authn_too_old",
 		TopLevelField:      StatusResponder,
@@ -1824,9 +1824,9 @@ var (
 
 	// ErrCertificateNotCurrent is why a message is refused with ErrInvalidSignature, which the error then matches as
 	// well: the signature was made with the key of a certificate that the service provider trusts, but which has
-	// expired or is not valid yet. See ServiceProvider.IgnoreSigningCertificateValidityPeriod.
+	// expired or is not valid yet. See ServiceProviderConfig.IgnoreSigningCertificateValidityPeriod.
 	//
-	// A message that ServiceProvider.SignatureVerifier refuses doesn't match this or ErrUntrustedCertificate, as only the
+	// A message that ServiceProviderConfig.SignatureVerifier refuses doesn't match this or ErrUntrustedCertificate, as only the
 	// verifier knows why: its own error is in the chain of ErrInvalidSignature.
 	ErrCertificateNotCurrent = &StatusError{
 		ErrorField:         "certificate_not_current",

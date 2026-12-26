@@ -6,6 +6,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/sha256"
 	"encoding/base64"
@@ -36,7 +37,7 @@ func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
 		} {
 			t.Run(binding+"/"+name, func(t *testing.T) {
 				f := newPropagationFixture(t)
-				f.a.LogoutBindings, f.a.SignatureMethod = []string{binding}, ""
+				spConfig(f.a).LogoutBindings, spConfig(f.a).SignatureMethod = []string{binding}, ""
 
 				sent := sentLogoutMessage(t, binding, f.startLogout(t))
 
@@ -60,8 +61,8 @@ func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
 
 				require.NotNil(t, f.provider.result)
 				assert.Equal(t, map[string]LogoutOutcome{
-					f.a.MetadataURL.String(): tc.outcome,
-					f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+					spConfig(f.a).MetadataURL.String(): tc.outcome,
+					spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 				}, participantOutcomes(f.provider.result.Participants))
 			})
 		}
@@ -78,8 +79,8 @@ func TestSPAnswersLogoutOverSOAP(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, _, _ := newSOAPLogoutFixture(t, nil)
-			f.b.SignatureMethod = ""
-			f.b.SendUnsignedAuthnRequests = true
+			spConfig(f.b).SignatureMethod = ""
+			spConfig(f.b).SendUnsignedAuthnRequests = true
 
 			var ended []*LogoutRequest
 
@@ -94,7 +95,7 @@ func TestSPAnswersLogoutOverSOAP(t *testing.T) {
 			}))
 			server.StartTLS()
 
-			f.b.SloURL = mustParseURL(server.URL + "/saml2/slo")
+			spConfig(f.b).SloURL = mustParseURL(server.URL + "/saml2/slo")
 			f.test.Config().HTTPClient = server.Client()
 
 			assert.Equal(t, tc.outcome, f.sendToB(t).Participants[0].Outcome)
@@ -109,7 +110,7 @@ func TestSPRefusesLogoutRequest(t *testing.T) {
 		t.Helper()
 
 		sp := serviceProviderWithOtherKey(t, test)
-		peer.Key, peer.Certificate = sp.Key, sp.Certificate
+		spConfig(peer).Key, spConfig(peer).Certificate = spConfig(&sp).Key, spConfig(&sp).Certificate
 	}
 
 	for name, tc := range map[string]struct {
@@ -118,7 +119,7 @@ func TestSPRefusesLogoutRequest(t *testing.T) {
 		expected *StatusError
 		trusted  bool
 	}{
-		"unsigned":                 {peer: func(_ *testing.T, _ *IdentityProviderTest, peer *ServiceProvider) { peer.Key = nil }, expected: ErrSignatureRequired},
+		"unsigned":                 {peer: func(_ *testing.T, _ *IdentityProviderTest, peer *ServiceProvider) { spConfig(peer).Key = nil }, expected: ErrSignatureRequired},
 		"another key":              {peer: other, expected: ErrInvalidSignature},
 		"another issuer":           {mutate: func(r *LogoutRequest) { r.Issuer.Value = "https://other.example.com/" }, expected: ErrMalformedRequest},
 		"no issuer":                {mutate: func(r *LogoutRequest) { r.Issuer = nil }, expected: ErrMalformedRequest},
@@ -134,7 +135,7 @@ func TestSPRefusesLogoutRequest(t *testing.T) {
 			t.Run(name+"/"+binding, func(t *testing.T) {
 				test, peer := logoutReceiver(t)
 				store := newRecordingReplayStore()
-				test.SP.ReplayStore = store
+				spStore(&test.SP).ReplayStore = store
 
 				if tc.peer != nil {
 					tc.peer(t, test, peer)
@@ -187,7 +188,7 @@ func TestSPRequiresLogoutRequestDestinationOnTheFrontChannel(t *testing.T) {
 
 			assert.ErrorIs(t, err, ErrDestinationMismatch)
 
-			test.SP.SloURL = url.URL{}
+			spConfig(&test.SP).SloURL = url.URL{}
 			_, _, err = receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, binding, withoutDestination(idpLogoutRequest(test))), nil)
 			assert.ErrorIs(t, err, ErrDestinationMismatch)
 		})
@@ -218,9 +219,9 @@ func TestSPRefusesReplayedLogoutRequest(t *testing.T) {
 
 func TestSPRefusesLogoutRequestWithOneInvalidSignature(t *testing.T) {
 	test, peer := logoutReceiver(t)
-	other := *peer
+	other := *cloneSP(peer)
 	otherSP := serviceProviderWithOtherKey(t, test)
-	other.Key, other.Certificate = otherSP.Key, otherSP.Certificate
+	spConfig(&other).Key, spConfig(&other).Certificate = spConfig(&otherSP).Key, spConfig(&otherSP).Certificate
 
 	for name, tc := range map[string]struct {
 		message, query *ServiceProvider
@@ -233,9 +234,9 @@ func TestSPRefusesLogoutRequestWithOneInvalidSignature(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			request := idpLogoutRequest(test)
 			request.ID += strings.ReplaceAll(name, " ", "-")
-			require.NoError(t, tc.message.SignLogoutRequest(request))
+			require.NoError(t, tc.message.SignLogoutRequest(context.Background(), request))
 
-			signingContext, err := tc.query.defaultSigningContext()
+			signingContext, err := tc.query.defaultSigningContext(context.Background())
 			require.NoError(t, err)
 			u, err := redirectURLWithContext(request.Destination, "SAMLRequest", request.Element(), "relay", signingContext)
 			require.NoError(t, err)
@@ -260,9 +261,9 @@ func TestSPDecryptsTheNameIDOfALogoutRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(message), "EncryptedID")
 
-	other := *f.a
-	other.EncryptionKey, other.EncryptionCertificate = f.b.Key, f.b.Certificate
-	other.Key, other.Certificate = f.b.Key, f.b.Certificate
+	other := *cloneSP(f.a)
+	spConfig(&other).EncryptionKey, spConfig(&other).EncryptionCertificate = spConfig(f.b).Key, spConfig(f.b).Certificate
+	spConfig(&other).Key, spConfig(&other).Certificate = spConfig(f.b).Key, spConfig(f.b).Certificate
 
 	w := httptest.NewRecorder()
 	answered, err := other.HandleLogoutRequest(w, sent.Clone(t.Context()), func(*LogoutRequest) error {
@@ -308,7 +309,7 @@ func TestSPRefusesLogoutRequestWithoutOneKnownIdentifier(t *testing.T) {
 				el.AddChild(child)
 			}
 
-			signingContext, err := peer.defaultSigningContext()
+			signingContext, err := peer.defaultSigningContext(context.Background())
 			require.NoError(t, err)
 			signed, err := signingContext.SignEnveloped(el)
 			require.NoError(t, err)
@@ -324,12 +325,12 @@ func TestSPReturnsTheRelayStateOfALogoutRequestExactly(t *testing.T) {
 	test, peer := logoutReceiver(t)
 	request := idpLogoutRequest(test)
 
-	u, err := request.Redirect("", peer)
+	u, err := request.Redirect(context.Background(), "", peer)
 	require.NoError(t, err)
 
 	signed := "SAMLRequest=" + url.QueryEscape(u.Query().Get("SAMLRequest")) + "&RelayState=one;two&SigAlg=" + url.QueryEscape(dsig.RSASHA256SignatureMethod)
 	digest := sha256.Sum256([]byte(signed))
-	signature, err := peer.Key.Sign(RandReader, digest[:], crypto.SHA256)
+	signature, err := spConfig(peer).Key.Sign(RandReader, digest[:], crypto.SHA256)
 	require.NoError(t, err)
 
 	u.RawQuery = signed + "&Signature=" + url.QueryEscape(base64.StdEncoding.EncodeToString(signature))
@@ -365,7 +366,7 @@ func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
-			test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = tc.endpoints
+			spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = tc.endpoints
 
 			w, answered, err := receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, HTTPPostBinding, idpLogoutRequest(test)), nil)
 			require.NoError(t, err)
@@ -377,7 +378,7 @@ func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 				assert.True(t, strings.HasPrefix(w.Header().Get("Location"), location+"?"))
 			}
 
-			redirect, err := test.SP.MakeRedirectLogoutResponse("id-request", "")
+			redirect, err := test.SP.MakeRedirectLogoutResponse(context.Background(), "id-request", "")
 			if tc.binding == HTTPRedirectBinding {
 				require.NoError(t, err)
 				assert.True(t, strings.HasPrefix(redirect.String(), location+"?"))
@@ -387,7 +388,7 @@ func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 
 	t.Run("none", func(t *testing.T) {
 		test, peer := logoutReceiver(t)
-		test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = nil
+		spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = nil
 
 		w, answered, err := receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, HTTPPostBinding, idpLogoutRequest(test)), nil)
 		assert.ErrorIs(t, err, ErrServerError)
@@ -398,7 +399,7 @@ func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 
 func TestSPLogoutResponsePageAllowsOnlyItsScript(t *testing.T) {
 	test, peer := logoutReceiver(t)
-	test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
+	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
 
 	w, _, err := receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, HTTPPostBinding, idpLogoutRequest(test)), nil)
 	require.NoError(t, err)
@@ -416,8 +417,8 @@ func TestSPLogoutResponsePageAllowsOnlyItsScript(t *testing.T) {
 
 func TestSPLogoutResponsePageHasTheScriptNonce(t *testing.T) {
 	test, peer := logoutReceiver(t)
-	test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
-	test.SP.ScriptNonce = func(r *http.Request) string { return r.Method + `"><script>` }
+	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
+	spConfig(&test.SP).ScriptNonce = func(r *http.Request) string { return r.Method + `"><script>` }
 
 	w, _, err := receiveLogoutRequest(t, test, sendLogoutRequest(t, peer, HTTPPostBinding, idpLogoutRequest(test)), nil)
 	require.NoError(t, err)
@@ -434,7 +435,7 @@ func TestSPAnswersSOAPThatIsNotALogoutRequest(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Contains(t, w.Body.String(), "soapenv:Client")
 
-	message, err := peer.MakeLogoutResponse(test.SP.SloURL.String(), "id-request")
+	message, err := peer.MakeLogoutResponse(context.Background(), spConfig(&test.SP).SloURL.String(), "id-request")
 	require.NoError(t, err)
 
 	w, answered, err = receiveLogoutRequest(t, test, soapLogoutPost(soapLogoutEnvelope(t, message.Element())), nil)
@@ -450,7 +451,7 @@ func TestMakeSessionLogoutRequest(t *testing.T) {
 	test, _ := logoutReceiver(t)
 	nameID := NameID{Format: string(PersistentNameIDFormat), Value: "alice", NameQualifier: "https://nq.example.com", SPNameQualifier: "https://affiliation.example.com", SPProvidedID: "alias"}
 
-	request, err := test.SP.MakeSessionLogoutRequest(logoutTestSLOURL, nameID, "index-one", "index-two")
+	request, err := test.SP.MakeSessionLogoutRequest(context.Background(), logoutTestSLOURL, nameID, "index-one", "index-two")
 	require.NoError(t, err)
 	assert.Equal(t, &nameID, request.NameID)
 	assert.Equal(t, []SessionIndex{{Value: "index-one"}, {Value: "index-two"}}, request.SessionIndexes)
@@ -459,20 +460,20 @@ func TestMakeSessionLogoutRequest(t *testing.T) {
 
 func TestSigningALogoutMessageAgainReplacesItsSignature(t *testing.T) {
 	test, _ := logoutReceiver(t)
-	keys, err := serviceProviderSigningKeys(test.SP.Metadata())
+	keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
 
-	request, err := test.SP.MakeLogoutRequest(logoutTestSLOURL, "alice")
+	request, err := test.SP.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 
 	request.NotOnOrAfter = &RelaxedTime{Time: testNow()}
-	require.NoError(t, test.SP.SignLogoutRequest(request))
+	require.NoError(t, test.SP.SignLogoutRequest(context.Background(), request))
 
-	response, err := test.SP.MakeLogoutResponse(logoutTestSLOURL, "id-request")
+	response, err := test.SP.MakeLogoutResponse(context.Background(), logoutTestSLOURL, "id-request")
 	require.NoError(t, err)
 
 	response.Status.StatusCode.Value = StatusResponder
-	require.NoError(t, test.SP.SignLogoutResponse(response))
+	require.NoError(t, test.SP.SignLogoutResponse(context.Background(), response))
 
 	for _, el := range []*etree.Element{request.Element(), response.Element()} {
 		root, err := rootElement([]byte(elementXML(t, el)))
@@ -487,17 +488,18 @@ func logoutReceiver(t *testing.T) (*IdentityProviderTest, *ServiceProvider) {
 	t.Helper()
 
 	test, _ := logoutTestIDP(t)
-	test.SP.SignatureMethod = ""
-	test.SP.SendUnsignedAuthnRequests = true
+	spConfig(&test.SP).SignatureMethod = ""
+	spConfig(&test.SP).SendUnsignedAuthnRequests = true
 
-	return test, &ServiceProvider{
+	return test, &ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: spStore(&test.SP).IDPMetadata,
+	}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
-		EntityID:        test.SP.IDPMetadata.EntityID,
+		EntityID:        spStore(&test.SP).IDPMetadata.EntityID,
 		Key:             test.Config().SigningKeys[0].Signer,
 		Certificate:     test.Config().SigningKeys[0].Certificate,
-		IDPMetadata:     test.SP.IDPMetadata,
 		SignatureMethod: dsig.RSASHA256SignatureMethod,
-	}
+	}}
 }
 
 func idpLogoutRequest(test *IdentityProviderTest) *LogoutRequest {
@@ -505,8 +507,8 @@ func idpLogoutRequest(test *IdentityProviderTest) *LogoutRequest {
 		ID:             "id-logout",
 		Version:        "2.0",
 		IssueInstant:   RelaxedTime{Time: testNow()},
-		Destination:    test.SP.SloURL.String(),
-		Issuer:         &Issuer{Value: test.SP.IDPMetadata.EntityID},
+		Destination:    spConfig(&test.SP).SloURL.String(),
+		Issuer:         &Issuer{Value: spStore(&test.SP).IDPMetadata.EntityID},
 		NameID:         &NameID{Value: "alice"},
 		SessionIndexes: []SessionIndex{{Value: "index-one"}},
 	}
@@ -524,24 +526,24 @@ func sendLogoutRequest(t *testing.T, peer *ServiceProvider, binding string, requ
 	request.Signature = nil
 
 	if binding == HTTPRedirectBinding {
-		sent := *peer
-		if sent.Key == nil {
-			sent.SignatureMethod = ""
-			sent.SendUnsignedAuthnRequests = true
+		sent := *cloneSP(peer)
+		if spConfig(&sent).Key == nil {
+			spConfig(&sent).SignatureMethod = ""
+			spConfig(&sent).SendUnsignedAuthnRequests = true
 		}
 
-		u, err := request.Redirect("relay", &sent)
+		u, err := request.Redirect(context.Background(), "relay", &sent)
 		require.NoError(t, err)
 
 		return httptest.NewRequest(http.MethodGet, "https://sp.example.com/saml2/slo?"+u.RawQuery, nil)
 	}
 
-	if binding == HTTPPostSimpleSignBinding && peer.Key != nil {
+	if binding == HTTPPostSimpleSignBinding && spConfig(peer).Key != nil {
 		return postForm("https://sp.example.com/saml2/slo", simpleSignedForm(t, peer, "SAMLRequest", elementXML(t, request.Element()), "relay"))
 	}
 
-	if peer.Key != nil {
-		require.NoError(t, peer.SignLogoutRequest(request))
+	if spConfig(peer).Key != nil {
+		require.NoError(t, peer.SignLogoutRequest(context.Background(), request))
 	}
 
 	if binding == SOAPBinding {
@@ -581,7 +583,7 @@ func answeredLogoutResponse(t *testing.T, test *IdentityProviderTest, binding st
 		location, response := redirectedLogoutResponse(t, w)
 		assert.Equal(t, "relay", location.Query().Get("RelayState"))
 
-		keys, err := serviceProviderSigningKeys(test.SP.Metadata())
+		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
 		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLResponse", keys, anySignaturePolicy))
 
@@ -597,7 +599,7 @@ func answeredLogoutResponse(t *testing.T, test *IdentityProviderTest, binding st
 	root, err := rootElement(buf)
 	require.NoError(t, err)
 
-	keys, err := serviceProviderSigningKeys(test.SP.Metadata())
+	keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
 	verified, err := verifyEnvelopedSignature(root, keys, anySignaturePolicy)
 	require.NoError(t, err)

@@ -47,7 +47,7 @@ func TestMiddlewareRefusesReplayedResponse(t *testing.T) {
 func TestDefaultServiceProviderReplayStore(t *testing.T) {
 	store := saml.NewMemoryReplayStore(1)
 
-	assert.True(t, DefaultServiceProvider(Options{ReplayStore: store}).ReplayStore == saml.ReplayStore(store))
+	assert.True(t, DefaultServiceProvider(Options{ReplayStore: store}).Store.(*saml.ServiceProviderStore).ReplayStore == saml.ReplayStore(store))
 
-	assert.Nil(t, DefaultServiceProvider(Options{}).ReplayStore)
+	assert.Nil(t, DefaultServiceProvider(Options{}).Store.(*saml.ServiceProviderStore).ReplayStore)
 }

@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -41,7 +42,7 @@ func TestResponseWithCBCAssertionIsSigned(t *testing.T) {
 			assert.NotNil(t, assertion)
 			assert.Equal(t, tc.expected, response != nil)
 
-			_, err := test.SP.ParseXMLResponse(responseXML, []string{id}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), responseXML, []string{id}, spConfig(&test.SP).AcsURL)
 			if tc.allow && !tc.expected {
 				assert.ErrorContains(t, privateError(err), "is not encrypted with a block cipher in GCM mode")
 

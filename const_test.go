@@ -788,7 +788,7 @@ var manageNameIDBindings = map[string]func(t *testing.T, test *IdentityProviderT
 		t.Helper()
 
 		el, id := manageNameIDRequestElement(test, manageNameIDTestURL, opts)
-		u, err := redirectURL(manageNameIDTestURL, el, "relay", testSigner(&test.SP, opts.signer, opts.unsigned))
+		u, err := redirectURL(context.Background(), manageNameIDTestURL, el, "relay", testSigner(&test.SP, opts.signer, opts.unsigned))
 		require.NoError(t, err)
 
 		w := httptest.NewRecorder()
@@ -943,7 +943,7 @@ var querySubjectCases = []querySubjectCase{
 				EntityID: queryTestAffiliationID,
 				AffiliationDescriptor: &AffiliationDescriptor{
 					AffiliationOwnerID: queryTestOtherProviderID,
-					AffiliateMembers:   []string{queryTestOtherProviderID, f.test.SP.MetadataURL.String()},
+					AffiliateMembers:   []string{queryTestOtherProviderID, spConfig(&f.test.SP).MetadataURL.String()},
 				},
 			}
 		},
@@ -991,7 +991,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 		test := signatureTestIDP(t)
 		configure(&test.IDP)
 
-		request, err := unsignedSP(test).MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+		request, err := unsignedSP(test).MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 		require.NoError(t, err)
 
 		return validatePost(t, test, elementBytes(t, signAsTestSP(t, test, request.Element(), signature, digest)))
@@ -1011,7 +1011,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 		test, _ := logoutTestIDP(t)
 		configure(&test.IDP)
 
-		response, err := unsignedSP(test).MakeLogoutResponse(logoutTestSLOURL, logoutResponseTestRequestID)
+		response, err := unsignedSP(test).MakeLogoutResponse(context.Background(), logoutTestSLOURL, logoutResponseTestRequestID)
 		require.NoError(t, err)
 
 		body := elementBytes(t, signAsTestSP(t, test, response.Element(), signature, digest))
@@ -1029,7 +1029,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 
 		el := signAsTestSP(t, test, unsignedTestLogoutRequest(t, test, soapLogoutTestURL), signature, digest)
 
-		_, _, err := test.IDP.verifySOAPRequester(soapLogoutPost(nil), el, test.SP.MetadataURL.String())
+		_, _, err := test.IDP.verifySOAPRequester(soapLogoutPost(nil), el, spConfig(&test.SP).MetadataURL.String())
 		if err != nil {
 			statusErr, ok := errors.AsType[*StatusError](err)
 
@@ -1047,7 +1047,7 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 
 		el := signAsTestSP(t, test, unsignedTestLogoutRequest(t, test, logoutTestSLOURL), signature, digest)
 
-		_, _, err := test.IDP.verifyFrontChannelRequester(httptest.NewRequest(http.MethodPost, logoutTestSLOURL, nil), el, detachedSignature{}, test.SP.MetadataURL.String())
+		_, _, err := test.IDP.verifyFrontChannelRequester(httptest.NewRequest(http.MethodPost, logoutTestSLOURL, nil), el, detachedSignature{}, spConfig(&test.SP).MetadataURL.String())
 
 		return err
 	},
@@ -1058,10 +1058,10 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 		response := &ManageNameIDResponse{ID: "id-response", Version: "2.0", IssueInstant: RelaxedTime{Time: testNow()}}
 		el := signAsTestSP(t, test, response.Element(), signature, digest)
 
-		policy, err := test.IDP.signaturePolicy(context.Background(), test.SP.Metadata())
+		policy, err := test.IDP.signaturePolicy(context.Background(), test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
 
-		_, err = verifyManageNameIDResponseSignature(el, response, true, test.SP.Metadata(), policy)
+		_, err = verifyManageNameIDResponseSignature(el, response, true, test.SP.Metadata(context.Background()), policy)
 
 		return err
 	},
@@ -1346,24 +1346,24 @@ const (
 
 var messagesToTheIDP = map[string]func(*ServiceProvider) (string, error){
 	"AuthnRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.MakeRedirectAuthenticationRequest("relay"))
+		return redirectString(sp.MakeRedirectAuthenticationRequest(context.Background(), "relay"))
 	},
 	"AuthnRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.MakePostAuthenticationRequest("relay")
+		form, err := sp.MakePostAuthenticationRequest(context.Background(), "relay")
 		return string(form), err
 	},
 	"LogoutRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.MakeRedirectLogoutRequest("alice", "relay"))
+		return redirectString(sp.MakeRedirectLogoutRequest(context.Background(), "alice", "relay"))
 	},
 	"LogoutRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.MakePostLogoutRequest("alice", "relay")
+		form, err := sp.MakePostLogoutRequest(context.Background(), "alice", "relay")
 		return string(form), err
 	},
 	"LogoutResponse on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.MakeRedirectLogoutResponse("id-request", "relay"))
+		return redirectString(sp.MakeRedirectLogoutResponse(context.Background(), "id-request", "relay"))
 	},
 	"LogoutResponse on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.MakePostLogoutResponse("id-request", "relay")
+		form, err := sp.MakePostLogoutResponse(context.Background(), "id-request", "relay")
 		return string(form), err
 	},
 }
@@ -1435,15 +1435,15 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		return string(signed)
 	},
 	"AuthnRequest on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
-		unsigned := test.SP
-		unsigned.SignatureMethod = ""
-		unsigned.SendUnsignedAuthnRequests = true
+		unsigned := *cloneSP(&test.SP)
+		spConfig(&unsigned).SignatureMethod = ""
+		spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
-		request, err := unsigned.MakeAuthenticationRequest("https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
+		request, err := unsigned.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
 		require.NoError(t, err)
 
 		request.ProviderName = lineBreakText
-		require.NoError(t, test.SP.SignAuthnRequest(request))
+		require.NoError(t, test.SP.SignAuthnRequest(context.Background(), request))
 
 		return formMessage(t, request.Post("relay"), "SAMLRequest")
 	},
@@ -1457,15 +1457,15 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		return string(message)
 	},
 	"LogoutResponse on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
-		unsigned := test.SP
-		unsigned.SignatureMethod = ""
-		unsigned.SendUnsignedAuthnRequests = true
+		unsigned := *cloneSP(&test.SP)
+		spConfig(&unsigned).SignatureMethod = ""
+		spConfig(&unsigned).SendUnsignedAuthnRequests = true
 
-		response, err := unsigned.MakeLogoutResponse("https://idp.example.com/slo", "id-request")
+		response, err := unsigned.MakeLogoutResponse(context.Background(), "https://idp.example.com/slo", "id-request")
 		require.NoError(t, err)
 
 		response.Status.StatusMessage = &StatusMessage{Value: lineBreakText}
-		require.NoError(t, test.SP.SignLogoutResponse(response))
+		require.NoError(t, test.SP.SignLogoutResponse(context.Background(), response))
 
 		return formMessage(t, response.Post("relay"), "SAMLResponse")
 	},

@@ -161,7 +161,7 @@ func TestIssuanceErrorResponseIsAlwaysSigned(t *testing.T) {
 		signatureMethod, _ := issuanceAlgorithms(t, signature)
 		assert.Equal(t, signatureMethod, dsig.RSASHA1SignatureMethod)
 
-		require.NoError(t, test.SP.validateSignature(doc.Root()))
+		require.NoError(t, test.SP.validateSignature(context.Background(), doc.Root()))
 	}
 }
 
@@ -266,8 +266,8 @@ func TestIssuancePolicyReceivesTheRequest(t *testing.T) {
 	for _, req := range requests {
 		assert.NotNil(t, req.HTTPRequest)
 		require.True(t, req.ServiceProviderMetadata != nil && req.SPSSODescriptor != nil && req.ACSEndpoint != nil)
-		assert.Equal(t, req.ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
-		assert.Equal(t, req.ACSEndpoint.Location, test.SP.AcsURL.String())
+		assert.Equal(t, req.ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
+		assert.Equal(t, req.ACSEndpoint.Location, spConfig(&test.SP).AcsURL.String())
 		require.NotNil(t, req.AuthnRequest)
 		assert.Equal(t, req.AuthnRequest.Request.ID, id)
 		require.NotNil(t, req.Session)
@@ -347,7 +347,7 @@ func TestIssuanceAdditionalAudiences(t *testing.T) {
 	test := issuanceTestIDP(t)
 	issuanceFor(test, ServiceProviderIssuance{AdditionalAudiences: []string{
 		"https://alias.example.com/sp",
-		test.SP.MetadataURL.String(),
+		spConfig(&test.SP).MetadataURL.String(),
 		"urn:example:proxy",
 		"https://alias.example.com/sp",
 	}})
@@ -358,7 +358,7 @@ func TestIssuanceAdditionalAudiences(t *testing.T) {
 
 	require.Len(t, assertion.Conditions.AudienceRestrictions, 1)
 	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{
-		{Value: test.SP.MetadataURL.String()},
+		{Value: spConfig(&test.SP).MetadataURL.String()},
 		{Value: "https://alias.example.com/sp"},
 		{Value: "urn:example:proxy"},
 	})
@@ -369,7 +369,7 @@ func TestIssuanceIDPInitiated(t *testing.T) {
 	issuanceFor(test, ServiceProviderIssuance{Sign: SignAssertion, SignatureMethod: dsig.RSASHA1SignatureMethod})
 
 	w := httptest.NewRecorder()
-	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
+	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "relay"})
 	require.Equal(t, w.Code, http.StatusOK, "body: %s", w.Body.String())
 
 	doc, _ := postedResponse(t, w.Body.String())
@@ -383,7 +383,7 @@ func TestIssuanceIDPInitiated(t *testing.T) {
 	responseXML, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
-	test.SP.AllowIDPInitiated = true
+	spConfig(&test.SP).AllowIDPInitiated = true
 	issuanceAccept(t, &test.SP, responseXML, nil)
 }
 
@@ -451,14 +451,14 @@ func TestIssuanceECPEndToEnd(t *testing.T) {
 			issuanceMetadata(test, issuanceWantAssertionsSigned(nil))
 
 			test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-				sp.MetadataURL.String(): {Sign: tc.sign, SignatureMethod: dsig.RSASHA384SignatureMethod},
+				spConfig(sp).MetadataURL.String(): {Sign: tc.sign, SignatureMethod: dsig.RSASHA384SignatureMethod},
 			}}
 
-			request, err := sp.MakeAuthenticationRequest("", HTTPPostBinding, PAOSBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), "", HTTPPostBinding, PAOSBinding)
 			require.NoError(t, err)
 
 			client := &ecpTestClient{t: t, username: "alice", password: "secret"}
-			responseXML := client.exchange(ecpTestPAOSRequest(t, request, ecpTestPAOSURL), sp.GetSSOBindingLocation(SOAPBinding))
+			responseXML := client.exchange(ecpTestPAOSRequest(t, request, ecpTestPAOSURL), sp.GetSSOBindingLocation(context.Background(), SOAPBinding))
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromBytes(responseXML))
@@ -486,7 +486,7 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	issuanceMetadata(f.test, issuanceWantAssertionsSigned(nil))
 	issuanceFor(f.test, ServiceProviderIssuance{Sign: SignResponse, SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: dsig.SHA1DigestMethod})
 
-	sp.SignatureMethods, sp.DigestMethods = supportedSignatureMethods, supportedDigestMethods
+	spConfig(sp).SignatureMethods, spConfig(sp).DigestMethods = supportedSignatureMethods, supportedDigestMethods
 
 	issued := e.sso(t)
 
@@ -519,22 +519,22 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	assert.Equal(t, signatureMethod, dsig.RSASHA1SignatureMethod)
 	assert.Equal(t, digestMethod, issuanceSHA1Digest)
 
-	require.NoError(t, sp.validateSignature(message))
+	require.NoError(t, sp.validateSignature(context.Background(), message))
 }
 
 func TestIssuanceLogoutRequestSignatureMethod(t *testing.T) {
 	f := newPropagationFixture(t)
 
 	f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		f.a.MetadataURL.String(): {SignatureMethod: dsig.RSASHA1SignatureMethod},
-		f.b.MetadataURL.String(): {SignatureMethod: dsig.RSASHA512SignatureMethod},
+		spConfig(f.a).MetadataURL.String(): {SignatureMethod: dsig.RSASHA1SignatureMethod},
+		spConfig(f.b).MetadataURL.String(): {SignatureMethod: dsig.RSASHA512SignatureMethod},
 	}}
 
 	location := sentLogoutRequest(t, f.startLogout(t))
 
 	expected := map[string]string{
-		f.a.SloURL.Host: dsig.RSASHA1SignatureMethod,
-		f.b.SloURL.Host: dsig.RSASHA512SignatureMethod,
+		spConfig(f.a).SloURL.Host: dsig.RSASHA1SignatureMethod,
+		spConfig(f.b).SloURL.Host: dsig.RSASHA512SignatureMethod,
 	}
 
 	assert.Equal(t, location.Query().Get("SigAlg"), expected[location.Host])
@@ -546,7 +546,7 @@ func TestIssuanceSigningContextForServiceProvider(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil)
 
-	signingContext, err := test.IDP.signingContextFor(r, test.SP.Metadata())
+	signingContext, err := test.IDP.signingContextFor(r, test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
 	assert.Equal(t, signingContext.GetSignatureMethodIdentifier(), dsig.RSASHA1SignatureMethod)
 	assert.Equal(t, signingContext.GetDigestAlgorithmIdentifier(), issuanceSHA256Digest)
@@ -566,11 +566,11 @@ func TestIssuanceSigningContextForServiceProvider(t *testing.T) {
 		return req.Defaults, nil
 	})
 
-	_, err = test.IDP.signingContextFor(r, test.SP.Metadata())
+	_, err = test.IDP.signingContextFor(r, test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
 	require.Len(t, requests, 1)
 	assert.True(t, requests[0].HTTPRequest == r)
-	assert.Equal(t, requests[0].ServiceProviderMetadata.EntityID, test.SP.MetadataURL.String())
+	assert.Equal(t, requests[0].ServiceProviderMetadata.EntityID, spConfig(&test.SP).MetadataURL.String())
 	assert.True(t, requests[0].SPSSODescriptor == nil && requests[0].ACSEndpoint == nil)
 	assert.True(t, requests[0].AuthnRequest == nil && requests[0].Session == nil)
 }
@@ -593,14 +593,14 @@ func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
 
 	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
 
-	test.SP.SignatureMethods, test.SP.DigestMethods = supportedSignatureMethods, supportedDigestMethods
+	spConfig(&test.SP).SignatureMethods, spConfig(&test.SP).DigestMethods = supportedSignatureMethods, supportedDigestMethods
 
 	return test
 }
 
 func issuanceFor(test *IdentityProviderTest, issuance ServiceProviderIssuance) {
 	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		test.SP.MetadataURL.String(): issuance,
+		spConfig(&test.SP).MetadataURL.String(): issuance,
 	}}
 }
 
@@ -667,7 +667,7 @@ func issuanceSignatures(t *testing.T, sp *ServiceProvider, responseEl *etree.Ele
 
 		encrypted = true
 
-		assertionEl, err = sp.decryptElement(encryptedEl)
+		assertionEl, err = sp.decryptElement(context.Background(), encryptedEl)
 		require.NoError(t, err)
 	}
 
@@ -692,7 +692,7 @@ func issuanceAlgorithms(t *testing.T, signature *etree.Element) (signatureMethod
 func issuanceAccept(t *testing.T, sp *ServiceProvider, responseXML []byte, possibleRequestIDs []string) *Assertion {
 	t.Helper()
 
-	assertion, err := sp.ParseXMLResponse(responseXML, possibleRequestIDs, sp.AcsURL)
+	assertion, err := sp.ParseXMLResponse(context.Background(), responseXML, possibleRequestIDs, spConfig(sp).AcsURL)
 	if invalid, ok := errors.AsType[*InvalidResponseError](err); ok {
 		t.Fatalf("the service provider refused the response: %s", invalid.PrivateErr)
 	}

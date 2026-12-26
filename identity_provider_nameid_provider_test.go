@@ -759,11 +759,11 @@ func withAffiliationResult(test *IdentityProviderTest, get func() (*EntityDescri
 func withSPNameIDFormats(test *IdentityProviderTest, formats ...NameIDFormat) {
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			if serviceProviderID != test.SP.MetadataURL.String() {
+			if serviceProviderID != spConfig(&test.SP).MetadataURL.String() {
 				return nil, os.ErrNotExist
 			}
 
-			metadata := test.SP.Metadata()
+			metadata := test.SP.Metadata(context.Background())
 			metadata.SPSSODescriptors[0].NameIDFormats = formats
 
 			return metadata, nil
@@ -804,7 +804,7 @@ func nameIDTestRequest(test *IdentityProviderTest, policy *NameIDPolicy) *IdpAut
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil),
 		Request:                 AuthnRequest{NameIDPolicy: policy},
-		ServiceProviderMetadata: test.SP.Metadata(),
+		ServiceProviderMetadata: test.SP.Metadata(context.Background()),
 		Now:                     testNow(),
 	}
 }

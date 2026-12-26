@@ -145,7 +145,7 @@ func TestIDPCanHandleRequestWithNewSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest("ThisIsTheRelayState")
+	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
@@ -172,7 +172,7 @@ func TestIDPCanHandleRequestWithExistingSession(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest("ThisIsTheRelayState")
+	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
@@ -199,7 +199,7 @@ func TestIDPCanHandlePostRequestWithExistingSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 
-	authRequest, err := test.SP.MakeAuthenticationRequest(test.SP.GetSSOBindingLocation(HTTPRedirectBinding), HTTPRedirectBinding, HTTPPostBinding)
+	authRequest, err := test.SP.MakeAuthenticationRequest(context.Background(), test.SP.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding), HTTPRedirectBinding, HTTPPostBinding)
 	assert.NoError(t, err)
 	authRequestBuf, err := xml.Marshal(authRequest)
 	assert.NoError(t, err)
@@ -669,7 +669,7 @@ func TestIDPIDPInitiatedNewSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r, _ := http.NewRequest("GET", "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
 	assert.Equal(t, 200, w.Code)
 	assert.Equal(t, "RelayState: ThisIsTheRelayState", w.Body.String())
 }
@@ -688,7 +688,7 @@ func TestIDPIDPInitiatedExistingSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	r, _ := http.NewRequest("GET", "https://idp.example.com/services/sp/whoami", nil)
-	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
+	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "ThisIsTheRelayState"})
 	assert.Equal(t, 200, w.Code)
 	golden.Assert(t, w.Body.String(), t.Name()+"_response")
 }
@@ -768,7 +768,7 @@ func TestIDPRequestedAttributes(t *testing.T) {
 	err := xml.Unmarshal(golden.Get(t, "TestIDPRequestedAttributes_idp_metadata.xml"), &metadata)
 	assert.NoError(t, err)
 
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest("ThisIsTheRelayState")
+	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)
@@ -1020,17 +1020,17 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 
 	test.SPKey = mustParsePrivateKey(golden.Get(t, "sp_key.pem")).(*rsa.PrivateKey)
 	test.SPCertificate = mustParseCertificate(golden.Get(t, "sp_cert.pem"))
-	test.SP = ServiceProvider{
-		Clock:       testClock{},
-		Key:         test.SPKey,
-		Certificate: test.SPCertificate,
-		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
-		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
+	test.SP = ServiceProvider{Store: &ServiceProviderStore{
 		IDPMetadata: &EntityDescriptor{},
-
+	}, Config: &ServiceProviderConfig{
+		Clock:                                  testClock{},
+		Key:                                    test.SPKey,
+		Certificate:                            test.SPCertificate,
+		MetadataURL:                            mustParseURL("https://sp.example.com/saml2/metadata"),
+		AcsURL:                                 mustParseURL("https://sp.example.com/saml2/acs"),
 		SendUnsignedAuthnRequests:              true,
 		IgnoreSigningCertificateValidityPeriod: true,
-	}
+	}}
 
 	test.Certificate = mustParseCertificate(golden.Get(t, "idp_cert.pem"))
 
@@ -1041,8 +1041,8 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 	test.IDP = IdentityProvider{Store: &IdentityProviderStore{
 		ServiceProviderProvider: &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-				if serviceProviderID == test.SP.MetadataURL.String() {
-					return withoutAlgorithms(test.SP.Metadata()), nil
+				if serviceProviderID == spConfig(&test.SP).MetadataURL.String() {
+					return withoutAlgorithms(test.SP.Metadata(context.Background())), nil
 				}
 
 				return nil, os.ErrNotExist
@@ -1071,7 +1071,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		opt.apply(t, &test)
 	}
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 	return &test
 }

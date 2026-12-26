@@ -29,9 +29,9 @@ func TestIDPEncryptsToKeyValueKey(t *testing.T) {
 
 	enforcer := &recordingEnforcer{}
 	test.Config().EncryptionKeyEnforcer = enforcer
-	test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{test.SP.MetadataURL.String()}}
+	test.Config().ElementEncryptionPolicy = DefaultElementEncryptionPolicy{AttributeServiceProviders: []string{spConfig(&test.SP).MetadataURL.String()}}
 
-	spKey := test.SP.Certificate.PublicKey.(*rsa.PublicKey)
+	spKey := spConfig(&test.SP).Certificate.PublicKey.(*rsa.PublicKey)
 
 	body := respond(t, req)
 
@@ -56,7 +56,7 @@ func TestIDPEncryptsToKeyValueKey(t *testing.T) {
 	encryptedID := sent.FindElement("./Subject/EncryptedID")
 	require.NotNil(t, encryptedID)
 	checkKeyValueKeyInfo(t, encryptedID, spKey)
-	assert.Equal(t, test.SP.MetadataURL.String(), encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
+	assert.Equal(t, spConfig(&test.SP).MetadataURL.String(), encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
 
 	encryptedAttributes := sent.FindElements("./AttributeStatement/EncryptedAttribute")
 	require.Len(t, encryptedAttributes, 4)
@@ -64,12 +64,12 @@ func TestIDPEncryptsToKeyValueKey(t *testing.T) {
 
 	for _, encryptedAttribute := range encryptedAttributes {
 		checkKeyValueKeyInfo(t, encryptedAttribute, spKey)
-		assert.Equal(t, test.SP.MetadataURL.String(), encryptedAttribute.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
+		assert.Equal(t, spConfig(&test.SP).MetadataURL.String(), encryptedAttribute.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
 	}
 
 	assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
-	assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 	assert.Equal(t, *req.Assertion.Subject.NameID, *assertion.Subject.NameID)
 	assert.Equal(t, req.Assertion.AttributeStatements, assertion.AttributeStatements)
@@ -82,7 +82,7 @@ func TestIDPEnforcerRefusesKeyValueKey(t *testing.T) {
 		test, req := encryptedPartsRequest(t)
 		useKeyValueMetadata(t, req)
 
-		req.SPSSODescriptor.KeyDescriptors = append(req.SPSSODescriptor.KeyDescriptors, test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors[1])
+		req.SPSSODescriptor.KeyDescriptors = append(req.SPSSODescriptor.KeyDescriptors, test.SP.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors[1])
 
 		enforcer := &recordingEnforcer{err: refusal}
 		test.Config().EncryptionKeyEnforcer = enforcer
@@ -374,9 +374,9 @@ func TestIDPEncryptsPastWhitespaceCertificate(t *testing.T) {
 
 			encryptedKey := req.ResponseEl.FindElement("./EncryptedAssertion/EncryptedData/KeyInfo/EncryptedKey")
 			require.True(t, encryptedKey != nil, "the assertion is not encrypted: %s", body)
-			assert.Equal(t, encryptedKey.FindElement("./KeyInfo/X509Data/X509Certificate").Text(), base64.StdEncoding.EncodeToString(test.SP.Certificate.Raw))
+			assert.Equal(t, encryptedKey.FindElement("./KeyInfo/X509Data/X509Certificate").Text(), base64.StdEncoding.EncodeToString(spConfig(&test.SP).Certificate.Raw))
 
-			_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
 		})
 	}
@@ -385,7 +385,7 @@ func TestIDPEncryptsPastWhitespaceCertificate(t *testing.T) {
 func TestLogoutRequestToParticipantWithKeyValueKey(t *testing.T) {
 	f := newPropagationFixture(t)
 	nameIDTestServiceProviders(f.test, func(metadata *EntityDescriptor) { *metadata = *keyValueMetadata(t, metadata) }, f.a, f.b)
-	f.encryptParticipants(f.a.MetadataURL.String())
+	f.encryptParticipants(spConfig(f.a).MetadataURL.String())
 
 	enforcer := &recordingEnforcer{}
 	f.test.Config().EncryptionKeyEnforcer = enforcer
@@ -395,7 +395,7 @@ func TestLogoutRequestToParticipantWithKeyValueKey(t *testing.T) {
 
 	encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
 	require.NoError(t, err)
-	checkKeyValueKeyInfo(t, encryptedID, f.a.Certificate.PublicKey.(*rsa.PublicKey))
+	checkKeyValueKeyInfo(t, encryptedID, spConfig(f.a).Certificate.PublicKey.(*rsa.PublicKey))
 
 	require.Len(t, enforcer.keys, 1)
 	assert.Nil(t, enforcer.keys[0].Certificate)
@@ -404,7 +404,7 @@ func TestLogoutRequestToParticipantWithKeyValueKey(t *testing.T) {
 func TestNameIDMappingToKeyValueKey(t *testing.T) {
 	f := newNameIDMappingFixture(t)
 	nameIDTestServiceProviders(f.test, func(metadata *EntityDescriptor) {
-		if metadata.EntityID == f.b.MetadataURL.String() {
+		if metadata.EntityID == spConfig(f.b).MetadataURL.String() {
 			*metadata = *keyValueMetadata(t, metadata)
 		}
 	}, f.a, f.b, f.c)
@@ -417,16 +417,16 @@ func TestNameIDMappingToKeyValueKey(t *testing.T) {
 
 	encryptedID := result.Element.FindElement("./EncryptedID")
 	require.NotNil(t, encryptedID)
-	checkKeyValueKeyInfo(t, encryptedID, f.b.Certificate.PublicKey.(*rsa.PublicKey))
-	assert.Equal(t, encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""), f.b.MetadataURL.String())
+	checkKeyValueKeyInfo(t, encryptedID, spConfig(f.b).Certificate.PublicKey.(*rsa.PublicKey))
+	assert.Equal(t, encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""), spConfig(f.b).MetadataURL.String())
 
-	nameID, err := f.b.DecryptNameID(reparse(t, encryptedID))
+	nameID, err := f.b.DecryptNameID(context.Background(), reparse(t, encryptedID))
 	require.NoError(t, err)
 	assert.Equal(t, nameID.Value, "b-alice")
 
 	require.Len(t, enforcer.keys, 1)
 	assert.Nil(t, enforcer.keys[0].Certificate)
-	assert.True(t, f.b.Certificate.PublicKey.(*rsa.PublicKey).Equal(enforcer.keys[0].PublicKey))
+	assert.True(t, spConfig(f.b).Certificate.PublicKey.(*rsa.PublicKey).Equal(enforcer.keys[0].PublicKey))
 
 	enforcer.err = errors.New("this key is not allowed")
 
@@ -450,7 +450,7 @@ func TestQueryAnswerEncryptedToKeyValueKey(t *testing.T) {
 
 	require.True(t, len(enforcer.keys) != 0)
 	assert.Nil(t, enforcer.keys[0].Certificate)
-	assert.True(t, f.test.SP.Certificate.PublicKey.(*rsa.PublicKey).Equal(enforcer.keys[0].PublicKey))
+	assert.True(t, spConfig(&f.test.SP).Certificate.PublicKey.(*rsa.PublicKey).Equal(enforcer.keys[0].PublicKey))
 
 	enforcer.err = errors.New("this key is not allowed")
 	response = f.queryAttributes(t, f.attributeQuery())

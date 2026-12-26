@@ -77,7 +77,7 @@ func TestCurrentMetadata(t *testing.T) {
 
 func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 	expire := func(test *IdentityProviderTest) {
-		metadata := test.SP.Metadata()
+		metadata := test.SP.Metadata(context.Background())
 		expired := testNow().Add(-defaultMaxClockSkew)
 		metadata.ValidUntil = RelaxedTime{Time: expired}
 		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
@@ -89,7 +89,7 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 		test := signatureTestIDP(t)
 		expire(test)
 		u := signedRedirectURL(t, test)
-		assert.Contains(t, errorText(validateURL(t, test, u.String())), "cannot handle request from unknown service provider "+test.SP.MetadataURL.String())
+		assert.Contains(t, errorText(validateURL(t, test, u.String())), "cannot handle request from unknown service provider "+spConfig(&test.SP).MetadataURL.String())
 	})
 
 	t.Run("idp-initiated", func(t *testing.T) {
@@ -102,7 +102,7 @@ func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/idp-initiated", nil)
-		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String()})
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 		assert.Equal(t, w.Code, http.StatusNotFound)
 	})
 

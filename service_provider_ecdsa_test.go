@@ -27,23 +27,25 @@ import (
 func TestSPSignsRedirectRequestWithECDSA(t *testing.T) {
 	for _, tc := range ecdsaTestCurves {
 		for name, wrap := range map[string]func(*ecdsa.PrivateKey) ServiceProvider{
-			"key": func(key *ecdsa.PrivateKey) ServiceProvider { return ServiceProvider{Clock: testClock{}, Key: key} },
+			"key": func(key *ecdsa.PrivateKey) ServiceProvider {
+				return ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: key}}
+			},
 			"opaque signer": func(key *ecdsa.PrivateKey) ServiceProvider {
-				return ServiceProvider{Clock: testClock{}, Key: opaqueSigner{key}}
+				return ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: opaqueSigner{key}}}
 			},
 		} {
 			t.Run(tc.name+"/"+name, func(t *testing.T) {
 				test := NewServiceProviderTest(t)
 				key, cert := newECDSATestKey(t, tc.curve)
 				s := wrap(key)
-				s.Certificate = cert
-				s.MetadataURL = mustParseURL("https://15661444.ngrok.io/saml2/metadata")
-				s.AcsURL = mustParseURL("https://15661444.ngrok.io/saml2/acs")
-				s.IDPMetadata = &EntityDescriptor{}
-				s.SignatureMethod = tc.method
-				require.NoError(t, xml.Unmarshal(test.IDPMetadata, s.IDPMetadata))
+				spConfig(&s).Certificate = cert
+				spConfig(&s).MetadataURL = mustParseURL("https://15661444.ngrok.io/saml2/metadata")
+				spConfig(&s).AcsURL = mustParseURL("https://15661444.ngrok.io/saml2/acs")
+				spStore(&s).IDPMetadata = &EntityDescriptor{}
+				spConfig(&s).SignatureMethod = tc.method
+				require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&s).IDPMetadata))
 
-				redirectURL, err := s.MakeRedirectAuthenticationRequest("relayState")
+				redirectURL, err := s.MakeRedirectAuthenticationRequest(context.Background(), "relayState")
 				require.NoError(t, err)
 				assert.Equal(t, tc.method, redirectURL.Query().Get("SigAlg"))
 
@@ -71,16 +73,16 @@ func TestGetSigningContextChecksKeyType(t *testing.T) {
 		sp   ServiceProvider
 		err  string
 	}{
-		{"ecdsa key with rsa method", ServiceProvider{Clock: testClock{}, Key: ecdsaKey, Certificate: ecdsaCert, SignatureMethod: dsig.RSASHA256SignatureMethod}, "requires an RSA key"},
-		{"rsa key with ecdsa method", ServiceProvider{Clock: testClock{}, Key: test.Key, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, "requires an ECDSA key"},
-		{"opaque rsa signer with ecdsa method", ServiceProvider{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, "requires an ECDSA key"},
-		{"no key", ServiceProvider{Clock: testClock{}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, "ServiceProvider.Key is not set"},
-		{"opaque rsa signer", ServiceProvider{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}, ""},
-		{"opaque ecdsa signer", ServiceProvider{Clock: testClock{}, Key: opaqueSigner{ecdsaKey}, Certificate: ecdsaCert, SignatureMethod: dsig.ECDSASHA256SignatureMethod}, ""},
+		{"ecdsa key with rsa method", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: ecdsaKey, Certificate: ecdsaCert, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "requires an RSA key"},
+		{"rsa key with ecdsa method", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: test.Key, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, "requires an ECDSA key"},
+		{"opaque rsa signer with ecdsa method", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, "requires an ECDSA key"},
+		{"no key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, "ServiceProviderConfig.Key is not set"},
+		{"opaque rsa signer", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: opaqueSigner{test.Key}, Certificate: test.Certificate, SignatureMethod: dsig.RSASHA256SignatureMethod}}, ""},
+		{"opaque ecdsa signer", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, Key: opaqueSigner{ecdsaKey}, Certificate: ecdsaCert, SignatureMethod: dsig.ECDSASHA256SignatureMethod}}, ""},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := GetSigningContext(&tc.sp)
+			_, err := GetSigningContext(context.Background(), &tc.sp)
 			if tc.err == "" {
 				assert.NoError(t, err)
 				return
@@ -97,37 +99,37 @@ func TestSPMetadataAdvertisesEncryptionOnlyForRSACertificate(t *testing.T) {
 	_, isRSA := test.Certificate.PublicKey.(*rsa.PublicKey)
 	require.True(t, isRSA)
 
-	s := ServiceProvider{
+	s := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
 		Certificate:     ecdsaCert,
 		MetadataURL:     mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:          mustParseURL("https://sp.example.com/saml2/acs"),
 		SignatureMethod: dsig.ECDSASHA256SignatureMethod,
-	}
-	descriptors := s.Metadata().SPSSODescriptors[0].KeyDescriptors
+	}}
+	descriptors := s.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, []string{"signing"}, keyDescriptorUses(descriptors))
 
-	s.SignatureMethod = ""
-	s.SendUnsignedAuthnRequests = true
-	descriptors = s.Metadata().SPSSODescriptors[0].KeyDescriptors
+	spConfig(&s).SignatureMethod = ""
+	spConfig(&s).SendUnsignedAuthnRequests = true
+	descriptors = s.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, []string{}, keyDescriptorUses(descriptors))
 
-	s.Key, s.Certificate = test.Key, test.Certificate
-	descriptors = s.Metadata().SPSSODescriptors[0].KeyDescriptors
+	spConfig(&s).Key, spConfig(&s).Certificate = test.Key, test.Certificate
+	descriptors = s.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors
 	assert.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
 }
 
 func TestIDPSendsPlaintextAssertionToSPWithECDSACertificate(t *testing.T) {
 	key, ecdsaCert := newECDSATestKey(t, elliptic.P256())
-	s := ServiceProvider{
+	s := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{
 		Clock:           testClock{},
 		Key:             key,
 		Certificate:     ecdsaCert,
 		MetadataURL:     mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:          mustParseURL("https://sp.example.com/saml2/acs"),
 		SignatureMethod: dsig.ECDSASHA256SignatureMethod,
-	}
-	metadata := s.Metadata()
+	}}
+	metadata := s.Metadata(context.Background())
 
 	test := NewIdentityProviderTest(t, applyKey)
 	req := IdpAuthnRequest{IDP: &test.IDP, ServiceProviderMetadata: metadata, SPSSODescriptor: &metadata.SPSSODescriptors[0]}

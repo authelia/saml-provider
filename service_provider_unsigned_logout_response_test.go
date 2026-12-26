@@ -39,8 +39,8 @@ func TestServiceProviderAllowUnsignedLogoutResponse(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLogoutResponseFixture(t)
-			f.sp.AllowUnsignedLogoutResponse = tc.allow
-			f.setMessageInResponseTo(t, f.sp.SloURL.String(), ` InResponseTo="`+tc.inResponseTo+`"`)
+			spConfig(&f.sp).AllowUnsignedLogoutResponse = tc.allow
+			f.setMessageInResponseTo(t, spConfig(&f.sp).SloURL.String(), ` InResponseTo="`+tc.inResponseTo+`"`)
 
 			err := f.sp.ValidateLogoutResponseRequest(tc.have(t, f), []string{"id-request"})
 			if tc.expected != nil {

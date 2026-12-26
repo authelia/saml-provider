@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -29,12 +30,12 @@ type IdentityProviderMetadataProvider interface {
 // returns ErrIDPMetadataExpired if the metadata itself has expired or no IDPSSODescriptor is left (SAMLMeta §2.3.2,
 // §2.4.1 and §4.3.1). A validUntil has passed once it is MaxClockSkew ago. With AllowExpiredIDPMetadata the metadata
 // is returned as it is. It must not be changed.
-func (sp *ServiceProvider) CurrentIDPMetadata() (*EntityDescriptor, error) {
-	metadata := sp.IDPMetadata
+func (sp *ServiceProvider) CurrentIDPMetadata(ctx context.Context) (*EntityDescriptor, error) {
+	metadata := sp.metadata
 
-	if sp.IDPMetadataProvider != nil {
+	if metadata == nil {
 		var err error
-		if metadata, err = sp.IDPMetadataProvider.IdentityProviderMetadata(); err != nil {
+		if metadata, err = sp.Store.GetIdentityProviderMetadata(ctx); err != nil {
 			return nil, fmt.Errorf("cannot get the metadata of the identity provider: %w", err)
 		}
 	}
@@ -43,11 +44,11 @@ func (sp *ServiceProvider) CurrentIDPMetadata() (*EntityDescriptor, error) {
 		return nil, errNoIDPMetadata
 	}
 
-	if sp.AllowExpiredIDPMetadata {
+	if sp.Config.GetAllowExpiredIDPMetadata(ctx) {
 		return metadata, nil
 	}
 
-	return currentIdentityProvider(metadata, sp.clockSkew(), sp.now())
+	return currentIdentityProvider(metadata, sp.clockSkew(ctx), sp.now(ctx))
 }
 
 // withCurrentIDPMetadata returns a copy of the service provider whose IDPMetadata is what CurrentIDPMetadata returns
@@ -55,21 +56,13 @@ func (sp *ServiceProvider) CurrentIDPMetadata() (*EntityDescriptor, error) {
 // in between can't have it verify a signature with the key of one identity provider and then compare the Issuer with
 // another (the Issuer says who issued the message, SAMLCore §2.2.5). The copy still checks the expiry of the metadata
 // at each use, so that an answer received after the metadata expired is refused (SAMLMeta §4.3.2).
-func (sp *ServiceProvider) withCurrentIDPMetadata() (*ServiceProvider, error) {
-	metadata, err := sp.CurrentIDPMetadata()
+func (sp *ServiceProvider) withCurrentIDPMetadata(ctx context.Context) (*ServiceProvider, error) {
+	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// The default store is made on first use, so it is made here, as one made by the copy would be lost with it.
-	store := sp.replayStore()
-
-	current := *sp
-	current.ReplayStore = store
-	current.IDPMetadata = metadata
-	current.IDPMetadataProvider = nil
-
-	return &current, nil
+	return &ServiceProvider{Store: sp.Store, Config: sp.Config, metadata: metadata}, nil
 }
 
 // errNoIDPEndpoint returns the error for a message that the metadata of the identity provider has no endpoint for.
@@ -80,8 +73,8 @@ func errNoIDPEndpoint(service, binding string) error {
 
 // noIDPEndpoint is errNoIDPEndpoint for an endpoint that a user is sent to, or an error that wraps ErrInsecureEndpoint
 // if there is one that is only not used because it is insecure.
-func (sp *ServiceProvider) noIDPEndpoint(service, binding string) error {
-	for _, descriptor := range sp.IDPMetadata.IDPSSODescriptors {
+func (sp *ServiceProvider) noIDPEndpoint(ctx context.Context, service, binding string) error {
+	for _, descriptor := range sp.metadata.IDPSSODescriptors {
 		endpoints := descriptor.SingleSignOnServices
 		if service == "SingleLogoutService" {
 			endpoints = descriptor.SingleLogoutServices
@@ -92,11 +85,11 @@ func (sp *ServiceProvider) noIDPEndpoint(service, binding string) error {
 				continue
 			}
 
-			if err := sp.checkIDPEndpoint(endpoint.Location); err != nil {
+			if err := sp.checkIDPEndpoint(ctx, endpoint.Location); err != nil {
 				return err
 			}
 
-			if err := sp.checkIDPEndpoint(endpointResponseLocation(endpoint)); err != nil {
+			if err := sp.checkIDPEndpoint(ctx, endpointResponseLocation(endpoint)); err != nil {
 				return err
 			}
 		}
@@ -108,8 +101,8 @@ func (sp *ServiceProvider) noIDPEndpoint(service, binding string) error {
 // checkIDPEndpoint returns an error that wraps ErrInsecureEndpoint unless location, which a user is sent to, is an
 // absolute https URL, an http URL that is on a loopback host or that AllowInsecureIdentityProviderEndpoints allows, or
 // empty, as it is for a message that is not sent to an endpoint of the metadata.
-func (sp *ServiceProvider) checkIDPEndpoint(location string) error {
-	if location == "" || isSecureEndpointLocation(location) || sp.AllowInsecureIdentityProviderEndpoints && endpointScheme(location) == "http" {
+func (sp *ServiceProvider) checkIDPEndpoint(ctx context.Context, location string) error {
+	if location == "" || isSecureEndpointLocation(location) || sp.Config.GetAllowInsecureIdentityProviderEndpoints(ctx) && endpointScheme(location) == "http" {
 		return nil
 	}
 

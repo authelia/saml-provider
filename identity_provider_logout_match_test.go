@@ -22,7 +22,7 @@ func TestIdpLogoutRequestMatchesSession(t *testing.T) {
 	)
 
 	test := NewIdentityProviderTest(t)
-	sp := test.SP.Metadata()
+	sp := test.SP.Metadata(context.Background())
 	idpEntityID := test.IDP.Metadata(context.Background()).EntityID
 
 	full := func(format string) *NameID {
@@ -126,7 +126,7 @@ func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 	idp := *cloneIDP(&test.IDP)
 	session := &Session{NameID: "alice@example.com", NameIDFormat: string(TransientNameIDFormat)}
 
-	req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: test.SP.Metadata(), Request: LogoutRequest{NameID: &NameID{Value: "alice@example.com"}}}
+	req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: test.SP.Metadata(context.Background()), Request: LogoutRequest{NameID: &NameID{Value: "alice@example.com"}}}
 	require.True(t, req.MatchesSession(nil, nil) != nil)
 
 	req = &IdpLogoutRequest{IDP: &idp, Request: LogoutRequest{NameID: &NameID{SPNameQualifier: "https://sp.example.com", Value: "alice@example.com"}}}
@@ -144,7 +144,7 @@ func TestIdpLogoutRequestMatchesSessionNilPreconditions(t *testing.T) {
 
 func TestIdpLogoutRequestMatchesParticipantNameID(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	sp := test.SP.Metadata()
+	sp := test.SP.Metadata(context.Background())
 	idpEntityID := test.IDP.Metadata(context.Background()).EntityID
 
 	asserted := NameID{Format: string(TransientNameIDFormat), NameQualifier: idpEntityID, SPNameQualifier: sp.EntityID, Value: "abc"}

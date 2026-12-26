@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,7 +24,7 @@ func TestResumeFormValues(t *testing.T) {
 		},
 	}
 
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest("ThisIsTheRelayState")
+	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	require.NoError(t, err)
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)

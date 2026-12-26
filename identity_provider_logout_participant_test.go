@@ -17,7 +17,7 @@ import (
 
 func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 	test := NewIdentityProviderTest(t)
-	sp := test.SP.Metadata()
+	sp := test.SP.Metadata(context.Background())
 	idpEntityID := test.IDP.Metadata(context.Background()).EntityID
 
 	const other = "https://other-sp.example.com"
@@ -109,7 +109,7 @@ func TestServeSLONonParticipantDoesNotEndSession(t *testing.T) {
 	assert.Equal(t, response.InResponseTo, id)
 	assert.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 	assert.Nil(t, response.Status.StatusCode.StatusCode)
-	assert.NoError(t, c.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.NoError(t, c.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 
 	assert.Len(t, f.provider.terminated, 0)
 	assert.NotContains(t, f.provider.calls, "participants session-one")
@@ -164,18 +164,18 @@ func newParticipantCheckFixture(t *testing.T, f *propagationFixture) *ServicePro
 	f.session.NameID, f.session.NameIDFormat = "alice@example.com", string(EmailAddressNameIDFormat)
 	useSessionProvider(&f.test.IDP, matchingLogoutSessionProvider{f.provider})
 
-	c := *f.b
-	c.MetadataURL = mustParseURL("https://sp-c.example.com/saml2/metadata")
-	c.AcsURL = mustParseURL("https://sp-c.example.com/saml2/acs")
-	c.SloURL = mustParseURL("https://sp-c.example.com/saml2/slo")
-	c.LogoutBindings = []string{HTTPRedirectBinding}
-	c.Key, c.Certificate = propagationServiceProviderKey(t)
+	c := *cloneSP(f.b)
+	spConfig(&c).MetadataURL = mustParseURL("https://sp-c.example.com/saml2/metadata")
+	spConfig(&c).AcsURL = mustParseURL("https://sp-c.example.com/saml2/acs")
+	spConfig(&c).SloURL = mustParseURL("https://sp-c.example.com/saml2/slo")
+	spConfig(&c).LogoutBindings = []string{HTTPRedirectBinding}
+	spConfig(&c).Key, spConfig(&c).Certificate = propagationServiceProviderKey(t)
 
 	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range []*ServiceProvider{f.a, f.b, &c} {
-				if serviceProviderID == sp.MetadataURL.String() {
-					return sp.Metadata(), nil
+				if serviceProviderID == spConfig(sp).MetadataURL.String() {
+					return sp.Metadata(context.Background()), nil
 				}
 			}
 
@@ -191,7 +191,7 @@ func (f *propagationFixture) sessionEmailNameID(sp *ServiceProvider) func(*Logou
 		req.NameID = &NameID{
 			Format:          string(EmailAddressNameIDFormat),
 			NameQualifier:   f.test.IDP.Metadata(context.Background()).EntityID,
-			SPNameQualifier: sp.MetadataURL.String(),
+			SPNameQualifier: spConfig(sp).MetadataURL.String(),
 			Value:           f.session.NameID,
 		}
 		req.SessionIndexes = []SessionIndex{{Value: f.session.Index}}

@@ -31,7 +31,7 @@ func TestMessageObserverSeesTheAuthnRequestAndTheResponse(t *testing.T) {
 	f.test.Config().MessageObserver = recorder
 	f.provider.GetSessionFunc = func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return f.session }
 
-	request, err := f.a.MakeAuthenticationRequest(messageTraceSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := f.a.MakeAuthenticationRequest(context.Background(), messageTraceSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -53,7 +53,7 @@ func TestMessageObserverSeesTheAuthnRequestAndTheResponse(t *testing.T) {
 	received, sent := traces[0], traces[1]
 	assert.Equal(t, received.Direction, MessageReceived)
 	assert.Equal(t, received.Binding, HTTPPostBinding)
-	assert.Equal(t, received.ServiceProvider, f.a.MetadataURL.String())
+	assert.Equal(t, received.ServiceProvider, spConfig(f.a).MetadataURL.String())
 	assert.Equal(t, received.Name, "AuthnRequest")
 	assert.Equal(t, received.ID, request.ID)
 	assert.Equal(t, received.InResponseTo, "")
@@ -62,7 +62,7 @@ func TestMessageObserverSeesTheAuthnRequestAndTheResponse(t *testing.T) {
 
 	assert.Equal(t, sent.Direction, MessageSent)
 	assert.Equal(t, sent.Binding, HTTPPostBinding)
-	assert.Equal(t, sent.ServiceProvider, f.a.MetadataURL.String())
+	assert.Equal(t, sent.ServiceProvider, spConfig(f.a).MetadataURL.String())
 	assert.Equal(t, sent.Name, "Response")
 	assert.Equal(t, sent.InResponseTo, request.ID)
 	assert.Equal(t, string(sent.XML), formMessage(t, w.Body.Bytes(), "SAMLResponse"))
@@ -76,7 +76,7 @@ func TestMessageObserverSeesTheAuthnRequestAndTheResponse(t *testing.T) {
 	assert.NotContains(t, string(sent.Assertion), "SignatureValue")
 
 	posted, _ := postedResponse(t, w.Body.String())
-	decrypted, err := xmlenc.Decrypt(f.a.Key, posted.FindElement("//EncryptedAssertion/EncryptedData"))
+	decrypted, err := xmlenc.Decrypt(spConfig(f.a).Key, posted.FindElement("//EncryptedAssertion/EncryptedData"))
 	require.NoError(t, err)
 
 	var delivered Assertion
@@ -102,26 +102,26 @@ func TestMessageObserverSeesLogoutMessagesBothWaysOnTheFrontChannel(t *testing.T
 
 	assert.Equal(t, traces[0].Direction, MessageReceived)
 	assert.Equal(t, traces[0].Binding, HTTPRedirectBinding)
-	assert.Equal(t, traces[0].ServiceProvider, f.a.MetadataURL.String())
+	assert.Equal(t, traces[0].ServiceProvider, spConfig(f.a).MetadataURL.String())
 	assert.Equal(t, traces[0].Name, "LogoutRequest")
 	assert.Equal(t, traces[0].ID, id)
 
 	assert.Equal(t, traces[1].Direction, MessageSent)
 	assert.Equal(t, traces[1].Binding, HTTPRedirectBinding)
-	assert.Equal(t, traces[1].ServiceProvider, f.b.MetadataURL.String())
+	assert.Equal(t, traces[1].ServiceProvider, spConfig(f.b).MetadataURL.String())
 	assert.Equal(t, traces[1].Name, "LogoutRequest")
 	assert.Equal(t, string(traces[1].XML), inflatedQueryMessage(t, toB, "SAMLRequest"))
 
 	assert.Equal(t, traces[2].Direction, MessageReceived)
 	assert.Equal(t, traces[2].Binding, HTTPRedirectBinding)
-	assert.Equal(t, traces[2].ServiceProvider, f.b.MetadataURL.String())
+	assert.Equal(t, traces[2].ServiceProvider, spConfig(f.b).MetadataURL.String())
 	assert.Equal(t, traces[2].Name, "LogoutResponse")
 	assert.Equal(t, traces[2].InResponseTo, traces[1].ID)
 	assert.Equal(t, string(traces[2].XML), inflatedQueryMessage(t, fromB.URL, "SAMLResponse"))
 
 	assert.Equal(t, traces[3].Direction, MessageSent)
 	assert.Equal(t, traces[3].Binding, HTTPRedirectBinding)
-	assert.Equal(t, traces[3].ServiceProvider, f.a.MetadataURL.String())
+	assert.Equal(t, traces[3].ServiceProvider, spConfig(f.a).MetadataURL.String())
 	assert.Equal(t, traces[3].Name, "LogoutResponse")
 	assert.Equal(t, traces[3].InResponseTo, id)
 	assert.Equal(t, string(traces[3].XML), inflatedQueryMessage(t, toA, "SAMLResponse"))
@@ -140,8 +140,8 @@ func TestMessageObserverSeesLogoutMessagesBothWaysOverSOAP(t *testing.T) {
 
 	traces := recorder.all()
 	require.Len(t, traces, 2)
-	assert.Equal(t, []any{traces[0].Direction, traces[0].Binding, traces[0].Name, traces[0].ServiceProvider}, []any{MessageReceived, SOAPBinding, "LogoutRequest", f.a.MetadataURL.String()})
-	assert.Equal(t, []any{traces[1].Direction, traces[1].Binding, traces[1].Name, traces[1].ServiceProvider}, []any{MessageSent, SOAPBinding, "LogoutResponse", f.a.MetadataURL.String()})
+	assert.Equal(t, []any{traces[0].Direction, traces[0].Binding, traces[0].Name, traces[0].ServiceProvider}, []any{MessageReceived, SOAPBinding, "LogoutRequest", spConfig(f.a).MetadataURL.String()})
+	assert.Equal(t, []any{traces[1].Direction, traces[1].Binding, traces[1].Name, traces[1].ServiceProvider}, []any{MessageSent, SOAPBinding, "LogoutResponse", spConfig(f.a).MetadataURL.String()})
 	assert.Equal(t, traces[1].InResponseTo, traces[0].ID)
 
 	recorder.reset()
@@ -152,9 +152,9 @@ func TestMessageObserverSeesLogoutMessagesBothWaysOverSOAP(t *testing.T) {
 
 	traces = recorder.all()
 	require.Len(t, traces, 2)
-	assert.Equal(t, []any{traces[0].Direction, traces[0].Binding, traces[0].Name, traces[0].ServiceProvider}, []any{MessageSent, SOAPBinding, "LogoutRequest", f.b.MetadataURL.String()})
+	assert.Equal(t, []any{traces[0].Direction, traces[0].Binding, traces[0].Name, traces[0].ServiceProvider}, []any{MessageSent, SOAPBinding, "LogoutRequest", spConfig(f.b).MetadataURL.String()})
 	assert.Equal(t, traces[0].ID, received[0].Request.ID)
-	assert.Equal(t, []any{traces[1].Direction, traces[1].Binding, traces[1].Name, traces[1].ServiceProvider}, []any{MessageReceived, SOAPBinding, "LogoutResponse", f.b.MetadataURL.String()})
+	assert.Equal(t, []any{traces[1].Direction, traces[1].Binding, traces[1].Name, traces[1].ServiceProvider}, []any{MessageReceived, SOAPBinding, "LogoutResponse", spConfig(f.b).MetadataURL.String()})
 	assert.Equal(t, traces[1].InResponseTo, traces[0].ID)
 }
 

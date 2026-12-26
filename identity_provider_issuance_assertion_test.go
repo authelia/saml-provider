@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/x509/pkix"
 	"net/http"
 	"net/http/httptest"
@@ -103,7 +104,7 @@ func TestIssuanceSignatureKeyNameForOtherMessages(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil)
 
-	signingContext, err := test.IDP.signingContextFor(r, test.SP.Metadata())
+	signingContext, err := test.IDP.signingContextFor(r, test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
 	assert.Equal(t, signingContext.KeyName, issuanceKeyID)
 
@@ -145,7 +146,7 @@ func TestIssuanceSignatureKeyNameRefusesWhatCannotBeSent(t *testing.T) {
 
 			r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil)
 
-			_, err := test.IDP.signingContextFor(r, test.SP.Metadata())
+			_, err := test.IDP.signingContextFor(r, test.SP.Metadata(context.Background()))
 			assert.Error(t, err)
 		})
 	}
@@ -156,13 +157,13 @@ func TestDefaultIssuancePolicyCopiesOneTimeUseAndKeyName(t *testing.T) {
 	test.Config().SigningKeys[0].ID = issuanceKeyID
 
 	issuance, err := DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		test.SP.MetadataURL.String(): {IncludeOneTimeUse: true, SignatureKeyName: SignatureKeyNameCertificateSubject},
-	}}.Issuance(t.Context(), IssuanceRequest{ServiceProviderMetadata: test.SP.Metadata()})
+		spConfig(&test.SP).MetadataURL.String(): {IncludeOneTimeUse: true, SignatureKeyName: SignatureKeyNameCertificateSubject},
+	}}.Issuance(t.Context(), IssuanceRequest{ServiceProviderMetadata: test.SP.Metadata(context.Background())})
 	require.NoError(t, err)
 	assert.True(t, issuance.IncludeOneTimeUse)
 	assert.Equal(t, issuance.SignatureKeyName, SignatureKeyNameCertificateSubject)
 
-	issuance, err = DefaultIssuancePolicy{}.Issuance(t.Context(), IssuanceRequest{ServiceProviderMetadata: test.SP.Metadata()})
+	issuance, err = DefaultIssuancePolicy{}.Issuance(t.Context(), IssuanceRequest{ServiceProviderMetadata: test.SP.Metadata(context.Background())})
 	require.NoError(t, err)
 	assert.False(t, issuance.IncludeOneTimeUse)
 	assert.Equal(t, issuance.SignatureKeyName, NoSignatureKeyName)

@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/elliptic"
 	"testing"
 
@@ -47,9 +48,9 @@ func TestServiceProviderMetadataListsAlgorithms(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			sp := NewIdentityProviderTest(t, applyKey).SP
-			sp.SignatureMethods, sp.DigestMethods = tc.have, tc.digests
+			spConfig(&sp).SignatureMethods, spConfig(&sp).DigestMethods = tc.have, tc.digests
 
-			assert.Equal(t, tc.expected, sp.Metadata().Extensions)
+			assert.Equal(t, tc.expected, sp.Metadata(context.Background()).Extensions)
 		})
 	}
 }
@@ -116,16 +117,16 @@ func TestServiceProviderNegotiatesAlgorithms(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			sp := NewIdentityProviderTest(t, applyKey).SP
-			sp.SendUnsignedAuthnRequests = false
-			sp.SignatureMethod = tc.signatureMethod
-			sp.IDPMetadata.Extensions = tc.entity
-			sp.IDPMetadata.IDPSSODescriptors[0].Extensions = tc.role
+			spConfig(&sp).SendUnsignedAuthnRequests = false
+			spConfig(&sp).SignatureMethod = tc.signatureMethod
+			spStore(&sp).IDPMetadata.Extensions = tc.entity
+			spStore(&sp).IDPMetadata.IDPSSODescriptors[0].Extensions = tc.role
 
 			if tc.ecdsa {
-				sp.Key, sp.Certificate = ecdsaKey, ecdsaCert
+				spConfig(&sp).Key, spConfig(&sp).Certificate = ecdsaKey, ecdsaCert
 			}
 
-			request, err := sp.MakeAuthenticationRequest("https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
 			require.NoError(t, err)
 			require.NotNil(t, request.Signature)
 			assert.Equal(t, tc.expected, request.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
@@ -162,9 +163,9 @@ func TestServiceProviderNegotiatesAlgorithmsOfDestinationRole(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			sp := NewIdentityProviderTest(t, applyKey).SP
-			sp.SendUnsignedAuthnRequests = false
-			sp.IDPMetadata = &EntityDescriptor{
-				EntityID: sp.IDPMetadata.EntityID,
+			spConfig(&sp).SendUnsignedAuthnRequests = false
+			spStore(&sp).IDPMetadata = &EntityDescriptor{
+				EntityID: spStore(&sp).IDPMetadata.EntityID,
 				IDPSSODescriptors: []IDPSSODescriptor{
 					{
 						SSODescriptor: SSODescriptor{RoleDescriptor: lists(dsig.RSASHA512SignatureMethod)},
@@ -200,7 +201,7 @@ func TestServiceProviderNegotiatesAlgorithmsOfDestinationRole(t *testing.T) {
 				}},
 			}
 
-			signingContext, err := sp.signingContextOf(tc.have, tc.message)
+			signingContext, err := sp.signingContextOf(context.Background(), tc.have, tc.message)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, signingContext.GetSignatureMethodIdentifier())
 
@@ -208,7 +209,7 @@ func TestServiceProviderNegotiatesAlgorithmsOfDestinationRole(t *testing.T) {
 				return
 			}
 
-			request, err := sp.MakeAuthenticationRequest(tc.have, HTTPPostBinding, HTTPPostBinding)
+			request, err := sp.MakeAuthenticationRequest(context.Background(), tc.have, HTTPPostBinding, HTTPPostBinding)
 			require.NoError(t, err)
 			require.NotNil(t, request.Signature)
 			assert.Equal(t, tc.expected, request.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))

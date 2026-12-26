@@ -71,19 +71,19 @@ func TestIDPUsesEncryptionMethodsOfKeyItEncryptsTo(t *testing.T) {
 
 func TestSPOfThisLibraryReceivesAndDecryptsGCM(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.SPKey,
 		Certificate: test.SPCertificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-	}
-	metadata := sp.Metadata()
+	}}
+	metadata := sp.Metadata(context.Background())
 
 	el := encryptedAssertionFor(t, test, metadata.SPSSODescriptors[0].KeyDescriptors)
 	assert.Equal(t, aes128GCM, el.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
-	assertion, err := sp.decryptElement(el)
+	assertion, err := sp.decryptElement(context.Background(), el)
 	require.NoError(t, err)
 	assert.Equal(t, sessionFor, assertion.FindElement("./Subject/NameID").Text())
 }

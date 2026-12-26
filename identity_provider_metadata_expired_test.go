@@ -23,10 +23,10 @@ func TestIDPServiceProviderMetadataExpired(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/sso", nil)
 
-	_, err := test.IDP.serviceProvider(r, test.SP.MetadataURL.String())
+	_, err := test.IDP.serviceProvider(r, spConfig(&test.SP).MetadataURL.String())
 	assert.ErrorIs(t, err, os.ErrNotExist)
 	assert.ErrorIs(t, err, ErrServiceProviderMetadataExpired)
-	assert.ErrorContains(t, err, test.SP.MetadataURL.String())
+	assert.ErrorContains(t, err, spConfig(&test.SP).MetadataURL.String())
 
 	_, err = test.IDP.serviceProvider(r, "https://unknown.example.com")
 	assert.ErrorIs(t, err, os.ErrNotExist)
@@ -90,7 +90,7 @@ func TestIDPExpiredMetadataIsTheCauseOfAnUnknownServiceProvider(t *testing.T) {
 			test := signatureTestIDP(t)
 			test.Store().ServiceProviderProvider = expiredMetadataProvider(test)
 
-			err := call(t, test, test.SP.MetadataURL.String())
+			err := call(t, test, spConfig(&test.SP).MetadataURL.String())
 			assert.ErrorIs(t, err, ErrUnknownServiceProvider)
 			assert.ErrorIs(t, err, ErrServiceProviderMetadataExpired)
 
@@ -98,7 +98,7 @@ func TestIDPExpiredMetadataIsTheCauseOfAnUnknownServiceProvider(t *testing.T) {
 				GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return nil, os.ErrNotExist },
 			}
 
-			err = call(t, test, test.SP.MetadataURL.String())
+			err = call(t, test, spConfig(&test.SP).MetadataURL.String())
 			assert.ErrorIs(t, err, ErrUnknownServiceProvider)
 			assert.NotErrorIs(t, err, ErrServiceProviderMetadataExpired)
 		})
@@ -109,7 +109,7 @@ func TestIDPNameIDMappingTargetWithExpiredMetadata(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Store().ServiceProviderProvider = expiredMetadataProvider(test)
 
-	target := test.SP.MetadataURL.String()
+	target := spConfig(&test.SP).MetadataURL.String()
 	req := &IdpNameIDMappingRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/nameid-mapping", nil),
@@ -125,7 +125,7 @@ func TestIDPNameIDMappingTargetWithExpiredMetadata(t *testing.T) {
 func expiredMetadataProvider(test *IdentityProviderTest) *mockServiceProviderProvider {
 	return &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			metadata := test.SP.Metadata()
+			metadata := test.SP.Metadata(context.Background())
 			if serviceProviderID != metadata.EntityID {
 				return nil, os.ErrNotExist
 			}

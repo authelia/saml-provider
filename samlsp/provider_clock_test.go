@@ -21,14 +21,14 @@ func TestOptionsClockAndMaxIssueDelayReachEveryPart(t *testing.T) {
 	middleware, err := New(Options{
 		URL:           mustParseURL("https://sp.example.org/"),
 		Key:           test.JWTKey,
-		IDPMetadata:   test.Middleware.ServiceProvider.IDPMetadata,
+		IDPMetadata:   test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata,
 		Clock:         saml.FixedClock(now),
 		MaxIssueDelay: 10 * time.Minute,
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, saml.Clock(saml.FixedClock(now)), middleware.ServiceProvider.Clock)
-	assert.Equal(t, 10*time.Minute, middleware.ServiceProvider.MaxIssueDelay)
+	assert.Equal(t, saml.Clock(saml.FixedClock(now)), middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).Clock)
+	assert.Equal(t, 10*time.Minute, middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).MaxIssueDelay)
 
 	tracker := middleware.RequestTracker.(CookieRequestTracker)
 	assert.Equal(t, 10*time.Minute, tracker.MaxAge)

@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/sha256"
 	"encoding/base64"
@@ -61,7 +62,7 @@ func TestRelayStateWithSemicolonIsReturnedExactly(t *testing.T) {
 
 	signed := "SAMLRequest=" + url.QueryEscape(r.URL.Query().Get("SAMLRequest")) + "&RelayState=one;two+three%2B&SigAlg=" + url.QueryEscape(dsig.RSASHA256SignatureMethod)
 	digest := sha256.Sum256([]byte(signed))
-	signature, err := test.SP.Key.Sign(RandReader, digest[:], crypto.SHA256)
+	signature, err := spConfig(&test.SP).Key.Sign(RandReader, digest[:], crypto.SHA256)
 	require.NoError(t, err)
 
 	w := serveSLO(test, httptest.NewRequest(http.MethodGet, logoutTestSLOURL+"?"+signed+"&Signature="+url.QueryEscape(base64.StdEncoding.EncodeToString(signature)), nil))
@@ -69,7 +70,7 @@ func TestRelayStateWithSemicolonIsReturnedExactly(t *testing.T) {
 	assert.Equal(t, StatusSuccess, response.Status.StatusCode.Value)
 	assert.Equal(t, "one;two three+", location.Query().Get("RelayState"))
 
-	u, err := test.SP.MakeRedirectAuthenticationRequest("")
+	u, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "")
 	require.NoError(t, err)
 
 	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, u.String()+"&RelayState=one;two", nil))
@@ -79,7 +80,7 @@ func TestRelayStateWithSemicolonIsReturnedExactly(t *testing.T) {
 
 func TestRedirectRequestRefusesAmbiguousParameters(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	u, err := test.SP.MakeRedirectAuthenticationRequest("one")
+	u, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "one")
 	require.NoError(t, err)
 
 	for name, query := range map[string]string{
@@ -104,7 +105,7 @@ func TestRedirectRequestRefusesAmbiguousParameters(t *testing.T) {
 
 func TestRedirectRequestWithHalfASignatureIsSigned(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	u, err := test.SP.MakeRedirectAuthenticationRequest("one")
+	u, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "one")
 	require.NoError(t, err)
 
 	for _, parameter := range []string{"SigAlg", "Signature"} {
@@ -120,11 +121,11 @@ func TestRedirectRequestWithHalfASignatureIsSigned(t *testing.T) {
 func TestLongRelayStateOfARequestIsReturnedExactly(t *testing.T) {
 	test, _ := logoutTestIDP(t)
 	relayState := strings.Repeat("r", 500)
-	request, err := test.SP.MakeLogoutRequest(logoutTestSLOURL, "alice")
+	request, err := test.SP.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 	require.NoError(t, err)
 
 	request.Signature = nil
-	u, err := redirectURL(logoutTestSLOURL, request.Element(), relayState, &test.SP)
+	u, err := redirectURL(context.Background(), logoutTestSLOURL, request.Element(), relayState, &test.SP)
 	require.NoError(t, err)
 
 	location, _ := redirectedLogoutResponse(t, serveSLO(test, httptest.NewRequest(http.MethodGet, u.String(), nil)))
@@ -133,11 +134,11 @@ func TestLongRelayStateOfARequestIsReturnedExactly(t *testing.T) {
 
 func TestAuthnRequestRedirectHasNoXMLSignature(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	request, err := test.SP.MakeAuthenticationRequest(logoutTestSLOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), logoutTestSLOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 	require.NotNil(t, request.Signature)
 
-	u, err := request.Redirect("relay", &test.SP)
+	u, err := request.Redirect(context.Background(), "relay", &test.SP)
 	require.NoError(t, err)
 	assert.NotNil(t, request.Signature)
 
@@ -150,22 +151,22 @@ func TestAuthnRequestRedirectHasNoXMLSignature(t *testing.T) {
 func TestRelayStateLimitOfAServiceProvider(t *testing.T) {
 	for name, send := range map[string]func(*ServiceProvider, string) error{
 		"redirect authentication request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakeRedirectAuthenticationRequest(relayState)
+			_, err := sp.MakeRedirectAuthenticationRequest(context.Background(), relayState)
 
 			return err
 		},
 		"post authentication request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakePostAuthenticationRequest(relayState)
+			_, err := sp.MakePostAuthenticationRequest(context.Background(), relayState)
 
 			return err
 		},
 		"redirect logout request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakeRedirectLogoutRequest("alice", relayState)
+			_, err := sp.MakeRedirectLogoutRequest(context.Background(), "alice", relayState)
 
 			return err
 		},
 		"post logout request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakePostLogoutRequest("alice", relayState)
+			_, err := sp.MakePostLogoutRequest(context.Background(), "alice", relayState)
 
 			return err
 		},
@@ -177,7 +178,7 @@ func TestRelayStateLimitOfAServiceProvider(t *testing.T) {
 			assert.ErrorIs(t, send(&test.SP, strings.Repeat("r", 81)), ErrRelayStateTooLong)
 			assert.ErrorIs(t, send(&test.SP, strings.Repeat("é", 41)), ErrRelayStateTooLong)
 
-			test.SP.AllowLongRelayState = true
+			spConfig(&test.SP).AllowLongRelayState = true
 			assert.NoError(t, send(&test.SP, strings.Repeat("r", 81)))
 		})
 	}
@@ -186,7 +187,7 @@ func TestRelayStateLimitOfAServiceProvider(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		relayState := strings.Repeat("r", 81)
 
-		u, err := test.SP.MakeRedirectLogoutResponse("id-request", relayState)
+		u, err := test.SP.MakeRedirectLogoutResponse(context.Background(), "id-request", relayState)
 		require.NoError(t, err)
 		assert.Equal(t, relayState, u.Query().Get("RelayState"))
 	})
@@ -212,7 +213,7 @@ func TestRelayStateLimitOfAnIDPInitiatedResponse(t *testing.T) {
 			}
 
 			w := httptest.NewRecorder()
-			test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: strings.Repeat("r", tc.length)})
+			test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: strings.Repeat("r", tc.length)})
 			assert.Equal(t, tc.status, w.Code)
 			assert.Equal(t, tc.status == http.StatusOK, strings.Contains(w.Body.String(), "SAMLResponse"))
 		})

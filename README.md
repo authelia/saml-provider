@@ -151,7 +151,7 @@ with, and says how to set up each, where it departs from the specifications, and
 | `EncryptedID` and `EncryptedAttribute`       | ✅  | ✅  |
 
 [^sha1]: The IdP and the SP refuse a signature that they receive if its signature or digest algorithm is SHA-1,
-    unless `SignatureMethods` and `DigestMethods` of the `IdentityProviderConfig` or the `ServiceProvider` list it. The SP
+    unless `SignatureMethods` and `DigestMethods` of the `IdentityProviderConfig` or the `ServiceProviderConfig` list it. The SP
     holds every signature it verifies to them: of a `Response`, an `Assertion`, an `ArtifactResponse` and a
     `LogoutResponse`, the `SigAlg` of the HTTP-Redirect binding, and a signature that a `SignatureVerifier` verifies.
 
@@ -166,7 +166,7 @@ with, and says how to set up each, where it departs from the specifications, and
     does not decrypt it. See **Identity Provider: ML-KEM encryption** in the package documentation.
 
 [^spdecrypt]: The SP decrypts an `EncryptedAssertion`, `EncryptedID` or `EncryptedAttribute` only with the
-    algorithms of `ServiceProvider.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,
+    algorithms of `ServiceProviderConfig.ContentEncryptionMethods`, `KeyTransportMethods` and `KeyTransportDigestMethods`,
     which default to AES-128/192/256-GCM and -CBC, RSA-OAEP-MGF1P and RSA-OAEP, and SHA-1, SHA-256, SHA-384 and SHA-512, and
     its metadata lists exactly those, GCM first. CBC is only decrypted when a signature that verified covers the
     ciphertext, whether it is listed or not (errata E93): the signature of the `Response`, or of the
@@ -190,7 +190,7 @@ with, and says how to set up each, where it departs from the specifications, and
     implementations have not been tested.
 
 [^scoping]: The IdP parses `Scoping` and hands it to the application, and never proxies, so no `Scoping` makes it
-refuse a request. The SP sends `ServiceProvider.Scoping`, and returns a `ProxyRestriction` with the assertion
+refuse a request. The SP sends `ServiceProviderConfig.Scoping`, and returns a `ProxyRestriction` with the assertion
 without acting on it. See **Identity Provider: Scoping and ProxyRestriction** in the package documentation.
 
 [^protoext]: Every request and response has `Extensions`, a `*ProtocolExtensions` that keeps each extension element

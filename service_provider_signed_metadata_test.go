@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/x509"
@@ -24,7 +25,7 @@ import (
 func TestSPSignedMetadataIsVerified(t *testing.T) {
 	test, verifier := spMetadataSigningTest(t)
 
-	signed, err := test.SP.SignedMetadata()
+	signed, err := test.SP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -44,7 +45,7 @@ func TestSPSignedMetadataIsVerified(t *testing.T) {
 	var metadata EntityDescriptor
 	require.NoError(t, xml.Unmarshal(verified, &metadata))
 
-	expected := test.SP.Metadata()
+	expected := test.SP.Metadata(context.Background())
 
 	assert.Equal(t, id, metadata.ID)
 	assert.Equal(t, expected.EntityID, metadata.EntityID)
@@ -52,7 +53,7 @@ func TestSPSignedMetadataIsVerified(t *testing.T) {
 	assert.Equal(t, expected.SPSSODescriptors[0].AssertionConsumerServices, metadata.SPSSODescriptors[0].AssertionConsumerServices)
 	assert.Equal(t, keyDescriptorUses(expected.SPSSODescriptors[0].KeyDescriptors), keyDescriptorUses(metadata.SPSSODescriptors[0].KeyDescriptors))
 
-	_, err = verifier.Verify([]byte(strings.ReplaceAll(string(signed), test.SP.AcsURL.String(), "https://evil.example.com/acs")))
+	_, err = verifier.Verify([]byte(strings.ReplaceAll(string(signed), spConfig(&test.SP).AcsURL.String(), "https://evil.example.com/acs")))
 	assert.ErrorContains(t, err, "cannot verify the signature of the metadata")
 }
 
@@ -62,7 +63,7 @@ func TestSPSignedMetadataIDIsFreshForEachCall(t *testing.T) {
 	ids := map[string]bool{}
 
 	for range 2 {
-		signed, err := test.SP.SignedMetadata()
+		signed, err := test.SP.SignedMetadata(context.Background())
 		require.NoError(t, err)
 
 		doc := etree.NewDocument()
@@ -84,16 +85,16 @@ func TestSPSignedMetadataSignatureMethod(t *testing.T) {
 		sp       ServiceProvider
 		expected string
 	}{
-		{"rsa default", ServiceProvider{Key: rsaKey, Certificate: rsaCert}, dsig.RSASHA256SignatureMethod},
-		{"p-256 default", ServiceProvider{Key: p256Key, Certificate: p256Cert}, dsig.ECDSASHA256SignatureMethod},
-		{"p-384 default", ServiceProvider{Key: p384Key, Certificate: p384Cert}, dsig.ECDSASHA384SignatureMethod},
-		{"rsa default, unsigned requests", ServiceProvider{Key: rsaKey, Certificate: rsaCert, SendUnsignedAuthnRequests: true}, dsig.RSASHA256SignatureMethod},
-		{"configured", ServiceProvider{Key: rsaKey, Certificate: rsaCert, SignatureMethod: dsig.RSASHA512SignatureMethod}, dsig.RSASHA512SignatureMethod},
+		{"rsa default", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: rsaKey, Certificate: rsaCert}}, dsig.RSASHA256SignatureMethod},
+		{"p-256 default", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: p256Key, Certificate: p256Cert}}, dsig.ECDSASHA256SignatureMethod},
+		{"p-384 default", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: p384Key, Certificate: p384Cert}}, dsig.ECDSASHA384SignatureMethod},
+		{"rsa default, unsigned requests", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: rsaKey, Certificate: rsaCert, SendUnsignedAuthnRequests: true}}, dsig.RSASHA256SignatureMethod},
+		{"configured", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: rsaKey, Certificate: rsaCert, SignatureMethod: dsig.RSASHA512SignatureMethod}}, dsig.RSASHA512SignatureMethod},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			signed, err := tc.sp.SignedMetadata()
+			signed, err := tc.sp.SignedMetadata(context.Background())
 			require.NoError(t, err)
 
 			doc := etree.NewDocument()
@@ -101,7 +102,7 @@ func TestSPSignedMetadataSignatureMethod(t *testing.T) {
 			assert.Equal(t, tc.expected, doc.Root().FindElement("./Signature/SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
 
 			signsRequests := doc.Root().FindElement("./SPSSODescriptor").SelectAttrValue("AuthnRequestsSigned", "")
-			assert.Equal(t, !tc.sp.SendUnsignedAuthnRequests, signsRequests == "true")
+			assert.Equal(t, !spConfig(&tc.sp).SendUnsignedAuthnRequests, signsRequests == "true")
 		})
 	}
 }
@@ -115,17 +116,17 @@ func TestSPSignedMetadataRefusesInvalidConfiguration(t *testing.T) {
 		sp   ServiceProvider
 		err  string
 	}{
-		{"no key", ServiceProvider{Certificate: cert}, "ServiceProvider.Key is not set"},
-		{"typed-nil key", ServiceProvider{Key: (*rsa.PrivateKey)(nil), Certificate: cert}, "ServiceProvider.Key is not set"},
-		{"no certificate", ServiceProvider{Key: key}, "ServiceProvider.Certificate is not set"},
-		{"nil intermediate", ServiceProvider{Key: key, Certificate: cert, Intermediates: []*x509.Certificate{nil}}, "ServiceProvider.Intermediates[0] is nil"},
-		{"encryption certificate without a key", ServiceProvider{Key: key, Certificate: cert, EncryptionCertificate: pair.Certificate}, "must be set together"},
+		{"no key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Certificate: cert}}, "ServiceProviderConfig.Key is not set"},
+		{"typed-nil key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: (*rsa.PrivateKey)(nil), Certificate: cert}}, "ServiceProviderConfig.Key is not set"},
+		{"no certificate", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: key}}, "ServiceProviderConfig.Certificate is not set"},
+		{"nil intermediate", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: key, Certificate: cert, Intermediates: []*x509.Certificate{nil}}}, "ServiceProviderConfig.Intermediates[0] is nil"},
+		{"encryption certificate without a key", ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: key, Certificate: cert, EncryptionCertificate: pair.Certificate}}, "must be set together"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.NotPanics(t, func() {
-				signed, err := tc.sp.SignedMetadata()
+				signed, err := tc.sp.SignedMetadata(context.Background())
 				assert.ErrorContains(t, err, tc.err)
 				assert.Nil(t, signed)
 			})
@@ -136,7 +137,7 @@ func TestSPSignedMetadataRefusesInvalidConfiguration(t *testing.T) {
 func TestXMLSec1VerifiesSPSignedMetadata(t *testing.T) {
 	test, _ := spMetadataSigningTest(t)
 
-	signed, err := test.SP.SignedMetadata()
+	signed, err := test.SP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	xmlsec1, path, _, certPath := xmlsec1Metadata(t, signed)
@@ -148,12 +149,12 @@ func TestXMLSec1VerifiesSPSignedMetadata(t *testing.T) {
 
 func TestSPMetadataPublishesOneCertificateForEachKey(t *testing.T) {
 	test, _ := spMetadataSigningTest(t)
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 	_, issuer := newECDSATestKey(t, elliptic.P256())
-	test.SP.Intermediates = []*x509.Certificate{issuer}
+	spConfig(&test.SP).Intermediates = []*x509.Certificate{issuer}
 
-	descriptors := test.SP.Metadata().SPSSODescriptors[0].KeyDescriptors
+	descriptors := test.SP.Metadata(context.Background()).SPSSODescriptors[0].KeyDescriptors
 	require.Equal(t, []string{"signing", "encryption"}, keyDescriptorUses(descriptors))
 
 	for _, descriptor := range descriptors {
@@ -164,25 +165,25 @@ func TestSPMetadataPublishesOneCertificateForEachKey(t *testing.T) {
 
 		published, err := x509.ParseCertificate(der)
 		require.NoError(t, err)
-		assert.True(t, published.Equal(test.SP.Certificate))
+		assert.True(t, published.Equal(spConfig(&test.SP).Certificate))
 	}
 }
 
 func TestSPSignaturesCarryTheIntermediates(t *testing.T) {
 	test, verifier := spMetadataSigningTest(t)
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 	_, issuer := newECDSATestKey(t, elliptic.P256())
 	_, root := newECDSATestKey(t, elliptic.P384())
-	test.SP.Intermediates = []*x509.Certificate{issuer, root}
+	spConfig(&test.SP).Intermediates = []*x509.Certificate{issuer, root}
 
-	expected := []string{certificateData(test.SP.Certificate), certificateData(issuer), certificateData(root)}
+	expected := []string{certificateData(spConfig(&test.SP).Certificate), certificateData(issuer), certificateData(root)}
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 	assert.Equal(t, expected, signatureCertificates(request.Signature))
 
-	signed, err := test.SP.SignedMetadata()
+	signed, err := test.SP.SignedMetadata(context.Background())
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -196,9 +197,9 @@ func TestSPSignaturesCarryTheIntermediates(t *testing.T) {
 func TestIDPAcceptsSignedRequestWithIntermediates(t *testing.T) {
 	test := signatureTestIDP(t)
 	_, issuer := newECDSATestKey(t, elliptic.P256())
-	test.SP.Intermediates = []*x509.Certificate{issuer}
+	spConfig(&test.SP).Intermediates = []*x509.Certificate{issuer}
 
-	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -213,7 +214,7 @@ func spMetadataSigningTest(t *testing.T) (*IdentityProviderTest, *MetadataVerifi
 	t.Helper()
 
 	test, verifier := metadataSigningTest(t)
-	test.SP.Key, test.SP.Certificate = negotiationKey()
+	spConfig(&test.SP).Key, spConfig(&test.SP).Certificate = negotiationKey()
 
 	return test, verifier
 }

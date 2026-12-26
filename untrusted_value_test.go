@@ -40,7 +40,7 @@ func TestServeSSOKeepsLittleOfLongUntrustedValues(t *testing.T) {
 		storeErr    error
 	}{
 		"destination": {
-			issuer:      func(test *IdentityProviderTest) string { return test.SP.MetadataURL.String() },
+			issuer:      func(test *IdentityProviderTest) string { return spConfig(&test.SP).MetadataURL.String() },
 			destination: strings.Repeat("a", 15000),
 		},
 		"unknown issuer": {
@@ -85,7 +85,7 @@ func compressedAuthnRequest(t *testing.T, test *IdentityProviderTest, issuer, de
 	t.Helper()
 
 	request := fmt.Sprintf(`<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="id-untrusted-value" Version="2.0" IssueInstant="%s" Destination="%s" AssertionConsumerServiceURL="%s"><saml:Issuer>%s</saml:Issuer></samlp:AuthnRequest>`,
-		test.IDP.now(context.Background()).UTC().Format(time.RFC3339), destination, test.SP.AcsURL.String(), issuer)
+		test.IDP.now(context.Background()).UTC().Format(time.RFC3339), destination, spConfig(&test.SP).AcsURL.String(), issuer)
 
 	var buf bytes.Buffer
 

@@ -230,7 +230,7 @@ func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
 			sp, assertion := clockSkewAssertion(now)
 			tc.mutate(assertion)
 
-			err := sp.validateAssertion(assertion, []string{"id-request"}, now)
+			err := sp.validateAssertion(context.Background(), assertion, []string{"id-request"}, now)
 			if tc.err == "" {
 				assert.NoError(t, err)
 				return
@@ -249,7 +249,7 @@ func TestSPAllowsClockSkewOnResponse(t *testing.T) {
 			now := testNow().Add(-tc.offset(defaultMaxClockSkew))
 			setTestNow(t, now)
 
-			_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			if tc.accepted {
 				assert.NoError(t, err)
 				return
@@ -272,7 +272,7 @@ func TestSPAllowsClockSkewOnLogoutResponse(t *testing.T) {
 
 			setTestNow(t, issued.Add(-tc.offset(defaultMaxClockSkew)))
 
-			err := f.sp.ValidateLogoutResponseForm(form, []string{"id-request"})
+			err := f.sp.ValidateLogoutResponseForm(context.Background(), form, []string{"id-request"})
 			if tc.accepted {
 				assert.NoError(t, err)
 				return
@@ -296,7 +296,7 @@ func TestSPAllowsClockSkewOnArtifactResponse(t *testing.T) {
 
 			setTestNow(t, now)
 
-			_, err := sp.ParseXMLArtifactResponse(mustWriteDocument(t, doc), []string{"id-request"}, "id-resolve", sp.AcsURL)
+			_, err := sp.ParseXMLArtifactResponse(context.Background(), mustWriteDocument(t, doc), []string{"id-request"}, "id-resolve", spConfig(sp).AcsURL)
 
 			if tc.accepted {
 				assert.ErrorContains(t, privateError(err), "response Issuer does not match")
@@ -382,13 +382,13 @@ func TestSPMaxClockSkew(t *testing.T) {
 
 	for name, tc := range clockSkewSettings {
 		t.Run(name, func(t *testing.T) {
-			sp := ServiceProvider{Clock: testClock{}, MaxClockSkew: tc.setting, AllowIDPInitiated: true}
+			sp := ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, MaxClockSkew: tc.setting, AllowIDPInitiated: true}}
 
 			confirmation := SubjectConfirmation{SubjectConfirmationData: &SubjectConfirmationData{NotOnOrAfter: RelaxedTime{Time: now.Add(-tc.skew + time.Second)}}}
-			assert.NoError(t, sp.validateBearerSubjectConfirmation(confirmation, nil, now))
+			assert.NoError(t, sp.validateBearerSubjectConfirmation(context.Background(), confirmation, nil, now))
 
 			confirmation.SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-tc.skew)}
-			assert.ErrorContains(t, sp.validateBearerSubjectConfirmation(confirmation, nil, now), "expired")
+			assert.ErrorContains(t, sp.validateBearerSubjectConfirmation(context.Background(), confirmation, nil, now), "expired")
 		})
 	}
 }
@@ -438,29 +438,30 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 }
 
 func clockSkewAssertion(now time.Time) (*ServiceProvider, *Assertion) {
-	sp := &ServiceProvider{
-		Clock:       testClock{},
-		EntityID:    "https://sp.example.com/metadata",
-		AcsURL:      mustParseURL("https://sp.example.com/acs"),
+	sp := &ServiceProvider{Store: &ServiceProviderStore{
 		IDPMetadata: &EntityDescriptor{EntityID: "https://idp.example.com/metadata"},
-	}
+	}, Config: &ServiceProviderConfig{
+		Clock:    testClock{},
+		EntityID: "https://sp.example.com/metadata",
+		AcsURL:   mustParseURL("https://sp.example.com/acs"),
+	}}
 
 	return sp, &Assertion{
 		ID:           "id-assertion",
 		IssueInstant: RelaxedTime{Time: now},
-		Issuer:       Issuer{Value: sp.IDPMetadata.EntityID},
+		Issuer:       Issuer{Value: spStore(sp).IDPMetadata.EntityID},
 		Subject: &Subject{SubjectConfirmations: []SubjectConfirmation{{
 			Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer",
 			SubjectConfirmationData: &SubjectConfirmationData{
 				InResponseTo: "id-request",
-				Recipient:    sp.AcsURL.String(),
+				Recipient:    spConfig(sp).AcsURL.String(),
 				NotOnOrAfter: RelaxedTime{Time: now.Add(time.Hour)},
 			},
 		}}},
 		Conditions: &Conditions{
 			NotBefore:            RelaxedTime{Time: now.Add(-time.Hour)},
 			NotOnOrAfter:         RelaxedTime{Time: now.Add(time.Hour)},
-			AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: sp.EntityID}}}},
+			AudienceRestrictions: []AudienceRestriction{{Audiences: []Audience{{Value: spConfig(sp).EntityID}}}},
 		},
 	}
 }

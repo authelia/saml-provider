@@ -6,6 +6,7 @@ package saml
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"errors"
 	"slices"
@@ -61,10 +62,10 @@ func (e confirmationErrors) Unwrap() []error {
 }
 
 // checkResponseInstant is clockSkew.checkIssueInstant for a message that the identity provider issued.
-func (sp *ServiceProvider) checkResponseInstant(what string, issueInstant, now time.Time) error {
-	err := sp.clockSkew().checkIssueInstant(what, issueInstant, now, sp.maxIssueDelay())
+func (sp *ServiceProvider) checkResponseInstant(ctx context.Context, what string, issueInstant, now time.Time) error {
+	err := sp.clockSkew(ctx).checkIssueInstant(what, issueInstant, now, sp.maxIssueDelay(ctx))
 
-	if sp.clockSkew().beforeValidity(issueInstant, now) {
+	if sp.clockSkew(ctx).beforeValidity(issueInstant, now) {
 		return responseFailure(ErrResponseNotYetValid, err)
 	}
 
@@ -92,13 +93,13 @@ func envelopedSignatureFailure(ctx *dsig.ValidationContext, el *etree.Element, c
 
 // verifyDetachedSignature verifies the signature, which must be present, of the message in the parameter of that name, with
 // the keys of the identity provider.
-func (sp *ServiceProvider) verifyDetachedSignature(detached detachedSignature, messageParameter string) error {
-	certs, err := sp.detachedSigningCertificates()
+func (sp *ServiceProvider) verifyDetachedSignature(ctx context.Context, detached detachedSignature, messageParameter string) error {
+	certs, err := sp.detachedSigningCertificates(ctx)
 	if err != nil {
 		return responseFailure(ErrServerError, err)
 	}
 
-	policy, err := sp.signaturePolicy()
+	policy, err := sp.signaturePolicy(ctx)
 	if err != nil {
 		return responseFailure(ErrServerError, err)
 	}

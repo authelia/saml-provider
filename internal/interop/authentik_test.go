@@ -110,17 +110,17 @@ func TestInteropLiveAuthentikIDP(t *testing.T) {
 		},
 		{
 			name:     "ShouldGetAnEmailAddress",
-			have:     have{configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.EmailAddressNameIDFormat }},
+			have:     have{configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.EmailAddressNameIDFormat }},
 			expected: expected{format: saml.EmailAddressNameIDFormat, nameID: "alice@example.com"},
 		},
 		{
 			name:     "ShouldGetAPersistentIdentifier",
-			have:     have{configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.PersistentNameIDFormat }},
+			have:     have{configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat }},
 			expected: expected{format: saml.PersistentNameIDFormat},
 		},
 		{
 			name:     "ShouldGetATransientIdentifier",
-			have:     have{configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.TransientNameIDFormat }},
+			have:     have{configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.TransientNameIDFormat }},
 			expected: expected{format: saml.TransientNameIDFormat},
 		},
 		{
@@ -130,7 +130,7 @@ func TestInteropLiveAuthentikIDP(t *testing.T) {
 		},
 		{
 			name: "ShouldNameTheAssertionConsumerServiceByIndex",
-			have: have{configure: func(sp *liveSP) { sp.RequestAcsByIndex = true }},
+			have: have{configure: func(sp *liveSP) { sp.config().RequestAcsByIndex = true }},
 		},
 		{
 			// SAMLProf §4.4.4.2.
@@ -142,7 +142,7 @@ func TestInteropLiveAuthentikIDP(t *testing.T) {
 			name: "ShouldAllowAnUnsignedLogoutResponse",
 			have: have{
 				settings:  map[string]any{"sign_logout_response": false},
-				configure: func(sp *liveSP) { sp.AllowUnsignedLogoutResponse = true },
+				configure: func(sp *liveSP) { sp.config().AllowUnsignedLogoutResponse = true },
 			},
 		},
 		{
@@ -218,7 +218,7 @@ func TestInteropLiveAuthentikRequests(t *testing.T) {
 	}
 
 	format := func(format saml.NameIDFormat) func(sp *liveSP) {
-		return func(sp *liveSP) { sp.AuthnNameIDFormat = format }
+		return func(sp *liveSP) { sp.config().AuthnNameIDFormat = format }
 	}
 
 	testCases := []struct {
@@ -236,7 +236,7 @@ func TestInteropLiveAuthentikRequests(t *testing.T) {
 			// SAMLCore §3.3.2.2.1.
 			name: "ShouldRefuseAnotherAuthnContext",
 			have: have{username: "alice", configure: func(sp *liveSP) {
-				sp.RequestedAuthnContext = &saml.RequestedAuthnContext{
+				sp.config().RequestedAuthnContext = &saml.RequestedAuthnContext{
 					Comparison: "exact", AuthnContextClassRefs: []string{"urn:oasis:names:tc:SAML:2.0:ac:classes:X509"},
 				}
 			}},
@@ -258,7 +258,7 @@ func TestInteropLiveAuthentikRequests(t *testing.T) {
 		{
 			// SAMLCore §3.4.1.1.
 			name:     "ShouldGetNoResponseForTheEncryptedFormat",
-			have:     have{username: "alice", configure: func(sp *liveSP) { sp.EncryptNameID = true }},
+			have:     have{username: "alice", configure: func(sp *liveSP) { sp.config().EncryptNameID = true }},
 			expected: expected{page: "Failed to process SAML assertion."},
 		},
 		{
@@ -269,7 +269,7 @@ func TestInteropLiveAuthentikRequests(t *testing.T) {
 		},
 		{
 			name:     "ShouldGetNoResponseForAnUnsignedRequest",
-			have:     have{username: "alice", configure: func(sp *liveSP) { sp.SendUnsignedAuthnRequests = true }},
+			have:     have{username: "alice", configure: func(sp *liveSP) { sp.config().SendUnsignedAuthnRequests = true }},
 			expected: expected{page: "request is not signed"},
 		},
 		{
@@ -327,7 +327,7 @@ func TestInteropLiveAuthentikForceAuthn(t *testing.T) {
 	require.True(t, login())
 	sp.requireLogin(b)
 
-	sp.ForceAuthn = &yes
+	sp.config().ForceAuthn = &yes
 
 	require.True(t, login())
 
@@ -337,7 +337,7 @@ func TestInteropLiveAuthentikForceAuthn(t *testing.T) {
 	require.False(t, login())
 	assert.Equal(t, forced, sp.requireLogin(b).AuthnStatements[0].AuthnInstant)
 
-	sp.MaxAuthnAge, sp.MaxClockSkew = time.Second, time.Millisecond
+	sp.config().MaxAuthnAge, sp.config().MaxClockSkew = time.Second, time.Millisecond
 
 	time.Sleep(3 * time.Second)
 
@@ -348,9 +348,9 @@ func TestInteropLiveAuthentikForceAuthn(t *testing.T) {
 func TestInteropLiveAuthentikIDPInitiated(t *testing.T) {
 	ak := newAuthentik(t)
 	sp, b := ak.newSP(t, "ShouldStartAtAuthentik", map[string]any{"default_relay_state": liveRelayState})
-	sp.AllowIDPInitiated = true
+	sp.config().AllowIDPInitiated = true
 
-	b.get(t, sp.GetSSOBindingLocation(saml.HTTPRedirectBinding)+"init/")
+	b.get(t, sp.GetSSOBindingLocation(context.Background(), saml.HTTPRedirectBinding)+"init/")
 	b.settle(t, ak.browse(t, "alice"))
 	sp.requireLogin(b)
 	assert.Equal(t, liveRelayState, sp.relayState)
@@ -391,7 +391,7 @@ func TestInteropLiveAuthentikPersistentIdentifier(t *testing.T) {
 			b := newLiveBrowser(liveSPs(one, two))
 
 			for _, sp := range []*liveSP{one, two} {
-				sp.AuthnNameIDFormat = saml.PersistentNameIDFormat
+				sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat
 				sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 				b.settle(t, ak.browse(t, "alice"))
 				sp.requireLogin(b)
@@ -498,17 +498,17 @@ func TestInteropLiveAuthentikLogoutPropagation(t *testing.T) {
 			one, two := newLiveSP(t, authentikName(tc.name+"One"), nil), newLiveSP(t, authentikName(tc.name+"Two"), nil)
 
 			if tc.have.settings["logout_method"] == "backchannel" {
-				one.SloURL, two.SloURL = mustParseURL(liveBackChannel(t, one)+"/slo"), mustParseURL(liveBackChannel(t, two)+"/slo")
+				one.config().SloURL, two.config().SloURL = mustParseURL(liveBackChannel(t, one)+"/slo"), mustParseURL(liveBackChannel(t, two)+"/slo")
 			}
 
 			if tc.have.unreachable {
-				one.SloURL = mustParseURL("http://127.0.0.1:9/slo")
+				one.config().SloURL = mustParseURL("http://127.0.0.1:9/slo")
 			}
 
 			b := newLiveBrowser(liveSPs(one, two))
 
 			for _, sp := range []*liveSP{one, two} {
-				sp.IDPMetadata = ak.addSP(t, sp, tc.have.settings)
+				sp.store().IDPMetadata = ak.addSP(t, sp, tc.have.settings)
 				sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 				b.settle(t, ak.browse(t, "alice"))
 				sp.requireLogin(b)
@@ -622,7 +622,7 @@ func TestInteropLiveAuthentikLogoutRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sp, b := ak.newSP(t, tc.name, nil)
 			if tc.have.override {
-				sp.IDPMetadata = ak.addSP(t, sp, map[string]any{"issuer_override": sp.IDPMetadata.EntityID})
+				sp.store().IDPMetadata = ak.addSP(t, sp, map[string]any{"issuer_override": sp.store().IDPMetadata.EntityID})
 			}
 
 			sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
@@ -1112,7 +1112,7 @@ func (ak *authentik) newSP(t *testing.T, name string, settings map[string]any) (
 	t.Helper()
 
 	sp := newLiveSP(t, authentikName(name), nil)
-	sp.IDPMetadata = ak.addSP(t, sp, settings)
+	sp.store().IDPMetadata = ak.addSP(t, sp, settings)
 
 	return sp, newLiveBrowser(liveSPs(sp))
 }
@@ -1120,7 +1120,7 @@ func (ak *authentik) newSP(t *testing.T, name string, settings map[string]any) (
 func (ak *authentik) addSP(t *testing.T, sp *liveSP, settings map[string]any) *saml.EntityDescriptor {
 	t.Helper()
 
-	name := strings.TrimSuffix(sp.AcsURL.Host, ".example.com")
+	name := strings.TrimSuffix(sp.config().AcsURL.Host, ".example.com")
 	ak.remove(t, "/core/applications/", "slug", name)
 	ak.remove(t, "/providers/saml/", "name", name)
 	ak.remove(t, "/crypto/certificatekeypairs/", "name", "Provider "+name+" - SAML Signing Certificate")

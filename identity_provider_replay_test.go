@@ -238,8 +238,8 @@ func TestIDPLimitsTheReplayStoreOfOneServiceProvider(t *testing.T) {
 				assert.Equal(t, store.Len(), 3)
 
 				test.Config().NameIDProvider = nil
-				test.SP.SignatureMethod = ""
-				test.SP.SendUnsignedAuthnRequests = true
+				spConfig(&test.SP).SignatureMethod = ""
+				spConfig(&test.SP).SendUnsignedAuthnRequests = true
 				useSession(test)
 
 				w, id := serveSSOModified(t, test, func(request *AuthnRequest) { request.ID = "id-login" })
@@ -664,7 +664,7 @@ func TestServeSSORecordsRequestUntilItExpires(t *testing.T) {
 			assert.True(t, store.expiries[0].Equal(issued.Add(maxAge).Add(2*defaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.contexts[0].Value(replayTestContextKey{}), "value")
 			assert.Equal(t, store.keys[0], replayKey(replayKindAuthnRequest,
-				test.Config().MetadataURL.String(), test.SP.MetadataURL.String(), authnRequestID(t, body)))
+				test.Config().MetadataURL.String(), spConfig(&test.SP).MetadataURL.String(), authnRequestID(t, body)))
 		})
 	}
 }
@@ -840,7 +840,7 @@ func TestServeSOAPLogoutRefusesReplayedRequest(t *testing.T) {
 	assert.Len(t, provider.terminated, 1)
 
 	assert.True(t, errors.Is(test.IDP.checkReplay(context.Background(), replayKindLogoutRequest,
-		test.SP.MetadataURL.String(), id, testNow()), ErrReplayed))
+		spConfig(&test.SP).MetadataURL.String(), id, testNow()), ErrReplayed))
 }
 
 func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
@@ -861,9 +861,9 @@ func TestLogoutDoesNotRecordRefusedRequests(t *testing.T) {
 			store := newRecordingReplayStore()
 			test.Store().ReplayStore = store
 
-			sp := test.SP
+			sp := *cloneSP(&test.SP)
 			if tc.unsigned {
-				sp.SignatureMethod, sp.Key = "", nil
+				spConfig(&sp).SignatureMethod, spConfig(&sp).Key = "", nil
 			}
 
 			for range 2 {
@@ -913,7 +913,7 @@ func TestLogoutRecordsRequestUntilItExpires(t *testing.T) {
 			require.Equal(t, store.calls(), 1)
 			assert.True(t, store.expiries[0].Equal(issued.Add(tc.expires).Add(2*defaultMaxClockSkew)), "expires %s", store.expiries[0])
 			assert.Equal(t, store.keys[0], replayKey(replayKindLogoutRequest,
-				test.Config().MetadataURL.String(), test.SP.MetadataURL.String(), id))
+				test.Config().MetadataURL.String(), spConfig(&test.SP).MetadataURL.String(), id))
 		})
 	}
 }

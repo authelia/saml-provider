@@ -238,7 +238,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "relay"})
 		assert.Equal(t, w.Code, http.StatusInternalServerError)
 		assert.False(t, strings.Contains(w.Body.String(), "SAMLResponse"))
 	})
@@ -249,7 +249,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "relay"})
 		assert.Equal(t, w.Code, http.StatusOK)
 		assert.Contains(t, w.Body.String(), `action="https://sp.example.com/saml2/acs"`)
 	})
@@ -261,7 +261,7 @@ func TestIDPServeIDPInitiatedRefusesInsecureACS(t *testing.T) {
 
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
-		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: test.SP.MetadataURL.String(), RelayState: "relay"})
+		test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String(), RelayState: "relay"})
 		assert.Equal(t, w.Code, http.StatusOK)
 		assert.Contains(t, w.Body.String(), `action="http://sp.example.com/saml2/acs"`)
 	})
@@ -345,11 +345,11 @@ func TestServeSLORefusesInsecureEndpoint(t *testing.T) {
 func insecureEndpointTestIDP(t *testing.T, acs ...IndexedEndpoint) *IdentityProviderTest {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].AssertionConsumerServices = acs
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
-			if serviceProviderID == test.SP.MetadataURL.String() {
+			if serviceProviderID == spConfig(&test.SP).MetadataURL.String() {
 				return metadata, nil
 			}
 
@@ -376,7 +376,7 @@ func (m refusingAssertionMaker) MakeAssertion(context.Context, *IdpAuthnRequest,
 func insecureLogoutTestIDP(t *testing.T, slo ...Endpoint) (*IdentityProviderTest, *logoutSessionProvider) {
 	t.Helper()
 	test, provider := logoutTestIDP(t)
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].SingleLogoutServices = slo
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },

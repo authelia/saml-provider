@@ -302,7 +302,7 @@ func TestIDPSignsWithItsDefaultWhenNoListedAlgorithmCanBeUsed(t *testing.T) {
 			require.Len(t, lines, tc.lines, logged.String())
 
 			for _, line := range lines {
-				assert.Contains(t, line, test.SP.MetadataURL.String())
+				assert.Contains(t, line, spConfig(&test.SP).MetadataURL.String())
 			}
 
 			for _, expected := range tc.logged {
@@ -363,7 +363,7 @@ func TestIDPNegotiationRespectsKeySizes(t *testing.T) {
 			logged := algorithmLog(test)
 			test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 				GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
-					metadata := test.SP.Metadata()
+					metadata := test.SP.Metadata(context.Background())
 					algorithmsListed(tc.signing, nil)(metadata)
 
 					return metadata, nil
@@ -393,7 +393,7 @@ func TestIDPNegotiatesWithAnECDSAKey(t *testing.T) {
 
 			apply(&test.IDP, key)
 			test.Config().SigningKeys[0].Certificate = certificate
-			test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+			spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
 			algorithmMetadata(test, algorithmsListed([]SigningMethod{
 				{Algorithm: dsig.RSASHA512SignatureMethod},
@@ -494,9 +494,9 @@ func TestIDPNegotiatesTheAlgorithmOfALogoutRequest(t *testing.T) {
 			metadata := registered.GetMetadata()
 
 			switch serviceProviderID {
-			case f.a.MetadataURL.String():
+			case spConfig(f.a).MetadataURL.String():
 				algorithmsListed(signingMethods(dsig.RSASHA1SignatureMethod, dsig.RSASHA384SignatureMethod), nil)(metadata)
-			case f.b.MetadataURL.String():
+			case spConfig(f.b).MetadataURL.String():
 				algorithmsListed(signingMethods(dsig.ECDSASHA256SignatureMethod, dsig.RSASHA512SignatureMethod), nil)(metadata)
 			}
 
@@ -505,23 +505,23 @@ func TestIDPNegotiatesTheAlgorithmOfALogoutRequest(t *testing.T) {
 	}
 
 	expected := map[string]string{
-		f.a.SloURL.Host: dsig.RSASHA384SignatureMethod,
-		f.b.SloURL.Host: dsig.RSASHA512SignatureMethod,
+		spConfig(f.a).SloURL.Host: dsig.RSASHA384SignatureMethod,
+		spConfig(f.b).SloURL.Host: dsig.RSASHA512SignatureMethod,
 	}
 
 	w, id := f.serveSLOFromA(t)
 
 	location := sentLogoutRequest(t, w)
-	assert.Equal(t, location.Host, f.b.SloURL.Host)
+	assert.Equal(t, location.Host, spConfig(f.b).SloURL.Host)
 	assert.Equal(t, location.Query().Get("SigAlg"), expected[location.Host])
 	sentLogoutRequestElement(t, f.b, location)
 
 	w = serveSLO(f.test, respondAsSP(t, f.b, location))
 
 	location, _ = redirectedLogoutResponse(t, w)
-	assert.Equal(t, location.Host, f.a.SloURL.Host)
+	assert.Equal(t, location.Host, spConfig(f.a).SloURL.Host)
 	assert.Equal(t, location.Query().Get("SigAlg"), expected[location.Host])
-	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 
 	assert.Equal(t, "", logged.String())
 }
@@ -538,7 +538,7 @@ func TestIssuancePolicyDecidesTheAlgorithmOfAPropagatedLogoutResponse(t *testing
 	f := newPropagationFixture(t)
 
 	f.test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
-		f.a.MetadataURL.String(): {SignatureMethod: dsig.RSASHA512SignatureMethod},
+		spConfig(f.a).MetadataURL.String(): {SignatureMethod: dsig.RSASHA512SignatureMethod},
 	}}
 
 	w, id := f.serveSLOFromA(t)
@@ -546,7 +546,7 @@ func TestIssuancePolicyDecidesTheAlgorithmOfAPropagatedLogoutResponse(t *testing
 
 	location, _ := redirectedLogoutResponse(t, w)
 	assert.Equal(t, location.Query().Get("SigAlg"), dsig.RSASHA512SignatureMethod)
-	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(location, []string{id}))
+	assert.NoError(t, f.a.ValidateLogoutResponseRedirect(context.Background(), location, []string{id}))
 }
 
 func signingMethods(algorithms ...string) []SigningMethod {
@@ -632,7 +632,7 @@ func algorithmsNegotiated(t *testing.T, test *IdentityProviderTest, signatureMet
 func mustGetServiceProvider(t *testing.T, test *IdentityProviderTest) *EntityDescriptor {
 	t.Helper()
 
-	metadata, err := test.Store().ServiceProviderProvider.GetServiceProvider(context.Background(), test.SP.MetadataURL.String())
+	metadata, err := test.Store().ServiceProviderProvider.GetServiceProvider(context.Background(), spConfig(&test.SP).MetadataURL.String())
 	require.NoError(t, err)
 
 	return metadata.GetMetadata()

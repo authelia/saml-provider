@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -38,7 +39,7 @@ func TestServeQueryEncryptedID(t *testing.T) {
 			encryptedID := subjectEl.FindElement("./EncryptedID")
 			require.NotNil(t, encryptedID)
 
-			decrypted, err := f.test.SP.DecryptNameID(encryptedID)
+			decrypted, err := f.test.SP.DecryptNameID(context.Background(), encryptedID)
 			require.NoError(t, err)
 			assert.Equal(t, *decrypted, *nameID)
 		})

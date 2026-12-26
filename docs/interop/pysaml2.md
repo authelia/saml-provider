@@ -29,7 +29,7 @@ These work, with `ServiceProvider`:
 - Logout with HTTP-Redirect and HTTP-POST, that starts at either side.
 
 ```go
-sp := &saml.ServiceProvider{
+config := &saml.ServiceProviderConfig{
 	EntityID:       "https://app.example.com/saml/metadata",
 	Key:            key,
 	Certificate:    certificate,
@@ -37,8 +37,11 @@ sp := &saml.ServiceProvider{
 	AcsURL:         url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/acs"},
 	SloURL:         url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/slo"},
 	LogoutBindings: []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding},
-	IDPMetadata:    metadata,
 }
+
+sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+	IDPMetadata: metadata,
+}, config)
 ```
 
 #### Before you start
@@ -77,7 +80,7 @@ Set these for the service `idp` of pysaml2:
   The browser can read an assertion that isn't encrypted, so the other way is to leave out what the user must not see.
 
   ```go
-  sp.ContentEncryptionMethods = []string{
+  config.ContentEncryptionMethods = []string{
   	"http://www.w3.org/2009/xmlenc11#aes128-gcm",
   	"http://www.w3.org/2009/xmlenc11#aes256-gcm",
   	"http://www.w3.org/2001/04/xmlenc#tripledes-cbc",

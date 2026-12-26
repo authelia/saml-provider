@@ -5,6 +5,7 @@
 package samlsp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -63,6 +64,8 @@ func (m *Middleware) ServeSLO(w http.ResponseWriter, r *http.Request) {
 
 // serveLogoutResponse handles the LogoutResponse to the request of HandleStartLogout.
 func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	trackedRequests := m.LogoutRequestTracker.GetTrackedRequests(r)
 	possibleRequestIDs := make([]string, 0, len(trackedRequests))
 
@@ -97,7 +100,7 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 		slog.Default().WarnContext(r.Context(), "saml: partial logout", slog.String("error", err.Error()))
 	}
 
-	http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound) //nolint:gosec // The location is configured by the caller.
+	http.Redirect(w, r, m.logoutRedirectURI(ctx), http.StatusFound) //nolint:gosec // The location is configured by the caller.
 }
 
 // HandleStartLogout ends the session of the user, and sends the browser to the identity provider with a LogoutRequest, to
@@ -114,6 +117,8 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 // The application must serve it at a path of its own, and protect it against cross-site request forgery if it matters that
 // another site can log the user out, such as by accepting only a POST with a token.
 func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	provider, ok := m.Session.(LogoutSessionProvider)
 	if !ok {
 		m.OnError(w, r, errors.Join(m.Session.DeleteSession(w, r), fmt.Errorf("saml: cannot start a logout: %T is not a LogoutSessionProvider", m.Session)))
@@ -132,18 +137,18 @@ func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
 		slog.Default().WarnContext(r.Context(), "saml: cannot end every copy of the session", slog.String("error", logValue(err.Error())))
 	}
 
-	returns := slices.ContainsFunc(m.ServiceProvider.LogoutBindings, func(binding string) bool {
+	returns := slices.ContainsFunc(m.ServiceProvider.Config.GetLogoutBindings(ctx), func(binding string) bool {
 		return binding == saml.HTTPRedirectBinding || binding == saml.HTTPPostBinding || binding == saml.HTTPPostSimpleSignBinding
 	})
 
 	if session == nil || !returns {
-		http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound)
+		http.Redirect(w, r, m.logoutRedirectURI(ctx), http.StatusFound)
 		return
 	}
 
-	binding, location := firstLocation(m.ServiceProvider.GetSLOBindingLocation)
+	binding, location := firstLocation(func(binding string) string { return m.ServiceProvider.GetSLOBindingLocation(ctx, binding) })
 	if location == "" {
-		http.Redirect(w, r, m.logoutRedirectURI(), http.StatusFound)
+		http.Redirect(w, r, m.logoutRedirectURI(ctx), http.StatusFound)
 		return
 	}
 
@@ -154,7 +159,9 @@ func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
 
 // sendLogoutRequest sends the browser to location with a LogoutRequest for session.
 func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, session *SAMLSession, binding, location string) error {
-	request, err := m.ServiceProvider.MakeSessionLogoutRequest(location, session.NameID, session.SessionIndexes...)
+	ctx := r.Context()
+
+	request, err := m.ServiceProvider.MakeSessionLogoutRequest(ctx, location, session.NameID, session.SessionIndexes...)
 	if err != nil {
 		return err
 	}
@@ -165,7 +172,7 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	}
 
 	// A RequestTracker may return any RelayState.
-	if err = m.ServiceProvider.CheckRelayState(relayState); err != nil {
+	if err = m.ServiceProvider.CheckRelayState(ctx, relayState); err != nil {
 		return err
 	}
 
@@ -174,7 +181,7 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	w.Header().Set("Pragma", "no-cache")
 
 	if binding == saml.HTTPRedirectBinding {
-		u, err := request.Redirect(relayState, &m.ServiceProvider)
+		u, err := request.Redirect(ctx, relayState, &m.ServiceProvider)
 		if err != nil {
 			return err
 		}
@@ -187,7 +194,7 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	form := request.PostWithNonce(relayState, m.scriptNonce(r))
 
 	if binding == saml.HTTPPostSimpleSignBinding {
-		if form, err = request.PostSimpleSign(relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
+		if form, err = request.PostSimpleSign(ctx, relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
 			return err
 		}
 	}
@@ -202,18 +209,20 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 
 // scriptNonce returns the nonce for the script of a page that answers r, or an empty string if there is none.
 func (m *Middleware) scriptNonce(r *http.Request) string {
-	if m.ServiceProvider.ScriptNonce == nil {
+	ctx := r.Context()
+
+	if m.ServiceProvider.Config.GetScriptNonce(ctx) == nil {
 		return ""
 	}
 
-	return m.ServiceProvider.ScriptNonce(r)
+	return m.ServiceProvider.Config.GetScriptNonce(ctx)(r)
 }
 
 // logoutRedirectURI returns LogoutRedirectURI, or the DefaultRedirectURI of the service provider if it is empty.
-func (m *Middleware) logoutRedirectURI() string {
+func (m *Middleware) logoutRedirectURI(ctx context.Context) string {
 	if m.LogoutRedirectURI != "" {
 		return m.LogoutRedirectURI
 	}
 
-	return m.ServiceProvider.DefaultRedirectURI
+	return m.ServiceProvider.Config.GetDefaultRedirectURI(ctx)
 }

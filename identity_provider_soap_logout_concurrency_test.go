@@ -34,7 +34,7 @@ func TestBackChannelLogoutIsConcurrent(t *testing.T) {
 		return true
 	})
 
-	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], spConfig(f.a).MetadataURL.String())
 	require.Len(t, state.Participants, 1)
 	state.Participants = repeatParticipant(state.Participants[0], n)
 
@@ -80,7 +80,7 @@ func TestBackChannelLogoutAnswersAgeFromTheirArrival(t *testing.T) {
 
 	f.test.Config().HTTPClient.Transport = &firstAnswer{RoundTripper: f.test.Config().HTTPClient.Transport, arrived: fast}
 
-	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], spConfig(f.a).MetadataURL.String())
 	state.Participants = repeatParticipant(state.Participants[0], 2)
 
 	f.test.IDP.backChannelLogout(httptest.NewRequest(http.MethodPost, soapLogoutTestURL, nil), state)
@@ -106,7 +106,7 @@ func TestBackChannelLogoutTimeoutBoundsTheLogout(t *testing.T) {
 
 	f.test.Config().HTTPClient.Timeout = timeout
 
-	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], f.a.MetadataURL.String())
+	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], spConfig(f.a).MetadataURL.String())
 	state.SessionTerminated = true
 	state.Participants = repeatParticipant(state.Participants[0], 6)
 
@@ -140,7 +140,7 @@ func TestContinueLogoutSendsSOAPRequestsTogether(t *testing.T) {
 
 	state := newLogoutState(context.Background(), &f.test.IDP, f.provider.participants[f.session.ID], "")
 	require.Len(t, state.Participants, 2)
-	require.Equal(t, f.b.MetadataURL.String(), state.Participants[1].ServiceProviderEntityID)
+	require.Equal(t, spConfig(f.b).MetadataURL.String(), state.Participants[1].ServiceProviderEntityID)
 
 	browser, soap := state.Participants[0], repeatParticipant(state.Participants[1], n)
 	state.Participants = append(append(soap[:1:1], browser), soap[1:]...)

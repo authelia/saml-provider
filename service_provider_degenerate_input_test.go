@@ -7,6 +7,7 @@ package saml
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"encoding/base64"
 	"net/http"
 	"net/url"
@@ -45,7 +46,7 @@ func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
 
 			for binding, validate := range map[string]func() error{
 				"post": func() error {
-					return f.sp.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(tc.document)), []string{"id-request"})
+					return f.sp.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString([]byte(tc.document)), []string{"id-request"})
 				},
 				"redirect": func() error {
 					return f.validate("SAMLResponse=" + url.QueryEscape(message))
@@ -70,8 +71,8 @@ func TestSPRefusesLogoutResponseWithoutAnElement(t *testing.T) {
 func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 	f := newLogoutResponseFixture(t)
 	sp := f.sp
-	sp.IDPMetadata = nil
-	sp.AllowIDPInitiated = true
+	spStore(&sp).IDPMetadata = nil
+	spConfig(&sp).AllowIDPInitiated = true
 
 	content := `<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://idp.example.com/saml/metadata</saml:Issuer>` +
 		`<samlp:Status><samlp:StatusCode Value="` + StatusSuccess + `"/></samlp:Status>`
@@ -82,11 +83,11 @@ func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 
 	for name, call := range map[string]func() error{
 		"ParseXMLResponse": func() error {
-			_, err := sp.ParseXMLResponse([]byte(response), nil, sp.AcsURL)
+			_, err := sp.ParseXMLResponse(context.Background(), []byte(response), nil, spConfig(&sp).AcsURL)
 			return err
 		},
 		"ParseXMLArtifactResponse": func() error {
-			_, err := sp.ParseXMLArtifactResponse([]byte(artifactResponse), nil, "id-resolve", sp.AcsURL)
+			_, err := sp.ParseXMLArtifactResponse(context.Background(), []byte(artifactResponse), nil, "id-resolve", spConfig(&sp).AcsURL)
 			return err
 		},
 		"ParseResponse with an artifact": func() error {
@@ -94,48 +95,48 @@ func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 			return err
 		},
 		"MakeRedirectAuthenticationRequest": func() error {
-			_, err := sp.MakeRedirectAuthenticationRequest("")
+			_, err := sp.MakeRedirectAuthenticationRequest(context.Background(), "")
 			return err
 		},
 		"MakePostAuthenticationRequest": func() error {
-			_, err := sp.MakePostAuthenticationRequest("")
+			_, err := sp.MakePostAuthenticationRequest(context.Background(), "")
 			return err
 		},
 		"MakeLogoutRequest": func() error {
-			_, err := sp.MakeLogoutRequest("https://idp.example.com/saml/slo", "alice")
+			_, err := sp.MakeLogoutRequest(context.Background(), "https://idp.example.com/saml/slo", "alice")
 			return err
 		},
 		"MakeRedirectLogoutRequest": func() error {
-			_, err := sp.MakeRedirectLogoutRequest("alice", "")
+			_, err := sp.MakeRedirectLogoutRequest(context.Background(), "alice", "")
 			return err
 		},
 		"MakePostLogoutRequest": func() error {
-			_, err := sp.MakePostLogoutRequest("alice", "")
+			_, err := sp.MakePostLogoutRequest(context.Background(), "alice", "")
 			return err
 		},
 		"MakeRedirectLogoutResponse": func() error {
-			_, err := sp.MakeRedirectLogoutResponse("id-request", "")
+			_, err := sp.MakeRedirectLogoutResponse(context.Background(), "id-request", "")
 			return err
 		},
 		"MakePostLogoutResponse": func() error {
-			_, err := sp.MakePostLogoutResponse("id-request", "")
+			_, err := sp.MakePostLogoutResponse(context.Background(), "id-request", "")
 			return err
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.NotPanics(t, func() {
-				assert.ErrorContains(t, privateError(call()), "ServiceProvider.IDPMetadata is not set")
+				assert.ErrorContains(t, privateError(call()), "ServiceProviderStore.IDPMetadata is not set")
 			})
 		})
 	}
 
-	for name, location := range map[string]func(string) string{
+	for name, location := range map[string]func(context.Context, string) string{
 		"GetSSOBindingLocation":      sp.GetSSOBindingLocation,
 		"GetSLOBindingLocation":      sp.GetSLOBindingLocation,
 		"GetArtifactBindingLocation": sp.GetArtifactBindingLocation,
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.NotPanics(t, func() { assert.Empty(t, location(HTTPPostBinding)) })
+			require.NotPanics(t, func() { assert.Empty(t, location(t.Context(), HTTPPostBinding)) })
 		})
 	}
 }

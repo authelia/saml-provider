@@ -254,7 +254,7 @@ func serveSSOWithSubject(t *testing.T, test *IdentityProviderTest, session *Sess
 		GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session { return session },
 	}
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	request.NameIDPolicy = nil

@@ -17,7 +17,7 @@ import (
 
 func TestBackChannelLogoutSendsEverySOAPParticipantARequest(t *testing.T) {
 	f, recorder := newSOAPPropagationFixture(t, nil)
-	f.b.LogoutBindings = []string{HTTPRedirectBinding, SOAPBinding}
+	spConfig(f.b).LogoutBindings = []string{HTTPRedirectBinding, SOAPBinding}
 
 	var events []Event
 
@@ -33,8 +33,8 @@ func TestBackChannelLogoutSendsEverySOAPParticipantARequest(t *testing.T) {
 
 	require.Len(t, state.Participants, 2)
 	assert.Equal(t, map[string]LogoutOutcome{
-		f.a.MetadataURL.String(): LogoutOutcomeSkipped,
-		f.b.MetadataURL.String(): LogoutOutcomeSuccess,
+		spConfig(f.a).MetadataURL.String(): LogoutOutcomeSkipped,
+		spConfig(f.b).MetadataURL.String(): LogoutOutcomeSuccess,
 	}, participantOutcomes(state.Participants))
 	assert.False(t, state.SessionTerminated)
 	assert.False(t, state.outstanding())
@@ -87,7 +87,7 @@ func TestBackChannelLogoutCarriesTheContext(t *testing.T) {
 
 	state, err := f.test.IDP.BackChannelLogout(ctx, []*Session{f.session})
 	require.NoError(t, err)
-	assert.Equal(t, LogoutOutcomeSuccess, participantOutcomes(state.Participants)[f.b.MetadataURL.String()])
+	assert.Equal(t, LogoutOutcomeSuccess, participantOutcomes(state.Participants)[spConfig(f.b).MetadataURL.String()])
 
 	require.NotEmpty(t, values)
 
@@ -119,7 +119,7 @@ func TestBackChannelLogoutErrors(t *testing.T) {
 		state, err := f.test.IDP.BackChannelLogout(context.Background(), []*Session{f.session, {ID: "session-two"}})
 		assert.ErrorContains(t, err, "storage unavailable")
 		require.NotNil(t, state)
-		assert.Equal(t, LogoutOutcomeSuccess, participantOutcomes(state.Participants)[f.b.MetadataURL.String()])
+		assert.Equal(t, LogoutOutcomeSuccess, participantOutcomes(state.Participants)[spConfig(f.b).MetadataURL.String()])
 		assert.Len(t, recorder.Received(), 1)
 		assert.Empty(t, f.provider.terminated)
 
@@ -156,7 +156,7 @@ func TestBackChannelLogoutParticipantRetriesAFailure(t *testing.T) {
 	require.NoError(t, err)
 
 	failed := state.Participants[1]
-	require.Equal(t, f.b.MetadataURL.String(), failed.ServiceProviderEntityID)
+	require.Equal(t, spConfig(f.b).MetadataURL.String(), failed.ServiceProviderEntityID)
 	assert.Equal(t, LogoutOutcomeFailed, failed.Outcome)
 	assert.Equal(t, StatusResponder, failed.Reason)
 

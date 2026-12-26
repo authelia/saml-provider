@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"context"
 	"crypto/rsa"
 	"encoding/base64"
 	"testing"
@@ -85,16 +86,16 @@ func TestMaximumRSAKeySize(t *testing.T) {
 		{
 			name: "ShouldBoundTheSigningKeyThatAServiceProviderDecryptsWith",
 			have: func(bits int) error {
-				return (&ServiceProvider{Key: &rsa.PrivateKey{PublicKey: *testcert.RSAPublicKeyOfSize(bits)}}).CheckEncryptionKeys()
+				return (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: &rsa.PrivateKey{PublicKey: *testcert.RSAPublicKeyOfSize(bits)}}}).CheckEncryptionKeys(context.Background())
 			},
-			expected: "ServiceProvider.Key: the RSA key is 16385-bit, longer than the maximum of 16384 bits",
+			expected: "ServiceProviderConfig.Key: the RSA key is 16385-bit, longer than the maximum of 16384 bits",
 		},
 		{
 			name: "ShouldBoundTheSigningCertificateThatAServiceProviderIsEncryptedTo",
 			have: func(bits int) error {
-				return (&ServiceProvider{Key: signer, Certificate: testcert.NewFor(t, testcert.RSAPublicKeyOfSize(bits), signer)}).CheckEncryptionKeys()
+				return (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: signer, Certificate: testcert.NewFor(t, testcert.RSAPublicKeyOfSize(bits), signer)}}).CheckEncryptionKeys(context.Background())
 			},
-			expected: "ServiceProvider.Certificate: the RSA key is 16385-bit, longer than the maximum of 16384 bits",
+			expected: "ServiceProviderConfig.Certificate: the RSA key is 16385-bit, longer than the maximum of 16384 bits",
 		},
 		{
 			name: "ShouldBoundTheSigningCertificateOfAnIdentityProvider",

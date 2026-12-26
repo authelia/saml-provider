@@ -24,9 +24,9 @@ func TestValidateLogoutResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(
 		t.Run(prefix, func(t *testing.T) {
 			test, body := signedLogoutResponseForOtherDestination(t)
 			altered := rebindSignaturePrefix(t, body, "<samlp:LogoutResponse ",
-				`xmlns:Destination="`+test.SP.SloURL.String()+`"`, "Destination", prefix)
+				`xmlns:Destination="`+spConfig(&test.SP).SloURL.String()+`"`, "Destination", prefix)
 
-			err := test.SP.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(altered)), []string{"id-request"})
+			err := test.SP.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString([]byte(altered)), []string{"id-request"})
 			assert.ErrorContains(t, privateError(err), "Destination")
 		})
 	}
@@ -41,7 +41,7 @@ func TestParseResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testin
 			altered := rebindSignaturePrefix(t, body, "<samlp:Response ",
 				`xmlns:IssueInstant="`+later.UTC().Format(time.RFC3339)+`"`, "IssueInstant", prefix)
 
-			_, err := test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(altered), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 			invalid, ok := errors.AsType[*InvalidResponseError](err)
 			require.True(t, ok, "got %v", err)
@@ -67,7 +67,7 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 
 	setTestNow(t, later)
 
-	_, err = test.SP.ParseXMLResponse([]byte(altered), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(altered), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 
 	invalid, ok := errors.AsType[*InvalidResponseError](err)
 	require.True(t, ok, "got %v", err)
@@ -78,11 +78,11 @@ func TestSignatureVerifierPathIgnoresReboundSignaturePrefix(t *testing.T) {
 	for _, prefix := range []string{"ds", "zz"} {
 		t.Run(prefix, func(t *testing.T) {
 			test, body := signedLogoutResponseForOtherDestination(t)
-			test.SP.SignatureVerifier = recordingVerifier{}
+			spConfig(&test.SP).SignatureVerifier = recordingVerifier{}
 			altered := rebindSignaturePrefix(t, body, "<samlp:LogoutResponse ",
-				`xmlns:Destination="`+test.SP.SloURL.String()+`"`, "Destination", prefix)
+				`xmlns:Destination="`+spConfig(&test.SP).SloURL.String()+`"`, "Destination", prefix)
 
-			err := test.SP.ValidateLogoutResponseForm(base64.StdEncoding.EncodeToString([]byte(altered)), []string{"id-request"})
+			err := test.SP.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString([]byte(altered)), []string{"id-request"})
 			assert.ErrorContains(t, privateError(err), "Destination")
 		})
 	}
@@ -130,7 +130,7 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	parse := func(xml string) error {
 		parsed := etree.NewDocument()
 		require.NoError(t, parsed.ReadFromString(xml))
-		_, err := test.SP.parseArtifactResponse(t.Context(), parsed.Root(), []string{"id-request"}, "id-artifact", testNow(), test.SP.AcsURL)
+		_, err := test.SP.parseArtifactResponse(t.Context(), parsed.Root(), []string{"id-request"}, "id-artifact", testNow(), spConfig(&test.SP).AcsURL)
 
 		return err
 	}
@@ -153,7 +153,7 @@ func TestVerifySignatureReturnsOnlyWhatTheSignatureCovers(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString(altered))
 
-	verified, err := test.SP.verifySignature(doc.Root())
+	verified, err := test.SP.verifySignature(context.Background(), doc.Root())
 	require.NoError(t, err)
 	assert.Nil(t, verified.SelectAttr("xmlns:Destination"))
 	assert.Equal(t, verified.SelectAttrValue("Destination", ""), "https://other.example.com/slo")
@@ -241,13 +241,13 @@ func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTes
 	test := NewIdentityProviderTest(t, applyKey)
 	setTestClock(t, time.Now)
 
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	test.SP.SloURL = mustParseURL("https://sp.example.com/saml2/slo")
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
-	test.SP.MetadataURL = test.Config().MetadataURL
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).SloURL = mustParseURL("https://sp.example.com/saml2/slo")
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).MetadataURL = test.Config().MetadataURL
 
-	response, err := test.SP.MakeLogoutResponse("https://other.example.com/slo", "id-request")
+	response, err := test.SP.MakeLogoutResponse(context.Background(), "https://other.example.com/slo", "id-request")
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()

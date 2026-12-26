@@ -110,7 +110,7 @@ func TestSPSimpleSignResponseOfAnotherKey(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
 	other := serviceProviderWithOtherKey(t, test)
 	now := testNow()
-	cert := certificateOfKey(t, other.Key, now.Add(-time.Hour), now.Add(time.Hour))
+	cert := certificateOfKey(t, spConfig(&other).Key, now.Add(-time.Hour), now.Add(time.Hour))
 
 	form := simpleSignedForm(t, &other, "SAMLResponse", string(receivedXML(t, response)), "")
 	form.Set("KeyInfo", base64.StdEncoding.EncodeToString([]byte(`<ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>`+
@@ -122,7 +122,7 @@ func TestSPSimpleSignResponseOfAnotherKey(t *testing.T) {
 
 func TestSPSimpleSignResponseOfAnExpiredCertificate(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
-	test.SP.IgnoreSigningCertificateValidityPeriod = false
+	spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = false
 	now := testNow()
 	useIdentityProviderKeys(&test.SP, certificateOfKey(t, test.Config().SigningKeys[0].Signer, now.Add(-2*time.Hour), now.Add(-time.Hour)))
 
@@ -130,7 +130,7 @@ func TestSPSimpleSignResponseOfAnExpiredCertificate(t *testing.T) {
 	_, err := parsePostedResponse(t, &test.SP, form)
 	requireOnlyResponseError(t, err, ErrInvalidSignature, ErrCertificateNotCurrent)
 
-	test.SP.IgnoreSigningCertificateValidityPeriod = true
+	spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = true
 	_, err = parsePostedResponse(t, &test.SP, form)
 	require.NoError(t, privateError(err))
 }
@@ -191,17 +191,19 @@ func TestSPSimpleSignResponseWithEnvelopedSignatures(t *testing.T) {
 
 func TestSPRequestsAndReceivesASimpleSignResponse(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
-		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return test.SP.Metadata(), nil },
+		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) {
+			return test.SP.Metadata(context.Background()), nil
+		},
 	}
 	test.Config().SessionProvider = &mockSessionProvider{GetSessionFunc: func(http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
 		return &Session{ID: "session", NameID: "alice", UserName: "alice"}
 	}}
 
-	request, err := test.SP.MakeAuthenticationRequest(test.SP.GetSSOBindingLocation(HTTPPostSimpleSignBinding), HTTPPostSimpleSignBinding, HTTPPostSimpleSignBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), test.SP.GetSSOBindingLocation(context.Background(), HTTPPostSimpleSignBinding), HTTPPostSimpleSignBinding, HTTPPostSimpleSignBinding)
 	require.NoError(t, err)
-	form, err := request.PostSimpleSign("relay", "", &test.SP)
+	form, err := request.PostSimpleSign(context.Background(), "relay", "", &test.SP)
 	require.NoError(t, err)
 
 	w := httptest.NewRecorder()
@@ -212,7 +214,7 @@ func TestSPRequestsAndReceivesASimpleSignResponse(t *testing.T) {
 	require.NotEmpty(t, response.Get("Signature"))
 	assert.Equal(t, "relay", response.Get("RelayState"))
 
-	r := postForm(test.SP.AcsURL.String(), response)
+	r := postForm(spConfig(&test.SP).AcsURL.String(), response)
 	require.NoError(t, r.ParseForm())
 
 	assertion, err := test.SP.ParseResponse(r, []string{request.ID})
@@ -223,9 +225,9 @@ func TestSPRequestsAndReceivesASimpleSignResponse(t *testing.T) {
 func TestSPSendsSimpleSignAuthnRequest(t *testing.T) {
 	for _, relayState := range []string{"relay", ""} {
 		test := signatureTestIDP(t)
-		test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
+		spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
-		form, err := test.SP.MakePostSimpleSignAuthenticationRequest(relayState)
+		form, err := test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), relayState)
 		require.NoError(t, err)
 
 		fields := formValues(string(form))
@@ -246,11 +248,11 @@ func TestSPSendsSimpleSignAuthnRequest(t *testing.T) {
 
 func TestSPSendsUnsignedSimpleSignAuthnRequest(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.SP.IDPMetadata = test.IDP.Metadata(context.Background())
-	test.SP.SignatureMethod = ""
-	test.SP.SendUnsignedAuthnRequests = true
+	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).SignatureMethod = ""
+	spConfig(&test.SP).SendUnsignedAuthnRequests = true
 
-	form, err := test.SP.MakePostSimpleSignAuthenticationRequest("relay")
+	form, err := test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), "relay")
 	require.NoError(t, err)
 
 	fields := formValues(string(form))
@@ -263,14 +265,14 @@ func TestSPSendsUnsignedSimpleSignAuthnRequest(t *testing.T) {
 func TestSPSendsSimpleSignLogoutMessages(t *testing.T) {
 	for _, relayState := range []string{"relay", ""} {
 		test, _ := logoutReceiver(t)
-		test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostSimpleSignBinding, Location: logoutTestSLOURL, ResponseLocation: logoutTestSLOURL + "/response"}}
+		spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostSimpleSignBinding, Location: logoutTestSLOURL, ResponseLocation: logoutTestSLOURL + "/response"}}
 
-		keys, err := serviceProviderSigningKeys(test.SP.Metadata())
+		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
 
-		request, err := test.SP.MakePostSimpleSignLogoutRequest("alice", relayState)
+		request, err := test.SP.MakePostSimpleSignLogoutRequest(context.Background(), "alice", relayState)
 		require.NoError(t, err)
-		response, err := test.SP.MakePostSimpleSignLogoutResponse("id-request", relayState)
+		response, err := test.SP.MakePostSimpleSignLogoutResponse(context.Background(), "id-request", relayState)
 		require.NoError(t, err)
 
 		for parameter, form := range map[string]string{"SAMLRequest": string(request), "SAMLResponse": string(response)} {
@@ -309,23 +311,23 @@ func TestSPRefusesToSendOnSimpleSign(t *testing.T) {
 	test, _ := logoutReceiver(t)
 	long := strings.Repeat("a", MaxRelayStateLength+1)
 
-	_, err := test.SP.MakePostSimpleSignAuthenticationRequest(long)
+	_, err := test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), long)
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
-	_, err = test.SP.MakePostSimpleSignLogoutRequest("alice", long)
+	_, err = test.SP.MakePostSimpleSignLogoutRequest(context.Background(), "alice", long)
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
-	_, err = (&AuthnRequest{}).PostSimpleSign(long, "", &test.SP)
+	_, err = (&AuthnRequest{}).PostSimpleSign(context.Background(), long, "", &test.SP)
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
-	_, err = (&LogoutRequest{}).PostSimpleSign(long, "", &test.SP)
+	_, err = (&LogoutRequest{}).PostSimpleSign(context.Background(), long, "", &test.SP)
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
 
-	test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
-	test.SP.IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = []Endpoint{{Binding: HTTPPostBinding, Location: signatureTestSSOURL}}
+	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
+	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = []Endpoint{{Binding: HTTPPostBinding, Location: signatureTestSSOURL}}
 
-	_, err = test.SP.MakePostSimpleSignAuthenticationRequest("")
+	_, err = test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), "")
 	require.ErrorContains(t, err, "no SingleSignOnService")
-	_, err = test.SP.MakePostSimpleSignLogoutRequest("alice", "")
+	_, err = test.SP.MakePostSimpleSignLogoutRequest(context.Background(), "alice", "")
 	require.ErrorContains(t, err, "no SingleLogoutService")
-	_, err = test.SP.MakePostSimpleSignLogoutResponse("id-request", "")
+	_, err = test.SP.MakePostSimpleSignLogoutResponse(context.Background(), "id-request", "")
 	require.ErrorContains(t, err, "no SingleLogoutService")
 }
 
@@ -350,7 +352,7 @@ func TestSPSimpleSignLogoutResponse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
 
-			response, err := withoutSignatures(*peer).MakeLogoutResponse(test.SP.SloURL.String(), "id-request")
+			response, err := withoutSignatures(*peer).MakeLogoutResponse(context.Background(), spConfig(&test.SP).SloURL.String(), "id-request")
 			require.NoError(t, err)
 
 			if tc.response != nil {
@@ -362,7 +364,7 @@ func TestSPSimpleSignLogoutResponse(t *testing.T) {
 				tc.form(form)
 			}
 
-			err = test.SP.ValidateLogoutResponseRequest(postForm(test.SP.SloURL.String(), form), []string{"id-request"})
+			err = test.SP.ValidateLogoutResponseRequest(postForm(spConfig(&test.SP).SloURL.String(), form), []string{"id-request"})
 			if tc.expected == nil {
 				require.NoError(t, privateError(err))
 
@@ -385,16 +387,16 @@ func TestSPSimpleSignLogoutRequestWithOneInvalidSignature(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test, peer := logoutReceiver(t)
-			other := *peer
+			other := *cloneSP(peer)
 			otherSP := serviceProviderWithOtherKey(t, test)
-			other.Key, other.Certificate = otherSP.Key, otherSP.Certificate
+			spConfig(&other).Key, spConfig(&other).Certificate = spConfig(&otherSP).Key, spConfig(&otherSP).Certificate
 
 			signers := map[bool]*ServiceProvider{true: peer, false: &other}
 			request := idpLogoutRequest(test)
-			require.NoError(t, signers[tc.message].SignLogoutRequest(request))
+			require.NoError(t, signers[tc.message].SignLogoutRequest(context.Background(), request))
 			form := simpleSignedForm(t, signers[tc.form], "SAMLRequest", elementXML(t, request.Element()), "relay")
 
-			_, answered, err := receiveLogoutRequest(t, test, postForm(test.SP.SloURL.String(), form), nil)
+			_, answered, err := receiveLogoutRequest(t, test, postForm(spConfig(&test.SP).SloURL.String(), form), nil)
 			if tc.message && tc.form {
 				require.NoError(t, err)
 
@@ -412,14 +414,14 @@ func TestSPRefusesSimpleSignLogoutRequestWithAnotherRelayState(t *testing.T) {
 	form := simpleSignedForm(t, peer, "SAMLRequest", elementXML(t, idpLogoutRequest(test).Element()), "relay")
 	form.Set("RelayState", "other")
 
-	_, answered, err := receiveLogoutRequest(t, test, postForm(test.SP.SloURL.String(), form), nil)
+	_, answered, err := receiveLogoutRequest(t, test, postForm(spConfig(&test.SP).SloURL.String(), form), nil)
 	assert.False(t, answered)
 	assert.ErrorIs(t, err, ErrInvalidSignature)
 }
 
 func TestSPAnswersSimpleSignLogoutRequestOnSimpleSign(t *testing.T) {
 	test, peer := logoutReceiver(t)
-	test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{
+	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{
 		{Binding: HTTPRedirectBinding, Location: logoutTestSLOURL},
 		{Binding: HTTPPostBinding, Location: logoutTestSLOURL},
 		{Binding: HTTPPostSimpleSignBinding, Location: logoutTestSLOURL},
@@ -433,12 +435,12 @@ func TestSPAnswersSimpleSignLogoutRequestOnSimpleSign(t *testing.T) {
 
 	message, err := base64.StdEncoding.DecodeString(fields.Get("SAMLResponse"))
 	require.NoError(t, err)
-	keys, err := serviceProviderSigningKeys(test.SP.Metadata())
+	keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
 	require.NoError(t, verifySimpleSignature(readSimpleSignature(fields), "SAMLResponse", message, "relay", keys, anySignaturePolicy))
 	answeredLogoutResponse(t, test, HTTPPostSimpleSignBinding, w)
 
-	test.SP.IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostSimpleSignBinding, Location: logoutTestSLOURL}}
+	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostSimpleSignBinding, Location: logoutTestSLOURL}}
 	request := idpLogoutRequest(test)
 	request.ID = "id-another"
 
@@ -450,10 +452,10 @@ func TestSPAnswersSimpleSignLogoutRequestOnSimpleSign(t *testing.T) {
 
 func TestSPMetadataListsSimpleSign(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.SP.LogoutBindings = []string{HTTPPostSimpleSignBinding}
+	spConfig(&test.SP).LogoutBindings = []string{HTTPPostSimpleSignBinding}
 
-	role := test.SP.Metadata().SPSSODescriptors[0]
-	acs, slo := test.SP.AcsURL.String(), test.SP.SloURL.String()
+	role := test.SP.Metadata(context.Background()).SPSSODescriptors[0]
+	acs, slo := spConfig(&test.SP).AcsURL.String(), spConfig(&test.SP).SloURL.String()
 
 	assert.Equal(t, []IndexedEndpoint{
 		{Binding: HTTPPostBinding, Location: acs, Index: 1},
@@ -464,7 +466,7 @@ func TestSPMetadataListsSimpleSign(t *testing.T) {
 }
 
 func identityProviderAsPeer(test *IdentityProviderTest) *ServiceProvider {
-	return &ServiceProvider{Key: test.Config().SigningKeys[0].Signer, Certificate: test.Config().SigningKeys[0].Certificate}
+	return &ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Key: test.Config().SigningKeys[0].Signer, Certificate: test.Config().SigningKeys[0].Certificate}}
 }
 
 func formValues(body string) url.Values {
@@ -479,7 +481,7 @@ func formValues(body string) url.Values {
 func parsePostedResponse(t *testing.T, sp *ServiceProvider, form url.Values) (*Assertion, error) {
 	t.Helper()
 
-	r := postForm(sp.AcsURL.String(), form)
+	r := postForm(spConfig(sp).AcsURL.String(), form)
 	require.NoError(t, r.ParseForm())
 
 	return sp.ParseResponse(r, []string{"id-request"})

@@ -29,8 +29,8 @@ func (sp *ServiceProvider) postSOAP(ctx context.Context, location string, envelo
 		httpClient.Timeout = defaultSOAPTimeout
 	}
 
-	if sp.HTTPClient != nil {
-		httpClient = *sp.HTTPClient
+	if sp.Config.GetHTTPClient(ctx) != nil {
+		httpClient = *sp.Config.GetHTTPClient(ctx)
 	}
 	// A redirect would send the signed request somewhere other than the location in the metadata.
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {

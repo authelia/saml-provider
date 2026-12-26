@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/sha1" //nolint:gosec // The tests are of signatures with SHA-1.
@@ -34,13 +35,13 @@ func TestSPRefusesSHA1SignaturesUnlessListed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			test, body := signatureMethodResponse(t, tc.sign, tc.signatureMethod, tc.digestMethod)
 
-			_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.Error(t, err)
 			assert.ErrorContains(t, privateError(err), "is not allowed")
 
 			sha1Accepted(&test.SP)
 
-			assertion, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
 			assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
 		})
@@ -52,7 +53,7 @@ func TestSPAcceptsSHA2SignaturesByDefault(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			test, body := signatureMethodResponse(t, SignResponseAndAssertion, method, dsig.SHA512DigestMethod)
 
-			_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 			require.NoError(t, err)
 		})
 	}
@@ -60,33 +61,33 @@ func TestSPAcceptsSHA2SignaturesByDefault(t *testing.T) {
 
 func TestSPRefusesSignatureMethodsThatAreNotListed(t *testing.T) {
 	test, body := signatureMethodResponse(t, SignResponseAndAssertion, dsig.RSASHA512SignatureMethod, dsig.SHA256DigestMethod)
-	test.SP.SignatureMethods = []string{dsig.RSASHA256SignatureMethod}
+	spConfig(&test.SP).SignatureMethods = []string{dsig.RSASHA256SignatureMethod}
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.Error(t, err)
 	assert.ErrorContains(t, privateError(err), "is not allowed")
 
-	test.SP.SignatureMethods = []string{"urn:example:unsupported"}
+	spConfig(&test.SP).SignatureMethods = []string{"urn:example:unsupported"}
 
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.Error(t, err)
-	assert.ErrorContains(t, privateError(err), "ServiceProvider.SignatureMethods")
+	assert.ErrorContains(t, privateError(err), "ServiceProviderConfig.SignatureMethods")
 }
 
 func TestSPRefusesSHA1SignatureBeforeSignatureVerifier(t *testing.T) {
 	test, body := signatureMethodResponse(t, SignResponseAndAssertion, dsig.RSASHA1SignatureMethod, dsig.SHA256DigestMethod)
 
 	verifier := &recordingSignatureVerifier{}
-	test.SP.SignatureVerifier = verifier
+	spConfig(&test.SP).SignatureVerifier = verifier
 
-	_, err := test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.Error(t, err)
 	assert.ErrorContains(t, privateError(err), "is not allowed")
 	assert.Equal(t, 0, verifier.calls)
 
 	sha1Accepted(&test.SP)
 
-	_, err = test.SP.ParseXMLResponse([]byte(body), []string{"id-request"}, test.SP.AcsURL)
+	_, err = test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 	assert.NotZero(t, verifier.calls)
 }
@@ -95,15 +96,16 @@ func TestSPRefusesSHA1LogoutResponseUnlessListed(t *testing.T) {
 	t.Run("post", func(t *testing.T) {
 		f := newLogoutResponseFixture(t)
 
-		idp := ServiceProvider{
+		idp := ServiceProvider{Store: &ServiceProviderStore{
+			IDPMetadata: spStore(&f.sp).IDPMetadata,
+		}, Config: &ServiceProviderConfig{
 			Clock:           testClock{},
-			EntityID:        f.sp.IDPMetadata.EntityID,
+			EntityID:        spStore(&f.sp).IDPMetadata.EntityID,
 			Key:             f.key,
 			Certificate:     f.cert,
-			IDPMetadata:     f.sp.IDPMetadata,
 			SignatureMethod: dsig.RSASHA1SignatureMethod,
-		}
-		response, err := idp.MakeLogoutResponse(f.sp.SloURL.String(), "id-request")
+		}}
+		response, err := idp.MakeLogoutResponse(context.Background(), spConfig(&f.sp).SloURL.String(), "id-request")
 		require.NoError(t, err)
 
 		doc := etree.NewDocument()
@@ -113,12 +115,12 @@ func TestSPRefusesSHA1LogoutResponseUnlessListed(t *testing.T) {
 
 		form := base64.StdEncoding.EncodeToString(body)
 
-		err = f.sp.ValidateLogoutResponseForm(form, []string{"id-request"})
+		err = f.sp.ValidateLogoutResponseForm(context.Background(), form, []string{"id-request"})
 		require.Error(t, err)
 		assert.ErrorContains(t, privateError(err), "is not allowed")
 
 		sha1Accepted(&f.sp)
-		assert.NoError(t, f.sp.ValidateLogoutResponseForm(form, []string{"id-request"}))
+		assert.NoError(t, f.sp.ValidateLogoutResponseForm(context.Background(), form, []string{"id-request"}))
 	})
 
 	t.Run("redirect", func(t *testing.T) {
@@ -130,18 +132,18 @@ func TestSPRefusesSHA1LogoutResponseUnlessListed(t *testing.T) {
 
 		query += "&Signature=" + url.QueryEscape(base64.StdEncoding.EncodeToString(signature))
 
-		err = f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: query}, []string{"id-request"})
+		err = f.sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: query}, []string{"id-request"})
 		require.Error(t, err)
 		assert.ErrorContains(t, privateError(err), "is not allowed")
 
-		f.sp.SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
-		assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(&url.URL{RawQuery: query}, []string{"id-request"}))
+		spConfig(&f.sp).SignatureMethods = []string{dsig.RSASHA1SignatureMethod}
+		assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(context.Background(), &url.URL{RawQuery: query}, []string{"id-request"}))
 	})
 }
 
 func sha1Accepted(sp *ServiceProvider) {
-	sp.SignatureMethods = sha1SignatureFixtureMethods
-	sp.DigestMethods = sha1DigestFixtureMethods
+	spConfig(sp).SignatureMethods = sha1SignatureFixtureMethods
+	spConfig(sp).DigestMethods = sha1DigestFixtureMethods
 }
 
 func signatureMethodResponse(t *testing.T, sign ResponseSigning, signatureMethod, digestMethod string) (*IdentityProviderTest, string) {

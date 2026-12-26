@@ -61,9 +61,9 @@ func TestServeIDPInitiatedChoosesACS(t *testing.T) {
 			acs, err := url.Parse(tc.location)
 			require.NoError(t, err)
 
-			test.SP.AcsURL, test.SP.AllowIDPInitiated = *acs, true
+			spConfig(&test.SP).AcsURL, spConfig(&test.SP).AllowIDPInitiated = *acs, true
 
-			_, err = test.SP.ParseXMLResponse(responseXML, nil, *acs)
+			_, err = test.SP.ParseXMLResponse(context.Background(), responseXML, nil, *acs)
 			require.NoError(t, err)
 		})
 	}
@@ -137,7 +137,7 @@ func idpInitiatedACSTestIDP(t *testing.T, acs ...IndexedEndpoint) (*IdentityProv
 }
 
 func idpInitiatedACSServe(test *IdentityProviderTest, request IDPInitiatedRequest) *httptest.ResponseRecorder {
-	request.ServiceProviderID, request.RelayState = test.SP.MetadataURL.String(), "tenant"
+	request.ServiceProviderID, request.RelayState = spConfig(&test.SP).MetadataURL.String(), "tenant"
 
 	w := httptest.NewRecorder()
 	test.IDP.ServeIDPInitiated(w, httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp", nil), request)

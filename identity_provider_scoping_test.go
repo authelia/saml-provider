@@ -301,17 +301,17 @@ func TestScopingIsBoundedByRequestSize(t *testing.T) {
 
 func TestServiceProviderSendsScoping(t *testing.T) {
 	test := signatureTestIDP(t)
-	sp := test.SP
+	sp := *cloneSP(&test.SP)
 
-	request, err := sp.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 	assert.Nil(t, request.Scoping)
 
-	sp.Scoping = &Scoping{ProxyCount: scopingInt(1), IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: test.IDP.entityID(context.Background())}}}}
+	spConfig(&sp).Scoping = &Scoping{ProxyCount: scopingInt(1), IDPList: &IDPList{IDPEntries: []IDPEntry{{ProviderID: test.IDP.entityID(context.Background())}}}}
 
-	request, err = sp.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	request, err = sp.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	assert.Equal(t, request.Scoping, sp.Scoping)
+	assert.Equal(t, request.Scoping, spConfig(&sp).Scoping)
 	require.NotNil(t, request.Signature)
 
 	body := []byte(scopingXML(t, request.Element()))
@@ -325,8 +325,8 @@ func TestServiceProviderSendsScoping(t *testing.T) {
 func scopingRequest(t *testing.T, test *IdentityProviderTest, binding string, scoping *Scoping) (*http.Request, string) {
 	t.Helper()
 
-	sp := test.SP
-	sp.Scoping = scoping
+	sp := *cloneSP(&test.SP)
+	spConfig(&sp).Scoping = scoping
 
 	if binding == HTTPPostBinding {
 		body := signedPostBody(t, &sp, nil)
@@ -334,10 +334,10 @@ func scopingRequest(t *testing.T, test *IdentityProviderTest, binding string, sc
 		return replayPostRequest(body, nil), authnRequestID(t, body)
 	}
 
-	request, err := sp.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
-	u, err := request.Redirect("relay", &sp)
+	u, err := request.Redirect(context.Background(), "relay", &sp)
 	require.NoError(t, err)
 	require.True(t, u.Query().Get("Signature") != "")
 

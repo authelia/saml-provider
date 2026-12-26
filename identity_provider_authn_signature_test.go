@@ -76,9 +76,9 @@ func TestValidateRejectsAlteredRedirect(t *testing.T) {
 func TestValidateRejectsRedirectSignedByAnotherKey(t *testing.T) {
 	test := signatureTestIDP(t)
 	other := serviceProviderWithOtherKey(t, test)
-	request, err := other.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	request, err := other.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	u, err := request.Redirect("relay", &other)
+	u, err := request.Redirect(context.Background(), "relay", &other)
 	require.NoError(t, err)
 
 	assert.ErrorContains(t, validateURL(t, test, u.String()), "signature")
@@ -102,7 +102,7 @@ func TestValidateRejectsBadSignatureFromUndeclaredSigner(t *testing.T) {
 	test := signatureTestIDP(t)
 	u := signedRedirectURL(t, test)
 	no := false
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].AuthnRequestsSigned = &no
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
@@ -114,12 +114,12 @@ func TestValidateRejectsBadSignatureFromUndeclaredSigner(t *testing.T) {
 
 func TestValidateRequiresSignatureWhenDeclaredBySP(t *testing.T) {
 	test := signatureTestIDP(t)
-	unsigned := test.SP
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	u, err := request.Redirect("relay", &unsigned)
+	u, err := request.Redirect(context.Background(), "relay", &unsigned)
 	require.NoError(t, err)
 
 	assert.Contains(t, errorText(validateURL(t, test, u.String())), "not signed")
@@ -128,7 +128,7 @@ func TestValidateRequiresSignatureWhenDeclaredBySP(t *testing.T) {
 func TestValidateRequiresSignatureWhenDeclaredByAnyDescriptor(t *testing.T) {
 	test := signatureTestIDP(t)
 	yes, no := true, false
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].AuthnRequestsSigned = &no
 	second := metadata.SPSSODescriptors[0]
 	second.AuthnRequestsSigned = &yes
@@ -137,12 +137,12 @@ func TestValidateRequiresSignatureWhenDeclaredByAnyDescriptor(t *testing.T) {
 		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
 
-	unsigned := test.SP
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	u, err := request.Redirect("", &unsigned)
+	u, err := request.Redirect(context.Background(), "", &unsigned)
 	require.NoError(t, err)
 
 	assert.Contains(t, errorText(validateURL(t, test, u.String())), "not signed")
@@ -150,13 +150,13 @@ func TestValidateRequiresSignatureWhenDeclaredByAnyDescriptor(t *testing.T) {
 
 func TestValidateRequiresSignatureWhenWantedByIDP(t *testing.T) {
 	test := signatureTestIDP(t)
-	test.SP.SignatureMethod = ""
-	test.SP.SendUnsignedAuthnRequests = true
+	spConfig(&test.SP).SignatureMethod = ""
+	spConfig(&test.SP).SendUnsignedAuthnRequests = true
 	test.Config().WantAuthnRequestsSigned = true
 
-	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	u, err := request.Redirect("", &test.SP)
+	u, err := request.Redirect(context.Background(), "", &test.SP)
 	require.NoError(t, err)
 
 	assert.Contains(t, errorText(validateURL(t, test, u.String())), "not signed")
@@ -219,7 +219,9 @@ func TestValidateAcceptsSignedPost(t *testing.T) {
 
 func TestValidateAcceptsPostSignedTwice(t *testing.T) {
 	test := signatureTestIDP(t)
-	body := signedPostBody(t, &test.SP, func(request *AuthnRequest) { require.NoError(t, test.SP.SignAuthnRequest(request)) })
+	body := signedPostBody(t, &test.SP, func(request *AuthnRequest) {
+		require.NoError(t, test.SP.SignAuthnRequest(context.Background(), request))
+	})
 	require.NoError(t, validatePost(t, test, body))
 }
 
@@ -242,10 +244,10 @@ func TestValidateRejectsPostSignedByAnotherKey(t *testing.T) {
 
 func TestValidateRequiresSignatureOnPostWhenDeclaredBySP(t *testing.T) {
 	test := signatureTestIDP(t)
-	unsigned := test.SP
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -301,9 +303,9 @@ func TestResumedRedirectWithAlteredQueryIsRejected(t *testing.T) {
 
 func TestUnsignedRedirectHasNoRedirectQuery(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	u, err := request.Redirect("relay", &test.SP)
+	u, err := request.Redirect(context.Background(), "relay", &test.SP)
 	require.NoError(t, err)
 
 	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, u.String(), nil))
@@ -314,7 +316,7 @@ func TestUnsignedRedirectHasNoRedirectQuery(t *testing.T) {
 
 func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 	test := signatureTestIDP(t)
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].AssertionConsumerServices = append(metadata.SPSSODescriptors[0].AssertionConsumerServices,
 		IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/other-acs", Index: 9})
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
@@ -392,10 +394,10 @@ func TestValidateIgnoresSmuggledNameIDPolicyFormat(t *testing.T) {
 
 func TestValidateDoesNotPanicOnOversizedSignedDocument(t *testing.T) {
 	test := signatureTestIDP(t)
-	unsigned := test.SP
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	doc := etree.NewDocument()
@@ -416,12 +418,12 @@ func TestValidateDoesNotPanicOnOversizedSignedDocument(t *testing.T) {
 func TestSigningCertificatesExcludeChain(t *testing.T) {
 	test := signatureTestIDP(t)
 	key := ecdsaServiceProvider(t, test)
-	leaf := test.SP.Certificate
-	test.SP.Certificate = test.SPCertificate
-	test.SP.Intermediates = []*x509.Certificate{leaf}
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
-	metadata := test.SP.Metadata()
+	leaf := spConfig(&test.SP).Certificate
+	spConfig(&test.SP).Certificate = test.SPCertificate
+	spConfig(&test.SP).Intermediates = []*x509.Certificate{leaf}
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
+	metadata := test.SP.Metadata(context.Background())
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
 	}
@@ -436,9 +438,9 @@ func TestSignedRedirectPreservesRelayState(t *testing.T) {
 	for _, relayState := range []string{"a&b=c", "https://app.example.com/x?a=1&b=2", "100%", "a+b", "a b"} {
 		t.Run(relayState, func(t *testing.T) {
 			test := signatureTestIDP(t)
-			request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+			request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 			require.NoError(t, err)
-			u, err := request.Redirect(relayState, &test.SP)
+			u, err := request.Redirect(context.Background(), relayState, &test.SP)
 			require.NoError(t, err)
 
 			req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, u.String(), nil))
@@ -451,12 +453,12 @@ func TestSignedRedirectPreservesRelayState(t *testing.T) {
 
 func TestSignedRedirectExcludesOtherQueryParameters(t *testing.T) {
 	test := signatureTestIDP(t)
-	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	request.Destination = signatureTestSSOURL + "?tenant=1"
 	test.Config().SSOURL.RawQuery = "tenant=1"
-	u, err := request.Redirect("relay", &test.SP)
+	u, err := request.Redirect(context.Background(), "relay", &test.SP)
 	require.NoError(t, err)
 	assert.Equal(t, u.Query().Get("tenant"), "1")
 
@@ -466,8 +468,8 @@ func TestSignedRedirectExcludesOtherQueryParameters(t *testing.T) {
 func signatureTestIDP(t *testing.T) *IdentityProviderTest {
 	t.Helper()
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.SignatureMethod = dsig.RSASHA256SignatureMethod
-	test.SP.SendUnsignedAuthnRequests = false
+	spConfig(&test.SP).SignatureMethod = dsig.RSASHA256SignatureMethod
+	spConfig(&test.SP).SendUnsignedAuthnRequests = false
 
 	return test
 }
@@ -475,9 +477,9 @@ func signatureTestIDP(t *testing.T) *IdentityProviderTest {
 func signedRedirectURL(t *testing.T, test *IdentityProviderTest) *url.URL {
 	t.Helper()
 
-	request, err := test.SP.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	u, err := request.Redirect("relay", &test.SP)
+	u, err := request.Redirect(context.Background(), "relay", &test.SP)
 	require.NoError(t, err)
 
 	return u
@@ -497,17 +499,17 @@ func validateURL(t *testing.T, test *IdentityProviderTest, target string) error 
 func signedPostBody(t *testing.T, sp *ServiceProvider, mutate func(*AuthnRequest)) []byte {
 	t.Helper()
 
-	unsigned := *sp
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
+	unsigned := *cloneSP(sp)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPPostBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	if mutate != nil {
 		mutate(request)
 	}
 
-	require.NoError(t, sp.SignAuthnRequest(request))
+	require.NoError(t, sp.SignAuthnRequest(context.Background(), request))
 
 	doc := etree.NewDocument()
 	doc.SetRoot(request.Element())
@@ -535,8 +537,8 @@ func serviceProviderWithOtherKey(t *testing.T, test *IdentityProviderTest) Servi
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	other := test.SP
-	other.Key = key
+	other := *cloneSP(&test.SP)
+	spConfig(&other).Key = key
 
 	return other
 }
@@ -545,7 +547,7 @@ func ecdsaServiceProvider(t *testing.T, test *IdentityProviderTest) *ecdsa.Priva
 	t.Helper()
 
 	key := testcert.ECDSA(t, elliptic.P256())
-	test.SP.Certificate = testcert.New(t, key, testcert.CommonName("sp"), testcert.Validity(test.SPCertificate.NotBefore.Add(-time.Hour), test.SPCertificate.NotAfter))
+	spConfig(&test.SP).Certificate = testcert.New(t, key, testcert.CommonName("sp"), testcert.Validity(test.SPCertificate.NotBefore.Add(-time.Hour), test.SPCertificate.NotAfter))
 
 	return key
 }
@@ -553,12 +555,12 @@ func ecdsaServiceProvider(t *testing.T, test *IdentityProviderTest) *ecdsa.Priva
 func ecdsaRedirectURL(t *testing.T, test *IdentityProviderTest, key *ecdsa.PrivateKey, encode func(r, s *big.Int, digest []byte) []byte) string {
 	t.Helper()
 
-	unsigned := test.SP
-	unsigned.SignatureMethod = ""
-	unsigned.SendUnsignedAuthnRequests = true
-	request, err := unsigned.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	unsigned := *cloneSP(&test.SP)
+	spConfig(&unsigned).SignatureMethod = ""
+	spConfig(&unsigned).SendUnsignedAuthnRequests = true
+	request, err := unsigned.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
-	u, err := request.Redirect("", &unsigned)
+	u, err := request.Redirect(context.Background(), "", &unsigned)
 	require.NoError(t, err)
 
 	query := u.RawQuery + "&SigAlg=" + url.QueryEscape(dsig.ECDSASHA256SignatureMethod)

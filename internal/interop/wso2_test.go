@@ -7,6 +7,7 @@ package interop
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -74,7 +75,7 @@ func TestInteropLiveWSO2IDP(t *testing.T) {
 		},
 		{
 			name:     "ShouldAllowUnsignedLogoutResponse",
-			have:     have{configure: func(sp *liveSP) { sp.AllowUnsignedLogoutResponse = true }},
+			have:     have{configure: func(sp *liveSP) { sp.config().AllowUnsignedLogoutResponse = true }},
 			expected: expected{signed: []string{"Assertion"}},
 		},
 		{
@@ -105,17 +106,17 @@ func TestInteropLiveWSO2IDP(t *testing.T) {
 		},
 		{
 			name:     "ShouldLogInWithPersistentNameID",
-			have:     have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.PersistentNameIDFormat }},
+			have:     have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat }},
 			expected: expected{format: saml.PersistentNameIDFormat},
 		},
 		{
 			name:     "ShouldLogInWithTransientNameID",
-			have:     have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.TransientNameIDFormat }},
+			have:     have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.TransientNameIDFormat }},
 			expected: expected{format: saml.TransientNameIDFormat},
 		},
 		{
 			name:     "ShouldLogInWithUnspecifiedNameID",
-			have:     have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.AuthnNameIDFormat = saml.UnspecifiedNameIDFormat }},
+			have:     have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.config().AuthnNameIDFormat = saml.UnspecifiedNameIDFormat }},
 			expected: expected{format: saml.UnspecifiedNameIDFormat},
 		},
 		{
@@ -128,7 +129,7 @@ func TestInteropLiveWSO2IDP(t *testing.T) {
 		},
 		{
 			name: "ShouldLogInWithAssertionConsumerServiceIndex",
-			have: have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.RequestAcsByIndex = true }},
+			have: have{config: wso2Signed(nil), configure: func(sp *liveSP) { sp.config().RequestAcsByIndex = true }},
 		},
 		{
 			name: "ShouldLogOutWithRedirect",
@@ -221,7 +222,7 @@ func TestInteropLiveWSO2Artifact(t *testing.T) {
 			})
 
 			if tc.have.index {
-				sp.IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices[0].Index = 0
+				sp.store().IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices[0].Index = 0
 			}
 
 			sp.login(b, saml.HTTPPostBinding, tc.have.response, nil)
@@ -270,7 +271,7 @@ func TestInteropLiveWSO2Requests(t *testing.T) {
 		b.settle(t, nil)
 		sp.requireLogin(b)
 
-		sp.ForceAuthn = &yes
+		sp.config().ForceAuthn = &yes
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, nil)
 		require.Nil(t, sp.assertion)
@@ -281,7 +282,7 @@ func TestInteropLiveWSO2Requests(t *testing.T) {
 
 	t.Run("ShouldLogInWithAuthnContext", func(t *testing.T) {
 		sp, b := w.newSP(t, "context", nil)
-		sp.RequestedAuthnContext = &saml.RequestedAuthnContext{Comparison: "exact", AuthnContextClassRefs: []string{wso2ClassRef + "Password"}}
+		sp.config().RequestedAuthnContext = &saml.RequestedAuthnContext{Comparison: "exact", AuthnContextClassRefs: []string{wso2ClassRef + "Password"}}
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, w.login(t))
 		sp.requireLogin(b)
@@ -290,7 +291,7 @@ func TestInteropLiveWSO2Requests(t *testing.T) {
 	t.Run("ShouldRefuseAnotherAuthnContext", func(t *testing.T) {
 		// SAMLCore §3.3.2.2.1.
 		sp, b := w.newSP(t, "othercontext", nil)
-		sp.RequestedAuthnContext = &saml.RequestedAuthnContext{Comparison: "exact", AuthnContextClassRefs: []string{wso2ClassRef + "PasswordProtectedTransport"}}
+		sp.config().RequestedAuthnContext = &saml.RequestedAuthnContext{Comparison: "exact", AuthnContextClassRefs: []string{wso2ClassRef + "PasswordProtectedTransport"}}
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, w.login(t))
 
@@ -302,12 +303,12 @@ func TestInteropLiveWSO2Requests(t *testing.T) {
 	t.Run("ShouldRefuseAnotherFormatThanRequested", func(t *testing.T) {
 		// SAMLCore §3.4.1.1 with errata E15.
 		sp, b := w.newSP(t, "policy", nil)
-		sp.AuthnNameIDFormat = saml.PersistentNameIDFormat
+		sp.config().AuthnNameIDFormat = saml.PersistentNameIDFormat
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, w.login(t))
 		require.ErrorIs(t, sp.err, saml.ErrNameIDPolicyNotMet)
 
-		sp.AllowOtherNameIDFormat = true
+		sp.config().AllowOtherNameIDFormat = true
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, nil)
 		assert.Equal(t, string(saml.EmailAddressNameIDFormat), sp.requireLogin(b).Subject.NameID.Format)
@@ -316,7 +317,7 @@ func TestInteropLiveWSO2Requests(t *testing.T) {
 	t.Run("ShouldNotBeAnsweredForUnsignedRequest", func(t *testing.T) {
 		// SAMLCore §3.4.1.4.
 		sp, b := w.newSP(t, "unsigned", nil)
-		request, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(saml.HTTPPostBinding), saml.HTTPPostBinding, saml.HTTPPostBinding)
+		request, err := sp.MakeAuthenticationRequest(context.Background(), sp.GetSSOBindingLocation(context.Background(), saml.HTTPPostBinding), saml.HTTPPostBinding, saml.HTTPPostBinding)
 		require.NoError(t, err)
 
 		request.Signature = nil
@@ -333,7 +334,7 @@ func TestInteropLiveWSO2Requests(t *testing.T) {
 		const alias = "https://wso2.example.com/idp"
 
 		sp, b := w.newSP(t, "alias", map[string]any{"idpEntityIdAlias": alias})
-		sp.IDPMetadata.EntityID = alias
+		sp.store().IDPMetadata.EntityID = alias
 		sp.login(b, saml.HTTPPostBinding, saml.HTTPPostBinding, nil)
 		b.settle(t, w.login(t))
 		assert.Equal(t, alias, sp.requireLogin(b).Issuer.Value)
@@ -364,7 +365,7 @@ func TestInteropLiveWSO2NameIDOfTwoServiceProviders(t *testing.T) {
 
 			for _, name := range names {
 				sp := newLiveSP(t, "wso2-"+name, w.metadata(t))
-				sp.AuthnNameIDFormat = tc.have
+				sp.config().AuthnNameIDFormat = tc.have
 				w.addSP(t, sp, wso2Signed(nil), nil)
 
 				b := newLiveBrowser(liveSPs(sp))
@@ -391,13 +392,13 @@ func TestInteropLiveWSO2Initiated(t *testing.T) {
 		"singleSignOnProfile.enableIdpInitiatedSingleSignOn": true,
 		"singleLogoutProfile.idpInitiatedSingleLogout":       map[string]any{"enabled": true, "returnToUrls": []string{back}},
 	})
-	sp.AllowIDPInitiated = true
+	sp.config().AllowIDPInitiated = true
 
-	b.get(t, w.base+"/samlsso?spEntityID="+url.QueryEscape(sp.EntityID))
+	b.get(t, w.base+"/samlsso?spEntityID="+url.QueryEscape(sp.config().EntityID))
 	b.settle(t, w.login(t))
 	sp.requireLogin(b)
 
-	b.get(t, w.base+"/samlsso?slo=true&spEntityID="+url.QueryEscape(sp.EntityID)+"&returnTo="+url.QueryEscape(back))
+	b.get(t, w.base+"/samlsso?slo=true&spEntityID="+url.QueryEscape(sp.config().EntityID)+"&returnTo="+url.QueryEscape(back))
 	b.settle(t, nil)
 	require.NoError(t, sp.logoutErr, liveError(sp.logoutErr))
 	require.Len(t, sp.ended, 1)
@@ -433,7 +434,7 @@ func TestInteropLiveWSO2LogoutPropagation(t *testing.T) {
 			one, two := newLiveSP(t, name+"-one", w.metadata(t)), newLiveSP(t, name+"-two", w.metadata(t))
 
 			if tc.have.method == "BACKCHANNEL" {
-				one.SloURL = mustParseURL(liveBackChannel(t, one) + "/slo")
+				one.config().SloURL = mustParseURL(liveBackChannel(t, one) + "/slo")
 			}
 
 			config := wso2Signed(map[string]any{"singleLogoutProfile.logoutMethod": tc.have.method})
@@ -875,7 +876,7 @@ func (w *wso2) newSP(t *testing.T, name string, config map[string]any) (*liveSP,
 func (w *wso2) addSP(t *testing.T, sp *liveSP, config, application map[string]any) {
 	t.Helper()
 
-	name := sp.AcsURL.Hostname()
+	name := sp.config().AcsURL.Hostname()
 	w.remove(t, wso2Applications, "applications", name)
 
 	body := map[string]any{
@@ -905,7 +906,7 @@ func (w *wso2) addSP(t *testing.T, sp *liveSP, config, application map[string]an
 func (w *wso2) addIDP(t *testing.T, idp *liveIDP, sp *liveSP, config map[string]string) {
 	t.Helper()
 
-	name := sp.AcsURL.Hostname()
+	name := sp.config().AcsURL.Hostname()
 	w.remove(t, wso2Applications, "applications", name)
 	w.remove(t, wso2Providers, "identityProviders", name)
 

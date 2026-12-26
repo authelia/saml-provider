@@ -29,12 +29,12 @@ type AttributeQueryResult struct {
 // An error matches ErrAttributeQuery if there is no endpoint to ask or it did not answer, and otherwise one that
 // InvalidResponseError describes. Its text is not for the user agent.
 func (sp *ServiceProvider) QueryAttributes(ctx context.Context, nameID NameID, attributes ...Attribute) (*AttributeQueryResult, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	query, err := sp.MakeAttributeQuery(nameID, attributes...)
+	query, err := sp.MakeAttributeQuery(ctx, nameID, attributes...)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (sp *ServiceProvider) QueryAttributes(ctx context.Context, nameID NameID, a
 		return nil, err
 	}
 
-	return sp.ParseXMLAttributeQueryResponse(response, query, nameID)
+	return sp.ParseXMLAttributeQueryResponse(ctx, response, query, nameID)
 }
 
 // MakeAttributeQuery produces a new AttributeQuery object for the AttributeService on the SOAP binding that the metadata of
@@ -61,8 +61,8 @@ func (sp *ServiceProvider) QueryAttributes(ctx context.Context, nameID NameID, a
 // It is signed if the service provider has a Key, with SignatureMethod or the default for the key. Without a Key,
 // HTTPClient must authenticate the service provider, such as with a TLS client certificate (SAMLProf §6.4.1). The
 // endpoint must be https, or http on a loopback host, unless AllowInsecureQuery is set.
-func (sp *ServiceProvider) MakeAttributeQuery(nameID NameID, attributes ...Attribute) (*AttributeQuery, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) MakeAttributeQuery(ctx context.Context, nameID NameID, attributes ...Attribute) (*AttributeQuery, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -75,24 +75,24 @@ func (sp *ServiceProvider) MakeAttributeQuery(nameID NameID, attributes ...Attri
 		return nil, fmt.Errorf("cannot make an AttributeQuery: %w", &responseError{status: ToStatusError(err)})
 	}
 
-	authority, location, err := sp.queryDestination(attributeQueryKind)
+	authority, location, err := sp.queryDestination(ctx, attributeQueryKind)
 	if err != nil {
 		return nil, err
 	}
 
 	// SAMLCore §6.2: the NameID is encrypted first, and the signature then covers the EncryptedID.
-	subject, err := sp.newQuerySubject(nameID, authority)
+	subject, err := sp.newQuerySubject(ctx, nameID, authority)
 	if err != nil {
 		return nil, err
 	}
 
 	query := &AttributeQuery{
-		RequestAbstractType: sp.newQueryHeader(location),
+		RequestAbstractType: sp.newQueryHeader(ctx, location),
 		Subject:             subject,
 		Attributes:          attributes,
 	}
 
-	if err := sp.signNewQuery(query); err != nil {
+	if err := sp.signNewQuery(ctx, query); err != nil {
 		return nil, err
 	}
 
@@ -101,8 +101,8 @@ func (sp *ServiceProvider) MakeAttributeQuery(nameID NameID, attributes ...Attri
 
 // SignAttributeQuery adds the `Signature` element to the `AttributeQuery`, in place of any that it has. It signs with
 // SignatureMethod, or the default for the type of Key if that is empty.
-func (sp *ServiceProvider) SignAttributeQuery(query *AttributeQuery) error {
-	return sp.signQuery(query)
+func (sp *ServiceProvider) SignAttributeQuery(ctx context.Context, query *AttributeQuery) error {
+	return sp.signQuery(ctx, query)
 }
 
 // ParseXMLAttributeQueryResponse validates soapResponseXML, the SOAP envelope that an attribute authority answered query
@@ -126,8 +126,8 @@ func (sp *ServiceProvider) SignAttributeQuery(query *AttributeQuery) error {
 // are the two providers (§8.3.7). Unlike for single sign-on, no SubjectConfirmation is required and none is looked at or returned,
 // as nobody presents the assertion, and the assertion isn't recorded in the ReplayStore, as an attribute authority may answer
 // two queries with the same one.
-func (sp *ServiceProvider) ParseXMLAttributeQueryResponse(soapResponseXML []byte, query *AttributeQuery, nameID NameID) (*AttributeQueryResult, error) {
-	sp, err := sp.withCurrentIDPMetadata()
+func (sp *ServiceProvider) ParseXMLAttributeQueryResponse(ctx context.Context, soapResponseXML []byte, query *AttributeQuery, nameID NameID) (*AttributeQueryResult, error) {
+	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, responseFailure(ErrServerError, err)
 	}
@@ -137,7 +137,7 @@ func (sp *ServiceProvider) ParseXMLAttributeQueryResponse(soapResponseXML []byte
 		id, destination = query.ID, query.Destination
 	}
 
-	assertions, now, err := sp.parseQueryResponse(attributeQueryKind, soapResponseXML, id, destination)
+	assertions, now, err := sp.parseQueryResponse(ctx, attributeQueryKind, soapResponseXML, id, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func (sp *ServiceProvider) ParseXMLAttributeQueryResponse(soapResponseXML []byte
 	result := &AttributeQueryResult{Assertions: assertions}
 
 	for i := range assertions {
-		if err := sp.validateQueriedAssertion(attributeQueryKind, &assertions[i], nameID, now); err != nil {
+		if err := sp.validateQueriedAssertion(ctx, attributeQueryKind, &assertions[i], nameID, now); err != nil {
 			return nil, err
 		}
 

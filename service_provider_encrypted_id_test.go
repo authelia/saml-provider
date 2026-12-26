@@ -22,37 +22,37 @@ import (
 
 func TestSPRequestsEncryptedNameID(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	test.SP.AuthnNameIDFormat = PersistentNameIDFormat
+	spConfig(&test.SP).AuthnNameIDFormat = PersistentNameIDFormat
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPRedirectBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 	assert.Equal(t, string(PersistentNameIDFormat), *request.NameIDPolicy.Format)
 
-	test.SP.EncryptNameID = true
+	spConfig(&test.SP).EncryptNameID = true
 
-	request, err = test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPRedirectBinding, HTTPPostBinding)
+	request, err = test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 	assert.Equal(t, "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted", *request.NameIDPolicy.Format)
 
-	assert.Equal(t, []NameIDFormat{PersistentNameIDFormat}, test.SP.Metadata().SPSSODescriptors[0].NameIDFormats)
+	assert.Equal(t, []NameIDFormat{PersistentNameIDFormat}, test.SP.Metadata(context.Background()).SPSSODescriptors[0].NameIDFormats)
 }
 
 func TestIDPEncryptsFormatOfSPMetadataForSPOfThisLibrary(t *testing.T) {
 	test, req := encryptedPartsRequest(t)
 	test.Config().NameIDProvider = DefaultNameIDProvider{Formats: []string{string(TransientNameIDFormat), string(EmailAddressNameIDFormat)}}
-	test.SP.AuthnNameIDFormat = EmailAddressNameIDFormat
-	test.SP.EncryptNameID = true
+	spConfig(&test.SP).AuthnNameIDFormat = EmailAddressNameIDFormat
+	spConfig(&test.SP).EncryptNameID = true
 
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	req.ServiceProviderMetadata, req.SPSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
 	req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
 
-	request, err := test.SP.MakeAuthenticationRequest("https://idp.example.com/saml/sso", HTTPRedirectBinding, HTTPPostBinding)
+	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
 	req.Request.NameIDPolicy = request.NameIDPolicy
 
-	assertion, err := test.SP.ParseXMLResponse([]byte(respond(t, req)), []string{"id-request"}, test.SP.AcsURL)
+	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(respond(t, req)), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
 	assert.Equal(t, string(EmailAddressNameIDFormat), assertion.Subject.NameID.Format)
 	assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
@@ -61,8 +61,8 @@ func TestIDPEncryptsFormatOfSPMetadataForSPOfThisLibrary(t *testing.T) {
 
 func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	test.SP.EncryptNameID = true
-	test.SP.AuthnNameIDFormat = PersistentNameIDFormat
+	spConfig(&test.SP).EncryptNameID = true
+	spConfig(&test.SP).AuthnNameIDFormat = PersistentNameIDFormat
 
 	decrypter, err := test.IDP.elementDecrypter(context.Background())
 	require.NoError(t, err)
@@ -84,17 +84,17 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		assert.Equal(t, NameID{
 			Format:          string(PersistentNameIDFormat),
 			NameQualifier:   test.IDP.Metadata(context.Background()).EntityID,
-			SPNameQualifier: test.SP.MetadataURL.String(),
+			SPNameQualifier: spConfig(&test.SP).MetadataURL.String(),
 			Value:           "alice",
 		}, *nameID)
 	}
 
 	t.Run("signed", func(t *testing.T) {
-		request, err := test.SP.MakeLogoutRequest(logoutTestSLOURL, "alice")
+		request, err := test.SP.MakeLogoutRequest(context.Background(), logoutTestSLOURL, "alice")
 		require.NoError(t, err)
 		assert.Nil(t, request.NameID)
 
-		keys, err := serviceProviderSigningKeys(test.SP.Metadata())
+		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
 
 		verified, err := verifyEnvelopedSignature(reparse(t, request.Element()), keys, anySignaturePolicy)
@@ -103,7 +103,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 	})
 
 	t.Run("post", func(t *testing.T) {
-		form, err := test.SP.MakePostLogoutRequest("alice", "relay")
+		form, err := test.SP.MakePostLogoutRequest(context.Background(), "alice", "relay")
 		require.NoError(t, err)
 
 		const marker = `name="SAMLRequest" value="`
@@ -121,7 +121,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 	})
 
 	t.Run("redirect", func(t *testing.T) {
-		u, err := test.SP.MakeRedirectLogoutRequest("alice", "relay")
+		u, err := test.SP.MakeRedirectLogoutRequest(context.Background(), "alice", "relay")
 		require.NoError(t, err)
 
 		compressed, err := base64.StdEncoding.DecodeString(u.Query().Get("SAMLRequest"))
@@ -186,17 +186,17 @@ func TestSPDoesNotSendNameIDItCannotEncrypt(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			test := NewIdentityProviderTest(t, applyKey)
-			test.SP.EncryptNameID = true
-			test.SP.IDPMetadata = tc.metadata
+			spConfig(&test.SP).EncryptNameID = true
+			spStore(&test.SP).IDPMetadata = tc.metadata
 
 			if tc.metadata == nil {
-				_, err := test.SP.idpElementEncrypter()
+				_, err := test.SP.idpElementEncrypter(context.Background())
 				assert.ErrorContains(t, err, tc.err)
 
 				return
 			}
 
-			request, err := test.SP.MakeLogoutRequest("https://idp.example.com/slo", "alice")
+			request, err := test.SP.MakeLogoutRequest(context.Background(), "https://idp.example.com/slo", "alice")
 			if tc.err != "" {
 				assert.Nil(t, request)
 				assert.ErrorContains(t, err, tc.err)
@@ -218,7 +218,7 @@ func TestSPDoesNotSendNameIDItCannotEncrypt(t *testing.T) {
 func TestSPDecryptNameID(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
-	_, err := test.SP.DecryptNameID(nil)
+	_, err := test.SP.DecryptNameID(context.Background(), nil)
 	assert.ErrorContains(t, err, "there is no EncryptedID")
 
 	encrypter := &elementEncrypter{certificate: test.SPCertificate, encrypter: testElementEncrypter(t, method(aes128GCM)).encrypter}
@@ -226,7 +226,7 @@ func TestSPDecryptNameID(t *testing.T) {
 	encryptedID, err := encrypter.encryptNameID(&testEncryptedNameID)
 	require.NoError(t, err)
 
-	nameID, err := test.SP.DecryptNameID(reparse(t, encryptedID))
+	nameID, err := test.SP.DecryptNameID(context.Background(), reparse(t, encryptedID))
 	require.NoError(t, err)
 	assert.Equal(t, testEncryptedNameID, *nameID)
 }

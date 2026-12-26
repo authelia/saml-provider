@@ -52,8 +52,8 @@ func TestSPVerifiesIDPSignatureInRawECDSAEncoding(t *testing.T) {
 
 	setTestClock(t, time.Now)
 
-	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: test.IDP.Metadata(context.Background())}
-	assert.NoError(t, sp.validateSignature(parsed.Root()))
+	sp := ServiceProvider{Store: &ServiceProviderStore{IDPMetadata: test.IDP.Metadata(context.Background())}, Config: &ServiceProviderConfig{Clock: testClock{}}}
+	assert.NoError(t, sp.validateSignature(context.Background(), parsed.Root()))
 }
 
 func TestIDPSignsWithECDSAByDefaultForCurve(t *testing.T) {
@@ -184,15 +184,15 @@ func TestSPAcceptsDERSignatureOnlyWhenConfigured(t *testing.T) {
 
 	setTestClock(t, time.Now)
 
-	sp := ServiceProvider{Clock: testClock{}, IDPMetadata: test.IDP.Metadata(context.Background())}
-	assert.ErrorContains(t, sp.validateSignature(parsed.Root().Copy()), "invalid ECDSA signature length")
+	sp := ServiceProvider{Store: &ServiceProviderStore{IDPMetadata: test.IDP.Metadata(context.Background())}, Config: &ServiceProviderConfig{Clock: testClock{}}}
+	assert.ErrorContains(t, sp.validateSignature(context.Background(), parsed.Root().Copy()), "invalid ECDSA signature length")
 
-	sp.AcceptDERSignatures = true
-	assert.NoError(t, sp.validateSignature(parsed.Root().Copy()))
+	spConfig(&sp).AcceptDERSignatures = true
+	assert.NoError(t, sp.validateSignature(context.Background(), parsed.Root().Copy()))
 
-	sp.AcceptDERSignatures = false
-	sp.SignatureVerifier = derSignatureVerifier{}
-	assert.NoError(t, sp.validateSignature(parsed.Root().Copy()))
+	spConfig(&sp).AcceptDERSignatures = false
+	spConfig(&sp).SignatureVerifier = derSignatureVerifier{}
+	assert.NoError(t, sp.validateSignature(context.Background(), parsed.Root().Copy()))
 }
 
 type derSignatureVerifier struct{}

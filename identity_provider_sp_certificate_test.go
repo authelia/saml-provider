@@ -200,10 +200,10 @@ func TestIDPServeSSORefusesRejectedEncryptionCertificate(t *testing.T) {
 
 	now := testNow()
 	rsa2048, _ := spCertTestKeys(t)
-	test.SP.Key = rsa2048
-	test.SP.Certificate = makeSPCert(t, spCertTemplate{key: rsa2048, notBefore: now.Add(-48 * time.Hour), notAfter: now.Add(-24 * time.Hour)})
+	spConfig(&test.SP).Key = rsa2048
+	spConfig(&test.SP).Certificate = makeSPCert(t, spCertTemplate{key: rsa2048, notBefore: now.Add(-48 * time.Hour), notAfter: now.Add(-24 * time.Hour)})
 
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest("ThisIsTheRelayState")
+	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	require.NoError(t, err)
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)

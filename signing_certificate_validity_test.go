@@ -55,7 +55,7 @@ func TestIdentityProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 			holdCertificatesToValidity(test)
 
 			now := testNow()
-			key := test.SP.Key
+			key := spConfig(&test.SP).Key
 			useServiceProviderCertificate(test, certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour)))
 
 			assert.NoError(t, send(t, test, &test.SP))
@@ -79,14 +79,14 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 		"metadata": func(*ServiceProvider, *x509.Certificate) {},
 		"IDPCertificate": func(sp *ServiceProvider, cert *x509.Certificate) {
 			data := base64.StdEncoding.EncodeToString(cert.Raw)
-			sp.IDPCertificate = &data
+			spConfig(sp).IDPCertificate = &data
 		},
 		"IDPCertificateFingerprint": func(sp *ServiceProvider, cert *x509.Certificate) {
 			sum, algorithm := dsigFingerprintForTest(cert), dsig.SHA256DigestMethod
-			sp.IDPCertificateFingerprint, sp.IDPCertificateFingerprintAlgorithm = &sum, &algorithm
+			spConfig(sp).IDPCertificateFingerprint, spConfig(sp).IDPCertificateFingerprintAlgorithm = &sum, &algorithm
 		},
 		"SignatureVerifier": func(sp *ServiceProvider, _ *x509.Certificate) {
-			sp.SignatureVerifier = recordingVerifier{}
+			spConfig(sp).SignatureVerifier = recordingVerifier{}
 		},
 	}
 
@@ -96,7 +96,7 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 				test, body := signedResponseForSP(t)
 				holdCertificatesToValidity(test)
 
-				test.SP.MaxClockSkew = 100 * 365 * 24 * time.Hour
+				spConfig(&test.SP).MaxClockSkew = 100 * 365 * 24 * time.Hour
 
 				configure(&test.SP, test.Certificate)
 				require.NoError(t, parseSignedResponse(&test.SP, body))
@@ -105,7 +105,7 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 				assert.ErrorContains(t, parseSignedResponse(&test.SP, body), "Cert is not valid at this time")
 
-				test.SP.IgnoreSigningCertificateValidityPeriod = true
+				spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = true
 
 				assert.NoError(t, parseSignedResponse(&test.SP, body))
 			})
@@ -113,8 +113,8 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 			t.Run("redirect/"+pin+"/"+name, func(t *testing.T) {
 				f := newLogoutResponseFixture(t)
 				setTestNow(t, f.cert.NotBefore.Add(time.Hour))
-				f.sp.IgnoreSigningCertificateValidityPeriod = false
-				f.sp.MaxClockSkew = 100 * 365 * 24 * time.Hour
+				spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
+				spConfig(&f.sp).MaxClockSkew = 100 * 365 * 24 * time.Hour
 
 				configure(&f.sp, f.cert)
 				require.NoError(t, f.validate(f.signed(t, "")))
@@ -123,7 +123,7 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 				assert.Error(t, f.validate(f.signed(t, "")))
 
-				f.sp.IgnoreSigningCertificateValidityPeriod = true
+				spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = true
 
 				assert.NoError(t, f.validate(f.signed(t, "")))
 
@@ -136,7 +136,7 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 func TestServiceProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 	test, body := signedResponseForSP(t)
-	test.SP.IgnoreSigningCertificateValidityPeriod = false
+	spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = false
 	now := testNow()
 	key := test.Config().SigningKeys[0].Signer
 	valid := certificateOfKey(t, key, now.Add(-time.Hour), now.Add(time.Hour))
@@ -158,7 +158,7 @@ func TestServiceProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 	useIdentityProviderKeys(&test.SP, expired, other)
 	assert.Error(t, parseSignedResponse(&test.SP, body))
 
-	test.SP.IgnoreSigningCertificateValidityPeriod = true
+	spConfig(&test.SP).IgnoreSigningCertificateValidityPeriod = true
 	assert.NoError(t, parseSignedResponse(&test.SP, body))
 
 	useIdentityProviderKeys(&test.SP, other)
@@ -167,7 +167,7 @@ func TestServiceProviderAcceptsRenewedCertificateOfTheSameKey(t *testing.T) {
 
 func TestServiceProviderIgnoringCertificateValidityStillRefusesExpiredMetadata(t *testing.T) {
 	test := newExpiringIDPTest(t)
-	test.sp.IgnoreSigningCertificateValidityPeriod = true
+	spConfig(&test.sp).IgnoreSigningCertificateValidityPeriod = true
 
 	test.metadata.ValidUntil = RelaxedTime{Time: test.now.Add(time.Hour)}
 	require.NoError(t, test.validate())
@@ -213,10 +213,10 @@ func TestMetadataVerifierHoldsItsCertificatesToTheirValidityPeriod(t *testing.T)
 }
 
 func parseSignedResponse(sp *ServiceProvider, body string) error {
-	fresh := *sp
-	fresh.ReplayStore = newTestReplayStore(0)
+	fresh := *cloneSP(sp)
+	spStore(&fresh).ReplayStore = newTestReplayStore(0)
 
-	_, err := fresh.ParseXMLResponse([]byte(body), []string{"id-request"}, fresh.AcsURL)
+	_, err := fresh.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&fresh).AcsURL)
 
 	return privateError(err)
 }
@@ -252,11 +252,11 @@ func signingKeyDescriptors(certs ...*x509.Certificate) []KeyDescriptor {
 }
 
 func useIdentityProviderKeys(sp *ServiceProvider, certs ...*x509.Certificate) {
-	sp.IDPMetadata.IDPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(certs...)
+	spStore(sp).IDPMetadata.IDPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(certs...)
 }
 
 func useServiceProviderCertificate(test *IdentityProviderTest, cert *x509.Certificate) {
-	metadata := test.SP.Metadata()
+	metadata := test.SP.Metadata(context.Background())
 	metadata.SPSSODescriptors[0].KeyDescriptors = signingKeyDescriptors(cert)
 
 	test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
@@ -278,10 +278,10 @@ func sendSimpleSigned(t *testing.T, test *IdentityProviderTest, sp *ServiceProvi
 func sendSignedRedirect(t *testing.T, test *IdentityProviderTest, sp *ServiceProvider) error {
 	t.Helper()
 
-	request, err := sp.MakeAuthenticationRequest(signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
+	request, err := sp.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
-	u, err := request.Redirect("relay", sp)
+	u, err := request.Redirect(context.Background(), "relay", sp)
 	require.NoError(t, err)
 
 	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, u.String(), nil))

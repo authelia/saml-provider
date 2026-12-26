@@ -27,7 +27,7 @@ func TestServeSOAPLogoutPropagatesToSOAPParticipant(t *testing.T) {
 	require.NotNil(t, received[0].Request)
 	require.NotNil(t, received[0].Request.NameID)
 	assert.Equal(t, received[0].Request.NameID.Value, "alice")
-	assert.Equal(t, received[0].Request.NameID.SPNameQualifier, f.b.MetadataURL.String())
+	assert.Equal(t, received[0].Request.NameID.SPNameQualifier, spConfig(f.b).MetadataURL.String())
 	assert.Equal(t, received[0].Request.SessionIndexes, []SessionIndex{{Value: "index-one"}})
 
 	assert.Equal(t, f.provider.calls, []string{"participants session-one", "terminate session-one", "logout B"})
@@ -38,7 +38,7 @@ func TestServeSOAPLogoutPropagatesToSOAPParticipant(t *testing.T) {
 
 func TestServeSOAPLogoutSkipsFrontChannelParticipant(t *testing.T) {
 	f, recorder := newSOAPPropagationFixture(t, nil)
-	f.b.LogoutBindings = []string{HTTPRedirectBinding}
+	spConfig(f.b).LogoutBindings = []string{HTTPRedirectBinding}
 
 	response := f.serveSOAPLogoutFromA(t)
 	assertLogoutStatus(t, response, StatusSuccess, StatusPartialLogout)
@@ -97,18 +97,18 @@ func TestServeSOAPLogoutTerminationFailsStillPropagates(t *testing.T) {
 func TestServeSOAPLogoutPropagatesToEverySOAPParticipant(t *testing.T) {
 	f, recorder := newSOAPPropagationFixture(t, nil)
 
-	c := *f.b
-	c.MetadataURL = mustParseURL("https://sp-c.example.com/saml2/metadata")
-	c.AcsURL = mustParseURL("https://sp-c.example.com/saml2/acs")
-	c.Key, c.Certificate = propagationServiceProviderKey(t)
+	c := *cloneSP(f.b)
+	spConfig(&c).MetadataURL = mustParseURL("https://sp-c.example.com/saml2/metadata")
+	spConfig(&c).AcsURL = mustParseURL("https://sp-c.example.com/saml2/acs")
+	spConfig(&c).Key, spConfig(&c).Certificate = propagationServiceProviderKey(t)
 
 	_, recorderC := soapLogoutSP(t, &c, nil)
 
 	f.test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 		GetServiceProviderFunc: func(_ context.Context, serviceProviderID string) (RegisteredServiceProvider, error) {
 			for _, sp := range []*ServiceProvider{f.a, f.b, &c} {
-				if serviceProviderID == sp.MetadataURL.String() {
-					return sp.Metadata(), nil
+				if serviceProviderID == spConfig(sp).MetadataURL.String() {
+					return sp.Metadata(context.Background()), nil
 				}
 			}
 
@@ -120,8 +120,8 @@ func TestServeSOAPLogoutPropagatesToEverySOAPParticipant(t *testing.T) {
 	require.Len(t, participants, 2)
 
 	participantC := participants[1]
-	participantC.ServiceProviderEntityID = c.MetadataURL.String()
-	participantC.NameID.SPNameQualifier = c.MetadataURL.String()
+	participantC.ServiceProviderEntityID = spConfig(&c).MetadataURL.String()
+	participantC.NameID.SPNameQualifier = spConfig(&c).MetadataURL.String()
 	participantC.IssueInstant = participants[1].IssueInstant.Add(-time.Second / 2)
 	f.provider.participants[f.session.ID] = append(participants, participantC)
 
@@ -134,9 +134,9 @@ func TestServeSOAPLogoutPropagatesToEverySOAPParticipant(t *testing.T) {
 	receivedC := recorderC.Received()
 	require.Len(t, receivedC, 1)
 	require.NotNil(t, receivedC[0].Request)
-	assert.Equal(t, receivedC[0].Request.Destination, c.SloURL.String())
+	assert.Equal(t, receivedC[0].Request.Destination, spConfig(&c).SloURL.String())
 	require.NotNil(t, receivedC[0].Request.NameID)
-	assert.Equal(t, receivedC[0].Request.NameID.SPNameQualifier, c.MetadataURL.String())
+	assert.Equal(t, receivedC[0].Request.NameID.SPNameQualifier, spConfig(&c).MetadataURL.String())
 }
 
 func newSOAPPropagationFixture(t *testing.T, handler soapLogoutSPHandler) (*propagationFixture, *soapLogoutSPRecorder) {

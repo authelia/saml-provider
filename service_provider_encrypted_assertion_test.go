@@ -5,6 +5,7 @@
 package saml
 
 import (
+	"context"
 	"encoding/xml"
 	"testing"
 	"time"
@@ -18,15 +19,16 @@ import (
 
 func TestSPRejectsForgedShortGCMCiphertextWithoutPanic(t *testing.T) {
 	test := NewServiceProviderTest(t)
-	sp := ServiceProvider{
+	sp := ServiceProvider{Store: &ServiceProviderStore{
+		IDPMetadata: &EntityDescriptor{},
+	}, Config: &ServiceProviderConfig{
 		Clock:       testClock{},
 		Key:         test.Key,
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
-		IDPMetadata: &EntityDescriptor{},
-	}
-	require.NoError(t, xml.Unmarshal(test.IDPMetadata, sp.IDPMetadata))
+	}}
+	require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&sp).IDPMetadata))
 
 	encrypter := xmlenc.OAEP()
 	encrypter.BlockCipher = xmlenc.AES128GCM
@@ -43,8 +45,8 @@ func TestSPRejectsForgedShortGCMCiphertextWithoutPanic(t *testing.T) {
 	response.CreateAttr("InResponseTo", "id-1")
 	response.CreateAttr("Version", "2.0")
 	response.CreateAttr("IssueInstant", testNow().UTC().Format(time.RFC3339))
-	response.CreateAttr("Destination", sp.AcsURL.String())
-	response.CreateElement("saml:Issuer").SetText(sp.IDPMetadata.EntityID)
+	response.CreateAttr("Destination", spConfig(&sp).AcsURL.String())
+	response.CreateElement("saml:Issuer").SetText(spStore(&sp).IDPMetadata.EntityID)
 	status := response.CreateElement("samlp:Status").CreateElement("samlp:StatusCode")
 	status.CreateAttr("Value", StatusSuccess)
 	response.CreateElement("saml:EncryptedAssertion").AddChild(encryptedData)
@@ -52,7 +54,7 @@ func TestSPRejectsForgedShortGCMCiphertextWithoutPanic(t *testing.T) {
 	serialized, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
-	_, err = sp.ParseXMLResponse(serialized, []string{"id-1"}, sp.AcsURL)
+	_, err = sp.ParseXMLResponse(context.Background(), serialized, []string{"id-1"}, spConfig(&sp).AcsURL)
 	require.NotNil(t, err)
 	assert.ErrorContains(t, privateError(err), "ciphertext too short")
 }

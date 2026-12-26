@@ -159,15 +159,15 @@ func TestNewPassesOnTheIDPMetadataSettings(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	current, err := middleware.ServiceProvider.CurrentIDPMetadata()
+	current, err := middleware.ServiceProvider.CurrentIDPMetadata(context.Background())
 	require.NoError(t, err)
 	assert.Same(t, metadata, current)
-	assert.True(t, middleware.ServiceProvider.AllowExpiredIDPMetadata)
+	assert.True(t, middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).AllowExpiredIDPMetadata)
 }
 
 func TestMiddlewareSaysThatTheIDPMetadataHasExpired(t *testing.T) {
 	test := NewMiddlewareTest(t)
-	test.Middleware.ServiceProvider.IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
+	test.Middleware.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 
 	resp := httptest.NewRecorder()
 	output := captureLog(t, func() {

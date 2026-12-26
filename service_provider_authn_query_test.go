@@ -27,8 +27,8 @@ func TestSPQueriesAuthentications(t *testing.T) {
 		"a context":            {requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{strongClass}}, indexes: []string{"index-two"}},
 		"no such session":      {sessionIndex: "index-none"},
 		"no such context":      {requested: &RequestedAuthnContext{AuthnContextClassRefs: []string{weakClass}}},
-		"no signature method":  {configure: func(f *attributeQueryFixture) { f.sp.SignatureMethod = "" }, indexes: []string{"index-one", "index-two"}},
-		"encrypted identifier": {configure: func(f *attributeQueryFixture) { f.sp.EncryptNameID = true }, indexes: []string{"index-one", "index-two"}},
+		"no signature method":  {configure: func(f *attributeQueryFixture) { spConfig(f.sp).SignatureMethod = "" }, indexes: []string{"index-one", "index-two"}},
+		"encrypted identifier": {configure: func(f *attributeQueryFixture) { spConfig(f.sp).EncryptNameID = true }, indexes: []string{"index-one", "index-two"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newAuthnQueryFixture(t)
@@ -84,21 +84,21 @@ func TestSPMakesAuthnQuery(t *testing.T) {
 	f := newAuthnQueryFixture(t)
 	requested := &RequestedAuthnContext{Comparison: AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}}
 
-	query, err := f.sp.MakeAuthnQuery(NameID{Format: string(PersistentNameIDFormat), Value: "p"}, "index-one", requested)
+	query, err := f.sp.MakeAuthnQuery(context.Background(), NameID{Format: string(PersistentNameIDFormat), Value: "p"}, "index-one", requested)
 	require.NoError(t, err)
 
 	requested.AuthnContextClassRefs[0] = strongClass
 
-	assert.Equal(t, NameID{Format: string(PersistentNameIDFormat), Value: "p", NameQualifier: f.sp.IDPMetadata.EntityID, SPNameQualifier: f.sp.MetadataURL.String()}, *query.Subject.NameID)
+	assert.Equal(t, NameID{Format: string(PersistentNameIDFormat), Value: "p", NameQualifier: spStore(f.sp).IDPMetadata.EntityID, SPNameQualifier: spConfig(f.sp).MetadataURL.String()}, *query.Subject.NameID)
 	assert.Equal(t, "index-one", query.SessionIndex)
 	assert.Equal(t, &RequestedAuthnContext{Comparison: AuthnContextComparisonMinimum, AuthnContextClassRefs: []string{weakClass}}, query.RequestedAuthnContext)
 	assert.Equal(t, authnQueryServiceTestURL, query.Destination)
 	assert.NotNil(t, query.Signature)
 
-	f.sp.Key, f.sp.SignatureMethod = nil, ""
-	f.sp.SendUnsignedAuthnRequests = true
+	spConfig(f.sp).Key, spConfig(f.sp).SignatureMethod = nil, ""
+	spConfig(f.sp).SendUnsignedAuthnRequests = true
 
-	query, err = f.sp.MakeAuthnQuery(f.nameID, "", nil)
+	query, err = f.sp.MakeAuthnQuery(context.Background(), f.nameID, "", nil)
 	require.NoError(t, err)
 	assert.Nil(t, query.Signature)
 	assert.Nil(t, query.RequestedAuthnContext)
@@ -106,23 +106,23 @@ func TestSPMakesAuthnQuery(t *testing.T) {
 
 func TestSPSignsAuthnQuery(t *testing.T) {
 	f := newAuthnQueryFixture(t)
-	key := f.sp.Key
-	f.sp.Key, f.sp.SignatureMethod = nil, ""
-	f.sp.SendUnsignedAuthnRequests = true
+	key := spConfig(f.sp).Key
+	spConfig(f.sp).Key, spConfig(f.sp).SignatureMethod = nil, ""
+	spConfig(f.sp).SendUnsignedAuthnRequests = true
 
-	query, err := f.sp.MakeAuthnQuery(f.nameID, "", nil)
+	query, err := f.sp.MakeAuthnQuery(context.Background(), f.nameID, "", nil)
 	require.NoError(t, err)
 	require.Nil(t, query.Signature)
 
-	f.sp.Key = key
-	require.NoError(t, f.sp.SignAuthnQuery(query))
-	require.NoError(t, f.sp.SignAuthnQuery(query))
+	spConfig(f.sp).Key = key
+	require.NoError(t, f.sp.SignAuthnQuery(context.Background(), query))
+	require.NoError(t, f.sp.SignAuthnQuery(context.Background(), query))
 	assert.Len(t, query.Element().FindElements("./Signature"), 1)
 
 	answer, err := f.sp.postSOAP(context.Background(), query.Destination, query.SoapRequest(), ErrAuthnQuery)
 	require.NoError(t, err)
 
-	result, err := f.sp.ParseXMLAuthnQueryResponse(answer, query, f.nameID)
+	result, err := f.sp.ParseXMLAuthnQueryResponse(context.Background(), answer, query, f.nameID)
 	require.NoError(t, err)
 	assert.Len(t, result.AuthnStatements, 2)
 }
@@ -139,7 +139,7 @@ func TestSPRefusesToSendAuthnQuery(t *testing.T) {
 			reason:    "NameID is empty",
 		},
 		"no authentication authority": {
-			configure: func(f *attributeQueryFixture) { f.sp.IDPMetadata.AuthnAuthorityDescriptors = nil },
+			configure: func(f *attributeQueryFixture) { spStore(f.sp).IDPMetadata.AuthnAuthorityDescriptors = nil },
 			err:       ErrAuthnQuery,
 			reason:    "no AuthnQueryService",
 		},
@@ -164,7 +164,7 @@ func TestSPRefusesToSendAuthnQuery(t *testing.T) {
 		},
 		"nothing to encrypt the NameID to": {
 			configure: func(f *attributeQueryFixture) {
-				f.sp.EncryptNameID = true
+				spConfig(f.sp).EncryptNameID = true
 				f.authnAuthority().KeyDescriptors = nil
 			},
 			reason: "no encryption key",
@@ -187,7 +187,7 @@ func TestSPRefusesToSendAuthnQuery(t *testing.T) {
 		},
 		"expired metadata": {
 			configure: func(f *attributeQueryFixture) {
-				f.sp.IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
+				spStore(f.sp).IDPMetadata.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
 			err:    ErrIDPMetadataExpired,
 			reason: "expired",
@@ -216,7 +216,7 @@ func TestSPQueriesTheAuthenticationAuthorityThatHasNotExpired(t *testing.T) {
 	expired := *f.authnAuthority()
 	expired.ValidUntil = RelaxedTime{Time: testNow().Add(-time.Hour)}
 	expired.AuthnQueryServices = []Endpoint{{Binding: SOAPBinding, Location: "https://old.example.com/saml/authn-query"}}
-	f.sp.IDPMetadata.AuthnAuthorityDescriptors = []AuthnAuthorityDescriptor{expired, *f.authnAuthority()}
+	spStore(f.sp).IDPMetadata.AuthnAuthorityDescriptors = []AuthnAuthorityDescriptor{expired, *f.authnAuthority()}
 
 	result, err := f.sp.QueryAuthentications(context.Background(), f.nameID, "", nil)
 	require.NoError(t, err)
@@ -367,7 +367,7 @@ func TestSPRefusesAuthnQueryAnswerWithoutAQuery(t *testing.T) {
 	answer := a.bytes(t, f)
 
 	for _, query := range []*AuthnQuery{nil, {Destination: authnQueryServiceTestURL}} {
-		_, err := f.sp.ParseXMLAuthnQueryResponse(answer, query, f.nameID)
+		_, err := f.sp.ParseXMLAuthnQueryResponse(context.Background(), answer, query, f.nameID)
 		assert.ErrorIs(t, err, ErrInResponseToMismatch)
 	}
 }
@@ -387,7 +387,7 @@ func newAuthnQueryFixture(t *testing.T) *attributeQueryFixture {
 }
 
 func (f *attributeQueryFixture) authnAuthority() *AuthnAuthorityDescriptor {
-	return &f.sp.IDPMetadata.AuthnAuthorityDescriptors[0]
+	return &spStore(f.sp).IDPMetadata.AuthnAuthorityDescriptors[0]
 }
 
 func (f *attributeQueryFixture) newAuthnAnswer(t *testing.T) *attributeAnswer {
@@ -409,5 +409,5 @@ func (f *attributeQueryFixture) parseAuthn(t *testing.T, answer []byte, sessionI
 
 	query := &AuthnQuery{ID: attributeQueryTestID, Destination: authnQueryServiceTestURL, SessionIndex: sessionIndex, RequestedAuthnContext: requested}
 
-	return f.sp.ParseXMLAuthnQueryResponse(answer, query, f.nameID)
+	return f.sp.ParseXMLAuthnQueryResponse(context.Background(), answer, query, f.nameID)
 }

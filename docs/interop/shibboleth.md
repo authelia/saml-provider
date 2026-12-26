@@ -38,16 +38,19 @@ if err != nil {
 	return err
 }
 
-sp := &saml.ServiceProvider{
+config := &saml.ServiceProviderConfig{
 	EntityID:          "https://app.example.com/saml/metadata",
 	Key:               key,
 	Certificate:       certificate,
 	MetadataURL:       url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/metadata"},
 	AcsURL:            url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/acs"},
 	SloURL:            url.URL{Scheme: "https", Host: "app.example.com", Path: "/saml/slo"},
-	IDPMetadata:       metadata,
 	AuthnNameIDFormat: saml.PersistentNameIDFormat, // Otherwise the NameID is transient.
 }
+
+sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+	IDPMetadata: metadata,
+}, config)
 ```
 
 #### Before you start
@@ -68,7 +71,7 @@ sp := &saml.ServiceProvider{
   other encoding:
 
   ```go
-  sp.AcceptDERSignatures = true
+  config.AcceptDERSignatures = true
   ```
 
   If your service provider has such a key, Shibboleth refuses its requests with those two bindings, and no setting changes that. Send them
