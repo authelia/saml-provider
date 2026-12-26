@@ -540,10 +540,10 @@ func assertSubjectStatus(t *testing.T, w *httptest.ResponseRecorder, top, second
 func sentAssertionEl(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequest) *etree.Element {
 	t.Helper()
 
-	require.NotNil(t, req.AssertionEl)
-	require.Equal(t, req.AssertionEl.Tag, "EncryptedAssertion")
+	require.NotNil(t, req.assertionEl)
+	require.Equal(t, req.assertionEl.Tag, "EncryptedAssertion")
 
-	assertionEl, err := test.SP.decryptElement(context.Background(), req.AssertionEl)
+	assertionEl, err := test.SP.decryptElement(context.Background(), req.assertionEl)
 	require.NoError(t, err)
 
 	return assertionEl

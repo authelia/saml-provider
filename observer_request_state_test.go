@@ -31,9 +31,9 @@ func TestAlgorithmFallbackIsVerifiedAsItsRequest(t *testing.T) {
 		request  *IdpAuthnRequest
 		verified bool
 	}{
-		{name: "unsigned request", request: &IdpAuthnRequest{ServiceProviderMetadata: metadata}},
-		{name: "signed request", request: &IdpAuthnRequest{ServiceProviderMetadata: metadata, requestAuthenticated: true}, verified: true},
-		{name: "chosen by the identity provider", request: &IdpAuthnRequest{ServiceProviderMetadata: metadata, serviceProviderChosen: true}, verified: true},
+		{name: "unsigned request", request: &IdpAuthnRequest{serviceProviderMetadata: metadata}},
+		{name: "signed request", request: &IdpAuthnRequest{serviceProviderMetadata: metadata, requestAuthenticated: true}, verified: true},
+		{name: "chosen by the identity provider", request: &IdpAuthnRequest{serviceProviderMetadata: metadata, serviceProviderChosen: true}, verified: true},
 		{name: "no request", verified: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,8 +128,8 @@ func TestLogoutResponseWriteFailureKeepsBothCauses(t *testing.T) {
 	req := &IdpLogoutRequest{
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil),
-		ServiceProviderMetadata: metadata,
-		SLOEndpoint:             &Endpoint{Binding: HTTPRedirectBinding, Location: "https://sp.example.com/saml2/slo"},
+		serviceProviderMetadata: metadata,
+		sloEndpoint:             &Endpoint{Binding: HTTPRedirectBinding, Location: "https://sp.example.com/saml2/slo"},
 		Now:                     testNow(),
 	}
 

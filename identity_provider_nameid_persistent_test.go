@@ -48,7 +48,7 @@ func TestPersistentNameIDKnownAnswer(t *testing.T) {
 
 	require.NoError(t, provider.TerminateNameID(context.Background(), nil, &IdpManageNameIDRequest{
 		IDP:                     persistentTestIdentityProvider(store),
-		ServiceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
+		serviceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
 		Request:                 ManageNameIDRequest{NameID: first, Terminate: true},
 	}))
 
@@ -237,7 +237,7 @@ func TestPersistentNameIDConfiguration(t *testing.T) {
 
 		manage := &IdpManageNameIDRequest{
 			IDP:                     idp,
-			ServiceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
+			serviceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
 			Request:                 ManageNameIDRequest{NameID: &NameID{Value: "value"}},
 		}
 		assert.ErrorContains(t, provider.SetSPProvidedID(context.Background(), nil, manage, "alias"), "PersistentNameIDStore")
@@ -281,7 +281,7 @@ func TestPersistentNameIDProviderFallback(t *testing.T) {
 		withSPNameIDFormats(test, PersistentNameIDFormat)
 
 		req := nameIDTestRequest(test, nil)
-		req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
+		req.serviceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
 
 		nameID, err := req.resolveNameID(session)
 		require.NoError(t, err)
@@ -396,7 +396,7 @@ func TestManagedPersistentNameIDAllowCreate(t *testing.T) {
 		test.Config().NameIDProvider, test.Store().PersistentNameIDStore = managedTestProvider()
 
 		req := nameIDTestRequest(test, nil)
-		req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
+		req.serviceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
 
 		nameID, err := req.resolveNameID(alice)
 		require.NoError(t, err)
@@ -629,7 +629,7 @@ func TestManagedPersistentNameIDConcurrentChanges(t *testing.T) {
 
 		return provider, store, &IdpManageNameIDRequest{
 			IDP:                     persistentTestIdentityProvider(store),
-			ServiceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
+			serviceProviderMetadata: &EntityDescriptor{EntityID: persistentTestSP},
 			Request:                 ManageNameIDRequest{NameID: nameID},
 		}
 	}
@@ -696,7 +696,7 @@ func TestPersistentNameIDEncrypted(t *testing.T) {
 	test.Config().NameIDProvider = persistentTestProvider()
 
 	withSPNameIDFormats(test, PersistentNameIDFormat)
-	req.ServiceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
+	req.serviceProviderMetadata.SPSSODescriptors[0].NameIDFormats = []NameIDFormat{PersistentNameIDFormat}
 	requestEncryptedID(req)
 
 	body := respond(t, req)
@@ -730,7 +730,7 @@ func TestPersistentNameIDLogoutMatchesSession(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil)
 	logout := func(nameID NameID) error {
-		req := &IdpLogoutRequest{IDP: &test.IDP, ServiceProviderMetadata: test.SP.Metadata(context.Background()), Request: LogoutRequest{NameID: &nameID}}
+		req := &IdpLogoutRequest{IDP: &test.IDP, serviceProviderMetadata: test.SP.Metadata(context.Background()), Request: LogoutRequest{NameID: &nameID}}
 
 		return req.MatchesSession(r, session)
 	}
@@ -877,7 +877,7 @@ func TestManagedPersistentNameIDManagementAffiliation(t *testing.T) {
 	manage := func(serviceProvider string, nameID *NameID, terminate bool) *IdpManageNameIDRequest {
 		return &IdpManageNameIDRequest{
 			IDP:                     idp,
-			ServiceProviderMetadata: &EntityDescriptor{EntityID: serviceProvider},
+			serviceProviderMetadata: &EntityDescriptor{EntityID: serviceProvider},
 			Request:                 ManageNameIDRequest{NameID: nameID, Terminate: terminate},
 		}
 	}
@@ -944,7 +944,7 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 
 		require.NoError(t, provider.SetSPProvidedID(context.Background(), nil, &IdpManageNameIDRequest{
 			IDP:                     &f.test.IDP,
-			ServiceProviderMetadata: f.b.Metadata(context.Background()),
+			serviceProviderMetadata: f.b.Metadata(context.Background()),
 			Request:                 ManageNameIDRequest{NameID: mapped},
 		}, "b-alias"))
 
@@ -982,7 +982,7 @@ func TestManagedPersistentNameIDMapping(t *testing.T) {
 
 		require.NoError(t, provider.TerminateNameID(context.Background(), nil, &IdpManageNameIDRequest{
 			IDP:                     &f.test.IDP,
-			ServiceProviderMetadata: f.a.Metadata(context.Background()),
+			serviceProviderMetadata: f.a.Metadata(context.Background()),
 			Request:                 ManageNameIDRequest{NameID: issued, Terminate: true},
 		}))
 
@@ -1127,7 +1127,7 @@ func TestPairwiseIDRelease(t *testing.T) {
 		require.Len(t, one, 1)
 
 		req := attributeReleaseRequest(t, test, "", wanted)
-		req.ServiceProviderMetadata.EntityID = persistentTestOther
+		req.serviceProviderMetadata.EntityID = persistentTestOther
 
 		two := releasedAttributes(t, req, session)
 		require.Len(t, two, 1)
@@ -1346,7 +1346,7 @@ func persistentRequest(serviceProvider string, allowCreate bool, store ...Persis
 
 func nameIDTestRequestFrom(test *IdentityProviderTest, entityID string, policy *NameIDPolicy) *IdpAuthnRequest {
 	req := nameIDTestRequest(test, policy)
-	req.ServiceProviderMetadata.EntityID = entityID
+	req.serviceProviderMetadata.EntityID = entityID
 
 	return req
 }

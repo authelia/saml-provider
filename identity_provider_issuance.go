@@ -660,21 +660,21 @@ func additionalAudiences(metadata *EntityDescriptor, audiences []string) ([]stri
 // it makes;
 // MakeAssertionEl and MakeResponse apply the rest, with Session as the session.
 func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
-	if req.ServiceProviderMetadata == nil {
+	if req.serviceProviderMetadata == nil {
 		return Issuance{}, errors.New("the request has no service provider")
 	}
 
 	issuanceRequest := IssuanceRequest{
 		HTTPRequest:             req.HTTPRequest,
-		ServiceProviderMetadata: req.ServiceProviderMetadata,
-		SPSSODescriptor:         req.SPSSODescriptor,
+		ServiceProviderMetadata: req.serviceProviderMetadata,
+		SPSSODescriptor:         req.spSSODescriptor,
 		Session:                 session,
 		signing:                 exchangeOf(&req.signing),
 	}
 
 	// An assertion that answers a query is issued with a request that has no endpoint and no AuthnRequest.
-	if req.ACSEndpoint != nil {
-		issuanceRequest.ACSEndpoint, issuanceRequest.AuthnRequest = req.ACSEndpoint, req
+	if req.acsEndpoint != nil {
+		issuanceRequest.ACSEndpoint, issuanceRequest.AuthnRequest = req.acsEndpoint, req
 	}
 
 	issuance, notes, err := req.IDP.resolveIssuance(issuanceRequest)
@@ -694,7 +694,7 @@ func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
 	if len(notes) != 0 && !req.algorithmFallbackLogged {
 		req.algorithmFallbackLogged = true
 
-		req.IDP.observeAlgorithmFallback(req.HTTPRequest, req.state(), req.ServiceProviderMetadata, notes)
+		req.IDP.observeAlgorithmFallback(req.HTTPRequest, req.state(), req.serviceProviderMetadata, notes)
 	}
 
 	return issuance, nil

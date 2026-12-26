@@ -405,9 +405,9 @@ func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*Ident
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest("GET", "/", nil),
 		Now:                     testNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         descriptor,
-		ACSEndpoint:             &descriptor.AssertionConsumerServices[0],
+		serviceProviderMetadata: metadata,
+		spSSODescriptor:         descriptor,
+		acsEndpoint:             &descriptor.AssertionConsumerServices[0],
 	}
 	req.Request.ID = "id-request"
 	req.Request.Issuer = &Issuer{Value: spConfig(&test.SP).MetadataURL.String()}
@@ -420,7 +420,7 @@ func signedResponseWithAttributes(t *testing.T, attributes ...Attribute) (*Ident
 	require.NoError(t, req.MakeResponse())
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
+	doc.SetRoot(req.responseEl)
 	body, err := doc.WriteToString()
 	require.NoError(t, err)
 

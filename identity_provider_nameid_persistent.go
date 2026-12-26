@@ -473,7 +473,7 @@ func (p ManagedPersistentNameIDProvider) find(ctx context.Context, store Persist
 // SetSPProvidedID implements NameIDManagementProvider. The alias is that of the service provider which sent the
 // request, also for an identifier of an affiliation.
 func (p ManagedPersistentNameIDProvider) SetSPProvidedID(ctx context.Context, _ *http.Request, req *IdpManageNameIDRequest, spProvidedID string) error {
-	serviceProvider := req.ServiceProviderMetadata.EntityID
+	serviceProvider := req.serviceProviderMetadata.EntityID
 
 	return p.change(ctx, req, func(record *PersistentNameIDRecord) {
 		if record.SPProvidedIDs == nil {
@@ -494,7 +494,7 @@ func (p ManagedPersistentNameIDProvider) change(ctx context.Context, req *IdpMan
 	}
 
 	return retryPersistentNameIDConflict(func() error {
-		record, err := p.find(ctx, store, req.IDP.entityID(ctx), req.ServiceProviderMetadata.EntityID, req.Request.NameID)
+		record, err := p.find(ctx, store, req.IDP.entityID(ctx), req.serviceProviderMetadata.EntityID, req.Request.NameID)
 		if err != nil {
 			return err
 		}
@@ -554,7 +554,7 @@ func (p ManagedPersistentNameIDProvider) SPProvidedID(ctx context.Context, _ *ht
 // identifier of an affiliation only the alias of the service provider which sent the request is deleted: the
 // identifier is that of every member, and one of them doesn't decide what the others are sent.
 func (p ManagedPersistentNameIDProvider) TerminateNameID(ctx context.Context, _ *http.Request, req *IdpManageNameIDRequest) error {
-	serviceProvider := req.ServiceProviderMetadata.EntityID
+	serviceProvider := req.serviceProviderMetadata.EntityID
 
 	return p.change(ctx, req, func(record *PersistentNameIDRecord) {
 		if record.SPNameQualifier == serviceProvider {
@@ -578,7 +578,7 @@ func (p ManagedPersistentNameIDProvider) MapNameID(ctx context.Context, _ *http.
 
 	nameQualifier := req.IDP.entityID(ctx)
 
-	record, err := p.find(ctx, store, nameQualifier, req.ServiceProviderMetadata.EntityID, req.Request.NameID)
+	record, err := p.find(ctx, store, nameQualifier, req.serviceProviderMetadata.EntityID, req.Request.NameID)
 
 	if req.Format != "" && req.Format != string(PersistentNameIDFormat) {
 		return nil, fmt.Errorf("%w: only a persistent NameID can be mapped to", ErrInvalidNameIDPolicy)

@@ -364,7 +364,7 @@ func TestValidateIgnoresAttributesSmuggledIntoSignedPost(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, req.ACSEndpoint.Location, "https://sp.example.com/saml2/acs")
+			assert.Equal(t, req.acsEndpoint.Location, "https://sp.example.com/saml2/acs")
 			assert.Nil(t, req.Request.IsPassive)
 			assert.Nil(t, req.Request.ForceAuthn)
 		})

@@ -162,7 +162,7 @@ func (idp *IdentityProvider) assertionURI(r *http.Request, state *requestState) 
 		return nil, http.StatusForbidden, ErrRequestDenied.WithDebug("the assertion was sent encrypted, which the URI binding can't carry")
 	}
 
-	query := &IdpQueryRequest{IDP: idp, HTTPRequest: r, ServiceProviderMetadata: metadata, Now: idp.now(requestContext(r))}
+	query := &IdpQueryRequest{IDP: idp, HTTPRequest: r, serviceProviderMetadata: metadata, Now: idp.now(requestContext(r))}
 	shell := query.authnRequest()
 	shell.serviceProviderChosen = true
 

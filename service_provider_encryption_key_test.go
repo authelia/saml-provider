@@ -222,8 +222,8 @@ func spEncryptedResponse(t *testing.T, test *IdentityProviderTest, req *IdpAuthn
 	t.Helper()
 
 	metadata := test.SP.Metadata(context.Background())
-	req.ServiceProviderMetadata, req.SPSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
-	req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
+	req.serviceProviderMetadata, req.spSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
+	req.acsEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
 
 	body := respond(t, req)
 	algorithm, _ := encryptionAlgorithms(t, body)

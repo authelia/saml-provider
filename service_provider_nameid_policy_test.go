@@ -84,7 +84,7 @@ func TestSPRequiresTheNameIDThatItRequested(t *testing.T) {
 			tc.have(&test.SP)
 
 			require.NoError(t, req.MakeResponse())
-			body, err := etree.NewDocumentWithRoot(req.ResponseEl).WriteToBytes()
+			body, err := etree.NewDocumentWithRoot(req.responseEl).WriteToBytes()
 			require.NoError(t, err)
 
 			actual, err := test.SP.ParseXMLResponse(context.Background(), body, []string{"id-request"}, spConfig(&test.SP).AcsURL)

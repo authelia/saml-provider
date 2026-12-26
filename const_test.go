@@ -1401,7 +1401,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		store := newTestArtifactStore(0)
 		test.Store().ArtifactStore = store
 
-		_, key, err := test.IDP.issueArtifact(context.Background(), "https://sp.example.com", "", lineBreakAuthnRequest(t, test, false).ResponseEl)
+		_, key, err := test.IDP.issueArtifact(context.Background(), "https://sp.example.com", "", lineBreakAuthnRequest(t, test, false).responseEl)
 		require.NoError(t, err)
 
 		entry, err := store.GetArtifact(context.Background(), key)
@@ -1411,7 +1411,7 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 	},
 	"Response over SOAP": func(t *testing.T, test *IdentityProviderTest) string {
 		w := httptest.NewRecorder()
-		require.NoError(t, writeSOAPResponse(w, nil, lineBreakAuthnRequest(t, test, false).ResponseEl))
+		require.NoError(t, writeSOAPResponse(w, nil, lineBreakAuthnRequest(t, test, false).responseEl))
 
 		envelope := etree.NewDocument()
 		require.NoError(t, envelope.ReadFromString(normalizedByXMLParser(w.Body.String())))

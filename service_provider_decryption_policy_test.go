@@ -170,8 +170,8 @@ func TestSPDecryptsKeyTransportedWithSHA384(t *testing.T) {
 
 			metadata := test.SP.Metadata(context.Background())
 			encryptionKeyDescriptor(metadata).EncryptionMethods = []EncryptionMethod{method(aes128GCM), transport}
-			req.ServiceProviderMetadata, req.SPSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
-			req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
+			req.serviceProviderMetadata, req.spSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
+			req.acsEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
 
 			body := respond(t, req)
 			assert.Contains(t, body, `Algorithm="`+transport.DigestMethod.Algorithm+`"`)
@@ -237,8 +237,8 @@ func TestSPMetadataListsTheDecryptionPolicy(t *testing.T) {
 		spConfig(&test.SP).ContentEncryptionMethods = []string{aes256GCM}
 
 		metadata := test.SP.Metadata(context.Background())
-		req.ServiceProviderMetadata, req.SPSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
-		req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
+		req.serviceProviderMetadata, req.spSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
+		req.acsEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
 
 		body := respond(t, req)
 
@@ -345,7 +345,7 @@ func decryptionPolicyResponse(t *testing.T, sign ResponseSigning, content string
 
 	if sign == SignResponse {
 		wantAssertionsSigned := false
-		req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
+		req.spSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
 	}
 
 	test.Config().IssuancePolicy = issuancePolicyFunc(func(r IssuanceRequest) (Issuance, error) {

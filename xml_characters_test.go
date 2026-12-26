@@ -84,7 +84,7 @@ func TestAssertionWithInvalidXMLCharacterIsNotIssued(t *testing.T) {
 
 						// The metadata of the fixture has every assertion signed, which SignResponse would then do too.
 						wantAssertionsSigned := false
-						req.SPSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
+						req.spSSODescriptor.WantAssertionsSigned = &wantAssertionsSigned
 
 						session := &Session{ID: "session", NameID: "bob", NameIDFormat: string(EmailAddressNameIDFormat), UserName: "bob"}
 						set(session, value)
@@ -96,7 +96,7 @@ func TestAssertionWithInvalidXMLCharacterIsNotIssued(t *testing.T) {
 
 						err = req.MakeResponse()
 						if err != nil {
-							assert.Nil(t, req.ResponseEl)
+							assert.Nil(t, req.responseEl)
 							assert.Empty(t, store.assertions, "an assertion that is refused is not saved")
 						} else {
 							assert.Len(t, store.assertions, 1)

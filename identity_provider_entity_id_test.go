@@ -50,7 +50,7 @@ func TestIDPEntityIDInAssertion(t *testing.T) {
 	assert.Equal(t, req.Assertion.Subject.NameID.NameQualifier, entityIDTestValue)
 
 	require.NoError(t, req.MakeResponse())
-	issuer := req.ResponseEl.FindElement("./Issuer")
+	issuer := req.responseEl.FindElement("./Issuer")
 	require.NotNil(t, issuer)
 	assert.Equal(t, issuer.Text(), entityIDTestValue)
 }

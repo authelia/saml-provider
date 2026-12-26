@@ -76,7 +76,7 @@ func TestMakeResponseFailsWhenParticipantCannotBeRecorded(t *testing.T) {
 
 		require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, session))
 		assert.ErrorContains(t, req.MakeResponse(), "session")
-		assert.Nil(t, req.ResponseEl)
+		assert.Nil(t, req.responseEl)
 	})
 }
 
@@ -98,7 +98,7 @@ func TestLogoutBetweenMakeResponseAndWriteResponse(t *testing.T) {
 	_, provider, req := participantRequest(t, session)
 
 	require.NoError(t, req.MakeResponse())
-	require.NotNil(t, req.ResponseEl)
+	require.NotNil(t, req.responseEl)
 
 	participants, err := provider.CloseSessionParticipants(context.Background(), session)
 	require.NoError(t, err)

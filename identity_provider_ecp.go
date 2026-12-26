@@ -134,7 +134,7 @@ func (req *IdpAuthnRequest) ecpHeaders() []*etree.Element {
 	response.CreateAttr("xmlns:ecp", ecpNS)
 	response.CreateAttr("soapenv:mustUnderstand", "1")
 	response.CreateAttr("soapenv:actor", soapActorNext)
-	response.CreateAttr("AssertionConsumerServiceURL", req.ACSEndpoint.Location)
+	response.CreateAttr("AssertionConsumerServiceURL", req.acsEndpoint.Location)
 
 	headers := []*etree.Element{response}
 
@@ -154,27 +154,27 @@ func (req *IdpAuthnRequest) ecpHeaders() []*etree.Element {
 // which MakeResponse makes if it is not set, in a SOAP envelope with the header blocks of the profile. The endpoint
 // in them is checked like the one of PostBinding.
 func (req *IdpAuthnRequest) writeECPResponse(w http.ResponseWriter) error {
-	if req.ACSEndpoint == nil {
+	if req.acsEndpoint == nil {
 		return fmt.Errorf("%w: no validated assertion consumer service", ErrResponseNotBuilt)
 	}
 
-	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.ACSEndpoint.Location); err != nil {
-		req.ResponseEl, req.responseParticipant = nil, nil
+	if err := req.IDP.CheckServiceProviderEndpoint(requestContext(req.HTTPRequest), req.acsEndpoint.Location); err != nil {
+		req.responseEl, req.responseParticipant = nil, nil
 
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}
 
-	if req.ACSEndpoint.Binding != PAOSBinding {
-		return fmt.Errorf("%w: unsupported binding %s", ErrResponseNotBuilt, req.ACSEndpoint.Binding)
+	if req.acsEndpoint.Binding != PAOSBinding {
+		return fmt.Errorf("%w: unsupported binding %s", ErrResponseNotBuilt, req.acsEndpoint.Binding)
 	}
 
-	if req.ResponseEl == nil {
+	if req.responseEl == nil {
 		if err := req.MakeResponse(); err != nil {
 			return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 		}
 	}
 
-	buf, err := newSOAPMessage(req.ecpHeaders(), req.ResponseEl).WriteToBytes()
+	buf, err := newSOAPMessage(req.ecpHeaders(), req.responseEl).WriteToBytes()
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}

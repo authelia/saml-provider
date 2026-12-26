@@ -304,7 +304,7 @@ func (idp *IdentityProvider) soapLogoutStatus(r *http.Request, req *IdpLogoutReq
 		return withPartialLogout(idp.terminateSessions(w, r, provider, sessions, req.state())), fmt.Errorf("cannot begin logout: %w", err)
 	}
 
-	state := newLogoutState(requestContext(r), idp, participants, req.ServiceProviderMetadata.EntityID)
+	state := newLogoutState(requestContext(r), idp, participants, req.serviceProviderMetadata.EntityID)
 
 	idp.terminateLogoutSessions(w, r, provider, sessions, state, req.state())
 	idp.backChannelLogout(r, state)

@@ -44,8 +44,8 @@ func TestIDPEncryptsFormatOfSPMetadataForSPOfThisLibrary(t *testing.T) {
 	spConfig(&test.SP).EncryptNameID = true
 
 	metadata := test.SP.Metadata(context.Background())
-	req.ServiceProviderMetadata, req.SPSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
-	req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
+	req.serviceProviderMetadata, req.spSSODescriptor = metadata, &metadata.SPSSODescriptors[0]
+	req.acsEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
 
 	request, err := test.SP.MakeAuthenticationRequest(context.Background(), "https://idp.example.com/saml/sso", HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)

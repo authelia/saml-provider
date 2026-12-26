@@ -270,7 +270,7 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
-	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest), req.ServiceProviderMetadata)
+	policy, err := req.IDP.signaturePolicy(requestContext(req.HTTPRequest), req.serviceProviderMetadata)
 	if err != nil {
 		return ErrServerError.WithDebugError(err)
 	}
@@ -333,7 +333,7 @@ func (req *IdpAuthnRequest) useVerifiedRequest(verified *etree.Element) error {
 // are signed. All are considered because the descriptor in use is selected by the ACS in the request,
 // which must not be able to avoid the signature.
 func (req *IdpAuthnRequest) serviceProviderSignsAuthnRequests() bool {
-	for _, descriptor := range req.ServiceProviderMetadata.SPSSODescriptors {
+	for _, descriptor := range req.serviceProviderMetadata.SPSSODescriptors {
 		if descriptor.AuthnRequestsSigned != nil && *descriptor.AuthnRequestsSigned {
 			return true
 		}
@@ -376,7 +376,7 @@ func certificateVerificationKeys(certificates []*x509.Certificate) []signatureVe
 
 // serviceProviderSigningKeys returns the keys that the service provider may sign with.
 func (req *IdpAuthnRequest) serviceProviderSigningKeys() ([]signatureVerificationKey, error) {
-	return serviceProviderSigningKeys(req.ServiceProviderMetadata)
+	return serviceProviderSigningKeys(req.serviceProviderMetadata)
 }
 
 // serviceProviderSigningKeys returns the keys that a service provider may sign with, according to its metadata:

@@ -153,9 +153,9 @@ func TestIDPACSSelection(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tc.location, req.ACSEndpoint.Location)
-			assert.Equal(t, post, req.ACSEndpoint.Binding)
-			assert.NotNil(t, req.SPSSODescriptor)
+			assert.Equal(t, tc.location, req.acsEndpoint.Location)
+			assert.Equal(t, post, req.acsEndpoint.Binding)
+			assert.NotNil(t, req.spSSODescriptor)
 		})
 	}
 }
@@ -184,7 +184,7 @@ func TestIDPAssertionDeclaresQNamePrefixes(t *testing.T) {
 	require.NoError(t, req.MakeAssertionEl())
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.AssertionEl)
+	doc.SetRoot(req.assertionEl)
 	plaintext, err := xmlenc.Decrypt(test.SPKey, doc.FindElement("//EncryptedAssertion/EncryptedData"))
 	require.NoError(t, err)
 

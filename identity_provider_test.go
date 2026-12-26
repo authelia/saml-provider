@@ -280,11 +280,11 @@ func TestIDPCanValidate(t *testing.T) {
 			"</AuthnRequest>"),
 	}
 	assert.NoError(t, req.Validate())
-	assert.NotNil(t, req.ServiceProviderMetadata)
+	assert.NotNil(t, req.serviceProviderMetadata)
 	assert.Equal(t, &IndexedEndpoint{
 		Binding: "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST", Location: "https://sp.example.com/saml2/acs",
 		Index: 1,
-	}, req.ACSEndpoint)
+	}, req.acsEndpoint)
 
 	req = IdpAuthnRequest{
 		Now:           testNow(),
@@ -607,7 +607,7 @@ func TestIDPMarshalAssertion(t *testing.T) {
 	actualPlaintext := ""
 	{
 		doc := etree.NewDocument()
-		doc.SetRoot(req.AssertionEl)
+		doc.SetRoot(req.assertionEl)
 		el := doc.FindElement("//EncryptedAssertion/EncryptedData")
 		actualPlaintextBuf, err := xmlenc.Decrypt(test.SPKey, el)
 		assert.NoError(t, err)
@@ -618,7 +618,7 @@ func TestIDPMarshalAssertion(t *testing.T) {
 	assert.Equal(t, expectedPlaintext, actualPlaintext)
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.AssertionEl)
+	doc.SetRoot(req.assertionEl)
 	assertionBuffer, err := doc.WriteToBytes()
 	assert.NoError(t, err)
 	golden.Assert(t, string(assertionBuffer), t.Name()+"_encrypted_assertion")
@@ -643,7 +643,7 @@ func TestIDPWriteResponse(t *testing.T) {
 		IDP:           &test.IDP,
 		RelayState:    "THIS_IS_THE_RELAY_STATE",
 		RequestBuffer: golden.Get(t, "TestIDPWriteResponse_RequestBuffer.xml"),
-		ResponseEl:    etree.NewElement("THIS_IS_THE_SAML_RESPONSE"),
+		responseEl:    etree.NewElement("THIS_IS_THE_SAML_RESPONSE"),
 	}
 	req.HTTPRequest, _ = http.NewRequest("POST", "http://idp.example.com/saml/sso", nil)
 	err := req.Validate()
@@ -756,7 +756,7 @@ func TestIDPCanHandleUnencryptedResponse(t *testing.T) {
 	assert.NoError(t, err)
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
+	doc.SetRoot(req.responseEl)
 	doc.Indent(2)
 	responseStr, _ := doc.WriteToString()
 	golden.Assert(t, responseStr, t.Name()+"_response")
@@ -773,9 +773,9 @@ func TestIDPRequestedAttributes(t *testing.T) {
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)
 	req, err := NewIdpAuthnRequest(&test.IDP, r)
-	req.ServiceProviderMetadata = &metadata
-	req.ACSEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
-	req.SPSSODescriptor = &metadata.SPSSODescriptors[0]
+	req.serviceProviderMetadata = &metadata
+	req.acsEndpoint = &metadata.SPSSODescriptors[0].AssertionConsumerServices[0]
+	req.spSSODescriptor = &metadata.SPSSODescriptors[0]
 
 	assert.NoError(t, err)
 	err = DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{
@@ -1116,7 +1116,7 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 	err = req.MakeAssertionEl()
 	assert.NoError(t, err)
 
-	req.AssertionEl = etree.NewElement("this-is-an-encrypted-assertion")
+	req.assertionEl = etree.NewElement("this-is-an-encrypted-assertion")
 	err = req.MakeResponse()
 	assert.NoError(t, err)
 
@@ -1127,15 +1127,15 @@ func testMakeResponse(t *testing.T, test *IdentityProviderTest) {
 	}
 	validationCtx := dsig.NewDefaultValidationContext(certificateStore)
 	validationCtx.Clock = dsig.NewFakeClockAt(idpConfig(req.IDP).SigningKeys[0].Certificate.NotBefore)
-	_, err = validationCtx.Validate(req.ResponseEl)
+	_, err = validationCtx.Validate(req.responseEl)
 	assert.NoError(t, err)
 
 	response := Response{}
-	err = unmarshalEtreeHack(req.ResponseEl, &response)
+	err = unmarshalEtreeHack(req.responseEl, &response)
 	assert.NoError(t, err)
 
 	doc := etree.NewDocument()
-	doc.SetRoot(req.ResponseEl)
+	doc.SetRoot(req.responseEl)
 	doc.Indent(2)
 	responseStr, err := doc.WriteToString()
 	assert.NoError(t, err)

@@ -132,7 +132,7 @@ func TestIDPSendsPlaintextAssertionToSPWithECDSACertificate(t *testing.T) {
 	metadata := s.Metadata(context.Background())
 
 	test := NewIdentityProviderTest(t, applyKey)
-	req := IdpAuthnRequest{IDP: &test.IDP, ServiceProviderMetadata: metadata, SPSSODescriptor: &metadata.SPSSODescriptors[0]}
+	req := IdpAuthnRequest{IDP: &test.IDP, serviceProviderMetadata: metadata, spSSODescriptor: &metadata.SPSSODescriptors[0]}
 	_, err := req.spEncryptionKey(Issuance{})
 	assert.True(t, err == os.ErrNotExist, "expected os.ErrNotExist, got %v", err)
 }
@@ -148,11 +148,11 @@ func TestIDPEncryptsToSPOfferingECDSACertificate(t *testing.T) {
 
 			descriptor := KeyDescriptor{Use: use}
 			descriptor.KeyInfo.X509Data.X509Certificates = []X509Certificate{{Data: base64.StdEncoding.EncodeToString(ecdsaCert.Raw)}}
-			req.SPSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
+			req.spSSODescriptor.KeyDescriptors = []KeyDescriptor{descriptor}
 			require.NoError(t, req.MakeAssertionEl())
-			require.Equal(t, req.AssertionEl.Tag, "EncryptedAssertion")
+			require.Equal(t, req.assertionEl.Tag, "EncryptedAssertion")
 
-			encryptedData := req.AssertionEl.FindElement("./EncryptedData")
+			encryptedData := req.assertionEl.FindElement("./EncryptedData")
 			require.NotNil(t, encryptedData)
 
 			agreement := encryptedData.FindElement("./KeyInfo/EncryptedKey/KeyInfo/AgreementMethod")

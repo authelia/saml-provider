@@ -45,8 +45,8 @@ func TestIDPEncryptionFailsClosed(t *testing.T) {
 			req := &IdpAuthnRequest{
 				IDP:                     &test.IDP,
 				Now:                     testNow(),
-				SPSSODescriptor:         &selected,
-				ServiceProviderMetadata: &EntityDescriptor{SPSSODescriptors: append([]SPSSODescriptor{selected}, tc.others...)},
+				spSSODescriptor:         &selected,
+				serviceProviderMetadata: &EntityDescriptor{SPSSODescriptors: append([]SPSSODescriptor{selected}, tc.others...)},
 			}
 			cert, err := req.spEncryptionKey(Issuance{})
 

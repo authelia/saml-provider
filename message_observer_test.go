@@ -193,7 +193,7 @@ func TestMessageObserverSeesAResponseOnlyWhenItIsPublished(t *testing.T) {
 	traces := recorder.all()
 	require.Len(t, traces, 1)
 	assert.Equal(t, traces[0].Direction, MessageSent)
-	assert.Equal(t, traces[0].Binding, req.ACSEndpoint.Binding)
+	assert.Equal(t, traces[0].Binding, req.acsEndpoint.Binding)
 	assert.Equal(t, traces[0].Name, "Response")
 	assert.NotNil(t, traces[0].Assertion)
 
@@ -250,7 +250,7 @@ func TestPlaintextAssertionIsOnlyForAResponseThatCarriesOne(t *testing.T) {
 	response := etree.NewElement("samlp:Response")
 	response.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")
 
-	req := &IdpAuthnRequest{Assertion: &Assertion{ID: "id-assertion", Version: "2.0"}, ResponseEl: response}
+	req := &IdpAuthnRequest{Assertion: &Assertion{ID: "id-assertion", Version: "2.0"}, responseEl: response}
 	assert.Nil(t, req.plaintextAssertion())
 
 	assertion := response.CreateElement("saml:EncryptedAssertion")

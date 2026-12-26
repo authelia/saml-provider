@@ -579,7 +579,7 @@ func TestArtifactACSSelection(t *testing.T) {
 				switch {
 				case expected.refused:
 					require.NotNil(t, err)
-					assert.Nil(t, req.ACSEndpoint)
+					assert.Nil(t, req.acsEndpoint)
 
 					assert.False(t, req.Respondable(), "a request with no endpoint can't be answered with a status")
 					assert.True(t, errors.Is(err, ErrNoResponseEndpoint), "error: %v", err)
@@ -596,9 +596,9 @@ func TestArtifactACSSelection(t *testing.T) {
 					require.NoError(t, err)
 				}
 
-				require.NotNil(t, req.ACSEndpoint)
-				assert.Equal(t, req.ACSEndpoint.Binding, expected.binding)
-				assert.Equal(t, req.ACSEndpoint.Location, expected.location)
+				require.NotNil(t, req.acsEndpoint)
+				assert.Equal(t, req.acsEndpoint.Binding, expected.binding)
+				assert.Equal(t, req.acsEndpoint.Location, expected.location)
 			})
 		}
 	}
@@ -790,11 +790,11 @@ func TestPostBindingRefusesArtifactEndpoint(t *testing.T) {
 	assert.NotNil(t, err)
 
 	test.Config().ArtifactResolutionURL = mustParseURL(artifactTestURL)
-	req.ACSEndpoint = &IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs"}
+	req.acsEndpoint = &IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs"}
 	_, err = req.ArtifactBinding()
 	assert.NotNil(t, err)
 
-	req.ACSEndpoint = &IndexedEndpoint{Binding: HTTPArtifactBinding, Location: "http://sp.example.com/saml2/acs"}
+	req.acsEndpoint = &IndexedEndpoint{Binding: HTTPArtifactBinding, Location: "http://sp.example.com/saml2/acs"}
 	_, err = req.ArtifactBinding()
 	assert.True(t, errors.Is(err, ErrInsecureEndpoint))
 }

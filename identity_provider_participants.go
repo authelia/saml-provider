@@ -70,13 +70,13 @@ func (req *IdpAuthnRequest) sessionParticipant() (*SessionParticipant, error) {
 		return nil, errors.New("cannot record the service provider of a session without a session")
 	}
 
-	if req.ServiceProviderMetadata == nil || req.Assertion == nil || req.Assertion.Subject == nil ||
+	if req.serviceProviderMetadata == nil || req.Assertion == nil || req.Assertion.Subject == nil ||
 		req.Assertion.Subject.NameID == nil || len(req.Assertion.AuthnStatements) == 0 {
 		return nil, errors.New("cannot record the service provider of a session without a complete assertion")
 	}
 
 	return &SessionParticipant{
-		ServiceProviderEntityID: req.ServiceProviderMetadata.EntityID,
+		ServiceProviderEntityID: req.serviceProviderMetadata.EntityID,
 		NameID:                  *req.Assertion.Subject.NameID,
 		SessionIndex:            req.Assertion.AuthnStatements[0].SessionIndex,
 		IssueInstant:            req.Now,

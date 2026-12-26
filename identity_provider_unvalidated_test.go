@@ -38,14 +38,14 @@ func TestIDPUnvalidatedAuthnRequestReturnsErrors(t *testing.T) {
 		{"MakeAssertionEl with an endpoint and no assertion", func(req *IdpAuthnRequest) error { return req.MakeAssertionEl() },
 			func(test *IdentityProviderTest) *IdpAuthnRequest {
 				req := unvalidatedAuthnRequest(test)
-				req.ACSEndpoint = &IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs"}
+				req.acsEndpoint = &IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs"}
 
 				return req
 			}, "call MakeAssertion first"},
 		{"MakeResponse with an endpoint and no assertion", func(req *IdpAuthnRequest) error { return req.MakeResponse() },
 			func(test *IdentityProviderTest) *IdpAuthnRequest {
 				req := unvalidatedAuthnRequest(test)
-				req.ACSEndpoint = &IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs"}
+				req.acsEndpoint = &IndexedEndpoint{Binding: HTTPPostBinding, Location: "https://sp.example.com/saml2/acs"}
 
 				return req
 			}, "call MakeAssertion first"},
@@ -61,7 +61,7 @@ func TestIDPUnvalidatedAuthnRequestReturnsErrors(t *testing.T) {
 			require.NotPanics(t, func() {
 				assert.ErrorContains(t, tc.call(req), tc.err)
 			})
-			assert.Nil(t, req.ResponseEl)
+			assert.Nil(t, req.responseEl)
 		})
 	}
 }
@@ -70,15 +70,15 @@ func TestIDPPostBindingChecksBindingBeforeSigning(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 
 	req := withAssertion(unvalidatedAuthnRequest(test))
-	req.ACSEndpoint = &IndexedEndpoint{Binding: HTTPRedirectBinding, Location: "https://sp.example.com/saml2/acs"}
+	req.acsEndpoint = &IndexedEndpoint{Binding: HTTPRedirectBinding, Location: "https://sp.example.com/saml2/acs"}
 
 	require.NotPanics(t, func() {
 		_, err := req.PostBinding()
 		assert.ErrorContains(t, err, "unsupported binding "+HTTPRedirectBinding)
 	})
 
-	assert.Nil(t, req.AssertionEl)
-	assert.Nil(t, req.ResponseEl)
+	assert.Nil(t, req.assertionEl)
+	assert.Nil(t, req.responseEl)
 	assert.Nil(t, req.Assertion.Signature)
 }
 
@@ -90,7 +90,7 @@ func TestIDPUnvalidatedLogoutRequestReturnsErrors(t *testing.T) {
 		"no service provider": {IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: testNow()},
 		"no endpoint": {
 			IDP: &test.IDP, HTTPRequest: httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/slo", nil), Now: testNow(),
-			ServiceProviderMetadata: test.SP.Metadata(context.Background()),
+			serviceProviderMetadata: test.SP.Metadata(context.Background()),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -113,8 +113,8 @@ func unvalidatedAuthnRequest(test *IdentityProviderTest) *IdpAuthnRequest {
 		IDP:                     &test.IDP,
 		HTTPRequest:             httptest.NewRequest(http.MethodPost, "https://idp.example.com/saml/sso", nil),
 		Now:                     testNow(),
-		ServiceProviderMetadata: metadata,
-		SPSSODescriptor:         &metadata.SPSSODescriptors[0],
+		serviceProviderMetadata: metadata,
+		spSSODescriptor:         &metadata.SPSSODescriptors[0],
 	}
 }
 

@@ -207,7 +207,7 @@ func (req *IdpAuthnRequest) resolveNameID(session *Session) (*NameID, error) {
 		policy = &NameIDPolicy{}
 	}
 
-	spEntityID := req.ServiceProviderMetadata.EntityID
+	spEntityID := req.serviceProviderMetadata.EntityID
 	spNameQualifier := spEntityID
 
 	if policy.SPNameQualifier != nil && *policy.SPNameQualifier != spEntityID {
@@ -246,7 +246,7 @@ func (req *IdpAuthnRequest) resolveNameID(session *Session) (*NameID, error) {
 	for _, candidate := range candidates {
 		nameID, err := req.issueNameID(provider, NameIDRequest{
 			IDP:             req.IDP,
-			ServiceProvider: req.ServiceProviderMetadata,
+			ServiceProvider: req.serviceProviderMetadata,
 			Format:          candidate,
 			NameQualifier:   req.IDP.entityID(requestContext(req.HTTPRequest)),
 			SPNameQualifier: spNameQualifier,
@@ -309,7 +309,7 @@ func (req *IdpAuthnRequest) participantTransientNameID(session *Session, spNameQ
 	for i := range participants {
 		participant := &participants[i]
 
-		if participant.ServiceProviderEntityID != req.ServiceProviderMetadata.EntityID ||
+		if participant.ServiceProviderEntityID != req.serviceProviderMetadata.EntityID ||
 			participant.NameID.Format != string(TransientNameIDFormat) ||
 			participant.NameID.SPNameQualifier != spNameQualifier {
 			continue
@@ -394,7 +394,7 @@ func (req *IdpAuthnRequest) openNameIDFormats(provider NameIDProvider, session *
 		add(subject.NameID.Format)
 	}
 
-	for _, format := range serviceProviderNameIDFormats(req.ServiceProviderMetadata) {
+	for _, format := range serviceProviderNameIDFormats(req.serviceProviderMetadata) {
 		if slices.Contains(supported, format) || (unspecified && isUnspecifiedNameIDFormat(format)) {
 			add(format)
 		}

@@ -69,7 +69,7 @@ func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 				format = string(EmailAddressNameIDFormat)
 			}
 
-			req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes}}
+			req := &IdpLogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: LogoutRequest{NameID: tc.nameID, SessionIndexes: tc.indexes}}
 			err := req.MatchesSession(httptest.NewRequest(http.MethodGet, "https://idp.example.com/saml/slo", nil),
 				&Session{NameID: "alice@example.com", NameIDFormat: format, Index: "i1"})
 
@@ -93,7 +93,7 @@ func TestIdpLogoutRequestMatchesSessionRequiresParticipant(t *testing.T) {
 	t.Run("participants not tracked", func(t *testing.T) {
 		idp := *cloneIDP(&test.IDP)
 
-		req := &IdpLogoutRequest{IDP: &idp, ServiceProviderMetadata: sp, Request: LogoutRequest{NameID: email()}}
+		req := &IdpLogoutRequest{IDP: &idp, serviceProviderMetadata: sp, Request: LogoutRequest{NameID: email()}}
 		require.NoError(t, req.MatchesSession(nil, &Session{NameID: "alice@example.com", NameIDFormat: string(EmailAddressNameIDFormat)}))
 	})
 }

@@ -708,7 +708,7 @@ func TestServeQueryEncryption(t *testing.T) {
 		var entityID string
 
 		f.test.Config().EncryptionKeyEnforcer = encryptionKeyEnforcerFunc(func(req *IdpAuthnRequest, key ServiceProviderEncryptionKey) error {
-			entityID = req.ServiceProviderMetadata.EntityID
+			entityID = req.serviceProviderMetadata.EntityID
 
 			assert.NotNil(t, req.HTTPRequest)
 			assert.True(t, req.Now.Equal(testNow()))
@@ -1338,12 +1338,12 @@ func (p *querySessionProvider) GetAuthnSessions(_ context.Context, r *http.Reque
 }
 
 func (p *querySessionProvider) record(r *http.Request, req *IdpQueryRequest, nameID *NameID) {
-	if r == nil || req == nil || req.ServiceProviderMetadata == nil {
+	if r == nil || req == nil || req.serviceProviderMetadata == nil {
 		panic("the provider must get the HTTP request and the verified service provider")
 	}
 
 	p.nameIDs = append(p.nameIDs, *nameID)
-	p.serviceProviders = append(p.serviceProviders, req.ServiceProviderMetadata.EntityID)
+	p.serviceProviders = append(p.serviceProviders, req.serviceProviderMetadata.EntityID)
 }
 
 type testAssertionStore struct {

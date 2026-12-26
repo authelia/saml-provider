@@ -29,8 +29,8 @@ func TestRequestAcsByIndex(t *testing.T) {
 
 			received, err := hardeningValidate(test, []byte(elementToString(el)))
 			require.NoError(t, err)
-			assert.Equal(t, binding, received.ACSEndpoint.Binding)
-			assert.Equal(t, spConfig(&test.SP).AcsURL.String(), received.ACSEndpoint.Location)
+			assert.Equal(t, binding, received.acsEndpoint.Binding)
+			assert.Equal(t, spConfig(&test.SP).AcsURL.String(), received.acsEndpoint.Location)
 		})
 	}
 }
