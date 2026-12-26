@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -127,14 +128,14 @@ func TestServeQueryRejects(t *testing.T) {
 		{
 			name: "expired",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", testNow().Add(-DefaultMaxIssueDelay-defaultMaxClockSkew).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(-DefaultMaxIssueDelay-timeutil.DefaultMaxClockSkew).Format(timeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		{
 			name: "issued in the future",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", testNow().Add(defaultMaxClockSkew+time.Second).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(timeutil.DefaultMaxClockSkew+time.Second).Format(timeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -1279,7 +1280,7 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 
 			assertQueryStatus(t, f.query(t, service, message), StatusSuccess, "")
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
+			assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*timeutil.DefaultMaxClockSkew)))
 
 			assertQueryStatus(t, f.query(t, service, message), StatusRequester, StatusRequestDenied)
 			assert.Contains(t, f.log.String(), "is a replay")
@@ -1696,7 +1697,7 @@ func (f *queryFixture) assertQueryAssertion(t *testing.T, assertion *Assertion, 
 	assert.Equal(t, *assertion.Subject.NameID, *subject.NameID)
 	assert.Len(t, assertion.Subject.SubjectConfirmations, 0)
 	require.NotNil(t, assertion.Conditions)
-	assert.True(t, assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, assertion.Conditions.NotBefore.Equal(testNow().Add(-timeutil.DefaultMaxClockSkew)))
 	assert.True(t, assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 	require.Len(t, assertion.Conditions.AudienceRestrictions, 1)
 	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{{Value: spConfig(&f.test.SP).MetadataURL.String()}})

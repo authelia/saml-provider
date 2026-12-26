@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -877,7 +878,7 @@ func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, replay.calls(), before+1)
 	assert.Equal(t, replay.keys[before], test.IDP.artifactKey(context.Background(), parsed))
-	assert.True(t, replay.expiries[before].Equal(testNow().Add(DefaultArtifactLifetime+defaultMaxClockSkew)))
+	assert.True(t, replay.expiries[before].Equal(testNow().Add(DefaultArtifactLifetime+timeutil.DefaultMaxClockSkew)))
 
 	other := *cloneIDP(&test.IDP)
 
@@ -1079,7 +1080,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"expired request": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 				})
 			},
 			usable: true,
@@ -1088,7 +1089,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"request from the future": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = RelaxedTime{Time: testNow().Add(defaultMaxClockSkew + time.Second)}
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(timeutil.DefaultMaxClockSkew + time.Second)}
 				})
 			},
 			usable: true,

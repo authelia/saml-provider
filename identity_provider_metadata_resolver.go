@@ -9,6 +9,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // IdentityProviderMetadataResolverOptions are the settings of an IdentityProviderMetadataResolver.
@@ -110,11 +112,11 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 
 // identityProviderValidUntil returns the earliest validUntil of the metadata and of the identity provider descriptors
 // in it that have not expired at now, which is when the metadata must have been refreshed.
-func identityProviderValidUntil(metadata *EntityDescriptor, skew clockSkew, now time.Time) time.Time {
+func identityProviderValidUntil(metadata *EntityDescriptor, skew timeutil.Skew, now time.Time) time.Time {
 	validUntil := metadata.ValidUntil
 
 	for _, descriptor := range metadata.IDPSSODescriptors {
-		if !skew.expiredAt(descriptor.ValidUntil.Time, now) {
+		if !skew.ExpiredAt(descriptor.ValidUntil.Time, now) {
 			validUntil = earliestValidUntil(validUntil, descriptor.ValidUntil)
 		}
 	}

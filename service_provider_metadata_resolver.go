@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // MetadataSource is where a ServiceProviderMetadataResolver loads metadata from: a URL or a file, which holds an
@@ -153,7 +155,7 @@ type ServiceProviderMetadataResolver struct {
 	jitter      float64
 	timeout     time.Duration
 	maxSize     int64
-	skew        clockSkew
+	skew        timeutil.Skew
 
 	// accept is the Accept header of a request.
 	accept string
@@ -171,7 +173,7 @@ type metadataSource struct {
 	MetadataSource
 
 	name string
-	skew clockSkew
+	skew timeutil.Skew
 
 	// parseDocument is used in place of parse if it isn't nil.
 	parseDocument func(data []byte, now time.Time) (*metadataSnapshot, error)
@@ -238,7 +240,7 @@ type systemClock struct{}
 
 // Now returns the time of the system.
 func (systemClock) Now() time.Time {
-	return clockTime(nil)
+	return timeutil.Now(nil)
 }
 
 // NewTimer returns a timer of the time package.
@@ -268,7 +270,7 @@ func NewServiceProviderMetadataResolver(opts ServiceProviderMetadataResolverOpti
 		jitter:      opts.RefreshJitter,
 		timeout:     opts.FetchTimeout,
 		maxSize:     opts.MaxSize,
-		skew:        newClockSkew(opts.MaxClockSkew),
+		skew:        timeutil.NewSkew(opts.MaxClockSkew),
 		accept:      "application/samlmetadata+xml, application/xml;q=0.9, text/xml;q=0.8",
 	}
 
@@ -342,7 +344,7 @@ func (r *ServiceProviderMetadataResolver) newMetadataSource(index int, source Me
 		return nil, fmt.Errorf("metadata source %d must have either a URL or a File", index)
 	}
 
-	s := &metadataSource{MetadataSource: source, name: metadataSourceName(index, source), skew: newClockSkew(maxClockSkew)}
+	s := &metadataSource{MetadataSource: source, name: metadataSourceName(index, source), skew: timeutil.NewSkew(maxClockSkew)}
 
 	if source.MaxValidity < 0 {
 		return nil, fmt.Errorf("metadata source %s has a negative MaxValidity", s.name)
@@ -471,7 +473,7 @@ func (r *ServiceProviderMetadataResolver) GetServiceProvider(ctx context.Context
 		switch {
 		case !ok:
 			continue
-		case r.skew.expiredAt(snapshot.validUntil, now):
+		case r.skew.ExpiredAt(snapshot.validUntil, now):
 			err = &expiredMetadataError{serviceProviderID: serviceProviderID}
 		default:
 			return metadata, nil
@@ -674,7 +676,7 @@ func (r *ServiceProviderMetadataResolver) refresh(ctx context.Context, s *metada
 
 		// What was loaded before is served until it expires. Once it has, it is dropped, unless it is to be kept,
 		// and so is what would make the next request conditional on it.
-		if current := s.snapshot.Load(); current != nil && r.skew.expiredAt(current.validUntil, now) {
+		if current := s.snapshot.Load(); current != nil && r.skew.ExpiredAt(current.validUntil, now) {
 			if !s.keepExpired {
 				s.snapshot.Store(nil)
 			}
@@ -728,7 +730,7 @@ func (r *ServiceProviderMetadataResolver) load(ctx context.Context, s *metadataS
 
 	if data == nil {
 		// Not modified. That doesn't make the document valid for any longer than it says.
-		if r.skew.expiredAt(current.validUntil, now) {
+		if r.skew.ExpiredAt(current.validUntil, now) {
 			return nil, validators, errors.New("metadata has expired, and the source has no newer")
 		}
 
@@ -892,9 +894,9 @@ func (s *metadataSource) checkValidUntil(validUntil, now time.Time) error {
 		}
 
 		return errors.New("metadata has no validUntil")
-	case s.skew.expiredAt(validUntil, now):
+	case s.skew.ExpiredAt(validUntil, now):
 		return errors.New("metadata has expired")
-	case s.MaxValidity > 0 && s.skew.validBeyond(validUntil, now, s.MaxValidity):
+	case s.MaxValidity > 0 && s.skew.ValidBeyond(validUntil, now, s.MaxValidity):
 		return fmt.Errorf("metadata is valid for longer than %s", s.MaxValidity)
 	}
 

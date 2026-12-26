@@ -18,6 +18,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestServeSSOVersionMismatch(t *testing.T) {
@@ -41,14 +43,16 @@ func TestServeSSOVersionMismatch(t *testing.T) {
 func TestServeSSOExpiredRequestDenied(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	w, id := serveSSOModified(t, test, func(r *AuthnRequest) {
-		r.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+		r.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 	})
 	assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
 }
 
 func TestServeSSOFutureRequestDenied(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	w, id := serveSSOModified(t, test, func(r *AuthnRequest) { r.IssueInstant = RelaxedTime{Time: testNow().Add(2 * defaultMaxClockSkew)} })
+	w, id := serveSSOModified(t, test, func(r *AuthnRequest) {
+		r.IssueInstant = RelaxedTime{Time: testNow().Add(2 * timeutil.DefaultMaxClockSkew)}
+	})
 	assertRequestStatus(t, w, id, StatusRequester, StatusRequestDenied)
 }
 

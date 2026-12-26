@@ -24,12 +24,3 @@ type FixedClock time.Time
 func (c FixedClock) Now() time.Time {
 	return time.Time(c)
 }
-
-// clockTime returns the time of clock, or of the system if it is nil, in UTC.
-func clockTime(clock Clock) time.Time {
-	if clock == nil {
-		return time.Now().UTC()
-	}
-
-	return clock.Now().UTC()
-}

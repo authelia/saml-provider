@@ -16,6 +16,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // responseError is why the service provider refuses a message, as the PrivateErr of an InvalidResponseError. Its text
@@ -63,9 +64,9 @@ func (e confirmationErrors) Unwrap() []error {
 
 // checkResponseInstant is clockSkew.checkIssueInstant for a message that the identity provider issued.
 func (sp *ServiceProvider) checkResponseInstant(ctx context.Context, what string, issueInstant, now time.Time) error {
-	err := sp.clockSkew(ctx).checkIssueInstant(what, issueInstant, now, sp.maxIssueDelay(ctx))
+	err := sp.clockSkew(ctx).CheckIssueInstant(what, issueInstant, now, sp.maxIssueDelay(ctx))
 
-	if sp.clockSkew(ctx).beforeValidity(issueInstant, now) {
+	if sp.clockSkew(ctx).BeforeValidity(issueInstant, now) {
 		return responseFailure(ErrResponseNotYetValid, err)
 	}
 
@@ -111,7 +112,7 @@ func (sp *ServiceProvider) verifyDetachedSignature(ctx context.Context, detached
 		return nil
 	}
 
-	if !policy.ignoreCertificateValidityPeriod && slices.ContainsFunc(certs, outsideValidityPeriodAt(clockTime(policy.clock))) {
+	if !policy.ignoreCertificateValidityPeriod && slices.ContainsFunc(certs, outsideValidityPeriodAt(timeutil.Now(policy.clock))) {
 		relaxed := *policy
 		relaxed.ignoreCertificateValidityPeriod = true
 

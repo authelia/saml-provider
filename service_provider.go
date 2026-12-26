@@ -33,6 +33,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -89,14 +90,14 @@ func NewServiceProvider(store ServiceProviderStorage, config ServiceProviderConf
 	return &ServiceProvider{Store: store, Config: config}
 }
 
-// clockSkew returns the clock skew that MaxClockSkew allows.
-func (sp *ServiceProvider) clockSkew(ctx context.Context) clockSkew {
-	return newClockSkew(sp.Config.GetMaxClockSkew(ctx))
+// ClockSkew returns the clock skew that MaxClockSkew allows.
+func (sp *ServiceProvider) clockSkew(ctx context.Context) timeutil.Skew {
+	return timeutil.NewSkew(sp.Config.GetMaxClockSkew(ctx))
 }
 
 // now returns the time of the Clock.
 func (sp *ServiceProvider) now(ctx context.Context) time.Time {
-	return clockTime(sp.Config.GetClock(ctx))
+	return timeutil.Now(sp.Config.GetClock(ctx))
 }
 
 // maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
@@ -1729,7 +1730,7 @@ func (sp *ServiceProvider) validateAuthentication(ctx context.Context, assertion
 
 // validateAuthnStatement is validateAuthentication for one AuthnStatement, whose age is only checked if limited is set.
 func (sp *ServiceProvider) validateAuthnStatement(ctx context.Context, statement AuthnStatement, maxAge time.Duration, limited bool, now time.Time) error {
-	if limited && sp.clockSkew(ctx).pastValidity(statement.AuthnInstant.Add(maxAge), now) {
+	if limited && sp.clockSkew(ctx).PastValidity(statement.AuthnInstant.Add(maxAge), now) {
 		return responseFailure(ErrAuthnTooOld, fmt.Errorf("the user authenticated at %s, which is longer than %s ago", statement.AuthnInstant.Time, maxAge))
 	}
 
@@ -1793,11 +1794,11 @@ func (sp *ServiceProvider) validateAssertionIssuer(ctx context.Context, assertio
 // validateConditions checks that the assertion is valid now, and for this service provider.
 func (sp *ServiceProvider) validateConditions(ctx context.Context, assertion *Assertion, now time.Time) error {
 	if assertion.Conditions != nil {
-		if sp.clockSkew(ctx).beforeValidity(assertion.Conditions.NotBefore.Time, now) {
+		if sp.clockSkew(ctx).BeforeValidity(assertion.Conditions.NotBefore.Time, now) {
 			return responseFailure(ErrResponseNotYetValid, errors.New("assertion Conditions is not yet valid"))
 		}
 
-		if sp.clockSkew(ctx).pastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
+		if sp.clockSkew(ctx).PastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
 			return responseFailure(ErrResponseExpired, errors.New("assertion Conditions is expired"))
 		}
 	}
@@ -1850,7 +1851,7 @@ func (sp *ServiceProvider) validateBearerSubjectConfirmation(ctx context.Context
 		return responseFailure(ErrDestinationMismatch, fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", urlString(sp.Config.GetAcsURL(ctx))))
 	}
 
-	if sp.clockSkew(ctx).pastValidity(data.NotOnOrAfter.Time, now) {
+	if sp.clockSkew(ctx).PastValidity(data.NotOnOrAfter.Time, now) {
 		return responseFailure(ErrResponseExpired, errors.New("assertion SubjectConfirmationData is expired"))
 	}
 
@@ -2015,7 +2016,7 @@ func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, po
 	validationContext.RequireExclusiveCanonicalization = policy.requireExclusiveCanonicalization
 	validationContext.IgnoreCertificateValidityPeriod = policy.ignoreCertificateValidityPeriod
 	validationContext.AcceptDERSignatures = policy.acceptDERSignatures
-	validationContext.Clock = dsig.NewFakeClockAt(clockTime(policy.clock))
+	validationContext.Clock = dsig.NewFakeClockAt(timeutil.Now(policy.clock))
 
 	// Some messages have a KeyInfo with no certificate, such as one with an RSAKeyValue. Validate doesn't use the
 	// KeyInfo, but a SignatureVerifier may, and one that expects a certificate there should fall back to the

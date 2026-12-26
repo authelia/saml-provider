@@ -25,6 +25,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -349,7 +350,7 @@ func TestServeECPRequestStatuses(t *testing.T) {
 		{
 			name: "expired",
 			request: func(r *AuthnRequest) {
-				r.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				r.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			},
 			top: StatusRequester, second: StatusRequestDenied,
 		},

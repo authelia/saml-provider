@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // ReplayStore records values that may be used only once, such as the ID of a request, until they expire. It is
@@ -285,13 +287,13 @@ func (idp *IdentityProvider) replayPrincipal(ctx context.Context, session *Sessi
 // The message was found to be valid at an earlier time than the store looks for its key, and the store may have
 // forgotten the key in between. So the clock is read again once the store has answered, and a message whose key has
 // expired by then is refused with ErrRequestNotCurrent, as it isn't known whether it was used before.
-func consumeMessage(ctx context.Context, store ReplayStore, clock Clock, skew clockSkew, kind, recipient, issuer, id string, expires time.Time) error {
+func consumeMessage(ctx context.Context, store ReplayStore, clock Clock, skew timeutil.Skew, kind, recipient, issuer, id string, expires time.Time) error {
 	expires = expires.Add(2 * time.Duration(skew))
 
 	err := store.Consume(ctx, replayKey(kind, recipient, issuer, id), expires)
 
 	switch {
-	case err == nil && !clockTime(clock).Before(expires):
+	case err == nil && !timeutil.Now(clock).Before(expires):
 		return ErrRequestNotCurrent.WithDebugf("%s %s of %s expired before it was checked for a replay", kind, id, issuer)
 	case err == nil:
 		return nil
@@ -392,20 +394,20 @@ func NewMemoryReplayStore(capacity int) *MemoryReplayStore {
 // Consume implements ReplayStore. The context is not used, as nothing here blocks. A key which has already
 // expired is not recorded.
 func (s *MemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.consume(memoryReplayShare{}, key, expires, clockTime(s.Clock))
+	return s.consume(memoryReplayShare{}, key, expires, timeutil.Now(s.Clock))
 }
 
 // ConsumeForPrincipal implements PrincipalReplayStore. It is Consume, but returns ErrReplayPrincipalLimit once the store
 // holds PrincipalLimit keys for principal, until one of them expires.
 func (s *MemoryReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
-	return s.consume(s.principalShare(principal), key, expires, clockTime(s.Clock))
+	return s.consume(s.principalShare(principal), key, expires, timeutil.Now(s.Clock))
 }
 
 // ConsumeForServiceProvider implements ServiceProviderReplayStore. It is Consume, but returns
 // ErrReplayServiceProviderLimit once the store holds ServiceProviderLimit keys for serviceProvider, until one of them
 // expires.
 func (s *MemoryReplayStore) ConsumeForServiceProvider(_ context.Context, serviceProvider, key string, expires time.Time) error {
-	return s.consume(s.serviceProviderShare(serviceProvider), key, expires, clockTime(s.Clock))
+	return s.consume(s.serviceProviderShare(serviceProvider), key, expires, timeutil.Now(s.Clock))
 }
 
 // WithClock returns a ReplayStore that records what it consumes in s, within the same limits, and takes the time from
@@ -426,17 +428,17 @@ type clockedMemoryReplayStore struct {
 
 // Consume implements ReplayStore.
 func (s clockedMemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.store.consume(memoryReplayShare{}, key, expires, clockTime(s.clock))
+	return s.store.consume(memoryReplayShare{}, key, expires, timeutil.Now(s.clock))
 }
 
 // ConsumeForPrincipal implements PrincipalReplayStore.
 func (s clockedMemoryReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
-	return s.store.consume(s.store.principalShare(principal), key, expires, clockTime(s.clock))
+	return s.store.consume(s.store.principalShare(principal), key, expires, timeutil.Now(s.clock))
 }
 
 // ConsumeForServiceProvider implements ServiceProviderReplayStore.
 func (s clockedMemoryReplayStore) ConsumeForServiceProvider(_ context.Context, serviceProvider, key string, expires time.Time) error {
-	return s.store.consume(s.store.serviceProviderShare(serviceProvider), key, expires, clockTime(s.clock))
+	return s.store.consume(s.store.serviceProviderShare(serviceProvider), key, expires, timeutil.Now(s.clock))
 }
 
 // principalShare returns the share of principal, whose limit is PrincipalLimit, or

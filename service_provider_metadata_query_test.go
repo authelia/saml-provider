@@ -20,6 +20,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestMetadataQueryURL(t *testing.T) {
@@ -191,7 +193,7 @@ func TestMetadataQueryServesWhatItHasOnFailure(t *testing.T) {
 			queryServes(t, q, sp1)
 			assert.Equal(t, 3, s.count())
 
-			rt.clock.Advance(23*time.Hour - DefaultMetadataQueryRetryInterval + defaultMaxClockSkew - time.Second)
+			rt.clock.Advance(23*time.Hour - DefaultMetadataQueryRetryInterval + timeutil.DefaultMaxClockSkew - time.Second)
 			queryServes(t, q, sp1)
 
 			rt.clock.Advance(time.Second)

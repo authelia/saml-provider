@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -302,7 +303,7 @@ func TestIssuanceAssertionLifetime(t *testing.T) {
 	confirmation := req.Assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
 	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(10*time.Minute)))
 	assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(10*time.Minute)))
-	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-timeutil.DefaultMaxClockSkew)))
 
 	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://other.example.com/metadata": {AssertionLifetime: 10 * time.Minute},

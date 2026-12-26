@@ -179,7 +179,7 @@ func (sp *ServiceProvider) validateRequestedAssertion(ctx context.Context, asser
 		return responseFailure(ErrInvalidResponse, errors.New("the assertion has no IssueInstant"))
 	}
 
-	if sp.clockSkew(ctx).beforeValidity(assertion.IssueInstant.Time, now) {
+	if sp.clockSkew(ctx).BeforeValidity(assertion.IssueInstant.Time, now) {
 		return responseFailure(ErrResponseNotYetValid, fmt.Errorf("assertion issued in the future at %s", assertion.IssueInstant.Time))
 	}
 

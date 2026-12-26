@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/testcert"
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestIDPEncryptionCertificatePolicy(t *testing.T) {
@@ -53,9 +54,9 @@ func TestIDPEncryptionCertificatePolicy(t *testing.T) {
 		{name: "default enforcer", cert: valid, enforcer: DefaultEncryptionKeyEnforcer{}},
 		{name: "expired", cert: expired, err: "expired"},
 		{name: "not yet valid", cert: notYetValid, err: "not yet valid"},
-		{name: "expired within the clock skew", cert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-defaultMaxClockSkew / 2) })},
-		{name: "not yet valid within the clock skew", cert: with(func(c *spCertTemplate) { c.notBefore = now.Add(defaultMaxClockSkew / 2) })},
-		{name: "expired beyond the clock skew", cert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-2 * defaultMaxClockSkew) }), err: "expired"},
+		{name: "expired within the clock skew", cert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-timeutil.DefaultMaxClockSkew / 2) })},
+		{name: "not yet valid within the clock skew", cert: with(func(c *spCertTemplate) { c.notBefore = now.Add(timeutil.DefaultMaxClockSkew / 2) })},
+		{name: "expired beyond the clock skew", cert: with(func(c *spCertTemplate) { c.notAfter = now.Add(-2 * timeutil.DefaultMaxClockSkew) }), err: "expired"},
 		{name: "RSA-1024", cert: weak, err: "1024-bit"},
 		{name: "key usage without key encipherment", cert: signingOnly, err: "keyEncipherment"},
 		{name: "key usage with key encipherment", cert: with(func(c *spCertTemplate) { c.keyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment })},

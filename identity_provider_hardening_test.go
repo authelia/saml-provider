@@ -21,6 +21,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestIDPValidateRequestSizeLimit(t *testing.T) {
@@ -89,12 +91,12 @@ func TestIDPValidateIssueInstantBounds(t *testing.T) {
 		errMsg string
 	}{
 		{name: "now", offset: 0},
-		{name: "at the skew limit", offset: defaultMaxClockSkew},
-		{name: "beyond the skew limit", offset: defaultMaxClockSkew + time.Second, errMsg: "in the future"},
+		{name: "at the skew limit", offset: timeutil.DefaultMaxClockSkew},
+		{name: "beyond the skew limit", offset: timeutil.DefaultMaxClockSkew + time.Second, errMsg: "in the future"},
 		{name: "far future", offset: 24 * 365 * 20 * time.Hour, errMsg: "in the future"},
 		{name: "at the age limit", offset: -DefaultMaxIssueDelay},
-		{name: "beyond the age limit, within the clock skew", offset: -DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second},
-		{name: "beyond the age limit and the clock skew", offset: -DefaultMaxIssueDelay - defaultMaxClockSkew, errMsg: "expired"},
+		{name: "beyond the age limit, within the clock skew", offset: -DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew + time.Second},
+		{name: "beyond the age limit and the clock skew", offset: -DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew, errMsg: "expired"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := hardeningValidate(test, hardeningRequest(`ID="id-1"`, testNow().Add(tc.offset), hardeningIssuer))
@@ -120,7 +122,7 @@ func TestIDPAssertionConditionsUseIDPClock(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, DefaultAssertionMaker{}.MakeAssertion(context.Background(), req, &Session{ID: "f00d", NameID: "alice"}))
 
-			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)),
+			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-timeutil.DefaultMaxClockSkew)),
 				"NotBefore=%s", req.Assertion.Conditions.NotBefore)
 			assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)),
 				"NotOnOrAfter=%s", req.Assertion.Conditions.NotOnOrAfter)
@@ -262,7 +264,7 @@ func TestNewIdpAuthnRequestLimitsPostBody(t *testing.T) {
 
 func TestIDPMaxAuthnRequestAge(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
-	old := hardeningRequest(`ID="id-1"`, testNow().Add(-3*time.Minute-defaultMaxClockSkew), hardeningIssuer)
+	old := hardeningRequest(`ID="id-1"`, testNow().Add(-3*time.Minute-timeutil.DefaultMaxClockSkew), hardeningIssuer)
 
 	_, err := hardeningValidate(test, old)
 	assert.ErrorContains(t, err, "expired", "the default age limit is DefaultMaxIssueDelay")

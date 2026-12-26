@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestCurrentMetadataNil(t *testing.T) {
@@ -23,7 +25,7 @@ func TestCurrentMetadataNil(t *testing.T) {
 
 func TestCurrentMetadata(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-	before, after := now.Add(-defaultMaxClockSkew), now.Add(-defaultMaxClockSkew+time.Second)
+	before, after := now.Add(-timeutil.DefaultMaxClockSkew), now.Add(-timeutil.DefaultMaxClockSkew+time.Second)
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}
@@ -78,7 +80,7 @@ func TestCurrentMetadata(t *testing.T) {
 func TestIDPRefusesExpiredServiceProviderMetadata(t *testing.T) {
 	expire := func(test *IdentityProviderTest) {
 		metadata := test.SP.Metadata(context.Background())
-		expired := testNow().Add(-defaultMaxClockSkew)
+		expired := testNow().Add(-timeutil.DefaultMaxClockSkew)
 		metadata.ValidUntil = RelaxedTime{Time: expired}
 		test.Store().ServiceProviderProvider = &mockServiceProviderProvider{
 			GetServiceProviderFunc: func(context.Context, string) (RegisteredServiceProvider, error) { return metadata, nil },
@@ -184,7 +186,7 @@ func TestParseServiceProviderMetadataGroupValidUntil(t *testing.T) {
 
 func TestCheckServiceProviderMetadata(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-	before, after := now.Add(-defaultMaxClockSkew), now.Add(-defaultMaxClockSkew+time.Second)
+	before, after := now.Add(-timeutil.DefaultMaxClockSkew), now.Add(-timeutil.DefaultMaxClockSkew+time.Second)
 
 	descriptor := func(validUntil *time.Time, acs string) SPSSODescriptor {
 		d := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: acs, Index: 1}}}

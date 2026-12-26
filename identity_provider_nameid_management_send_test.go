@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -185,7 +186,7 @@ func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
 		},
 		"expired": {
 			respond: func(_ http.ResponseWriter, response *ManageNameIDResponse) bool {
-				response.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				response.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 
 				return true
 			},

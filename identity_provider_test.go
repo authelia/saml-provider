@@ -32,6 +32,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/testsaml"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -436,7 +437,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 			},
 		},
 		Conditions: &Conditions{
-			NotBefore:    RelaxedTime{Time: testNow().Add(-defaultMaxClockSkew)},
+			NotBefore:    RelaxedTime{Time: testNow().Add(-timeutil.DefaultMaxClockSkew)},
 			NotOnOrAfter: RelaxedTime{Time: testNow().Add(DefaultMaxIssueDelay)},
 			AudienceRestrictions: []AudienceRestriction{
 				{

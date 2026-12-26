@@ -320,7 +320,7 @@ func (q *ServiceProviderMetadataQuery) lookup(ctx context.Context, entityID stri
 
 // expired reports whether the entry has metadata that has expired.
 func (q *ServiceProviderMetadataQuery) expired(entry *metadataQueryEntry, now time.Time) bool {
-	return entry.metadata != nil && q.resolver.skew.expiredAt(entry.validUntil, now)
+	return entry.metadata != nil && q.resolver.skew.ExpiredAt(entry.validUntil, now)
 }
 
 // use moves the entry to the front of the list it belongs in, and forgets the last one of that list if there are too many.

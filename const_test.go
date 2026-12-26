@@ -31,6 +31,7 @@ import (
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/internal/testcert"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -450,7 +451,7 @@ var issueInstantBounds = []struct {
 }
 
 var clockSkewSettings = map[string]struct{ setting, skew time.Duration }{
-	"default":      {0, defaultMaxClockSkew},
+	"default":      {0, timeutil.DefaultMaxClockSkew},
 	"none":         {-1, 0},
 	"five minutes": {5 * time.Minute, 5 * time.Minute},
 }

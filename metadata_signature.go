@@ -16,6 +16,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -164,7 +165,7 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 	}
 
 	// The signature and the validUntil are checked at one time.
-	now := clockTime(v.Clock)
+	now := timeutil.Now(v.Clock)
 	policy.clock = FixedClock(now)
 
 	if err := xmlrv.Validate(data); err != nil {
@@ -216,13 +217,13 @@ func (v *MetadataVerifier) checkValidUntil(verified *etree.Element, now time.Tim
 		return fmt.Errorf("signed metadata has an invalid validUntil: %w", err)
 	}
 
-	skew := newClockSkew(v.MaxClockSkew)
+	skew := timeutil.NewSkew(v.MaxClockSkew)
 
-	if skew.expiredAt(validUntil.Time, now) {
+	if skew.ExpiredAt(validUntil.Time, now) {
 		return errors.New("signed metadata has expired")
 	}
 
-	if v.MaxValidity != 0 && skew.validBeyond(validUntil.Time, now, v.MaxValidity) {
+	if v.MaxValidity != 0 && skew.ValidBeyond(validUntil.Time, now, v.MaxValidity) {
 		return fmt.Errorf("signed metadata is valid for longer than %s", v.MaxValidity)
 	}
 

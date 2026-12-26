@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -496,13 +497,13 @@ func TestManageNameIDRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		"issued in the future": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = RelaxedTime{Time: testNow().Add(defaultMaxClockSkew + time.Minute)}
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(timeutil.DefaultMaxClockSkew + time.Minute)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -810,7 +811,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		checkStatus(t, serve(older.Copy()).Status, StatusSuccess, "")
 		require.Equal(t, store.calls(), 1)
 		assert.True(t, strings.HasPrefix(store.keys[0], replayKindManageNameIDRequest+":"))
-		assert.True(t, store.expiries[0].Equal(testNow().Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
+		assert.True(t, store.expiries[0].Equal(testNow().Add(DefaultMaxIssueDelay+2*timeutil.DefaultMaxClockSkew)))
 
 		newer, _ := manageNameIDRequestElement(test, soapManageNameIDTestURL, newID("alias-two"))
 		checkStatus(t, serve(signTestElement(t, &test.SP, newer)).Status, StatusSuccess, "")

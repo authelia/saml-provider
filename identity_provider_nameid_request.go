@@ -16,6 +16,7 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -63,12 +64,12 @@ func checkIssuerFormat(what string, issuer *Issuer) error {
 // checkRequestHeaderStage makes the checks on the content of a request that are reported to the requester as a SAML
 // status: its version, its age, and its Destination, which must be the endpoint when it is present. The request
 // must have been verified, and the error is a StatusError.
-func checkRequestHeaderStage(h *RequestAbstractType, skew clockSkew, maxAge time.Duration, now time.Time, endpoint string) error {
+func checkRequestHeaderStage(h *RequestAbstractType, skew timeutil.Skew, maxAge time.Duration, now time.Time, endpoint string) error {
 	if err := versionError(h.Version); err != nil {
 		return err
 	}
 
-	if err := skew.checkIssueInstant("request", h.IssueInstant.Time, now, maxAge); err != nil {
+	if err := skew.CheckIssueInstant("request", h.IssueInstant.Time, now, maxAge); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 

@@ -17,6 +17,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
@@ -26,8 +28,8 @@ func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
 		expired    bool
 	}{
 		"valid":                    {validUntil: time.Hour},
-		"within the clock skew":    {validUntil: -defaultMaxClockSkew + time.Second},
-		"at the clock skew":        {validUntil: -defaultMaxClockSkew, expired: true},
+		"within the clock skew":    {validUntil: -timeutil.DefaultMaxClockSkew + time.Second},
+		"at the clock skew":        {validUntil: -timeutil.DefaultMaxClockSkew, expired: true},
 		"expired for an hour":      {validUntil: -time.Hour, expired: true},
 		"with no skew":             {validUntil: -time.Second, skew: -1, expired: true},
 		"within a skew of an hour": {validUntil: -time.Minute * 59, skew: time.Hour},
@@ -318,7 +320,7 @@ func TestIdentityProviderMetadataResolverFailure(t *testing.T) {
 	assert.ErrorContains(t, resolver.Refresh(t.Context()), "not signed")
 	assert.Equal(t, idp1+"/sso", sp.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding))
 
-	rt.clock.Advance(time.Hour + defaultMaxClockSkew)
+	rt.clock.Advance(time.Hour + timeutil.DefaultMaxClockSkew)
 	require.Error(t, resolver.Refresh(t.Context()))
 
 	_, err := sp.CurrentIDPMetadata(context.Background())

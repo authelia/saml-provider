@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -438,7 +439,7 @@ func TestNameIDMappingRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) {
-				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},

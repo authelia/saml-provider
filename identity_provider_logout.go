@@ -1062,12 +1062,12 @@ func (req *IdpLogoutRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).CheckIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
 	// SAML2Int SDP-G01 requires clock skew to be allowed for when a NotOnOrAfter is enforced.
-	if req.Request.NotOnOrAfter != nil && req.IDP.clockSkew(requestContext(req.HTTPRequest)).pastValidity(req.Request.NotOnOrAfter.Time, req.Now) {
+	if req.Request.NotOnOrAfter != nil && req.IDP.clockSkew(requestContext(req.HTTPRequest)).PastValidity(req.Request.NotOnOrAfter.Time, req.Now) {
 		return ErrRequestNotCurrent.WithDebugf("request expired at %s", *req.Request.NotOnOrAfter)
 	}
 

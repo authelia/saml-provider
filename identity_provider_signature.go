@@ -21,6 +21,7 @@ import (
 
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -595,7 +596,7 @@ func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []
 		return errors.New("malformed Signature parameter")
 	}
 
-	now := clockTime(policy.clock)
+	now := timeutil.Now(policy.clock)
 	allowed, refused := policy.allowedKeys(keys)
 
 	for _, key := range allowed {

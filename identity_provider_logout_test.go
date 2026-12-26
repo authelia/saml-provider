@@ -29,6 +29,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/testcert"
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestServeSLORedirect(t *testing.T) {
@@ -195,7 +196,7 @@ func TestServeSLOFutureDenied(t *testing.T) {
 }
 
 func TestServeSLONotOnOrAfterDenied(t *testing.T) {
-	for name, offset := range map[string]time.Duration{"past": -time.Hour, "skew ago": -defaultMaxClockSkew} {
+	for name, offset := range map[string]time.Duration{"past": -time.Hour, "skew ago": -timeutil.DefaultMaxClockSkew} {
 		t.Run(name, func(t *testing.T) {
 			requestStageLogoutStatus(t, func(r *LogoutRequest) {
 				notOnOrAfter := testNow().Add(offset)
@@ -206,7 +207,7 @@ func TestServeSLONotOnOrAfterDenied(t *testing.T) {
 }
 
 func TestServeSLONotOnOrAfterAllowsClockSkew(t *testing.T) {
-	for name, offset := range map[string]time.Duration{"now": 0, "within skew": -defaultMaxClockSkew + time.Second} {
+	for name, offset := range map[string]time.Duration{"now": 0, "within skew": -timeutil.DefaultMaxClockSkew + time.Second} {
 		t.Run(name, func(t *testing.T) {
 			test, provider := logoutTestIDP(t)
 			r, _ := redirectLogoutRequest(t, &test.SP, func(r *LogoutRequest) {

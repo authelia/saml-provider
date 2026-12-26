@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // Observer follows everything that this package does for a request and would otherwise have logged. It is told when an
@@ -437,7 +439,7 @@ func observe(ctx context.Context, observer Observer, clock Clock, event Event) {
 	}
 
 	if event.Time.IsZero() {
-		event.Time = clockTime(clock)
+		event.Time = timeutil.Now(clock)
 	}
 
 	if state, ok := ctx.Value(operationContextKey{}).(*operationState); ok {

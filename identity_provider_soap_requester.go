@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto"
 	"net/http"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // SOAPRequesterAuthenticator is an interface used by IdentityProvider to authenticate the service provider that sent
@@ -78,7 +80,7 @@ func (a TLSClientCertificateAuthenticator) AuthenticateSOAPRequester(ctx context
 		enforcer = a.SigningKeyEnforcer
 	}
 
-	now := clockTime(a.Clock)
+	now := timeutil.Now(a.Clock)
 
 	for _, key := range keys {
 		if (!a.IgnoreCertificateValidityPeriod && !key.validAt(now)) || !presented.Equal(key.publicKey) {

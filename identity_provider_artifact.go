@@ -23,6 +23,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -198,7 +199,7 @@ func (s *MemoryArtifactStore) limit(principal string) int {
 // ErrArtifactPrincipalLimit once the store holds as many messages as it allows with the Principal of entry, until one of
 // them is resolved or expires.
 func (s *MemoryArtifactStore) SaveArtifact(_ context.Context, key string, entry ArtifactEntry) error {
-	return s.save(key, entry, clockTime(s.Clock))
+	return s.save(key, entry, timeutil.Now(s.Clock))
 }
 
 // save is SaveArtifact at now.
@@ -233,7 +234,7 @@ func (s *MemoryArtifactStore) save(key string, entry ArtifactEntry, now time.Tim
 
 // GetArtifact implements ArtifactStore. An entry that has expired is not returned.
 func (s *MemoryArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
-	return s.get(key, clockTime(s.Clock))
+	return s.get(key, timeutil.Now(s.Clock))
 }
 
 // get is GetArtifact at now.
@@ -333,12 +334,12 @@ type defaultArtifactStore struct {
 
 // SaveArtifact implements ArtifactStore.
 func (s defaultArtifactStore) SaveArtifact(_ context.Context, key string, entry ArtifactEntry) error {
-	return s.save(key, entry, clockTime(s.clock))
+	return s.save(key, entry, timeutil.Now(s.clock))
 }
 
 // GetArtifact implements ArtifactStore.
 func (s defaultArtifactStore) GetArtifact(_ context.Context, key string) (*ArtifactEntry, error) {
-	return s.get(key, clockTime(s.clock))
+	return s.get(key, timeutil.Now(s.clock))
 }
 
 // storedArtifact returns the entry stored under key, or nil if there is none.
@@ -816,7 +817,7 @@ func (req *artifactResolveRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).CheckIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
 		return artifactNotResolved("%s sent a request that is not current: %w", issuer, err)
 	}
 

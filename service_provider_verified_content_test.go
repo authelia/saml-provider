@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestValidateLogoutResponseUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testing.T) {
@@ -57,7 +58,7 @@ func TestParseAssertionUsesSignedAttributesWhenSignaturePrefixIsRebound(t *testi
 	doc.Root().RemoveChild(doc.Root().SelectElement("Signature"))
 
 	issued := testNow()
-	later := issued.Add(DefaultMaxIssueDelay + defaultMaxClockSkew)
+	later := issued.Add(DefaultMaxIssueDelay + timeutil.DefaultMaxClockSkew)
 	now := later.UTC().Format(time.RFC3339)
 	doc.Root().CreateAttr("IssueInstant", now)
 	unsigned, err := doc.WriteToString()

@@ -18,6 +18,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestLogoutResponseValid(t *testing.T) {
@@ -63,10 +65,10 @@ func TestLogoutResponseRejects(t *testing.T) {
 		{name: "unrelated with version 1.0", mutate: func(r *LogoutResponse) { r.InResponseTo, r.Version = "id-other", "1.0" }, expected: "response is not to the outstanding logout request", uncorrelated: true},
 		{name: "wrong destination", mutate: func(r *LogoutResponse) { r.Destination = "https://idp.example.com/other" }, expected: `not "https://idp.example.com/other"`},
 		{name: "expired", mutate: func(r *LogoutResponse) {
-			r.IssueInstant = RelaxedTime{Time: r.IssueInstant.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+			r.IssueInstant = RelaxedTime{Time: r.IssueInstant.Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 		}, expected: "response expired at"},
 		{name: "in the future", mutate: func(r *LogoutResponse) {
-			r.IssueInstant = RelaxedTime{Time: r.IssueInstant.Add(defaultMaxClockSkew + time.Minute)}
+			r.IssueInstant = RelaxedTime{Time: r.IssueInstant.Add(timeutil.DefaultMaxClockSkew + time.Minute)}
 		}, expected: "response issued in the future"},
 		{name: "version 1.0", mutate: func(r *LogoutResponse) { r.Version = "1.0" }, expected: "expected SAML response version 2.0 got 1.0"},
 		{name: "no outstanding request", state: func(s *LogoutState) { s.clearRequests() }, expected: "there is no outstanding logout request", uncorrelated: true},

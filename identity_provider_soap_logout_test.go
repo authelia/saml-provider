@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
 
@@ -120,7 +121,7 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 			name: "expired",
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
-					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 				})
 			},
 			top: StatusRequester, second: StatusRequestDenied,

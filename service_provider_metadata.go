@@ -42,14 +42,14 @@ func (idp *IdentityProvider) CurrentMetadata(ctx context.Context, metadata *Enti
 		return nil
 	}
 
-	if idp.clockSkew(ctx).expiredAt(metadata.ValidUntil.Time, now) {
+	if idp.clockSkew(ctx).ExpiredAt(metadata.ValidUntil.Time, now) {
 		return nil
 	}
 
 	current := *metadata
 
 	current.SPSSODescriptors = slices.DeleteFunc(slices.Clone(metadata.SPSSODescriptors), func(descriptor SPSSODescriptor) bool {
-		return idp.clockSkew(ctx).expiredAt(descriptor.ValidUntil.Time, now)
+		return idp.clockSkew(ctx).ExpiredAt(descriptor.ValidUntil.Time, now)
 	})
 	if len(current.SPSSODescriptors) == 0 {
 		return nil

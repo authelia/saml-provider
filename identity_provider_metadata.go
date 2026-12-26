@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 )
@@ -113,21 +114,21 @@ func (sp *ServiceProvider) checkIDPEndpoint(ctx context.Context, location string
 // currentIdentityProvider returns metadata without the identity provider, authentication authority and attribute
 // authority descriptors that have expired at now, or ErrIDPMetadataExpired if the metadata has, or no identity provider
 // descriptor is left. Metadata that never had one of those is not refused for it.
-func currentIdentityProvider(metadata *EntityDescriptor, skew clockSkew, now time.Time) (*EntityDescriptor, error) {
-	if skew.expiredAt(metadata.ValidUntil.Time, now) {
+func currentIdentityProvider(metadata *EntityDescriptor, skew timeutil.Skew, now time.Time) (*EntityDescriptor, error) {
+	if skew.ExpiredAt(metadata.ValidUntil.Time, now) {
 		return nil, ErrIDPMetadataExpired
 	}
 
 	expired := func(descriptor IDPSSODescriptor) bool {
-		return skew.expiredAt(descriptor.ValidUntil.Time, now)
+		return skew.ExpiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	expiredAuthn := func(descriptor AuthnAuthorityDescriptor) bool {
-		return skew.expiredAt(descriptor.ValidUntil.Time, now)
+		return skew.ExpiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	expiredAuthority := func(descriptor AttributeAuthorityDescriptor) bool {
-		return skew.expiredAt(descriptor.ValidUntil.Time, now)
+		return skew.ExpiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	if !slices.ContainsFunc(metadata.IDPSSODescriptors, expired) && !slices.ContainsFunc(metadata.AuthnAuthorityDescriptors, expiredAuthn) &&
@@ -183,7 +184,7 @@ type IdentityProviderMetadataOptions struct {
 // The entity that is returned has the earliest validUntil, and the shortest cacheDuration, of its own and those of the
 // groups around it (SAMLMeta §2.3.1 and §4.3.1). Metadata that has expired is refused.
 func ParseIdentityProviderMetadata(data []byte, opts IdentityProviderMetadataOptions) (*EntityDescriptor, error) {
-	return opts.parse(data, clockTime(opts.Clock))
+	return opts.parse(data, timeutil.Now(opts.Clock))
 }
 
 // parse is ParseIdentityProviderMetadata at now, which is also when a Verifier that has no Clock verifies.
@@ -194,7 +195,7 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 
 	source := metadataSource{
 		MetadataSource: MetadataSource{MaxValidity: opts.MaxValidity, AllowMissingValidUntil: opts.MaxValidity == 0},
-		skew:           newClockSkew(opts.MaxClockSkew),
+		skew:           timeutil.NewSkew(opts.MaxClockSkew),
 	}
 
 	if opts.Verifier != nil {

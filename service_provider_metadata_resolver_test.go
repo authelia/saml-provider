@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestMetadataResolverLoadsASignedAggregate(t *testing.T) {
@@ -508,7 +509,7 @@ func TestMetadataResolverKeepsTheLastGoodCopyUntilItExpires(t *testing.T) {
 				rt.clock.Advance(time.Hour)
 			}
 
-			rt.clock.Advance(16*time.Hour + defaultMaxClockSkew - time.Second)
+			rt.clock.Advance(16*time.Hour + timeutil.DefaultMaxClockSkew - time.Second)
 			isServed(t, resolver, sp1)
 
 			rt.clock.Advance(time.Second)
@@ -686,11 +687,11 @@ func TestMetadataResolverValidity(t *testing.T) {
 			err:   "metadata has expired",
 		},
 		"validUntil the clock skew ago": {
-			attrs: func(rt *resolverTest) string { return rt.in(-defaultMaxClockSkew) },
+			attrs: func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew) },
 			err:   "metadata has expired",
 		},
 		"validUntil within the clock skew": {
-			attrs: func(rt *resolverTest) string { return rt.in(-defaultMaxClockSkew + time.Second) },
+			attrs: func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew + time.Second) },
 		},
 		"validUntil now": {
 			attrs: func(rt *resolverTest) string { return rt.in(0) },
@@ -699,10 +700,10 @@ func TestMetadataResolverValidity(t *testing.T) {
 			attrs: func(rt *resolverTest) string { return rt.in(14 * day) },
 		},
 		"validUntil beyond the default, within the clock skew": {
-			attrs: func(rt *resolverTest) string { return rt.in(14*day + defaultMaxClockSkew) },
+			attrs: func(rt *resolverTest) string { return rt.in(14*day + timeutil.DefaultMaxClockSkew) },
 		},
 		"validUntil beyond the default and the clock skew": {
-			attrs: func(rt *resolverTest) string { return rt.in(14*day + defaultMaxClockSkew + time.Second) },
+			attrs: func(rt *resolverTest) string { return rt.in(14*day + timeutil.DefaultMaxClockSkew + time.Second) },
 			err:   "metadata is valid for longer than 336h0m0s",
 		},
 		"validUntil beyond MaxValidity": {
@@ -723,7 +724,7 @@ func TestMetadataResolverValidity(t *testing.T) {
 			source: MetadataSource{AllowMissingValidUntil: true},
 		},
 		"validUntil in the past, with AllowMissingValidUntil": {
-			attrs:  func(rt *resolverTest) string { return rt.in(-defaultMaxClockSkew) },
+			attrs:  func(rt *resolverTest) string { return rt.in(-timeutil.DefaultMaxClockSkew) },
 			source: MetadataSource{AllowMissingValidUntil: true},
 			err:    "metadata has expired",
 		},
@@ -836,7 +837,7 @@ func TestMetadataResolverSourcesInOrder(t *testing.T) {
 	assert.False(t, strings.Contains(err.Error(), second.URL))
 	isNotExist(t, resolver, sp3)
 
-	rt.clock.Advance(time.Hour + defaultMaxClockSkew)
+	rt.clock.Advance(time.Hour + timeutil.DefaultMaxClockSkew)
 	isNotExist(t, resolver, sp1)
 	assert.Equal(t, sp2+"/acs", acs())
 	isServed(t, resolver, "https://local.example.org")
@@ -1306,7 +1307,7 @@ func TestMetadataResolverAsTheProviderOfAnIdentityProvider(t *testing.T) {
 	_, err = test.IDP.serviceProvider(httptest.NewRequest(http.MethodGet, "/", nil), sp2)
 	assert.True(t, errors.Is(err, os.ErrNotExist))
 
-	rt.clock.Advance(time.Hour + defaultMaxClockSkew)
+	rt.clock.Advance(time.Hour + timeutil.DefaultMaxClockSkew)
 
 	_, err = test.IDP.serviceProvider(httptest.NewRequest(http.MethodGet, "/", nil), sp1)
 	assert.True(t, errors.Is(err, os.ErrNotExist))

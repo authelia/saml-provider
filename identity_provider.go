@@ -38,6 +38,7 @@ import (
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
 	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
@@ -716,14 +717,14 @@ func isLoopbackHost(host string) bool {
 	return err == nil && addr.Unmap().IsLoopback()
 }
 
-// clockSkew returns the clock skew that MaxClockSkew allows.
-func (idp *IdentityProvider) clockSkew(ctx context.Context) clockSkew {
-	return newClockSkew(idp.Config.GetMaxClockSkew(ctx))
+// ClockSkew returns the clock skew that MaxClockSkew allows.
+func (idp *IdentityProvider) clockSkew(ctx context.Context) timeutil.Skew {
+	return timeutil.NewSkew(idp.Config.GetMaxClockSkew(ctx))
 }
 
 // now returns the time of the Clock.
 func (idp *IdentityProvider) now(ctx context.Context) time.Time {
-	return clockTime(idp.Config.GetClock(ctx))
+	return timeutil.Now(idp.Config.GetClock(ctx))
 }
 
 // maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
@@ -2055,7 +2056,7 @@ func (req *IdpAuthnRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).CheckIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 

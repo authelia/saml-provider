@@ -235,11 +235,11 @@ func (req *receivedLogoutRequest) checkContent(ctx context.Context) error {
 
 	now := req.sp.now(ctx)
 
-	if err := req.sp.clockSkew(ctx).checkIssueInstant("request", req.request.IssueInstant.Time, now, req.sp.maxIssueDelay(ctx)); err != nil {
+	if err := req.sp.clockSkew(ctx).CheckIssueInstant("request", req.request.IssueInstant.Time, now, req.sp.maxIssueDelay(ctx)); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
-	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew(ctx).pastValidity(notOnOrAfter.Time, now) {
+	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew(ctx).PastValidity(notOnOrAfter.Time, now) {
 		return ErrRequestNotCurrent.WithDebugf("request expired at %s", *notOnOrAfter)
 	}
 

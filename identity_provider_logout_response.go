@@ -174,7 +174,7 @@ func (resp *IdpLogoutResponse) checkResponse(ctx context.Context, state *LogoutS
 		return fmt.Errorf("expected destination to be %q, not %q", urlString(resp.IDP.Config.GetLogoutURL(ctx)), untrustedValue(resp.Response.Destination))
 	}
 
-	return resp.IDP.clockSkew(ctx).checkIssueInstant("response", resp.Response.IssueInstant.Time, resp.Now, resp.IDP.maxIssueDelay(ctx))
+	return resp.IDP.clockSkew(ctx).CheckIssueInstant("response", resp.Response.IssueInstant.Time, resp.Now, resp.IDP.maxIssueDelay(ctx))
 }
 
 // verifySignature verifies the signature of the response, which is required except on SOAP when the response comes

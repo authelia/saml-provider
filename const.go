@@ -1823,11 +1823,6 @@ const statusCodePrefix = "urn:oasis:names:tc:SAML:2.0:status:"
 
 const timeFormat = "2006-01-02T15:04:05.999Z07:00"
 
-// defaultMaxClockSkew is the MaxClockSkew of an IdentityProvider, a ServiceProvider, a MetadataVerifier or a
-// ServiceProviderMetadataResolver that doesn't set one: how far the clock of another party may be behind or ahead.
-// SAML2Int SDP-G01 requires a deployment to allow between three and five minutes.
-const defaultMaxClockSkew = 3 * time.Minute
-
 // RandReader is the [io.Reader] that produces cryptographically random
 // bytes when they are need by the library. The default value is
 // rand.Reader, but it can be replaced for testing.
