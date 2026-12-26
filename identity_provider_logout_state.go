@@ -23,6 +23,10 @@ type LogoutParticipant struct {
 	SessionIndexes          []string
 	Outcome                 LogoutOutcome
 
+	// NotOnOrAfter is the latest NotOnOrAfter of the assertions that the service provider was sent for the session. The
+	// LogoutRequest expires then, or with the LogoutState if that is later (SAMLCore §3.7.3.2).
+	NotOnOrAfter time.Time
+
 	// NameIDEncrypted is whether the LogoutRequest identifies the principal with an EncryptedID, because the
 	// NameID was asserted to the service provider as one. A service provider that can no longer be encrypted to
 	// is Skipped.
@@ -219,6 +223,10 @@ func newLogoutState(ctx context.Context, idp *IdentityProvider, participants []S
 
 		// The NameID is one that was kept from intermediaries, if it ever was.
 		group.NameIDEncrypted = group.NameIDEncrypted || participant.NameIDEncrypted
+
+		if participant.NotOnOrAfter.After(group.NotOnOrAfter) {
+			group.NotOnOrAfter = participant.NotOnOrAfter
+		}
 
 		if participant.SessionIndex == "" {
 			unindexed[i], group.SessionIndexes = true, nil
