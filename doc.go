@@ -1627,8 +1627,8 @@
 // A caller that uses [ServiceProvider] alone must track the IDs of the requests it sends, and pass them when validating
 // a LogoutResponse.
 //
-// A LogoutResponse on the front channel must be signed (SAMLProf §4.4.3.4). [ServiceProvider.AllowUnsignedLogoutResponse]
-// accepts one that isn't, for an IdP that can't be made to sign it.
+// A LogoutResponse on the front channel must be signed, as nothing else there authenticates the IdP (SAMLProf §4.4.4.2).
+// [ServiceProvider.AllowUnsignedLogoutResponse] accepts one that isn't, for an IdP that can't be made to sign it.
 //
 // Logout messages are signed whenever the SP has a Key, also if SignatureMethod is empty.
 //

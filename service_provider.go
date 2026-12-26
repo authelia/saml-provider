@@ -163,9 +163,9 @@ type ServiceProvider struct {
 	// RelayState of its request whatever its length, as §3.1.1 requires.
 	AllowLongRelayState bool
 
-	// AllowUnsignedLogoutResponse accepts a LogoutResponse on the front channel that has no signature, which SAMLProf
-	// §4.4.3.4 requires on the HTTP-Redirect and HTTP-POST bindings. It is for an identity provider that can't be made to
-	// sign it, such as Keycloak when Sign documents is off for the client and its administrator won't turn it on.
+	// AllowUnsignedLogoutResponse accepts a LogoutResponse on the front channel that has no signature. SAMLProf
+	// §4.4.4.2 requires that the identity provider authenticates itself, which on the HTTP-Redirect and HTTP-POST bindings
+	// only a signature does (SAMLBind §3.4.5.2 and §3.5.5.2). It is for an identity provider that can't be made to sign it, such as Keycloak when Sign documents is off for the client and its administrator won't turn it on.
 	//
 	// Anyone who knows the ID of the LogoutRequest, such as the user, can then make the answer. All that it can do is say
 	// that the logout which was asked for succeeded, or that it didn't, so end the session at the service provider before
