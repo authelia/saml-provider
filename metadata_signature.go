@@ -16,7 +16,10 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // SignedMetadata returns the metadata of the identity provider as an XML document whose EntityDescriptor has an
@@ -129,9 +132,9 @@ type MetadataVerifier struct {
 	RequireExclusiveCanonicalization bool
 }
 
-// withDefaults returns a copy of v with the MaxClockSkew and the Clock if it has none of its own, as v belongs to the
+// metadataVerifierWithDefaults returns a copy of v with the MaxClockSkew and the Clock if it has none of its own, as v belongs to the
 // caller.
-func (v *MetadataVerifier) withDefaults(maxClockSkew time.Duration, clock Clock) *MetadataVerifier {
+func metadataVerifierWithDefaults(v *MetadataVerifier, maxClockSkew time.Duration, clock Clock) *MetadataVerifier {
 	verifier := *v
 
 	if verifier.MaxClockSkew == 0 {
@@ -157,14 +160,14 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 		return nil, errors.New("no certificates to verify the metadata with")
 	}
 
-	policy, err := newSignaturePolicy("MetadataVerifier", v.SignatureMethods, v.DigestMethods, v.RequireExclusiveCanonicalization)
+	policy, err := sigverify.NewPolicy("MetadataVerifier", v.SignatureMethods, v.DigestMethods, v.RequireExclusiveCanonicalization)
 	if err != nil {
 		return nil, err
 	}
 
 	// The signature and the validUntil are checked at one time.
-	now := clockTime(v.Clock)
-	policy.clock = FixedClock(now)
+	now := timeutil.Now(v.Clock)
+	policy.Clock = FixedClock(now)
 
 	if err := xmlrv.Validate(data); err != nil {
 		return nil, err
@@ -176,13 +179,13 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 	}
 
 	root := doc.Root()
-	if root == nil || root.NamespaceURI() != metadataNamespace || (root.Tag != "EntityDescriptor" && root.Tag != "EntitiesDescriptor") {
+	if root == nil || root.NamespaceURI() != xmlutil.MetadataNamespace || (root.Tag != "EntityDescriptor" && root.Tag != "EntitiesDescriptor") {
 		return nil, errors.New("metadata must be an EntityDescriptor or an EntitiesDescriptor")
 	}
 
 	// The signature is held to SAMLMeta §3.1 by dsig, as every signature is: it must be the only one that is a
 	// child of the root, with a single Reference, to the ID of the root.
-	verified, err := verifyEnvelopedSignature(root, certificateVerificationKeys(v.Certificates), policy)
+	verified, err := sigverify.VerifyEnveloped(root, sigverify.CertificateKeys(v.Certificates), policy)
 	if errors.Is(err, dsig.ErrMissingSignature) {
 		return nil, fmt.Errorf("metadata is not signed: %w", err)
 	} else if err != nil {
@@ -215,13 +218,13 @@ func (v *MetadataVerifier) checkValidUntil(verified *etree.Element, now time.Tim
 		return fmt.Errorf("signed metadata has an invalid validUntil: %w", err)
 	}
 
-	skew := newClockSkew(v.MaxClockSkew)
+	skew := timeutil.NewSkew(v.MaxClockSkew)
 
-	if skew.expiredAt(validUntil.Time, now) {
+	if skew.ExpiredAt(validUntil.Time, now) {
 		return errors.New("signed metadata has expired")
 	}
 
-	if v.MaxValidity != 0 && skew.validBeyond(validUntil.Time, now, v.MaxValidity) {
+	if v.MaxValidity != 0 && skew.ValidBeyond(validUntil.Time, now, v.MaxValidity) {
 		return fmt.Errorf("signed metadata is valid for longer than %s", v.MaxValidity)
 	}
 

@@ -14,6 +14,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestIssuanceOneTimeUse(t *testing.T) {
@@ -88,7 +90,7 @@ func TestIssuanceSignatureKeyName(t *testing.T) {
 
 			if expected != "" {
 				keyName := responseSignature.FindElement("./KeyInfo/KeyName")
-				assert.Equal(t, keyName.NamespaceURI(), xmldsigNamespace)
+				assert.Equal(t, keyName.NamespaceURI(), xmlutil.XMLDSigNamespace)
 				assert.Equal(t, keyName.Text(), expected)
 			}
 

@@ -33,7 +33,10 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // NameIDFormat is the format of the id.
@@ -88,14 +91,14 @@ func NewServiceProvider(store ServiceProviderStorage, config ServiceProviderConf
 	return &ServiceProvider{Store: store, Config: config}
 }
 
-// clockSkew returns the clock skew that MaxClockSkew allows.
-func (sp *ServiceProvider) clockSkew(ctx context.Context) clockSkew {
-	return newClockSkew(sp.Config.GetMaxClockSkew(ctx))
+// ClockSkew returns the clock skew that MaxClockSkew allows.
+func (sp *ServiceProvider) clockSkew(ctx context.Context) timeutil.Skew {
+	return timeutil.NewSkew(sp.Config.GetMaxClockSkew(ctx))
 }
 
 // now returns the time of the Clock.
 func (sp *ServiceProvider) now(ctx context.Context) time.Time {
-	return clockTime(sp.Config.GetClock(ctx))
+	return timeutil.Now(sp.Config.GetClock(ctx))
 }
 
 // maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
@@ -180,7 +183,7 @@ func (sp *ServiceProvider) Metadata(ctx context.Context) *EntityDescriptor {
 	// Metadata Profile for Algorithm Support §2.4. Nothing is listed when the lists can't be used, as every signed message
 	// is then refused.
 	if policy, err := sp.signaturePolicy(ctx); err == nil {
-		metadata.describeSignaturePolicy(policy)
+		describeEntitySignaturePolicy(metadata, policy)
 	}
 
 	return metadata
@@ -687,7 +690,7 @@ func (sp *ServiceProvider) signingContextWith(ctx context.Context, signatureMeth
 		return nil, err
 	}
 
-	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(canonicalizerPrefixList)
+	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(xmlutil.CanonicalizerPrefixList)
 	if err := signingContext.SetSignatureMethod(signatureMethod); err != nil {
 		return nil, err
 	}
@@ -976,13 +979,13 @@ func (sp *ServiceProvider) parseArtifactResponse(ctx context.Context, artifactRe
 		}
 	}
 
-	responseEl, err := findOneChild(artifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
+	responseEl, err := xmlutil.FindOneChild(artifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrInvalidResponse, err)
 		return nil, retErr
 	}
 
-	receivedResponseEl, err := findOneChild(receivedArtifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
+	receivedResponseEl, err := xmlutil.FindOneChild(receivedArtifactResponseEl, "urn:oasis:names:tc:SAML:2.0:protocol", "Response")
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrInvalidResponse, err)
 		return nil, retErr
@@ -1146,12 +1149,12 @@ func (sp *ServiceProvider) parseResponse(ctx context.Context, responseEl, receiv
 		}
 	}
 
-	encryptedAssertionEls, err := findChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
+	encryptedAssertionEls, err := xmlutil.FindChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
 	if err != nil {
 		return nil, responseFailure(ErrMalformedRequest, err)
 	}
 
-	assertionEls, receivedAssertionEls, err := receivedChildren(responseEl, receivedEl, samlAssertionNamespace, "Assertion")
+	assertionEls, receivedAssertionEls, err := receivedChildren(responseEl, receivedEl, xmlutil.SAMLAssertionNamespace, "Assertion")
 	if err != nil {
 		return nil, responseFailure(ErrMalformedRequest, err)
 	}
@@ -1420,12 +1423,12 @@ func (sp *ServiceProvider) parseAssertion(ctx context.Context, assertionEl, rece
 
 // hasEncryptedNameID returns whether the Subject of assertionEl, whose parts are not decrypted yet, has an EncryptedID.
 func hasEncryptedNameID(assertionEl *etree.Element) bool {
-	subjectEl, err := findChild(assertionEl, samlAssertionNamespace, "Subject")
+	subjectEl, err := findChild(assertionEl, xmlutil.SAMLAssertionNamespace, "Subject")
 	if err != nil || subjectEl == nil {
 		return false
 	}
 
-	encryptedEl, err := findChild(subjectEl, samlAssertionNamespace, "EncryptedID")
+	encryptedEl, err := findChild(subjectEl, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 
 	return err == nil && encryptedEl != nil
 }
@@ -1512,7 +1515,7 @@ func (sp *ServiceProvider) openAssertion(ctx context.Context, assertionEl *etree
 //
 // It must only be given an assertion that a verified signature covers, as parseAssertion does.
 func (sp *ServiceProvider) decryptAssertionParts(ctx context.Context, assertionEl *etree.Element) error {
-	subjectEls, err := findChildren(assertionEl, samlAssertionNamespace, "Subject")
+	subjectEls, err := xmlutil.FindChildren(assertionEl, xmlutil.SAMLAssertionNamespace, "Subject")
 	if err != nil {
 		return responseFailure(ErrMalformedRequest, err)
 	}
@@ -1523,7 +1526,7 @@ func (sp *ServiceProvider) decryptAssertionParts(ctx context.Context, assertionE
 	}
 
 	for _, subjectEl := range subjectEls {
-		confirmationEls, err := findChildren(subjectEl, samlAssertionNamespace, "SubjectConfirmation")
+		confirmationEls, err := xmlutil.FindChildren(subjectEl, xmlutil.SAMLAssertionNamespace, "SubjectConfirmation")
 		if err != nil {
 			return responseFailure(ErrMalformedRequest, err)
 		}
@@ -1539,7 +1542,7 @@ func (sp *ServiceProvider) decryptAssertionParts(ctx context.Context, assertionE
 		}
 	}
 
-	statementEls, err := findChildren(assertionEl, samlAssertionNamespace, "AttributeStatement")
+	statementEls, err := xmlutil.FindChildren(assertionEl, xmlutil.SAMLAssertionNamespace, "AttributeStatement")
 	if err != nil {
 		return responseFailure(ErrMalformedRequest, err)
 	}
@@ -1562,7 +1565,7 @@ func checkIdentifier(parentEl *etree.Element) error {
 	var found []string
 
 	for _, tag := range []string{"BaseID", "NameID", "EncryptedID"} {
-		els, err := findChildren(parentEl, samlAssertionNamespace, tag)
+		els, err := xmlutil.FindChildren(parentEl, xmlutil.SAMLAssertionNamespace, tag)
 		if err != nil {
 			return err
 		}
@@ -1586,7 +1589,7 @@ func checkIdentifier(parentEl *etree.Element) error {
 // the element named tag that it holds. A parentEl with nothing to decrypt is accepted whether or not the
 // encryptionPolicy is valid.
 func (sp *ServiceProvider) decryptChildElements(ctx context.Context, parentEl *etree.Element, encryptedTag, tag string) error {
-	encryptedEls, err := findChildren(parentEl, samlAssertionNamespace, encryptedTag)
+	encryptedEls, err := xmlutil.FindChildren(parentEl, xmlutil.SAMLAssertionNamespace, encryptedTag)
 	if err != nil || len(encryptedEls) == 0 {
 		return responseFailure(ErrMalformedRequest, err)
 	}
@@ -1670,7 +1673,7 @@ func encrypterTo(entityID string, keyDescriptors []KeyDescriptor) (*elementEncry
 				continue
 			}
 
-			encrypter, err := policy.encrypterFor(keyDescriptor.EncryptionMethods, Issuance{}, cert.PublicKey)
+			encrypter, err := policy.encrypterFor(keyDescriptor.EncryptionMethods, encryptionChoice{}, cert.PublicKey)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", entityID, err)
 			}
@@ -1728,7 +1731,7 @@ func (sp *ServiceProvider) validateAuthentication(ctx context.Context, assertion
 
 // validateAuthnStatement is validateAuthentication for one AuthnStatement, whose age is only checked if limited is set.
 func (sp *ServiceProvider) validateAuthnStatement(ctx context.Context, statement AuthnStatement, maxAge time.Duration, limited bool, now time.Time) error {
-	if limited && sp.clockSkew(ctx).pastValidity(statement.AuthnInstant.Add(maxAge), now) {
+	if limited && sp.clockSkew(ctx).PastValidity(statement.AuthnInstant.Add(maxAge), now) {
 		return responseFailure(ErrAuthnTooOld, fmt.Errorf("the user authenticated at %s, which is longer than %s ago", statement.AuthnInstant.Time, maxAge))
 	}
 
@@ -1792,11 +1795,11 @@ func (sp *ServiceProvider) validateAssertionIssuer(ctx context.Context, assertio
 // validateConditions checks that the assertion is valid now, and for this service provider.
 func (sp *ServiceProvider) validateConditions(ctx context.Context, assertion *Assertion, now time.Time) error {
 	if assertion.Conditions != nil {
-		if sp.clockSkew(ctx).beforeValidity(assertion.Conditions.NotBefore.Time, now) {
+		if sp.clockSkew(ctx).BeforeValidity(assertion.Conditions.NotBefore.Time, now) {
 			return responseFailure(ErrResponseNotYetValid, errors.New("assertion Conditions is not yet valid"))
 		}
 
-		if sp.clockSkew(ctx).pastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
+		if sp.clockSkew(ctx).PastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
 			return responseFailure(ErrResponseExpired, errors.New("assertion Conditions is expired"))
 		}
 	}
@@ -1849,7 +1852,7 @@ func (sp *ServiceProvider) validateBearerSubjectConfirmation(ctx context.Context
 		return responseFailure(ErrDestinationMismatch, fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", urlString(sp.Config.GetAcsURL(ctx))))
 	}
 
-	if sp.clockSkew(ctx).pastValidity(data.NotOnOrAfter.Time, now) {
+	if sp.clockSkew(ctx).PastValidity(data.NotOnOrAfter.Time, now) {
 		return responseFailure(ErrResponseExpired, errors.New("assertion SubjectConfirmationData is expired"))
 	}
 
@@ -1882,15 +1885,15 @@ func (sp *ServiceProvider) validateAudienceRestriction(ctx context.Context, asse
 
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
 // exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
-func (sp *ServiceProvider) signaturePolicy(ctx context.Context) (*signaturePolicy, error) {
-	policy, err := newSignaturePolicy("ServiceProviderConfig", sp.Config.GetSignatureMethods(ctx), sp.Config.GetDigestMethods(ctx), sp.Config.GetRequireExclusiveCanonicalization(ctx))
+func (sp *ServiceProvider) signaturePolicy(ctx context.Context) (*sigverify.Policy, error) {
+	policy, err := sigverify.NewPolicy("ServiceProviderConfig", sp.Config.GetSignatureMethods(ctx), sp.Config.GetDigestMethods(ctx), sp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
 		return nil, err
 	}
 
-	policy.ignoreCertificateValidityPeriod = sp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
-	policy.acceptDERSignatures = sp.Config.GetAcceptDERSignatures(ctx)
-	policy.clock = sp.Config.GetClock(ctx)
+	policy.IgnoreCertificateValidityPeriod = sp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
+	policy.AcceptDERSignatures = sp.Config.GetAcceptDERSignatures(ctx)
+	policy.Clock = sp.Config.GetClock(ctx)
 
 	return policy, nil
 }
@@ -1968,7 +1971,7 @@ func (sp *ServiceProvider) verifySignatureOfRole(ctx context.Context, el *etree.
 		return nil, responseFailure(ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
-	validationContext, detached, err := signatureValidationContext(el, certs, policy)
+	validationContext, detached, err := sigverify.ValidationContext(el, certs, policy)
 	if err != nil {
 		return nil, responseFailure(ErrInvalidSignature, err)
 	}
@@ -1980,7 +1983,7 @@ func (sp *ServiceProvider) verifySignatureOfRole(ctx context.Context, el *etree.
 		}
 
 		// A SignatureVerifier may not look at the algorithms of the context, so they are held to here.
-		if err := policy.acceptsSignatureAlgorithms(sigEl); err != nil {
+		if err := policy.AcceptsSignatureAlgorithms(sigEl); err != nil {
 			return nil, responseFailure(ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 
@@ -1997,55 +2000,6 @@ func (sp *ServiceProvider) verifySignatureOfRole(ctx context.Context, el *etree.
 	}
 
 	return verified, nil
-}
-
-// signatureValidationContext returns the context for validating the signature on el with the given
-// certificates and the algorithms of the policy, and the element to pass to it.
-func signatureValidationContext(el *etree.Element, certs []*x509.Certificate, policy *signaturePolicy) (*dsig.ValidationContext, *etree.Element, error) {
-	certificateStore := dsig.MemoryX509CertificateStore{
-		Roots: certs,
-	}
-
-	validationContext := dsig.NewDefaultValidationContext(&certificateStore)
-
-	validationContext.IdAttribute = "ID"
-	validationContext.SignatureMethods = policy.signatureMethods
-	validationContext.DigestMethods = policy.digestMethods
-	validationContext.RequireExclusiveCanonicalization = policy.requireExclusiveCanonicalization
-	validationContext.IgnoreCertificateValidityPeriod = policy.ignoreCertificateValidityPeriod
-	validationContext.AcceptDERSignatures = policy.acceptDERSignatures
-	validationContext.Clock = dsig.NewFakeClockAt(clockTime(policy.clock))
-
-	// Some messages have a KeyInfo with no certificate, such as one with an RSAKeyValue. Validate doesn't use the
-	// KeyInfo, but a SignatureVerifier may, and one that expects a certificate there should fall back to the
-	// trusted certificates instead.
-	if el.FindElement("./Signature/KeyInfo/X509Data/X509Certificate") == nil {
-		if sigEl := el.FindElement("./Signature"); sigEl != nil {
-			if keyInfo := sigEl.FindElement("KeyInfo"); keyInfo != nil {
-				sigEl.RemoveChild(keyInfo)
-			}
-		}
-	}
-
-	ctx, err := etreeutils.NSBuildParentContext(el)
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
-	}
-
-	ctx, err = ctx.SubContext(el)
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
-	}
-
-	// A message may have any number of elements: SAMLCore §2.7.3.1 has no limit to the values of an Attribute, for
-	// one. The copy made here takes time linear in the size of the message, as parsing it did, and dsig still limits
-	// the elements of the SignedInfo, which it verifies before it canonicalizes the message.
-	detached, err := etreeutils.NSDetatch(ctx.WithoutLimit(), el)
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot validate signature on %s: %v", el.Tag, err)
-	}
-
-	return validationContext, detached, nil
 }
 
 // SignLogoutRequest adds the `Signature` element to the `LogoutRequest`. It replaces the one that is there, and signs
@@ -2206,7 +2160,7 @@ func (sp *ServiceProvider) nameIDFormat(ctx context.Context) string {
 func (sp *ServiceProvider) ValidateLogoutResponseRequest(req *http.Request, possibleRequestIDs []string) error {
 	ctx := req.Context()
 
-	parameters, err := redirectParameters(req.URL.RawQuery)
+	parameters, err := sigverify.RedirectParameters(req.URL.RawQuery)
 	if err != nil {
 		return &InvalidResponseError{Now: sp.now(ctx), PrivateErr: responseFailure(ErrMalformedRequest, err)}
 	}
@@ -2318,7 +2272,7 @@ func (sp *ServiceProvider) ValidateLogoutResponseRedirect(ctx context.Context, u
 		Now: sp.now(ctx),
 	}
 
-	parameters, err := redirectParameters(u.RawQuery)
+	parameters, err := sigverify.RedirectParameters(u.RawQuery)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(ErrMalformedRequest, err)
 		return retErr
@@ -2518,52 +2472,6 @@ func firstSet(a, b string) string {
 	return a
 }
 
-// findChildren returns all the elements matching childNS/childTag that are direct children of parentEl.
-func findChildren(parentEl *etree.Element, childNS string, childTag string) ([]*etree.Element, error) {
-	var (
-		rv        []*etree.Element
-		parentCtx *etreeutils.NSContext
-	)
-
-	for _, childEl := range parentEl.ChildElements() {
-		if childEl.Tag != childTag {
-			continue
-		}
-
-		// The context of parentEl is the same for every child, so it is built once, for the first that may match.
-		if parentCtx == nil {
-			ctx, err := etreeutils.NSBuildParentContext(parentEl)
-			if err != nil {
-				return nil, err
-			}
-
-			if ctx, err = ctx.SubContext(parentEl); err != nil {
-				return nil, err
-			}
-
-			parentCtx = &ctx
-		}
-
-		ctx, err := parentCtx.SubContext(childEl)
-		if err != nil {
-			return nil, err
-		}
-
-		ns, err := ctx.LookupPrefix(childEl.Space)
-		if err != nil {
-			return nil, fmt.Errorf("[%s]:%s cannot find prefix %s: %v", childNS, childTag, childEl.Space, err)
-		}
-
-		if ns != childNS {
-			continue
-		}
-
-		rv = append(rv, childEl)
-	}
-
-	return rv, nil
-}
-
 // receivedChildren returns the children of coveredEl with the namespace and tag, and the same elements as they were
 // received. coveredEl is receivedEl, or the content of it that a signature covers.
 //
@@ -2572,11 +2480,11 @@ func findChildren(parentEl *etree.Element, childNS string, childTag string) ([]*
 // may cover one that is declared outside the child, with inclusive canonicalization or a PrefixList (Exclusive XML
 // Canonicalization §3). Canonicalization keeps every element and their order, so the children match by position.
 func receivedChildren(coveredEl, receivedEl *etree.Element, childNS, childTag string) (covered, received []*etree.Element, err error) {
-	if covered, err = findChildren(coveredEl, childNS, childTag); err != nil {
+	if covered, err = xmlutil.FindChildren(coveredEl, childNS, childTag); err != nil {
 		return nil, nil, err
 	}
 
-	if received, err = findChildren(receivedEl, childNS, childTag); err != nil {
+	if received, err = xmlutil.FindChildren(receivedEl, childNS, childTag); err != nil {
 		return nil, nil, err
 	}
 
@@ -2587,26 +2495,9 @@ func receivedChildren(coveredEl, receivedEl *etree.Element, childNS, childTag st
 	return covered, received, nil
 }
 
-// findOneChild finds the specified child element. Returns an error if the element doesn't exist.
-func findOneChild(parentEl *etree.Element, childNS string, childTag string) (*etree.Element, error) {
-	children, err := findChildren(parentEl, childNS, childTag)
-	if err != nil {
-		return nil, err
-	}
-
-	switch len(children) {
-	case 0:
-		return nil, fmt.Errorf("cannot find %s:%s element", childNS, childTag)
-	case 1:
-		return children[0], nil
-	default:
-		return nil, fmt.Errorf("expected exactly one %s:%s element", childNS, childTag)
-	}
-}
-
 // findChild finds the specified child element. Returns (nil, nil) of the element doesn't exist.
 func findChild(parentEl *etree.Element, childNS string, childTag string) (*etree.Element, error) {
-	children, err := findChildren(parentEl, childNS, childTag)
+	children, err := xmlutil.FindChildren(parentEl, childNS, childTag)
 	if err != nil {
 		return nil, err
 	}

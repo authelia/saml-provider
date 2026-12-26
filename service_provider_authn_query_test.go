@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPQueriesAuthentications(t *testing.T) {
@@ -73,7 +75,7 @@ func TestSPSendsAuthnQueryOnSOAP(t *testing.T) {
 
 	_, _, message, err := parseSOAPEnvelope(f.bodies[0])
 	require.NoError(t, err)
-	assert.Equal(t, samlProtocolNS, message.NamespaceURI())
+	assert.Equal(t, xmlutil.SAMLProtocolNS, message.NamespaceURI())
 	assert.Equal(t, "AuthnQuery", message.Tag)
 	assert.Equal(t, authnQueryServiceTestURL, message.SelectAttrValue("Destination", ""))
 	assert.Equal(t, "index-two", message.SelectAttrValue("SessionIndex", ""))
@@ -119,7 +121,7 @@ func TestSPSignsAuthnQuery(t *testing.T) {
 	require.NoError(t, f.sp.SignAuthnQuery(context.Background(), query))
 	assert.Len(t, query.Element().FindElements("./Signature"), 1)
 
-	answer, err := f.sp.postSOAP(context.Background(), query.Destination, query.SoapRequest(), ErrAuthnQuery)
+	answer, err := spPostSOAP(context.Background(), f.sp, query.Destination, query.SoapRequest(), ErrAuthnQuery)
 	require.NoError(t, err)
 
 	result, err := f.sp.ParseXMLAuthnQueryResponse(context.Background(), answer, query, f.nameID)

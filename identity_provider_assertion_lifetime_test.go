@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestIDPAssertionLifetimeDefault(t *testing.T) {
@@ -19,7 +21,7 @@ func TestIDPAssertionLifetimeDefault(t *testing.T) {
 	require.NoError(t, err)
 
 	confirmation := req.Assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
-	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-timeutil.DefaultMaxClockSkew)))
 	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 	assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 }
@@ -37,7 +39,7 @@ func TestIDPAssertionLifetime(t *testing.T) {
 				"Conditions NotOnOrAfter=%s", req.Assertion.Conditions.NotOnOrAfter)
 			assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(lifetime)),
 				"SubjectConfirmationData NotOnOrAfter=%s", confirmation.NotOnOrAfter)
-			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)),
+			assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-timeutil.DefaultMaxClockSkew)),
 				"the lifetime must not move NotBefore")
 		})
 	}
@@ -53,7 +55,7 @@ func TestIDPAssertionLifetimeNegative(t *testing.T) {
 func TestIDPAssertionLifetimeDoesNotChangeRequestAge(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	test.Config().AssertionLifetime = 10 * time.Minute
-	old := hardeningRequest(`ID="id-1"`, testNow().Add(-DefaultMaxIssueDelay-defaultMaxClockSkew), hardeningIssuer)
+	old := hardeningRequest(`ID="id-1"`, testNow().Add(-DefaultMaxIssueDelay-timeutil.DefaultMaxClockSkew), hardeningIssuer)
 
 	_, err := hardeningValidate(test, old)
 	assert.ErrorContains(t, err, "expired", "MaxAuthnRequestAge must not default to AssertionLifetime")

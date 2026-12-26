@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/golden"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -51,7 +52,7 @@ func TestInteropIDPMetadata(t *testing.T) {
 
 			written[file] = string(got)
 
-			path := filepath.Join("testdata", "interop", "idp", file)
+			path := golden.Path(filepath.Join("interop", "idp", file))
 
 			if os.Getenv("SAML_INTEROP_UPDATE") == "1" {
 				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -110,7 +111,7 @@ func TestInteropIssued(t *testing.T) {
 	require.NoError(t, err)
 
 	data = append(data, '\n')
-	path := filepath.Join("testdata", "interop", "idp", "issued.json")
+	path := golden.Path(filepath.Join("interop", "idp", "issued.json"))
 
 	if os.Getenv("SAML_INTEROP_UPDATE") == "1" {
 		require.NoError(t, os.WriteFile(path, data, 0o600))
@@ -449,9 +450,9 @@ func interopSPMetadata(tb testing.TB, name string) *EntityDescriptor {
 		return nil
 	}
 
-	dir := filepath.Join("testdata", "interop", "sp", "metadata")
+	dir := golden.Path(filepath.Join("interop", "sp", "metadata"))
 	if strings.HasPrefix(name, "node-saml") {
-		dir = filepath.Join("testdata", "interop", "node-saml", "metadata")
+		dir = golden.Path(filepath.Join("interop", "node-saml", "metadata"))
 	}
 
 	data, err := os.ReadFile(filepath.Join(dir, name+".xml"))
@@ -605,7 +606,7 @@ func (r *interopReplay) checkNamesIssued(tb testing.TB, c interopCase) {
 		issued, ok := r.issued[of]
 		require.True(tb, ok, "case %s issued nothing on this replay", of)
 
-		body, err := os.ReadFile(filepath.Join("testdata", "interop", c.Request))
+		body, err := os.ReadFile(golden.Path(filepath.Join("interop", c.Request)))
 		require.NoError(tb, err)
 		require.Contains(tb, string(body), value(issued),
 			"the request names what %s didn't issue on this replay: run testdata/interop/generate.sh", of)
@@ -615,7 +616,7 @@ func (r *interopReplay) checkNamesIssued(tb testing.TB, c interopCase) {
 func (r *interopReplay) serveArtifact(tb testing.TB, c interopCase) string {
 	tb.Helper()
 
-	body, err := os.ReadFile(filepath.Join("testdata", "interop", c.Request))
+	body, err := os.ReadFile(golden.Path(filepath.Join("interop", c.Request)))
 	require.NoError(tb, err)
 
 	req := httptest.NewRequest(http.MethodPost, idpConfig(r.idp).SSOURL.String(), bytes.NewReader(body))
@@ -682,7 +683,7 @@ func newInteropReplay(tb testing.TB, c interopCase) *interopReplay {
 func (r *interopReplay) serve(tb testing.TB, c interopCase) (string, *etree.Element) {
 	tb.Helper()
 
-	body, err := os.ReadFile(filepath.Join("testdata", "interop", c.Request))
+	body, err := os.ReadFile(golden.Path(filepath.Join("interop", c.Request)))
 	require.NoError(tb, err)
 
 	var req *http.Request
@@ -1038,7 +1039,7 @@ func checkInteropCase(tb testing.TB, c interopCase) {
 func readInteropManifest(tb testing.TB) interopManifest {
 	tb.Helper()
 
-	data, err := os.ReadFile(filepath.Join("testdata", "interop", "manifest.json"))
+	data, err := os.ReadFile(golden.Path(filepath.Join("interop", "manifest.json")))
 	require.NoError(tb, err)
 
 	var manifest interopManifest

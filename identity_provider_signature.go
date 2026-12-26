@@ -6,170 +6,48 @@ package saml
 
 import (
 	"context"
-	"crypto"
 	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
-	"strings"
-	"time"
 
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 )
-
-// signaturePolicy is the algorithms that a signature is accepted with, and whether its canonicalization must be
-// exclusive, which is the RequireExclusiveCanonicalization of dsig.ValidationContext.
-type signaturePolicy struct {
-	signatureMethods []string
-	digestMethods    []string
-
-	requireExclusiveCanonicalization bool
-
-	// ignoreCertificateValidityPeriod is whether the key of a certificate that is expired or not yet valid
-	// verifies a signature.
-	ignoreCertificateValidityPeriod bool
-
-	// acceptDERSignatures is whether an ECDSA signature may be in DER, as well as the r||s of XML Signature.
-	acceptDERSignatures bool
-
-	// clock gives the time that a certificate must be valid at, which is that of the system if it is nil.
-	clock Clock
-
-	// enforceKey returns an error for a key that must not verify a signature. Nil allows every key.
-	enforceKey func(key signatureVerificationKey) error
-}
-
-// allowedKeys returns the keys that may verify a signature, and the error for the first that may not, if there is one.
-func (policy *signaturePolicy) allowedKeys(keys []signatureVerificationKey) (allowed []signatureVerificationKey, refused error) {
-	if policy.enforceKey == nil {
-		return keys, nil
-	}
-
-	for _, key := range keys {
-		if err := policy.enforceKey(key); err == nil {
-			allowed = append(allowed, key)
-		} else if refused == nil {
-			refused = fmt.Errorf("refusing a signing key in the metadata: %w", err)
-		}
-	}
-
-	return allowed, refused
-}
-
-// withRefusedKey returns err, the error of a signature that no key verified, with refused, the error of allowedKeys, which
-// is nil if there is none.
-func withRefusedKey(err, refused error) error {
-	if refused == nil {
-		return err
-	}
-
-	return fmt.Errorf("%w (%w)", err, refused)
-}
-
-// newSignaturePolicy returns the policy of the lists of signature and digest methods, and of
-// requireExclusiveCanonicalization, which are the fields of the type named owner. An empty list means the default,
-// and an algorithm that can't be verified is an error.
-func newSignaturePolicy(owner string, signatureMethods, digestMethods []string, requireExclusiveCanonicalization bool) (*signaturePolicy, error) {
-	policy := &signaturePolicy{
-		signatureMethods:                 defaultSignatureMethods,
-		digestMethods:                    defaultDigestMethods,
-		requireExclusiveCanonicalization: requireExclusiveCanonicalization,
-	}
-
-	if len(signatureMethods) != 0 {
-		for _, algorithm := range signatureMethods {
-			if !slices.Contains(supportedSignatureMethods, algorithm) {
-				return nil, fmt.Errorf("%s.SignatureMethods: unsupported algorithm %q", owner, algorithm)
-			}
-		}
-
-		policy.signatureMethods = signatureMethods
-	}
-
-	if len(digestMethods) != 0 {
-		for _, algorithm := range digestMethods {
-			if !slices.Contains(supportedDigestMethods, algorithm) {
-				return nil, fmt.Errorf("%s.DigestMethods: unsupported algorithm %q", owner, algorithm)
-			}
-		}
-
-		policy.digestMethods = digestMethods
-	}
-
-	return policy, nil
-}
-
-// acceptsSignatureAlgorithms returns an error unless the policy allows the SignatureMethod of sigEl, an XML
-// signature, and the DigestMethod of each of its References. It is for a signature that is verified by other means
-// than dsig, which holds a ValidationContext to the policy itself.
-func (policy *signaturePolicy) acceptsSignatureAlgorithms(sigEl *etree.Element) error {
-	signedInfoEl, err := findOneChild(sigEl, xmldsigNamespace, "SignedInfo")
-	if err != nil {
-		return err
-	}
-
-	methodEl, err := findOneChild(signedInfoEl, xmldsigNamespace, "SignatureMethod")
-	if err != nil {
-		return err
-	}
-
-	if algorithm := methodEl.SelectAttrValue("Algorithm", ""); !slices.Contains(policy.signatureMethods, algorithm) {
-		return fmt.Errorf("signature method %s is not allowed", algorithm)
-	}
-
-	referenceEls, err := findChildren(signedInfoEl, xmldsigNamespace, "Reference")
-	if err != nil {
-		return err
-	}
-
-	for _, referenceEl := range referenceEls {
-		digestEl, err := findOneChild(referenceEl, xmldsigNamespace, "DigestMethod")
-		if err != nil {
-			return err
-		}
-
-		if algorithm := digestEl.SelectAttrValue("Algorithm", ""); !slices.Contains(policy.digestMethods, algorithm) {
-			return fmt.Errorf("digest method %s is not allowed", algorithm)
-		}
-	}
-
-	return nil
-}
 
 // signaturePolicy returns the algorithms that the identity provider accepts on a signature of the service provider
 // whose metadata is given, or an error if it is configured with an algorithm it can't verify. The methods of
 // SignatureVerificationConfigProvider are asked with a context which carries the metadata, which
 // ServiceProviderFromContext returns. A nil metadata is for what no service provider signed, such as the algorithms
 // that the metadata of the identity provider lists.
-func (idp *IdentityProvider) signaturePolicy(ctx context.Context, metadata *EntityDescriptor) (*signaturePolicy, error) {
+func (idp *IdentityProvider) signaturePolicy(ctx context.Context, metadata *EntityDescriptor) (*sigverify.Policy, error) {
 	if metadata != nil {
 		ctx = context.WithValue(ctx, serviceProviderContextKey{}, metadata)
 	}
 
-	policy, err := newSignaturePolicy("IdentityProviderConfig", idp.Config.GetSignatureMethods(ctx), idp.Config.GetDigestMethods(ctx), idp.Config.GetRequireExclusiveCanonicalization(ctx))
+	policy, err := sigverify.NewPolicy("IdentityProviderConfig", idp.Config.GetSignatureMethods(ctx), idp.Config.GetDigestMethods(ctx), idp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
 		return nil, err
 	}
 
-	policy.ignoreCertificateValidityPeriod = idp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
-	policy.acceptDERSignatures = idp.Config.GetAcceptDERSignatures(ctx)
-	policy.clock = idp.Config.GetClock(ctx)
+	policy.IgnoreCertificateValidityPeriod = idp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
+	policy.AcceptDERSignatures = idp.Config.GetAcceptDERSignatures(ctx)
+	policy.Clock = idp.Config.GetClock(ctx)
 
 	if metadata != nil {
 		if len(idp.Config.GetSignatureMethods(ctx)) == 0 {
-			policy.signatureMethods = slices.Concat(policy.signatureMethods, registeredMLDSAMethods(metadata))
+			policy.SignatureMethods = slices.Concat(policy.SignatureMethods, registeredMLDSAMethods(metadata))
 		}
 
 		enforcer := idp.signingKeyEnforcer(ctx)
 
-		policy.enforceKey = func(key signatureVerificationKey) error {
-			return enforcer.EnforceSigningKey(ctx, metadata, key.serviceProviderKey())
+		policy.EnforceKey = func(key sigverify.Key) error {
+			return enforcer.EnforceSigningKey(ctx, metadata, serviceProviderKeyOf(key))
 		}
 	}
 
@@ -188,7 +66,7 @@ func registeredMLDSAMethods(metadata *EntityDescriptor) []string {
 	var methods []string
 
 	for _, key := range keys {
-		if public, ok := key.publicKey.(*mldsa.PublicKey); ok {
+		if public, ok := key.PublicKey.(*mldsa.PublicKey); ok {
 			if method := dsig.MLDSASignatureMethod(public); !slices.Contains(methods, method) {
 				methods = append(methods, method)
 			}
@@ -280,7 +158,7 @@ func (req *IdpAuthnRequest) verifyAuthnRequestSignature() error {
 	}
 
 	if signatureEl != nil {
-		verified, err := verifyEnvelopedSignature(doc.Root(), keys, policy)
+		verified, err := sigverify.VerifyEnveloped(doc.Root(), keys, policy)
 		if err != nil {
 			return fmt.Errorf("invalid request signature: %w", err)
 		}
@@ -342,40 +220,13 @@ func (req *IdpAuthnRequest) serviceProviderSignsAuthnRequests() bool {
 	return false
 }
 
-// signatureVerificationKey is a key that a signature is verified with.
-type signatureVerificationKey struct {
-	// certificate is the certificate that the key was given in, or nil for a key that was given only as a
-	// ds:KeyValue. There is then no validity period to check.
-	certificate *x509.Certificate
-
-	// publicKey is the key: that of certificate, or else of the ds:RSAKeyValue. It is never nil.
-	publicKey crypto.PublicKey
-}
-
-// validAt returns true if now is within the validity period of the certificate of the key. A key that was given
-// as a ds:KeyValue has no certificate, and so no validity period.
-func (k signatureVerificationKey) validAt(now time.Time) bool {
-	return k.certificate == nil || (!now.Before(k.certificate.NotBefore) && !now.After(k.certificate.NotAfter))
-}
-
-// serviceProviderKey returns the key as a SigningKeyEnforcer is asked about it.
-func (k signatureVerificationKey) serviceProviderKey() ServiceProviderSigningKey {
-	return ServiceProviderSigningKey{Certificate: k.certificate, PublicKey: k.publicKey}
-}
-
-// certificateVerificationKeys returns the keys of the certificates, for those who only trust certificates.
-func certificateVerificationKeys(certificates []*x509.Certificate) []signatureVerificationKey {
-	keys := make([]signatureVerificationKey, 0, len(certificates))
-
-	for _, certificate := range certificates {
-		keys = append(keys, signatureVerificationKey{certificate: certificate, publicKey: certificate.PublicKey})
-	}
-
-	return keys
+// serviceProviderKeyOf returns the key as a SigningKeyEnforcer is asked about it.
+func serviceProviderKeyOf(k sigverify.Key) ServiceProviderSigningKey {
+	return ServiceProviderSigningKey{Certificate: k.Certificate, PublicKey: k.PublicKey}
 }
 
 // serviceProviderSigningKeys returns the keys that the service provider may sign with.
-func (req *IdpAuthnRequest) serviceProviderSigningKeys() ([]signatureVerificationKey, error) {
+func (req *IdpAuthnRequest) serviceProviderSigningKeys() ([]sigverify.Key, error) {
 	return serviceProviderSigningKeys(req.serviceProviderMetadata)
 }
 
@@ -393,8 +244,8 @@ func (req *IdpAuthnRequest) serviceProviderSigningKeys() ([]signatureVerificatio
 // A certificate or an RSAKeyValue which is present and can't be parsed is an error instead, as the metadata is
 // then broken rather than merely of no use. A ds:KeyValue has no validity period and no key usage that could be
 // checked. The size of a key is not checked here, but by the SigningKeyEnforcer when the key is used.
-func serviceProviderSigningKeys(metadata *EntityDescriptor) ([]signatureVerificationKey, error) {
-	var keys []signatureVerificationKey
+func serviceProviderSigningKeys(metadata *EntityDescriptor) ([]sigverify.Key, error) {
+	var keys []sigverify.Key
 
 	for _, descriptor := range metadata.SPSSODescriptors {
 		for _, keyDescriptor := range descriptor.KeyDescriptors {
@@ -408,7 +259,7 @@ func serviceProviderSigningKeys(metadata *EntityDescriptor) ([]signatureVerifica
 			}
 
 			if len(certificates) != 0 {
-				keys = append(keys, certificateVerificationKeys(certificates)...)
+				keys = append(keys, sigverify.CertificateKeys(certificates)...)
 
 				continue
 			}
@@ -419,7 +270,7 @@ func serviceProviderSigningKeys(metadata *EntityDescriptor) ([]signatureVerifica
 			}
 
 			if public != nil {
-				keys = append(keys, signatureVerificationKey{publicKey: public})
+				keys = append(keys, sigverify.Key{PublicKey: public})
 			}
 		}
 	}
@@ -469,143 +320,4 @@ func keyDescriptorSigningKeyValue(keyDescriptor *KeyDescriptor) (*rsa.PublicKey,
 	}
 
 	return nil, nil
-}
-
-// verifyEnvelopedSignature verifies the signature on el with any of the keys, and returns the content that it
-// covers. They are tried in turn. A signature made with a signature method that the policy doesn't list, or with a
-// Reference whose digest method it doesn't list, is refused as one that doesn't verify is.
-//
-// A key verifies a signature whatever the KeyInfo of the signature holds: MetaIOP §2.6.1 has the key be what is
-// trusted, and a certificate that the signer put in its signature says nothing that the metadata didn't. A key that
-// has a certificate only does so while that certificate is valid, unless the policy ignores its validity period. A key
-// that the policy doesn't allow is not tried.
-func verifyEnvelopedSignature(el *etree.Element, keys []signatureVerificationKey, policy *signaturePolicy) (*etree.Element, error) {
-	allowed, refused := policy.allowedKeys(keys)
-
-	// Without a key nothing is verified, which must never be taken for a signature that is valid.
-	err := errors.New("no key is allowed to verify the signature")
-
-	for _, key := range allowed {
-		var certificates []*x509.Certificate
-		if key.certificate != nil {
-			certificates = []*x509.Certificate{key.certificate}
-		}
-
-		validationContext, detached, contextErr := signatureValidationContext(el, certificates, policy)
-		if contextErr != nil {
-			return nil, contextErr
-		}
-
-		var verified *etree.Element
-
-		if key.certificate != nil {
-			verified, err = validationContext.Validate(detached)
-		} else {
-			verified, err = validationContext.ValidateWithKey(detached, key.publicKey)
-		}
-
-		if err == nil {
-			return verified, nil
-		}
-	}
-
-	return nil, withRefusedKey(err, refused)
-}
-
-// redirectParameters returns the undecoded values of the parameters which take part in a signature.
-//
-// The keys are decoded to match, and a repeat is an error, because [url.Values] also decodes the keys
-// and returns the first value. Otherwise SAML%52equest=forged placed before the signed parameter
-// would be the request that is processed, while this signature is checked over the signed one.
-func redirectParameters(rawQuery string) (map[string]string, error) {
-	parameters := map[string]string{}
-
-	for _, pair := range strings.Split(rawQuery, "&") {
-		rawKey, value, _ := strings.Cut(pair, "=")
-
-		key, err := url.QueryUnescape(rawKey)
-		if err != nil {
-			return nil, errors.New("malformed query parameter")
-		}
-
-		switch key {
-		case "SAMLRequest", "SAMLResponse", "RelayState", "SigAlg", "Signature":
-			if _, repeated := parameters[key]; repeated {
-				return nil, fmt.Errorf("repeated %s parameter", key)
-			}
-
-			parameters[key] = value
-		}
-	}
-
-	return parameters, nil
-}
-
-// verifyRedirectSignature verifies the signature of the HTTP-Redirect binding. As SAMLBind §3.4.4.1
-// requires, it covers the parameters as they were received rather than a new encoding of their values. A SigAlg
-// that the policy doesn't list is refused as a signature that doesn't verify is. The digest methods of the policy
-// have no part in it, as the signature is over the query itself and there is no Reference.
-func verifyRedirectSignature(rawQuery, messageParameter string, keys []signatureVerificationKey, policy *signaturePolicy) error {
-	parameters, err := redirectParameters(rawQuery)
-	if err != nil {
-		return err
-	}
-
-	for _, key := range []string{messageParameter, "SigAlg", "Signature"} {
-		if _, ok := parameters[key]; !ok {
-			return fmt.Errorf("missing %s parameter", key)
-		}
-	}
-
-	signed := messageParameter + "=" + parameters[messageParameter]
-	if relayState, ok := parameters["RelayState"]; ok {
-		signed += "&RelayState=" + relayState
-	}
-
-	signed += "&SigAlg=" + parameters["SigAlg"]
-
-	algorithm, err := url.QueryUnescape(parameters["SigAlg"])
-	if err != nil {
-		return errors.New("malformed SigAlg parameter")
-	}
-
-	encodedSignature, err := url.QueryUnescape(parameters["Signature"])
-	if err != nil {
-		return errors.New("malformed Signature parameter")
-	}
-
-	return verifyDetachedSignature(signed, algorithm, encodedSignature, keys, policy)
-}
-
-// verifyDetachedSignature verifies a signature over signed that is not an XML signature, with its algorithm and its
-// value in base64, which may be wrapped. An algorithm that the policy doesn't list is refused.
-func verifyDetachedSignature(signed, algorithm, encodedSignature string, keys []signatureVerificationKey, policy *signaturePolicy) error {
-	method, ok := dsig.LookupSignatureMethod(algorithm)
-	if !ok {
-		return errors.New("unsupported signature algorithm")
-	}
-
-	if !slices.Contains(policy.signatureMethods, algorithm) {
-		return fmt.Errorf("signature method %s is not allowed", algorithm)
-	}
-
-	signature, err := base64binary.Decode(encodedSignature)
-	if err != nil {
-		return errors.New("malformed Signature parameter")
-	}
-
-	now := clockTime(policy.clock)
-	allowed, refused := policy.allowedKeys(keys)
-
-	for _, key := range allowed {
-		if !policy.ignoreCertificateValidityPeriod && !key.validAt(now) {
-			continue
-		}
-
-		if dsig.Verify(key.publicKey, method, []byte(signed), signature, policy.acceptDERSignatures) == nil {
-			return nil
-		}
-	}
-
-	return withRefusedKey(errors.New("no currently valid key verifies the signature"), refused)
 }

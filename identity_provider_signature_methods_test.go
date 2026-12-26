@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 func TestEnvelopedSignatureMethods(t *testing.T) {
@@ -240,16 +241,16 @@ func TestDefaultSignatureMethodsExcludeSHA1(t *testing.T) {
 	policy, err := (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}}}).signaturePolicy(context.Background(), nil)
 	require.NoError(t, err)
 
-	assert.Equal(t, policy.signatureMethods, []string{
+	assert.Equal(t, policy.SignatureMethods, []string{
 		dsig.RSASHA256SignatureMethod, dsig.RSASHA384SignatureMethod, dsig.RSASHA512SignatureMethod,
 		dsig.ECDSASHA256SignatureMethod, dsig.ECDSASHA384SignatureMethod, dsig.ECDSASHA512SignatureMethod,
 	})
-	assert.Equal(t, policy.digestMethods, []string{
+	assert.Equal(t, policy.DigestMethods, []string{
 		dsig.SHA256DigestMethod, dsig.SHA384DigestMethod, dsig.SHA512DigestMethod,
 	})
 
 	for _, method := range []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod} {
-		assert.False(t, slices.Contains(policy.signatureMethods, method))
+		assert.False(t, slices.Contains(policy.SignatureMethods, method))
 
 		_, err = (&IdentityProvider{Store: &IdentityProviderStore{}, Config: &IdentityProviderConfig{Clock: testClock{}, SignatureMethods: []string{method}}}).signaturePolicy(context.Background(), nil)
 		assert.NoError(t, err)
@@ -312,21 +313,21 @@ func TestUnsupportedSignatureMethodsAreAConfigurationError(t *testing.T) {
 func TestServiceProviderSignaturePolicyDefaults(t *testing.T) {
 	policy, err := (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}}}).signaturePolicy(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, defaultSignatureMethods, policy.signatureMethods)
-	assert.Equal(t, defaultDigestMethods, policy.digestMethods)
-	assert.False(t, slices.Contains(policy.signatureMethods, dsig.RSASHA1SignatureMethod))
-	assert.False(t, slices.Contains(policy.digestMethods, dsig.SHA1DigestMethod))
-	assert.False(t, policy.requireExclusiveCanonicalization)
+	assert.Equal(t, sigverify.DefaultSignatureMethods, policy.SignatureMethods)
+	assert.Equal(t, sigverify.DefaultDigestMethods, policy.DigestMethods)
+	assert.False(t, slices.Contains(policy.SignatureMethods, dsig.RSASHA1SignatureMethod))
+	assert.False(t, slices.Contains(policy.DigestMethods, dsig.SHA1DigestMethod))
+	assert.False(t, policy.RequireExclusiveCanonicalization)
 
 	policy, err = (&ServiceProvider{Store: &ServiceProviderStore{}, Config: &ServiceProviderConfig{Clock: testClock{}, RequireExclusiveCanonicalization: true}}).signaturePolicy(context.Background())
 	require.NoError(t, err)
-	assert.True(t, policy.requireExclusiveCanonicalization)
+	assert.True(t, policy.RequireExclusiveCanonicalization)
 
 	for _, method := range []string{dsig.RSASHA1SignatureMethod, dsig.ECDSASHA1SignatureMethod, dsig.RSASHA256SignatureMethod} {
-		assert.True(t, slices.Contains(anySignaturePolicy.signatureMethods, method))
+		assert.True(t, slices.Contains(anySignaturePolicy.SignatureMethods, method))
 	}
 
-	assert.Nil(t, anySignaturePolicy.digestMethods)
+	assert.Nil(t, anySignaturePolicy.DigestMethods)
 }
 
 func TestIdentityProviderRequireExclusiveCanonicalization(t *testing.T) {

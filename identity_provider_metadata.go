@@ -12,7 +12,9 @@ import (
 	"slices"
 	"time"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // IdentityProviderMetadataProvider gives a ServiceProvider the metadata of its identity provider. An
@@ -112,21 +114,21 @@ func (sp *ServiceProvider) checkIDPEndpoint(ctx context.Context, location string
 // currentIdentityProvider returns metadata without the identity provider, authentication authority and attribute
 // authority descriptors that have expired at now, or ErrIDPMetadataExpired if the metadata has, or no identity provider
 // descriptor is left. Metadata that never had one of those is not refused for it.
-func currentIdentityProvider(metadata *EntityDescriptor, skew clockSkew, now time.Time) (*EntityDescriptor, error) {
-	if skew.expiredAt(metadata.ValidUntil.Time, now) {
+func currentIdentityProvider(metadata *EntityDescriptor, skew timeutil.Skew, now time.Time) (*EntityDescriptor, error) {
+	if skew.ExpiredAt(metadata.ValidUntil.Time, now) {
 		return nil, ErrIDPMetadataExpired
 	}
 
 	expired := func(descriptor IDPSSODescriptor) bool {
-		return skew.expiredAt(descriptor.ValidUntil.Time, now)
+		return skew.ExpiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	expiredAuthn := func(descriptor AuthnAuthorityDescriptor) bool {
-		return skew.expiredAt(descriptor.ValidUntil.Time, now)
+		return skew.ExpiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	expiredAuthority := func(descriptor AttributeAuthorityDescriptor) bool {
-		return skew.expiredAt(descriptor.ValidUntil.Time, now)
+		return skew.ExpiredAt(descriptor.ValidUntil.Time, now)
 	}
 
 	if !slices.ContainsFunc(metadata.IDPSSODescriptors, expired) && !slices.ContainsFunc(metadata.AuthnAuthorityDescriptors, expiredAuthn) &&
@@ -182,7 +184,7 @@ type IdentityProviderMetadataOptions struct {
 // The entity that is returned has the earliest validUntil, and the shortest cacheDuration, of its own and those of the
 // groups around it (SAMLMeta §2.3.1 and §4.3.1). Metadata that has expired is refused.
 func ParseIdentityProviderMetadata(data []byte, opts IdentityProviderMetadataOptions) (*EntityDescriptor, error) {
-	return opts.parse(data, clockTime(opts.Clock))
+	return opts.parse(data, timeutil.Now(opts.Clock))
 }
 
 // parse is ParseIdentityProviderMetadata at now, which is also when a Verifier that has no Clock verifies.
@@ -191,15 +193,15 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 		return nil, errors.New("MaxValidity must not be negative")
 	}
 
-	source := metadataSource{
+	source := metadataLoaderSource{
 		MetadataSource: MetadataSource{MaxValidity: opts.MaxValidity, AllowMissingValidUntil: opts.MaxValidity == 0},
-		skew:           newClockSkew(opts.MaxClockSkew),
+		skew:           timeutil.NewSkew(opts.MaxClockSkew),
 	}
 
 	if opts.Verifier != nil {
 		// From here on data is the element that the signature covers, and nothing else of what was received is used.
 		var err error
-		if data, err = opts.Verifier.withDefaults(opts.MaxClockSkew, FixedClock(now)).Verify(data); err != nil {
+		if data, err = metadataVerifierWithDefaults(opts.Verifier, opts.MaxClockSkew, FixedClock(now)).Verify(data); err != nil {
 			return nil, err
 		}
 	}
@@ -218,7 +220,7 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 		return nil, err
 	}
 
-	entities, err := parseIdentityProviders(data)
+	entities, err := ParseIdentityProvidersMetadata(data)
 	if err != nil {
 		return nil, err
 	}
@@ -269,9 +271,18 @@ func chooseIdentityProvider(entities []*EntityDescriptor, entityID string) (*Ent
 	return chosen, nil
 }
 
-// parseIdentityProviders returns each entity in data, which has been validated, that has an identity provider
-// descriptor.
-func parseIdentityProviders(data []byte) ([]*EntityDescriptor, error) {
+// ParseIdentityProvidersMetadata parses metadata which is an EntityDescriptor, or an EntitiesDescriptor, such as the
+// aggregate of a federation, and returns each entity in it, or in a group within it, that has an identity provider
+// descriptor, the entities of a group before those of the groups within it. There may be none. Each has the earliest
+// validUntil, and the shortest cacheDuration, of its own and those of the groups around it (SAMLMeta §2.3.1 and
+// §4.3.1), and the entity attributes of those groups after its own. Metadata from a source that doesn't authenticate it
+// must be verified with a MetadataVerifier first, and the XML that it returns parsed: ParseIdentityProviderMetadata does
+// that, chooses the identity provider and refuses metadata that has expired.
+func ParseIdentityProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
+	if err := xmlrv.Validate(data); err != nil {
+		return nil, err
+	}
+
 	var root struct {
 		XMLName xml.Name
 	}
@@ -283,12 +294,12 @@ func parseIdentityProviders(data []byte) ([]*EntityDescriptor, error) {
 	group := &EntitiesDescriptor{}
 
 	switch root.XMLName {
-	case xml.Name{Space: metadataNamespace, Local: "EntityDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntityDescriptor"}:
 		group.EntityDescriptors = make([]EntityDescriptor, 1)
 		if err := xml.Unmarshal(data, &group.EntityDescriptors[0]); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}
-	case xml.Name{Space: metadataNamespace, Local: "EntitiesDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntitiesDescriptor"}:
 		if err := xml.Unmarshal(data, group); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}
@@ -332,8 +343,8 @@ func identityProvidersOf(group *EntitiesDescriptor, validUntil RelaxedTime, cach
 // shortestCacheDuration returns the shorter of a and b, where one that isn't there, or isn't an xsd:duration, counts as
 // no cacheDuration.
 func shortestCacheDuration(a, b XSDDuration) XSDDuration {
-	limitA, okA := a.cacheLimit()
-	limitB, okB := b.cacheLimit()
+	limitA, okA := cacheLimitOf(a)
+	limitB, okB := cacheLimitOf(b)
 
 	switch {
 	case okA && (!okB || limitA <= limitB):

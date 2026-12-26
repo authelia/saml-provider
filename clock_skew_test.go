@@ -14,32 +14,34 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 func TestClockSkewValidity(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
-	for name, skew := range map[string]time.Duration{"none": 0, "default": defaultMaxClockSkew, "five minutes": 5 * time.Minute} {
+	for name, skew := range map[string]time.Duration{"none": 0, "default": timeutil.DefaultMaxClockSkew, "five minutes": 5 * time.Minute} {
 		t.Run(name, func(t *testing.T) {
-			s := clockSkew(skew)
+			s := timeutil.Skew(skew)
 
-			assert.False(t, s.beforeValidity(now, now))
-			assert.False(t, s.beforeValidity(now.Add(skew), now), "at the clock skew")
-			assert.True(t, s.beforeValidity(now.Add(skew+time.Millisecond), now), "beyond the clock skew")
-			assert.False(t, s.beforeValidity(time.Time{}, now), "no NotBefore")
+			assert.False(t, s.BeforeValidity(now, now))
+			assert.False(t, s.BeforeValidity(now.Add(skew), now), "at the clock skew")
+			assert.True(t, s.BeforeValidity(now.Add(skew+time.Millisecond), now), "beyond the clock skew")
+			assert.False(t, s.BeforeValidity(time.Time{}, now), "no NotBefore")
 
-			assert.False(t, s.pastValidity(now.Add(time.Millisecond), now))
-			assert.False(t, s.pastValidity(now.Add(-skew+time.Millisecond), now), "within the clock skew")
-			assert.True(t, s.pastValidity(now.Add(-skew), now), "at the clock skew")
-			assert.True(t, s.pastValidity(time.Time{}, now), "the zero time is in the past")
+			assert.False(t, s.PastValidity(now.Add(time.Millisecond), now))
+			assert.False(t, s.PastValidity(now.Add(-skew+time.Millisecond), now), "within the clock skew")
+			assert.True(t, s.PastValidity(now.Add(-skew), now), "at the clock skew")
+			assert.True(t, s.PastValidity(time.Time{}, now), "the zero time is in the past")
 
-			assert.False(t, s.expiredAt(now.Add(-skew+time.Millisecond), now), "within the clock skew")
-			assert.True(t, s.expiredAt(now.Add(-skew), now), "at the clock skew")
-			assert.False(t, s.expiredAt(time.Time{}, now), "no validUntil")
+			assert.False(t, s.ExpiredAt(now.Add(-skew+time.Millisecond), now), "within the clock skew")
+			assert.True(t, s.ExpiredAt(now.Add(-skew), now), "at the clock skew")
+			assert.False(t, s.ExpiredAt(time.Time{}, now), "no validUntil")
 
-			assert.False(t, s.validBeyond(now.Add(time.Hour), now, time.Hour))
-			assert.False(t, s.validBeyond(now.Add(time.Hour+skew), now, time.Hour), "at the clock skew")
-			assert.True(t, s.validBeyond(now.Add(time.Hour+skew+time.Millisecond), now, time.Hour), "beyond the clock skew")
+			assert.False(t, s.ValidBeyond(now.Add(time.Hour), now, time.Hour))
+			assert.False(t, s.ValidBeyond(now.Add(time.Hour+skew), now, time.Hour), "at the clock skew")
+			assert.True(t, s.ValidBeyond(now.Add(time.Hour+skew+time.Millisecond), now, time.Hour), "beyond the clock skew")
 		})
 	}
 }
@@ -47,12 +49,12 @@ func TestClockSkewValidity(t *testing.T) {
 func TestCheckIssueInstant(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
 
-	for name, skew := range map[string]time.Duration{"none": 0, "default": defaultMaxClockSkew, "five minutes": 5 * time.Minute} {
+	for name, skew := range map[string]time.Duration{"none": 0, "default": timeutil.DefaultMaxClockSkew, "five minutes": 5 * time.Minute} {
 		t.Run(name, func(t *testing.T) {
-			s := clockSkew(skew)
+			s := timeutil.Skew(skew)
 
 			for _, tc := range issueInstantBounds {
-				err := s.checkIssueInstant("request", now.Add(tc.offset(skew)), now, DefaultMaxIssueDelay)
+				err := s.CheckIssueInstant("request", now.Add(tc.offset(skew)), now, DefaultMaxIssueDelay)
 				if tc.accepted {
 					assert.NoError(t, err, tc.name)
 					continue
@@ -61,7 +63,7 @@ func TestCheckIssueInstant(t *testing.T) {
 				assert.ErrorContains(t, err, "request "+tc.err, tc.name)
 			}
 
-			err := s.checkIssueInstant("response", now.Add(-time.Hour), now, DefaultMaxIssueDelay)
+			err := s.CheckIssueInstant("response", now.Add(-time.Hour), now, DefaultMaxIssueDelay)
 			assert.EqualError(t, err, "response expired at "+now.Add(-time.Hour+DefaultMaxIssueDelay).String())
 		})
 	}
@@ -138,7 +140,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 		sites[service.name] = func(t *testing.T, issueInstant time.Time) bool {
 			f := newQueryFixture(t)
 			message := service.message(f)
-			message.CreateAttr("IssueInstant", issueInstant.Format(timeFormat))
+			message.CreateAttr("IssueInstant", issueInstant.Format(timeutil.TimeFormat))
 
 			return status(f.query(t, service, message).Response.Status)
 		}
@@ -149,7 +151,7 @@ func TestIDPAllowsClockSkewOnIssueInstant(t *testing.T) {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
 				NewIdentityProviderTest(t, applyKey)
 
-				assert.Equal(t, accepted(t, testNow().Add(tc.offset(defaultMaxClockSkew))), tc.accepted)
+				assert.Equal(t, accepted(t, testNow().Add(tc.offset(timeutil.DefaultMaxClockSkew))), tc.accepted)
 			})
 		}
 	}
@@ -160,14 +162,14 @@ func TestIDPRecordsRequestForTheClockSkewOfAcceptance(t *testing.T) {
 	store := newRecordingReplayStore()
 	test.Store().ReplayStore = store
 
-	issued := testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)
+	issued := testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew + time.Second)
 
 	r, _ := soapLogoutRequest(t, &test.SP, func(r *LogoutRequest) { r.IssueInstant = RelaxedTime{Time: issued} })
 	assertLogoutStatus(t, soapLogoutResponse(t, serveSOAPLogout(test, r)), StatusSuccess, "")
 
 	require.Equal(t, store.calls(), 1)
-	assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
-	assert.True(t, store.expiries[0].After(testNow().Add(defaultMaxClockSkew)))
+	assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*timeutil.DefaultMaxClockSkew)))
+	assert.True(t, store.expiries[0].After(testNow().Add(timeutil.DefaultMaxClockSkew)))
 }
 
 func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
@@ -180,48 +182,52 @@ func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
 		"valid": {mutate: func(*Assertion) {}},
 		"IssueInstant older, within the clock skew": {
 			mutate: func(a *Assertion) {
-				a.IssueInstant = RelaxedTime{Time: now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew + time.Second)}
+				a.IssueInstant = RelaxedTime{Time: now.Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew + time.Second)}
 			},
 		},
 		"IssueInstant older by the clock skew": {
 			mutate: func(a *Assertion) {
-				a.IssueInstant = RelaxedTime{Time: now.Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				a.IssueInstant = RelaxedTime{Time: now.Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			},
 			err: "assertion expired at",
 		},
 		"IssueInstant in the future, at the clock skew": {
-			mutate: func(a *Assertion) { a.IssueInstant = RelaxedTime{Time: now.Add(defaultMaxClockSkew)} },
+			mutate: func(a *Assertion) { a.IssueInstant = RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew)} },
 		},
 		"IssueInstant in the future, beyond the clock skew": {
-			mutate: func(a *Assertion) { a.IssueInstant = RelaxedTime{Time: now.Add(defaultMaxClockSkew + time.Second)} },
-			err:    "assertion issued in the future at",
+			mutate: func(a *Assertion) {
+				a.IssueInstant = RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew + time.Second)}
+			},
+			err: "assertion issued in the future at",
 		},
 		"NotBefore at the clock skew": {
-			mutate: func(a *Assertion) { a.Conditions.NotBefore = RelaxedTime{Time: now.Add(defaultMaxClockSkew)} },
+			mutate: func(a *Assertion) { a.Conditions.NotBefore = RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew)} },
 		},
 		"NotBefore beyond the clock skew": {
 			mutate: func(a *Assertion) {
-				a.Conditions.NotBefore = RelaxedTime{Time: now.Add(defaultMaxClockSkew + time.Second)}
+				a.Conditions.NotBefore = RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew + time.Second)}
 			},
 			err: "assertion Conditions is not yet valid",
 		},
 		"Conditions NotOnOrAfter within the clock skew": {
 			mutate: func(a *Assertion) {
-				a.Conditions.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew + time.Second)}
+				a.Conditions.NotOnOrAfter = RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew + time.Second)}
 			},
 		},
 		"Conditions NotOnOrAfter the clock skew ago": {
-			mutate: func(a *Assertion) { a.Conditions.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew)} },
-			err:    "assertion Conditions is expired",
+			mutate: func(a *Assertion) {
+				a.Conditions.NotOnOrAfter = RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew)}
+			},
+			err: "assertion Conditions is expired",
 		},
 		"SubjectConfirmationData NotOnOrAfter within the clock skew": {
 			mutate: func(a *Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew + time.Second)}
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew + time.Second)}
 			},
 		},
 		"SubjectConfirmationData NotOnOrAfter the clock skew ago": {
 			mutate: func(a *Assertion) {
-				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-defaultMaxClockSkew)}
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew)}
 			},
 			err: "assertion SubjectConfirmationData is expired",
 		},
@@ -246,7 +252,7 @@ func TestSPAllowsClockSkewOnResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			test, body := signedResponseForSP(t)
 
-			now := testNow().Add(-tc.offset(defaultMaxClockSkew))
+			now := testNow().Add(-tc.offset(timeutil.DefaultMaxClockSkew))
 			setTestNow(t, now)
 
 			_, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
@@ -270,7 +276,7 @@ func TestSPAllowsClockSkewOnLogoutResponse(t *testing.T) {
 
 			form := signedLogoutResponseForm(t, f, "id-request")
 
-			setTestNow(t, issued.Add(-tc.offset(defaultMaxClockSkew)))
+			setTestNow(t, issued.Add(-tc.offset(timeutil.DefaultMaxClockSkew)))
 
 			err := f.sp.ValidateLogoutResponseForm(context.Background(), form, []string{"id-request"})
 			if tc.accepted {
@@ -292,7 +298,7 @@ func TestSPAllowsClockSkewOnArtifactResponse(t *testing.T) {
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(`<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><samlp:ArtifactResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="id-response" InResponseTo="id-resolve" Version="2.0" IssueInstant="`+
-				now.Add(tc.offset(defaultMaxClockSkew)).Format(timeFormat)+`"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://other.example.com</saml:Issuer></samlp:ArtifactResponse></soapenv:Body></soapenv:Envelope>`))
+				now.Add(tc.offset(timeutil.DefaultMaxClockSkew)).Format(timeutil.TimeFormat)+`"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">https://other.example.com</saml:Issuer></samlp:ArtifactResponse></soapenv:Body></soapenv:Envelope>`))
 
 			setTestNow(t, now)
 
@@ -310,7 +316,7 @@ func TestSPAllowsClockSkewOnArtifactResponse(t *testing.T) {
 
 func TestMetadataValidUntilAllowsClockSkew(t *testing.T) {
 	now := time.Date(2015, 12, 1, 1, 57, 9, 0, time.UTC)
-	within, ago := now.Add(-defaultMaxClockSkew+time.Second), now.Add(-defaultMaxClockSkew)
+	within, ago := now.Add(-timeutil.DefaultMaxClockSkew+time.Second), now.Add(-timeutil.DefaultMaxClockSkew)
 
 	metadata := func(entity time.Time, role *time.Time) *EntityDescriptor {
 		descriptor := SPSSODescriptor{AssertionConsumerServices: []IndexedEndpoint{{Binding: HTTPPostBinding, Location: "https://sp.example.com/acs", Index: 1}}}
@@ -332,9 +338,9 @@ func TestMetadataValidUntilAllowsClockSkew(t *testing.T) {
 }
 
 func TestNewClockSkew(t *testing.T) {
-	assert.Equal(t, clockSkew(defaultMaxClockSkew), newClockSkew(0))
-	assert.Equal(t, clockSkew(time.Minute), newClockSkew(time.Minute))
-	assert.Equal(t, clockSkew(0), newClockSkew(-1))
+	assert.Equal(t, timeutil.Skew(timeutil.DefaultMaxClockSkew), timeutil.NewSkew(0))
+	assert.Equal(t, timeutil.Skew(time.Minute), timeutil.NewSkew(time.Minute))
+	assert.Equal(t, timeutil.Skew(0), timeutil.NewSkew(-1))
 }
 
 func TestIDPMaxClockSkew(t *testing.T) {
@@ -409,15 +415,17 @@ func TestMetadataMaxClockSkew(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			assert.Equal(t, newClockSkew(tc.resolver), r.skew)
-			assert.Equal(t, newClockSkew(tc.resolver), r.sources[0].skew)
-			assert.Equal(t, tc.expected, r.sources[0].Verifier.MaxClockSkew)
+			assert.Equal(t, timeutil.NewSkew(tc.resolver), r.loader.skew)
+			assert.Equal(t, timeutil.NewSkew(tc.resolver), r.loader.sources[0].skew)
+			assert.Equal(t, tc.expected, r.loader.sources[0].Verifier.MaxClockSkew)
 			assert.Equal(t, tc.verifier, verifier.MaxClockSkew)
 		})
 	}
+}
 
+func TestMetadataVerifierMaxClockSkew(t *testing.T) {
 	for name, tc := range clockSkewSettings {
-		t.Run("verifier, "+name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			setTestNow(t, fixtureNow)
 
 			v := &MetadataVerifier{Clock: testClock{}, MaxValidity: time.Hour, MaxClockSkew: tc.setting}

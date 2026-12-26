@@ -6,6 +6,8 @@ package saml
 
 import (
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // RequestAbstractType is the content that every request of the protocol begins with (SAMLCore §3.2.1). Each request
@@ -104,15 +106,15 @@ func (h *StatusResponseType) element(tag string, xmlSchema bool) *etree.Element 
 // protocol and of an assertion, and that of XML Schema if xmlSchema is set.
 func newProtocolElement(tag string, xmlSchema bool) *etree.Element {
 	el := etree.NewElement(tag)
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
+	el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 
 	if xmlSchema {
 		// The prefix isn't used by the name of any element or attribute, but by a value such as "xs:string" of the
 		// xsi:type of an AttributeValue, which the canonicalizer would strip it from if it were declared there. Its
 		// declaration here keeps the XML in canonical form without a prefix list, which some libraries don't
 		// implement correctly.
-		el.CreateAttr("xmlns:xs", xsNamespace)
+		el.CreateAttr("xmlns:xs", xmlutil.XSNamespace)
 	}
 
 	return el

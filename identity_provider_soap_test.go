@@ -15,6 +15,8 @@ import (
 
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestReadSOAPRequest(t *testing.T) {
@@ -37,22 +39,22 @@ func TestReadSOAPRequest(t *testing.T) {
 		},
 		{
 			"ShouldRejectMissingBody", "text/xml",
-			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"></soapenv:Envelope>`, nil, "Client", 0,
+			`<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"></soapenv:Envelope>`, nil, "Client", 0,
 		},
 		{"ShouldRejectTwoBodyChildren", "text/xml", soapTestEnvelope("", soapTestMessage+soapTestMessage), nil, "Client", 0},
 		{
 			"ShouldRejectTwoBodies", "text/xml",
-			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Body>` + soapTestMessage + `</soapenv:Body></soapenv:Envelope>`,
+			`<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Body>` + soapTestMessage + `</soapenv:Body></soapenv:Envelope>`,
 			nil, "Client", 0,
 		},
 		{
 			"ShouldRejectHeaderAfterBody", "text/xml",
-			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Header/></soapenv:Envelope>`,
+			`<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Header/></soapenv:Envelope>`,
 			nil, "Client", 0,
 		},
 		{
 			"ShouldRejectTwoHeaders", "text/xml",
-			`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Header/><soapenv:Header/><soapenv:Body>` + soapTestMessage + `</soapenv:Body></soapenv:Envelope>`,
+			`<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"><soapenv:Header/><soapenv:Header/><soapenv:Body>` + soapTestMessage + `</soapenv:Body></soapenv:Envelope>`,
 			nil, "Client", 0,
 		},
 		{"ShouldRejectTextOnlyBody", "text/xml", soapTestEnvelope("", "text"), nil, "Client", 0},
@@ -120,7 +122,7 @@ func TestReadSOAPRequest(t *testing.T) {
 
 func TestReadSOAPRequestInheritedNamespaces(t *testing.T) {
 	t.Run("ShouldCarryPrefixesDeclaredOnEnvelope", func(t *testing.T) {
-		body := `<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `" xmlns:samlp="` + soapTestProtocolNS +
+		body := `<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `" xmlns:samlp="` + soapTestProtocolNS +
 			`" xmlns:saml="` + soapTestAssertNS + `"><soapenv:Body><samlp:LogoutRequest ID="id-1" Version="2.0">` +
 			`<saml:Issuer>https://sp.example.com</saml:Issuer></samlp:LogoutRequest></soapenv:Body></soapenv:Envelope>`
 
@@ -145,7 +147,7 @@ func TestReadSOAPRequestInheritedNamespaces(t *testing.T) {
 	})
 
 	t.Run("ShouldCarryDefaultNamespaceDeclaredOnBody", func(t *testing.T) {
-		body := `<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Body xmlns="` + soapTestProtocolNS +
+		body := `<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"><soapenv:Body xmlns="` + soapTestProtocolNS +
 			`"><LogoutRequest ID="id-1" Version="2.0"/></soapenv:Body></soapenv:Envelope>`
 
 		r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/slo", strings.NewReader(body))
@@ -162,7 +164,7 @@ func TestReadSOAPRequestInheritedNamespaces(t *testing.T) {
 	})
 
 	t.Run("ShouldPreferNearestDeclaration", func(t *testing.T) {
-		body := `<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `" xmlns:p="urn:far"><soapenv:Body xmlns:p="urn:near">` +
+		body := `<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `" xmlns:p="urn:far"><soapenv:Body xmlns:p="urn:near">` +
 			`<p:Thing/></soapenv:Body></soapenv:Envelope>`
 
 		r := httptest.NewRequest(http.MethodPost, "https://idp.example.com/slo", strings.NewReader(body))
@@ -215,7 +217,7 @@ func TestWriteSOAPResponse(t *testing.T) {
 
 		body := root.SelectElement("Body")
 		require.NotNil(t, body)
-		require.Equal(t, body.NamespaceURI(), soapEnvelopeNS)
+		require.Equal(t, body.NamespaceURI(), xmlutil.SOAPEnvelopeNS)
 
 		children := body.ChildElements()
 		require.Equal(t, len(children), 1)
@@ -248,7 +250,7 @@ func TestWriteSOAPFault(t *testing.T) {
 	children := root.SelectElement("Body").ChildElements()
 	require.Equal(t, len(children), 1)
 	require.Equal(t, children[0].Tag, "Fault")
-	require.Equal(t, children[0].NamespaceURI(), soapEnvelopeNS)
+	require.Equal(t, children[0].NamespaceURI(), xmlutil.SOAPEnvelopeNS)
 	require.Equal(t, children[0].SelectElement("faultcode").Text(), "soapenv:Client")
 	require.Equal(t, children[0].SelectElement("faultstring").Text(), "the request is not a SOAP 1.1 envelope")
 }
@@ -256,7 +258,7 @@ func TestWriteSOAPFault(t *testing.T) {
 func soapTestEnvelope(header, body string) string {
 	var sb strings.Builder
 
-	sb.WriteString(`<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `">`)
+	sb.WriteString(`<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `">`)
 
 	if header != "" {
 		sb.WriteString(`<soapenv:Header>` + header + `</soapenv:Header>`)
@@ -292,7 +294,7 @@ func soapTestParseResponse(t *testing.T, w *httptest.ResponseRecorder) *etree.El
 
 	root := doc.Root()
 	require.Equal(t, root.Tag, "Envelope")
-	require.Equal(t, root.NamespaceURI(), soapEnvelopeNS)
+	require.Equal(t, root.NamespaceURI(), xmlutil.SOAPEnvelopeNS)
 
 	return root
 }

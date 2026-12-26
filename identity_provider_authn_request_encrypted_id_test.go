@@ -543,7 +543,7 @@ func sentAssertionEl(t *testing.T, test *IdentityProviderTest, req *IdpAuthnRequ
 	require.NotNil(t, req.assertionEl)
 	require.Equal(t, req.assertionEl.Tag, "EncryptedAssertion")
 
-	assertionEl, err := test.SP.decryptElement(context.Background(), req.assertionEl)
+	assertionEl, err := spDecryptElement(context.Background(), &test.SP, req.assertionEl)
 	require.NoError(t, err)
 
 	return assertionEl

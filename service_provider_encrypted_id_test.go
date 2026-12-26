@@ -18,6 +18,9 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPRequestsEncryptedNameID(t *testing.T) {
@@ -73,7 +76,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		assert.Nil(t, el.FindElement("./NameID"))
 		assert.False(t, strings.Contains(elementToString(el), "alice"))
 
-		encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
+		encryptedID, err := xmlutil.FindOneChild(el, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 		require.NoError(t, err)
 
 		assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
@@ -97,13 +100,13 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
 
-		verified, err := verifyEnvelopedSignature(reparse(t, request.Element()), keys, anySignaturePolicy)
+		verified, err := sigverify.VerifyEnveloped(reparse(t, request.Element()), keys, anySignaturePolicy)
 		require.NoError(t, err)
 		check(t, verified)
 	})
 
 	t.Run("post", func(t *testing.T) {
-		form, err := test.SP.makePostLogoutRequest(context.Background(), "alice", "relay")
+		form, err := spPostLogoutRequest(context.Background(), &test.SP, "alice", "relay")
 		require.NoError(t, err)
 
 		const marker = `name="SAMLRequest" value="`
@@ -121,7 +124,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 	})
 
 	t.Run("redirect", func(t *testing.T) {
-		u, err := test.SP.makeRedirectLogoutRequest(context.Background(), "alice", "relay")
+		u, err := spRedirectLogoutRequest(context.Background(), &test.SP, "alice", "relay")
 		require.NoError(t, err)
 
 		compressed, err := base64.StdEncoding.DecodeString(u.Query().Get("SAMLRequest"))

@@ -7,7 +7,6 @@ package saml
 import (
 	"crypto"
 	"crypto/rand"
-	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base32"
 	"encoding/xml"
@@ -18,10 +17,10 @@ import (
 	"slices"
 	"sync"
 	"time"
-	"unicode"
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -43,13 +42,8 @@ var (
 	durationTimeRegexp = regexp.MustCompile(`^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.(\d+))?S)?$`)
 )
 
-// xmlWhiteSpace is the white space of XML, which XML Schema collapses in a value of any type but a string, so that
-// around the value is not part of it.
-const xmlWhiteSpace = " \t\r\n"
-
 const (
-	samlAssertionNamespace = "urn:oasis:names:tc:SAML:2.0:assertion"
-	xmlencNamespace        = "http://www.w3.org/2001/04/xmlenc#"
+	xmlencNamespace = "http://www.w3.org/2001/04/xmlenc#"
 
 	// xmlencElementType is the Type of an EncryptedData which replaces an element, the only one SAMLCore §6.1
 	// allows.
@@ -67,7 +61,6 @@ const (
 const EncryptedNameIDFormat NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted"
 
 const (
-	xmldsigNamespace   = "http://www.w3.org/2000/09/xmldsig#"
 	xmldsig11Namespace = "http://www.w3.org/2009/xmldsig11#"
 )
 
@@ -142,10 +135,6 @@ const encryptedNameIDFormat = string(EncryptedNameIDFormat)
 // requestedNameAttributes.
 var nonAlphanumeric = regexp.MustCompile("[^A-Za-z0-9]+")
 
-// The Canonicalizer prefix list MUST be empty. Various implementations
-// (maybe ours?) do not appear to support non-empty prefix lists in XML C14N.
-const canonicalizerPrefixList = ""
-
 // errNoAssertion is returned when an assertion element or a response is to be made for an IdpAuthnRequest whose
 // Assertion is not set, because no AssertionMaker was called for it.
 var errNoAssertion = errors.New("the request has no assertion: call MakeAssertion first")
@@ -207,23 +196,13 @@ const MaximumRSAKeySize = rsakey.MaximumSize
 // that the SAML V2.0 Deployment Profile for Federation Interoperability allows (SDP-MD07).
 const DefaultMinimumECKeySize = 256
 
-// The signature methods that are negotiated with a service provider, for each type of key, and the digests. Those
-// of SHA-1 are not among them: the Metadata Profile for Algorithm Support §2.6 warns that metadata can be used to
-// step down to a weaker algorithm than the parties support, so a service provider is only signed for with SHA-1
-// when the operator chose it, in the SignatureMethods of a SigningKey or in an IssuancePolicy.
-var (
-	negotiatedRSASignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool {
-		return method.PublicKeyAlgorithm == x509.RSA && method.Hash != crypto.SHA1
-	})
-	negotiatedECDSASignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool {
-		return method.PublicKeyAlgorithm == x509.ECDSA && method.Hash != crypto.SHA1
-	})
-	negotiatedDigestMethods = []string{
-		dsig.SHA256DigestMethod,
-		dsig.SHA384DigestMethod,
-		dsig.SHA512DigestMethod,
-	}
-)
+// negotiatedDigestMethods are the digests that are negotiated with a service provider, as the signature methods of
+// package sigverify are. SHA-1 is not among them, for the reason given there.
+var negotiatedDigestMethods = []string{
+	dsig.SHA256DigestMethod,
+	dsig.SHA384DigestMethod,
+	dsig.SHA512DigestMethod,
+}
 
 const (
 	// artifactTypeCode is the type code of the one artifact format of SAML V2.0 (SAMLBind §3.6.4.2). No other
@@ -703,11 +682,20 @@ const DefaultMemoryReplayStorePrincipalLimit = 256
 var ErrReplayServiceProviderLimit = errors.New("the replay store holds as many keys as it allows for the service provider")
 
 const (
-	// replayPrincipalPrefix is the prefix of what a PrincipalReplayStore knows a principal by.
+	// replayPrincipalPrefix is the prefix of what a MemoryReplayStore counts the keys of a principal by.
 	replayPrincipalPrefix = "principal"
 
-	// replayServiceProviderPrefix is the prefix of what a ServiceProviderReplayStore knows a service provider by.
+	// replayServiceProviderPrefix is the prefix of what a MemoryReplayStore counts the keys of a service provider by.
 	replayServiceProviderPrefix = "serviceprovider"
+)
+
+const (
+	// replayKindPrincipal is the kind of the key that an identity provider gives a PrincipalReplayStore for a principal.
+	replayKindPrincipal = "principal"
+
+	// replayKindServiceProvider is the kind of the key that an identity provider gives a ServiceProviderReplayStore for
+	// a service provider.
+	replayKindServiceProvider = "serviceprovider"
 )
 
 // The kinds of value which a provider records in its ReplayStore, each the prefix of a key. The service provider
@@ -728,44 +716,14 @@ const (
 // defaultStoreMu is held while a default store is made. It is not a field of the provider, which may be copied.
 var defaultStoreMu sync.Mutex
 
-// defaultSignatureMethods are the signature algorithms the identity provider accepts on what it receives when
-// IdentityProviderConfig.SignatureMethods is empty: all that it can verify but those of SHA-1.
-var defaultSignatureMethods = slices.Concat(negotiatedRSASignatureMethods, negotiatedECDSASignatureMethods)
-
-// defaultDigestMethods are the digest algorithms the identity provider accepts in the signature of what it
-// receives when IdentityProviderConfig.DigestMethods is empty: all that it can verify but SHA-1.
-var defaultDigestMethods = []string{
-	dsig.SHA256DigestMethod,
-	dsig.SHA384DigestMethod,
-	dsig.SHA512DigestMethod,
-}
-
-// sha1SignatureMethods and sha1DigestMethods can be verified, and are only accepted when they are listed.
-var (
-	sha1SignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool { return method.Hash == crypto.SHA1 })
-	sha1DigestMethods    = []string{dsig.SHA1DigestMethod}
-)
-
-// mldsaSignatureMethods can be verified, and are only accepted when they are listed or from a service provider whose
-// metadata has such a key.
-var mldsaSignatureMethods = dsig.SignatureMethods(func(method dsig.SignatureMethod) bool { return method.PublicKeyAlgorithm == x509.MLDSA })
-
-// supportedSignatureMethods and supportedDigestMethods are every algorithm that can be verified, which a list
-// that is configured may name.
-var (
-	supportedSignatureMethods = slices.Concat(defaultSignatureMethods, sha1SignatureMethods, mldsaSignatureMethods)
-	supportedDigestMethods    = slices.Concat(defaultDigestMethods, sha1DigestMethods)
-)
-
 // rsaSignatureMethods and ecdsaSignatureMethods are every signature method that each type of key can sign with. Those
 // of SHA-1 are only used when they are chosen.
 var (
-	rsaSignatureMethods   = slices.Concat(negotiatedRSASignatureMethods, []string{dsig.RSASHA1SignatureMethod})
-	ecdsaSignatureMethods = slices.Concat(negotiatedECDSASignatureMethods, []string{dsig.ECDSASHA1SignatureMethod})
+	rsaSignatureMethods   = slices.Concat(sigverify.NegotiatedRSASignatureMethods, []string{dsig.RSASHA1SignatureMethod})
+	ecdsaSignatureMethods = slices.Concat(sigverify.NegotiatedECDSASignatureMethods, []string{dsig.ECDSASHA1SignatureMethod})
 )
 
 const (
-	soapEnvelopeNS     = "http://schemas.xmlsoap.org/soap/envelope/"
 	soapActorNext      = "http://schemas.xmlsoap.org/soap/actor/next"
 	soapMaxMessageSize = 64 << 10
 	soapActionSAML     = "http://www.oasis-open.org/committees/security"
@@ -789,9 +747,6 @@ var (
 	errSOAPMustUnderstand = errors.New("a header block that must be understood is not")
 	errSOAPSerialize      = errors.New("the message could not be serialized")
 )
-
-// samlProtocolNS is the namespace of the SAML protocol messages.
-const samlProtocolNS = "urn:oasis:names:tc:SAML:2.0:protocol"
 
 // defaultHTTPClientTimeout is the timeout of the client that httpClient returns when HTTPClient is not set.
 const defaultHTTPClientTimeout = 10 * time.Second
@@ -924,10 +879,7 @@ const (
 	mdattrNamespace = "urn:oasis:names:tc:SAML:metadata:attribute"
 	mdrpiNamespace  = "urn:oasis:names:tc:SAML:metadata:rpi"
 	shibmdNamespace = "urn:mace:shibboleth:metadata:1.0"
-	samlNamespace   = "urn:oasis:names:tc:SAML:2.0:assertion"
-	xsNamespace     = "http://www.w3.org/2001/XMLSchema"
-	xsiNamespace    = "http://www.w3.org/2001/XMLSchema-instance"
-	xmlNamespace    = "http://www.w3.org/XML/1998/namespace"
+
 	refedsNamespace = "http://refeds.org/metadata"
 	algNamespace    = "urn:oasis:names:tc:SAML:metadata:algsupport"
 )
@@ -935,9 +887,6 @@ const (
 // REFEDSSecurityContactType is the ContactPerson.REFEDSContactType of the security contact that the REFEDS Security
 // Contact Metadata Extension defines, and Sirtfi requires. Its ContactType is other.
 const REFEDSSecurityContactType = "http://refeds.org/metadata/contactType/security"
-
-// metadataNamespace is the namespace of the elements of SAML metadata.
-const metadataNamespace = "urn:oasis:names:tc:SAML:2.0:metadata"
 
 // The operations. An identity provider reports one event of these kinds for each request that it has finished
 // with: OutcomeSuccess when it was answered as asked, OutcomeFailure with the error otherwise, and
@@ -1239,35 +1188,9 @@ const (
 	AuthnContextClassUnspecified = "urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified"
 )
 
-// attributeExtNamespace is the namespace of the XML attributes of the SAML V2.0 Attribute Extensions, and
-// attributeExtPrefix the prefix they are marshalled with, which is the one their specification uses.
-const (
-	attributeExtNamespace = "urn:oasis:names:tc:SAML:attribute:ext"
-	attributeExtPrefix    = "ext"
-)
-
-// nameStartChars are the NameStartChar of XML 1.0 §2.3, but for the colon.
-var nameStartChars = &unicode.RangeTable{
-	R16: []unicode.Range16{
-		{Lo: 'A', Hi: 'Z', Stride: 1},
-		{Lo: '_', Hi: '_', Stride: 1},
-		{Lo: 'a', Hi: 'z', Stride: 1},
-		{Lo: 0xC0, Hi: 0xD6, Stride: 1},
-		{Lo: 0xD8, Hi: 0xF6, Stride: 1},
-		{Lo: 0xF8, Hi: 0x2FF, Stride: 1},
-		{Lo: 0x370, Hi: 0x37D, Stride: 1},
-		{Lo: 0x37F, Hi: 0x1FFF, Stride: 1},
-		{Lo: 0x200C, Hi: 0x200D, Stride: 1},
-		{Lo: 0x2070, Hi: 0x218F, Stride: 1},
-		{Lo: 0x2C00, Hi: 0x2FEF, Stride: 1},
-		{Lo: 0x3001, Hi: 0xD7FF, Stride: 1},
-		{Lo: 0xF900, Hi: 0xFDCF, Stride: 1},
-		{Lo: 0xFDF0, Hi: 0xFFFD, Stride: 1},
-	},
-	R32: []unicode.Range32{
-		{Lo: 0x10000, Hi: 0xEFFFF, Stride: 1},
-	},
-}
+// attributeExtPrefix is the prefix that the XML attributes of the SAML V2.0 Attribute Extensions are marshalled with,
+// which is the one their specification uses.
+const attributeExtPrefix = "ext"
 
 // Name ID formats.
 const (
@@ -1861,13 +1784,6 @@ const StatusDetailDebugNamespace = "urn:authelia:saml:2.0:status-detail"
 
 // statusCodePrefix is the prefix of the status codes of SAMLCore, which the formatted error leaves out.
 const statusCodePrefix = "urn:oasis:names:tc:SAML:2.0:status:"
-
-const timeFormat = "2006-01-02T15:04:05.999Z07:00"
-
-// defaultMaxClockSkew is the MaxClockSkew of an IdentityProvider, a ServiceProvider, a MetadataVerifier or a
-// ServiceProviderMetadataResolver that doesn't set one: how far the clock of another party may be behind or ahead.
-// SAML2Int SDP-G01 requires a deployment to allow between three and five minutes.
-const defaultMaxClockSkew = 3 * time.Minute
 
 // RandReader is the [io.Reader] that produces cryptographically random
 // bytes when they are need by the library. The default value is

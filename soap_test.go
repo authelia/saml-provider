@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSOAPAnswerMessage(t *testing.T) {
@@ -24,8 +26,8 @@ func TestSOAPAnswerMessage(t *testing.T) {
 		{"ShouldIgnoreHeaderBlockThatNeedNotBeUnderstood", soapTestEnvelope(soapTestHeader(`soapenv:mustUnderstand="0"`), soapTestMessage), nil},
 		{"ShouldRejectHeaderBlockThatMustBeUnderstood", soapTestEnvelope(soapTestHeader(`soapenv:mustUnderstand="1"`), soapTestMessage), errSOAPMustUnderstand},
 		{"ShouldRejectFault", soapTestEnvelope("", `<soapenv:Fault><faultcode>soapenv:Server</faultcode><faultstring>no</faultstring></soapenv:Fault>`), errSOAPFault},
-		{"ShouldRejectHeaderAfterBody", `<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Header/></soapenv:Envelope>`, errSOAPHeaderNotFirst},
-		{"ShouldRejectNoBody", `<soapenv:Envelope xmlns:soapenv="` + soapEnvelopeNS + `"/>`, errSOAPBody},
+		{"ShouldRejectHeaderAfterBody", `<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"><soapenv:Body>` + soapTestMessage + `</soapenv:Body><soapenv:Header/></soapenv:Envelope>`, errSOAPHeaderNotFirst},
+		{"ShouldRejectNoBody", `<soapenv:Envelope xmlns:soapenv="` + xmlutil.SOAPEnvelopeNS + `"/>`, errSOAPBody},
 		{"ShouldRejectNotEnvelope", soapTestMessage, errSOAPNotEnvelope},
 	}
 
@@ -40,7 +42,7 @@ func TestSOAPAnswerMessage(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, soapEnvelopeNS, message.SelectAttrValue("xmlns:soapenv", ""))
+			assert.Equal(t, xmlutil.SOAPEnvelopeNS, message.SelectAttrValue("xmlns:soapenv", ""))
 			assert.Nil(t, message.Parent())
 		})
 	}

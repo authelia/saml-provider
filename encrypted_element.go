@@ -21,6 +21,7 @@ import (
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -81,7 +82,7 @@ func (e *elementEncrypter) encrypt(tag string, plaintext *etree.Element) (*etree
 	}
 
 	el := etree.NewElement("saml:" + tag)
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 	el.AddChild(encryptedDataEl)
 
 	return el, nil
@@ -91,7 +92,7 @@ func (e *elementEncrypter) encrypt(tag string, plaintext *etree.Element) (*etree
 // NameID before the assertion or message that contains it is signed (SAMLCore §6.2).
 func (e *elementEncrypter) encryptNameID(nameID *NameID) (*etree.Element, error) {
 	el := nameID.Element()
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	return e.encrypt("EncryptedID", el)
 }
@@ -100,7 +101,7 @@ func (e *elementEncrypter) encryptNameID(nameID *NameID) (*etree.Element, error)
 // place of the Attribute before the assertion that contains it is signed (SAMLCore §6.2).
 func (e *elementEncrypter) encryptAttribute(attribute *Attribute) (*etree.Element, error) {
 	el := attribute.Element()
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	return e.encrypt("EncryptedAttribute", el)
 }
@@ -130,7 +131,7 @@ type elementDecrypter struct {
 // decrypt returns the element that encryptedEl holds, parsed on its own. The key is taken from an EncryptedKey
 // inside the EncryptedData or beside it. One that the receiver would have to find by other means isn't supported.
 func (d elementDecrypter) decrypt(encryptedEl *etree.Element) (*etree.Element, error) {
-	encryptedDataEl, err := findOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
+	encryptedDataEl, err := xmlutil.FindOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +214,7 @@ func plaintextError(encryptedEl *etree.Element, err error) error {
 // as a hint to which key is meant for whom: those for this entity come first, then those which name no recipient, then
 // the rest.
 func (d elementDecrypter) encryptedKeys(encryptedEl, encryptedDataEl *etree.Element) ([]*etree.Element, error) {
-	siblingEls, err := findChildren(encryptedEl, xmlencNamespace, "EncryptedKey")
+	siblingEls, err := xmlutil.FindChildren(encryptedEl, xmlencNamespace, "EncryptedKey")
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +358,7 @@ func (d elementDecrypter) candidateKeys(encryptedKeyEl *etree.Element) []decrypt
 		return keys
 	}
 
-	keyInfoEl, err := findChild(encryptedKeyEl, xmldsigNamespace, "KeyInfo")
+	keyInfoEl, err := findChild(encryptedKeyEl, xmlutil.XMLDSigNamespace, "KeyInfo")
 	if agreementEl != nil {
 		keyInfoEl, err = findChild(agreementEl, xmlencNamespace, "RecipientKeyInfo")
 	}
@@ -387,7 +388,7 @@ func (d elementDecrypter) candidateKeys(encryptedKeyEl *etree.Element) []decrypt
 // which a distinguished name can be written differ.
 func keyInfoIdentifies(keyInfoEl *etree.Element, cert *x509.Certificate) bool {
 	for _, el := range keyInfoEl.ChildElements() {
-		if el.NamespaceURI() != xmldsigNamespace {
+		if el.NamespaceURI() != xmlutil.XMLDSigNamespace {
 			continue
 		}
 
@@ -415,11 +416,11 @@ func x509DataIdentifies(el *etree.Element, cert *x509.Certificate) bool {
 	text := strings.TrimSpace(el.Text())
 
 	switch {
-	case el.NamespaceURI() == xmldsigNamespace && el.Tag == "X509Certificate":
+	case el.NamespaceURI() == xmlutil.XMLDSigNamespace && el.Tag == "X509Certificate":
 		return base64Equal(text, cert.Raw)
-	case el.NamespaceURI() == xmldsigNamespace && el.Tag == "X509SKI":
+	case el.NamespaceURI() == xmlutil.XMLDSigNamespace && el.Tag == "X509SKI":
 		return base64Equal(text, cert.SubjectKeyId)
-	case el.NamespaceURI() == xmldsigNamespace && el.Tag == "X509SubjectName":
+	case el.NamespaceURI() == xmlutil.XMLDSigNamespace && el.Tag == "X509SubjectName":
 		return text != "" && text == cert.Subject.String()
 	case el.NamespaceURI() == xmldsig11Namespace && el.Tag == "X509Digest":
 		hash, ok := x509DigestHashes[el.SelectAttrValue("Algorithm", "")]
@@ -443,17 +444,17 @@ func rsaKeyValueIs(keyValueEl *etree.Element, cert *x509.Certificate) bool {
 		return false
 	}
 
-	rsaKeyValueEl, err := findChild(keyValueEl, xmldsigNamespace, "RSAKeyValue")
+	rsaKeyValueEl, err := findChild(keyValueEl, xmlutil.XMLDSigNamespace, "RSAKeyValue")
 	if err != nil || rsaKeyValueEl == nil {
 		return false
 	}
 
-	modulusEl, err := findChild(rsaKeyValueEl, xmldsigNamespace, "Modulus")
+	modulusEl, err := findChild(rsaKeyValueEl, xmlutil.XMLDSigNamespace, "Modulus")
 	if err != nil || modulusEl == nil {
 		return false
 	}
 
-	exponentEl, err := findChild(rsaKeyValueEl, xmldsigNamespace, "Exponent")
+	exponentEl, err := findChild(rsaKeyValueEl, xmlutil.XMLDSigNamespace, "Exponent")
 	if err != nil || exponentEl == nil {
 		return false
 	}
@@ -481,7 +482,7 @@ func (d elementDecrypter) decryptElement(encryptedEl *etree.Element, tag string)
 		return nil, err
 	}
 
-	if el.Tag != tag || el.NamespaceURI() != samlAssertionNamespace {
+	if el.Tag != tag || el.NamespaceURI() != xmlutil.SAMLAssertionNamespace {
 		return nil, plaintextError(encryptedEl, fmt.Errorf("the %s holds a %s element, not a %s of the SAML assertion namespace", encryptedEl.Tag, el.Tag, tag))
 	}
 

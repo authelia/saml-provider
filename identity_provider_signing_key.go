@@ -18,6 +18,8 @@ import (
 	"slices"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // SigningKey is a key that the identity provider signs with, or only publishes, together with what belongs to it, so
@@ -59,8 +61,8 @@ type SigningKey struct {
 	PublishOnly bool
 }
 
-// supportedMethods returns every signature method that the type of the key can sign with.
-func (k SigningKey) supportedMethods() []string {
+// signingKeySupportedMethods returns every signature method that the type of the key can sign with.
+func signingKeySupportedMethods(k SigningKey) []string {
 	switch public := k.Certificate.PublicKey.(type) {
 	case *rsa.PublicKey:
 		return rsaSignatureMethods
@@ -73,47 +75,47 @@ func (k SigningKey) supportedMethods() []string {
 	}
 }
 
-// methods returns the signature methods that are negotiated for the key, the preferred one first.
-func (k SigningKey) methods() []string {
+// signingKeyMethods returns the signature methods that are negotiated for the key, the preferred one first.
+func signingKeyMethods(k SigningKey) []string {
 	if len(k.SignatureMethods) != 0 {
 		return k.SignatureMethods
 	}
 
-	if k.isMLDSA() {
-		return k.supportedMethods()
+	if signingKeyIsMLDSA(k) {
+		return signingKeySupportedMethods(k)
 	}
 
 	public, ok := k.Certificate.PublicKey.(*ecdsa.PublicKey)
 	if !ok {
-		return negotiatedRSASignatureMethods
+		return sigverify.NegotiatedRSASignatureMethods
 	}
 
 	preferred := dsig.DefaultECDSASignatureMethod(public)
 
-	return append([]string{preferred}, slices.DeleteFunc(slices.Clone(negotiatedECDSASignatureMethods), func(method string) bool {
+	return append([]string{preferred}, slices.DeleteFunc(slices.Clone(sigverify.NegotiatedECDSASignatureMethods), func(method string) bool {
 		return method == preferred
 	})...)
 }
 
-// isMLDSA returns whether the key is an ML-DSA key.
-func (k SigningKey) isMLDSA() bool {
+// signingKeyIsMLDSA returns whether the key is an ML-DSA key.
+func signingKeyIsMLDSA(k SigningKey) bool {
 	_, ok := k.Certificate.PublicKey.(*mldsa.PublicKey)
 
 	return ok
 }
 
-// allows returns whether the key may be used with the signature method when it was chosen, and not negotiated.
-func (k SigningKey) allows(method string) bool {
+// signingKeyAllows returns whether the key may be used with the signature method when it was chosen, and not negotiated.
+func signingKeyAllows(k SigningKey, method string) bool {
 	if len(k.SignatureMethods) != 0 {
 		return slices.Contains(k.SignatureMethods, method)
 	}
 
-	return slices.Contains(k.supportedMethods(), method)
+	return slices.Contains(signingKeySupportedMethods(k), method)
 }
 
-// bits returns the size of the key as an alg:SigningMethod bounds it: the modulus of an RSA key, the size of the
+// signingKeyBits returns the size of the key as an alg:SigningMethod bounds it: the modulus of an RSA key, the size of the
 // curve of an ECDSA key, and that of the public key of an ML-DSA key, which its algorithm fixes.
-func (k SigningKey) bits() int {
+func signingKeyBits(k SigningKey) int {
 	switch public := k.Certificate.PublicKey.(type) {
 	case *rsa.PublicKey:
 		return public.N.BitLen()
@@ -126,13 +128,13 @@ func (k SigningKey) bits() int {
 	}
 }
 
-// check returns an error unless the key can do what it is configured for. The error names its fields as those of field.
-func (k SigningKey) check(field string) error {
+// checkSigningKey returns an error unless the key can do what it is configured for. The error names its fields as those of field.
+func checkSigningKey(k SigningKey, field string) error {
 	if k.Certificate == nil {
 		return fmt.Errorf("%s.Certificate is not set", field)
 	}
 
-	supported := k.supportedMethods()
+	supported := signingKeySupportedMethods(k)
 	if supported == nil {
 		return fmt.Errorf("%s.Certificate: the certificate has no RSA, ECDSA or ML-DSA key", field)
 	}
@@ -190,7 +192,7 @@ func activeSigningKeys(configured []SigningKey) ([]SigningKey, error) {
 	for i, key := range configured {
 		field := fmt.Sprintf("IdentityProviderConfig.SigningKeys[%d]", i)
 
-		if err := key.check(field); err != nil {
+		if err := checkSigningKey(key, field); err != nil {
 			return nil, err
 		}
 
@@ -207,7 +209,7 @@ func activeSigningKeys(configured []SigningKey) ([]SigningKey, error) {
 		}
 
 		// The first key signs for every service provider that lists no algorithm, and few support this one.
-		if len(active) == 0 && key.isMLDSA() {
+		if len(active) == 0 && signingKeyIsMLDSA(key) {
 			return nil, fmt.Errorf("%s: the first key that signs can't be an ML-DSA key, as it signs for service providers that don't list the algorithm", field)
 		}
 
@@ -308,7 +310,7 @@ func (s exchangeSigner) Sign(rand io.Reader, digest []byte, opts crypto.SignerOp
 func negotiateSigningKey(listed []SigningMethod, keys []SigningKey) (index int, method string, ok bool) {
 	for _, candidate := range listed {
 		index = slices.IndexFunc(keys, func(key SigningKey) bool {
-			return slices.Contains(key.methods(), candidate.Algorithm) && candidate.allows(key.bits())
+			return slices.Contains(signingKeyMethods(key), candidate.Algorithm) && signingMethodAllows(candidate, signingKeyBits(key))
 		})
 		if index >= 0 {
 			return index, candidate.Algorithm, true
@@ -352,11 +354,11 @@ func selectSigningKey(req IssuanceRequest, issuance Issuance, keys []SigningKey,
 			issuance.SignatureMethod, note = signatureMethodFor(req, keys[i])
 		}
 
-		if !keys[i].allows(issuance.SignatureMethod) {
+		if !signingKeyAllows(keys[i], issuance.SignatureMethod) {
 			return Issuance{}, "", fmt.Errorf("the signing key %q can't be used with the signature method %q", issuance.SigningKeyID, issuance.SignatureMethod)
 		}
 	case chosen:
-		i := slices.IndexFunc(keys, func(key SigningKey) bool { return key.allows(issuance.SignatureMethod) })
+		i := slices.IndexFunc(keys, func(key SigningKey) bool { return signingKeyAllows(key, issuance.SignatureMethod) })
 		if i < 0 {
 			return Issuance{}, "", fmt.Errorf("the identity provider has no signing key that can be used with the signature method %q", issuance.SignatureMethod)
 		}
@@ -375,19 +377,19 @@ func selectSigningKey(req IssuanceRequest, issuance Issuance, keys []SigningKey,
 // lists and the key can be used with, or else the one the key prefers, with the reason if the metadata lists some.
 func signatureMethodFor(req IssuanceRequest, key SigningKey) (method, note string) {
 	if req.ServiceProviderMetadata == nil {
-		return key.methods()[0], ""
+		return signingKeyMethods(key)[0], ""
 	}
 
 	listed := req.ServiceProviderMetadata.SigningMethods(algorithmRole(req))
 	if len(listed) == 0 {
-		return key.methods()[0], ""
+		return signingKeyMethods(key)[0], ""
 	}
 
 	if _, method, ok := negotiateSigningKey(listed, []SigningKey{key}); ok {
 		return method, ""
 	}
 
-	return key.methods()[0], describeSigningFallback(listed, []SigningKey{key}, key.methods()[0])
+	return signingKeyMethods(key)[0], describeSigningFallback(listed, []SigningKey{key}, signingKeyMethods(key)[0])
 }
 
 // defaultSigningContext returns a context which signs with the default key of the exchange and the method that the key
@@ -397,7 +399,7 @@ func (idp *IdentityProvider) defaultSigningContext(ctx context.Context, exchange
 	var issuance Issuance
 
 	if keys, err := exchange.signingKeys(ctx, idp); err == nil {
-		issuance.SignatureMethod = keys[0].methods()[0]
+		issuance.SignatureMethod = signingKeyMethods(keys[0])[0]
 	}
 
 	return idp.issuanceSigningContext(ctx, issuance, exchange)
@@ -435,7 +437,7 @@ func (idp *IdentityProvider) issuanceSigningContext(ctx context.Context, issuanc
 		return nil, err
 	}
 
-	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(canonicalizerPrefixList)
+	signingContext.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(xmlutil.CanonicalizerPrefixList)
 	if err := signingContext.SetSignatureMethod(issuance.SignatureMethod); err != nil {
 		return nil, err
 	}

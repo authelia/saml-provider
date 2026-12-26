@@ -19,6 +19,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 func TestSendSOAPLogoutRequestSuccess(t *testing.T) {
@@ -576,12 +578,12 @@ func soapLogoutSPReadRequest(sp *ServiceProvider, r *http.Request) (*LogoutReque
 		return nil, nil, errors.New(fault.String)
 	}
 
-	certificates, err := sp.getIDPSigningCerts(context.Background())
+	certificates, err := spIDPSigningCerts(context.Background(), sp)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	verified, err := verifyEnvelopedSignature(message.Message, certificateVerificationKeys(certificates), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message.Message, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	if err != nil {
 		return nil, nil, err
 	}

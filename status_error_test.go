@@ -541,7 +541,9 @@ func TestStatusErrorFromStatus(t *testing.T) {
 
 	assert.Equal(t, ErrReceivedStatus.SecondLevelField, "")
 	assert.Equal(t, ErrReceivedStatus.Debug(), "")
+}
 
+func TestStatusErrorFromStatusLongMessage(t *testing.T) {
 	long := StatusErrorFromStatus(Status{
 		StatusCode:    StatusCode{Value: StatusRequester},
 		StatusMessage: &StatusMessage{Value: strings.Repeat("a", 10*maxReceivedDebugLength)},

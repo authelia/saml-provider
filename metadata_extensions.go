@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // Extensions represents the SAML element Extensions, which holds what other specifications add to metadata. The
@@ -128,7 +130,7 @@ func (m *Logo) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	m.Lang = ""
 
 	for _, attr := range start.Attr {
-		if attr.Name.Space == xmlNamespace && attr.Name.Local == "lang" {
+		if attr.Name.Space == xmlutil.XMLNamespace && attr.Name.Local == "lang" {
 			m.Lang = attr.Value
 		}
 	}
@@ -354,7 +356,7 @@ func (m ExtensionElement) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
 // isEmpty reports whether there is nothing to marshal.
 func (m *Extensions) isEmpty() bool {
 	return m == nil || (m.RegistrationInfo == nil && m.PublicationInfo == nil && m.EntityAttributes.isEmpty() &&
-		m.UIInfo.isEmpty() && m.DiscoHints.isEmpty() && len(m.Scopes) == 0 && len(m.DigestMethods) == 0 &&
+		m.UIInfo.IsEmpty() && m.DiscoHints.IsEmpty() && len(m.Scopes) == 0 && len(m.DigestMethods) == 0 &&
 		len(m.SigningMethods) == 0 && len(m.Other) == 0)
 }
 
@@ -362,12 +364,16 @@ func (m *EntityAttributes) isEmpty() bool {
 	return m == nil || len(m.Attributes) == 0
 }
 
-func (m *UIInfo) isEmpty() bool {
+// IsEmpty returns whether m is nil or has nothing that is written, so that an identity provider or a service provider
+// that describes itself leaves the element out.
+func (m *UIInfo) IsEmpty() bool {
 	return m == nil || (len(m.DisplayNames) == 0 && len(m.Descriptions) == 0 && len(m.Keywords) == 0 &&
 		len(m.Logos) == 0 && len(m.InformationURLs) == 0 && len(m.PrivacyStatementURLs) == 0)
 }
 
-func (m *DiscoHints) isEmpty() bool {
+// IsEmpty returns whether m is nil or has no hint, so that an identity provider that describes itself leaves the
+// element out.
+func (m *DiscoHints) IsEmpty() bool {
 	return m == nil || (len(m.IPHints) == 0 && len(m.DomainHints) == 0 && len(m.GeolocationHints) == 0)
 }
 
@@ -452,7 +458,7 @@ func (m *EntityAttributes) write(w *extensionWriter) {
 		return
 	}
 
-	w.open("mdattr:EntityAttributes", extAttr("xmlns:mdattr", mdattrNamespace), extAttr("xmlns:saml", samlNamespace))
+	w.open("mdattr:EntityAttributes", extAttr("xmlns:mdattr", mdattrNamespace), extAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace))
 
 	for _, attribute := range m.Attributes {
 		attrs := []xml.Attr{extAttr("Name", attribute.Name)}
@@ -477,7 +483,7 @@ func (m *EntityAttributes) write(w *extensionWriter) {
 			}
 
 			if len(attrs) == 0 {
-				attrs = append(attrs, extAttr("xmlns:xsi", xsiNamespace))
+				attrs = append(attrs, extAttr("xmlns:xsi", xmlutil.XSINamespace))
 			}
 
 			w.leaf("saml:AttributeValue", "", append(attrs, extAttr("xsi:nil", "true"))...)
@@ -498,11 +504,11 @@ func attributeValueTypeAttrs(valueType string) []xml.Attr {
 		return nil
 	}
 
-	return []xml.Attr{extAttr("xmlns:"+prefix, xsNamespace), extAttr("xmlns:xsi", xsiNamespace), extAttr("xsi:type", valueType)}
+	return []xml.Attr{extAttr("xmlns:"+prefix, xmlutil.XSNamespace), extAttr("xmlns:xsi", xmlutil.XSINamespace), extAttr("xsi:type", valueType)}
 }
 
 func (m *UIInfo) write(w *extensionWriter) {
-	if m.isEmpty() {
+	if m.IsEmpty() {
 		return
 	}
 
@@ -534,7 +540,7 @@ func (m *UIInfo) write(w *extensionWriter) {
 }
 
 func (m *DiscoHints) write(w *extensionWriter) {
-	if m.isEmpty() {
+	if m.IsEmpty() {
 		return
 	}
 

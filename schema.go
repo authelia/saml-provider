@@ -17,6 +17,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // RequestedAuthnContext represents the SAML object of the same name, an indication of the
@@ -300,7 +301,7 @@ func (r *ArtifactResolve) Element() *etree.Element {
 
 // SoapRequest returns a SOAP Envelope contining the ArtifactResolve request.
 func (r *ArtifactResolve) SoapRequest() *etree.Element {
-	return newSOAPMessage(nil, r.Element()).Root()
+	return xmlutil.NewSOAPMessage(nil, r.Element()).Root()
 }
 
 // ArtifactResponse represents the SAML object of the same name. The message that it returns is optional (SAMLCore
@@ -556,7 +557,7 @@ func (a *Assertion) Element() (*etree.Element, error) {
 		el.AddChild(attributeStatement.Element())
 	}
 
-	if err := etreeutils.TransformExcC14n(el, canonicalizerPrefixList, false); err != nil {
+	if err := etreeutils.TransformExcC14n(el, xmlutil.CanonicalizerPrefixList, false); err != nil {
 		return nil, fmt.Errorf("cannot canonicalize the assertion: %w", err)
 	}
 	// Canonicalization removes the declaration of the xs prefix, because it is only used in the value
@@ -848,8 +849,8 @@ func (a *ProxyRestriction) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 	return nil
 }
 
-// clone returns a copy of the restriction which shares nothing with it, or nil for nil.
-func (a *ProxyRestriction) clone() *ProxyRestriction {
+// cloneProxyRestriction returns a copy of the restriction which shares nothing with it, or nil for nil.
+func cloneProxyRestriction(a *ProxyRestriction) *ProxyRestriction {
 	if a == nil {
 		return nil
 	}
@@ -1114,14 +1115,14 @@ func (a AttributeValue) MarshalXML(e *xml.Encoder, start xml.StartElement) error
 
 	if xsType != "" {
 		start.Attr = append(start.Attr,
-			extAttr("xmlns:xsi", xsiNamespace),
+			extAttr("xmlns:xsi", xmlutil.XSINamespace),
 			extAttr("xmlns:xs", "http://www.w3.org/2001/XMLSchema"),
 			extAttr("xsi:type", xsType))
 	}
 
 	if a.Nil {
 		if xsType == "" {
-			start.Attr = append(start.Attr, extAttr("xmlns:xsi", xsiNamespace))
+			start.Attr = append(start.Attr, extAttr("xmlns:xsi", xmlutil.XSINamespace))
 		}
 
 		start.Attr = append(start.Attr, extAttr("xsi:nil", "true"))

@@ -14,6 +14,7 @@ import (
 
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // receivedLogoutRequest is a LogoutRequest that the service provider received.
@@ -89,7 +90,7 @@ func (sp *ServiceProvider) HandleLogoutRequest(w http.ResponseWriter, r *http.Re
 
 	status := Status{StatusCode: StatusCode{Value: StatusSuccess}}
 	if err != nil {
-		status, _ = ToStatusError(err).status(received.verified != nil, false)
+		status, _ = ToStatusError(err).Status(received.verified != nil, false)
 	}
 
 	if writeErr := received.writeResponse(w, r, status); writeErr != nil {
@@ -143,7 +144,7 @@ func (req *receivedLogoutRequest) validate(ctx context.Context) error {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
-	if root.Tag != "LogoutRequest" || root.NamespaceURI() != samlProtocolNS {
+	if root.Tag != "LogoutRequest" || root.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		req.request.ID = root.SelectAttrValue("ID", "")
 
 		return ErrRequestUnsupported.WithDebug("the message is not a LogoutRequest")
@@ -234,11 +235,11 @@ func (req *receivedLogoutRequest) checkContent(ctx context.Context) error {
 
 	now := req.sp.now(ctx)
 
-	if err := req.sp.clockSkew(ctx).checkIssueInstant("request", req.request.IssueInstant.Time, now, req.sp.maxIssueDelay(ctx)); err != nil {
+	if err := req.sp.clockSkew(ctx).CheckIssueInstant("request", req.request.IssueInstant.Time, now, req.sp.maxIssueDelay(ctx)); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
-	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew(ctx).pastValidity(notOnOrAfter.Time, now) {
+	if notOnOrAfter := req.request.NotOnOrAfter; notOnOrAfter != nil && req.sp.clockSkew(ctx).PastValidity(notOnOrAfter.Time, now) {
 		return ErrRequestNotCurrent.WithDebugf("request expired at %s", *notOnOrAfter)
 	}
 
@@ -261,7 +262,7 @@ func (req *receivedLogoutRequest) identifyPrincipal(ctx context.Context) error {
 		return ErrRequestDenied.WithDebugError(err)
 	}
 
-	encryptedID, err := findChild(req.verified, samlAssertionNamespace, "EncryptedID")
+	encryptedID, err := findChild(req.verified, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 	if err != nil {
 		return ErrRequestDenied.WithDebugError(err)
 	}

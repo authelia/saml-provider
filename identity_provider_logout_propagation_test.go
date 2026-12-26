@@ -25,6 +25,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 func TestContinueLogoutRedirect(t *testing.T) {
@@ -44,7 +46,7 @@ func TestContinueLogoutRedirect(t *testing.T) {
 	assert.Equal(t, location.Query().Get("RelayState"), state.ID)
 	assert.True(t, location.Query().Get("SigAlg") != "")
 	assert.True(t, location.Query().Get("Signature") != "")
-	require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate}), anySignaturePolicy))
+	require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLRequest", sigverify.CertificateKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate}), anySignaturePolicy))
 	assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
 
 	compressed, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))
@@ -98,7 +100,7 @@ func TestContinueLogoutPost(t *testing.T) {
 	assert.Equal(t, children[0].Tag, "Issuer")
 	assert.Equal(t, children[1].Tag, "Signature")
 
-	_, err = verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate}), anySignaturePolicy)
+	_, err = sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	saved, err := provider.LoadLogoutState(r.Context(), state.ID)

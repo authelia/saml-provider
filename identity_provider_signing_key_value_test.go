@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 func TestValidateAcceptsPostSignedWithKeyValueKey(t *testing.T) {
@@ -110,8 +111,8 @@ func TestSigningKeysSkipKeyValueOfAnotherType(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
-	assert.Nil(t, keys[0].certificate)
-	assert.True(t, key.PublicKey.Equal(keys[0].publicKey))
+	assert.Nil(t, keys[0].Certificate)
+	assert.True(t, key.PublicKey.Equal(keys[0].PublicKey))
 
 	test := signatureTestIDP(t)
 	test.Config().WantAuthnRequestsSigned = true
@@ -138,7 +139,7 @@ func TestSigningKeysIncludeKeyValueWithNoUse(t *testing.T) {
 	keys, err := signingKeysOf(encryption, signing)
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
-	assert.True(t, key.PublicKey.Equal(keys[0].publicKey))
+	assert.True(t, key.PublicKey.Equal(keys[0].PublicKey))
 }
 
 func TestSigningKeysPreferCertificateToKeyValue(t *testing.T) {
@@ -154,9 +155,9 @@ func TestSigningKeysPreferCertificateToKeyValue(t *testing.T) {
 	keys, err := signingKeysOf(keyDescriptor)
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
-	require.NotNil(t, keys[0].certificate)
-	assert.True(t, test.SPCertificate.Equal(keys[0].certificate))
-	assert.True(t, test.SPKey.PublicKey.Equal(keys[0].publicKey))
+	require.NotNil(t, keys[0].Certificate)
+	assert.True(t, test.SPCertificate.Equal(keys[0].Certificate))
+	assert.True(t, test.SPKey.PublicKey.Equal(keys[0].PublicKey))
 }
 
 func TestSigningKeysRefuseMalformedKeyValue(t *testing.T) {
@@ -265,8 +266,8 @@ func signingKeyValueIDP(t *testing.T, key *rsa.PrivateKey, published *rsa.Public
 	keys, err := serviceProviderSigningKeys(metadata)
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
-	assert.Nil(t, keys[0].certificate)
-	assert.True(t, published.Equal(keys[0].publicKey))
+	assert.Nil(t, keys[0].Certificate)
+	assert.True(t, published.Equal(keys[0].PublicKey))
 
 	useServiceProviderMetadata(test, metadata)
 
@@ -299,7 +300,7 @@ func rsaKeyValueXML(t *testing.T, key *rsa.PublicKey) string {
 	return string(buf)
 }
 
-func signingKeysOf(keyDescriptors ...KeyDescriptor) ([]signatureVerificationKey, error) {
+func signingKeysOf(keyDescriptors ...KeyDescriptor) ([]sigverify.Key, error) {
 	return serviceProviderSigningKeys(&EntityDescriptor{SPSSODescriptors: []SPSSODescriptor{
 		{SSODescriptor: SSODescriptor{RoleDescriptor: RoleDescriptor{KeyDescriptors: keyDescriptors}}},
 	}})

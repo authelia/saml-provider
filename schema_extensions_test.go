@@ -13,6 +13,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestProtocolExtensionsRoundTripOnEveryMessage(t *testing.T) {
@@ -143,8 +145,8 @@ func TestProtocolExtensionsElementDeclaresNamespaces(t *testing.T) {
 
 func TestProtocolExtensionsCheck(t *testing.T) {
 	var none *ProtocolExtensions
-	assert.NoError(t, none.check())
-	assert.NoError(t, extensionsTestValue().check())
+	assert.NoError(t, checkProtocolExtensions(none))
+	assert.NoError(t, checkProtocolExtensions(extensionsTestValue()))
 
 	for name, tc := range map[string]struct {
 		extensions *ProtocolExtensions
@@ -153,7 +155,7 @@ func TestProtocolExtensionsCheck(t *testing.T) {
 		"empty":               {&ProtocolExtensions{}, "at least one element"},
 		"no namespace":        {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Local: "Hint"}}}}, "in no namespace"},
 		"assertion namespace": {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: samlAssertionNS, Local: "Hint"}}}}, "SAML namespace"},
-		"protocol namespace":  {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: samlProtocolNS, Local: "Hint"}}}}, "SAML namespace"},
+		"protocol namespace":  {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: xmlutil.SAMLProtocolNS, Local: "Hint"}}}}, "SAML namespace"},
 		"empty name":          {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace}}}}, "not a valid XML name"},
 		"invalid name":        {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "1Hint"}}}}, "not a valid XML name"},
 		"invalid UTF-8 name":  {&ProtocolExtensions{Elements: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "\xff"}}}}, "not a valid XML name"},
@@ -180,7 +182,7 @@ func TestProtocolExtensionsCheck(t *testing.T) {
 		}}}, "namespace declaration"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.ErrorContains(t, tc.extensions.check(), tc.err)
+			assert.ErrorContains(t, checkProtocolExtensions(tc.extensions), tc.err)
 		})
 	}
 }
@@ -188,16 +190,16 @@ func TestProtocolExtensionsCheck(t *testing.T) {
 func TestProtocolExtensionsCheckAcceptsValidNames(t *testing.T) {
 	extensions := &ProtocolExtensions{Elements: []ExtensionElement{{
 		XMLName:  xml.Name{Space: extensionsTestNamespace, Local: "_Hint-1.é"},
-		Attrs:    []xml.Attr{{Name: xml.Name{Space: xmlNamespace, Local: "lang"}, Value: "en"}},
+		Attrs:    []xml.Attr{{Name: xml.Name{Space: xmlutil.XMLNamespace, Local: "lang"}, Value: "en"}},
 		Children: []ExtensionElement{{XMLName: xml.Name{Space: extensionsTestNamespace, Local: "Value"}}},
 	}}}
 
-	assert.NoError(t, extensions.check())
+	assert.NoError(t, checkProtocolExtensions(extensions))
 }
 
 func TestProtocolExtensionsCloneSharesNothing(t *testing.T) {
 	original := extensionsTestValue()
-	clone := original.clone()
+	clone := cloneProtocolExtensions(original)
 	assert.Equal(t, clone, original)
 
 	clone.Elements[0].Attrs[0].Value = "changed"
@@ -220,7 +222,7 @@ func TestAttributeExtensionsInvalidLastModifiedIsKept(t *testing.T) {
 	assert.True(t, attribute.LastModified.IsZero())
 	assert.Equal(t, attribute.Attrs, []xml.Attr{
 		{Name: xml.Name{Space: x500Namespace, Local: "Encoding"}, Value: "LDAP"},
-		{Name: xml.Name{Space: attributeExtNamespace, Local: "LastModified"}, Value: "yesterday"},
+		{Name: xml.Name{Space: xmlutil.AttributeExtNamespace, Local: "LastModified"}, Value: "yesterday"},
 	})
 }
 
@@ -230,13 +232,13 @@ func TestAttributeExtensionsElement(t *testing.T) {
 	doc := etree.NewDocument()
 	doc.SetRoot(attribute.Element())
 
-	doc.Root().CreateAttr("xmlns:saml", samlAssertionNamespace)
+	doc.Root().CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	buf, err := doc.WriteToBytes()
 	require.NoError(t, err)
 
 	el := doc.Root()
-	assert.Equal(t, el.SelectAttrValue("xmlns:ext", ""), attributeExtNamespace)
+	assert.Equal(t, el.SelectAttrValue("xmlns:ext", ""), xmlutil.AttributeExtNamespace)
 	assert.Equal(t, el.SelectAttrValue("ext:OriginalIssuer", ""), "https://idp.example.com/saml")
 	assert.Equal(t, el.SelectAttrValue("ext:LastModified", ""), "2008-10-31T12:46:02Z")
 

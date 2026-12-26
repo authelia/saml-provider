@@ -21,6 +21,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/golden"
 )
 
 func TestInteropMessagesMetadata(t *testing.T) {
@@ -84,19 +86,19 @@ func TestInteropDecryptsTripleDESOnRequest(t *testing.T) {
 func TestInteropMessagesSent(t *testing.T) {
 	sp := newInteropSP(t, "idp.xml")
 
-	redirect, err := sp.makeRedirectAuthenticationRequest(context.Background(), "relay state")
+	redirect, err := spRedirectAuthenticationRequest(context.Background(), sp, "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "authn-request-redirect", redirect.RawQuery)
 
-	post, err := sp.makePostAuthenticationRequest(context.Background(), "relay state")
+	post, err := spPostAuthenticationRequest(context.Background(), sp, "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "authn-request-post", interopForm(t, string(post), "SAMLRequest").Encode())
 
-	redirect, err = sp.makeRedirectLogoutRequest(context.Background(), "alice@example.com", "relay state")
+	redirect, err = spRedirectLogoutRequest(context.Background(), sp, "alice@example.com", "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "logout-request-redirect", redirect.RawQuery)
 
-	post, err = sp.makePostLogoutRequest(context.Background(), "alice@example.com", "relay state")
+	post, err = spPostLogoutRequest(context.Background(), sp, "alice@example.com", "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "logout-request-post", interopForm(t, string(post), "SAMLRequest").Encode())
 }
@@ -350,7 +352,7 @@ func emitInteropMessage(t *testing.T, name, message string) {
 func requireInteropRecorded(t *testing.T, name, actual string) {
 	t.Helper()
 
-	path := filepath.Join("testdata", "interop", name)
+	path := golden.Path(filepath.Join("interop", name))
 
 	if os.Getenv("SAML_INTEROP_UPDATE") == "1" {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -363,7 +365,7 @@ func requireInteropRecorded(t *testing.T, name, actual string) {
 func readInteropFile(t *testing.T, name string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join("testdata", "interop", name))
+	data, err := os.ReadFile(golden.Path(filepath.Join("interop", name)))
 	require.NoError(t, err)
 
 	return string(data)

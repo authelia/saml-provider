@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // ProtocolExtensions represents the samlp:Extensions element of a request or a response, which holds extensions
@@ -63,9 +63,9 @@ func (m *ProtocolExtensions) Element() *etree.Element {
 	return el
 }
 
-// check returns an error if m can't be sent: SAMLCore §3.2.1 requires each element to be in a namespace that SAML
+// checkProtocolExtensions returns an error if m can't be sent: SAMLCore §3.2.1 requires each element to be in a namespace that SAML
 // doesn't define, and the schema requires there to be one.
-func (m *ProtocolExtensions) check() error {
+func checkProtocolExtensions(m *ProtocolExtensions) error {
 	if m == nil {
 		return nil
 	}
@@ -78,11 +78,11 @@ func (m *ProtocolExtensions) check() error {
 		switch extension.XMLName.Space {
 		case "":
 			return fmt.Errorf("protocol extension %q is in no namespace", extension.XMLName.Local)
-		case samlNamespace, samlProtocolNS:
+		case xmlutil.SAMLAssertionNamespace, xmlutil.SAMLProtocolNS:
 			return fmt.Errorf("protocol extension %q is in the SAML namespace %q", extension.XMLName.Local, extension.XMLName.Space)
 		}
 
-		if err := extension.checkNames(); err != nil {
+		if err := checkExtensionElementNames(extension); err != nil {
 			return fmt.Errorf("protocol extension %q: %w", extension.XMLName.Local, err)
 		}
 	}
@@ -90,16 +90,16 @@ func (m *ProtocolExtensions) check() error {
 	return nil
 }
 
-// checkNames returns an error if the local name of m, of one of its attributes or of an element in it is not one
+// checkExtensionElementNames returns an error if the local name of m, of one of its attributes or of an element in it is not one
 // that Element can write, which is an NCName, or if an attribute in no namespace is named xmlns, which Element
 // declares itself.
-func (m ExtensionElement) checkNames() error {
-	if !isNCName(m.XMLName.Local) {
+func checkExtensionElementNames(m ExtensionElement) error {
+	if !xmlutil.IsNCName(m.XMLName.Local) {
 		return fmt.Errorf("the element name %q is not a valid XML name", m.XMLName.Local)
 	}
 
 	for _, attr := range m.Attrs {
-		if !isNCName(attr.Name.Local) {
+		if !xmlutil.IsNCName(attr.Name.Local) {
 			return fmt.Errorf("the attribute name %q of the element %q is not a valid XML name", attr.Name.Local, m.XMLName.Local)
 		}
 
@@ -109,40 +109,12 @@ func (m ExtensionElement) checkNames() error {
 	}
 
 	for _, child := range m.Children {
-		if err := child.checkNames(); err != nil {
+		if err := checkExtensionElementNames(child); err != nil {
 			return err
 		}
 	}
 
 	return nil
-}
-
-// isNCName reports whether s is a name without a colon, as the NCName production of Namespaces in XML 1.0 defines
-// it.
-func isNCName(s string) bool {
-	// Ranging over invalid UTF-8 yields U+FFFD, which is a NameStartChar, so the bytes are checked first.
-	if s == "" || !utf8.ValidString(s) {
-		return false
-	}
-
-	for i, r := range s {
-		if !isNameStartChar(r) && (i == 0 || !isNameChar(r)) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// isNameStartChar reports whether r is a NameStartChar of XML 1.0 §2.3, but for the colon.
-func isNameStartChar(r rune) bool {
-	return unicode.Is(nameStartChars, r)
-}
-
-// isNameChar reports whether r is a NameChar of XML 1.0 §2.3 that is not a NameStartChar.
-func isNameChar(r rune) bool {
-	return r == '-' || r == '.' || ('0' <= r && r <= '9') || r == 0xB7 ||
-		(0x300 <= r && r <= 0x36F) || (0x203F <= r && r <= 0x2040)
 }
 
 // UnmarshalXML implements [xml.Unmarshaler]. Unlike an element of metadata Extensions, the text of each extension
@@ -184,29 +156,29 @@ func (m protocolExtensionElement) extensionElement() ExtensionElement {
 	return out
 }
 
-// clone returns a copy of m that shares nothing with it.
-func (m *ProtocolExtensions) clone() *ProtocolExtensions {
+// cloneProtocolExtensions returns a copy of m that shares nothing with it.
+func cloneProtocolExtensions(m *ProtocolExtensions) *ProtocolExtensions {
 	if m == nil {
 		return nil
 	}
 
 	out := &ProtocolExtensions{Elements: make([]ExtensionElement, len(m.Elements))}
 	for i, extension := range m.Elements {
-		out.Elements[i] = extension.clone()
+		out.Elements[i] = cloneExtensionElement(extension)
 	}
 
 	return out
 }
 
-// clone returns a copy of m that shares nothing with it.
-func (m ExtensionElement) clone() ExtensionElement {
+// cloneExtensionElement returns a copy of m that shares nothing with it.
+func cloneExtensionElement(m ExtensionElement) ExtensionElement {
 	out := m
 	out.Attrs = slices.Clone(m.Attrs)
 
 	if m.Children != nil {
 		out.Children = make([]ExtensionElement, len(m.Children))
 		for i, child := range m.Children {
-			out.Children[i] = child.clone()
+			out.Children[i] = cloneExtensionElement(child)
 		}
 	}
 
@@ -246,7 +218,7 @@ func setNamespacedAttrs(el *etree.Element, attrs []xml.Attr) {
 		switch attr.Name.Space {
 		case "":
 			el.CreateAttr(attr.Name.Local, attr.Value)
-		case xmlNamespace:
+		case xmlutil.XMLNamespace:
 			el.CreateAttr("xml:"+attr.Name.Local, attr.Value)
 		default:
 			prefix, ok := prefixes[attr.Name.Space]
@@ -278,7 +250,7 @@ func (a *Attribute) attributeExtensionAttrs(declare bool) []xml.Attr {
 	var attrs []xml.Attr
 
 	if declare {
-		attrs = append(attrs, extAttr("xmlns:"+attributeExtPrefix, attributeExtNamespace))
+		attrs = append(attrs, extAttr("xmlns:"+attributeExtPrefix, xmlutil.AttributeExtNamespace))
 	}
 
 	if a.OriginalIssuer != "" {
@@ -345,9 +317,9 @@ func (a *Attribute) unmarshalXML(d *xml.Decoder, start xml.StartElement, content
 			a.Name = attr.Value
 		case xml.Name{Local: "NameFormat"}:
 			a.NameFormat = attr.Value
-		case xml.Name{Space: attributeExtNamespace, Local: "OriginalIssuer"}:
+		case xml.Name{Space: xmlutil.AttributeExtNamespace, Local: "OriginalIssuer"}:
 			a.OriginalIssuer = attr.Value
-		case xml.Name{Space: attributeExtNamespace, Local: "LastModified"}:
+		case xml.Name{Space: xmlutil.AttributeExtNamespace, Local: "LastModified"}:
 			lastModified := strings.TrimSpace(attr.Value)
 			if lastModified == "" {
 				continue
@@ -427,7 +399,7 @@ func (m *RequestedAttribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 		name := content.Unknown[0].XMLName
 
 		return fmt.Errorf("the RequestedAttribute %q has an element %s of the namespace %q, and may only have an AttributeValue of the namespace %q",
-			m.Name, name.Local, name.Space, samlAssertionNamespace)
+			m.Name, name.Local, name.Space, xmlutil.SAMLAssertionNamespace)
 	}
 
 	return nil

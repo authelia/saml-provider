@@ -20,6 +20,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestIDPEncryptsToKeyValueKey(t *testing.T) {
@@ -393,7 +395,7 @@ func TestLogoutRequestToParticipantWithKeyValueKey(t *testing.T) {
 	el := sentLogoutRequestElement(t, f.a, sentLogoutRequest(t, f.startLogout(t)))
 	checkEncryptedLogoutRequest(t, f.test, f.a, el)
 
-	encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
+	encryptedID, err := xmlutil.FindOneChild(el, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 	require.NoError(t, err)
 	checkKeyValueKeyInfo(t, encryptedID, spConfig(f.a).Certificate.PublicKey.(*rsa.PublicKey))
 
@@ -505,13 +507,13 @@ func checkKeyValueKeyInfo(t *testing.T, encryptedEl *etree.Element, key *rsa.Pub
 	encryptedKey := encryptedEl.FindElement("./EncryptedData/KeyInfo/EncryptedKey")
 	require.NotNil(t, encryptedKey)
 
-	keyInfo, err := findOneChild(encryptedKey, xmldsigNamespace, "KeyInfo")
+	keyInfo, err := xmlutil.FindOneChild(encryptedKey, xmlutil.XMLDSigNamespace, "KeyInfo")
 	require.NoError(t, err)
 	assert.Equal(t, childTags(keyInfo), []string{"KeyValue"})
 
 	rsaKeyValue := keyInfo.FindElement("./KeyValue/RSAKeyValue")
 	require.NotNil(t, rsaKeyValue)
-	assert.Equal(t, rsaKeyValue.NamespaceURI(), xmldsigNamespace)
+	assert.Equal(t, rsaKeyValue.NamespaceURI(), xmlutil.XMLDSigNamespace)
 	assert.Equal(t, childTags(rsaKeyValue), []string{"Modulus", "Exponent"})
 
 	want := NewRSAKeyValue(key).RSAKeyValue

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // IdentityProviderMetadataResolverOptions are the settings of an IdentityProviderMetadataResolver.
@@ -49,7 +51,7 @@ type IdentityProviderMetadataResolverOptions struct {
 // Refresh loads the metadata once. Start refreshes it in the background, until Close.
 type IdentityProviderMetadataResolver struct {
 	// resolver has the settings, and loads the metadata as it does that of its only source.
-	resolver *ServiceProviderMetadataResolver
+	resolver *metadataLoader
 }
 
 // NewIdentityProviderMetadataResolver returns a resolver, or an error if opts can't be used. It doesn't load anything:
@@ -57,7 +59,7 @@ type IdentityProviderMetadataResolver struct {
 func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOptions) (*IdentityProviderMetadataResolver, error) {
 	unsigned := opts.URL != "" && opts.Verifier == nil
 
-	resolver, err := NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{
+	resolver, err := newMetadataLoader(metadataLoaderOptions{
 		Sources: []MetadataSource{{
 			URL:           opts.URL,
 			File:          opts.File,
@@ -110,12 +112,17 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 
 // identityProviderValidUntil returns the earliest validUntil of the metadata and of the identity provider descriptors
 // in it that have not expired at now, which is when the metadata must have been refreshed.
-func identityProviderValidUntil(metadata *EntityDescriptor, skew clockSkew, now time.Time) time.Time {
+func identityProviderValidUntil(metadata *EntityDescriptor, skew timeutil.Skew, now time.Time) time.Time {
 	validUntil := metadata.ValidUntil
 
 	for _, descriptor := range metadata.IDPSSODescriptors {
-		if !skew.expiredAt(descriptor.ValidUntil.Time, now) {
-			validUntil = earliestValidUntil(validUntil, descriptor.ValidUntil)
+		if skew.ExpiredAt(descriptor.ValidUntil.Time, now) || descriptor.ValidUntil.IsZero() {
+			continue
+		}
+
+		// The zero time counts as no validUntil.
+		if validUntil.IsZero() || descriptor.ValidUntil.Before(validUntil.Time) {
+			validUntil = descriptor.ValidUntil
 		}
 	}
 

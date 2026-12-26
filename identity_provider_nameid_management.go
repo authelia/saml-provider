@@ -16,6 +16,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // NameIDManagementProvider is an optional interface of a NameIDProvider, which is required to serve a
@@ -261,7 +262,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
-	if err = req.header().checkTrust(); err != nil {
+	if err = checkRequestTrust(req.header()); err != nil {
 		return ErrMalformedRequest.WithDebugError(err)
 	}
 
@@ -270,7 +271,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 		return statusErrorOr(err, ErrInvalidSignature)
 	}
 
-	if err = req.header().checkRequestStage(req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, endpoint); err != nil {
+	if err = checkRequestHeaderStage(req.header(), req.IDP.clockSkew(requestContext(req.HTTPRequest)), req.IDP.maxIssueDelay(requestContext(req.HTTPRequest)), req.Now, endpoint); err != nil {
 		return err
 	}
 
@@ -285,7 +286,7 @@ func (req *IdpManageNameIDRequest) Validate() error {
 
 	req.Request.NameID, req.NameIDEncrypted, req.Unidentified = subject.NameID, subject.Encrypted, subject.Unidentified
 
-	return req.header().checkReplay(req.IDP, req.HTTPRequest, replayKindManageNameIDRequest)
+	return checkRequestHeaderReplay(req.header(), req.IDP, req.HTTPRequest, replayKindManageNameIDRequest)
 }
 
 // verifyRequester verifies the signature of the request, whose root element is given, against the service
@@ -336,7 +337,7 @@ func (req *IdpManageNameIDRequest) useVerifiedRequest() error {
 		return err
 	}
 
-	if err := req.header().checkTrust(); err != nil {
+	if err := checkRequestTrust(req.header()); err != nil {
 		return err
 	}
 
@@ -365,7 +366,7 @@ func (req *IdpManageNameIDRequest) readNewID() error {
 	var count [3]int
 
 	for i, tag := range []string{"NewID", "NewEncryptedID", "Terminate"} {
-		els, err := findChildren(req.verifiedEl, samlProtocolNS, tag)
+		els, err := xmlutil.FindChildren(req.verifiedEl, xmlutil.SAMLProtocolNS, tag)
 		if err != nil {
 			return denied(err)
 		}
@@ -404,7 +405,7 @@ func (req *IdpManageNameIDRequest) readNewID() error {
 // decryptNewID returns the content of the NewID that the NewEncryptedID of the verified request holds
 // (SAMLCore §3.6.1).
 func (req *IdpManageNameIDRequest) decryptNewID() (string, error) {
-	encryptedEl, err := findOneChild(req.verifiedEl, samlProtocolNS, "NewEncryptedID")
+	encryptedEl, err := xmlutil.FindOneChild(req.verifiedEl, xmlutil.SAMLProtocolNS, "NewEncryptedID")
 	if err != nil {
 		return "", err
 	}
@@ -423,7 +424,7 @@ func (req *IdpManageNameIDRequest) decryptNewID() (string, error) {
 		return "", err
 	}
 
-	if el.Tag != "NewID" || el.NamespaceURI() != samlProtocolNS || len(el.ChildElements()) != 0 {
+	if el.Tag != "NewID" || el.NamespaceURI() != xmlutil.SAMLProtocolNS || len(el.ChildElements()) != 0 {
 		return "", errors.New("it does not hold a NewID")
 	}
 
@@ -584,7 +585,7 @@ func (idp *IdentityProvider) serveSOAPManageNameID(w http.ResponseWriter, r *htt
 
 	var err error
 
-	if soap.Message.Tag != "ManageNameIDRequest" || soap.Message.NamespaceURI() != samlProtocolNS {
+	if soap.Message.Tag != "ManageNameIDRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// MakeResponse answers it only if the ID is valid.
 		req.Request.ID = soap.Message.SelectAttrValue("ID", "")
 		err = ErrRequestUnsupported.WithDebug("failed to handle SOAP name identifier management request: the message is not a ManageNameIDRequest")

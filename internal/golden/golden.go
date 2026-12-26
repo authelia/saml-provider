@@ -22,7 +22,39 @@ func Path(filename string) string {
 		return filename
 	}
 
-	return filepath.Join("testdata", filename)
+	return filepath.Join(directory(), filename)
+}
+
+// directory returns the testdata directory of the package under test, or that of the module if the package has none,
+// so that the packages of the module which are tested with the same files don't each have a copy of them.
+func directory() string {
+	found.Do(func() {
+		if info, err := os.Stat(local); err == nil && info.IsDir() {
+			return
+		}
+
+		dir, err := os.Getwd()
+		if err != nil {
+			return
+		}
+
+		for {
+			if _, err = os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+				testdata = filepath.Join(dir, local)
+
+				return
+			}
+
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				return
+			}
+
+			dir = parent
+		}
+	})
+
+	return testdata
 }
 
 // Get returns the contents of the named file in the testdata directory, failing the test if it can't be read.

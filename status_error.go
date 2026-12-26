@@ -419,11 +419,13 @@ func xmlText(s string) string {
 	}, strings.ToValidUTF8(s, string(unicode.ReplacementChar)))
 }
 
-// status returns the Status for the error. The codes are always those of the error, or Responder alone if its
-// top-level code is not one that an error may have, and a second-level code that is not an absolute URI is left
-// out. The StatusMessage, the StatusDetail and, if exposeDebug, the debug message are only included if full.
-// It also returns an error for each child of the StatusDetail that was left out.
-func (e *StatusError) status(full, exposeDebug bool) (Status, []error) {
+// Status returns the Status that a response reports the error with, which is how an IdentityProvider and a
+// ServiceProvider make it. The codes are always those of the error, or Responder alone if its top-level code is not one
+// that an error may have, and a second-level code that is not an absolute URI is left out. The StatusMessage, the
+// StatusDetail and, if exposeDebug, the debug message are only included if full, which is for a party that was
+// authenticated: anyone else must be told no more than the codes. It also returns an error for each child of the
+// StatusDetail that was left out.
+func (e *StatusError) Status(full, exposeDebug bool) (Status, []error) {
 	status := Status{StatusCode: StatusCode{Value: e.TopLevelField}}
 
 	if !isErrorTopLevelStatus(e.TopLevelField) {

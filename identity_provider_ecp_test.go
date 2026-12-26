@@ -25,6 +25,9 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestServeECPSuccess(t *testing.T) {
@@ -348,7 +351,7 @@ func TestServeECPRequestStatuses(t *testing.T) {
 		{
 			name: "expired",
 			request: func(r *AuthnRequest) {
-				r.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				r.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -913,7 +916,7 @@ func ecpAuthnRequest(t *testing.T, sp *ServiceProvider, mutate func(*AuthnReques
 func ecpEnvelope(t *testing.T, message *etree.Element, headers ...*etree.Element) []byte {
 	t.Helper()
 
-	doc, envelope := newSOAPEnvelope()
+	doc, envelope := xmlutil.NewSOAPEnvelope()
 
 	if len(headers) != 0 {
 		header := envelope.CreateElement("soapenv:Header")
@@ -977,9 +980,9 @@ func parseECPResponse(t *testing.T, w *httptest.ResponseRecorder) *ecpResponse {
 	soapTestParseResponse(t, w)
 
 	require.Equal(t, message.Tag, "Response")
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &Response{}

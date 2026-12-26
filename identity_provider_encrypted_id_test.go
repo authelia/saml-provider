@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -41,7 +42,7 @@ func TestIDPIssuesEncryptedIDWhenRequested(t *testing.T) {
 
 	assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
-	assert.NoError(t, test.SP.validateSignature(context.Background(), sent))
+	assert.NoError(t, spValidateSignature(context.Background(), &test.SP, sent))
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
@@ -102,7 +103,7 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 		assert.NotNil(t, sent.FindElement("./Subject/NameID"))
 
 		assert.False(t, strings.Contains(elementToString(sent), "admins"))
-		assert.NoError(t, test.SP.validateSignature(context.Background(), sent))
+		assert.NoError(t, spValidateSignature(context.Background(), &test.SP, sent))
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
@@ -363,7 +364,7 @@ func TestSPRejectsSubjectWithTwoIdentifiers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertion := etree.NewElement("saml:Assertion")
-			assertion.CreateAttr("xmlns:saml", samlAssertionNamespace)
+			assertion.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 			build(assertion.CreateElement("saml:Subject"))
 
 			err := test.SP.decryptAssertionParts(context.Background(), reparse(t, assertion))
@@ -373,7 +374,7 @@ func TestSPRejectsSubjectWithTwoIdentifiers(t *testing.T) {
 
 	t.Run("one encrypted id", func(t *testing.T) {
 		assertion := etree.NewElement("saml:Assertion")
-		assertion.CreateAttr("xmlns:saml", samlAssertionNamespace)
+		assertion.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 		assertion.CreateElement("saml:Subject").AddChild(encryptedID.Copy())
 
 		el := reparse(t, assertion)
@@ -516,7 +517,7 @@ func sentAssertionElement(t *testing.T, test *IdentityProviderTest, body string)
 	encryptedAssertion := doc.Root().FindElement("./EncryptedAssertion")
 	require.True(t, encryptedAssertion != nil, "the assertion is not encrypted: %s", body)
 
-	el, err := test.SP.decryptElement(context.Background(), encryptedAssertion)
+	el, err := spDecryptElement(context.Background(), &test.SP, encryptedAssertion)
 	require.NoError(t, err)
 
 	return el

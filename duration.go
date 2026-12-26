@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // Duration is a [time.Duration] that uses the xsd:duration format for text
@@ -59,11 +61,6 @@ func (d Duration) MarshalText() ([]byte, error) {
 	return []byte(out), nil
 }
 
-// trimXMLSpace returns s without the white space around it.
-func trimXMLSpace(s string) string {
-	return strings.Trim(s, xmlWhiteSpace)
-}
-
 // UnmarshalText implements the [encoding.TextUnmarshaler] interface. White space around the duration is ignored. An
 // xsd:duration has no limits, so one that is too long for a Duration is read as the longest there is, and digits of
 // the seconds beyond the nanoseconds are dropped.
@@ -73,7 +70,7 @@ func (d *Duration) UnmarshalText(text []byte) error {
 		return nil
 	}
 
-	match := durationRegexp.FindStringSubmatch(trimXMLSpace(string(text)))
+	match := durationRegexp.FindStringSubmatch(xmlutil.TrimXMLSpace(string(text)))
 	if match == nil || strings.Join(match[2:6], "") == "" {
 		return fmt.Errorf("invalid duration (%s)", text)
 	}
@@ -152,7 +149,7 @@ func (d *XSDDuration) UnmarshalText(text []byte) error {
 		return err
 	}
 
-	*d = XSDDuration(trimXMLSpace(string(text)))
+	*d = XSDDuration(xmlutil.TrimXMLSpace(string(text)))
 
 	return nil
 }
@@ -189,11 +186,11 @@ func (d XSDDuration) Duration() time.Duration {
 	return time.Duration(duration)
 }
 
-// cacheLimit returns how long metadata with the cacheDuration d may be cached before it is asked for again, and false if d
+// cacheLimitOf returns how long metadata with the cacheDuration d may be cached before it is asked for again, and false if d
 // states no limit, as it is absent or isn't an xsd:duration. A cacheDuration of zero is one, and means that the metadata
 // is always due to be asked for again (SAMLMeta §4.3.1). SAML has no meaning for one that is negative, which is taken as
 // zero, as no time is within it either.
-func (d XSDDuration) cacheLimit() (time.Duration, bool) {
+func cacheLimitOf(d XSDDuration) (time.Duration, bool) {
 	var duration Duration
 	if d == "" || duration.UnmarshalText([]byte(d)) != nil {
 		return 0, false

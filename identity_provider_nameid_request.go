@@ -15,13 +15,17 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
-// checkTrust makes the checks on the identity of a request that are needed before its issuer can be looked up,
-// which are those of checkIdentity and that its Issuer is of the entity format. Nothing in the request is acted on
+// checkRequestTrust makes the checks on the identity of a request that are needed before its issuer can be looked up,
+// which are those of checkRequestIdentity and that its Issuer is of the entity format. Nothing in the request is acted on
 // before these pass.
-func (h *RequestAbstractType) checkTrust() error {
-	if err := h.checkIdentity(); err != nil {
+func checkRequestTrust(h *RequestAbstractType) error {
+	if err := checkRequestIdentity(h); err != nil {
 		return err
 	}
 
@@ -29,9 +33,9 @@ func (h *RequestAbstractType) checkTrust() error {
 	return checkIssuerFormat("request", h.Issuer)
 }
 
-// checkIdentity checks that a request has a valid ID and an Issuer, which every request needs before its issuer
+// checkRequestIdentity checks that a request has a valid ID and an Issuer, which every request needs before its issuer
 // can be looked up.
-func (h *RequestAbstractType) checkIdentity() error {
+func checkRequestIdentity(h *RequestAbstractType) error {
 	if !isValidAuthnRequestID(h.ID) {
 		// The value is not included: it is arbitrary text of a request that is not authenticated.
 		return errors.New("invalid request ID")
@@ -58,15 +62,15 @@ func checkIssuerFormat(what string, issuer *Issuer) error {
 	return nil
 }
 
-// checkRequestStage makes the checks on the content of a request that are reported to the requester as a SAML
+// checkRequestHeaderStage makes the checks on the content of a request that are reported to the requester as a SAML
 // status: its version, its age, and its Destination, which must be the endpoint when it is present. The request
 // must have been verified, and the error is a StatusError.
-func (h *RequestAbstractType) checkRequestStage(skew clockSkew, maxAge time.Duration, now time.Time, endpoint string) error {
+func checkRequestHeaderStage(h *RequestAbstractType, skew timeutil.Skew, maxAge time.Duration, now time.Time, endpoint string) error {
 	if err := versionError(h.Version); err != nil {
 		return err
 	}
 
-	if err := skew.checkIssueInstant("request", h.IssueInstant.Time, now, maxAge); err != nil {
+	if err := skew.CheckIssueInstant("request", h.IssueInstant.Time, now, maxAge); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -146,7 +150,7 @@ func (idp *IdentityProvider) verifyFrontChannelRequester(r *http.Request, root *
 	}
 
 	if signatureEl != nil {
-		if verified, err = verifyEnvelopedSignature(root, keys, policy); err != nil {
+		if verified, err = sigverify.VerifyEnveloped(root, keys, policy); err != nil {
 			return nil, nil, ErrInvalidSignature.WithDebugf("invalid request signature: %s", err).WithWrap(err)
 		}
 	}
@@ -167,7 +171,7 @@ func parseRequestRoot(buf []byte, tag string) (*etree.Element, error) {
 		return nil, errors.New("request has no root element")
 	}
 
-	if root.Tag != tag || root.NamespaceURI() != samlProtocolNS {
+	if root.Tag != tag || root.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		return nil, fmt.Errorf("request is not a %s", tag)
 	}
 
@@ -297,7 +301,7 @@ func (idp *IdentityProvider) identifySubject(r *http.Request, verified *etree.El
 	var count [3]int
 
 	for i, tag := range []string{"NameID", "EncryptedID", "BaseID"} {
-		els, err := findChildren(verified, samlAssertionNamespace, tag)
+		els, err := xmlutil.FindChildren(verified, xmlutil.SAMLAssertionNamespace, tag)
 		if err != nil {
 			return requestSubject{}, ErrRequestDenied.WithDebugError(err)
 		}
@@ -317,7 +321,7 @@ func (idp *IdentityProvider) identifySubject(r *http.Request, verified *etree.El
 	var reason error
 
 	if subject.Encrypted {
-		encryptedIDEl, err := findOneChild(verified, samlAssertionNamespace, "EncryptedID")
+		encryptedIDEl, err := xmlutil.FindOneChild(verified, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 		if err != nil {
 			return requestSubject{}, ErrRequestDenied.WithDebugError(err)
 		}
@@ -391,7 +395,7 @@ func (idp *IdentityProvider) checkSubjectNameID(r *http.Request, nameID *NameID,
 // is found as elementDecrypter.decrypt finds it, by its namespace, so that it is the one which is decrypted and not
 // an element of another namespace with the same name before it.
 func isAuthenticatedEncryption(encryptedEl *etree.Element) bool {
-	encryptedDataEl, err := findOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
+	encryptedDataEl, err := xmlutil.FindOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
 
 	return err == nil && isAuthenticatedEncryptionData(encryptedDataEl)
 }
@@ -404,11 +408,11 @@ func isAuthenticatedEncryptionData(encryptedDataEl *etree.Element) bool {
 	return methodEl != nil && strings.HasSuffix(methodEl.SelectAttrValue("Algorithm", ""), "-gcm")
 }
 
-// checkReplay consumes the ID of the request in the ReplayStore of idp, for the kind of the message. It must be
+// checkRequestHeaderReplay consumes the ID of the request in the ReplayStore of idp, for the kind of the message. It must be
 // the last check of the request, once it is verified, so that only a registered service provider can add to the
 // store. The ID is recorded until the request would be refused for its age, which is MaxIssueDelay and
 // MaxClockSkew after its IssueInstant, and MaxClockSkew longer. The error is a StatusError, as
 // IdentityProvider.checkReplay describes.
-func (h *RequestAbstractType) checkReplay(idp *IdentityProvider, r *http.Request, kind string) error {
+func checkRequestHeaderReplay(h *RequestAbstractType, idp *IdentityProvider, r *http.Request, kind string) error {
 	return idp.checkReplay(requestContext(r), kind, h.Issuer.Value, h.ID, h.IssueInstant.Add(idp.maxIssueDelay(requestContext(r))))
 }

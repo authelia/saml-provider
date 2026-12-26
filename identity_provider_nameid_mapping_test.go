@@ -18,6 +18,9 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestNameIDMappingAllowed(t *testing.T) {
@@ -32,7 +35,7 @@ func TestNameIDMappingAllowed(t *testing.T) {
 	assert.False(t, strings.Contains(elementToString(result.Element), "b-alias"))
 
 	encryptedID := result.Element.FindElement("./EncryptedID")
-	assert.Equal(t, encryptedID.NamespaceURI(), samlAssertionNamespace)
+	assert.Equal(t, encryptedID.NamespaceURI(), xmlutil.SAMLAssertionNamespace)
 
 	encryptedKey := encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey")
 	require.NotNil(t, encryptedKey)
@@ -436,7 +439,7 @@ func TestNameIDMappingRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: nameIDMappingOptions{mutate: func(request *NameIDMappingRequest) {
-				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},

@@ -14,6 +14,9 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPRefusesCBCEncryptedAssertionInUnsignedResponse(t *testing.T) {
@@ -255,7 +258,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128CBC, false, false)
 		require.False(t, hasSignature(t, body, "./Signature"))
 
-		assertion, err := test.SP.parseArtifactResponse(t.Context(), artifactResponseFor(t, test, body, true), []string{"id-request"}, "id-resolve", testNow(), spConfig(&test.SP).AcsURL)
+		assertion, err := spParseArtifactResponse(t.Context(), &test.SP, artifactResponseFor(t, test, body, true), []string{"id-request"}, "id-resolve", testNow(), spConfig(&test.SP).AcsURL)
 		require.NoError(t, privateError(err))
 		assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
 		assert.NotZero(t, key.decryptions)
@@ -264,7 +267,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 	t.Run("unsigned", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, SignAssertion, aes128CBC, false, false)
 
-		_, err := test.SP.parseArtifactResponse(t.Context(), artifactResponseFor(t, test, body, false), []string{"id-request"}, "id-resolve", testNow(), spConfig(&test.SP).AcsURL)
+		_, err := spParseArtifactResponse(t.Context(), &test.SP, artifactResponseFor(t, test, body, false), []string{"id-request"}, "id-resolve", testNow(), spConfig(&test.SP).AcsURL)
 		require.Error(t, err)
 		assert.ErrorContains(t, privateError(err), "not covered by a verified signature")
 		assert.Equal(t, 0, key.decryptions)
@@ -299,7 +302,7 @@ func TestSPWithInvalidDecryptionPolicyAcceptsPlaintextAssertion(t *testing.T) {
 
 func TestAuthenticatedEncryptionIsOfTheEncryptedDataThatIsDecrypted(t *testing.T) {
 	el := etree.NewElement("saml:EncryptedID")
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	decoy := el.CreateElement("decoy:EncryptedData")
 	decoy.CreateAttr("xmlns:decoy", "urn:example:decoy")
@@ -329,8 +332,8 @@ func (k *countingSPKey) Decrypt(rand io.Reader, msg []byte, opts crypto.Decrypte
 	return k.PrivateKey.Decrypt(rand, msg, opts)
 }
 
-func (sp *ServiceProvider) decryptElement(ctx context.Context, encryptedEl *etree.Element) (*etree.Element, error) {
-	decrypter, err := sp.elementDecrypter(ctx, true)
+func spDecryptElement(ctx context.Context, sp *ServiceProvider, encryptedEl *etree.Element) (*etree.Element, error) {
+	decrypter, err := spElementDecrypter(ctx, sp, true)
 	if err != nil {
 		return nil, err
 	}
@@ -424,12 +427,12 @@ func artifactResponseFor(t *testing.T, test *IdentityProviderTest, body string, 
 	require.NoError(t, responseDoc.ReadFromString(body))
 
 	el := etree.NewElement("samlp:ArtifactResponse")
-	el.CreateAttr("xmlns:samlp", samlProtocolNS)
-	el.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
+	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 	el.CreateAttr("ID", "id-artifact-response")
 	el.CreateAttr("InResponseTo", "id-resolve")
 	el.CreateAttr("Version", "2.0")
-	el.CreateAttr("IssueInstant", testNow().UTC().Format(timeFormat))
+	el.CreateAttr("IssueInstant", testNow().UTC().Format(timeutil.TimeFormat))
 	el.CreateElement("saml:Issuer").SetText(test.IDP.Metadata(context.Background()).EntityID)
 	el.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", StatusSuccess)
 	el.AddChild(responseDoc.Root())

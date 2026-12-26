@@ -32,6 +32,7 @@ import (
 
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/testsaml"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -145,7 +146,7 @@ func TestIDPCanHandleRequestWithNewSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 
-	requestURL, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
+	requestURL, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
@@ -172,7 +173,7 @@ func TestIDPCanHandleRequestWithExistingSession(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	requestURL, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
+	requestURL, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
@@ -436,7 +437,7 @@ func TestIDPMakeAssertion(t *testing.T) {
 			},
 		},
 		Conditions: &Conditions{
-			NotBefore:    RelaxedTime{Time: testNow().Add(-defaultMaxClockSkew)},
+			NotBefore:    RelaxedTime{Time: testNow().Add(-timeutil.DefaultMaxClockSkew)},
 			NotOnOrAfter: RelaxedTime{Time: testNow().Add(DefaultMaxIssueDelay)},
 			AudienceRestrictions: []AudienceRestriction{
 				{
@@ -768,7 +769,7 @@ func TestIDPRequestedAttributes(t *testing.T) {
 	err := xml.Unmarshal(golden.Get(t, "TestIDPRequestedAttributes_idp_metadata.xml"), &metadata)
 	assert.NoError(t, err)
 
-	requestURL, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
+	requestURL, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)

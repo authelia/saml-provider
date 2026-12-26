@@ -128,14 +128,14 @@ func TestIDPMetadataPublishesNothingItWouldRefuse(t *testing.T) {
 				published = append(published, method.Algorithm)
 			}
 
-			assert.Equal(t, policy.signatureMethods, published)
+			assert.Equal(t, policy.SignatureMethods, published)
 
 			published = published[:0]
 			for _, method := range metadata.Extensions.DigestMethods {
 				published = append(published, method.Algorithm)
 			}
 
-			assert.Equal(t, policy.digestMethods, published)
+			assert.Equal(t, policy.DigestMethods, published)
 		})
 	}
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // ResponseSigning is which parts of a successful Response of single sign-on the identity provider signs.
@@ -385,7 +386,7 @@ func (p DefaultIssuancePolicy) Issuance(_ context.Context, req IssuanceRequest) 
 
 // resolveAssertionLifetime returns the lifetime that an Issuance gives, or the default if it gives none, and an error
 // if it is negative or too short to be written (see checkValidityPrecision).
-func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration, skew clockSkew) (time.Duration, error) {
+func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration, skew timeutil.Skew) (time.Duration, error) {
 	if lifetime < 0 {
 		return 0, errors.New("AssertionLifetime must not be negative")
 	}
@@ -402,7 +403,7 @@ func resolveAssertionLifetime(lifetime, defaultLifetime time.Duration, skew cloc
 // NotBefore and NotOnOrAfter could then be written as the same instant, and no instant would be valid. A window of a
 // millisecond or more is always written with NotBefore before NotOnOrAfter, as rounding to the millisecond keeps two
 // times a millisecond apart.
-func checkValidityPrecision(lifetime time.Duration, skew clockSkew) error {
+func checkValidityPrecision(lifetime time.Duration, skew timeutil.Skew) error {
 	if time.Duration(skew)+lifetime < time.Millisecond {
 		return fmt.Errorf("AssertionLifetime %s with MaxClockSkew %s is shorter than the millisecond that the validity of an assertion is written to", lifetime, time.Duration(skew))
 	}
@@ -470,7 +471,7 @@ func (idp *IdentityProvider) resolveIssuance(req IssuanceRequest) (Issuance, []n
 	// Keys that are not valid only matter when something is signed, which then fails with keysErr.
 	keys, keysErr := exchangeOf(&req.signing).signingKeys(requestContext(req.HTTPRequest), idp)
 	if keysErr == nil {
-		defaults.SignatureMethod = keys[0].methods()[0]
+		defaults.SignatureMethod = signingKeyMethods(keys[0])[0]
 	}
 
 	own := defaults
@@ -583,7 +584,7 @@ func (idp *IdentityProvider) checkIssuanceEncryption(ctx context.Context, issuan
 		return err
 	}
 
-	_, err = policy.encrypterFor(nil, issuance, nil)
+	_, err = policy.encrypterFor(nil, encryptionChoiceOf(issuance), nil)
 
 	return err
 }
@@ -685,7 +686,7 @@ func (req *IdpAuthnRequest) Issuance(session *Session) (Issuance, error) {
 	// Only the Response of single sign-on, which reports success or an error, carries the extensions, so a query
 	// is not refused for extensions it doesn't send.
 	if issuanceRequest.ACSEndpoint != nil {
-		if err = issuance.ResponseExtensions.check(); err != nil {
+		if err = checkProtocolExtensions(issuance.ResponseExtensions); err != nil {
 			return Issuance{}, fmt.Errorf("IssuancePolicy: ResponseExtensions: %w", err)
 		}
 	}

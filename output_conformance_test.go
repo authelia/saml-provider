@@ -70,7 +70,7 @@ func TestRelayStateWithSemicolonIsReturnedExactly(t *testing.T) {
 	assert.Equal(t, StatusSuccess, response.Status.StatusCode.Value)
 	assert.Equal(t, "one;two three+", location.Query().Get("RelayState"))
 
-	u, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "")
+	u, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "")
 	require.NoError(t, err)
 
 	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, u.String()+"&RelayState=one;two", nil))
@@ -80,7 +80,7 @@ func TestRelayStateWithSemicolonIsReturnedExactly(t *testing.T) {
 
 func TestRedirectRequestRefusesAmbiguousParameters(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	u, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "one")
+	u, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "one")
 	require.NoError(t, err)
 
 	for name, query := range map[string]string{
@@ -105,7 +105,7 @@ func TestRedirectRequestRefusesAmbiguousParameters(t *testing.T) {
 
 func TestRedirectRequestWithHalfASignatureIsSigned(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	u, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "one")
+	u, err := spRedirectAuthenticationRequest(context.Background(), &test.SP, "one")
 	require.NoError(t, err)
 
 	for _, parameter := range []string{"SigAlg", "Signature"} {
@@ -151,22 +151,22 @@ func TestAuthnRequestRedirectHasNoXMLSignature(t *testing.T) {
 func TestRelayStateLimitOfAServiceProvider(t *testing.T) {
 	for name, send := range map[string]func(*ServiceProvider, string) error{
 		"redirect authentication request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.makeRedirectAuthenticationRequest(context.Background(), relayState)
+			_, err := spRedirectAuthenticationRequest(context.Background(), sp, relayState)
 
 			return err
 		},
 		"post authentication request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.makePostAuthenticationRequest(context.Background(), relayState)
+			_, err := spPostAuthenticationRequest(context.Background(), sp, relayState)
 
 			return err
 		},
 		"redirect logout request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.makeRedirectLogoutRequest(context.Background(), "alice", relayState)
+			_, err := spRedirectLogoutRequest(context.Background(), sp, "alice", relayState)
 
 			return err
 		},
 		"post logout request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.makePostLogoutRequest(context.Background(), "alice", relayState)
+			_, err := spPostLogoutRequest(context.Background(), sp, "alice", relayState)
 
 			return err
 		},
@@ -187,7 +187,7 @@ func TestRelayStateLimitOfAServiceProvider(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		relayState := strings.Repeat("r", 81)
 
-		u, err := test.SP.makeRedirectLogoutResponse(context.Background(), "id-request", relayState)
+		u, err := spRedirectLogoutResponse(context.Background(), &test.SP, "id-request", relayState)
 		require.NoError(t, err)
 		assert.Equal(t, relayState, u.Query().Get("RelayState"))
 	})
@@ -307,9 +307,9 @@ func TestNullAttributeValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(metadata), `<saml:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">`)
 
-	assert.True(t, AttributeValue{Nil: true}.equal(AttributeValue{Nil: true}))
-	assert.False(t, AttributeValue{Nil: true}.equal(AttributeValue{}))
-	assert.False(t, AttributeValue{NameID: &NameID{Value: "a"}}.equal(AttributeValue{Nil: true, NameID: &NameID{Value: "a"}}))
+	assert.True(t, attributeValuesEqual(AttributeValue{Nil: true}, AttributeValue{Nil: true}))
+	assert.False(t, attributeValuesEqual(AttributeValue{Nil: true}, AttributeValue{}))
+	assert.False(t, attributeValuesEqual(AttributeValue{NameID: &NameID{Value: "a"}}, AttributeValue{Nil: true, NameID: &NameID{Value: "a"}}))
 }
 
 func TestScopedAffiliationHasTheNameOfTheAttributeType(t *testing.T) {

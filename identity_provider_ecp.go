@@ -9,6 +9,8 @@ import (
 	"net/http"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // ServeECP handles a SAML AuthnRequest of the Enhanced Client or Proxy profile, at ECPURL. The client, which is
@@ -98,7 +100,7 @@ func (idp *IdentityProvider) serveECP(w http.ResponseWriter, r *http.Request) {
 // or Proxy profile. As for Validate, an error of a request that is not Respondable means that it must not be
 // answered with a Response.
 func (req *IdpAuthnRequest) validateECP(soap *soapRequest) error {
-	if soap.Message.Tag != "AuthnRequest" || soap.Message.NamespaceURI() != samlProtocolNS {
+	if soap.Message.Tag != "AuthnRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		return ErrMalformedRequest.WithDebug("the message is not an AuthnRequest")
 	}
 
@@ -132,7 +134,7 @@ func hasChannelBindings(elements []*etree.Element) bool {
 }
 
 // ecpHeaders returns the header blocks of the envelope of a Response (ECP v2.0 §2.3.6). They are addressed to the
-// client, which is the next actor, and use the soapenv prefix that newSOAPEnvelope declares.
+// client, which is the next actor, and use the soapenv prefix that NewSOAPEnvelope declares.
 func (req *IdpAuthnRequest) ecpHeaders() []*etree.Element {
 	// SAMLProf §4.2.4.4: the client refuses to deliver the Response unless this is the endpoint that the service
 	// provider gave it.
@@ -180,7 +182,7 @@ func (req *IdpAuthnRequest) writeECPResponse(w http.ResponseWriter) error {
 		}
 	}
 
-	buf, err := newSOAPMessage(req.ecpHeaders(), req.responseEl).WriteToBytes()
+	buf, err := xmlutil.NewSOAPMessage(req.ecpHeaders(), req.responseEl).WriteToBytes()
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrResponseNotBuilt, err)
 	}

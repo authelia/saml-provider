@@ -26,7 +26,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestServeQueryRejects(t *testing.T) {
@@ -126,14 +129,14 @@ func TestServeQueryRejects(t *testing.T) {
 		{
 			name: "expired",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", testNow().Add(-DefaultMaxIssueDelay-defaultMaxClockSkew).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(-DefaultMaxIssueDelay-timeutil.DefaultMaxClockSkew).Format(timeutil.TimeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		{
 			name: "issued in the future",
 			request: mutated(func(_ *queryFixture, message *etree.Element) {
-				message.CreateAttr("IssueInstant", testNow().Add(defaultMaxClockSkew+time.Second).Format(timeFormat))
+				message.CreateAttr("IssueInstant", testNow().Add(timeutil.DefaultMaxClockSkew+time.Second).Format(timeutil.TimeFormat))
 			}),
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -230,7 +233,7 @@ func TestServeQuerySOAPErrors(t *testing.T) {
 		t.Run(service.name+"/header that must be understood", func(t *testing.T) {
 			f := newQueryFixture(t)
 
-			doc, envelope := newSOAPEnvelope()
+			doc, envelope := xmlutil.NewSOAPEnvelope()
 			header := envelope.CreateElement("soapenv:Header").CreateElement("x:Unknown")
 			header.CreateAttr("xmlns:x", "urn:example:unknown")
 			header.CreateAttr("soapenv:mustUnderstand", "1")
@@ -347,7 +350,7 @@ func TestServeAttributeQuery(t *testing.T) {
 	assert.Equal(t, saved.Assertion.Tag, "Assertion")
 	assert.True(t, saved.Encrypted, "it was sent encrypted")
 
-	_, err := verifyEnvelopedSignature(saved.Assertion, certificateVerificationKeys([]*x509.Certificate{f.test.Certificate}), anySignaturePolicy)
+	_, err := sigverify.VerifyEnveloped(saved.Assertion, sigverify.CertificateKeys([]*x509.Certificate{f.test.Certificate}), anySignaturePolicy)
 	assert.NoError(t, err)
 }
 
@@ -926,7 +929,7 @@ func TestServeAssertionIDRequestSelects(t *testing.T) {
 			refs: []string{"id-response"},
 			setup: func(f *queryFixture) {
 				el := etree.NewElement("samlp:Response")
-				el.CreateAttr("xmlns:samlp", samlProtocolNS)
+				el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 				el.CreateAttr("ID", "id-response")
 				f.store.assertions["id-response"] = &StoredAssertion{ServiceProvider: spConfig(&f.test.SP).MetadataURL.String(), Assertion: el}
 			},
@@ -1093,7 +1096,7 @@ func TestServeSSOSavesAssertion(t *testing.T) {
 	posted, response := postedResponse(t, w.Body.String())
 	require.Equal(t, response.Status.StatusCode.Value, StatusSuccess)
 
-	assertionEl, err := f.test.SP.decryptElement(context.Background(), posted.FindElement("//EncryptedAssertion"))
+	assertionEl, err := spDecryptElement(context.Background(), &f.test.SP, posted.FindElement("//EncryptedAssertion"))
 	require.NoError(t, err)
 
 	id := assertionEl.SelectAttrValue("ID", "")
@@ -1271,14 +1274,14 @@ func TestServeQueryRefusesReplay(t *testing.T) {
 
 			issued := testNow().Add(-10 * time.Second)
 			message := service.message(f)
-			message.CreateAttr("IssueInstant", issued.Format(timeFormat))
+			message.CreateAttr("IssueInstant", issued.Format(timeutil.TimeFormat))
 
 			assertQueryStatus(t, f.answer(t, f.serve(service, queryPost(t, service.url, message))), StatusRequester, StatusRequestDenied)
 			assert.Equal(t, store.calls(), 0)
 
 			assertQueryStatus(t, f.query(t, service, message), StatusSuccess, "")
 			require.Equal(t, store.calls(), 1)
-			assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
+			assert.True(t, store.expiries[0].Equal(issued.Add(DefaultMaxIssueDelay+2*timeutil.DefaultMaxClockSkew)))
 
 			assertQueryStatus(t, f.query(t, service, message), StatusRequester, StatusRequestDenied)
 			assert.Contains(t, f.log.String(), "is a replay")
@@ -1580,11 +1583,11 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 	require.NoError(t, err)
 	assert.Len(t, headers, 0)
 	require.Equal(t, message.Tag, "Response")
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
 	certificates := []*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}
 
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys(certificates), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	require.NoError(t, err)
 
 	children := message.ChildElements()
@@ -1608,7 +1611,7 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 		case "EncryptedAssertion":
 			out.Encrypted++
 
-			assertionEl, err = sp.decryptElement(context.Background(), child)
+			assertionEl, err = spDecryptElement(context.Background(), sp, child)
 			require.NoError(t, err)
 		default:
 			t.Fatalf("unexpected %s in the response", child.Tag)
@@ -1616,7 +1619,7 @@ func parseQueryResponse(t *testing.T, sp *ServiceProvider, code int, header http
 
 		require.Equal(t, assertionEl.Tag, "Assertion")
 
-		verifiedAssertion, err := verifyEnvelopedSignature(assertionEl, certificateVerificationKeys(certificates), anySignaturePolicy)
+		verifiedAssertion, err := sigverify.VerifyEnveloped(assertionEl, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 		require.NoError(t, err)
 
 		assertion := &Assertion{}
@@ -1695,7 +1698,7 @@ func (f *queryFixture) assertQueryAssertion(t *testing.T, assertion *Assertion, 
 	assert.Equal(t, *assertion.Subject.NameID, *subject.NameID)
 	assert.Len(t, assertion.Subject.SubjectConfirmations, 0)
 	require.NotNil(t, assertion.Conditions)
-	assert.True(t, assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, assertion.Conditions.NotBefore.Equal(testNow().Add(-timeutil.DefaultMaxClockSkew)))
 	assert.True(t, assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(DefaultMaxIssueDelay)))
 	require.Len(t, assertion.Conditions.AudienceRestrictions, 1)
 	assert.Equal(t, assertion.Conditions.AudienceRestrictions[0].Audiences, []Audience{{Value: spConfig(&f.test.SP).MetadataURL.String()}})

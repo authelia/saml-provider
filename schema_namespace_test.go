@@ -15,6 +15,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestAssertionIgnoresElementsOfOtherNamespaces(t *testing.T) {
@@ -308,7 +310,7 @@ func TestSchemaChildElementsNameTheirNamespace(t *testing.T) {
 	}
 
 	w := &childElementWalker{
-		namespaces: []string{samlAssertionNamespace, "urn:oasis:names:tc:SAML:2.0:protocol", xmldsigNamespace},
+		namespaces: []string{xmlutil.SAMLAssertionNamespace, "urn:oasis:names:tc:SAML:2.0:protocol", xmlutil.XMLDSigNamespace},
 
 		seen: map[reflect.Type]bool{reflect.TypeFor[StatusDetail](): true},
 	}

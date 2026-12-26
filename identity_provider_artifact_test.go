@@ -32,6 +32,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -821,7 +824,7 @@ func TestServeArtifactResolution(t *testing.T) {
 	r, id := artifactResolvePost(t, &test.SP, artifact, nil)
 	message := assertResolvedArtifactResponse(t, serveArtifactResolution(test, r), id, authnRequestID)
 
-	_, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	_, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 	assert.Equal(t, message.SelectAttrValue("Destination", ""), "https://sp.example.com/saml2/acs")
 
@@ -876,7 +879,7 @@ func TestServeArtifactResolutionSingleUseSurvivesTheMessageStore(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, replay.calls(), before+1)
 	assert.Equal(t, replay.keys[before], test.IDP.artifactKey(context.Background(), parsed))
-	assert.True(t, replay.expiries[before].Equal(testNow().Add(DefaultArtifactLifetime+defaultMaxClockSkew)))
+	assert.True(t, replay.expiries[before].Equal(testNow().Add(DefaultArtifactLifetime+timeutil.DefaultMaxClockSkew)))
 
 	other := *cloneIDP(&test.IDP)
 
@@ -1078,7 +1081,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"expired request": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 				})
 			},
 			usable: true,
@@ -1087,7 +1090,7 @@ func TestServeArtifactResolutionEmptyResponses(t *testing.T) {
 		"request from the future": {
 			request: func(t *testing.T, f *fixture) (*http.Request, string) {
 				return artifactResolvePost(t, &f.test.SP, f.artifact, func(request *ArtifactResolve) {
-					request.IssueInstant = RelaxedTime{Time: testNow().Add(defaultMaxClockSkew + time.Second)}
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(timeutil.DefaultMaxClockSkew + time.Second)}
 				})
 			},
 			usable: true,
@@ -1473,7 +1476,7 @@ func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*ArtifactResp
 	var body *etree.Element
 
 	for _, child := range envelope.ChildElements() {
-		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
+		if child.Tag == "Body" && child.NamespaceURI() == xmlutil.SOAPEnvelopeNS {
 			body = child
 		}
 	}
@@ -1492,7 +1495,7 @@ func artifactResponse(t *testing.T, w *httptest.ResponseRecorder) (*ArtifactResp
 	require.True(t, len(names) >= 3)
 	assert.Equal(t, names[:3], []string{"Issuer", "Signature", "Status"})
 
-	verified, err := verifyEnvelopedSignature(el, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(el, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &ArtifactResponse{}

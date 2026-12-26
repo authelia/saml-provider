@@ -18,6 +18,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/golden"
 )
 
 func TestInteropNodeSAML(t *testing.T) {
@@ -102,7 +104,7 @@ func TestInteropNodeSAMLLogoutRequest(t *testing.T) {
 func readInteropNodeSAMLCases(t *testing.T) []interopCase {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join("testdata", "interop", "node-saml", "cases.json"))
+	data, err := os.ReadFile(golden.Path(filepath.Join("interop", "node-saml", "cases.json")))
 	require.NoError(t, err)
 
 	var cases []interopCase
@@ -125,7 +127,7 @@ func readInteropNodeSAMLCases(t *testing.T) []interopCase {
 func readInteropNodeSAMLRequest(t *testing.T, c interopCase) string {
 	t.Helper()
 
-	query, err := os.ReadFile(filepath.Join("testdata", "interop", c.Request))
+	query, err := os.ReadFile(golden.Path(filepath.Join("interop", c.Request)))
 	require.NoError(t, err)
 
 	return string(query)

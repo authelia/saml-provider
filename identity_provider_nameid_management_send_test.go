@@ -17,6 +17,10 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSendManageNameIDRequestNewID(t *testing.T) {
@@ -64,7 +68,7 @@ func TestSendManageNameIDRequestEncrypted(t *testing.T) {
 
 	newEncryptedID := sp.elements[0].FindElement("./NewEncryptedID")
 	require.NotNil(t, newEncryptedID)
-	assert.Equal(t, newEncryptedID.NamespaceURI(), samlProtocolNS)
+	assert.Equal(t, newEncryptedID.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
 	assert.Equal(t, *sp.nameIDs[0], *testNameID(test, &test.SP))
 	assert.Equal(t, sp.newIDs[0], "p-alice-2")
@@ -183,7 +187,7 @@ func TestSendManageNameIDRequestInvalidResponse(t *testing.T) {
 		},
 		"expired": {
 			respond: func(_ http.ResponseWriter, response *ManageNameIDResponse) bool {
-				response.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				response.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 
 				return true
 			},
@@ -392,12 +396,12 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 		return nil, errors.New(fault.String)
 	}
 
-	certificates, err := sp.getIDPSigningCerts(context.Background())
+	certificates, err := spIDPSigningCerts(context.Background(), sp)
 	if err != nil {
 		return nil, err
 	}
 
-	verified, err := verifyEnvelopedSignature(message.Message, certificateVerificationKeys(certificates), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message.Message, sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	if err != nil {
 		return nil, err
 	}
@@ -416,12 +420,12 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 	}
 
 	if newEncryptedID := verified.FindElement("./NewEncryptedID"); newEncryptedID != nil {
-		el, err := sp.decryptElement(context.Background(), newEncryptedID)
+		el, err := spDecryptElement(context.Background(), sp, newEncryptedID)
 		if err != nil {
 			return nil, err
 		}
 
-		if el.Tag != "NewID" || el.NamespaceURI() != samlProtocolNS {
+		if el.Tag != "NewID" || el.NamespaceURI() != xmlutil.SAMLProtocolNS {
 			return nil, errors.New("the NewEncryptedID does not hold a NewID")
 		}
 

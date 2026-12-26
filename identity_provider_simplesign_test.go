@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 func TestSimpleSignAuthnRequest(t *testing.T) {
@@ -195,7 +196,7 @@ func TestSimpleSignResponse(t *testing.T) {
 
 			doc := etree.NewDocument()
 			require.NoError(t, doc.ReadFromString(sent))
-			_, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate}), anySignaturePolicy)
+			_, err := sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys([]*x509.Certificate{test.Config().SigningKeys[0].Certificate}), anySignaturePolicy)
 			assert.NoError(t, err)
 		}
 	}

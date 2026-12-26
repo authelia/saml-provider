@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"authelia.com/provider/saml/internal/timeutil"
 )
 
 // ReplayStore records values that may be used only once, such as the ID of a request, until they expire. It is
@@ -110,9 +112,7 @@ func (idp *IdentityProvider) replayStore(ctx context.Context) ReplayStore {
 	case nil:
 		return noReplayStore{}
 	case defaultReplayStore:
-		store.clock = idp.Config.GetClock(ctx)
-
-		return store
+		return store.withClock(idp.Config.GetClock(ctx))
 	default:
 		return store
 	}
@@ -139,34 +139,27 @@ func (sp *ServiceProvider) storeWithClock(ctx context.Context, store ReplayStore
 	case nil:
 		return noReplayStore{}
 	case defaultReplayStore:
-		store.clock = sp.Config.GetClock(ctx)
-
-		return store
+		return store.withClock(sp.Config.GetClock(ctx))
 	default:
 		return store
 	}
 }
 
-// defaultReplayStore is the MemoryReplayStore of a provider that has no ReplayStore, with the Clock of the provider. A
-// store whose clock is ahead of that of the provider would forget the ID of a message that the provider still accepts.
+// defaultReplayStore is the MemoryReplayStore of a provider that has no ReplayStore, which the provider uses with its
+// own Clock. A store whose clock is ahead of that of the provider would forget the ID of a message that the provider
+// still accepts.
 type defaultReplayStore struct {
 	store *MemoryReplayStore
-	clock Clock
 }
 
-// Consume implements ReplayStore.
-func (s defaultReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.store.consume(memoryReplayShare{}, key, expires, clockTime(s.clock))
+// withClock returns the store with the clock of the provider.
+func (s defaultReplayStore) withClock(clock Clock) ReplayStore {
+	return s.store.WithClock(clock)
 }
 
-// ConsumeForPrincipal implements PrincipalReplayStore.
-func (s defaultReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
-	return s.store.consume(s.store.principalShare(principal), key, expires, clockTime(s.clock))
-}
-
-// ConsumeForServiceProvider implements ServiceProviderReplayStore.
-func (s defaultReplayStore) ConsumeForServiceProvider(_ context.Context, serviceProvider, key string, expires time.Time) error {
-	return s.store.consume(s.store.serviceProviderShare(serviceProvider), key, expires, clockTime(s.clock))
+// Consume implements ReplayStore, with the clock of the store, for a caller that isn't a provider.
+func (s defaultReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {
+	return s.store.Consume(ctx, key, expires)
 }
 
 // loadDefaultStore returns the store at p, the field of a provider that holds the store it makes when none is set,
@@ -224,7 +217,7 @@ func (idp *IdentityProvider) serviceProviderReplayStore(ctx context.Context, ent
 	store := idp.replayStore(ctx)
 
 	if limited, ok := store.(ServiceProviderReplayStore); ok {
-		return serviceProviderReplayStore{store: limited, serviceProvider: replayKey(replayServiceProviderPrefix, idp.entityID(ctx), entityID)}
+		return serviceProviderReplayStore{store: limited, serviceProvider: replayKey(replayKindServiceProvider, idp.entityID(ctx), entityID)}
 	}
 
 	return store
@@ -281,7 +274,7 @@ func (idp *IdentityProvider) replayPrincipal(ctx context.Context, session *Sessi
 		{"ID", session.ID},
 	} {
 		if identifier.value != "" {
-			return replayKey(replayPrincipalPrefix, idp.entityID(ctx), identifier.name, identifier.value)
+			return replayKey(replayKindPrincipal, idp.entityID(ctx), identifier.name, identifier.value)
 		}
 	}
 
@@ -294,13 +287,13 @@ func (idp *IdentityProvider) replayPrincipal(ctx context.Context, session *Sessi
 // The message was found to be valid at an earlier time than the store looks for its key, and the store may have
 // forgotten the key in between. So the clock is read again once the store has answered, and a message whose key has
 // expired by then is refused with ErrRequestNotCurrent, as it isn't known whether it was used before.
-func consumeMessage(ctx context.Context, store ReplayStore, clock Clock, skew clockSkew, kind, recipient, issuer, id string, expires time.Time) error {
+func consumeMessage(ctx context.Context, store ReplayStore, clock Clock, skew timeutil.Skew, kind, recipient, issuer, id string, expires time.Time) error {
 	expires = expires.Add(2 * time.Duration(skew))
 
 	err := store.Consume(ctx, replayKey(kind, recipient, issuer, id), expires)
 
 	switch {
-	case err == nil && !clockTime(clock).Before(expires):
+	case err == nil && !timeutil.Now(clock).Before(expires):
 		return ErrRequestNotCurrent.WithDebugf("%s %s of %s expired before it was checked for a replay", kind, id, issuer)
 	case err == nil:
 		return nil
@@ -401,20 +394,51 @@ func NewMemoryReplayStore(capacity int) *MemoryReplayStore {
 // Consume implements ReplayStore. The context is not used, as nothing here blocks. A key which has already
 // expired is not recorded.
 func (s *MemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.consume(memoryReplayShare{}, key, expires, clockTime(s.Clock))
+	return s.consume(memoryReplayShare{}, key, expires, timeutil.Now(s.Clock))
 }
 
 // ConsumeForPrincipal implements PrincipalReplayStore. It is Consume, but returns ErrReplayPrincipalLimit once the store
 // holds PrincipalLimit keys for principal, until one of them expires.
 func (s *MemoryReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
-	return s.consume(s.principalShare(principal), key, expires, clockTime(s.Clock))
+	return s.consume(s.principalShare(principal), key, expires, timeutil.Now(s.Clock))
 }
 
 // ConsumeForServiceProvider implements ServiceProviderReplayStore. It is Consume, but returns
 // ErrReplayServiceProviderLimit once the store holds ServiceProviderLimit keys for serviceProvider, until one of them
 // expires.
 func (s *MemoryReplayStore) ConsumeForServiceProvider(_ context.Context, serviceProvider, key string, expires time.Time) error {
-	return s.consume(s.serviceProviderShare(serviceProvider), key, expires, clockTime(s.Clock))
+	return s.consume(s.serviceProviderShare(serviceProvider), key, expires, timeutil.Now(s.Clock))
+}
+
+// WithClock returns a ReplayStore that records what it consumes in s, within the same limits, and takes the time from
+// clock instead of from the Clock of s. It is how a provider that makes its own MemoryReplayStore uses it with the Clock
+// of its configuration. It implements PrincipalReplayStore and ServiceProviderReplayStore as s does.
+//
+// Every clock that s is used with must have the same time. They share the keys, and s forgets a key once any of them is
+// past its expires, so a provider whose clock is behind would accept a message again that it had recorded.
+func (s *MemoryReplayStore) WithClock(clock Clock) ReplayStore {
+	return clockedMemoryReplayStore{store: s, clock: clock}
+}
+
+// clockedMemoryReplayStore is a MemoryReplayStore with another clock, as WithClock describes.
+type clockedMemoryReplayStore struct {
+	store *MemoryReplayStore
+	clock Clock
+}
+
+// Consume implements ReplayStore.
+func (s clockedMemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
+	return s.store.consume(memoryReplayShare{}, key, expires, timeutil.Now(s.clock))
+}
+
+// ConsumeForPrincipal implements PrincipalReplayStore.
+func (s clockedMemoryReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
+	return s.store.consume(s.store.principalShare(principal), key, expires, timeutil.Now(s.clock))
+}
+
+// ConsumeForServiceProvider implements ServiceProviderReplayStore.
+func (s clockedMemoryReplayStore) ConsumeForServiceProvider(_ context.Context, serviceProvider, key string, expires time.Time) error {
+	return s.store.consume(s.store.serviceProviderShare(serviceProvider), key, expires, timeutil.Now(s.clock))
 }
 
 // principalShare returns the share of principal, whose limit is PrincipalLimit, or
@@ -489,6 +513,11 @@ func (s *MemoryReplayStore) release(entry memoryReplayEntry) {
 	if s.shares[entry.owner]--; s.shares[entry.owner] == 0 {
 		delete(s.shares, entry.owner)
 	}
+}
+
+// Capacity returns the most keys that the store holds, which NewMemoryReplayStore was given.
+func (s *MemoryReplayStore) Capacity() int {
+	return s.capacity
 }
 
 // Len returns the number of keys that the store holds, which may include keys that have expired since the last

@@ -92,7 +92,7 @@ type ServiceProviderMetadataQueryOptions struct {
 // It is safe for concurrent use, and has nothing to close.
 type ServiceProviderMetadataQuery struct {
 	// resolver has the settings, and loads the metadata of each entity as it does that of a source.
-	resolver *ServiceProviderMetadataResolver
+	resolver *metadataLoader
 
 	source      MetadataSource
 	filter      func(metadata *EntityDescriptor) bool
@@ -113,7 +113,7 @@ type ServiceProviderMetadataQuery struct {
 // metadataQueryEntry is an entity ID that was looked up.
 type metadataQueryEntry struct {
 	entityID string
-	source   *metadataSource
+	source   *metadataLoaderSource
 
 	// list is the list that element is in.
 	list    *list.List
@@ -162,7 +162,7 @@ func NewServiceProviderMetadataQuery(opts ServiceProviderMetadataQueryOptions) (
 		opts.MaxRequests = DefaultMetadataQueryMaxRequests
 	}
 
-	resolver, err := NewServiceProviderMetadataResolver(ServiceProviderMetadataResolverOptions{
+	resolver, err := newMetadataLoader(metadataLoaderOptions{
 		Sources: []MetadataSource{{
 			URL:                    opts.URL,
 			Verifier:               opts.Verifier,
@@ -296,7 +296,7 @@ func (q *ServiceProviderMetadataQuery) lookup(ctx context.Context, entityID stri
 
 		entry = &metadataQueryEntry{
 			entityID: entityID,
-			source:   &metadataSource{MetadataSource: source, name: redactedURL(source.URL), skew: q.resolver.skew},
+			source:   &metadataLoaderSource{MetadataSource: source, name: redactedURL(source.URL), skew: q.resolver.skew},
 		}
 		q.entries[entityID] = entry
 	}
@@ -320,7 +320,7 @@ func (q *ServiceProviderMetadataQuery) lookup(ctx context.Context, entityID stri
 
 // expired reports whether the entry has metadata that has expired.
 func (q *ServiceProviderMetadataQuery) expired(entry *metadataQueryEntry, now time.Time) bool {
-	return entry.metadata != nil && q.resolver.skew.expiredAt(entry.validUntil, now)
+	return entry.metadata != nil && q.resolver.skew.ExpiredAt(entry.validUntil, now)
 }
 
 // use moves the entry to the front of the list it belongs in, and forgets the last one of that list if there are too many.
@@ -416,7 +416,7 @@ func (q *ServiceProviderMetadataQuery) fetch(ctx context.Context, entry *metadat
 
 	source := entry.source
 
-	err := q.resolver.refresh(ctx, source)
+	err := q.resolver.refreshSource(ctx, source)
 	if errors.Is(err, errMetadataNotFound) {
 		source.snapshot.Store(nil)
 

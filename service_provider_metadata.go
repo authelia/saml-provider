@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // expiredMetadataError is the error of a service provider whose metadata has expired. It wraps
@@ -41,14 +42,14 @@ func (idp *IdentityProvider) CurrentMetadata(ctx context.Context, metadata *Enti
 		return nil
 	}
 
-	if idp.clockSkew(ctx).expiredAt(metadata.ValidUntil.Time, now) {
+	if idp.clockSkew(ctx).ExpiredAt(metadata.ValidUntil.Time, now) {
 		return nil
 	}
 
 	current := *metadata
 
 	current.SPSSODescriptors = slices.DeleteFunc(slices.Clone(metadata.SPSSODescriptors), func(descriptor SPSSODescriptor) bool {
-		return idp.clockSkew(ctx).expiredAt(descriptor.ValidUntil.Time, now)
+		return idp.clockSkew(ctx).ExpiredAt(descriptor.ValidUntil.Time, now)
 	})
 	if len(current.SPSSODescriptors) == 0 {
 		return nil
@@ -112,10 +113,7 @@ func (idp *IdentityProvider) registeredMetadata(ctx context.Context, entityID st
 	}
 
 	// The metadata belongs to the application, which may share it, so the registration is set on a copy.
-	carrier := *metadata
-	carrier.registration = registered
-
-	return &carrier, nil
+	return metadata.WithRegistration(registered), nil
 }
 
 // ParseServiceProviderMetadata parses the metadata of a service provider. If data is a group of
@@ -150,14 +148,14 @@ func ParseServiceProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
 	}
 
 	switch root.XMLName {
-	case xml.Name{Space: metadataNamespace, Local: "EntityDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntityDescriptor"}:
 		metadata := &EntityDescriptor{}
 		if err := xml.Unmarshal(data, metadata); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
 		}
 
 		return []*EntityDescriptor{metadata}, nil
-	case xml.Name{Space: metadataNamespace, Local: "EntitiesDescriptor"}:
+	case xml.Name{Space: xmlutil.MetadataNamespace, Local: "EntitiesDescriptor"}:
 		group := &EntitiesDescriptor{}
 		if err := xml.Unmarshal(data, group); err != nil { //nolint:gosec // G709: as above.
 			return nil, err
@@ -226,7 +224,7 @@ func inheritEntityAttributes(extensions *Extensions, inherited []Attribute) *Ext
 	}
 
 	for _, attribute := range inherited {
-		attributes = append(attributes, attribute.clone())
+		attributes = append(attributes, attribute.Clone())
 	}
 
 	result.EntityAttributes = &EntityAttributes{Attributes: attributes}

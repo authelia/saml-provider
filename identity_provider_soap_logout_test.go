@@ -21,6 +21,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestServeSOAPLogoutSuccess(t *testing.T) {
@@ -119,7 +122,7 @@ func TestServeSOAPLogoutRejects(t *testing.T) {
 			name: "expired",
 			request: func(t *testing.T, test *IdentityProviderTest) (*http.Request, string) {
 				return soapLogoutRequest(t, &test.SP, func(request *LogoutRequest) {
-					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+					request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 				})
 			},
 			top: StatusRequester, second: StatusRequestDenied,
@@ -432,7 +435,7 @@ func soapLogoutRequestElement(t *testing.T, sp *ServiceProvider, mutate func(*Lo
 func soapLogoutEnvelope(t *testing.T, message *etree.Element) []byte {
 	t.Helper()
 
-	doc, envelope := newSOAPEnvelope()
+	doc, envelope := xmlutil.NewSOAPEnvelope()
 	envelope.CreateElement("soapenv:Body").AddChild(message)
 
 	buf, err := doc.WriteToBytes()
@@ -473,7 +476,7 @@ func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *LogoutRespo
 	var body *etree.Element
 
 	for _, child := range envelope.ChildElements() {
-		if child.Tag == "Body" && child.NamespaceURI() == soapEnvelopeNS {
+		if child.Tag == "Body" && child.NamespaceURI() == xmlutil.SOAPEnvelopeNS {
 			body = child
 		}
 	}
@@ -484,7 +487,7 @@ func soapLogoutResponse(t *testing.T, w *httptest.ResponseRecorder) *LogoutRespo
 	message := detachSOAPBodyChild(body.ChildElements()[0])
 	assert.Equal(t, message.Tag, "LogoutResponse")
 
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	response := &LogoutResponse{}
@@ -549,7 +552,7 @@ func soapLogoutServiceProviderB(t *testing.T, test *IdentityProviderTest) *Servi
 func soapLogoutInheritedNamespaces(t *testing.T, el *etree.Element) *http.Request {
 	t.Helper()
 
-	doc, envelope := newSOAPEnvelope()
+	doc, envelope := xmlutil.NewSOAPEnvelope()
 
 	for _, prefix := range []string{"samlp", "saml"} {
 		attr := el.SelectAttr("xmlns:" + prefix)

@@ -28,6 +28,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestManageNameIDNewID(t *testing.T) {
@@ -162,7 +165,7 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 		},
 		"holds a NewID with a processing instruction": func(t *testing.T, test *IdentityProviderTest) *etree.Element {
 			plaintext := etree.NewElement("samlp:NewID")
-			plaintext.CreateAttr("xmlns:samlp", samlProtocolNS)
+			plaintext.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 			plaintext.CreateText("sp-alias")
 			plaintext.CreateProcInst("x", "y")
 			plaintext.CreateText("-other")
@@ -171,7 +174,7 @@ func TestManageNameIDNewEncryptedIDRefused(t *testing.T) {
 			require.NoError(t, err)
 
 			el.Space = "samlp"
-			el.CreateAttr("xmlns:samlp", samlProtocolNS)
+			el.CreateAttr("xmlns:samlp", xmlutil.SAMLProtocolNS)
 
 			return el
 		},
@@ -495,13 +498,13 @@ func TestManageNameIDRequestStatus(t *testing.T) {
 		},
 		"expired": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - defaultMaxClockSkew)}
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(-DefaultMaxIssueDelay - timeutil.DefaultMaxClockSkew)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
 		"issued in the future": {
 			options: manageNameIDOptions{mutate: func(request *ManageNameIDRequest) {
-				request.IssueInstant = RelaxedTime{Time: testNow().Add(defaultMaxClockSkew + time.Minute)}
+				request.IssueInstant = RelaxedTime{Time: testNow().Add(timeutil.DefaultMaxClockSkew + time.Minute)}
 			}},
 			top: StatusRequester, second: StatusRequestDenied,
 		},
@@ -809,7 +812,7 @@ func TestManageNameIDRefusesReplay(t *testing.T) {
 		checkStatus(t, serve(older.Copy()).Status, StatusSuccess, "")
 		require.Equal(t, store.calls(), 1)
 		assert.True(t, strings.HasPrefix(store.keys[0], replayKindManageNameIDRequest+":"))
-		assert.True(t, store.expiries[0].Equal(testNow().Add(DefaultMaxIssueDelay+2*defaultMaxClockSkew)))
+		assert.True(t, store.expiries[0].Equal(testNow().Add(DefaultMaxIssueDelay+2*timeutil.DefaultMaxClockSkew)))
 
 		newer, _ := manageNameIDRequestElement(test, soapManageNameIDTestURL, newID("alias-two"))
 		checkStatus(t, serve(signTestElement(t, &test.SP, newer)).Status, StatusSuccess, "")
@@ -1106,9 +1109,9 @@ func nameIDTestSOAPMessage(t *testing.T, w *httptest.ResponseRecorder, tag strin
 
 	message := detachSOAPBodyChild(body.ChildElements()[0])
 	require.Equal(t, message.Tag, tag)
-	require.Equal(t, message.NamespaceURI(), samlProtocolNS)
+	require.Equal(t, message.NamespaceURI(), xmlutil.SAMLProtocolNS)
 
-	verified, err := verifyEnvelopedSignature(message, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(message, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 
 	return verified
@@ -1139,7 +1142,7 @@ func frontChannelManageNameIDResult(t *testing.T, w *httptest.ResponseRecorder, 
 		location, err := url.Parse(w.Header().Get("Location"))
 		require.NoError(t, err)
 
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLResponse", certificateVerificationKeys(certificates), anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLResponse", sigverify.CertificateKeys(certificates), anySignaturePolicy))
 
 		compressed, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLResponse"))
 		require.NoError(t, err)
@@ -1172,7 +1175,7 @@ func frontChannelManageNameIDResult(t *testing.T, w *httptest.ResponseRecorder, 
 		doc := etree.NewDocument()
 		require.NoError(t, doc.ReadFromBytes(buf))
 
-		verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
+		verified, err := sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys(certificates), anySignaturePolicy)
 		require.NoError(t, err)
 
 		result.Response = &ManageNameIDResponse{}
@@ -1207,7 +1210,7 @@ func checkStatus(t *testing.T, status Status, top, second string) {
 func idpEncrypter(t *testing.T, test *IdentityProviderTest) *elementEncrypter {
 	t.Helper()
 
-	encrypter, err := test.SP.idpElementEncrypter(context.Background())
+	encrypter, err := spIDPElementEncrypter(context.Background(), &test.SP)
 	require.NoError(t, err)
 
 	return encrypter
@@ -1232,7 +1235,7 @@ func smuggledIssueInstant(t *testing.T, el *etree.Element) []byte {
 	require.NoError(t, err)
 
 	end := bytes.IndexByte(body, '>')
-	now := testNow().UTC().Format(timeFormat)
+	now := testNow().UTC().Format(timeutil.TimeFormat)
 
 	return append(append(append([]byte{}, body[:end]...), []byte(` xmlns:IssueInstant="`+now+`"`)...), body[end:]...)
 }

@@ -38,7 +38,10 @@ import (
 	"authelia.com/provider/saml/internal/base64binary"
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -486,7 +489,7 @@ func (e DefaultAuthnContextEnforcer) requestedReferences(requested *RequestedAut
 	case len(requested.AuthnContextDeclRefs) != 0:
 		asserted, wanted = strings.TrimSpace(session.AuthnContextDeclRef), requested.AuthnContextDeclRefs
 	default:
-		asserted, wanted = sessionAuthnContextClassRef(session), requested.AuthnContextClassRefs
+		asserted, wanted = session.AuthnContextClass(), requested.AuthnContextClassRefs
 	}
 
 	if asserted == "" {
@@ -496,11 +499,12 @@ func (e DefaultAuthnContextEnforcer) requestedReferences(requested *RequestedAut
 	return asserted, wanted, nil
 }
 
-// sessionAuthnContextClassRef returns the authentication context class of session. That is
-// PasswordProtectedTransport when it sets neither a class nor a declaration reference, and empty when it
-// sets only a declaration reference. A class or declaration reference that is blank is absent.
-func sessionAuthnContextClassRef(session *Session) string {
-	class, declRef := strings.TrimSpace(session.AuthnContextClassRef), strings.TrimSpace(session.AuthnContextDeclRef)
+// AuthnContextClass returns the authentication context class that is stated for the session, which an
+// AuthnContextEnforcer compares with the classes that a request lists. That is PasswordProtectedTransport when the
+// session sets neither a class nor a declaration reference, and empty when it sets only a declaration reference. A class
+// or declaration reference that is blank is absent.
+func (s *Session) AuthnContextClass() string {
+	class, declRef := strings.TrimSpace(s.AuthnContextClassRef), strings.TrimSpace(s.AuthnContextDeclRef)
 	if class != "" || declRef != "" {
 		return class
 	}
@@ -514,7 +518,7 @@ func sessionAuthnContextClassRef(session *Session) string {
 func sessionAuthnContext(session *Session) AuthnContext {
 	var authn AuthnContext
 
-	if class := sessionAuthnContextClassRef(session); class != "" {
+	if class := session.AuthnContextClass(); class != "" {
 		authn.AuthnContextClassRef = &AuthnContextClassRef{Value: class}
 	}
 
@@ -715,14 +719,14 @@ func isLoopbackHost(host string) bool {
 	return err == nil && addr.Unmap().IsLoopback()
 }
 
-// clockSkew returns the clock skew that MaxClockSkew allows.
-func (idp *IdentityProvider) clockSkew(ctx context.Context) clockSkew {
-	return newClockSkew(idp.Config.GetMaxClockSkew(ctx))
+// ClockSkew returns the clock skew that MaxClockSkew allows.
+func (idp *IdentityProvider) clockSkew(ctx context.Context) timeutil.Skew {
+	return timeutil.NewSkew(idp.Config.GetMaxClockSkew(ctx))
 }
 
 // now returns the time of the Clock.
 func (idp *IdentityProvider) now(ctx context.Context) time.Time {
-	return clockTime(idp.Config.GetClock(ctx))
+	return timeutil.Now(idp.Config.GetClock(ctx))
 }
 
 // maxIssueDelay returns MaxIssueDelay, or DefaultMaxIssueDelay if it is not set.
@@ -1852,10 +1856,10 @@ func readRedirectRequest(rawQuery string) (buf []byte, relayState, signedQuery s
 // readRedirectMessage returns the decoded message of the parameter and the RelayState from the query string of the
 // HTTP-Redirect binding, and the query string itself if it carries a signature.
 func readRedirectMessage(rawQuery, parameter string) (buf []byte, relayState, signedQuery string, err error) {
-	// The parameters are split as verifyRedirectSignature splits them, so that what is used is what is signed.
+	// The parameters are split as sigverify.VerifyRedirect splits them, so that what is used is what is signed.
 	// url.ParseQuery drops a pair with a semicolon, which a URL may have unencoded, and with it a RelayState that must be
 	// returned exactly (SAMLBind §3.1.1).
-	parameters, err := redirectParameters(rawQuery)
+	parameters, err := sigverify.RedirectParameters(rawQuery)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -2054,7 +2058,7 @@ func (req *IdpAuthnRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).CheckIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxAuthnRequestAge(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
@@ -2258,7 +2262,7 @@ func (req *IdpAuthnRequest) useRequestedACSEndpoint(bindings []string, index, lo
 
 	if index != "" {
 		var err error
-		if number, err = parseUnsignedShort(index); err != nil {
+		if number, err = xmlutil.ParseUnsignedShort(index); err != nil {
 			return fmt.Errorf("the AssertionConsumerServiceIndex %q is not an unsigned short: %w", index, os.ErrNotExist)
 		}
 	}
@@ -2373,8 +2377,8 @@ func (DefaultSubjectEnforcer) EnforceSubject(ctx context.Context, req *IdpAuthnR
 	resolved := *requested
 	resolved.Format = asserted.Format
 
-	implied := resolved.withoutImpliedQualifiers(identityProvider, serviceProvider)
-	stated := asserted.withoutImpliedQualifiers(identityProvider, serviceProvider)
+	implied := nameIDWithoutImpliedQualifiers(resolved, identityProvider, serviceProvider)
+	stated := nameIDWithoutImpliedQualifiers(*asserted, identityProvider, serviceProvider)
 
 	for _, qualifier := range []struct{ name, named, requested, asserted string }{
 		{"NameQualifier", requested.NameQualifier, implied.NameQualifier, stated.NameQualifier},
@@ -2596,7 +2600,7 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *IdpAuthnReq
 					Audiences: audiences,
 				},
 			},
-			ProxyRestriction: issuance.ProxyRestriction.clone(),
+			ProxyRestriction: cloneProxyRestriction(issuance.ProxyRestriction),
 			OneTimeUse:       oneTimeUse(issuance),
 		},
 		AuthnStatements: []AuthnStatement{
@@ -2679,7 +2683,7 @@ func sessionAttributes(session *Session) []Attribute {
 
 	// The policy may change its candidates, so it gets copies of the custom attributes of the session.
 	for _, attribute := range session.CustomAttributes {
-		attributes = append(attributes, attribute.clone())
+		attributes = append(attributes, attribute.Clone())
 	}
 
 	if len(session.Groups) != 0 {
@@ -2840,7 +2844,7 @@ func narrowAttribute(wanted []Attribute, candidate Attribute) (Attribute, bool) 
 
 	attribute.Values = nil
 	for _, value := range candidate.Values {
-		if slices.ContainsFunc(values, value.equal) {
+		if slices.ContainsFunc(values, func(other AttributeValue) bool { return attributeValuesEqual(value, other) }) {
 			attribute.Values = append(attribute.Values, value)
 		}
 	}
@@ -2848,10 +2852,10 @@ func narrowAttribute(wanted []Attribute, candidate Attribute) (Attribute, bool) 
 	return attribute, len(attribute.Values) != 0
 }
 
-// equal returns true if a and b are the same value. A NameID value is compared by its content and
+// attributeValuesEqual returns true if a and b are the same value. A NameID value is compared by its content and
 // qualifiers, since the text of its AttributeValue is only the whitespace around the NameID. A null value only
 // equals another.
-func (a AttributeValue) equal(b AttributeValue) bool {
+func attributeValuesEqual(a AttributeValue, b AttributeValue) bool {
 	if a.Nil || b.Nil {
 		return a.Nil && b.Nil
 	}
@@ -2863,8 +2867,9 @@ func (a AttributeValue) equal(b AttributeValue) bool {
 	return a.Value == b.Value
 }
 
-// clone returns a copy of a which shares none of its values.
-func (a Attribute) clone() Attribute {
+// Clone returns a copy of a which shares none of its values with it, for one that is given the attribute of another,
+// such as an entity that inherits the attributes of its group, and may change it.
+func (a Attribute) Clone() Attribute {
 	a.Attrs = slices.Clone(a.Attrs)
 
 	a.Values = slices.Clone(a.Values)
@@ -3208,7 +3213,7 @@ func (req *IdpAuthnRequest) sentAssertion(resolveEncrypter func() (*elementEncry
 		for i := range statement.Attributes {
 			attribute := &statement.Attributes[i]
 
-			if !policy.EncryptAttribute(requestContext(req.HTTPRequest), req, attribute.clone()) {
+			if !policy.EncryptAttribute(requestContext(req.HTTPRequest), req, attribute.Clone()) {
 				out.Attributes = append(out.Attributes, *attribute)
 
 				continue
@@ -3438,7 +3443,7 @@ func (req *IdpAuthnRequest) selectSPEncryptionKey(issuance Issuance) (*KeyDescri
 			}
 
 			if algorithm, encapsulates := xmlenc.MLKEMAlgorithm(key.PublicKey); encapsulates {
-				if issuance.allowsKeyEncapsulation(algorithm) && req.allowsKeyEncapsulation(algorithm) {
+				if encryptionChoiceOf(issuance).allowsKeyEncapsulation(algorithm) && req.allowsKeyEncapsulation(algorithm) {
 					return keyDescriptor, key, nil
 				}
 
@@ -3526,7 +3531,7 @@ func keyDescriptorEncryptionKey(keyDescriptor *KeyDescriptor) (key ServiceProvid
 		return ServiceProviderEncryptionKey{PublicKey: public}, true, nil
 	}
 
-	public, err := keyDescriptor.KeyInfo.mlkemKeyValue()
+	public, err := mlkemKeyValueOf(keyDescriptor.KeyInfo)
 
 	return ServiceProviderEncryptionKey{PublicKey: public}, public != nil, err
 }
@@ -3871,7 +3876,7 @@ func (req *IdpAuthnRequest) signResponse(response *Response, assertionEl *etree.
 		return nil, err
 	}
 
-	response.Extensions = issuance.ResponseExtensions.clone()
+	response.Extensions = cloneProtocolExtensions(issuance.ResponseExtensions)
 
 	responseEl, err := response.Element()
 	if err != nil {

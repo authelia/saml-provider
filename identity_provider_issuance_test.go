@@ -23,6 +23,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -301,7 +304,7 @@ func TestIssuanceAssertionLifetime(t *testing.T) {
 	confirmation := req.Assertion.Subject.SubjectConfirmations[0].SubjectConfirmationData
 	assert.True(t, req.Assertion.Conditions.NotOnOrAfter.Equal(testNow().Add(10*time.Minute)))
 	assert.True(t, confirmation.NotOnOrAfter.Equal(testNow().Add(10*time.Minute)))
-	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-defaultMaxClockSkew)))
+	assert.True(t, req.Assertion.Conditions.NotBefore.Equal(testNow().Add(-timeutil.DefaultMaxClockSkew)))
 
 	test.Config().IssuancePolicy = DefaultIssuancePolicy{ServiceProviders: map[string]ServiceProviderIssuance{
 		"https://other.example.com/metadata": {AssertionLifetime: 10 * time.Minute},
@@ -426,7 +429,7 @@ func TestIssuanceArtifactResponse(t *testing.T) {
 	assert.Equal(t, signatureMethod, dsig.RSASHA1SignatureMethod)
 	assert.Equal(t, digestMethod, issuanceSHA1Digest)
 
-	responseEl, err := findChild(artifactResponseEl, samlProtocolNS, "Response")
+	responseEl, err := findChild(artifactResponseEl, xmlutil.SAMLProtocolNS, "Response")
 	require.NoError(t, err)
 	require.NotNil(t, responseEl)
 
@@ -486,7 +489,7 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	issuanceMetadata(f.test, issuanceWantAssertionsSigned(nil))
 	issuanceFor(f.test, ServiceProviderIssuance{Sign: SignResponse, SignatureMethod: dsig.RSASHA1SignatureMethod, DigestMethod: dsig.SHA1DigestMethod})
 
-	spConfig(sp).SignatureMethods, spConfig(sp).DigestMethods = supportedSignatureMethods, supportedDigestMethods
+	spConfig(sp).SignatureMethods, spConfig(sp).DigestMethods = sigverify.SupportedSignatureMethods, sigverify.SupportedDigestMethods
 
 	issued := e.sso(t)
 
@@ -519,7 +522,7 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	assert.Equal(t, signatureMethod, dsig.RSASHA1SignatureMethod)
 	assert.Equal(t, digestMethod, issuanceSHA1Digest)
 
-	require.NoError(t, sp.validateSignature(context.Background(), message))
+	require.NoError(t, spValidateSignature(context.Background(), sp, message))
 }
 
 func TestIssuanceLogoutRequestSignatureMethod(t *testing.T) {
@@ -593,7 +596,7 @@ func issuanceTestIDP(t *testing.T) *IdentityProviderTest {
 
 	RandReader, xmlenc.RandReader = rand.Reader, rand.Reader
 
-	spConfig(&test.SP).SignatureMethods, spConfig(&test.SP).DigestMethods = supportedSignatureMethods, supportedDigestMethods
+	spConfig(&test.SP).SignatureMethods, spConfig(&test.SP).DigestMethods = sigverify.SupportedSignatureMethods, sigverify.SupportedDigestMethods
 
 	return test
 }
@@ -667,7 +670,7 @@ func issuanceSignatures(t *testing.T, sp *ServiceProvider, responseEl *etree.Ele
 
 		encrypted = true
 
-		assertionEl, err = sp.decryptElement(context.Background(), encryptedEl)
+		assertionEl, err = spDecryptElement(context.Background(), sp, encryptedEl)
 		require.NoError(t, err)
 	}
 

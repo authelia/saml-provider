@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -111,8 +112,8 @@ func TestSPRecordsAssertionUntilItExpires(t *testing.T) {
 		"sooner NotOnOrAfter":  {skew: time.Minute, notAfter: 30 * time.Second, remaining: 30*time.Second + 2*time.Minute},
 		"later NotOnOrAfter":   {skew: time.Minute, notAfter: 24 * time.Hour, remaining: DefaultMaxIssueDelay + 2*time.Minute},
 		"no clock skew":        {skew: -1, notAfter: 30 * time.Second, remaining: 30 * time.Second},
-		"default clock skew":   {notAfter: 30 * time.Second, remaining: 30*time.Second + 2*defaultMaxClockSkew},
-		"NotOnOrAfter in past": {notAfter: -time.Second, remaining: -time.Second + 2*defaultMaxClockSkew},
+		"default clock skew":   {notAfter: 30 * time.Second, remaining: 30*time.Second + 2*timeutil.DefaultMaxClockSkew},
+		"NotOnOrAfter in past": {notAfter: -time.Second, remaining: -time.Second + 2*timeutil.DefaultMaxClockSkew},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
@@ -145,7 +146,7 @@ func TestSPRefusesReplayWhenRecordExpiresDuringParse(t *testing.T) {
 		skew    time.Duration
 	}{
 		"no clock skew":      {setting: -1},
-		"default clock skew": {skew: defaultMaxClockSkew},
+		"default clock skew": {skew: timeutil.DefaultMaxClockSkew},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSPReplayFixture(t)
@@ -241,7 +242,7 @@ func TestSPRefusesAssertionWithoutID(t *testing.T) {
 	_, assertion := clockSkewAssertion(testNow())
 	assertion.ID = ""
 
-	assert.EqualError(t, f.sp.checkReplay(context.Background(), assertion), "the assertion has no ID")
+	assert.EqualError(t, spCheckReplay(context.Background(), f.sp, assertion), "the assertion has no ID")
 	assert.Equal(t, 0, store.calls())
 }
 
@@ -289,8 +290,8 @@ func TestSPConcurrentFirstUseSharesDefaultReplayStore(t *testing.T) {
 
 				<-start
 
-				if current, err := sp.withCurrentIDPMetadata(context.Background()); err == nil {
-					stores[i] = current.replayStore(context.Background())
+				if store, err := spCurrentReplayStore(context.Background(), sp); err == nil {
+					stores[i] = store
 				}
 			}()
 		}

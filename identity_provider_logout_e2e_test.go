@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/xmlenc"
 )
@@ -318,7 +319,7 @@ func TestServeSLOWithoutPropagationInterfacesUnchanged(t *testing.T) {
 func TestServeSLOResponseUnknownState(t *testing.T) {
 	f := newPropagationFixture(t)
 
-	u, err := f.a.makeRedirectLogoutResponse(context.Background(), "id-unknown", "unknown-state")
+	u, err := spRedirectLogoutResponse(context.Background(), f.a, "id-unknown", "unknown-state")
 	require.NoError(t, err)
 
 	w := serveSLO(f.test, httptest.NewRequest(http.MethodGet, u.String(), nil))
@@ -770,7 +771,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 
 	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, spConfig(sp).SloURL.String())
 
-	certificates, err := sp.getIDPSigningCerts(context.Background())
+	certificates, err := spIDPSigningCerts(context.Background(), sp)
 	require.NoError(t, err)
 
 	encoded, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))
@@ -779,7 +780,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 	var request LogoutRequest
 
 	if location.Query().Has("SigAlg") {
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys(certificates), anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLRequest", sigverify.CertificateKeys(certificates), anySignaturePolicy))
 
 		buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(encoded)))
 		require.NoError(t, err)
@@ -787,7 +788,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 	} else {
 		doc := etree.NewDocument()
 		require.NoError(t, doc.ReadFromBytes(encoded))
-		verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
+		verified, err := sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys(certificates), anySignaturePolicy)
 		require.NoError(t, err)
 		require.NoError(t, unmarshalElement(verified, &request))
 	}
@@ -803,7 +804,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 	var u *url.URL
 
 	if code.Value == StatusSuccess && code.StatusCode == nil {
-		u, err = sp.makeRedirectLogoutResponse(context.Background(), request.ID, relayState)
+		u, err = spRedirectLogoutResponse(context.Background(), sp, request.ID, relayState)
 		require.NoError(t, err)
 	} else {
 		response, err := sp.MakeLogoutResponse(context.Background(), sp.GetSLOBindingLocation(context.Background(), HTTPRedirectBinding), request.ID)

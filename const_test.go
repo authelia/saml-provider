@@ -30,8 +30,11 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/testcert"
+	"authelia.com/provider/saml/internal/timeutil"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 const encryptedElementRecipient = "https://sp.example.com/saml2/metadata"
@@ -449,7 +452,7 @@ var issueInstantBounds = []struct {
 }
 
 var clockSkewSettings = map[string]struct{ setting, skew time.Duration }{
-	"default":      {0, defaultMaxClockSkew},
+	"default":      {0, timeutil.DefaultMaxClockSkew},
 	"none":         {-1, 0},
 	"five minutes": {5 * time.Minute, 5 * time.Minute},
 }
@@ -1095,10 +1098,10 @@ var envelopedSignaturePaths = map[string]func(t *testing.T, configure func(*Iden
 	},
 }
 
-var anySignaturePolicy = &signaturePolicy{
-	signatureMethods: supportedSignatureMethods,
+var anySignaturePolicy = &sigverify.Policy{
+	SignatureMethods: sigverify.SupportedSignatureMethods,
 
-	ignoreCertificateValidityPeriod: true,
+	IgnoreCertificateValidityPeriod: true,
 }
 
 var (
@@ -1346,24 +1349,24 @@ const (
 
 var messagesToTheIDP = map[string]func(*ServiceProvider) (string, error){
 	"AuthnRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.makeRedirectAuthenticationRequest(context.Background(), "relay"))
+		return redirectString(spRedirectAuthenticationRequest(context.Background(), sp, "relay"))
 	},
 	"AuthnRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.makePostAuthenticationRequest(context.Background(), "relay")
+		form, err := spPostAuthenticationRequest(context.Background(), sp, "relay")
 		return string(form), err
 	},
 	"LogoutRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.makeRedirectLogoutRequest(context.Background(), "alice", "relay"))
+		return redirectString(spRedirectLogoutRequest(context.Background(), sp, "alice", "relay"))
 	},
 	"LogoutRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.makePostLogoutRequest(context.Background(), "alice", "relay")
+		form, err := spPostLogoutRequest(context.Background(), sp, "alice", "relay")
 		return string(form), err
 	},
 	"LogoutResponse on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.makeRedirectLogoutResponse(context.Background(), "id-request", "relay"))
+		return redirectString(spRedirectLogoutResponse(context.Background(), sp, "id-request", "relay"))
 	},
 	"LogoutResponse on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.makePostLogoutResponse(context.Background(), "id-request", "relay")
+		form, err := spPostLogoutResponse(context.Background(), sp, "id-request", "relay")
 		return string(form), err
 	},
 }
@@ -1498,12 +1501,12 @@ const (
 )
 
 var specNamespacePrefixes = map[string]string{
-	samlNamespace:                          "saml",
-	"urn:oasis:names:tc:SAML:2.0:protocol": "samlp",
-	metadataNamespace:                      "md",
-	xmldsigNamespace:                       "ds",
-	xsNamespace:                            "xs",
-	xsiNamespace:                           "xsi",
+	xmlutil.SAMLAssertionNamespace:                       "saml",
+	"urn:oasis:names:tc:SAML:2.0:protocol":               "samlp",
+	xmlutil.MetadataNamespace:                            "md",
+	xmlutil.XMLDSigNamespace:                             "ds",
+	xmlutil.XSNamespace:                                  "xs",
+	xmlutil.XSINamespace:                                 "xsi",
 	"urn:oasis:names:tc:SAML:2.0:profiles:attribute:DCE": "dce",
 	"urn:oasis:names:tc:SAML:metadata:X509:query":        "query",
 }

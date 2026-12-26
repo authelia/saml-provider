@@ -17,6 +17,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestIssuanceEncryptionIsNegotiatedByDefault(t *testing.T) {
@@ -301,7 +303,7 @@ func TestIssuanceEncryptionOfParts(t *testing.T) {
 	for _, encryptedAttribute := range encryptedAttributes {
 		assert.Equal(t, issuanceEncryptionOf(t, encryptedAttribute), issuanceLegacyEncrypted)
 
-		_, err = test.SP.decryptElement(context.Background(), reparse(t, encryptedAttribute))
+		_, err = spDecryptElement(context.Background(), &test.SP, reparse(t, encryptedAttribute))
 		assert.NoError(t, err)
 	}
 
@@ -322,7 +324,7 @@ func TestIssuanceEncryptionArtifact(t *testing.T) {
 		encryptedAssertion := envelope.FindElement("./Body/ArtifactResponse/Response/EncryptedAssertion")
 		assert.Equal(t, issuanceEncryptionOf(t, encryptedAssertion), issuanceLegacyEncrypted)
 
-		_, err := test.SP.decryptElement(context.Background(), reparse(t, encryptedAssertion))
+		_, err := spDecryptElement(context.Background(), &test.SP, reparse(t, encryptedAssertion))
 		assert.NoError(t, err)
 	})
 
@@ -392,7 +394,7 @@ func TestIssuanceEncryptionLogoutRequest(t *testing.T) {
 	el := sentLogoutRequestElement(t, f.a, sentLogoutRequest(t, f.startLogout(t)))
 	assert.Nil(t, el.FindElement("./NameID"))
 
-	encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
+	encryptedID, err := xmlutil.FindOneChild(el, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 	require.NoError(t, err)
 	assert.Equal(t, issuanceEncryptionOf(t, encryptedID), issuanceLegacyEncrypted)
 
@@ -747,13 +749,13 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		assert.Equal(t, *nameID, *req.Assertion.Subject.NameID)
 
 		assert.NotNil(t, assertionEl.FindElement("./Signature"))
-		assert.NoError(t, test.SP.validateSignature(context.Background(), reparse(t, assertionEl)))
+		assert.NoError(t, spValidateSignature(context.Background(), &test.SP, reparse(t, assertionEl)))
 
 		tampered := reparse(t, assertionEl)
 		cipherValue := tampered.FindElement("./Subject/EncryptedID/EncryptedData/CipherData/CipherValue")
 		require.NotNil(t, cipherValue)
 		cipherValue.SetText("AAAA" + cipherValue.Text())
-		assert.NotNil(t, test.SP.validateSignature(context.Background(), tampered))
+		assert.NotNil(t, spValidateSignature(context.Background(), &test.SP, tampered))
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
@@ -782,11 +784,11 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		require.True(t, len(encryptedAttributes) > 0)
 
 		for _, encryptedAttribute := range encryptedAttributes {
-			_, err := test.SP.decryptElement(context.Background(), reparse(t, encryptedAttribute))
+			_, err := spDecryptElement(context.Background(), &test.SP, reparse(t, encryptedAttribute))
 			assert.NoError(t, err)
 		}
 
-		assert.NoError(t, test.SP.validateSignature(context.Background(), reparse(t, assertionEl)))
+		assert.NoError(t, spValidateSignature(context.Background(), &test.SP, reparse(t, assertionEl)))
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)

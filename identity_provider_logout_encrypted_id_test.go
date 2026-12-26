@@ -18,6 +18,9 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/sigverify"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestServeLogoutRequestWithEncryptedID(t *testing.T) {
@@ -324,7 +327,7 @@ func flipCipherValue(t *testing.T) func(*LogoutRequest) {
 func sentLogoutRequestElement(t *testing.T, sp *ServiceProvider, location *url.URL) *etree.Element {
 	t.Helper()
 
-	certificates, err := sp.getIDPSigningCerts(context.Background())
+	certificates, err := spIDPSigningCerts(context.Background(), sp)
 	require.NoError(t, err)
 
 	encoded, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))
@@ -333,7 +336,7 @@ func sentLogoutRequestElement(t *testing.T, sp *ServiceProvider, location *url.U
 	doc := etree.NewDocument()
 
 	if location.Query().Has("SigAlg") {
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLRequest", certificateVerificationKeys(certificates), anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLRequest", sigverify.CertificateKeys(certificates), anySignaturePolicy))
 
 		buf, err := io.ReadAll(flate.NewReader(bytes.NewReader(encoded)))
 		require.NoError(t, err)
@@ -344,7 +347,7 @@ func sentLogoutRequestElement(t *testing.T, sp *ServiceProvider, location *url.U
 
 	require.NoError(t, doc.ReadFromBytes(encoded))
 
-	verified, err := verifyEnvelopedSignature(doc.Root(), certificateVerificationKeys(certificates), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(doc.Root(), sigverify.CertificateKeys(certificates), anySignaturePolicy)
 	require.NoError(t, err)
 
 	return verified
@@ -356,7 +359,7 @@ func checkEncryptedLogoutRequest(t *testing.T, test *IdentityProviderTest, sp *S
 	assert.Nil(t, el.FindElement("./NameID"))
 	assert.False(t, strings.Contains(elementToString(el), "alice"))
 
-	encryptedID, err := findOneChild(el, samlAssertionNamespace, "EncryptedID")
+	encryptedID, err := xmlutil.FindOneChild(el, xmlutil.SAMLAssertionNamespace, "EncryptedID")
 	require.NoError(t, err)
 	assert.Equal(t, spConfig(sp).MetadataURL.String(), encryptedID.FindElement("./EncryptedData/KeyInfo/EncryptedKey").SelectAttrValue("Recipient", ""))
 	assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))

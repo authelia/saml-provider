@@ -23,7 +23,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xhtml"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestSPAnswersLogoutStartedByTheIdentityProvider(t *testing.T) {
@@ -305,7 +307,7 @@ func TestSPRefusesLogoutRequestWithoutOneKnownIdentifier(t *testing.T) {
 			}
 
 			for _, child := range added {
-				child.CreateAttr("xmlns:saml", samlAssertionNamespace)
+				child.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 				el.AddChild(child)
 			}
 
@@ -378,7 +380,7 @@ func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 				assert.True(t, strings.HasPrefix(w.Header().Get("Location"), location+"?"))
 			}
 
-			redirect, err := test.SP.makeRedirectLogoutResponse(context.Background(), "id-request", "")
+			redirect, err := spRedirectLogoutResponse(context.Background(), &test.SP, "id-request", "")
 			if tc.binding == HTTPRedirectBinding {
 				require.NoError(t, err)
 				assert.True(t, strings.HasPrefix(redirect.String(), location+"?"))
@@ -479,7 +481,7 @@ func TestSigningALogoutMessageAgainReplacesItsSignature(t *testing.T) {
 		root, err := rootElement([]byte(elementXML(t, el)))
 		require.NoError(t, err)
 
-		_, err = verifyEnvelopedSignature(root, keys, anySignaturePolicy)
+		_, err = sigverify.VerifyEnveloped(root, keys, anySignaturePolicy)
 		assert.NoError(t, err)
 	}
 }
@@ -585,7 +587,7 @@ func answeredLogoutResponse(t *testing.T, test *IdentityProviderTest, binding st
 
 		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
-		require.NoError(t, verifyRedirectSignature(location.RawQuery, "SAMLResponse", keys, anySignaturePolicy))
+		require.NoError(t, sigverify.VerifyRedirect(location.RawQuery, "SAMLResponse", keys, anySignaturePolicy))
 
 		return response
 	}
@@ -601,7 +603,7 @@ func answeredLogoutResponse(t *testing.T, test *IdentityProviderTest, binding st
 
 	keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 	require.NoError(t, err)
-	verified, err := verifyEnvelopedSignature(root, keys, anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(root, keys, anySignaturePolicy)
 	require.NoError(t, err)
 
 	var response LogoutResponse

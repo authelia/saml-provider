@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"authelia.com/provider/saml/internal/xmlutil"
 	"authelia.com/provider/saml/xmlenc"
 )
 
@@ -314,7 +315,7 @@ func TestIDPDecryptsECDHOfXMLSec1(t *testing.T) {
 	templatePath := write("template.xml", []byte(xmlsec1ECDHEncryptedIDTemplate))
 
 	nameID := testEncryptedNameID.Element()
-	nameID.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	nameID.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 
 	doc := etree.NewDocument()
 	doc.SetRoot(nameID)
@@ -333,7 +334,7 @@ func TestIDPDecryptsECDHOfXMLSec1(t *testing.T) {
 	require.NoError(t, encrypted.ReadFromFile(outPath))
 
 	encryptedID := etree.NewElement("saml:EncryptedID")
-	encryptedID.CreateAttr("xmlns:saml", samlAssertionNamespace)
+	encryptedID.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)
 	encryptedID.AddChild(encrypted.Root())
 
 	test := ecdhIDP(t, key, cert)
@@ -390,7 +391,7 @@ func encrypterToIDPKey(t *testing.T, test *IdentityProviderTest, cert *x509.Cert
 	policy, err := test.IDP.encryptionPolicy(context.Background())
 	require.NoError(t, err)
 
-	encrypter, err := policy.encrypterFor(nil, Issuance{}, cert.PublicKey)
+	encrypter, err := policy.encrypterFor(nil, encryptionChoice{}, cert.PublicKey)
 	require.NoError(t, err)
 
 	return &elementEncrypter{certificate: cert, publicKey: cert.PublicKey, encrypter: encrypter, recipient: test.IDP.entityID(context.Background())}

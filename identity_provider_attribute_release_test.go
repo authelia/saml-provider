@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml/internal/golden"
+	"authelia.com/provider/saml/internal/sigverify"
 )
 
 func TestDefaultAttributeReleasePolicyReleasesNothingUnrequested(t *testing.T) {
@@ -529,7 +530,7 @@ func TestServeSSOSignedAssertionKeepsX500Encoding(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, assertionEl != nil, "the assertion is not sent in plaintext")
 
-	verified, err := verifyEnvelopedSignature(assertionEl, certificateVerificationKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
+	verified, err := sigverify.VerifyEnveloped(assertionEl, sigverify.CertificateKeys([]*x509.Certificate{mustParseCertificate(golden.Get(t, "idp_cert.pem"))}), anySignaturePolicy)
 	require.NoError(t, err)
 	assertAttributeElementsBindX500(t, verified)
 

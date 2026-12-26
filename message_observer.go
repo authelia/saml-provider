@@ -13,6 +13,7 @@ import (
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml/internal/dsig/etreeutils"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // MessageObserver is shown each SAML message that the identity provider receives from or sends to a service provider,
@@ -235,7 +236,7 @@ func messageHeader(message []byte) (name, id, inResponseTo, issuer string) {
 			}
 
 			if decoder.DecodeElement(&value, &start) == nil {
-				issuer = trimXMLSpace(value.Text)
+				issuer = xmlutil.TrimXMLSpace(value.Text)
 			}
 		}
 

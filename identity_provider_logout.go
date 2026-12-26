@@ -17,7 +17,9 @@ import (
 
 	"github.com/beevik/etree"
 
+	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/xmlrv"
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 // sessionMatchError is an error of MatchesSession that wraps ErrCannotMatchSession, and unwraps to its cause alone,
@@ -285,8 +287,8 @@ func (req *IdpLogoutRequest) matchesParticipantNameID(r *http.Request, participa
 			return true, nil
 		}
 
-		recorded := p.NameID.withoutImpliedQualifiers(identityProvider, p.ServiceProviderEntityID)
-		received := nameID.withoutImpliedQualifiers(identityProvider, p.ServiceProviderEntityID)
+		recorded := nameIDWithoutImpliedQualifiers(p.NameID, identityProvider, p.ServiceProviderEntityID)
+		received := nameIDWithoutImpliedQualifiers(*nameID, identityProvider, p.ServiceProviderEntityID)
 
 		if recorded.Format != received.Format || recorded.NameQualifier != received.NameQualifier || recorded.SPNameQualifier != received.SPNameQualifier {
 			continue
@@ -343,7 +345,7 @@ func (req *IdpLogoutRequest) matchesSessionNameIDValue(r *http.Request, session 
 		// Only a NameID of a format that defines the qualifiers is asserted with them, and one of the entity format never is
 		// (SAMLCore §2.2.2, §8.3.6).
 		nameQualifier, spNameQualifier := req.IDP.entityID(requestContext(r)), req.serviceProviderMetadata.EntityID
-		received := nameID.withoutImpliedQualifiers(nameQualifier, spNameQualifier)
+		received := nameIDWithoutImpliedQualifiers(*nameID, nameQualifier, spNameQualifier)
 
 		if !nameIDFormatDefinesQualifiers(nameID.Format) {
 			nameQualifier, spNameQualifier = "", ""
@@ -677,7 +679,7 @@ func (req *IdpLogoutRequest) identifyPrincipal() error {
 	)
 
 	if req.verifiedEl != nil {
-		if encryptedIDEl, err = findChild(req.verifiedEl, samlAssertionNamespace, "EncryptedID"); err != nil {
+		if encryptedIDEl, err = findChild(req.verifiedEl, xmlutil.SAMLAssertionNamespace, "EncryptedID"); err != nil {
 			return err
 		}
 	}
@@ -1061,12 +1063,12 @@ func (req *IdpLogoutRequest) checkRequestStage() error {
 		return err
 	}
 
-	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).checkIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
+	if err := req.IDP.clockSkew(requestContext(req.HTTPRequest)).CheckIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(requestContext(req.HTTPRequest))); err != nil {
 		return ErrRequestNotCurrent.WithDebugError(err)
 	}
 
 	// SAML2Int SDP-G01 requires clock skew to be allowed for when a NotOnOrAfter is enforced.
-	if req.Request.NotOnOrAfter != nil && req.IDP.clockSkew(requestContext(req.HTTPRequest)).pastValidity(req.Request.NotOnOrAfter.Time, req.Now) {
+	if req.Request.NotOnOrAfter != nil && req.IDP.clockSkew(requestContext(req.HTTPRequest)).PastValidity(req.Request.NotOnOrAfter.Time, req.Now) {
 		return ErrRequestNotCurrent.WithDebugf("request expired at %s", *req.Request.NotOnOrAfter)
 	}
 
@@ -1145,7 +1147,7 @@ func (req *IdpLogoutRequest) verifySignature() error {
 	}
 
 	if signatureEl != nil {
-		verified, err := verifyEnvelopedSignature(doc.Root(), keys, policy)
+		verified, err := sigverify.VerifyEnveloped(doc.Root(), keys, policy)
 		if err != nil {
 			return fmt.Errorf("invalid request signature: %w", err)
 		}

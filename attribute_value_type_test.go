@@ -11,6 +11,8 @@ import (
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml/internal/xmlutil"
 )
 
 func TestAttributeValueType(t *testing.T) {
@@ -33,7 +35,7 @@ func TestAttributeValueType(t *testing.T) {
 
 			element := value.Element()
 			assert.Equal(t, tc.expected, element.SelectAttrValue("xsi:type", ""))
-			assert.Equal(t, xsNamespace, element.SelectAttrValue("xmlns:xs", ""))
+			assert.Equal(t, xmlutil.XSNamespace, element.SelectAttrValue("xmlns:xs", ""))
 
 			marshalled, err := xml.Marshal(value)
 			require.NoError(t, err)
