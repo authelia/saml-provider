@@ -6,6 +6,6 @@
 // function that is only for tests.
 package testhook
 
-// VerifiedAssertion returns the *saml.VerifiedAssertion of a *saml.Assertion that nothing verified. Package saml sets
-// it.
+// VerifiedAssertion returns the *samlsp.VerifiedAssertion of a *saml.Assertion that nothing verified. Package samlsp
+// sets it.
 var VerifiedAssertion func(assertion any) any

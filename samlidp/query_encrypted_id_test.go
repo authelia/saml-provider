@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+package samlidp
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/beevik/etree"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/samlcore"
+)
+
+func TestServeQueryEncryptedID(t *testing.T) {
+	for _, service := range queryServices[:2] {
+		t.Run(service.name, func(t *testing.T) {
+			f := newQueryFixture(t)
+			f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
+
+			nameID := f.subject().NameID
+			message := service.message(f)
+			encryptQuerySubject(t, idpEncrypter(t, f.test), message, nameID)
+			assert.False(t, strings.Contains(samlcore.ElementToString(message), queryTestPersistentNameID))
+
+			response := f.query(t, service, message)
+			assertQueryStatus(t, response, saml.StatusSuccess, "")
+			require.Len(t, response.Assertions, 1)
+			assert.Equal(t, response.Encrypted, 1)
+
+			assert.Equal(t, f.provider.nameIDs, []saml.NameID{*nameID})
+
+			subjectEl := response.AssertionEls[0].FindElement("./Subject")
+			require.NotNil(t, subjectEl)
+			assert.Nil(t, subjectEl.FindElement("./NameID"))
+
+			encryptedID := subjectEl.FindElement("./EncryptedID")
+			require.NotNil(t, encryptedID)
+
+			decrypted, err := f.test.SP.DecryptNameID(context.Background(), encryptedID)
+			require.NoError(t, err)
+			assert.Equal(t, *decrypted, *nameID)
+		})
+	}
+}
+
+func TestServeQueryUnidentifiedEncryptedID(t *testing.T) {
+	cases := []struct {
+		name    string
+		encrypt func(*queryFixture, *testing.T, *etree.Element)
+		reason  string
+	}{
+		{
+			name: "encrypted to another key",
+			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+				encryptQuerySubject(t, otherKeyEncrypter(t, f.test), message, f.subject().NameID)
+			},
+			reason: "cannot decrypt the EncryptedID",
+		},
+		{
+			name: "SPNameQualifier of another service provider",
+			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+				nameID := f.subject().NameID
+				nameID.SPNameQualifier = queryTestOtherProviderID
+
+				encryptQuerySubject(t, idpEncrypter(t, f.test), message, nameID)
+			},
+			reason: "SPNameQualifier of another service provider",
+		},
+		{
+			name: "NameQualifier of another identity provider",
+			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+				nameID := f.subject().NameID
+				nameID.NameQualifier = queryTestOtherProviderID
+
+				encryptQuerySubject(t, idpEncrypter(t, f.test), message, nameID)
+			},
+			reason: "NameQualifier of another identity provider",
+		},
+		{
+			name: "encrypted format",
+			encrypt: func(f *queryFixture, t *testing.T, message *etree.Element) {
+				nameID := f.subject().NameID
+				nameID.Format = string(saml.EncryptedNameIDFormat)
+
+				encryptQuerySubject(t, idpEncrypter(t, f.test), message, nameID)
+			},
+			reason: "encrypted format",
+		},
+	}
+
+	for _, service := range queryServices[:2] {
+		for _, tc := range cases {
+			t.Run(service.name+"/"+tc.name, func(t *testing.T) {
+				f := newQueryFixture(t)
+				f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
+
+				message := service.message(f)
+				tc.encrypt(f, t, message)
+
+				response := f.query(t, service, message)
+				assertQueryStatus(t, response, saml.StatusSuccess, "")
+				assert.Len(t, response.Assertions, 0)
+				assert.Len(t, f.provider.nameIDs, 0, "the session provider must not be asked")
+
+				log := f.log.String()
+				assert.Contains(t, log, string(saml.EventPrincipalUnidentified))
+				assert.Contains(t, log, tc.reason)
+			})
+		}
+	}
+}
+
+func TestServeQueryEncryptedIDWithoutEncryptionKey(t *testing.T) {
+	for _, service := range queryServices[:2] {
+		t.Run(service.name, func(t *testing.T) {
+			f := newQueryFixture(t)
+			f.requestAttributes(requested(mailAttributeName, uriAttrNameFormat))
+			f.metadata = withoutEncryptionKey(f.metadata)
+
+			message := service.message(f)
+			encryptQuerySubject(t, idpEncrypter(t, f.test), message, f.subject().NameID)
+
+			response := f.query(t, service, message)
+			assertQueryStatus(t, response, saml.StatusRequester, saml.StatusRequestUnsupported)
+			assert.Len(t, f.provider.nameIDs, 0)
+			assert.False(t, strings.Contains(f.log.String(), string(saml.EventPrincipalUnidentified)))
+		})
+	}
+}
+
+func encryptQuerySubject(t *testing.T, encrypter *samlcore.ElementEncrypter, message *etree.Element, nameID *saml.NameID) {
+	t.Helper()
+
+	encryptedID, err := encrypter.EncryptNameID(nameID)
+	require.NoError(t, err)
+
+	subject := message.FindElement("./Subject")
+	require.NotNil(t, subject)
+
+	if el := subject.FindElement("./NameID"); el != nil {
+		subject.RemoveChild(el)
+	}
+
+	subject.InsertChildAt(0, encryptedID)
+}
+
+func withoutEncryptionKey(edit func(*saml.EntityDescriptor)) func(*saml.EntityDescriptor) {
+	return func(metadata *saml.EntityDescriptor) {
+		if edit != nil {
+			edit(metadata)
+		}
+
+		descriptor := &metadata.SPSSODescriptors[0]
+
+		signing := descriptor.KeyDescriptors[:0]
+		for _, keyDescriptor := range descriptor.KeyDescriptors {
+			if keyDescriptor.Use == "signing" {
+				signing = append(signing, keyDescriptor)
+			}
+		}
+
+		descriptor.KeyDescriptors = signing
+	}
+}

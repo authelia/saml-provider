@@ -5,14 +5,14 @@
 package middleware
 
 import (
-	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // NopAssertionHandler is an implementation of AssertionHandler that does nothing.
 type NopAssertionHandler struct{}
 
 // HandleAssertion is called and passed a SAML assertion. This implementation does nothing.
-func (as NopAssertionHandler) HandleAssertion(_ *saml.VerifiedAssertion) error {
+func (as NopAssertionHandler) HandleAssertion(_ *samlsp.VerifiedAssertion) error {
 	return nil
 }
 

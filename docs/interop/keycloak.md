@@ -19,7 +19,7 @@ Tested in development mode, with a realm that the tests make. To run the tests a
 
 ### As the identity provider
 
-These work, with `ServiceProvider`:
+These work, with `samlsp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST or HTTP-Artifact, and login that Keycloak starts.
 - Responses where the response, the assertion or both are signed, with RSA-SHA256 or RSA-SHA512, and assertions encrypted with AES-GCM or
@@ -37,9 +37,9 @@ if err != nil {
 	return err
 }
 
-sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+sp := samlsp.New(&samlsp.Store{
 	IDPMetadata: metadata,
-}, &saml.ServiceProviderConfig{
+}, &samlsp.Config{
 	EntityID:          "https://app.example.com/saml/metadata",
 	Key:               key,
 	Certificate:       certificate,
@@ -54,20 +54,20 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 #### Before you start
 
 - **Import the metadata of the service provider** as a new client. That takes over the endpoints and the certificates, requires signed
-  requests, which `ServiceProvider` sends, and turns on _Sign documents_, _Sign assertions_, _Encrypt assertions_ and
+  requests, which `samlsp.Provider` sends, and turns on _Sign documents_, _Sign assertions_, _Encrypt assertions_ and
   _Front channel logout_. Leave those on.
 - **Add mappers for attributes.** A client that is imported has none for the email address or the name.
 
 #### Spec violations
 
-- **Leave _Sign documents_ on.** Without it, no logout message is signed. The user is logged out at Keycloak, but `ServiceProvider`
+- **Leave _Sign documents_ on.** Without it, no logout message is signed. The user is logged out at Keycloak, but `samlsp.Provider`
   refuses the answer with `ErrSignatureRequired`. `AllowUnsignedLogoutResponse` accepts it. Nothing accepts an unsigned `LogoutRequest`, so
   a logout that starts at another application doesn't end the session at yours, and stops there with an error.
 
   **Spec violation:** the sender of a logout message has to authenticate itself, and with these bindings only a signature does that:
   [SAML Profiles §4.4.4.1 and §4.4.4.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
 - **Don't set `RequestedAuthnContext`** with the comparison `exact`. Keycloak ignores it and answers with success and the context
-  `unspecified`, so `ServiceProvider` refuses the login with `ErrAuthnContextMismatch`. That is the right answer, since nothing says that the
+  `unspecified`, so `samlsp.Provider` refuses the login with `ErrAuthnContextMismatch`. That is the right answer, since nothing says that the
   user logged in the way you asked for.
 
   **Spec violation:** the context has to be one of those requested, or the status `NoAuthnContext`:
@@ -83,7 +83,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
   **Spec violation:** a `NameIDPolicy` that isn't accepted has to be answered with a `Response` that has an error status:
   [SAML Core §3.4.1.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
 - **Leave _Force name ID format_ off** if you set `AuthnNameIDFormat`. With it, the NameID has the format of the client, whatever was
-  requested, and `ServiceProvider` refuses the login with `ErrNameIDPolicyNotMet`. If you can't change the setting,
+  requested, and `samlsp.Provider` refuses the login with `ErrNameIDPolicyNotMet`. If you can't change the setting,
   `AllowOtherNameIDFormat` accepts it. Then check the `Format` before you use the NameID.
 
   **Spec violation:** the format has to be the one that was requested:
@@ -103,22 +103,22 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 
 ### As the service provider
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
-- Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST or HTTP-Artifact, and login that `IdentityProvider` starts.
+- Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST or HTTP-Artifact, and login that `samlidp.Provider` starts.
 - Signed and encrypted assertions, an encrypted NameID, and requests signed with RSA-SHA256 or RSA-SHA512.
 - The NameID formats persistent, transient and email address.
 - `ForceAuthn` and an `exact` `RequestedAuthnContext`.
 - Logout that starts at either side.
 
 ```go
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}},
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
 	LogoutURL:       url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/slo"},
 	SessionProvider: sessions,
-	NameIDProvider:  saml.PersistentNameIDProvider{Secret: secret}, // Keycloak needs an identifier that stays the same.
+	NameIDProvider:  samlidp.PersistentNameIDProvider{Secret: secret}, // Keycloak needs an identifier that stays the same.
 })
 ```
 
@@ -127,7 +127,7 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
 - **Import the metadata of the identity provider** in Keycloak. That turns on the validation of signatures.
 - **Turn on _Want AuthnRequests signed_.** The import leaves it off, and it is also what has Keycloak sign its logout messages.
 - **Check _NameID policy format_.** The import takes the first format in the metadata. That is persistent with a
-  `PersistentNameIDProvider`. Without one it is transient, which Keycloak refuses to save unless _Principal type_ is an attribute, since a
+  `samlidp.PersistentNameIDProvider`. Without one it is transient, which Keycloak refuses to save unless _Principal type_ is an attribute, since a
   transient identifier is another one each time.
 - **Add mappers for the email address and the name,** by _Attribute Name_. Without them Keycloak asks the user.
 - **Register the metadata that Keycloak has** at `/realms/<realm>/broker/<alias>/endpoint/descriptor`, after you have done all of this, and
@@ -135,34 +135,34 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
 
 #### Spec violations
 
-- **Turn on _Want AuthnRequests signed_,** as above. Without it a `LogoutRequest` isn't signed, so `IdentityProvider` refuses it and the
+- **Turn on _Want AuthnRequests signed_,** as above. Without it a `LogoutRequest` isn't signed, so `samlidp.Provider` refuses it and the
   session goes on, although the user has asked to log out. The answer to a `LogoutRequest` isn't signed either, so a logout that starts at the
   identity provider is reported as partial. If you can't change the setting, `UnsignedLogoutPolicy` accepts the request, but only ends the
-  session of the browser that sent it. The `LogoutSessionProvider` then has to be a `BrowserLogoutSessionProvider`:
+  session of the browser that sent it. The `LogoutSessionProvider` then has to be a `samlidp.BrowserLogoutSessionProvider`:
 
   ```go
-  config.UnsignedLogoutPolicy = saml.UnsignedLogoutServiceProviders{"https://keycloak.example.com/realms/example"}
+  config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{"https://keycloak.example.com/realms/example"}
   ```
 
   **Spec violation:** both have to be signed with the HTTP-Redirect and HTTP-POST bindings:
   [SAML Profiles §4.4.3.1 and §4.4.3.4](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
 - **Give each mapper an _Attribute Name_,** not only a _Friendly name_. The metadata of Keycloak otherwise asks for an attribute without a
-  name, which `IdentityProvider` doesn't release, so Keycloak asks the user for it. If you can't change the mappers, match the friendly
+  name, which `samlidp.Provider` doesn't release, so Keycloak asks the user for it. If you can't change the mappers, match the friendly
   name:
 
   ```go
-  config.AttributeReleasePolicy = saml.DefaultAttributeReleasePolicy{MatchFriendlyName: true}
+  config.AttributeReleasePolicy = samlidp.DefaultAttributeReleasePolicy{MatchFriendlyName: true}
   ```
 
   **Spec violation:** `Name` is required, and a friendly name must not identify an attribute:
   [SAML Core §2.7.3.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf), which
   [SAML Metadata §2.4.4.2](https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf) extends.
 - **Leave _HTTP-POST binding response_ on.** Without it Keycloak asks for the response with the HTTP-Redirect binding, and
-  `IdentityProvider` refuses the login.
+  `samlidp.Provider` refuses the login.
 
   **Spec violation:** a response must not use that binding:
   [SAML Profiles §4.1.2](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
-- **Don't encrypt single attributes,** which `AttributeServiceProviders` of `DefaultElementEncryptionPolicy` does. Keycloak fails with an
+- **Don't encrypt single attributes,** which `AttributeServiceProviders` of `samlidp.DefaultElementEncryptionPolicy` does. Keycloak fails with an
   internal server error. Turn on _Want Assertions encrypted_ in Keycloak instead, which encrypts all of them with the assertion.
 
   **Spec violation:** an `EncryptedAttribute` has to be understood wherever an `Attribute` is:

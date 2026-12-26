@@ -21,7 +21,7 @@ tests again, see [testdata/interop/live/README.md](../../testdata/interop/live/R
 
 ### As the identity provider
 
-These work, with `ServiceProvider`:
+These work, with `samlsp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST or HTTP-Artifact, and login that the server starts.
 - Responses where the response, the assertion or both are signed, with RSA-SHA256, RSA-SHA384 or RSA-SHA512, and requests that are signed
@@ -31,7 +31,7 @@ These work, with `ServiceProvider`:
 - `ForceAuthn`, `IsPassive`, `RequestedAuthnContext` and `RequestAcsByIndex`. What can't be satisfied is answered with the right status,
   such as `NoPassive`, `NoAuthnContext` or `InvalidNameIDPolicy`.
 - Logout with HTTP-Redirect and HTTP-POST, and logout that the server starts or passes on through the browser or over SOAP. If another
-  application fails to log out, the answer says `PartialLogout`, and `ServiceProvider` returns `ErrPartialLogout`.
+  application fails to log out, the answer says `PartialLogout`, and `samlsp.Provider` returns `ErrPartialLogout`.
 
 ```go
 metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
@@ -41,9 +41,9 @@ if err != nil {
 	return err
 }
 
-sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+sp := samlsp.New(&samlsp.Store{
 	IDPMetadata: metadata,
-}, &saml.ServiceProviderConfig{
+}, &samlsp.Config{
 	EntityID:       "https://app.example.com/saml/metadata",
 	Key:            key,
 	Certificate:    certificate,
@@ -81,47 +81,47 @@ These are in the server and not in the library, which leaves the identifiers to 
 
 #### Allowed, but good to know
 
-- **Don't set `EncryptNameID` if you need logout.** Login works, but the metadata of the server has no encryption key. `ServiceProvider`
+- **Don't set `EncryptNameID` if you need logout.** Login works, but the metadata of the server has no encryption key. `samlsp.Provider`
   doesn't send the NameID in plaintext then, so `MakeSessionLogoutRequest` returns an error. The assertion is encrypted as a whole anyway,
   which hides the NameID as well.
-- **The Entra ID profile is refused as it is.** It encrypts with AES-CBC and only signs the assertion, and `ServiceProvider` refuses that,
+- **The Entra ID profile is refused as it is.** It encrypts with AES-CBC and only signs the assertion, and `samlsp.Provider` refuses that,
   since ciphertext that nothing protects can be used to find out what is in it
   ([SAML Errata E93](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/saml-v2.0-errata05-os.pdf)). Set _Encryption_ to AES-GCM or
   off, or sign the response too. The profiles of Okta and Shibboleth work. They only imitate those products, so they don't replace a test
   with the real one.
 - **The `SessionIndex` is the same for every service provider,** except with the Entra ID profile. The specification recommends one that
   can't be used to correlate what a user does ([SAML Core §2.7.2](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf)).
-- **Requests don't have to be signed,** unless you turn that on. `ServiceProvider` signs them.
+- **Requests don't have to be signed,** unless you turn that on. `samlsp.Provider` signs them.
 
 ### As the service provider
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
 - Login with the HTTP-Redirect, HTTP-POST and HTTP-POST-SimpleSign bindings, a response by HTTP-POST or HTTP-Artifact, and login that
-  `IdentityProvider` starts.
+  `samlidp.Provider` starts.
 - Responses where the response, the assertion or both are signed, with RSA or ECDSA.
 - Assertions encrypted with AES-GCM or AES-CBC, and an encrypted NameID or encrypted attributes.
 - The NameID formats email address, persistent and transient.
 - `ForceAuthn`, `IsPassive` and `RequestedAuthnContext`.
-- Logout that starts at either side. `IdentityProvider` can send it with HTTP-Redirect, HTTP-POST or SOAP, and with an encrypted NameID.
+- Logout that starts at either side. `samlidp.Provider` can send it with HTTP-Redirect, HTTP-POST or SOAP, and with an encrypted NameID.
 
 The server refuses a response that was changed or that it has seen before, and a `LogoutRequest` with no signature.
 
 ```go
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}},
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
 	LogoutURL:       url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/slo"},
 	SessionProvider: sessions,
-	NameIDProvider:  saml.PersistentNameIDProvider{Secret: secret},
+	NameIDProvider:  samlidp.PersistentNameIDProvider{Secret: secret},
 })
 ```
 
 #### Before you start
 
 - **Paste the metadata of the identity provider** on the page of the service provider.
-- **Add the attributes that you want to see.** The metadata of the server asks for none, so `IdentityProvider` releases none. Add them to
+- **Add the attributes that you want to see.** The metadata of the server asks for none, so `samlidp.Provider` releases none. Add them to
   the metadata that you register:
 
   ```go
@@ -136,6 +136,6 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
 #### Allowed, but good to know
 
 - **A response that answers no request is accepted,** unless you turn off _Accept IdP-initiated logins_.
-- **AES-CBC needs a signed response,** as `ServiceProvider` does. Don't set `AllowUnsignedCBC` for it.
+- **AES-CBC needs a signed response,** as `samlsp.Provider` does. Don't set `AllowUnsignedCBC` for it.
 - **The metadata has `validUntil` twice,** on the root and on the role. The specification recommends only the root
   ([SAML Metadata §2.3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf)).

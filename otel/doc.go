@@ -17,7 +17,7 @@
 // adds the trace to each record anywhere in it: the context that every observer is given has the span.
 //
 // The resolvers of metadata take the same Observer and HTTP client, those that a service provider uses included, and so
-// does the HTTPClient of a [saml.ServiceProvider], which has no Observer. Requests to the identity provider are themselves
+// does the HTTPClient of a [samlsp.Provider], which has no Observer. Requests to the identity provider are themselves
 // for HTTP middleware, such as otelhttp.
 //
 // # Traces

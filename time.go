@@ -92,8 +92,3 @@ func (m *RelaxedTime) UnmarshalText(text []byte) error {
 
 	return first
 }
-
-// The validity of a message is the half-open interval from its NotBefore to its NotOnOrAfter (SAMLCore §2.5.1.2),
-// and SAML2Int SDP-G01 requires clock skew to be allowed for at each end of it, so every check of a time that
-// another party stated is one of the methods of ClockSkew: with now on the clock of this party, the time is valid from
-// the clock skew before its NotBefore, inclusive, to the clock skew after its NotOnOrAfter, exclusive.

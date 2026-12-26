@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 )
 
 func TestInteropLiveSimpleSAMLphpIDP(t *testing.T) {
@@ -404,9 +405,9 @@ func TestInteropLiveSimpleSAMLphpSP(t *testing.T) {
 		idp.config.ArtifactResolutionURL = mustParseURL(liveBackChannel(t, idp) + "/saml/artifact")
 	}
 
-	issue := func(issuance saml.ServiceProviderIssuance) func(*testing.T, *liveIDP) {
+	issue := func(issuance samlidp.ServiceProviderIssuance) func(*testing.T, *liveIDP) {
 		return func(_ *testing.T, idp *liveIDP) {
-			idp.config.IssuancePolicy = saml.DefaultIssuancePolicy{ServiceProviders: map[string]saml.ServiceProviderIssuance{simpleSAMLphpEntityID + ":sp": issuance}}
+			idp.config.IssuancePolicy = samlidp.DefaultIssuancePolicy{ServiceProviders: map[string]samlidp.ServiceProviderIssuance{simpleSAMLphpEntityID + ":sp": issuance}}
 		}
 	}
 
@@ -448,10 +449,10 @@ func TestInteropLiveSimpleSAMLphpSP(t *testing.T) {
 			// SAMLBind §3.4.3.
 			name: "ShouldSendLongRelayState", options: `{"ReturnTo": "RETURN"}`, long: true,
 		},
-		{name: "ShouldAcceptOnlyResponseSigned", configure: issue(saml.ServiceProviderIssuance{Sign: saml.SignResponse})},
-		{name: "ShouldAcceptOnlyAssertionSigned", configure: issue(saml.ServiceProviderIssuance{Sign: saml.SignAssertion})},
-		{name: "ShouldDecryptCBC", configure: issue(saml.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"})},
-		{name: "ShouldDecryptGCM", configure: issue(saml.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2009/xmlenc11#aes256-gcm"})},
+		{name: "ShouldAcceptOnlyResponseSigned", configure: issue(samlidp.ServiceProviderIssuance{Sign: saml.SignResponse})},
+		{name: "ShouldAcceptOnlyAssertionSigned", configure: issue(samlidp.ServiceProviderIssuance{Sign: saml.SignAssertion})},
+		{name: "ShouldDecryptCBC", configure: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2001/04/xmlenc#aes256-cbc"})},
+		{name: "ShouldDecryptGCM", configure: issue(samlidp.ServiceProviderIssuance{ContentEncryptionMethod: "http://www.w3.org/2009/xmlenc11#aes256-gcm"})},
 		{name: "ShouldFailWithECDSA", failure: "Unable to validate certificate signature", configure: func(t *testing.T, idp *liveIDP) {
 			key, certificate := interopKey(t, "idp-ec")
 			idp.config.SigningKeys = []saml.SigningKey{{ID: "ec", Signer: key, Certificate: certificate}}
@@ -461,7 +462,7 @@ func TestInteropLiveSimpleSAMLphpSP(t *testing.T) {
 			name: "ShouldNotSignByDefault", source: map[string]any{"sign.authnrequest": nil, "sign.logout": nil}, logoutErr: "request is not signed",
 		},
 		{name: "ShouldAllowUnsignedLogout", source: map[string]any{"sign.logout": nil}, configure: func(_ *testing.T, idp *liveIDP) {
-			idp.config.UnsignedLogoutPolicy = saml.UnsignedLogoutServiceProviders{simpleSAMLphpEntityID + ":sp"}
+			idp.config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{simpleSAMLphpEntityID + ":sp"}
 		}},
 	}
 
@@ -633,7 +634,7 @@ func TestInteropLiveSimpleSAMLphpSPUnsolicited(t *testing.T) {
 	s.addIDP(t, idp, nil, nil)
 
 	b := newLiveBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		idp.ServeIDPInitiated(w, r, saml.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID, RelayState: s.base + "/interop.php?show=sp"})
+		idp.ServeIDPInitiated(w, r, samlidp.IDPInitiatedRequest{ServiceProviderID: idp.sp.EntityID, RelayState: s.base + "/interop.php?show=sp"})
 	}))
 	b.get(t, "https://idp.example.com/start")
 	b.settle(t, nil)
@@ -832,6 +833,6 @@ func (s *simpleSAMLphp) addIDP(t *testing.T, idp *liveIDP, source, remote map[st
 
 	var err error
 
-	idp.sp, err = saml.ParseServiceProviderMetadata(metadata)
+	idp.sp, err = samlidp.ParseServiceProviderMetadata(metadata)
 	require.NoError(t, err)
 }

@@ -15,6 +15,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/testcert"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestNewWithEncryptionKeys(t *testing.T) {
@@ -30,7 +31,7 @@ func TestNewWithEncryptionKeys(t *testing.T) {
 		DecryptionKeys:        []saml.DecryptionKey{further},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []saml.DecryptionKey{further}, m.ServiceProvider.Config.(*saml.ServiceProviderConfig).DecryptionKeys)
+	assert.Equal(t, []saml.DecryptionKey{further}, m.ServiceProvider.Config.(*samlsp.Config).DecryptionKeys)
 
 	w := httptest.NewRecorder()
 	m.ServeMetadata(w, httptest.NewRequest(http.MethodGet, "/saml/metadata", nil))
@@ -46,7 +47,7 @@ func TestInvalidEncryptionKeysAreAnError(t *testing.T) {
 	_, err := New(Options{Key: test.Key, Certificate: test.Certificate, EncryptionCertificate: pair.Certificate})
 	require.ErrorContains(t, err, "must be set together")
 
-	test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).EncryptionCertificate = pair.Certificate
+	test.Middleware.ServiceProvider.Config.(*samlsp.Config).EncryptionCertificate = pair.Certificate
 	w := httptest.NewRecorder()
 	test.Middleware.ServeMetadata(w, httptest.NewRequest(http.MethodGet, "/saml2/metadata", nil))
 	assert.Equal(t, http.StatusInternalServerError, w.Code)

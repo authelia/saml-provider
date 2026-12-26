@@ -38,6 +38,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func liveServer(t *testing.T, variable string) string {
@@ -247,7 +249,7 @@ func liveUnsign(handler http.Handler) http.Handler {
 
 func liveError(err error) string {
 	var (
-		invalid *saml.InvalidResponseError
+		invalid *samlsp.InvalidResponseError
 		status  *saml.StatusError
 	)
 
@@ -264,7 +266,7 @@ func liveError(err error) string {
 }
 
 type liveSP struct {
-	*saml.ServiceProvider
+	*samlsp.Provider
 
 	t *testing.T
 
@@ -285,9 +287,9 @@ func newLiveSP(t *testing.T, name string, idp *saml.EntityDescriptor) *liveSP {
 	key, certificate := interopKey(t, "sp-rsa")
 	base := "https://" + name + ".example.com"
 
-	return &liveSP{t: t, ServiceProvider: &saml.ServiceProvider{Store: &saml.ServiceProviderStore{
+	return &liveSP{t: t, Provider: &samlsp.Provider{Store: &samlsp.Store{
 		IDPMetadata: idp,
-	}, Config: &saml.ServiceProviderConfig{
+	}, Config: &samlsp.Config{
 		EntityID:                               base + "/metadata",
 		Key:                                    key,
 		Certificate:                            certificate,
@@ -301,12 +303,12 @@ func newLiveSP(t *testing.T, name string, idp *saml.EntityDescriptor) *liveSP {
 	}}}
 }
 
-func (sp *liveSP) config() *saml.ServiceProviderConfig {
-	return sp.Config.(*saml.ServiceProviderConfig)
+func (sp *liveSP) config() *samlsp.Config {
+	return sp.Config.(*samlsp.Config)
 }
 
-func (sp *liveSP) store() *saml.ServiceProviderStore {
-	return sp.Store.(*saml.ServiceProviderStore)
+func (sp *liveSP) store() *samlsp.Store {
+	return sp.Store.(*samlsp.Store)
 }
 
 func (sp *liveSP) metadata() []byte {
@@ -483,10 +485,10 @@ func liveBackChannel(t *testing.T, handler http.Handler) string {
 }
 
 type liveIDP struct {
-	*saml.IdentityProvider
+	*samlidp.Provider
 
 	t        *testing.T
-	config   *saml.IdentityProviderConfig
+	config   *samlidp.Config
 	sessions *liveSessions
 	sp       *saml.EntityDescriptor
 	errs     []string
@@ -497,26 +499,26 @@ type liveSessions struct {
 	logoutStates
 
 	session      *saml.Session
-	participants []saml.SessionParticipant
+	participants []samlidp.SessionParticipant
 	terminated   int
-	result       *saml.LogoutResult
+	result       *samlidp.LogoutResult
 }
 
-func (s *liveSessions) GetSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) (*saml.Session, error) {
+func (s *liveSessions) GetSession(context.Context, http.ResponseWriter, *http.Request, *samlidp.AuthnRequest) (*saml.Session, error) {
 	return s.session, nil
 }
 
-func (s *liveSessions) GetForcedSession(context.Context, http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) (*saml.Session, error) {
+func (s *liveSessions) GetForcedSession(context.Context, http.ResponseWriter, *http.Request, *samlidp.AuthnRequest) (*saml.Session, error) {
 	s.session.CreateTime = time.Now()
 
 	return s.session, nil
 }
 
-func (s *liveSessions) GetLogoutSessions(context.Context, *http.Request, *saml.IdpLogoutRequest) ([]*saml.Session, error) {
+func (s *liveSessions) GetLogoutSessions(context.Context, *http.Request, *samlidp.LogoutRequest) ([]*saml.Session, error) {
 	return []*saml.Session{s.session}, nil
 }
 
-func (s *liveSessions) GetBrowserLogoutSession(context.Context, *http.Request, *saml.IdpLogoutRequest) (*saml.Session, error) {
+func (s *liveSessions) GetBrowserLogoutSession(context.Context, *http.Request, *samlidp.LogoutRequest) (*saml.Session, error) {
 	return s.session, nil
 }
 
@@ -526,21 +528,21 @@ func (s *liveSessions) TerminateSession(context.Context, http.ResponseWriter, *h
 	return nil
 }
 
-func (s *liveSessions) AddSessionParticipant(_ context.Context, _ *saml.Session, participant saml.SessionParticipant) error {
+func (s *liveSessions) AddSessionParticipant(_ context.Context, _ *saml.Session, participant samlidp.SessionParticipant) error {
 	s.participants = append(s.participants, participant)
 
 	return nil
 }
 
-func (s *liveSessions) CloseSessionParticipants(context.Context, *saml.Session) ([]saml.SessionParticipant, error) {
+func (s *liveSessions) CloseSessionParticipants(context.Context, *saml.Session) ([]samlidp.SessionParticipant, error) {
 	return s.participants, nil
 }
 
-func (s *liveSessions) SessionParticipants(context.Context, *saml.Session) ([]saml.SessionParticipant, error) {
+func (s *liveSessions) SessionParticipants(context.Context, *saml.Session) ([]samlidp.SessionParticipant, error) {
 	return s.participants, nil
 }
 
-func (s *liveSessions) FinishLogout(_ context.Context, w http.ResponseWriter, _ *http.Request, result *saml.LogoutResult) {
+func (s *liveSessions) FinishLogout(_ context.Context, w http.ResponseWriter, _ *http.Request, result *samlidp.LogoutResult) {
 	s.result = result
 
 	w.WriteHeader(http.StatusNoContent)
@@ -566,14 +568,14 @@ func newLiveIDP(t *testing.T, user string) *liveIDP {
 		EduPersonPrincipalName: user + "@example.com",
 	}}}
 
-	idp.config = &saml.IdentityProviderConfig{
+	idp.config = &samlidp.Config{
 		SigningKeys:                           []saml.SigningKey{{ID: "interop", Signer: key, Certificate: certificate}},
 		MetadataURL:                           mustParseURL("https://idp.example.com/saml/metadata"),
 		SSOURL:                                mustParseURL("https://idp.example.com/saml/sso"),
 		LogoutURL:                             mustParseURL("https://idp.example.com/saml/slo"),
 		SessionProvider:                       idp.sessions,
 		LogoutResultHandler:                   idp.sessions,
-		NameIDProvider:                        saml.PersistentNameIDProvider{Secret: []byte("0123456789abcdef0123456789abcdef")},
+		NameIDProvider:                        samlidp.PersistentNameIDProvider{Secret: []byte("0123456789abcdef0123456789abcdef")},
 		AllowInsecureServiceProviderEndpoints: true,
 		Observer: saml.ObserverFunc(func(_ context.Context, event saml.Event) {
 			if event.Err != nil {
@@ -582,8 +584,8 @@ func newLiveIDP(t *testing.T, user string) *liveIDP {
 		}),
 	}
 
-	idp.IdentityProvider = saml.NewIdentityProvider(&saml.IdentityProviderStore{
-		ArtifactStore:              saml.NewMemoryArtifactStore(10),
+	idp.Provider = samlidp.New(&samlidp.Store{
+		ArtifactStore:              samlidp.NewMemoryArtifactStore(10),
 		LogoutSessionProvider:      idp.sessions,
 		SessionParticipantProvider: idp.sessions,
 		LogoutStateProvider:        idp.sessions,
@@ -688,7 +690,7 @@ func liveMetadata(t *testing.T, metadata []byte) *saml.EntityDescriptor {
 
 	liveCapture(t, "metadata.xml", metadata)
 
-	descriptor, err := saml.ParseIdentityProviderMetadata(metadata, saml.IdentityProviderMetadataOptions{})
+	descriptor, err := samlsp.ParseIdentityProviderMetadata(metadata, samlsp.IdentityProviderMetadataOptions{})
 	require.NoError(t, err)
 
 	return descriptor
@@ -734,12 +736,12 @@ func (f serviceProviders) GetServiceProvider(ctx context.Context, id string) (sa
 }
 
 type logoutStates struct {
-	states map[string]*saml.LogoutState
+	states map[string]*samlidp.LogoutState
 }
 
-func (p *logoutStates) SaveLogoutState(_ context.Context, state *saml.LogoutState) error {
+func (p *logoutStates) SaveLogoutState(_ context.Context, state *samlidp.LogoutState) error {
 	if p.states == nil {
-		p.states = map[string]*saml.LogoutState{}
+		p.states = map[string]*samlidp.LogoutState{}
 	}
 
 	saved := *state
@@ -749,7 +751,7 @@ func (p *logoutStates) SaveLogoutState(_ context.Context, state *saml.LogoutStat
 	return nil
 }
 
-func (p *logoutStates) LoadLogoutState(_ context.Context, id string) (*saml.LogoutState, error) {
+func (p *logoutStates) LoadLogoutState(_ context.Context, id string) (*samlidp.LogoutState, error) {
 	state, ok := p.states[id]
 	if !ok {
 		return nil, os.ErrNotExist

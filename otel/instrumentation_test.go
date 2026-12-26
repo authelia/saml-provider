@@ -29,6 +29,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlidp"
 )
 
 const secret = "secret-7f3a"
@@ -116,10 +117,10 @@ func values(attrs []attribute.KeyValue) map[string]any {
 	return values
 }
 
-func (h *harness) identityProvider(find func(ctx context.Context) error) *saml.IdentityProvider {
-	return saml.NewIdentityProvider(
-		&saml.IdentityProviderStore{ServiceProviderProvider: provider(find)},
-		&saml.IdentityProviderConfig{
+func (h *harness) identityProvider(find func(ctx context.Context) error) *samlidp.Provider {
+	return samlidp.New(
+		&samlidp.Store{ServiceProviderProvider: provider(find)},
+		&samlidp.Config{
 			MetadataURL: url.URL{Scheme: "https", Host: "idp.example.com", Path: "/metadata"},
 			SSOURL:      url.URL{Scheme: "https", Host: "idp.example.com", Path: "/sso"},
 			Observer:    h.Observer(),
@@ -156,7 +157,7 @@ func TestOperation(t *testing.T) {
 			ctx, caller := h.tracer.Start(t.Context(), "HTTP")
 			request := httptest.NewRequest(http.MethodGet, "https://idp.example.com/sso", nil).WithContext(ctx)
 
-			idp.ServeIDPInitiated(httptest.NewRecorder(), request, saml.IDPInitiatedRequest{ServiceProviderID: "https://sp.example.com"})
+			idp.ServeIDPInitiated(httptest.NewRecorder(), request, samlidp.IDPInitiatedRequest{ServiceProviderID: "https://sp.example.com"})
 			caller.End()
 
 			require.Equal(t, []string{"store", "saml.idp_initiated_sso", "HTTP"}, h.names())
@@ -190,7 +191,7 @@ func TestPanic(t *testing.T) {
 	idp := h.identityProvider(func(context.Context) error { panic(secret) })
 
 	assert.PanicsWithValue(t, secret, func() {
-		idp.ServeIDPInitiated(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://idp.example.com/sso", nil), saml.IDPInitiatedRequest{})
+		idp.ServeIDPInitiated(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://idp.example.com/sso", nil), samlidp.IDPInitiatedRequest{})
 	})
 
 	require.Equal(t, []string{"saml.idp_initiated_sso"}, h.names())
@@ -317,7 +318,7 @@ func TestMetadataRefresh(t *testing.T) {
 
 	h := newHarness(t)
 
-	resolver, err := saml.NewServiceProviderMetadataResolver(saml.ServiceProviderMetadataResolverOptions{
+	resolver, err := samlidp.NewServiceProviderMetadataResolver(samlidp.ServiceProviderMetadataResolverOptions{
 		Sources:    []saml.MetadataSource{{URL: server.URL + "/metadata?token=" + secret, AllowUnsigned: true}},
 		Observer:   h.Observer(),
 		HTTPClient: h.HTTPClient(server.Client()),

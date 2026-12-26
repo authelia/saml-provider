@@ -9,7 +9,6 @@ import (
 	"compress/flate"
 	"encoding/xml"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -89,10 +88,9 @@ type LogoutRequest struct {
 	NotOnOrAfter *RelaxedTime `xml:",attr,omitempty"`
 	NameID       *NameID      `xml:"urn:oasis:names:tc:SAML:2.0:assertion NameID"`
 
-	// EncryptedID is the EncryptedID element which identifies the principal in place of the NameID (SAMLCore
-	// §3.7.1). Element writes it and not the NameID when it is set. It isn't unmarshalled: the receiver decrypts
-	// it from the element whose signature it verified, as IdpLogoutRequest.Validate and
-	// ServiceProvider.DecryptNameID do.
+	// EncryptedID is the EncryptedID element which identifies the principal in place of the NameID (SAMLCore §3.7.1).
+	// Element writes it and not the NameID when it is set. It isn't unmarshalled: the receiver decrypts it from the
+	// element whose signature it verified, as samlidp.LogoutRequest.Validate and samlsp.Provider.DecryptNameID do.
 	EncryptedID *etree.Element `xml:"-"`
 
 	SessionIndexes []SessionIndex `xml:"urn:oasis:names:tc:SAML:2.0:protocol SessionIndex"`
@@ -847,21 +845,6 @@ func (a *ProxyRestriction) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 	*a = restriction
 
 	return nil
-}
-
-// cloneProxyRestriction returns a copy of the restriction which shares nothing with it, or nil for nil.
-func cloneProxyRestriction(a *ProxyRestriction) *ProxyRestriction {
-	if a == nil {
-		return nil
-	}
-
-	restriction := &ProxyRestriction{Audiences: slices.Clone(a.Audiences)}
-
-	if a.Count != nil {
-		restriction.Count = new(*a.Count)
-	}
-
-	return restriction
 }
 
 // Element returns an etree.Element representing the object in XML form.

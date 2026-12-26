@@ -19,6 +19,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // Options represents the parameters for creating a new middleware.
@@ -67,7 +68,7 @@ type Options struct {
 	// IDPMetadataProvider sets saml.ServiceProvider.IDPMetadataProvider, which gives the metadata of the identity
 	// provider in place of IDPMetadata. A saml.IdentityProviderMetadataResolver is one, which keeps it fresh: metadata
 	// is refused once its validUntil has passed.
-	IDPMetadataProvider saml.IdentityProviderMetadataProvider
+	IDPMetadataProvider samlsp.IdentityProviderMetadataProvider
 
 	// AllowExpiredIDPMetadata sets saml.ServiceProvider.AllowExpiredIDPMetadata, which uses the metadata of the identity
 	// provider also after its validUntil, and so keeps trusting keys that may have been withdrawn.
@@ -291,7 +292,7 @@ func DefaultTrackedRequestCodec(opts Options) JWTTrackedRequestCodec {
 
 // DefaultRequestTracker returns a new RequestTracker for the provided options,
 // a CookieRequestTracker which uses cookies to track pending requests.
-func DefaultRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) CookieRequestTracker {
+func DefaultRequestTracker(opts Options, serviceProvider *samlsp.Provider) CookieRequestTracker {
 	return CookieRequestTracker{
 		ServiceProvider: serviceProvider,
 		NamePrefix:      "saml_",
@@ -305,7 +306,7 @@ func DefaultRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) 
 // DefaultLogoutRequestTracker returns the default tracker of the LogoutRequests of Middleware.HandleStartLogout for the
 // provided options, a CookieRequestTracker whose cookies are for the path of the SloURL that serviceProvider has for the
 // request. It doesn't use RelayStateFunc, as a user returns from a logout to LogoutRedirectURI.
-func DefaultLogoutRequestTracker(opts Options, serviceProvider *saml.ServiceProvider) CookieRequestTracker {
+func DefaultLogoutRequestTracker(opts Options, serviceProvider *samlsp.Provider) CookieRequestTracker {
 	return CookieRequestTracker{
 		ServiceProvider: serviceProvider,
 		NamePrefix:      "samlslo_",
@@ -318,7 +319,7 @@ func DefaultLogoutRequestTracker(opts Options, serviceProvider *saml.ServiceProv
 
 // DefaultServiceProvider returns the default saml.ServiceProvider for the provided
 // options.
-func DefaultServiceProvider(opts Options) saml.ServiceProvider {
+func DefaultServiceProvider(opts Options) samlsp.Provider {
 	var forceAuthn *bool
 	if opts.ForceAuthn {
 		forceAuthn = &opts.ForceAuthn
@@ -334,11 +335,11 @@ func DefaultServiceProvider(opts Options) saml.ServiceProvider {
 		opts.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding}
 	}
 
-	return saml.ServiceProvider{Store: &saml.ServiceProviderStore{
+	return samlsp.Provider{Store: &samlsp.Store{
 		IDPMetadata:         opts.IDPMetadata,
 		IDPMetadataProvider: opts.IDPMetadataProvider,
 		ReplayStore:         opts.ReplayStore,
-	}, Config: &saml.ServiceProviderConfig{
+	}, Config: &samlsp.Config{
 		EntityID:                               opts.EntityID,
 		Key:                                    opts.Key,
 		Certificate:                            opts.Certificate,
@@ -385,15 +386,14 @@ func DefaultAssertionHandler(_ Options) NopAssertionHandler {
 // New creates a new Middleware with the default providers for the
 // given options.
 //
-// You can customize the behavior of the middleware in more detail by
-// replacing and/or changing Session, RequestTracker, and ServiceProvider
-// in the returned Middleware.
+// You can customize the behavior of the middleware in more detail by replacing and/or changing Session, RequestTracker,
+// and samlsp.Provider in the returned Middleware.
 //
 // It returns the error of [saml.ServiceProvider.CheckEncryptionKeys] if the
 // encryption keys are not valid, and an error if two endpoints have the same path,
 // or if that of the ACS or the single logout endpoint has a semicolon.
 func New(opts Options) (*Middleware, error) {
-	// The configuration is the ServiceProviderConfig that is made here, which is the same for every context.
+	// The configuration is the samlsp.Config that is made here, which is the same for every context.
 	ctx := context.Background()
 
 	m := &Middleware{

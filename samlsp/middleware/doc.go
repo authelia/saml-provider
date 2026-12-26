@@ -33,9 +33,9 @@
 // provider can't end a session whose assertion had no NameID, as a LogoutRequest must have one. After a logout, an
 // assertion that was issued later than the request starts a new session, also before the request expires.
 //
-// Custom sessions: a [SessionProvider] must implement [LogoutSessionProvider], and a [SessionCodec]
-// [RevocableSessionCodec]. Otherwise only the cookie of the browser is removed, and the identity provider is answered
-// with Responder.
+// Custom sessions: an [authelia.com/provider/saml/samlidp.SessionProvider] must implement
+// [authelia.com/provider/saml/samlidp.LogoutSessionProvider], and a [SessionCodec] [RevocableSessionCodec]. Otherwise
+// only the cookie of the browser is removed, and the identity provider is answered with Responder.
 //
 // Starting: [Middleware.HandleStartLogout] ends the local session, sends the browser to the identity provider, and
 // returns it to [Options.LogoutRedirectURI]. The application must protect it against cross-site request forgery. Set
@@ -48,11 +48,12 @@
 // # Sessions
 //
 // A session cookie that isn't accepted, such as one made with another key, starts a new login.
-// [Middleware.RequireAccount] logs why, unless the session has merely expired, and GetSession of the [SessionProvider]
-// returns an error that wraps the reason: compare it with [ErrNoSession] by [errors.Is]. Browsers drop a cookie whose
-// name and value are larger than 4096 bytes, which would send the user to the identity provider again without end, so
-// such a session is refused with [ErrSessionCookieTooLarge]. An assertion with many attributes needs a [SessionCodec]
-// that leaves some out, or a [SessionProvider] that keeps the sessions elsewhere.
+// [Middleware.RequireAccount] logs why, unless the session has merely expired, and GetSession of the
+// [authelia.com/provider/saml/samlidp.SessionProvider] returns an error that wraps the reason: compare it with
+// [saml.ErrNoSession] by [errors.Is]. Browsers drop a cookie whose name and value are larger than 4096 bytes, which
+// would send the user to the identity provider again without end, so such a session is refused with
+// [ErrSessionCookieTooLarge]. An assertion with many attributes needs a [SessionCodec] that leaves some out, or an
+// [authelia.com/provider/saml/samlidp.SessionProvider] that keeps the sessions elsewhere.
 //
 // A session lasts for an hour, or until the SessionNotOnOrAfter of the assertion if that is sooner, as SAMLProf §4.1.4.3
 // recommends. An assertion for which that has passed is refused. [Options].IgnoreSessionNotOnOrAfter ignores it.

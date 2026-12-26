@@ -16,6 +16,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/xhtml/xhtmltest"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestStartAuthFlowIsNotCached(t *testing.T) {
@@ -52,7 +53,7 @@ func TestStartAuthFlowRelayStateLimit(t *testing.T) {
 			t.Run(name+" "+binding, func(t *testing.T) {
 				test := NewMiddlewareTest(t)
 				test.Middleware.Binding = binding
-				test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).AllowLongRelayState = tc.allow
+				test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowLongRelayState = tc.allow
 
 				tracker, ok := test.Middleware.RequestTracker.(CookieRequestTracker)
 				require.True(t, ok)
@@ -70,7 +71,7 @@ func TestStartAuthFlowRelayStateLimit(t *testing.T) {
 			t.Run(name+" of another tracker "+binding, func(t *testing.T) {
 				test := NewMiddlewareTest(t)
 				test.Middleware.Binding = binding
-				test.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).AllowLongRelayState = tc.allow
+				test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowLongRelayState = tc.allow
 				test.Middleware.RequestTracker = fixedRequestTracker{RequestTracker: test.Middleware.RequestTracker, index: relayState}
 
 				w := httptest.NewRecorder()
@@ -83,8 +84,8 @@ func TestStartAuthFlowRelayStateLimit(t *testing.T) {
 }
 
 func TestOptionsAllowLongRelayState(t *testing.T) {
-	assert.False(t, DefaultServiceProvider(Options{}).Config.(*saml.ServiceProviderConfig).AllowLongRelayState)
-	assert.True(t, DefaultServiceProvider(Options{AllowLongRelayState: true}).Config.(*saml.ServiceProviderConfig).AllowLongRelayState)
+	assert.False(t, DefaultServiceProvider(Options{}).Config.(*samlsp.Config).AllowLongRelayState)
+	assert.True(t, DefaultServiceProvider(Options{AllowLongRelayState: true}).Config.(*samlsp.Config).AllowLongRelayState)
 }
 
 func TestOptionsIgnoreSessionNotOnOrAfter(t *testing.T) {
@@ -112,9 +113,9 @@ func TestOptionsCompatibility(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			actual := DefaultServiceProvider(tc.have)
 
-			assert.Equal(t, tc.unsigned, actual.Config.(*saml.ServiceProviderConfig).AllowUnsignedLogoutResponse)
-			assert.Equal(t, tc.acceptedDER, actual.Config.(*saml.ServiceProviderConfig).AcceptDERSignatures)
-			assert.Equal(t, tc.sentUnsigned, actual.Config.(*saml.ServiceProviderConfig).SendUnsignedAuthnRequests)
+			assert.Equal(t, tc.unsigned, actual.Config.(*samlsp.Config).AllowUnsignedLogoutResponse)
+			assert.Equal(t, tc.acceptedDER, actual.Config.(*samlsp.Config).AcceptDERSignatures)
+			assert.Equal(t, tc.sentUnsigned, actual.Config.(*samlsp.Config).SendUnsignedAuthnRequests)
 		})
 	}
 }

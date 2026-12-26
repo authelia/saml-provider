@@ -61,8 +61,8 @@ func (policy *Policy) allowedKeys(keys []Key) (allowed []Key, refused error) {
 	return allowed, refused
 }
 
-// withRefusedKey returns err, the error of a signature that no key verified, with refused, the error of allowedKeys, which
-// is nil if there is none.
+// withRefusedKey returns err, the error of a signature that no key verified, with refused, the error of allowedKeys,
+// which is nil if there is none.
 func withRefusedKey(err, refused error) error {
 	if refused == nil {
 		return err

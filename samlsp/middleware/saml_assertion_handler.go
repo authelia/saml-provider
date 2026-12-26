@@ -4,10 +4,10 @@
 
 package middleware
 
-import "authelia.com/provider/saml"
+import "authelia.com/provider/saml/samlsp"
 
 // AssertionHandler is an interface implemented by types that can handle
 // assertions and add extra functionality.
 type AssertionHandler interface {
-	HandleAssertion(assertion *saml.VerifiedAssertion) error
+	HandleAssertion(assertion *samlsp.VerifiedAssertion) error
 }

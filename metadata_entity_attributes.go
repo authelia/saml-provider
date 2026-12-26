@@ -74,7 +74,7 @@ func (m *EntityDescriptor) HasEntityCategory(category string) bool {
 // value, so SubjectIDRequirementUnspecified is returned if it has none, one that the profile doesn't define, or
 // two that differ.
 //
-// SAML2Int (SDP-IDP15) requires an identity provider to honour it, and DefaultAttributeReleasePolicy does: it
+// SAML2Int (SDP-IDP15) requires an identity provider to honour it, and samlidp.DefaultAttributeReleasePolicy does: it
 // releases the attribute whose name Requests reports to a service provider that doesn't list it as a
 // RequestedAttribute, the pairwise-id for SubjectIDRequirementAny if there is one, and neither for
 // SubjectIDRequirementNone. Unlike an entity category the requirement is the service provider's own to state, and

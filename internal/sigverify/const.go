@@ -26,11 +26,11 @@ var NegotiatedECDSASignatureMethods = dsig.SignatureMethods(func(method dsig.Sig
 })
 
 // DefaultSignatureMethods are the signature algorithms the identity provider accepts on what it receives when
-// IdentityProviderConfig.SignatureMethods is empty: all that it can verify but those of SHA-1.
+// samlidp.Config.SignatureMethods is empty: all that it can verify but those of SHA-1.
 var DefaultSignatureMethods = slices.Concat(NegotiatedRSASignatureMethods, NegotiatedECDSASignatureMethods)
 
-// DefaultDigestMethods are the digest algorithms the identity provider accepts in the signature of what it
-// receives when IdentityProviderConfig.DigestMethods is empty: all that it can verify but SHA-1.
+// DefaultDigestMethods are the digest algorithms the identity provider accepts in the signature of what it receives
+// when samlidp.Config.DigestMethods is empty: all that it can verify but SHA-1.
 var DefaultDigestMethods = []string{
 	dsig.SHA256DigestMethod,
 	dsig.SHA384DigestMethod,

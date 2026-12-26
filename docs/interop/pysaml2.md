@@ -20,7 +20,7 @@ the messages of this library. To make and check them again, which needs Docker, 
 
 ### As the identity provider
 
-These work, with `ServiceProvider`:
+These work, with `samlsp.Provider`:
 
 - Login requests with the HTTP-Redirect and HTTP-POST bindings, a response by HTTP-POST, and login that pysaml2 starts.
 - Responses where the response, the assertion or both are signed, with RSA-SHA256 or RSA-SHA512.
@@ -29,7 +29,7 @@ These work, with `ServiceProvider`:
 - Logout with HTTP-Redirect and HTTP-POST, that starts at either side.
 
 ```go
-config := &saml.ServiceProviderConfig{
+config := &samlsp.Config{
 	EntityID:       "https://app.example.com/saml/metadata",
 	Key:            key,
 	Certificate:    certificate,
@@ -39,7 +39,7 @@ config := &saml.ServiceProviderConfig{
 	LogoutBindings: []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding},
 }
 
-sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+sp := samlsp.New(&samlsp.Store{
 	IDPMetadata: metadata,
 }, config)
 ```
@@ -56,18 +56,18 @@ Set these for the service `idp` of pysaml2:
 "encrypt_assertion": False,
 ```
 
-- **`signing_algorithm` and `digest_algorithm`** are SHA-1 without them, which `ServiceProvider` refuses unless `SignatureMethods` and
+- **`signing_algorithm` and `digest_algorithm`** are SHA-1 without them, which `samlsp.Provider` refuses unless `SignatureMethods` and
   `DigestMethods` list it.
-- **`encrypt_assertion` needs a setting of `ServiceProvider`.** It is off by default. See below.
+- **`encrypt_assertion` needs a setting of `samlsp.Provider`.** It is off by default. See below.
 
 #### Spec violations
 
-- **Set `sign_response` or `sign_assertion`.** By default pysaml2 signs neither, and `ServiceProvider` refuses the login. There is no setting to
+- **Set `sign_response` or `sign_assertion`.** By default pysaml2 signs neither, and `samlsp.Provider` refuses the login. There is no setting to
   accept it.
 
   **Spec violation:** an assertion that is sent by HTTP-POST has to be signed: [SAML Profiles §4.1.4.5](https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf).
 - **Set `want_authn_requests_signed`.** Without it pysaml2 doesn't look at the signature of a request with the HTTP-Redirect binding, even if
-  there is one, and also accepts a `LogoutRequest` without one, so anybody can log a user out. `ServiceProvider` signs all of them.
+  there is one, and also accepts a `LogoutRequest` without one, so anybody can log a user out. `samlsp.Provider` signs all of them.
 
   **Spec violation:** the sender of a `LogoutRequest` has to be authenticated:
   [SAML Core §3.7.3.2](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
@@ -76,7 +76,7 @@ Set these for the service `idp` of pysaml2:
 
 - **Encrypted assertions need Triple DES,** which pysaml2 always encrypts with, whatever the metadata of the service provider lists. It is
   one of the ciphers that [SAML Conformance §4.2](https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf) requires, but it
-  is weak, so `ServiceProvider` refuses it unless you list it, and you have to set `sign_response` too. Read the warning of the field first.
+  is weak, so `samlsp.Provider` refuses it unless you list it, and you have to set `sign_response` too. Read the warning of the field first.
   The browser can read an assertion that isn't encrypted, so the other way is to leave out what the user must not see.
 
   ```go
@@ -92,7 +92,7 @@ Set these for the service `idp` of pysaml2:
 
 ### As the service provider
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, and a response by HTTP-POST.
 - Assertions encrypted with AES-GCM or AES-CBC, to an RSA key, and an encrypted NameID.
@@ -101,7 +101,7 @@ These work, with `IdentityProvider`:
 - An assertion that is fetched with the SAML URI binding.
 
 ```go
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}},
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
@@ -123,13 +123,13 @@ Set these for the service `sp` of pysaml2:
 "required_attributes": ["mail"],
 ```
 
-- **`signing_algorithm` and `digest_algorithm`** are SHA-1 without them, which `IdentityProvider` refuses unless `SignatureMethods` and
+- **`signing_algorithm` and `digest_algorithm`** are SHA-1 without them, which `samlidp.Provider` refuses unless `SignatureMethods` and
   `DigestMethods` list it.
-- **`required_attributes` or `optional_attributes`** put the attributes in the metadata. `IdentityProvider` only releases those by default.
+- **`required_attributes` or `optional_attributes`** put the attributes in the metadata. `samlidp.Provider` only releases those by default.
 
 #### Spec violations
 
-- **Set `logout_requests_signed` and `logout_responses_signed`.** By default pysaml2 signs neither. `IdentityProvider` then refuses its
+- **Set `logout_requests_signed` and `logout_responses_signed`.** By default pysaml2 signs neither. `samlidp.Provider` then refuses its
   `LogoutRequest`, unless an `UnsignedLogoutPolicy` accepts it, and counts a logout that pysaml2 answers as failed.
 
   **Spec violation:** both have to be signed with the HTTP-Redirect and HTTP-POST bindings:
@@ -146,7 +146,7 @@ Set these for the service `sp` of pysaml2:
 
   **Spec violation:** a session participant has to authenticate the message:
   [SAML Core §3.7.3.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
-- **Don't encrypt single attributes,** which `AttributeServiceProviders` of `DefaultElementEncryptionPolicy` does. pysaml2 fails with a
+- **Don't encrypt single attributes,** which `AttributeServiceProviders` of `samlidp.DefaultElementEncryptionPolicy` does. pysaml2 fails with a
   `TypeError`, and the login with it. Encrypt the assertion instead.
 
   **Spec violation:** an `EncryptedAttribute` has to be understood wherever an `Attribute` is:

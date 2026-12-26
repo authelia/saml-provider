@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestStartAuthFlowErrorsAreLoggedAndNotSent(t *testing.T) {
@@ -25,27 +26,27 @@ func TestStartAuthFlowErrorsAreLoggedAndNotSent(t *testing.T) {
 	}{
 		"expired metadata": {
 			breaks: func(m *Middleware) {
-				m.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
+				m.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.ValidUntil = saml.RelaxedTime{Time: testNow().Add(-time.Hour)}
 			},
 			logged: "expired",
 		},
 		"no endpoint": {
 			breaks: func(m *Middleware) {
-				m.ServiceProvider.Store.(*saml.ServiceProviderStore).IDPMetadata.IDPSSODescriptors = nil
+				m.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.IDPSSODescriptors = nil
 			},
 			logged: "no single sign-on service",
 		},
 		"signature method, redirect": {
 			binding: saml.HTTPRedirectBinding,
 			breaks: func(m *Middleware) {
-				m.ServiceProvider.Config.(*saml.ServiceProviderConfig).SignatureMethod = "urn:secret-method"
+				m.ServiceProvider.Config.(*samlsp.Config).SignatureMethod = "urn:secret-method"
 			},
 			logged: "urn:secret-method",
 		},
 		"signature method, post": {
 			binding: saml.HTTPPostBinding,
 			breaks: func(m *Middleware) {
-				m.ServiceProvider.Config.(*saml.ServiceProviderConfig).SignatureMethod = "urn:secret-method"
+				m.ServiceProvider.Config.(*samlsp.Config).SignatureMethod = "urn:secret-method"
 			},
 			logged: "urn:secret-method",
 		},

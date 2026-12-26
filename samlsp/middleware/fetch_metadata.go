@@ -11,17 +11,18 @@ import (
 	"time"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // MetadataOptions are how ParseMetadata and FetchMetadata decide whether to trust metadata, and which entity in it to
 // return. The zero value is for metadata of a single identity provider from a source that authenticates it.
-type MetadataOptions = saml.IdentityProviderMetadataOptions
+type MetadataOptions = samlsp.IdentityProviderMetadataOptions
 
 // ParseMetadata parses the metadata of an identity provider, as [saml.ParseIdentityProviderMetadata] does: an
 // EntityDescriptor, or an EntitiesDescriptor that has one with an IDPSSODescriptor. Metadata with several identity
 // providers needs MetadataOptions.EntityID, and metadata that has expired is refused.
 func ParseMetadata(data []byte, opts MetadataOptions) (*saml.EntityDescriptor, error) {
-	return saml.ParseIdentityProviderMetadata(data, opts)
+	return samlsp.ParseIdentityProviderMetadata(data, opts)
 }
 
 // FetchMetadata returns the metadata of an identity provider from a URL, once. It accepts what ParseMetadata does. A
@@ -46,7 +47,7 @@ func FetchMetadata(ctx context.Context, httpClient *http.Client, metadataURL url
 		clock = metadataClock{opts.Clock}
 	}
 
-	resolver, err := saml.NewIdentityProviderMetadataResolver(saml.IdentityProviderMetadataResolverOptions{
+	resolver, err := samlsp.NewIdentityProviderMetadataResolver(samlsp.IdentityProviderMetadataResolverOptions{
 		URL:          metadataURL.String(),
 		EntityID:     opts.EntityID,
 		Verifier:     opts.Verifier,

@@ -9,28 +9,28 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/beevik/etree"
+
+	"authelia.com/provider/saml/internal/statuscheck"
 )
 
 // StatusError is the error of this package for a SAML exchange that failed. It carries the two ways in which
 // the failure can be reported, which are the status of a SAML response (SAMLCore §3.2.2) and the status of an
 // HTTP response, and what is reported of it to the Observer.
 //
-// Which of the two is used is not a property of the error: it depends on how far the request got. A request
-// that fails before the party that sent it is established, and the endpoint for the response is chosen from
-// its metadata, is answered with HTTPStatusField and never with a SAML response. One that fails later is
-// answered with a signed SAML response which has the status codes of the error, the StatusMessageField, and
-// the StatusDetailField. The handlers of IdentityProvider decide that, as IdpAuthnRequest.Respondable
-// describes.
+// Which of the two is used is not a property of the error: it depends on how far the request got. A request that fails
+// before the party that sent it is established, and the endpoint for the response is chosen from its metadata, is
+// answered with HTTPStatusField and never with a SAML response. One that fails later is answered with a signed SAML
+// response which has the status codes of the error, the StatusMessageField, and the StatusDetailField. The handlers of
+// samlidp.Provider decide that, as samlidp.AuthnRequest.Respondable describes.
 //
-// DebugField is the only field that may hold text which came from the other party: an entity ID, an ID, a
-// URL, the text of a parser error. It is for logs, and is only sent to the other party when
-// IdentityProviderConfig.ExposeDebug is set. Every other field must be set to text that the application chose.
+// DebugField is the only field that may hold text which came from the other party: an entity ID, an ID, a URL, the text
+// of a parser error. It is for logs, and is only sent to the other party when samlidp.Config.ExposeDebug is set. Every
+// other field must be set to text that the application chose.
 //
 // The package level errors, such as ErrRequestDenied, are never changed: every With method returns a copy.
 // [errors.Is] matches by ErrorField, so a copy with a debug message or a cause is still that error.
@@ -147,15 +147,6 @@ func StatusErrorFromStatus(status Status) *StatusError {
 func truncateDebug(s string) string {
 	if len(s) > maxReceivedDebugLength {
 		return strings.ToValidUTF8(s[:maxReceivedDebugLength], "") + "..."
-	}
-
-	return s
-}
-
-// untrustedValue returns s, cut to maxUntrustedValueLength bytes with the length that it had if it is longer.
-func untrustedValue(s string) string {
-	if len(s) > maxUntrustedValueLength {
-		return fmt.Sprintf("%s... (%d bytes)", strings.ToValidUTF8(s[:maxUntrustedValueLength], ""), len(s))
 	}
 
 	return s
@@ -297,11 +288,10 @@ func (e *StatusError) WithHTTPStatus(status int) *StatusError {
 	return &c
 }
 
-// Validate returns an error unless the error can be encoded as it is: the ErrorField is set, the TopLevelField
-// is StatusRequester, StatusResponder or StatusVersionMismatch (SAMLCore §3.2.2.2), the SecondLevelField is
-// empty or an absolute URI, the HTTPStatusField is the status of an error, and every child of the StatusDetail
-// is in a namespace that it declares itself. An error that is not valid is still encoded, as
-// IdentityProvider.ErrorStatus describes.
+// Validate returns an error unless the error can be encoded as it is: the ErrorField is set, the TopLevelField is
+// StatusRequester, StatusResponder or StatusVersionMismatch (SAMLCore §3.2.2.2), the SecondLevelField is empty or an
+// absolute URI, the HTTPStatusField is the status of an error, and every child of the StatusDetail is in a namespace
+// that it declares itself. An error that is not valid is still encoded, as samlidp.Provider.ErrorStatus describes.
 func (e *StatusError) Validate() error {
 	if e.ErrorField == "" {
 		return errors.New("the status error has no name")
@@ -311,7 +301,7 @@ func (e *StatusError) Validate() error {
 		return fmt.Errorf("invalid top-level status %q for an error", e.TopLevelField)
 	}
 
-	if e.SecondLevelField != "" && !isStatusCodeURI(e.SecondLevelField) {
+	if e.SecondLevelField != "" && !statuscheck.IsCodeURI(e.SecondLevelField) {
 		return fmt.Errorf("the second-level status %q is not an absolute URI", e.SecondLevelField)
 	}
 
@@ -320,7 +310,7 @@ func (e *StatusError) Validate() error {
 	}
 
 	for _, child := range e.StatusDetailField {
-		if err := checkStatusDetailChild(child); err != nil {
+		if err := statuscheck.DetailChild(child); err != nil {
 			return err
 		}
 	}
@@ -331,141 +321,6 @@ func (e *StatusError) Validate() error {
 // isErrorTopLevelStatus reports whether value is a top-level status code that an error may have.
 func isErrorTopLevelStatus(value string) bool {
 	return value == StatusRequester || value == StatusResponder || value == StatusVersionMismatch
-}
-
-// isStatusCodeURI reports whether value is an absolute URI with nothing in it that an anyURI can't hold.
-func isStatusCodeURI(value string) bool {
-	if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) {
-		return false
-	}
-
-	u, err := url.Parse(value)
-
-	return err == nil && u.IsAbs()
-}
-
-// checkStatusDetailChild returns an error unless el and every element in it that has a prefix is in a
-// namespace which is declared on el or within it, and el is in a namespace at all, and every attribute of
-// them with a prefix other than xmlns and xml has one that is declared on el or within it.
-func checkStatusDetailChild(el *etree.Element) error {
-	if el == nil {
-		return errors.New("the StatusDetail has a nil child")
-	}
-
-	// A copy has no parent, so a namespace that it resolves is one that it declares.
-	detached := el.Copy()
-
-	if detached.NamespaceURI() == "" {
-		return fmt.Errorf("the StatusDetail child %s is not in a namespace that it declares", el.FullTag())
-	}
-
-	for _, descendant := range detached.FindElements(".//*") {
-		if descendant.Space != "" && descendant.NamespaceURI() == "" {
-			return fmt.Errorf("the element %s in the StatusDetail child %s has a prefix that is not declared within it",
-				descendant.FullTag(), el.FullTag())
-		}
-	}
-
-	for _, e := range append([]*etree.Element{detached}, detached.FindElements(".//*")...) {
-		for _, attr := range e.Attr {
-			if attr.Space == "" || attr.Space == "xmlns" || attr.Space == "xml" {
-				continue
-			}
-
-			if declaredNamespace(e, attr.Space) == "" {
-				return fmt.Errorf("the attribute %s in the StatusDetail child %s has a prefix that is not declared within it",
-					attr.FullKey(), el.FullTag())
-			}
-		}
-	}
-
-	return nil
-}
-
-// declaredNamespace returns the namespace that prefix is declared for on el or an ancestor of it, or "". It is
-// not Attr.NamespaceURI, which resolves the prefix from the element that an attribute was copied from.
-func declaredNamespace(el *etree.Element, prefix string) string {
-	for e := el; e != nil; e = e.Parent() {
-		for _, attr := range e.Attr {
-			if attr.Space == "xmlns" && attr.Key == prefix {
-				return attr.Value
-			}
-		}
-	}
-
-	return ""
-}
-
-// newDebugStatusDetail returns the Debug element for the debug message.
-func newDebugStatusDetail(debug string) *etree.Element {
-	el := etree.NewElement("Debug")
-	el.CreateAttr("xmlns", StatusDetailDebugNamespace)
-	el.SetText(xmlText(debug))
-
-	return el
-}
-
-// xmlText returns s with every character that an XML 1.0 document can't hold replaced by U+FFFD.
-func xmlText(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t', r == '\n', r == '\r':
-			return r
-		case r < 0x20, r == 0xFFFE, r == 0xFFFF:
-			return unicode.ReplacementChar
-		default:
-			return r
-		}
-	}, strings.ToValidUTF8(s, string(unicode.ReplacementChar)))
-}
-
-// Status returns the Status that a response reports the error with, which is how an IdentityProvider and a
-// ServiceProvider make it. The codes are always those of the error, or Responder alone if its top-level code is not one
-// that an error may have, and a second-level code that is not an absolute URI is left out. The StatusMessage, the
-// StatusDetail and, if exposeDebug, the debug message are only included if full, which is for a party that was
-// authenticated: anyone else must be told no more than the codes. It also returns an error for each child of the
-// StatusDetail that was left out.
-func (e *StatusError) Status(full, exposeDebug bool) (Status, []error) {
-	status := Status{StatusCode: StatusCode{Value: e.TopLevelField}}
-
-	if !isErrorTopLevelStatus(e.TopLevelField) {
-		status.StatusCode.Value = StatusResponder
-	} else if isStatusCodeURI(e.SecondLevelField) {
-		status.StatusCode.StatusCode = &StatusCode{Value: e.SecondLevelField}
-	}
-
-	if !full {
-		return status, nil
-	}
-
-	if e.StatusMessageField != "" {
-		status.StatusMessage = &StatusMessage{Value: e.StatusMessageField}
-	}
-
-	var (
-		children []*etree.Element
-		refused  []error
-	)
-
-	for _, child := range e.StatusDetailField {
-		if err := checkStatusDetailChild(child); err != nil {
-			refused = append(refused, err)
-
-			continue
-		}
-
-		children = append(children, child.Copy())
-	}
-
-	if exposeDebug && e.DebugField != "" {
-		children = append(children, newDebugStatusDetail(e.DebugField))
-	}
-
-	if len(children) != 0 {
-		status.StatusDetail = &StatusDetail{Children: children}
-	}
-
-	return status, refused
 }
 
 // statusCodes returns the status codes of the error as they are printed: top level and second level, without
@@ -590,48 +445,4 @@ func (e *StatusError) Fields() map[string]any {
 	}
 
 	return fields
-}
-
-// versionError returns nil if version is 2.0, and otherwise the error for a request with that version.
-// SAMLCore §3.2.2.2 defines RequestVersionTooHigh and RequestVersionTooLow for a major version other than
-// 2. Any other version has no second level status.
-func versionError(version string) error {
-	if version == "2.0" {
-		return nil
-	}
-
-	debug := fmt.Sprintf("expected SAML request version 2.0 got %v", version)
-
-	majorString, minorString, found := strings.Cut(version, ".")
-	if !found {
-		return ErrVersionMismatch.WithDebug(debug)
-	}
-
-	major, err := strconv.Atoi(majorString)
-	if err != nil {
-		return ErrVersionMismatch.WithDebug(debug)
-	}
-
-	if _, err = strconv.Atoi(minorString); err != nil {
-		return ErrVersionMismatch.WithDebug(debug)
-	}
-
-	switch {
-	case major > 2:
-		return ErrRequestVersionTooHigh.WithDebug(debug)
-	case major < 2:
-		return ErrRequestVersionTooLow.WithDebug(debug)
-	default:
-		return ErrVersionMismatch.WithDebug(debug)
-	}
-}
-
-// statusErrorOr returns the StatusError in the chain of err, as ToStatusError does, or if there is none a copy
-// of fallback with err as its cause and its text as the debug message.
-func statusErrorOr(err error, fallback *StatusError) *StatusError {
-	if _, ok := errors.AsType[*StatusError](err); ok {
-		return ToStatusError(err)
-	}
-
-	return fallback.WithDebugError(err)
 }

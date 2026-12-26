@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // CookieSessionProvider is an implementation of SessionProvider that stores
@@ -49,7 +50,7 @@ type CookieSessionProvider struct {
 //
 // It returns ErrSessionEnded if the identity provider has ended the session since it issued the assertion (SAMLCore
 // §3.7.3.1), and ErrSessionCookieTooLarge if a browser would drop the cookie.
-func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Request, assertion *saml.VerifiedAssertion) error {
+func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Request, assertion *samlsp.VerifiedAssertion) error {
 	session, err := c.Codec.New(assertion.Assertion())
 	if err != nil {
 		return err

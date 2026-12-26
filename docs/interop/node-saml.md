@@ -20,7 +20,7 @@ messages of this library. To make and check them again, which needs Node.js and 
 
 ### As the service provider
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
 - Login with the HTTP-Redirect and HTTP-POST bindings, with requests signed with RSA-SHA256 or RSA-SHA512, and a response by HTTP-POST.
 - Signed responses and assertions, and encrypted assertions.
@@ -29,7 +29,7 @@ These work, with `IdentityProvider`:
 - Logout that starts at the identity provider, with HTTP-POST, which node-saml answers with HTTP-Redirect.
 
 ```go
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}},
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
@@ -70,16 +70,16 @@ const saml = new SAML({
 ```
 
 - **Register the metadata** that `generateServiceProviderMetadata` makes.
-- **`signatureAlgorithm` and `digestAlgorithm`** are SHA-1 without them, which `IdentityProvider` refuses unless `SignatureMethods` and
+- **`signatureAlgorithm` and `digestAlgorithm`** are SHA-1 without them, which `samlidp.Provider` refuses unless `SignatureMethods` and
   `DigestMethods` list it.
-- **`metadataAttributeConsumingServices`** puts the attributes in the metadata. `IdentityProvider` only releases those by default, so
+- **`metadataAttributeConsumingServices`** puts the attributes in the metadata. `samlidp.Provider` only releases those by default, so
   without it there are none.
 - **`identifierFormat`** is the email address by default. Set it to the format that your identity provider gives out.
 
 #### Spec violations
 
 - **Use a second `SAML` with `skipRequestCompression` for login with HTTP-POST,** and only for that. By default node-saml compresses a
-  login request with that binding too, and `IdentityProvider` refuses it. The option is for every message that a `SAML` sends, and the
+  login request with that binding too, and `samlidp.Provider` refuses it. The option is for every message that a `SAML` sends, and the
   HTTP-Redirect binding needs the compression, so one that has it can't log in or out with HTTP-Redirect. Give both the same
   `cacheProvider`, which is where the IDs of the requests and of the assertions are kept.
 
@@ -109,12 +109,12 @@ const saml = new SAML({
 
   **Spec violation:** the sessions of every `SessionIndex` have to end:
   [SAML Core §3.7.3.1](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
-- **Set `allowCreate` to `false` for transient identifiers.** node-saml sends `AllowCreate` by default with every format. `IdentityProvider`
+- **Set `allowCreate` to `false` for transient identifiers.** node-saml sends `AllowCreate` by default with every format. `samlidp.Provider`
   ignores it for this one, so the login works either way, but another identity provider may not.
 
   **Spec violation:** `AllowCreate` must not be used with the transient format:
   [SAML Errata E14](https://docs.oasis-open.org/security/saml/v2.0/errata05/os/saml-v2.0-errata05-os.pdf).
-- **Don't encrypt the NameID or single attributes,** which `DefaultElementEncryptionPolicy` does. node-saml accepts the login but leaves them out
+- **Don't encrypt the NameID or single attributes,** which `samlidp.DefaultElementEncryptionPolicy` does. node-saml accepts the login but leaves them out
   of the profile, without an error, also if it has the key. Encrypt the assertion instead: set `decryptionPvk`, and give the certificate to
   `generateServiceProviderMetadata`.
 
@@ -125,5 +125,5 @@ const saml = new SAML({
 
 - **It asks for a login with a password.** By default the request has a `RequestedAuthnContext` with `PasswordProtectedTransport` and the
   comparison `exact`. If your users log in with something else, set `authnContext`, or `disableRequestedAuthnContext` to leave it out.
-- **The metadata has HTTP-POST for logout, and nothing else,** so that is how `IdentityProvider` sends its logout messages. Handle a
+- **The metadata has HTTP-POST for logout, and nothing else,** so that is how `samlidp.Provider` sends its logout messages. Handle a
   `LogoutRequest` with `validatePostRequestAsync` and a `LogoutResponse` with `validatePostResponseAsync`.

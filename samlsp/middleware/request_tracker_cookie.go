@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // CookieRequestTracker tracks requests by setting a uniquely named
 // cookie for each request.
 type CookieRequestTracker struct {
-	ServiceProvider *saml.ServiceProvider
+	ServiceProvider *samlsp.Provider
 	NamePrefix      string
 	Codec           TrackedRequestCodec
 	MaxAge          time.Duration

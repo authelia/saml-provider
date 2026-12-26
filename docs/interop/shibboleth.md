@@ -18,7 +18,7 @@ To run the tests again, see [testdata/interop/live/README.md](../../testdata/int
 
 Tested on Tomcat 10.1, with a password file for the login.
 
-These work, with `ServiceProvider`:
+These work, with `samlsp.Provider`:
 
 - Login with the HTTP-Redirect, HTTP-POST and HTTP-POST-SimpleSign bindings, a response by HTTP-POST, HTTP-POST-SimpleSign or
   HTTP-Artifact, and login that Shibboleth starts.
@@ -38,7 +38,7 @@ if err != nil {
 	return err
 }
 
-config := &saml.ServiceProviderConfig{
+config := &samlsp.Config{
 	EntityID:          "https://app.example.com/saml/metadata",
 	Key:               key,
 	Certificate:       certificate,
@@ -48,7 +48,7 @@ config := &saml.ServiceProviderConfig{
 	AuthnNameIDFormat: saml.PersistentNameIDFormat, // Otherwise the NameID is transient.
 }
 
-sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
+sp := samlsp.New(&samlsp.Store{
 	IDPMetadata: metadata,
 }, config)
 ```
@@ -67,7 +67,7 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 - **Use an RSA key, or only HTTP-POST.** With an elliptic curve key, Shibboleth writes the signatures of the HTTP-Redirect and
   HTTP-POST-SimpleSign bindings in another encoding, and only accepts that encoding from others.
 
-  If Shibboleth signs with such a key, `ServiceProvider` refuses its logout messages. List only HTTP-POST in `LogoutBindings`, or accept the
+  If Shibboleth signs with such a key, `samlsp.Provider` refuses its logout messages. List only HTTP-POST in `LogoutBindings`, or accept the
   other encoding:
 
   ```go
@@ -100,10 +100,10 @@ sp := saml.NewServiceProvider(&saml.ServiceProviderStore{
 
 Tested with Apache httpd on Rocky Linux 9. Version 4, which is newer, has not been tested.
 
-These work, with `IdentityProvider`:
+These work, with `samlidp.Provider`:
 
 - Login with the HTTP-Redirect, HTTP-POST and HTTP-POST-SimpleSign bindings, a response by HTTP-POST, HTTP-POST-SimpleSign or
-  HTTP-Artifact, and login that `IdentityProvider` starts.
+  HTTP-Artifact, and login that `samlidp.Provider` starts.
 - Responses where the response, the assertion or both are signed, with RSA-SHA512 or ECDSA-SHA256, and requests that Shibboleth signs with
   RSA-SHA256 or ECDSA-SHA256.
 - Assertions encrypted with AES-GCM or AES-CBC, and an encrypted NameID in either direction.
@@ -113,40 +113,40 @@ These work, with `IdentityProvider`:
 - Attribute queries, and the Enhanced Client or Proxy profile.
 
 ```go
-idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
+idp := samlidp.New(store, &samlidp.Config{
 	SigningKeys:     []saml.SigningKey{{Signer: signer, Certificate: certificate}},
 	MetadataURL:     url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/metadata"},
 	SSOURL:          url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/sso"},
 	LogoutURL:       url.URL{Scheme: "https", Host: "idp.example.com", Path: "/saml/slo"},
 	SessionProvider: sessions,
-	MetadataInfo:    saml.MetadataInfo{Scopes: []string{"example.com"}}, // For attributes such as eduPersonPrincipalName.
+	MetadataInfo:    samlidp.MetadataInfo{Scopes: []string{"example.com"}}, // For attributes such as eduPersonPrincipalName.
 })
 ```
 
 #### Before you start
 
-- **Set `signing="true"`** in `ApplicationDefaults` of `shibboleth2.xml`. `IdentityProvider` refuses a `LogoutRequest` that isn't signed.
+- **Set `signing="true"`** in `ApplicationDefaults` of `shibboleth2.xml`. `samlidp.Provider` refuses a `LogoutRequest` that isn't signed.
 - **Give Shibboleth the metadata of the identity provider,** with a `MetadataProvider`.
 - **Register the metadata that Shibboleth has** at `/Shibboleth.sso/Metadata`, which is only an example until you have read it. It asks for no
-  attributes, so `IdentityProvider` releases none. Add an `AttributeConsumingService` to the `MetadataGenerator`, or decide with an
+  attributes, so `samlidp.Provider` releases none. Add an `AttributeConsumingService` to the `MetadataGenerator`, or decide with an
   `AttributeReleasePolicy`.
 - **Look at `attribute-map.xml`.** The entries for the email address and the name are there, but commented out.
 - **Set `Scopes`,** as above. Shibboleth drops an `eduPersonPrincipalName` whose part after the @ isn't one of them.
 
 #### Spec violations
 
-- **Don't encrypt every attribute on its own,** which `AttributeServiceProviders` of `DefaultElementEncryptionPolicy` does. Shibboleth
+- **Don't encrypt every attribute on its own,** which `AttributeServiceProviders` of `samlidp.DefaultElementEncryptionPolicy` does. Shibboleth
   refuses the login with "AttributeStatement must have at least one Attribute". Assertions are encrypted as a whole by default, which hides
   the attributes as well.
 
   **Spec violation:** a statement needs an `Attribute` or an `EncryptedAttribute`, and either is enough:
   [SAML Core §2.7.3](https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf).
-- **Don't set `signing="false"`** for the identity provider. The `LogoutRequest` is then not signed, so `IdentityProvider` refuses it and its
+- **Don't set `signing="false"`** for the identity provider. The `LogoutRequest` is then not signed, so `samlidp.Provider` refuses it and its
   session goes on. If you can't change that, `UnsignedLogoutPolicy` accepts the request, but only ends the session of the browser that sent
-  it. The `LogoutSessionProvider` then has to be a `BrowserLogoutSessionProvider`:
+  it. The `LogoutSessionProvider` then has to be a `samlidp.BrowserLogoutSessionProvider`:
 
   ```go
-  config.UnsignedLogoutPolicy = saml.UnsignedLogoutServiceProviders{"https://app.example.org/shibboleth"}
+  config.UnsignedLogoutPolicy = samlidp.UnsignedLogoutServiceProviders{"https://app.example.org/shibboleth"}
   ```
 
   **Spec violation:** it has to be signed with the HTTP-Redirect and HTTP-POST bindings:
@@ -158,5 +158,5 @@ idp := saml.NewIdentityProvider(store, &saml.IdentityProviderConfig{
   same `SessionIndex`: "A logout message from your identity provider has blocked your login attempt".
 - **Artifacts and attribute queries need https.** Shibboleth refuses to send them to an http address unless `requireConfidentiality` is
   `false`.
-- **Shibboleth says that it needs no answer to its `LogoutRequest`,** with the `Asynchronous` extension. `IdentityProvider` doesn't support
+- **Shibboleth says that it needs no answer to its `LogoutRequest`,** with the `Asynchronous` extension. `samlidp.Provider` doesn't support
   that extension and answers, which Shibboleth accepts. `asynchronous="false"` leaves the extension out.
