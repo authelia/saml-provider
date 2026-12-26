@@ -20,14 +20,22 @@ coverage:
       default:
         base: auto
         threshold: 1%
-  patch:
-    default:
-      target: 90%
-      threshold: 10%
+    patch:
+      default:
+        target: 90%
+        threshold: 10%
 
+# The profiles name a file by its import path. Without this a file of the root is only found by its name, which files in
+# other directories have too.
+fixes:
+  - "authelia.com/provider/saml/::"
+
+# What only the tests use.
 ignore:
   - "**/coverage.txt"
-  - "example"
+  - "internal/golden"
+  - "internal/testcert"
+  - "internal/xhtml/xhtmltest"
   - "testsaml"
 
 parsers:
