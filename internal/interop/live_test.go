@@ -390,14 +390,17 @@ func (sp *liveSP) login(b *liveBrowser, binding, responseBinding string, change 
 	sp.requestIDs, sp.assertion, sp.err, sp.message = []string{request.ID}, nil, nil, nil
 
 	if binding == saml.HTTPRedirectBinding {
-		target, err := request.Redirect(context.Background(), liveRelayState, sp.ServiceProvider)
+		target, err := sp.RedirectURL(context.Background(), request, liveRelayState)
 		require.NoError(sp.t, err)
 		b.get(sp.t, target.String())
 
 		return
 	}
 
-	action, values := liveFormFields(string(request.Post(liveRelayState)))
+	form, err := sp.PostForm(context.Background(), request, liveRelayState, "")
+	require.NoError(sp.t, err)
+
+	action, values := liveFormFields(string(form))
 	b.submit(sp.t, action, values)
 }
 
@@ -425,14 +428,17 @@ func (sp *liveSP) logout(b *liveBrowser, binding string) {
 	sp.requestIDs, sp.answered, sp.logoutErr = []string{request.ID}, false, nil
 
 	if binding == saml.HTTPRedirectBinding {
-		target, err := request.Redirect(context.Background(), "logout", sp.ServiceProvider)
+		target, err := sp.RedirectURL(context.Background(), request, "logout")
 		require.NoError(sp.t, err)
 		b.get(sp.t, target.String())
 
 		return
 	}
 
-	action, values := liveFormFields(string(request.Post("logout")))
+	form, err := sp.PostForm(context.Background(), request, "logout", "")
+	require.NoError(sp.t, err)
+
+	action, values := liveFormFields(string(form))
 	b.submit(sp.t, action, values)
 }
 

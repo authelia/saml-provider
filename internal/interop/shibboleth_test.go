@@ -936,7 +936,7 @@ func shibbolethLogin(sp *liveSP, b *liveBrowser, binding, responseBinding string
 
 	sp.requestIDs, sp.assertion, sp.err = []string{request.ID}, nil, nil
 
-	page, err := request.PostSimpleSign(context.Background(), liveRelayState, "", sp.ServiceProvider)
+	page, err := sp.PostSimpleSignForm(context.Background(), request, liveRelayState, "")
 	require.NoError(sp.t, err)
 
 	action, values := liveFormFields(string(page))
@@ -957,7 +957,7 @@ func shibbolethLogout(sp *liveSP, b *liveBrowser, binding string) {
 
 	sp.requestIDs, sp.answered, sp.logoutErr = []string{request.ID}, false, nil
 
-	page, err := request.PostSimpleSign(context.Background(), "logout", "", sp.ServiceProvider)
+	page, err := sp.PostSimpleSignForm(context.Background(), request, "logout", "")
 	require.NoError(sp.t, err)
 
 	action, values := liveFormFields(string(page))

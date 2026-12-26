@@ -28,7 +28,7 @@ const cannotStartAuthFlow = "saml: cannot start the authentication flow"
 const maxLogoutBodySize = 1 << 20
 
 // requestFormPolicy is the Content-Security-Policy of a page that posts a request to the identity provider. The hash is
-// that of the script of saml.AuthnRequest.Post and saml.LogoutRequest.Post, which is also that of their PostSimpleSign.
+// that of the script of the form of saml.ServiceProvider.PostForm, which is also that of its PostSimpleSignForm.
 const requestFormPolicy = "default-src; " +
 	"script-src 'sha256-AjPdJSbZmeWHnEc5ykvJFay8FTWeTeRbs9dutfZ0HqE='; " +
 	"reflected-xss block; referrer no-referrer;"

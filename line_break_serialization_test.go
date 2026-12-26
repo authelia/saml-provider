@@ -120,7 +120,7 @@ func TestRedirectBindingKeepsLineBreaks(t *testing.T) {
 	test := lineBreakIDP(t)
 	request := lineBreakLogoutRequest(t, test)
 
-	u, err := request.Redirect(context.Background(), "relay", &test.SP)
+	u, err := test.SP.RedirectURL(context.Background(), request, "relay")
 	require.NoError(t, err)
 
 	compressed, err := base64.StdEncoding.DecodeString(u.Query().Get("SAMLRequest"))

@@ -1346,24 +1346,24 @@ const (
 
 var messagesToTheIDP = map[string]func(*ServiceProvider) (string, error){
 	"AuthnRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.MakeRedirectAuthenticationRequest(context.Background(), "relay"))
+		return redirectString(sp.makeRedirectAuthenticationRequest(context.Background(), "relay"))
 	},
 	"AuthnRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.MakePostAuthenticationRequest(context.Background(), "relay")
+		form, err := sp.makePostAuthenticationRequest(context.Background(), "relay")
 		return string(form), err
 	},
 	"LogoutRequest on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.MakeRedirectLogoutRequest(context.Background(), "alice", "relay"))
+		return redirectString(sp.makeRedirectLogoutRequest(context.Background(), "alice", "relay"))
 	},
 	"LogoutRequest on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.MakePostLogoutRequest(context.Background(), "alice", "relay")
+		form, err := sp.makePostLogoutRequest(context.Background(), "alice", "relay")
 		return string(form), err
 	},
 	"LogoutResponse on HTTP-Redirect": func(sp *ServiceProvider) (string, error) {
-		return redirectString(sp.MakeRedirectLogoutResponse(context.Background(), "id-request", "relay"))
+		return redirectString(sp.makeRedirectLogoutResponse(context.Background(), "id-request", "relay"))
 	},
 	"LogoutResponse on HTTP-POST": func(sp *ServiceProvider) (string, error) {
-		form, err := sp.MakePostLogoutResponse(context.Background(), "id-request", "relay")
+		form, err := sp.makePostLogoutResponse(context.Background(), "id-request", "relay")
 		return string(form), err
 	},
 }
@@ -1445,10 +1445,16 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		request.ProviderName = lineBreakText
 		require.NoError(t, test.SP.SignAuthnRequest(context.Background(), request))
 
-		return formMessage(t, request.Post("relay"), "SAMLRequest")
+		form, err := test.SP.PostForm(context.Background(), request, "relay", "")
+		require.NoError(t, err)
+
+		return formMessage(t, form, "SAMLRequest")
 	},
 	"LogoutRequest on HTTP-POST": func(t *testing.T, test *IdentityProviderTest) string {
-		return formMessage(t, lineBreakLogoutRequest(t, test).Post("relay"), "SAMLRequest")
+		form, err := test.SP.PostForm(context.Background(), lineBreakLogoutRequest(t, test), "relay", "")
+		require.NoError(t, err)
+
+		return formMessage(t, form, "SAMLRequest")
 	},
 	"LogoutRequest bytes": func(t *testing.T, test *IdentityProviderTest) string {
 		message, err := lineBreakLogoutRequest(t, test).Bytes()
@@ -1467,7 +1473,10 @@ var lineBreakMessages = map[string]func(*testing.T, *IdentityProviderTest) strin
 		response.Status.StatusMessage = &StatusMessage{Value: lineBreakText}
 		require.NoError(t, test.SP.SignLogoutResponse(context.Background(), response))
 
-		return formMessage(t, response.Post("relay"), "SAMLResponse")
+		form, err := test.SP.PostForm(context.Background(), response, "relay", "")
+		require.NoError(t, err)
+
+		return formMessage(t, form, "SAMLResponse")
 	},
 }
 

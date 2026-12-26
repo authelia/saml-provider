@@ -204,7 +204,10 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 		require.NoError(t, err)
 
 		sp.requestIDs = []string{request.ID}
-		_, values := liveFormFields(string(request.Post(liveRelayState)))
+		form, err := sp.PostForm(context.Background(), request, liveRelayState, "")
+		require.NoError(t, err)
+
+		_, values := liveFormFields(string(form))
 		b.submit(t, sp.GetSSOBindingLocation(context.Background(), saml.HTTPPostBinding), values)
 		b.settle(t, s.login(t))
 		sp.requireLogin(b)
@@ -267,7 +270,7 @@ func TestInteropLiveSimpleSAMLphpIDPRequests(t *testing.T) {
 		request, err := sp.MakeSessionLogoutRequest(context.Background(), sp.GetSLOBindingLocation(context.Background(), saml.HTTPRedirectBinding), *sp.requireLogin(b).Subject.NameID, "any")
 		require.NoError(t, err)
 
-		target, err := request.Redirect(context.Background(), "logout", sp.ServiceProvider)
+		target, err := sp.RedirectURL(context.Background(), request, "logout")
 		require.NoError(t, err)
 
 		sp.requestIDs = []string{request.ID}

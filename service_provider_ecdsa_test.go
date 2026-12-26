@@ -45,7 +45,7 @@ func TestSPSignsRedirectRequestWithECDSA(t *testing.T) {
 				spConfig(&s).SignatureMethod = tc.method
 				require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(&s).IDPMetadata))
 
-				redirectURL, err := s.MakeRedirectAuthenticationRequest(context.Background(), "relayState")
+				redirectURL, err := s.makeRedirectAuthenticationRequest(context.Background(), "relayState")
 				require.NoError(t, err)
 				assert.Equal(t, tc.method, redirectURL.Query().Get("SigAlg"))
 

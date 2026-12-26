@@ -96,7 +96,7 @@ func TestLogoutRequestIDCanBeTrackedAcrossBindings(t *testing.T) {
 	request, err := sp.MakeLogoutRequest(context.Background(), "https://idp.example.com/slo", "alice")
 	require.NoError(t, err)
 	require.True(t, request.ID != "")
-	_, err = request.Redirect(context.Background(), "", &sp)
+	_, err = sp.RedirectURL(context.Background(), request, "")
 	require.NoError(t, err)
 
 	f.setMessageInResponseTo(t, spConfig(&sp).SloURL.String(), ` InResponseTo="`+request.ID+`"`)

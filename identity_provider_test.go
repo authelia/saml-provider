@@ -145,7 +145,7 @@ func TestIDPCanHandleRequestWithNewSession(t *testing.T) {
 
 	w := httptest.NewRecorder()
 
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
+	requestURL, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
@@ -172,7 +172,7 @@ func TestIDPCanHandleRequestWithExistingSession(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
+	requestURL, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	decodedRequest, err := testsaml.ParseRedirectRequest(requestURL)
@@ -768,7 +768,7 @@ func TestIDPRequestedAttributes(t *testing.T) {
 	err := xml.Unmarshal(golden.Get(t, "TestIDPRequestedAttributes_idp_metadata.xml"), &metadata)
 	assert.NoError(t, err)
 
-	requestURL, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
+	requestURL, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "ThisIsTheRelayState")
 	assert.NoError(t, err)
 
 	r, _ := http.NewRequest("GET", requestURL.String(), nil)

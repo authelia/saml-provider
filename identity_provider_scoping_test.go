@@ -337,7 +337,7 @@ func scopingRequest(t *testing.T, test *IdentityProviderTest, binding string, sc
 	request, err := sp.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
-	u, err := request.Redirect(context.Background(), "relay", &sp)
+	u, err := sp.RedirectURL(context.Background(), request, "relay")
 	require.NoError(t, err)
 	require.True(t, u.Query().Get("Signature") != "")
 

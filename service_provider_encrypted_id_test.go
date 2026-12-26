@@ -103,7 +103,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 	})
 
 	t.Run("post", func(t *testing.T) {
-		form, err := test.SP.MakePostLogoutRequest(context.Background(), "alice", "relay")
+		form, err := test.SP.makePostLogoutRequest(context.Background(), "alice", "relay")
 		require.NoError(t, err)
 
 		const marker = `name="SAMLRequest" value="`
@@ -121,7 +121,7 @@ func TestSPMakesLogoutRequestWithEncryptedID(t *testing.T) {
 	})
 
 	t.Run("redirect", func(t *testing.T) {
-		u, err := test.SP.MakeRedirectLogoutRequest(context.Background(), "alice", "relay")
+		u, err := test.SP.makeRedirectLogoutRequest(context.Background(), "alice", "relay")
 		require.NoError(t, err)
 
 		compressed, err := base64.StdEncoding.DecodeString(u.Query().Get("SAMLRequest"))

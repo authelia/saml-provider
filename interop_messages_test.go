@@ -84,19 +84,19 @@ func TestInteropDecryptsTripleDESOnRequest(t *testing.T) {
 func TestInteropMessagesSent(t *testing.T) {
 	sp := newInteropSP(t, "idp.xml")
 
-	redirect, err := sp.MakeRedirectAuthenticationRequest(context.Background(), "relay state")
+	redirect, err := sp.makeRedirectAuthenticationRequest(context.Background(), "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "authn-request-redirect", redirect.RawQuery)
 
-	post, err := sp.MakePostAuthenticationRequest(context.Background(), "relay state")
+	post, err := sp.makePostAuthenticationRequest(context.Background(), "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "authn-request-post", interopForm(t, string(post), "SAMLRequest").Encode())
 
-	redirect, err = sp.MakeRedirectLogoutRequest(context.Background(), "alice@example.com", "relay state")
+	redirect, err = sp.makeRedirectLogoutRequest(context.Background(), "alice@example.com", "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "logout-request-redirect", redirect.RawQuery)
 
-	post, err = sp.MakePostLogoutRequest(context.Background(), "alice@example.com", "relay state")
+	post, err = sp.makePostLogoutRequest(context.Background(), "alice@example.com", "relay state")
 	require.NoError(t, err)
 	emitInteropMessage(t, "logout-request-post", interopForm(t, string(post), "SAMLRequest").Encode())
 }

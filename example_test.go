@@ -215,7 +215,12 @@ func ExampleNewServiceProvider() {
 		AcsURL:      url.URL{Scheme: "https", Host: "sp.example.com", Path: "/saml/acs"},
 	})
 
-	redirect, err := sp.MakeRedirectAuthenticationRequest(ctx, "")
+	request, err := sp.MakeAuthenticationRequestForBinding(ctx, saml.HTTPRedirectBinding, saml.HTTPPostBinding)
+	if err != nil {
+		panic(err)
+	}
+
+	redirect, err := sp.RedirectURL(ctx, request, "")
 	if err != nil {
 		panic(err)
 	}
