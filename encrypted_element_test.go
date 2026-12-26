@@ -625,7 +625,7 @@ func testElementEncrypter(t *testing.T, methods ...EncryptionMethod) *elementEnc
 
 	_, cert := negotiationKey()
 
-	policy, err := newEncryptionPolicy("IdentityProviderConfig", nil, nil, nil, nil)
+	policy, err := newEncryptionPolicy("IdentityProviderConfig", false, nil, nil, nil, nil)
 	require.NoError(t, err)
 
 	encrypter, err := policy.encrypter(methods)

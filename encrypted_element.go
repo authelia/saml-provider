@@ -122,7 +122,8 @@ type elementDecrypter struct {
 	// received from an authenticated peer. Only a block cipher in GCM mode, which protects the integrity of what it
 	// encrypts, is then decrypted, and one in CBC mode is refused before any key is decrypted (errata E93). A
 	// ciphertext that might have been tampered with then tells nothing about what it decrypts to, whatever error
-	// would follow its decryption.
+	// would follow its decryption. A key that is transported with RSA PKCS #1 v1.5 is refused too, as its padding is
+	// an oracle in the same way.
 	uncovered bool
 }
 
@@ -291,6 +292,17 @@ func (d elementDecrypter) decryptOneKey(encryptedKeyEl *etree.Element) ([]byte, 
 		}
 	}
 
+	pkcs1v15 := isPKCS1v15(encryptedKeyEl)
+	if pkcs1v15 && d.uncovered {
+		return nil, errors.New("the EncryptedKey is transported with RSA PKCS #1 v1.5, and is not covered by a verified signature")
+	}
+
+	// xmlenc has no decrypter registered for it, so that nothing else decrypts with it because this service provider does.
+	decrypt := xmlenc.Decrypt
+	if pkcs1v15 && d.policy != nil {
+		decrypt = xmlenc.PKCS1v15().Decrypt
+	}
+
 	if len(d.keys) == 0 {
 		return nil, errors.New("there is no private key to decrypt with")
 	}
@@ -306,7 +318,7 @@ func (d elementDecrypter) decryptOneKey(encryptedKeyEl *etree.Element) ([]byte, 
 	)
 
 	for _, candidate := range candidates {
-		key, err := xmlenc.Decrypt(candidate.key, encryptedKeyEl)
+		key, err := decrypt(candidate.key, encryptedKeyEl)
 
 		switch {
 		case err != nil && firstErr == nil:
@@ -321,6 +333,13 @@ func (d elementDecrypter) decryptOneKey(encryptedKeyEl *etree.Element) ([]byte, 
 	}
 
 	return decrypted, nil
+}
+
+// isPKCS1v15 returns whether the key of encryptedKeyEl is transported with RSA PKCS #1 v1.5.
+func isPKCS1v15(encryptedKeyEl *etree.Element) bool {
+	methodEl := encryptedKeyEl.FindElement("./EncryptionMethod")
+
+	return methodEl != nil && methodEl.SelectAttrValue("Algorithm", "") == algorithmRSAPKCS1v15
 }
 
 // candidateKeys returns the keys of this entity to decrypt encryptedKeyEl with: those of the type it is for, an
@@ -526,6 +545,11 @@ func (policy *encryptionPolicy) acceptsKeyTransport(encryptedKeyEl *etree.Elemen
 
 	if !slices.Contains(policy.keyTransports, algorithm) {
 		return fmt.Errorf("the key transport algorithm %q is not allowed", algorithm)
+	}
+
+	// RSA PKCS #1 v1.5 has no digest (XML Encryption §5.4.1).
+	if algorithm == algorithmRSAPKCS1v15 {
+		return nil
 	}
 
 	digest := keyTransportDigests[0].method.Algorithm()
