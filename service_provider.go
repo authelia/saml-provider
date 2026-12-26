@@ -238,58 +238,6 @@ func (sp *ServiceProvider) scriptNonce(r *http.Request) string {
 	return sp.Config.GetScriptNonce(ctx)(r)
 }
 
-// MakeRedirectAuthenticationRequest creates a SAML authentication request using
-// the HTTP-Redirect binding. It returns a URL that we will redirect the user to
-// in order to start the auth process.
-func (sp *ServiceProvider) MakeRedirectAuthenticationRequest(ctx context.Context, relayState string) (*url.URL, error) {
-	sp, err := sp.withCurrentIDPMetadata(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	location := sp.GetSSOBindingLocation(ctx, HTTPRedirectBinding)
-	if location == "" {
-		return nil, sp.noIDPEndpoint(ctx, "SingleSignOnService", HTTPRedirectBinding)
-	}
-
-	req, err := sp.MakeAuthenticationRequest(ctx, location, HTTPRedirectBinding, HTTPPostBinding)
-	if err != nil {
-		return nil, err
-	}
-
-	return req.Redirect(ctx, relayState, sp)
-}
-
-// Redirect returns a URL suitable for using the redirect binding with the request, which is signed in
-// the query if the service provider has a signature method.
-// It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
-func (r *AuthnRequest) Redirect(ctx context.Context, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	if err := sp.CheckRelayState(ctx, relayState); err != nil {
-		return nil, err
-	}
-
-	// SAMLBind §3.4.4.1 requires any signature on the message to be removed, as it is signed in the query.
-	unsigned := *r
-	unsigned.Signature = nil
-
-	return redirectURL(ctx, r.Destination, unsigned.Element(), relayState, sp)
-}
-
-// redirectURL returns a URL for the HTTP-Redirect binding which delivers the request, signed in the
-// query if the service provider has a signature method, as SAMLBind §3.4.4.1 describes.
-func redirectURL(ctx context.Context, destination string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	var signingContext *dsig.SigningContext
-
-	if sp != nil && sp.signsAuthnRequests(ctx) {
-		var err error
-		if signingContext, err = sp.messageSigningContext(ctx, destination); err != nil {
-			return nil, err
-		}
-	}
-
-	return redirectURLWithContext(destination, "SAMLRequest", message, relayState, signingContext)
-}
-
 // redirectURLWithContext returns a URL for the HTTP-Redirect binding which delivers the message, signed in
 // the query with signingContext unless it is nil.
 func redirectURLWithContext(destination, parameter string, message *etree.Element, relayState string, signingContext *dsig.SigningContext) (*url.URL, error) {
@@ -770,44 +718,6 @@ func (sp *ServiceProvider) SignAuthnRequest(ctx context.Context, req *AuthnReque
 	_, err = signMessageEnveloped(signingContext, req)
 
 	return err
-}
-
-// MakePostAuthenticationRequest creates a SAML authentication request using
-// the HTTP-POST binding. It returns HTML text representing an HTML form that
-// can be sent presented to a browser to initiate the login process.
-func (sp *ServiceProvider) MakePostAuthenticationRequest(ctx context.Context, relayState string) ([]byte, error) {
-	if err := sp.CheckRelayState(ctx, relayState); err != nil {
-		return nil, err
-	}
-
-	sp, err := sp.withCurrentIDPMetadata(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	location := sp.GetSSOBindingLocation(ctx, HTTPPostBinding)
-	if location == "" {
-		return nil, sp.noIDPEndpoint(ctx, "SingleSignOnService", HTTPPostBinding)
-	}
-
-	req, err := sp.MakeAuthenticationRequest(ctx, location, HTTPPostBinding, HTTPPostBinding)
-	if err != nil {
-		return nil, err
-	}
-
-	return req.Post(relayState), nil
-}
-
-// Post returns an HTML form suitable for using the HTTP-POST binding with the request. It is for the body of a page, which
-// SAMLBind §3.5.4 requires to be XHTML. The caller must check relayState with ServiceProvider.CheckRelayState.
-func (r *AuthnRequest) Post(relayState string) []byte {
-	return r.PostWithNonce(relayState, "")
-}
-
-// PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
-// Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
-func (r *AuthnRequest) PostWithNonce(relayState, nonce string) []byte {
-	return postMessageForm("SAMLRequest", r.Destination, r.Element(), relayState, nonce)
 }
 
 // AssertionAttributes is a list of AssertionAttribute.
@@ -2228,81 +2138,6 @@ func (sp *ServiceProvider) MakeSessionLogoutRequest(ctx context.Context, idpURL 
 	return &req, nil
 }
 
-// MakeRedirectLogoutRequest creates a SAML authentication request using
-// the HTTP-Redirect binding. It returns a URL that we will redirect the user to
-// in order to start the auth process.
-func (sp *ServiceProvider) MakeRedirectLogoutRequest(ctx context.Context, nameID, relayState string) (*url.URL, error) {
-	sp, err := sp.withCurrentIDPMetadata(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	location := sp.GetSLOBindingLocation(ctx, HTTPRedirectBinding)
-	if location == "" {
-		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPRedirectBinding)
-	}
-
-	req, err := sp.MakeLogoutRequest(ctx, location, nameID)
-	if err != nil {
-		return nil, err
-	}
-
-	return req.Redirect(ctx, relayState, sp)
-}
-
-// Redirect returns a URL suitable for using the redirect binding with the request, which is signed in
-// the query if the service provider has a Key, with SignatureMethod or the default for the key.
-// It returns an error that matches ErrRelayStateTooLong for a relayState that CheckRelayState refuses.
-func (r *LogoutRequest) Redirect(ctx context.Context, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	if err := sp.CheckRelayState(ctx, relayState); err != nil {
-		return nil, err
-	}
-
-	// SAMLBind §3.4.4.1 requires any signature on the message to be removed, as it is signed in the query.
-	unsigned := *r
-	unsigned.Signature = nil
-
-	return logoutRedirectURL(ctx, r.Destination, "SAMLRequest", unsigned.Element(), relayState, sp)
-}
-
-// MakePostLogoutRequest creates a SAML authentication request using
-// the HTTP-POST binding. It returns HTML text representing an HTML form that
-// can be sent presented to a browser to initiate the logout process.
-func (sp *ServiceProvider) MakePostLogoutRequest(ctx context.Context, nameID, relayState string) ([]byte, error) {
-	if err := sp.CheckRelayState(ctx, relayState); err != nil {
-		return nil, err
-	}
-
-	sp, err := sp.withCurrentIDPMetadata(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	location := sp.GetSLOBindingLocation(ctx, HTTPPostBinding)
-	if location == "" {
-		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPPostBinding)
-	}
-
-	req, err := sp.MakeLogoutRequest(ctx, location, nameID)
-	if err != nil {
-		return nil, err
-	}
-
-	return req.Post(relayState), nil
-}
-
-// Post returns an HTML form suitable for using the HTTP-POST binding with the request. It is for the body of a page, which
-// SAMLBind §3.5.4 requires to be XHTML. The caller must check relayState with ServiceProvider.CheckRelayState.
-func (r *LogoutRequest) Post(relayState string) []byte {
-	return r.PostWithNonce(relayState, "")
-}
-
-// PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
-// Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
-func (r *LogoutRequest) PostWithNonce(relayState, nonce string) []byte {
-	return postMessageForm("SAMLRequest", r.Destination, r.Element(), relayState, nonce)
-}
-
 // MakeLogoutResponse produces a new LogoutResponse object for idpURL and logoutRequestID. It returns an error that wraps
 // ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
 func (sp *ServiceProvider) MakeLogoutResponse(ctx context.Context, idpURL, logoutRequestID string) (*LogoutResponse, error) {
@@ -2321,72 +2156,6 @@ func (sp *ServiceProvider) MakeLogoutResponse(ctx context.Context, idpURL, logou
 	}
 
 	return response, nil
-}
-
-// MakeRedirectLogoutResponse creates a SAML LogoutResponse using
-// the HTTP-Redirect binding. It returns a URL that we will redirect the user to
-// for LogoutResponse.
-func (sp *ServiceProvider) MakeRedirectLogoutResponse(ctx context.Context, logoutRequestID, relayState string) (*url.URL, error) {
-	sp, err := sp.withCurrentIDPMetadata(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	_, location := sp.logoutResponseEndpoint(ctx, HTTPRedirectBinding)
-	if location == "" {
-		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPRedirectBinding)
-	}
-
-	resp, err := sp.MakeLogoutResponse(ctx, location, logoutRequestID)
-	if err != nil {
-		return nil, err
-	}
-
-	return resp.Redirect(ctx, relayState, sp)
-}
-
-// Redirect returns a URL suitable for using the redirect binding with the LogoutResponse, which is
-// signed in the query if the service provider has a Key, with SignatureMethod or the default for the key.
-func (r *LogoutResponse) Redirect(ctx context.Context, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	// SAMLBind §3.4.4.1 requires any signature on the message to be removed, as it is signed in the query.
-	unsigned := *r
-	unsigned.Signature = nil
-
-	return logoutRedirectURL(ctx, r.Destination, "SAMLResponse", unsigned.Element(), relayState, sp)
-}
-
-// MakePostLogoutResponse creates a SAML LogoutResponse using
-// the HTTP-POST binding. It returns HTML text representing an HTML form that
-// can be sent presented to a browser for LogoutResponse.
-func (sp *ServiceProvider) MakePostLogoutResponse(ctx context.Context, logoutRequestID, relayState string) ([]byte, error) {
-	sp, err := sp.withCurrentIDPMetadata(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	_, location := sp.logoutResponseEndpoint(ctx, HTTPPostBinding)
-	if location == "" {
-		return nil, sp.noIDPEndpoint(ctx, "SingleLogoutService", HTTPPostBinding)
-	}
-
-	resp, err := sp.MakeLogoutResponse(ctx, location, logoutRequestID)
-	if err != nil {
-		return nil, err
-	}
-
-	return resp.Post(relayState), nil
-}
-
-// Post returns an HTML form suitable for using the HTTP-POST binding with the LogoutResponse. It is for the body of a page,
-// which SAMLBind §3.5.4 requires to be XHTML.
-func (r *LogoutResponse) Post(relayState string) []byte {
-	return r.PostWithNonce(relayState, "")
-}
-
-// PostWithNonce is like Post, and puts nonce on the script that submits the form, for a page with a
-// Content-Security-Policy that allows scripts by nonce. There is no nonce attribute if it is empty.
-func (r *LogoutResponse) PostWithNonce(relayState, nonce string) []byte {
-	return postMessageForm("SAMLResponse", r.Destination, r.Element(), relayState, nonce)
 }
 
 // SignLogoutResponse adds the `Signature` element to the `LogoutResponse`. It replaces the one that is there, and signs

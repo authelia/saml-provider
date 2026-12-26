@@ -192,7 +192,12 @@ func signedLogoutResponse(t *testing.T, binding string, sp, signer *ServiceProvi
 	}
 
 	if binding == HTTPRedirectBinding {
-		u, err := response.Redirect(context.Background(), "state-id", signer)
+		sender := signer
+		if sender == nil {
+			sender = &unsigned
+		}
+
+		u, err := sender.RedirectURL(context.Background(), response, "state-id")
 		require.NoError(t, err)
 
 		return httptest.NewRequest(http.MethodGet, u.String(), nil)

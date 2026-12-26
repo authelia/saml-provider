@@ -325,7 +325,7 @@ func TestSPReturnsTheRelayStateOfALogoutRequestExactly(t *testing.T) {
 	test, peer := logoutReceiver(t)
 	request := idpLogoutRequest(test)
 
-	u, err := request.Redirect(context.Background(), "", peer)
+	u, err := peer.RedirectURL(context.Background(), request, "")
 	require.NoError(t, err)
 
 	signed := "SAMLRequest=" + url.QueryEscape(u.Query().Get("SAMLRequest")) + "&RelayState=one;two&SigAlg=" + url.QueryEscape(dsig.RSASHA256SignatureMethod)
@@ -378,7 +378,7 @@ func TestSPAnswersLogoutRequestAtTheResponseLocation(t *testing.T) {
 				assert.True(t, strings.HasPrefix(w.Header().Get("Location"), location+"?"))
 			}
 
-			redirect, err := test.SP.MakeRedirectLogoutResponse(context.Background(), "id-request", "")
+			redirect, err := test.SP.makeRedirectLogoutResponse(context.Background(), "id-request", "")
 			if tc.binding == HTTPRedirectBinding {
 				require.NoError(t, err)
 				assert.True(t, strings.HasPrefix(redirect.String(), location+"?"))
@@ -532,7 +532,7 @@ func sendLogoutRequest(t *testing.T, peer *ServiceProvider, binding string, requ
 			spConfig(&sent).SendUnsignedAuthnRequests = true
 		}
 
-		u, err := request.Redirect(context.Background(), "relay", &sent)
+		u, err := sent.RedirectURL(context.Background(), request, "relay")
 		require.NoError(t, err)
 
 		return httptest.NewRequest(http.MethodGet, "https://sp.example.com/saml2/slo?"+u.RawQuery, nil)

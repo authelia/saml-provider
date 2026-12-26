@@ -95,11 +95,11 @@ func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 			return err
 		},
 		"MakeRedirectAuthenticationRequest": func() error {
-			_, err := sp.MakeRedirectAuthenticationRequest(context.Background(), "")
+			_, err := sp.makeRedirectAuthenticationRequest(context.Background(), "")
 			return err
 		},
 		"MakePostAuthenticationRequest": func() error {
-			_, err := sp.MakePostAuthenticationRequest(context.Background(), "")
+			_, err := sp.makePostAuthenticationRequest(context.Background(), "")
 			return err
 		},
 		"MakeLogoutRequest": func() error {
@@ -107,19 +107,19 @@ func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 			return err
 		},
 		"MakeRedirectLogoutRequest": func() error {
-			_, err := sp.MakeRedirectLogoutRequest(context.Background(), "alice", "")
+			_, err := sp.makeRedirectLogoutRequest(context.Background(), "alice", "")
 			return err
 		},
 		"MakePostLogoutRequest": func() error {
-			_, err := sp.MakePostLogoutRequest(context.Background(), "alice", "")
+			_, err := sp.makePostLogoutRequest(context.Background(), "alice", "")
 			return err
 		},
 		"MakeRedirectLogoutResponse": func() error {
-			_, err := sp.MakeRedirectLogoutResponse(context.Background(), "id-request", "")
+			_, err := sp.makeRedirectLogoutResponse(context.Background(), "id-request", "")
 			return err
 		},
 		"MakePostLogoutResponse": func() error {
-			_, err := sp.MakePostLogoutResponse(context.Background(), "id-request", "")
+			_, err := sp.makePostLogoutResponse(context.Background(), "id-request", "")
 			return err
 		},
 	} {

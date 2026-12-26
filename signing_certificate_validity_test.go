@@ -281,7 +281,7 @@ func sendSignedRedirect(t *testing.T, test *IdentityProviderTest, sp *ServicePro
 	request, err := sp.MakeAuthenticationRequest(context.Background(), signatureTestSSOURL, HTTPRedirectBinding, HTTPPostBinding)
 	require.NoError(t, err)
 
-	u, err := request.Redirect(context.Background(), "relay", sp)
+	u, err := sp.RedirectURL(context.Background(), request, "relay")
 	require.NoError(t, err)
 
 	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, u.String(), nil))

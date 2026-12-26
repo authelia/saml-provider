@@ -203,7 +203,7 @@ func TestSPRequestsAndReceivesASimpleSignResponse(t *testing.T) {
 
 	request, err := test.SP.MakeAuthenticationRequest(context.Background(), test.SP.GetSSOBindingLocation(context.Background(), HTTPPostSimpleSignBinding), HTTPPostSimpleSignBinding, HTTPPostSimpleSignBinding)
 	require.NoError(t, err)
-	form, err := request.PostSimpleSign(context.Background(), "relay", "", &test.SP)
+	form, err := test.SP.PostSimpleSignForm(context.Background(), request, "relay", "")
 	require.NoError(t, err)
 
 	w := httptest.NewRecorder()
@@ -227,7 +227,7 @@ func TestSPSendsSimpleSignAuthnRequest(t *testing.T) {
 		test := signatureTestIDP(t)
 		spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
 
-		form, err := test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), relayState)
+		form, err := test.SP.makePostSimpleSignAuthenticationRequest(context.Background(), relayState)
 		require.NoError(t, err)
 
 		fields := formValues(string(form))
@@ -252,7 +252,7 @@ func TestSPSendsUnsignedSimpleSignAuthnRequest(t *testing.T) {
 	spConfig(&test.SP).SignatureMethod = ""
 	spConfig(&test.SP).SendUnsignedAuthnRequests = true
 
-	form, err := test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), "relay")
+	form, err := test.SP.makePostSimpleSignAuthenticationRequest(context.Background(), "relay")
 	require.NoError(t, err)
 
 	fields := formValues(string(form))
@@ -270,9 +270,9 @@ func TestSPSendsSimpleSignLogoutMessages(t *testing.T) {
 		keys, err := serviceProviderSigningKeys(test.SP.Metadata(context.Background()))
 		require.NoError(t, err)
 
-		request, err := test.SP.MakePostSimpleSignLogoutRequest(context.Background(), "alice", relayState)
+		request, err := test.SP.makePostSimpleSignLogoutRequest(context.Background(), "alice", relayState)
 		require.NoError(t, err)
-		response, err := test.SP.MakePostSimpleSignLogoutResponse(context.Background(), "id-request", relayState)
+		response, err := test.SP.makePostSimpleSignLogoutResponse(context.Background(), "id-request", relayState)
 		require.NoError(t, err)
 
 		for parameter, form := range map[string]string{"SAMLRequest": string(request), "SAMLResponse": string(response)} {
@@ -297,8 +297,8 @@ func TestSPSendsSimpleSignLogoutMessages(t *testing.T) {
 
 func TestSPPostFormHasNoSimpleSignature(t *testing.T) {
 	for parameter, form := range map[string][]byte{
-		"SAMLRequest":  (&LogoutRequest{}).Post(""),
-		"SAMLResponse": (&LogoutResponse{}).Post(""),
+		"SAMLRequest":  messagePostForm(&LogoutRequest{}, ""),
+		"SAMLResponse": messagePostForm(&LogoutResponse{}, ""),
 	} {
 		fields := formFields(string(form))
 		assert.Len(t, fields, 2)
@@ -311,23 +311,23 @@ func TestSPRefusesToSendOnSimpleSign(t *testing.T) {
 	test, _ := logoutReceiver(t)
 	long := strings.Repeat("a", MaxRelayStateLength+1)
 
-	_, err := test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), long)
+	_, err := test.SP.makePostSimpleSignAuthenticationRequest(context.Background(), long)
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
-	_, err = test.SP.MakePostSimpleSignLogoutRequest(context.Background(), "alice", long)
+	_, err = test.SP.makePostSimpleSignLogoutRequest(context.Background(), "alice", long)
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
-	_, err = (&AuthnRequest{}).PostSimpleSign(context.Background(), long, "", &test.SP)
+	_, err = test.SP.PostSimpleSignForm(context.Background(), &AuthnRequest{}, long, "")
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
-	_, err = (&LogoutRequest{}).PostSimpleSign(context.Background(), long, "", &test.SP)
+	_, err = test.SP.PostSimpleSignForm(context.Background(), &LogoutRequest{}, long, "")
 	require.ErrorIs(t, err, ErrRelayStateTooLong)
 
 	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleLogoutServices = []Endpoint{{Binding: HTTPPostBinding, Location: logoutTestSLOURL}}
 	spStore(&test.SP).IDPMetadata.IDPSSODescriptors[0].SingleSignOnServices = []Endpoint{{Binding: HTTPPostBinding, Location: signatureTestSSOURL}}
 
-	_, err = test.SP.MakePostSimpleSignAuthenticationRequest(context.Background(), "")
+	_, err = test.SP.makePostSimpleSignAuthenticationRequest(context.Background(), "")
 	require.ErrorContains(t, err, "no SingleSignOnService")
-	_, err = test.SP.MakePostSimpleSignLogoutRequest(context.Background(), "alice", "")
+	_, err = test.SP.makePostSimpleSignLogoutRequest(context.Background(), "alice", "")
 	require.ErrorContains(t, err, "no SingleLogoutService")
-	_, err = test.SP.MakePostSimpleSignLogoutResponse(context.Background(), "id-request", "")
+	_, err = test.SP.makePostSimpleSignLogoutResponse(context.Background(), "id-request", "")
 	require.ErrorContains(t, err, "no SingleLogoutService")
 }
 

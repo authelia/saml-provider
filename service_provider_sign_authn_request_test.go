@@ -49,11 +49,11 @@ func TestServiceProviderSignsAuthnRequest(t *testing.T) {
 				assert.Equal(t, tc.expected, request.Signature.FindElement("./SignedInfo/SignatureMethod").SelectAttrValue("Algorithm", ""))
 			}
 
-			location, err := request.Redirect(context.Background(), "", &sp)
+			location, err := sp.RedirectURL(context.Background(), request, "")
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, location.Query().Get("SigAlg"))
 
-			form, err := request.PostSimpleSign(context.Background(), "", "", &sp)
+			form, err := sp.PostSimpleSignForm(context.Background(), request, "", "")
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, simpleSignFields(form).Get("SigAlg"))
 		})

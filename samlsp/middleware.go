@@ -243,7 +243,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Pragma", "no-cache")
 
 	if binding == saml.HTTPRedirectBinding {
-		redirectURL, err := authReq.Redirect(ctx, relayState, &m.ServiceProvider)
+		redirectURL, err := m.ServiceProvider.RedirectURL(ctx, authReq, relayState)
 		if err != nil {
 			internalServerError(w, r, cannotStartAuthFlow, err)
 			return
@@ -256,19 +256,21 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	}
 
 	if binding == saml.HTTPPostBinding || binding == saml.HTTPPostSimpleSignBinding {
-		form := authReq.PostWithNonce(relayState, m.scriptNonce(r))
-
+		send := m.ServiceProvider.PostForm
 		if binding == saml.HTTPPostSimpleSignBinding {
-			if form, err = authReq.PostSimpleSign(ctx, relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
-				internalServerError(w, r, cannotStartAuthFlow, err)
-				return
-			}
+			send = m.ServiceProvider.PostSimpleSignForm
+		}
+
+		form, err := send(ctx, authReq, relayState, m.scriptNonce(r))
+		if err != nil {
+			internalServerError(w, r, cannotStartAuthFlow, err)
+			return
 		}
 
 		w.Header().Add("Content-Security-Policy", requestFormPolicy)
 		w.Header().Add("Content-type", "text/html")
 
-		if _, err := w.Write(xhtml.Page(form)); err != nil { //nolint:gosec // The form is escaped by html/template.
+		if _, err := w.Write(xhtml.Page(form)); err != nil {
 			logError(r, "saml: cannot write the authentication request", err)
 		}
 

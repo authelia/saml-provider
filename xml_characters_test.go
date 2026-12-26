@@ -132,7 +132,7 @@ func TestMessageWithInvalidXMLCharacterIsNotSent(t *testing.T) {
 func TestSPDoesNotMakeUnsignedMessageWithInvalidXMLCharacter(t *testing.T) {
 	for name, send := range map[string]func(sp *ServiceProvider, value string) error{
 		"LogoutRequest": func(sp *ServiceProvider, value string) error {
-			_, err := sp.MakePostLogoutRequest(context.Background(), value, "")
+			_, err := sp.makePostLogoutRequest(context.Background(), value, "")
 
 			return err
 		},
@@ -142,13 +142,13 @@ func TestSPDoesNotMakeUnsignedMessageWithInvalidXMLCharacter(t *testing.T) {
 			return err
 		},
 		"LogoutResponse": func(sp *ServiceProvider, value string) error {
-			_, err := sp.MakePostLogoutResponse(context.Background(), value, "")
+			_, err := sp.makePostLogoutResponse(context.Background(), value, "")
 
 			return err
 		},
 		"AuthnRequest": func(sp *ServiceProvider, value string) error {
 			spConfig(sp).RequestedAuthnContext = &RequestedAuthnContext{AuthnContextClassRefs: []string{value}}
-			_, err := sp.MakePostAuthenticationRequest(context.Background(), "")
+			_, err := sp.makePostAuthenticationRequest(context.Background(), "")
 
 			return err
 		},

@@ -321,7 +321,10 @@ func TestInteropLiveWSO2Requests(t *testing.T) {
 		require.NoError(t, err)
 
 		request.Signature = nil
-		action, values := liveFormFields(string(request.Post(liveRelayState)))
+		form, err := sp.PostForm(context.Background(), request, liveRelayState, "")
+		require.NoError(t, err)
+
+		action, values := liveFormFields(string(form))
 		b.submit(t, action, values)
 		b.settle(t, nil)
 

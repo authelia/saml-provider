@@ -37,7 +37,7 @@ func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
 			test.metadata.ValidUntil = RelaxedTime{Time: test.now.Add(tc.validUntil)}
 			spConfig(&test.sp).MaxClockSkew = tc.skew
 
-			_, requestErr := test.sp.MakeRedirectAuthenticationRequest(context.Background(), "")
+			_, requestErr := test.sp.makeRedirectAuthenticationRequest(context.Background(), "")
 			_, logoutErr := test.sp.MakeLogoutRequest(context.Background(), "https://idp.example.org/slo", "alice")
 
 			if !tc.expired {

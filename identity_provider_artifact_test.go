@@ -1662,7 +1662,7 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 	request, err := test.SP.MakeAuthenticationRequest(context.Background(), test.SP.GetSSOBindingLocation(context.Background(), HTTPRedirectBinding), HTTPRedirectBinding, HTTPArtifactBinding)
 	require.NoError(t, err)
 
-	redirect, err := request.Redirect(context.Background(), "relay-state", &test.SP)
+	redirect, err := test.SP.RedirectURL(context.Background(), request, "relay-state")
 	require.NoError(t, err)
 
 	w := serveSSO(test, httptest.NewRequest(http.MethodGet, redirect.String(), nil))

@@ -313,7 +313,7 @@ func TestInteropLiveCrewjamIDPRequests(t *testing.T) {
 				tc.change(request)
 			}
 
-			sent, err := request.Redirect(context.Background(), liveRelayState, sp.ServiceProvider)
+			sent, err := sp.RedirectURL(context.Background(), request, liveRelayState)
 			require.NoError(t, err)
 
 			target.RawQuery = sent.RawQuery
@@ -408,7 +408,7 @@ func TestInteropLiveCrewjamIDPLogout(t *testing.T) {
 		request, err := sp.MakeSessionLogoutRequest(context.Background(), sp.GetSLOBindingLocation(context.Background(), saml.HTTPRedirectBinding), *sp.requireLogin(b).Subject.NameID)
 		require.NoError(t, err)
 
-		target, err := request.Redirect(context.Background(), "logout", sp.ServiceProvider)
+		target, err := sp.RedirectURL(context.Background(), request, "logout")
 		require.NoError(t, err)
 
 		b.get(t, liveUnsigned(target))

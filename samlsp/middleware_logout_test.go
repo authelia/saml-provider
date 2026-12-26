@@ -354,7 +354,7 @@ func TestServeSLOReportsPartialLogout(t *testing.T) {
 
 			response.Status.StatusCode.StatusCode = &saml.StatusCode{Value: saml.StatusPartialLogout}
 
-			u, err := response.Redirect(context.Background(), relayState, f.idp)
+			u, err := f.idp.RedirectURL(context.Background(), response, relayState)
 			require.NoError(t, err)
 
 			r := httptest.NewRequest(http.MethodGet, u.String(), nil)
@@ -427,7 +427,7 @@ func TestServeSLOReceivesSimpleSign(t *testing.T) {
 
 	response, err := f.idp.MakeLogoutResponse(context.Background(), f.Middleware.ServiceProvider.Config.(*saml.ServiceProviderConfig).SloURL.String(), request.ID)
 	require.NoError(t, err)
-	form, err := response.PostSimpleSign(context.Background(), relayState, "", f.idp)
+	form, err := f.idp.PostSimpleSignForm(context.Background(), response, relayState, "")
 	require.NoError(t, err)
 
 	fields := hiddenFields(string(form))
@@ -460,7 +460,7 @@ func TestServeSLORefusesAChangedSimpleSignRequest(t *testing.T) {
 			cookie := f.login(t, "alice", "one")
 
 			request := f.logoutRequest(t, "alice", "one")
-			form, err := request.PostSimpleSign(context.Background(), "relay", "", f.idp)
+			form, err := f.idp.PostSimpleSignForm(context.Background(), request, "relay", "")
 			require.NoError(t, err)
 
 			fields := hiddenFields(string(form))
@@ -693,14 +693,14 @@ func (f *logoutFixture) send(t *testing.T, binding string, request *saml.LogoutR
 	t.Helper()
 
 	if binding == saml.HTTPRedirectBinding {
-		u, err := request.Redirect(context.Background(), "relay", f.idp)
+		u, err := f.idp.RedirectURL(context.Background(), request, "relay")
 		require.NoError(t, err)
 
 		return httptest.NewRequest(http.MethodGet, u.String(), nil)
 	}
 
 	if binding == saml.HTTPPostSimpleSignBinding {
-		form, err := request.PostSimpleSign(context.Background(), "relay", "", f.idp)
+		form, err := f.idp.PostSimpleSignForm(context.Background(), request, "relay", "")
 		require.NoError(t, err)
 
 		return postFields(request.Destination, hiddenFields(string(form)))
@@ -740,7 +740,7 @@ func (f *logoutFixture) sendResponse(t *testing.T, id, relayState, status string
 
 	response.Status.StatusCode.Value = status
 
-	u, err := response.Redirect(context.Background(), relayState, f.idp)
+	u, err := f.idp.RedirectURL(context.Background(), response, relayState)
 	require.NoError(t, err)
 
 	return httptest.NewRequest(http.MethodGet, u.String(), nil)

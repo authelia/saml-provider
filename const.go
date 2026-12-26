@@ -1300,7 +1300,7 @@ const (
 var errSignatureElementNotPresent = responseFailure(ErrSignatureRequired, errors.New("signature element not present"))
 
 // logoutResponseFormPolicy is the Content-Security-Policy of the page that posts a LogoutResponse. The hash is that of
-// the script of LogoutResponse.Post.
+// the script of the form that ServiceProvider.PostForm returns.
 const logoutResponseFormPolicy = "default-src 'none'; script-src 'sha256-ae3F9sw3MnGNUqmT+7gdyojm/I6ukOUOr9mHRkJJvCU='"
 
 // The defaults of a ServiceProviderMetadataQuery, where they differ from those of a ServiceProviderMetadataResolver.

@@ -9,11 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/beevik/etree"
 
-	"authelia.com/provider/saml/internal/dsig"
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
@@ -352,19 +350,21 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return err
 	}
 
-	form := response.PostWithNonce(req.relayState, req.sp.scriptNonce(r))
-
+	send := req.sp.PostForm
 	if binding == HTTPPostSimpleSignBinding {
-		if form, err = response.PostSimpleSign(ctx, req.relayState, req.sp.scriptNonce(r), req.sp); err != nil {
-			return err
-		}
+		send = req.sp.PostSimpleSignForm
+	}
+
+	form, err := send(ctx, response, req.relayState, req.sp.scriptNonce(r))
+	if err != nil {
+		return err
 	}
 
 	setNoCacheHeaders(w)
 	w.Header().Set("Content-Security-Policy", logoutResponseFormPolicy)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
-	_, err = w.Write(xhtml.Page(form)) //nolint:gosec // G705: the form is from a template that escapes its values.
+	_, err = w.Write(xhtml.Page(form))
 
 	return err
 }
@@ -412,24 +412,4 @@ func (sp *ServiceProvider) newLogoutResponse(ctx context.Context, location, logo
 // whenever it can: SAMLProf §4.4.3.1 and §4.4.3.4 require it on the HTTP-Redirect and HTTP-POST bindings.
 func (sp *ServiceProvider) signsLogoutMessages(ctx context.Context) bool {
 	return sp.Config.GetSignatureMethod(ctx) != "" || !isNilPrivateKey(sp.Config.GetKey(ctx))
-}
-
-// logoutRedirectURL is redirectURL for a logout message, which is signed as signsLogoutMessages describes.
-func logoutRedirectURL(ctx context.Context, destination, parameter string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
-	signingContext, err := sp.logoutSigningContext(ctx, destination)
-	if err != nil {
-		return nil, err
-	}
-
-	return redirectURLWithContext(destination, parameter, message, relayState, signingContext)
-}
-
-// logoutSigningContext returns the context that signs logout messages outside of their XML, or nil if the service provider
-// doesn't sign them, as signsLogoutMessages describes. The message is sent to destination.
-func (sp *ServiceProvider) logoutSigningContext(ctx context.Context, destination string) (*dsig.SigningContext, error) {
-	if sp == nil || !sp.signsLogoutMessages(ctx) {
-		return nil, nil
-	}
-
-	return sp.messageSigningContext(ctx, destination)
 }

@@ -181,7 +181,7 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	w.Header().Set("Pragma", "no-cache")
 
 	if binding == saml.HTTPRedirectBinding {
-		u, err := request.Redirect(ctx, relayState, &m.ServiceProvider)
+		u, err := m.ServiceProvider.RedirectURL(ctx, request, relayState)
 		if err != nil {
 			return err
 		}
@@ -191,12 +191,14 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 		return nil
 	}
 
-	form := request.PostWithNonce(relayState, m.scriptNonce(r))
-
+	send := m.ServiceProvider.PostForm
 	if binding == saml.HTTPPostSimpleSignBinding {
-		if form, err = request.PostSimpleSign(ctx, relayState, m.scriptNonce(r), &m.ServiceProvider); err != nil {
-			return err
-		}
+		send = m.ServiceProvider.PostSimpleSignForm
+	}
+
+	form, err := send(ctx, request, relayState, m.scriptNonce(r))
+	if err != nil {
+		return err
 	}
 
 	w.Header().Set("Content-Security-Policy", requestFormPolicy)

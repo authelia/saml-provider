@@ -1649,6 +1649,25 @@
 // that is being retired may have expired. Call it at startup. If it fails, ServeMetadata responds with 500, [Metadata] lists no
 // encryption key and nothing is decrypted; no other key is used instead.
 //
+// # Service Provider: Messages and bindings
+//
+// What the SP sends through the browser is made in two steps. A Make function makes the message, an [AuthnRequest],
+// a [LogoutRequest] or a [LogoutResponse], for an endpoint of the IdP and signs it as that endpoint's binding needs:
+// [ServiceProvider.MakeAuthenticationRequest], MakeLogoutRequest, MakeSessionLogoutRequest and MakeLogoutResponse take
+// the location, and [ServiceProvider.MakeAuthenticationRequestForBinding], MakeLogoutRequestForBinding and
+// MakeLogoutResponseForBinding find the one that the metadata of the IdP has for a binding, and say why if there is
+// none. Then the function of that binding encodes any of them, as a [BrowserMessage]: [ServiceProvider.RedirectURL]
+// returns the URL of HTTP Redirect, [ServiceProvider.PostForm] the form of HTTP POST, and
+// [ServiceProvider.PostSimpleSignForm] that of HTTP POST "SimpleSign". Each refuses a RelayState of a request that
+// is too long (see RelayState).
+//
+//	request, err := sp.MakeAuthenticationRequestForBinding(ctx, saml.HTTPRedirectBinding, saml.HTTPPostBinding)
+//	if err != nil {
+//		return err
+//	}
+//
+//	location, err := sp.RedirectURL(ctx, request, relayState)
+//
 // # Service Provider: Single Logout
 //
 // A [LogoutRequest] of the IdP is accepted on the HTTP Redirect, HTTP POST, HTTP POST "SimpleSign" and SOAP bindings,
@@ -1691,10 +1710,9 @@
 // The metadata always lists an AssertionConsumerService for it, after those for HTTP POST and HTTP Artifact.
 // samlsp.Middleware asks for a Response on it if ResponseBinding is set to it.
 //
-// MakePostSimpleSignAuthenticationRequest, MakePostSimpleSignLogoutRequest and MakePostSimpleSignLogoutResponse, and
-// PostSimpleSign of each message, send on it. The message is also signed as on HTTP POST, for an IdP that ignores the
-// fields. samlsp uses it for an IdP that has neither HTTP Redirect nor HTTP POST, or for an [AuthnRequest] if
-// Middleware.Binding is set to it.
+// [ServiceProvider.PostSimpleSignForm] sends an [AuthnRequest], a [LogoutRequest] or a [LogoutResponse] on it. The
+// message is also signed as on HTTP POST, for an IdP that ignores the fields. samlsp uses it for an IdP that has neither
+// HTTP Redirect nor HTTP POST, or for an [AuthnRequest] if Middleware.Binding is set to it.
 //
 // An AuthnRequest is signed whenever the SP has a Key, unless [ServiceProviderConfig.SendUnsignedAuthnRequests] is set (see
 // "Signed requests" below). Otherwise it is still sent to the endpoint of this binding, with no SigAlg or Signature field.
@@ -1952,11 +1970,10 @@
 // that matches [ErrRelayStateTooLong] or with 400 Bad Request. Set [ServiceProviderConfig.AllowLongRelayState],
 // [IdentityProviderConfig.AllowLongRelayState] or the AllowLongRelayState option of the samlsp middleware to send it
 // anyway, such as for a deep link to a peer that is known to accept it. A response always returns the RelayState of its
-// request unchanged, whatever its length. [AuthnRequest.Post] and [LogoutRequest.Post] return no error, so check the
-// value with [ServiceProvider.CheckRelayState] before you call them.
+// request unchanged, whatever its length.
 //
-// [AuthnRequest.Post], [LogoutRequest.Post] and [LogoutResponse.Post] return the content of a <body>. The page around
-// it must be XHTML (SAMLBind §3.5.4), as the pages that this package writes itself are.
+// [ServiceProvider.PostForm] and [ServiceProvider.PostSimpleSignForm] return the content of a <body>. The page around it
+// must be XHTML (SAMLBind §3.5.4), as the pages that this package writes itself are.
 //
 // # References
 //

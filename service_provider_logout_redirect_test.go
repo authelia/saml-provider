@@ -40,10 +40,10 @@ func TestSPSignsRedirectLogoutMessagesInTheQuery(t *testing.T) {
 		redirect  func(*ServiceProvider) (*url.URL, error)
 	}{
 		"request": {"SAMLRequest", func(s *ServiceProvider) (*url.URL, error) {
-			return s.MakeRedirectLogoutRequest(context.Background(), "alice", "relay state&more")
+			return s.makeRedirectLogoutRequest(context.Background(), "alice", "relay state&more")
 		}},
 		"response": {"SAMLResponse", func(s *ServiceProvider) (*url.URL, error) {
-			return s.MakeRedirectLogoutResponse(context.Background(), "id-request", "relay state&more")
+			return s.makeRedirectLogoutResponse(context.Background(), "id-request", "relay state&more")
 		}},
 	}
 	decode := func(t *testing.T, parameter string, u *url.URL) []byte {
@@ -133,7 +133,7 @@ func TestLogoutRedirectRemovesEmbeddedSignatureWithoutChangingTheMessage(t *test
 	request, err := s.MakeLogoutRequest(context.Background(), "https://idp.example.com/slo?tenant=a", "alice")
 	require.NoError(t, err)
 	require.NotNil(t, request.Signature)
-	u, err := request.Redirect(context.Background(), "", &s)
+	u, err := s.RedirectURL(context.Background(), request, "")
 	require.NoError(t, err)
 	assert.NotNil(t, request.Signature)
 	assertRedirectParameterOrder(t, u.RawQuery, "tenant", "SAMLRequest", "SigAlg", "Signature")
@@ -147,7 +147,7 @@ func TestLogoutRedirectRemovesEmbeddedSignatureWithoutChangingTheMessage(t *test
 	response, err := s.MakeLogoutResponse(context.Background(), "https://idp.example.com/slo", "id-request")
 	require.NoError(t, err)
 	require.NotNil(t, response.Signature)
-	u, err = response.Redirect(context.Background(), "", &s)
+	u, err = s.RedirectURL(context.Background(), response, "")
 	require.NoError(t, err)
 	assert.NotNil(t, response.Signature)
 
@@ -356,7 +356,7 @@ func TestLogoutResponseRedirectRoundTrip(t *testing.T) {
 	}}
 	response, err := sender.MakeLogoutResponse(context.Background(), spConfig(&f.sp).SloURL.String(), "id-request")
 	require.NoError(t, err)
-	u, err := response.Redirect(context.Background(), "relay state&more", &sender)
+	u, err := sender.RedirectURL(context.Background(), response, "relay state&more")
 	require.NoError(t, err)
 
 	assert.NoError(t, f.sp.ValidateLogoutResponseRedirect(context.Background(), u, []string{"id-request"}))

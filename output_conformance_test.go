@@ -70,7 +70,7 @@ func TestRelayStateWithSemicolonIsReturnedExactly(t *testing.T) {
 	assert.Equal(t, StatusSuccess, response.Status.StatusCode.Value)
 	assert.Equal(t, "one;two three+", location.Query().Get("RelayState"))
 
-	u, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "")
+	u, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "")
 	require.NoError(t, err)
 
 	req, err := NewIdpAuthnRequest(&test.IDP, httptest.NewRequest(http.MethodGet, u.String()+"&RelayState=one;two", nil))
@@ -80,7 +80,7 @@ func TestRelayStateWithSemicolonIsReturnedExactly(t *testing.T) {
 
 func TestRedirectRequestRefusesAmbiguousParameters(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	u, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "one")
+	u, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "one")
 	require.NoError(t, err)
 
 	for name, query := range map[string]string{
@@ -105,7 +105,7 @@ func TestRedirectRequestRefusesAmbiguousParameters(t *testing.T) {
 
 func TestRedirectRequestWithHalfASignatureIsSigned(t *testing.T) {
 	test, _ := logoutTestIDP(t)
-	u, err := test.SP.MakeRedirectAuthenticationRequest(context.Background(), "one")
+	u, err := test.SP.makeRedirectAuthenticationRequest(context.Background(), "one")
 	require.NoError(t, err)
 
 	for _, parameter := range []string{"SigAlg", "Signature"} {
@@ -138,7 +138,7 @@ func TestAuthnRequestRedirectHasNoXMLSignature(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, request.Signature)
 
-	u, err := request.Redirect(context.Background(), "relay", &test.SP)
+	u, err := test.SP.RedirectURL(context.Background(), request, "relay")
 	require.NoError(t, err)
 	assert.NotNil(t, request.Signature)
 
@@ -151,22 +151,22 @@ func TestAuthnRequestRedirectHasNoXMLSignature(t *testing.T) {
 func TestRelayStateLimitOfAServiceProvider(t *testing.T) {
 	for name, send := range map[string]func(*ServiceProvider, string) error{
 		"redirect authentication request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakeRedirectAuthenticationRequest(context.Background(), relayState)
+			_, err := sp.makeRedirectAuthenticationRequest(context.Background(), relayState)
 
 			return err
 		},
 		"post authentication request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakePostAuthenticationRequest(context.Background(), relayState)
+			_, err := sp.makePostAuthenticationRequest(context.Background(), relayState)
 
 			return err
 		},
 		"redirect logout request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakeRedirectLogoutRequest(context.Background(), "alice", relayState)
+			_, err := sp.makeRedirectLogoutRequest(context.Background(), "alice", relayState)
 
 			return err
 		},
 		"post logout request": func(sp *ServiceProvider, relayState string) error {
-			_, err := sp.MakePostLogoutRequest(context.Background(), "alice", relayState)
+			_, err := sp.makePostLogoutRequest(context.Background(), "alice", relayState)
 
 			return err
 		},
@@ -187,7 +187,7 @@ func TestRelayStateLimitOfAServiceProvider(t *testing.T) {
 		test, _ := logoutTestIDP(t)
 		relayState := strings.Repeat("r", 81)
 
-		u, err := test.SP.MakeRedirectLogoutResponse(context.Background(), "id-request", relayState)
+		u, err := test.SP.makeRedirectLogoutResponse(context.Background(), "id-request", relayState)
 		require.NoError(t, err)
 		assert.Equal(t, relayState, u.Query().Get("RelayState"))
 	})
@@ -237,17 +237,17 @@ func TestDefaultFormPagesAreXHTML(t *testing.T) {
 			return defaultArtifactFormTemplate.Execute(b, IdpAuthnRequestArtifact{URL: logoutTestSLOURL, SAMLart: "AAQAAA+/", RelayState: hostile})
 		},
 		"authentication request of the service provider": func(b *strings.Builder) error {
-			_, err := b.Write(xhtml.Page((&AuthnRequest{Destination: logoutTestSLOURL}).Post(hostile)))
+			_, err := b.Write(xhtml.Page(messagePostForm(&AuthnRequest{Destination: logoutTestSLOURL}, hostile)))
 
 			return err
 		},
 		"logout request of the service provider": func(b *strings.Builder) error {
-			_, err := b.Write(xhtml.Page((&LogoutRequest{Destination: logoutTestSLOURL}).Post(hostile)))
+			_, err := b.Write(xhtml.Page(messagePostForm(&LogoutRequest{Destination: logoutTestSLOURL}, hostile)))
 
 			return err
 		},
 		"logout response of the service provider": func(b *strings.Builder) error {
-			_, err := b.Write(xhtml.Page((&LogoutResponse{Destination: logoutTestSLOURL}).Post(hostile)))
+			_, err := b.Write(xhtml.Page(messagePostForm(&LogoutResponse{Destination: logoutTestSLOURL}, hostile)))
 
 			return err
 		},

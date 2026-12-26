@@ -38,7 +38,7 @@ func TestSPReportsPartialLogout(t *testing.T) {
 			response.Status = tc.have
 			require.NoError(t, idp.SignLogoutResponse(context.Background(), response))
 
-			location, err := response.Redirect(context.Background(), "", idp)
+			location, err := idp.RedirectURL(context.Background(), response, "")
 			require.NoError(t, err)
 
 			for _, err := range []error{
