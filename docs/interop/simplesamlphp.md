@@ -30,9 +30,9 @@ These work, with `ServiceProvider`:
   another application fails to log out, the answer says `PartialLogout`, and `ServiceProvider` returns `ErrPartialLogout`.
 
 ```go
-metadata, err := samlsp.FetchMetadata(ctx, http.DefaultClient, url.URL{
+metadata, err := middleware.FetchMetadata(ctx, http.DefaultClient, url.URL{
 	Scheme: "https", Host: "idp.example.com", Path: "/simplesaml/module.php/saml/idp/metadata",
-}, samlsp.MetadataOptions{})
+}, middleware.MetadataOptions{})
 if err != nil {
 	return err
 }

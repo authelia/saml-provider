@@ -14,7 +14,7 @@
 // someone else's credentials, then you are a service provider. This package supports implementing both service
 // providers and identity providers.
 //
-// This package holds the implementation of SAML. Package [authelia.com/provider/saml/samlsp] provides middleware for
+// This package holds the implementation of SAML. Package [authelia.com/provider/saml/samlsp/middleware] provides middleware for
 // the applications of a service provider, and package [authelia.com/provider/saml/xmlenc] the XML Encryption that both
 // roles use.
 //
@@ -45,7 +45,7 @@
 //
 // # Getting Started as a Service Provider
 //
-// Most applications use the Middleware of package [authelia.com/provider/saml/samlsp], which serves the metadata,
+// Most applications use the Middleware of package [authelia.com/provider/saml/samlsp/middleware], which serves the metadata,
 // assertion consumer service and single logout service of the service provider, and requires a session for the handlers
 // that it wraps. The example of its New function protects a handler. [ServiceProvider] is the service provider that the
 // middleware is built on, for an application that handles the messages itself.
@@ -803,7 +803,7 @@
 // keeps its own: give a [MemoryReplayStore] or [MemoryArtifactStore] the same Clock. If the clock of a [ReplayStore] is
 // ahead of that of the provider, the store forgets a message that the provider still accepts, and the message can be
 // replayed. [MetadataVerifier] and the metadata resolvers have a Clock too, and a Verifier without one uses that of its
-// resolver. samlsp.Options.Clock also sets the time of the session and tracked request tokens.
+// resolver. middleware.Options.Clock also sets the time of the session and tracked request tokens.
 //
 // # Identity Provider: Clock skew
 //
@@ -827,8 +827,8 @@
 //
 // Only stated when [IdentityProviderConfig.IncludeSessionNotOnOrAfter] is set, as [Session.ExpireTime], and omitted if
 // that is zero. An SP that honours it ends its session when the IdP's ends. With it set, [DefaultAssertionMaker]
-// refuses a session that has already expired. samlsp honours it by default, and ends its session no later, unless
-// IgnoreSessionNotOnOrAfter of samlsp.Options or samlsp.JWTSessionCodec is set.
+// refuses a session that has already expired. samlsp/middleware honours it by default, and ends its session no later, unless
+// IgnoreSessionNotOnOrAfter of middleware.Options or middleware.JWTSessionCodec is set.
 //
 // # Identity Provider: Errors
 //
@@ -945,7 +945,7 @@
 //
 // [ServiceProviderMetadataResolverOptions.Observer] receives a metadata_refresh failure for each refresh in the
 // background that fails, with the URL or the file of the source as [Event.MetadataSource], and the SP as
-// ServiceProvider if the source had only that one. [RecordingObserver] keeps the events, for tests. samlsp.DefaultOnError logs with
+// ServiceProvider if the source had only that one. [RecordingObserver] keeps the events, for tests. middleware.DefaultOnError logs with
 // [slog.Default].
 //
 // # Identity Provider: Message tracing
@@ -1348,7 +1348,7 @@
 // Use the HTTP-POST binding.
 //
 // A [ServiceProvider] signs with an ML-DSA key if its SignatureMethod names the identifier, and accepts ML-DSA from its
-// IdP if its SignatureMethods lists it, as does a [MetadataVerifier]. The sessions of samlsp can't be signed with such a
+// IdP if its SignatureMethods lists it, as does a [MetadataVerifier]. The sessions of samlsp/middleware can't be signed with such a
 // key.
 //
 // # Identity Provider: Expired signing certificates
@@ -1359,7 +1359,7 @@
 // Profile treats a certificate in metadata only as a container for a key, which may be expired (§2.5.1), and doesn't
 // allow a consumer to use anything else in it (§2.6.1).
 //
-// Set IgnoreSigningCertificateValidityPeriod of the [IdentityProviderConfig], the [ServiceProviderConfig] or samlsp.Options
+// Set IgnoreSigningCertificateValidityPeriod of the [IdentityProviderConfig], the [ServiceProviderConfig] or middleware.Options
 // to follow the profile. The signature must still be made with a trusted key. On the SP it also applies to the
 // certificate of IDPCertificate or IDPCertificateFingerprint.
 //
@@ -1577,7 +1577,7 @@
 //
 // An RSA key longer than [MaximumRSAKeySize], which is 16384 bits, is never used, by an IdP or an SP, whether it is the
 // key of the entity or of another, public or private, and in a certificate or a ds:KeyValue. Nothing is signed,
-// verified, encrypted or decrypted with it, the session and request tracking tokens of samlsp included, and no option
+// verified, encrypted or decrypted with it, the session and request tracking tokens of samlsp/middleware included, and no option
 // or enforcer allows it. An operation with an RSA key costs in proportion to the square of its size and crypto/rsa has
 // no limit, so a key of a million bits in the metadata of a peer would cost seconds of processing for each message. A
 // signature that such a key would verify is refused as one that is invalid, an assertion is not encrypted to it, a
@@ -1690,7 +1690,7 @@
 // Responder if the function fails, as a session may remain. A front channel request that can't be trusted is not
 // answered, and goes to the caller as an error.
 //
-// Middleware: package samlsp handles logout for an application, see its documentation.
+// Middleware: package samlsp/middleware handles logout for an application, see its documentation.
 //
 // A caller that uses [ServiceProvider] alone must track the IDs of the requests it sends, and pass them when validating
 // a LogoutResponse.
@@ -1719,10 +1719,10 @@
 // ParseXMLResponse and ValidateLogoutResponseForm are given the message alone, and verify its XML signatures.
 //
 // The metadata always lists an AssertionConsumerService for it, after those for HTTP POST and HTTP Artifact.
-// samlsp.Middleware asks for a Response on it if ResponseBinding is set to it.
+// middleware.Middleware asks for a Response on it if ResponseBinding is set to it.
 //
 // [ServiceProvider.PostSimpleSignForm] sends an [AuthnRequest], a [LogoutRequest] or a [LogoutResponse] on it. The
-// message is also signed as on HTTP POST, for an IdP that ignores the fields. samlsp uses it for an IdP that has neither
+// message is also signed as on HTTP POST, for an IdP that ignores the fields. samlsp/middleware uses it for an IdP that has neither
 // HTTP Redirect nor HTTP POST, or for an [AuthnRequest] if Middleware.Binding is set to it.
 //
 // An AuthnRequest is signed whenever the SP has a Key, unless [ServiceProviderConfig.SendUnsignedAuthnRequests] is set (see
@@ -1746,7 +1746,7 @@
 // ParseXMLAuthnQueryResponse, are for an application that sends the request itself.
 //
 // Pass the NameID of the assertion that the user logged in with, with all of its attributes, such as that of a
-// samlsp.SAMLSession. With EncryptNameID it is sent as an EncryptedID, encrypted to the key of the role it is sent to.
+// middleware.SAMLSession. With EncryptNameID it is sent as an EncryptedID, encrypted to the key of the role it is sent to.
 //
 // Each is sent on the SOAP binding to an endpoint in the metadata of the IdP: an AttributeQuery to the AttributeService
 // of an [AttributeAuthorityDescriptor], an AuthnQuery to the AuthnQueryService of an [AuthnAuthorityDescriptor], and an
@@ -1802,11 +1802,11 @@
 //
 // They are settings of the [ServiceProviderConfig]: what an application changes in a single AuthnRequest is not checked, and it
 // must check the AuthnStatements of the assertion itself, or parse the response with a ServiceProvider that has the same
-// settings. samlsp.Options has all four.
+// settings. middleware.Options has all four.
 //
 // # Service Provider: Scoping and ProxyRestriction
 //
-// [ServiceProviderConfig.Scoping] is sent with every [AuthnRequest], under its signature when it is signed. samlsp.Options
+// [ServiceProviderConfig.Scoping] is sent with every [AuthnRequest], under its signature when it is signed. middleware.Options
 // has no setting for it; set it on the ServiceProviderConfig of Middleware.ServiceProvider. A [ProxyRestriction] of an
 // assertion is returned in
 // Assertion.Conditions.ProxyRestriction and nothing more: it never makes an assertion invalid (SAMLCore §2.5.1.6), and
@@ -1828,7 +1828,7 @@
 //
 // [ServiceProvider.ParseResponse], ParseXMLResponse and ParseXMLArtifactResponse return a [VerifiedAssertion], which
 // only they can make, and whose Assertion method returns the [Assertion]. What must only be done for an assertion that
-// was accepted takes one: samlsp creates a session from a VerifiedAssertion, so it can't be given an assertion that an
+// was accepted takes one: samlsp/middleware creates a session from a VerifiedAssertion, so it can't be given an assertion that an
 // application only read from a message. The package testsaml/verified makes one for the test of such code.
 //
 // # Service Provider: Replay detection
@@ -1839,13 +1839,13 @@
 // therefore log in again. The default store is a bounded [MemoryReplayStore] that is private to the
 // [ServiceProviderStore], so an SP which runs as several instances, or which makes a ServiceProviderStore for each
 // request, must set a [ReplayStore]
-// they share, with samlsp.Options.ReplayStore for the middleware, and the same MaxClockSkew on each. If the store fails
+// they share, with middleware.Options.ReplayStore for the middleware, and the same MaxClockSkew on each. If the store fails
 // or is full the assertion is refused. Artifacts are recorded too, see Service Provider: HTTP Artifact.
 //
 // # Service Provider: When a session ends
 //
 // The session of an application SHOULD end at the earliest SessionNotOnOrAfter of the AuthnStatements of the assertion,
-// if one has it (SAMLProf §4.1.4.3). [ServiceProvider] has no sessions and leaves that to its caller. The package samlsp
+// if one has it (SAMLProf §4.1.4.3). [ServiceProvider] has no sessions and leaves that to its caller. The package samlsp/middleware
 // does it.
 //
 // # Service Provider: Signed requests
@@ -1881,15 +1881,15 @@
 //
 // # Service Provider: Encryption key and its rollover
 //
-// [ServiceProviderConfig.EncryptionCertificate] and EncryptionKey (samlsp.Options has both) are the key pair that the IdP
+// [ServiceProviderConfig.EncryptionCertificate] and EncryptionKey (middleware.Options has both) are the key pair that the IdP
 // encrypts to, which the metadata publishes with use="encryption". Key then only signs, so it can be an ECDSA key or
 // one in an HSM that can't decrypt. The key is an RSA key of at least 2048 bits and any [crypto.Decrypter]; elliptic
 // curve keys are not supported, unlike in the IdP. When they are not set, Certificate and Key are used if Key is a
 // [crypto.Decrypter] and the certificate has an RSA key, and otherwise the metadata lists no encryption key.
 // DecryptionKeys are up to four further key pairs that are decrypted with but never published, and the key is changed
 // and chosen as for the IdP, see Identity Provider: Encryption key and its rollover. If
-// [ServiceProvider.CheckEncryptionKeys] fails, nothing is decrypted, samlsp.New returns its error, and
-// samlsp.Middleware responds with 500 to a request for the metadata.
+// [ServiceProvider.CheckEncryptionKeys] fails, nothing is decrypted, middleware.New returns its error, and
+// middleware.Middleware responds with 500 to a request for the metadata.
 //
 // # Service Provider: EncryptedID and EncryptedAttribute
 //
@@ -1899,7 +1899,7 @@
 // there may be one for each of several recipients (errata E43). Up to four are tried, those whose Recipient is the SP
 // first. An EncryptedID must hold a [NameID]. A Subject or SubjectConfirmation with a BaseID, or with more than one
 // identifier, is refused. One with no identifier is accepted (SAMLCore §2.4.1), and its NameID is then nil. Set
-// [ServiceProviderConfig.EncryptNameID], or samlsp.Options.EncryptNameID, to request the encrypted format and to send the
+// [ServiceProviderConfig.EncryptNameID], or middleware.Options.EncryptNameID, to request the encrypted format and to send the
 // NameID of a [LogoutRequest] as an EncryptedID, encrypted to the IdP's encryption key with the algorithms its
 // [EncryptionMethod] elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. AuthnNameIDFormat is then only
 // listed in metadata. An assertion that answers a request and has no EncryptedID is refused, unless
@@ -1908,13 +1908,13 @@
 //
 // # Service Provider: Requesting the endpoint by index
 //
-// Set RequestAcsByIndex on the [ServiceProviderConfig] or samlsp.Options to send an AssertionConsumerServiceIndex instead of
+// Set RequestAcsByIndex on the [ServiceProviderConfig] or middleware.Options to send an AssertionConsumerServiceIndex instead of
 // an AssertionConsumerServiceURL and a ProtocolBinding (SAMLCore §3.4.1). The index is that of the response's binding
 // in the SP's metadata, which the IdP must have.
 //
 // # Service Provider: Metadata of the SP
 //
-// samlsp.Middleware serves the metadata from [ServiceProvider.SignedMetadata], whose [EntityDescriptor] has a random ID
+// middleware.Middleware serves the metadata from [ServiceProvider.SignedMetadata], whose [EntityDescriptor] has a random ID
 // and an enveloped signature by Key that refers to it, as the first child (SAMLMeta §3), as that of the IdP has. It is
 // signed for each request, whether or not requests are signed: without a SignatureMethod it is RSA-SHA256, or ECDSA
 // with the hash matching the curve. The metadata lists Key for signing whenever Key and Certificate are set. Without a
@@ -1932,7 +1932,7 @@
 //
 // # Service Provider: Metadata of the IdP
 //
-// [ParseIdentityProviderMetadata], and samlsp.ParseMetadata which is the same, take an [EntityDescriptor] or an
+// [ParseIdentityProviderMetadata], and middleware.ParseMetadata which is the same, take an [EntityDescriptor] or an
 // [EntitiesDescriptor] with groups in it, and [IdentityProviderMetadataOptions].
 //
 // One IdP: metadata with several IdPs is refused unless EntityID says which to use, and so is metadata that has that
@@ -1940,7 +1940,7 @@
 //
 // Trust (SDP-MD02): with a Verifier, a [MetadataVerifier], the root element must be signed with one of its
 // certificates, and only what the signature covers is used. Without one a signature is not looked at, so
-// samlsp.FetchMetadata and the resolver below then require an https URL, also after a redirect. Anything else that is
+// middleware.FetchMetadata and the resolver below then require an https URL, also after a redirect. Anything else that is
 // parsed must come from a source that authenticates it.
 //
 // Validity: metadata that has expired is refused. The IdP has the earliest validUntil, and the shortest cacheDuration,
@@ -1958,7 +1958,7 @@
 // other the error wraps [ErrInsecureEndpoint]. AllowInsecureIdentityProviderEndpoints allows any http URL, only for testing.
 //
 // Metadata that refreshes itself: [IdentityProviderMetadataResolver] loads the metadata from a URL or a File and keeps
-// it fresh, for [ServiceProviderStore.IDPMetadataProvider] or the field of the same name of samlsp.Options, as the example
+// it fresh, for [ServiceProviderStore.IDPMetadataProvider] or the field of the same name of middleware.Options, as the example
 // of [NewIdentityProviderMetadataResolver] shows.
 //
 // The lifecycle, the schedule, the conditional requests, the bounds and what happens when a refresh fails are those of
@@ -1979,7 +1979,7 @@
 //
 // A request of the service provider or an IdP-initiated response with a longer RelayState is refused, with an error
 // that matches [ErrRelayStateTooLong] or with 400 Bad Request. Set [ServiceProviderConfig.AllowLongRelayState],
-// [IdentityProviderConfig.AllowLongRelayState] or the AllowLongRelayState option of the samlsp middleware to send it
+// [IdentityProviderConfig.AllowLongRelayState] or AllowLongRelayState of middleware.Options to send it
 // anyway, such as for a deep link to a peer that is known to accept it. A response always returns the RelayState of its
 // request unchanged, whatever its length.
 //

@@ -32,7 +32,7 @@ In SAML parlance an **Identity Provider** (IdP) is a service that knows how to a
 users log in with someone else's credentials, then you are a **Service Provider**. This package supports implementing 
 both service providers and identity providers.
 
-The core package contains the implementation of SAML. The package samlsp provides helper middleware suitable for use in 
+The core package contains the implementation of SAML. The package samlsp/middleware provides helper middleware suitable for use in 
 Service Provider applications.
 
 The [package documentation](https://pkg.go.dev/authelia.com/provider/saml) describes how to set up an identity provider
