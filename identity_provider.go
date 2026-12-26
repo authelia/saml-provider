@@ -115,20 +115,25 @@ type Session struct {
 type SessionProvider interface {
 	// GetSession returns the remote user session associated with the http.Request.
 	//
-	// If (and only if) the request is not associated with a session then GetSession
-	// must complete the HTTP request and return nil.
-	GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	// If the request is not associated with a session, GetSession either completes the HTTP request itself, such as
+	// with a login page, and returns no session and no error, or returns an error, and writes nothing. The identity
+	// provider answers an error: a request of ServeSSO with a signed response that has the status of the StatusError
+	// in it, such as ErrAuthnFailed or ErrRequestDenied, and one of ServeIDPInitiated, which has no request to
+	// answer, with its HTTP status. Any other error is ErrServerError, and its text is not sent. The failure is
+	// reported to the Observer.
+	GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) (*Session, error)
 }
 
 // PassiveSessionProvider is an optional interface of a SessionProvider, which is required to serve
 // a request with IsPassive set. Without it those requests receive a NoPassive status, because
 // GetSession is allowed to interact with the user.
 type PassiveSessionProvider interface {
-	// GetPassiveSession returns the session of the remote user without any interaction, or nil if
-	// that isn't possible. It has no http.ResponseWriter because it must not write a response. If
-	// req.Request.ForceAuthn is also set, it must return nil unless it can authenticate the user
-	// directly with no interaction.
-	GetPassiveSession(ctx context.Context, r *http.Request, req *IdpAuthnRequest) *Session
+	// GetPassiveSession returns the session of the remote user without any interaction, or no session and no
+	// error if that isn't possible, which is answered with a NoPassive status. It has no http.ResponseWriter
+	// because it must not write a response. If req.Request.ForceAuthn is also set, it must return no session unless
+	// it can authenticate the user directly with no interaction. An error is for when it can't tell, such as a
+	// session store that failed, and is answered as that of GetSession is.
+	GetPassiveSession(ctx context.Context, r *http.Request, req *IdpAuthnRequest) (*Session, error)
 }
 
 // ForceAuthnSessionProvider is an optional interface of a SessionProvider, which is required to serve
@@ -137,9 +142,9 @@ type PassiveSessionProvider interface {
 type ForceAuthnSessionProvider interface {
 	// GetForcedSession authenticates the remote user directly and returns the resulting session. It
 	// must not rely on an existing session. Otherwise it follows the rules of GetSession: if it has
-	// no session yet, it must complete the HTTP request and return nil. That includes when a login
-	// form re-presents the request, which arrives here again.
-	GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	// no session yet, it completes the HTTP request and returns no session and no error, or returns an
+	// error. That includes when a login form re-presents the request, which arrives here again.
+	GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) (*Session, error)
 }
 
 // ECPSessionProvider is an optional interface of a SessionProvider, which is required to serve the Enhanced Client
@@ -147,21 +152,22 @@ type ForceAuthnSessionProvider interface {
 // authenticates the principal to the identity provider (ECP v2.0 §2.3.5), so GetSession is never used for it.
 type ECPSessionProvider interface {
 	// GetECPSession authenticates the principal from r, which is the SOAP request of the client, and returns the
-	// session, or completes the HTTP request and returns nil. The usual means is HTTP Basic credentials, for which
-	// the response to a request without valid ones is a 401 with a WWW-Authenticate header, which the client
-	// answers by sending the request again (ECP v2.0 §2.3.4). A session cookie that the client kept from an
-	// earlier exchange may also be relied on, unless req.Request.ForceAuthn is true, when the principal must be
-	// authenticated freshly from the credentials in r.
+	// session, or completes the HTTP request and returns no session and no error. The usual means is HTTP Basic
+	// credentials, for which the response to a request without valid ones is a 401 with a WWW-Authenticate header,
+	// which the client answers by sending the request again (ECP v2.0 §2.3.4). A session cookie that the client
+	// kept from an earlier exchange may also be relied on, unless req.Request.ForceAuthn is true, when the
+	// principal must be authenticated freshly from the credentials in r.
 	//
 	// To refuse the principal with a SAML status that the service provider receives, such as for a disabled
-	// account, call req.WriteErrorResponse with ErrAuthnFailed and return nil.
+	// account, return ErrAuthnFailed and write nothing. An error is answered as that of GetSession is, and
+	// reported to the Observer as the EventECP.
 	//
 	// It is called once req is valid, so req.ServiceProviderMetadata is the service provider that the assertion is
 	// for. The client is not the service provider and r isn't authenticated by req, even when req is signed: the
 	// credentials in r are the only evidence of who the principal is. The assertion is returned to the client in
 	// the response to r, so credentials must only be accepted over a channel that protects them, such as TLS.
 	// The body of r has been read.
-	GetECPSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session
+	GetECPSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) (*Session, error)
 }
 
 // ServiceProviderProvider is an interface used by IdentityProvider to look up
@@ -1250,46 +1256,64 @@ func (req *IdpAuthnRequest) makeAssertion(session *Session) error {
 // If it returns nil then the HTTP request has been completed. IsPassive comes first, as SAMLCore
 // §3.4.1 requires that ForceAuthn doesn't cause any authentication that it would forbid.
 func (req *IdpAuthnRequest) getSession(w http.ResponseWriter, r *http.Request, kind EventKind) *Session {
-	idp := req.IDP
+	session, err := req.sessionOf(w, r)
+	if err != nil {
+		req.fail(w, kind, err)
 
-	if req.Request.IsPassive != nil && *req.Request.IsPassive {
-		var session *Session
-		if provider, ok := idp.Config.GetSessionProvider(requestContext(r)).(PassiveSessionProvider); ok {
-			session = provider.GetPassiveSession(requestContext(r), r, req)
-		}
-
-		if session == nil {
-			req.fail(w, kind, ErrNoPassive)
-		}
-
-		return session
-	}
-
-	if req.Request.ForceAuthn != nil && *req.Request.ForceAuthn {
-		provider, ok := idp.Config.GetSessionProvider(requestContext(r)).(ForceAuthnSessionProvider)
-		if !ok {
-			req.fail(w, kind, ErrAuthnFailed.WithDebug("the request has ForceAuthn and the session provider does not implement ForceAuthnSessionProvider"))
-
-			return nil
-		}
-
-		return req.observeRefusal(kind, provider.GetForcedSession(requestContext(r), w, r, req))
-	}
-
-	return req.observeRefusal(kind, idp.Config.GetSessionProvider(requestContext(r)).GetSession(requestContext(r), w, r, req))
-}
-
-// observeRefusal returns session, which the SessionProvider returned. If it is nil and the SessionProvider
-// answered the request with WriteErrorResponse, that is reported as the event of the kind with the error it
-// was answered with. Any other way of completing the HTTP request, such as a login form, reports nothing.
-func (req *IdpAuthnRequest) observeRefusal(kind EventKind, session *Session) *Session {
-	if refusal := req.refusal; session == nil && refusal != nil {
-		req.refusal = nil
-
-		req.IDP.observe(req.HTTPRequest, req.state().event(kind, refusal))
+		return nil
 	}
 
 	return session
+}
+
+// sessionOf returns the session that the SessionProvider has for the request, following its IsPassive and ForceAuthn
+// attributes. Without a session and an error, the SessionProvider completed the HTTP request.
+func (req *IdpAuthnRequest) sessionOf(w http.ResponseWriter, r *http.Request) (*Session, error) {
+	ctx := requestContext(r)
+	sessions := req.IDP.Config.GetSessionProvider(ctx)
+
+	if req.Request.IsPassive != nil && *req.Request.IsPassive {
+		provider, ok := sessions.(PassiveSessionProvider)
+		if !ok {
+			return nil, ErrNoPassive
+		}
+
+		session, err := provider.GetPassiveSession(ctx, r, req)
+		if err != nil {
+			return nil, sessionFailure(err)
+		}
+
+		if session == nil {
+			return nil, ErrNoPassive
+		}
+
+		return session, nil
+	}
+
+	if req.Request.ForceAuthn != nil && *req.Request.ForceAuthn {
+		provider, ok := sessions.(ForceAuthnSessionProvider)
+		if !ok {
+			return nil, ErrAuthnFailed.WithDebug("the request has ForceAuthn and the session provider does not implement ForceAuthnSessionProvider")
+		}
+
+		session, err := provider.GetForcedSession(ctx, w, r, req)
+
+		return session, sessionFailure(err)
+	}
+
+	session, err := sessions.GetSession(ctx, w, r, req)
+
+	return session, sessionFailure(err)
+}
+
+// sessionFailure returns err, which a SessionProvider returned, as the failure that is answered: the StatusError in
+// it, or ErrServerError for any other error, whose text is then only in the debug message. It returns nil for nil.
+func sessionFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return ToStatusError(err)
 }
 
 // writeError completes the HTTP request for a request that failed with err. This is where the failure of an
@@ -1386,9 +1410,15 @@ func (idp *IdentityProvider) serveIDPInitiated(w http.ResponseWriter, r *http.Re
 
 	// The session is looked up only for a service provider that can be answered, so that no one is asked to
 	// log in for a login that would then fail.
-	session := req.observeRefusal(EventIDPInitiatedSSO, idp.Config.GetSessionProvider(requestContext(r)).GetSession(requestContext(r), w, r, req))
+	session, err := idp.Config.GetSessionProvider(requestContext(r)).GetSession(requestContext(r), w, r, req)
+	if err != nil {
+		idp.writeHTTPError(w, r, issue.fail(ToStatusError(err)))
+
+		return
+	}
+
 	if session == nil {
-		// If GetSession returns nil, it must have written an HTTP response, per the interface
+		// Without a session and an error, GetSession has written an HTTP response, per the interface
 		// (this is probably because it drew a login form or something).
 		return
 	}
@@ -1671,10 +1701,6 @@ type IdpAuthnRequest struct {
 	// the sender of one: by the identity provider for ServeIDPInitiated, or by the authenticated requester of a
 	// query that the assertion answers.
 	serviceProviderChosen bool
-
-	// refusal is the error that WriteErrorResponse last answered the request with, which getSession reports if
-	// the SessionProvider returns no session.
-	refusal error
 
 	// algorithmFallbackLogged is set by Issuance once it has reported that an algorithm was not negotiated with the
 	// service provider, so that it is reported once for the response and not for each of its parts.
@@ -3793,23 +3819,14 @@ func (req *IdpAuthnRequest) MakeErrorResponse(failure error) error {
 
 // WriteErrorResponse writes a signed SAML response which reports failure to the assertion consumer
 // service of the service provider. See MakeErrorResponse for the status and when it can be used.
-// Nothing is written to w if it returns an error from MakeErrorResponse. A SessionProvider which refuses
-// a request of ServeSSO with it has the refusal reported as its EventSSO, and one of ServeIDPInitiated as its
-// EventIDPInitiatedSSO.
+// Nothing is written to w if it returns an error from MakeErrorResponse. It is for an application with its own
+// handler: a SessionProvider refuses a request by returning the error, which is answered and reported to the Observer.
 func (req *IdpAuthnRequest) WriteErrorResponse(w http.ResponseWriter, failure error) error {
 	if err := req.MakeErrorResponse(failure); err != nil {
 		return err
 	}
 
-	req.refusal = failure
-
-	if err := req.WriteResponse(w); err != nil {
-		req.refusal = ErrServerError.WithDebugf("failed to write error response: %s", err).WithWrap(errors.Join(err, failure))
-
-		return err
-	}
-
-	return nil
+	return req.WriteResponse(w)
 }
 
 // newResponse returns the Response for this request with the given status.

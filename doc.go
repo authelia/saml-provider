@@ -615,6 +615,17 @@
 // same checks, events and session participant. It never chooses an endpoint with the HTTP-Artifact binding, as only a
 // browser delivers an artifact, and the assertion states the ClientAddress of the session or no client address.
 //
+// # Identity Provider: The result of a SessionProvider
+//
+// [SessionProvider.GetSession], and GetForcedSession, GetPassiveSession and GetECPSession of the optional interfaces,
+// return a [Session] and an error, and have three results. A session is asserted. No session and no error means that
+// the provider completed the HTTP request itself, such as with a login page or a 401, and the IdP writes nothing more;
+// for GetPassiveSession, which can't write, it means that the user can't be authenticated passively, which is answered
+// with NoPassive. An error means that the provider refuses the request or failed, and wrote nothing: the IdP answers it
+// with the status of the [StatusError] in it, such as [ErrAuthnFailed] for a disabled account, or with [ErrServerError]
+// for any other error, whose text is never sent, and reports it to the [Observer]. ServeIDPInitiated has no request
+// to answer, and answers the error with its HTTP status.
+//
 // # Identity Provider: ForceAuthn / IsPassive
 //
 // A [SessionProvider] must also implement [ForceAuthnSessionProvider] or [PassiveSessionProvider] to serve these
@@ -923,7 +934,7 @@
 // Not every outcome is an error. A logout that is answered with Success and PartialLogout, and an artifact that is
 // answered with Success and no message, are results. They are reported with warning, and are never a [StatusError] that
 // is returned. A request that the [SessionProvider] answers itself, such as with a login form, is not finished and
-// reports nothing.
+// reports nothing. One that it refuses by returning an error is reported as a failure of the operation.
 //
 // Logging: StatusError and Event implement [slog.LogValuer] (a group with stable keys: error, top_level, second_level,
 // status_message, http_status, debug, cause) and have Fields(), the same as a map, for a logger such as logrus. The

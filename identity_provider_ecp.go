@@ -80,7 +80,13 @@ func (idp *IdentityProvider) serveECP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session := provider.GetECPSession(requestContext(r), w, r, req)
+	session, err := provider.GetECPSession(requestContext(r), w, r, req)
+	if err != nil {
+		req.fail(w, EventECP, sessionFailure(err))
+
+		return
+	}
+
 	if session == nil {
 		return
 	}

@@ -1034,20 +1034,20 @@ type loginFormSessionProvider struct {
 	session *Session
 }
 
-func (p *loginFormSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) *Session {
+func (p *loginFormSessionProvider) GetSession(_ context.Context, w http.ResponseWriter, _ *http.Request, _ *IdpAuthnRequest) (*Session, error) {
 	if p.session == nil {
 		_, _ = w.Write([]byte("login form"))
 	}
 
-	return p.session
+	return p.session, nil
 }
 
-func (p *loginFormSessionProvider) GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) *Session {
+func (p *loginFormSessionProvider) GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *IdpAuthnRequest) (*Session, error) {
 	return p.GetSession(ctx, w, r, req)
 }
 
-func (p *loginFormSessionProvider) GetPassiveSession(context.Context, *http.Request, *IdpAuthnRequest) *Session {
-	return p.session
+func (p *loginFormSessionProvider) GetPassiveSession(context.Context, *http.Request, *IdpAuthnRequest) (*Session, error) {
+	return p.session, nil
 }
 
 type replayTestContextKey struct{}

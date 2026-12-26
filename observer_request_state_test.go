@@ -146,15 +146,12 @@ func TestServeSSOReportsRefusalOfSessionProvider(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		get    func(w http.ResponseWriter, req *IdpAuthnRequest) *Session
+		err    error
 		events int
 	}{
 		{
-			name: "refusal",
-			get: func(w http.ResponseWriter, req *IdpAuthnRequest) *Session {
-				require.NoError(t, req.WriteErrorResponse(w, ErrRequestDenied.WithDebug("the user declined")))
-
-				return nil
-			},
+			name:   "refusal",
+			err:    ErrRequestDenied.WithDebug("the user declined"),
 			events: 1,
 		},
 		{
@@ -173,6 +170,7 @@ func TestServeSSOReportsRefusalOfSessionProvider(t *testing.T) {
 
 			test.Config().Observer = &observer
 			test.Config().SessionProvider = &mockSessionProvider{
+				Err: tc.err,
 				GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
 					return tc.get(w, req)
 				},

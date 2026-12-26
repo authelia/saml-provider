@@ -279,8 +279,8 @@ type queryE2ESessionProvider struct {
 	session *Session
 }
 
-func (p *queryE2ESessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-	return p.session
+func (p *queryE2ESessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) (*Session, error) {
+	return p.session, nil
 }
 
 func (p *queryE2ESessionProvider) matches(req *IdpQueryRequest, nameID *NameID) bool {

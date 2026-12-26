@@ -447,7 +447,7 @@ func (p exampleServiceProviders) GetServiceProvider(_ context.Context, servicePr
 
 type exampleSessionProvider struct{}
 
-func (exampleSessionProvider) GetSession(_ context.Context, _ http.ResponseWriter, _ *http.Request, _ *saml.IdpAuthnRequest) *saml.Session {
+func (exampleSessionProvider) GetSession(_ context.Context, _ http.ResponseWriter, _ *http.Request, _ *saml.IdpAuthnRequest) (*saml.Session, error) {
 	return &saml.Session{
 		ID:         "session-1",
 		CreateTime: time.Now(),
@@ -455,19 +455,17 @@ func (exampleSessionProvider) GetSession(_ context.Context, _ http.ResponseWrite
 		Index:      "index-1",
 		UserName:   "alice",
 		UserEmail:  "alice@example.com",
-	}
+	}, nil
 }
 
 type exampleScopingSessionProvider struct {
 	entityID string
 }
 
-func (p exampleScopingSessionProvider) GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) *saml.Session {
+func (p exampleScopingSessionProvider) GetSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest) (*saml.Session, error) {
 	if scoping := req.Request.Scoping; scoping != nil && scoping.IDPList != nil &&
 		scoping.IDPList.GetComplete == "" && !scoping.IDPList.Contains(p.entityID) {
-		_ = req.WriteErrorResponse(w, saml.ErrNoSupportedIDP)
-
-		return nil
+		return nil, saml.ErrNoSupportedIDP
 	}
 
 	return exampleSessionProvider{}.GetSession(ctx, w, r, req)

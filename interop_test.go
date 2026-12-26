@@ -378,8 +378,8 @@ func (p interopSessionProvider) get() *Session {
 	}
 }
 
-func (p interopSessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) *Session {
-	return p.get()
+func (p interopSessionProvider) GetSession(context.Context, http.ResponseWriter, *http.Request, *IdpAuthnRequest) (*Session, error) {
+	return p.get(), nil
 }
 
 func (p interopSessionProvider) names(nameID *NameID) bool {

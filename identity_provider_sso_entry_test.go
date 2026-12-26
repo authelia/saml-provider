@@ -67,20 +67,14 @@ func TestIDPInitiatedReportsRefusalOfSessionProvider(t *testing.T) {
 	var observer RecordingObserver
 
 	test.Config().Observer = &observer
-	test.Config().SessionProvider = &mockSessionProvider{
-		GetSessionFunc: func(w http.ResponseWriter, _ *http.Request, req *IdpAuthnRequest) *Session {
-			require.NoError(t, req.WriteErrorResponse(w, ErrRequestDenied))
-			assert.Nil(t, req.responseEl.SelectAttr("InResponseTo"))
-
-			return nil
-		},
-	}
+	test.Config().SessionProvider = &mockSessionProvider{Err: ErrRequestDenied}
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "https://idp.example.com/services/sp/whoami", nil)
 	test.IDP.ServeIDPInitiated(w, r, IDPInitiatedRequest{ServiceProviderID: spConfig(&test.SP).MetadataURL.String()})
 
-	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, ErrRequestDenied.HTTPStatus(), w.Code)
+	assert.NotContains(t, w.Body.String(), "SAMLResponse")
 
 	events := eventsOfKind(&observer, EventIDPInitiatedSSO)
 	require.Len(t, events, 1)
