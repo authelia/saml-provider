@@ -522,7 +522,7 @@ func TestIssuanceQueryResponse(t *testing.T) {
 	assert.Equal(t, signatureMethod, dsig.RSASHA1SignatureMethod)
 	assert.Equal(t, digestMethod, issuanceSHA1Digest)
 
-	require.NoError(t, sp.validateSignature(context.Background(), message))
+	require.NoError(t, spValidateSignature(context.Background(), sp, message))
 }
 
 func TestIssuanceLogoutRequestSignatureMethod(t *testing.T) {

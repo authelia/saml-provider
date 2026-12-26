@@ -42,7 +42,7 @@ func TestIDPIssuesEncryptedIDWhenRequested(t *testing.T) {
 
 	assert.Equal(t, aes128GCM, encryptedID.FindElement("./EncryptedData/EncryptionMethod").SelectAttrValue("Algorithm", ""))
 
-	assert.NoError(t, test.SP.validateSignature(context.Background(), sent))
+	assert.NoError(t, spValidateSignature(context.Background(), &test.SP, sent))
 
 	assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 	require.NoError(t, err)
@@ -103,7 +103,7 @@ func TestIDPEncryptsAttributesByPolicy(t *testing.T) {
 		assert.NotNil(t, sent.FindElement("./Subject/NameID"))
 
 		assert.False(t, strings.Contains(elementToString(sent), "admins"))
-		assert.NoError(t, test.SP.validateSignature(context.Background(), sent))
+		assert.NoError(t, spValidateSignature(context.Background(), &test.SP, sent))
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)

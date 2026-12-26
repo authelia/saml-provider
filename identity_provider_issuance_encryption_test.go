@@ -749,13 +749,13 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 		assert.Equal(t, *nameID, *req.Assertion.Subject.NameID)
 
 		assert.NotNil(t, assertionEl.FindElement("./Signature"))
-		assert.NoError(t, test.SP.validateSignature(context.Background(), reparse(t, assertionEl)))
+		assert.NoError(t, spValidateSignature(context.Background(), &test.SP, reparse(t, assertionEl)))
 
 		tampered := reparse(t, assertionEl)
 		cipherValue := tampered.FindElement("./Subject/EncryptedID/EncryptedData/CipherData/CipherValue")
 		require.NotNil(t, cipherValue)
 		cipherValue.SetText("AAAA" + cipherValue.Text())
-		assert.NotNil(t, test.SP.validateSignature(context.Background(), tampered))
+		assert.NotNil(t, spValidateSignature(context.Background(), &test.SP, tampered))
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)
@@ -788,7 +788,7 @@ func TestIssuanceNoAssertionEncryptionEncryptsParts(t *testing.T) {
 			assert.NoError(t, err)
 		}
 
-		assert.NoError(t, test.SP.validateSignature(context.Background(), reparse(t, assertionEl)))
+		assert.NoError(t, spValidateSignature(context.Background(), &test.SP, reparse(t, assertionEl)))
 
 		assertion, err := test.SP.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&test.SP).AcsURL)
 		require.NoError(t, err)

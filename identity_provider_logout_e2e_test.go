@@ -771,7 +771,7 @@ func respondAsSPForNameID(t *testing.T, sp *ServiceProvider, location *url.URL, 
 
 	assert.Equal(t, location.Scheme+"://"+location.Host+location.Path, spConfig(sp).SloURL.String())
 
-	certificates, err := sp.getIDPSigningCerts(context.Background())
+	certificates, err := spIDPSigningCerts(context.Background(), sp)
 	require.NoError(t, err)
 
 	encoded, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))

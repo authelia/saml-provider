@@ -2138,9 +2138,9 @@ func messagePostForm(message BrowserMessage, relayState string) []byte {
 func redirectURL(ctx context.Context, destination string, message *etree.Element, relayState string, sp *ServiceProvider) (*url.URL, error) {
 	var signingContext *dsig.SigningContext
 
-	if sp != nil && sp.signsAuthnRequests(ctx) {
+	if sp != nil && spSignsAuthnRequests(ctx, sp) {
 		var err error
-		if signingContext, err = sp.messageSigningContext(ctx, destination); err != nil {
+		if signingContext, err = spMessageSigningContext(ctx, sp, destination); err != nil {
 			return nil, err
 		}
 	}

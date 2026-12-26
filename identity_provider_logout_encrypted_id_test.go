@@ -327,7 +327,7 @@ func flipCipherValue(t *testing.T) func(*LogoutRequest) {
 func sentLogoutRequestElement(t *testing.T, sp *ServiceProvider, location *url.URL) *etree.Element {
 	t.Helper()
 
-	certificates, err := sp.getIDPSigningCerts(context.Background())
+	certificates, err := spIDPSigningCerts(context.Background(), sp)
 	require.NoError(t, err)
 
 	encoded, err := base64.StdEncoding.DecodeString(location.Query().Get("SAMLRequest"))

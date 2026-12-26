@@ -396,7 +396,7 @@ func (m *manageNameIDSP) read(sp *ServiceProvider, r *http.Request) (*ManageName
 		return nil, errors.New(fault.String)
 	}
 
-	certificates, err := sp.getIDPSigningCerts(context.Background())
+	certificates, err := spIDPSigningCerts(context.Background(), sp)
 	if err != nil {
 		return nil, err
 	}

@@ -1210,7 +1210,7 @@ func checkStatus(t *testing.T, status Status, top, second string) {
 func idpEncrypter(t *testing.T, test *IdentityProviderTest) *elementEncrypter {
 	t.Helper()
 
-	encrypter, err := test.SP.idpElementEncrypter(context.Background())
+	encrypter, err := spIDPElementEncrypter(context.Background(), &test.SP)
 	require.NoError(t, err)
 
 	return encrypter

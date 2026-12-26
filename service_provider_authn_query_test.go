@@ -121,7 +121,7 @@ func TestSPSignsAuthnQuery(t *testing.T) {
 	require.NoError(t, f.sp.SignAuthnQuery(context.Background(), query))
 	assert.Len(t, query.Element().FindElements("./Signature"), 1)
 
-	answer, err := f.sp.postSOAP(context.Background(), query.Destination, query.SoapRequest(), ErrAuthnQuery)
+	answer, err := spPostSOAP(context.Background(), f.sp, query.Destination, query.SoapRequest(), ErrAuthnQuery)
 	require.NoError(t, err)
 
 	result, err := f.sp.ParseXMLAuthnQueryResponse(context.Background(), answer, query, f.nameID)

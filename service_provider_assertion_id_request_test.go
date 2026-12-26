@@ -108,7 +108,7 @@ func TestSPSignsAssertionIDRequest(t *testing.T) {
 	require.NoError(t, f.sp.SignAssertionIDRequest(context.Background(), request))
 	assert.Len(t, request.Element().FindElements("./Signature"), 1)
 
-	answer, err := f.sp.postSOAP(context.Background(), request.Destination, request.SoapRequest(), ErrAssertionIDRequest)
+	answer, err := spPostSOAP(context.Background(), f.sp, request.Destination, request.SoapRequest(), ErrAssertionIDRequest)
 	require.NoError(t, err)
 
 	result, err := f.sp.ParseXMLAssertionIDRequestResponse(context.Background(), answer, request)

@@ -242,7 +242,7 @@ func TestSPRefusesAssertionWithoutID(t *testing.T) {
 	_, assertion := clockSkewAssertion(testNow())
 	assertion.ID = ""
 
-	assert.EqualError(t, f.sp.checkReplay(context.Background(), assertion), "the assertion has no ID")
+	assert.EqualError(t, spCheckReplay(context.Background(), f.sp, assertion), "the assertion has no ID")
 	assert.Equal(t, 0, store.calls())
 }
 
@@ -290,8 +290,8 @@ func TestSPConcurrentFirstUseSharesDefaultReplayStore(t *testing.T) {
 
 				<-start
 
-				if current, err := sp.withCurrentIDPMetadata(context.Background()); err == nil {
-					stores[i] = current.replayStore(context.Background())
+				if store, err := spCurrentReplayStore(context.Background(), sp); err == nil {
+					stores[i] = store
 				}
 			}()
 		}
