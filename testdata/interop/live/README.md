@@ -78,6 +78,14 @@ can't change those, as the metadata has them. The variables are `SAML_INTEROP_SH
 `SAML_INTEROP_SHIBBOLETH_SP`, and the tests of one run without the other. The tests register themselves by writing their
 metadata to `/metadata/` on the server, and use a new entity ID each time, except for a few that `shibboleth2.xml` names.
 
+### authentik
+
+`authentik.sh` starts authentik 2026.11.1 with its worker and a PostgreSQL database, in a network of their own, on port
+19000. That takes about a minute. The variable is `SAML_INTEROP_AUTHENTIK`, and `SAML_INTEROP_AUTHENTIK_TOKEN` is an API
+token of an administrator, by default `interop-token`. The tests make providers, applications and sources whose names
+start with `ak-`, certificates and mappings whose names start with `interop ` or `ak-`, and a user `alice`, and replace any that
+have those names. The worker sends the logout of the back channel, so the containers have to reach `SAML_INTEROP_HOST`.
+
 ## Adding a product
 
 Write `<product>.sh` in the same way as `keycloak.sh`: it names the product and the image, starts the containers with
