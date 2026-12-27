@@ -4,7 +4,7 @@
 
 module authelia.com/provider/saml/otel
 
-go 1.27
+go 1.27.0
 
 require (
 	authelia.com/provider/saml v0.0.0
