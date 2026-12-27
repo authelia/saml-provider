@@ -36,6 +36,8 @@ func (i *Instrumentation) HTTPClient(client *http.Client) *http.Client {
 // Transport returns a transport which sends each request with base, or [http.DefaultTransport] when it is nil, within a
 // span. A transport which is already instrumented is returned as it is.
 func (i *Instrumentation) Transport(base http.RoundTripper) http.RoundTripper {
+	// ASVS v5.0.0-12.1.1, v5.0.0-12.3.2: only TLS 1.2 and later may be enabled, and the certificate of the server must
+	// be validated, both of which are the defaults of the transport of net/http.
 	if base == nil {
 		base = http.DefaultTransport
 	}
@@ -46,6 +48,9 @@ func (i *Instrumentation) Transport(base http.RoundTripper) http.RoundTripper {
 
 	// The zero value of the other fields has no time limit, no limit on the size of a response and no retry, as those are up
 	// to the client the transport is for.
+	//
+	// ASVS v5.0.0-13.2.6: the retry strategy for a service must be the documented one, so the instrumentation never
+	// retries. The time limit remains that of the client.
 	client := &resilient.Client{
 		HTTPClient:   &http.Client{Transport: &attemptTransport{base: base}},
 		CheckRetry:   func(context.Context, *http.Response, error) (bool, error) { return false, nil },
@@ -101,6 +106,8 @@ type streamedBody struct {
 }
 
 func (b *streamedBody) get() (io.ReadCloser, error) {
+	// ASVS v5.0.0-15.4.2: a check of a state and what depends on it must be one atomic operation, so only one attempt
+	// can take the body.
 	if b.used.Swap(true) {
 		return nil, errors.New("the body of the request can only be sent once")
 	}
@@ -125,6 +132,8 @@ type attemptTransport struct {
 func (t *attemptTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	// A redirect to another origin has no span of its own, so the span is the one the client was called with.
 	if span := trace.SpanFromContext(r.Context()); span != r.Context().Value(callerSpanKey{}) {
+		// ASVS v5.0.0-16.2.5: credentials must not be logged, and a URL can have them in its user information and
+		// query.
 		span.SetAttributes(semconv.URLFull(withoutCredentials(r.URL)))
 	}
 

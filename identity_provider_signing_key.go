@@ -24,6 +24,9 @@ type SigningKey struct {
 	// An ML-DSA key is only used for a service provider whose metadata lists its algorithm in an alg:SigningMethod, or
 	// which an IssuancePolicy chooses it for, so the first key that signs can't be one. Its Sign is given the message
 	// itself, with options whose HashFunc is zero, as that of an *mldsa.PrivateKey takes it.
+	//
+	// ASVS v5.0.0-13.3.3: cryptographic operations must be performed in an isolated security module. A crypto.Signer
+	// lets the key stay in one, but nothing requires it.
 	Signer crypto.Signer
 
 	// Certificate is the certificate of the key, which the metadata publishes and every XML signature carries.
@@ -40,10 +43,22 @@ type SigningKey struct {
 	// Empty means RSA with SHA-256, SHA-384 or SHA-512, or ECDSA with the hash matching the curve of the key or else
 	// any of those three, or ML-DSA with the parameter set of the key, which has no other. An IssuancePolicy may then
 	// also choose the one with SHA-1, which is otherwise only used if it is listed here.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved algorithms may sign, and RSASSA-PKCS1-v1_5 is disallowed, but is
+	// what an RSA key signs with. RSASSA-PSS is not implemented, so use an ECDSA key.
+	//
+	// ASVS v5.0.0-11.4.3: the hash of a signature must resist collisions with at least 256 bits. SHA-1 is not
+	// negotiated, and is only used if it is listed here or an IssuancePolicy chooses it.
+	//
+	// ASVS v5.0.0-11.2.2: it must be possible to replace algorithms at any time, which a change of the list does for
+	// each key.
 	SignatureMethods []string
 
 	// PublishOnly has the metadata publish the certificate without anything being signed with the key. It is for the
 	// next key, until every service provider has refreshed the metadata, and for the previous one, until what it
 	// signed can no longer be in flight.
+	//
+	// ASVS v5.0.0-11.2.2: it must be possible to replace keys, and publishing the next key before it is used lets that
+	// happen without an interruption.
 	PublishOnly bool
 }

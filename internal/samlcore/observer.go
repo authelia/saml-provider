@@ -19,6 +19,8 @@ type OperationContextKey struct{}
 type OperationState struct {
 	Kind saml.EventKind
 
+	// ASVS v5.0.0-15.4.1: what several goroutines share has to be accessed safely, so event and otherwise are only used
+	// while mu is held.
 	mu    sync.Mutex
 	event *saml.Event
 
@@ -97,6 +99,9 @@ func Operate(ctx context.Context, observer saml.Observer, operation saml.Operati
 }
 
 // Observe gives event to observer, or to the default one if it is nil, with the time of clock if it has none.
+//
+// ASVS v5.0.0-16.3.3, v5.0.0-16.3.4: security events, attempts to bypass controls, and failures have to be logged. An
+// observer that isn't set is one that logs with slog, so none is lost by default.
 func Observe(ctx context.Context, observer saml.Observer, clock saml.Clock, event saml.Event) {
 	if observer == nil {
 		observer = saml.SlogObserver{}
@@ -167,6 +172,8 @@ func (s RequestState) Event(kind saml.EventKind, err error) saml.Event {
 
 	// Until the requester is established its entity ID is the Issuer of the message, which anyone can make as long
 	// as the request allows.
+	//
+	// ASVS v5.0.0-1.3.3: untrusted input has to be trimmed if it is too long for where it goes, here a log.
 	if !s.Verified {
 		event.ServiceProvider = UntrustedValue(event.ServiceProvider)
 	}

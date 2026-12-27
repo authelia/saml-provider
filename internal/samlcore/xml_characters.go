@@ -13,6 +13,9 @@ import (
 // Each is written as U+FFFD in the message and in what is signed, so values that differ only there, such as the NameIDs
 // of two users, would be the same to who receives them. Every message is checked before it is signed, encrypted or
 // sent. The error doesn't have the value, as it may be the identifier of a user.
+//
+// ASVS v5.0.0-1.3.3: data may only have characters that are safe for where it goes, so what XML would replace is
+// refused before it is signed.
 func CheckXMLCharacters(el *etree.Element) error {
 	for i := range el.Attr {
 		if !isXMLCharacters(el.Attr[i].Value) {

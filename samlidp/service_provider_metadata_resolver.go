@@ -21,6 +21,11 @@ type ServiceProviderMetadataResolverOptions struct {
 
 	// HTTPClient makes the requests. If it is nil, a client with no settings of its own is used. Redirects
 	// are followed as it decides.
+	//
+	// DEFAULT MISS ASVS v5.0.0-12.3.1, v5.0.0-15.3.2, v5.0.0-9.1.3: keys must come from a trusted source, over an
+	// encrypted connection, and redirects must not be followed unless intended. The default client follows them, also
+	// from https to http for a source with AllowUnsigned, whose keys nothing else then authenticates. Set a client
+	// whose CheckRedirect refuses.
 	HTTPClient *http.Client
 
 	// Clock gives the time and the timers. If it is nil, they are those of the system. A Verifier whose Clock is nil
@@ -44,9 +49,13 @@ type ServiceProviderMetadataResolverOptions struct {
 	RefreshJitter float64
 
 	// FetchTimeout is the time a source has to answer in full. Zero means DefaultMetadataFetchTimeout.
+	//
+	// ASVS v5.0.0-13.2.6: a connection to another service must have the documented timeout.
 	FetchTimeout time.Duration
 
 	// MaxSize is the size in bytes of the largest document that is read. Zero means DefaultMetadataMaxSize.
+	//
+	// ASVS v5.0.0-15.2.2: functionality that is demanding of resources must be limited; a larger document is refused.
 	MaxSize int64
 
 	// MaxClockSkew is how far the clock of a publisher may be behind or ahead, which is allowed for wherever a
@@ -62,6 +71,12 @@ type ServiceProviderMetadataResolverOptions struct {
 // MaxClockSkew after its validUntil (SAML2Int SDP-G01). It is safe for concurrent use.
 //
 // Refresh loads every source once. Start refreshes them in the background, until Close.
+//
+// ASVS v5.0.0-9.1.3: keys that validate tokens must come from trusted sources; each source must have a Verifier, or set
+// AllowUnsigned, which needs an https URL. See HTTPClient of the options for the redirects of one that is unsigned.
+//
+// ASVS v5.0.0-16.5.2: the application must keep working when an external resource fails; what was loaded last is served
+// until it expires.
 type ServiceProviderMetadataResolver struct {
 	// loader has the settings and the sources, and loads them.
 	loader *samlcore.MetadataLoader

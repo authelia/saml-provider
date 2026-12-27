@@ -29,11 +29,16 @@ type ValidationContext struct {
 
 	// SignatureMethods, when it isn't nil, lists the identifiers of the only signature algorithms that a
 	// signature may be made with. A signature made with any other is refused before it is verified.
+	//
+	// ASVS v5.0.0-9.1.2: only algorithms on an allowlist may verify a token. The callers in this module always set it.
 	SignatureMethods []string
 
 	// DigestMethods, when it isn't nil, lists the identifiers of the only digest algorithms that a Reference may
 	// name. A signature is refused if any Reference of its SignedInfo names another, including a Reference that
 	// isn't to the element being validated.
+	//
+	// ASVS v5.0.0-11.4.3: a signature has to use a collision resistant hash function, so one that isn't listed is
+	// refused. The callers in this module always set it.
 	DigestMethods []string
 
 	// RequireExclusiveCanonicalization, when it is set, refuses a signature unless both the CanonicalizationMethod
@@ -272,6 +277,8 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 		return nil, errors.New("Could not decode signature")
 	}
 
+	// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: the signature has to be verified before what it covers is used, and only the
+	// bytes that were verified are read after this.
 	err = Verify(public, method, canonicalSignedInfoBytes, decodedSignature, ctx.AcceptDERSignatures)
 	if err != nil {
 		return nil, &keyError{err: err}
@@ -354,6 +361,8 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 	digest, err := ctx.digest(transformed, digestAlgorithm, canonicalizer)
 	*/
 
+	// ASVS v5.0.0-11.2.4: a comparison must not leak information. This one isn't in constant time, but both digests are
+	// of what the sender knows.
 	if !bytes.Equal(computedDigest, signedDigestValue) {
 		return nil, errors.New("Signature could not be verified")
 	}
@@ -362,6 +371,9 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 		return nil, errors.New("Computed digest is less than 20 something went wrong")
 	}
 
+	// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: only what the signature covers may be accepted, so it is parsed again from the
+	// bytes that were digested, which leaves nothing of a wrapped message.
+	//
 	// now only the referencedBytes is verified,
 	// unmarshal into new etree
 	doc := etree.NewDocument()
@@ -377,6 +389,9 @@ func (ctx *ValidationContext) validateSignature(el *etree.Element, sig *types.Si
 // encoding/xml unmarshal directly to convert to a convenient go struct. This presents a problem in some cases because
 // when an xml element repeats under the parent, the last element will win and/or be appended. We need to assert that
 // the Signature object matches the expected shape of a Signature object.
+//
+// ASVS v5.0.0-1.5.3: parsers of the same data have to read it the same way, and they differ in which of several
+// elements of a name they take, so a signature with more than one is refused.
 func validateShape(signatureEl *etree.Element) error {
 	children := signatureEl.ChildElements()
 
@@ -594,6 +609,9 @@ func (e *keyError) Unwrap() error {
 // The key is what is trusted, and each is tried. The KeyInfo of the signature has no part in it: MetaIOP §2.6.1
 // has a signature that is verifiable with a trusted key be valid, whatever certificate the signer sent, which may
 // be another one for the same key. Nothing is taken from that certificate, so neither is its validity period.
+//
+// ASVS v5.0.0-9.1.3: the key that verifies a token has to come from a trusted source, so the one in the KeyInfo of the
+// message is never used.
 func (ctx *ValidationContext) Validate(el *etree.Element) (*etree.Element, error) {
 	// Make a copy of the element to avoid mutating the one we were passed.
 	el = el.Copy()
@@ -647,6 +665,9 @@ func (ctx *ValidationContext) Validate(el *etree.Element) (*etree.Element, error
 // context has no part in it, and nor has the KeyInfo of the signature: whatever key or certificate that names,
 // the signature is only valid if public verifies it. The key has no validity period to check. The SignatureMethods
 // and DigestMethods of the context are held to as they are by Validate.
+//
+// ASVS v5.0.0-9.1.3: the key that verifies a token has to come from a trusted source, so the one in the KeyInfo of the
+// message is never used.
 func (ctx *ValidationContext) ValidateWithKey(el *etree.Element, public crypto.PublicKey) (*etree.Element, error) {
 	if public == nil {
 		return nil, errors.New("missing key to verify the signature with")

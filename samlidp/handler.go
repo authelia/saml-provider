@@ -172,6 +172,9 @@ func (route *handlerRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // there is none or the envelope can't be read. It reads the body of r, and replaces it with one that the service
 // can read again. No more is read than a SOAP request may have: a longer body is left to the service, which
 // refuses it for its size.
+//
+// ASVS v5.0.0-15.2.2: demanding work must be bounded. No more than the 64 KiB of a SOAP request is read and parsed to
+// choose the service.
 func (route *handlerRoute) soapService(r *http.Request) http.HandlerFunc {
 	fallback := route.soap[0].serve
 

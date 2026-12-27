@@ -63,6 +63,9 @@ type DefaultSigningKeyEnforcer struct {
 }
 
 // EnforceSigningKey implements SigningKeyEnforcer.
+//
+// ASVS v5.0.0-9.1.3: the key that validates a token must be trusted; one of the metadata that is too small, too large
+// or of another type is not.
 func (e DefaultSigningKeyEnforcer) EnforceSigningKey(_ context.Context, _ *saml.EntityDescriptor, key ServiceProviderSigningKey) error {
 	switch public := key.PublicKey.(type) {
 	case *rsa.PublicKey:
@@ -93,12 +96,15 @@ func (e DefaultSigningKeyEnforcer) minimumKeySize(algorithm x509.PublicKeyAlgori
 			return e.MinimumRSAKeySize
 		}
 
+		// DEFAULT MISS ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security; RSA with 2048 bits has 112.
+		// Set MinimumRSAKeySize to 3072.
 		return saml.DefaultMinimumRSAKeySize
 	case x509.ECDSA:
 		if e.MinimumECKeySize > 0 {
 			return e.MinimumECKeySize
 		}
 
+		// ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security, which a curve of 256 bits has.
 		return saml.DefaultMinimumECKeySize
 	default:
 		return 0

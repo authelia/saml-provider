@@ -87,6 +87,9 @@ func isMLKEMContentEncryption(cipher xmlenc.BlockCipher) bool {
 // algorithm of its kind, in the order of contentEncryptionCiphers, keyTransportAlgorithms, keyTransportDigests and
 // keyWrapAlgorithms, and an algorithm that is not supported is an error. With legacy, those of
 // legacyContentEncryptionCiphers and legacyKeyTransportAlgorithms may be listed too, which are only for decryption.
+//
+// ASVS v5.0.0-11.2.2: ciphers, modes, hashes and key lengths have to be replaceable, so each is a list that the
+// configuration may set.
 func NewEncryptionPolicy(owner string, legacy bool, content, keyTransports, digests, keyWraps []string) (*EncryptionPolicy, error) {
 	policy := &EncryptionPolicy{
 		content:       contentEncryptionCiphers,

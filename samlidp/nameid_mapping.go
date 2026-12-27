@@ -73,6 +73,9 @@ type DefaultNameIDMappingPolicy struct {
 }
 
 // AllowNameIDMapping implements NameIDMappingPolicy.
+//
+// ASVS v5.0.0-8.2.1, v5.0.0-8.2.2: a requester may only obtain identifiers of the service providers that it is listed
+// with, and of none by default.
 func (p DefaultNameIDMappingPolicy) AllowNameIDMapping(_ context.Context, _ *http.Request, requester, target *saml.EntityDescriptor) bool {
 	return slices.Contains(p.Targets[requester.EntityID], target.EntityID)
 }
@@ -145,20 +148,28 @@ func (req *NameIDMappingRequest) header() *saml.RequestAbstractType {
 func (req *NameIDMappingRequest) Validate() error {
 	// This code runs before any authentication, and the cost of the XML parsing below is proportional to the
 	// size of the request.
+	//
+	// ASVS v5.0.0-15.2.2: what is parsed before the sender is authenticated is limited in size, so that it can't
+	// exhaust the server.
 	if err := samlcore.CheckAuthnRequestSize(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD, which entities would be declared in, is refused, and so is XML that the
+	// parsers used below would not read alike.
 	if err := xmlrv.Validate(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-9.2.2: a message of another type than the service is for is refused.
 	root, err := parseRequestRoot(req.RequestBuffer, "NameIDMappingRequest")
 	if err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
 	// The size is limited and the XML validated above, as for a LogoutRequest, into a fixed type.
+	//
+	// ASVS v5.0.0-1.5.2: untrusted XML is only deserialized into a fixed type, which it can't choose.
 	if err = xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
@@ -167,6 +178,7 @@ func (req *NameIDMappingRequest) Validate() error {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-9.1.1: the requester is authenticated before the content of the request is acted on.
 	if err = req.verifyRequester(root); err != nil {
 		return statusErrorOr(err, saml.ErrInvalidSignature)
 	}
@@ -179,6 +191,7 @@ func (req *NameIDMappingRequest) Validate() error {
 		return err
 	}
 
+	// ASVS v5.0.0-6.8.3: a request is only accepted once while it is valid, as its ID is consumed.
 	return checkRequestHeaderReplay(req.header(), req.IDP, req.HTTPRequest, replayKindNameIDMappingRequest)
 }
 
@@ -194,6 +207,8 @@ func (req *NameIDMappingRequest) verifyRequester(root *etree.Element) error {
 		return err
 	}
 
+	// ASVS v5.0.0-9.1.1: only the content that the signature covers is used, so what was read before it was verified is
+	// replaced.
 	req.Request = saml.NameIDMappingRequest{}
 	if err = samlcore.UnmarshalElement(req.verifiedEl, &req.Request); err != nil {
 		return err
@@ -303,6 +318,7 @@ func (idp *Provider) serveNameIDMapping(w http.ResponseWriter, r *http.Request) 
 		err      error
 	)
 
+	// ASVS v5.0.0-9.2.2: a message of another type than the service is for is refused.
 	if soap.Message.Tag != "NameIDMappingRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// MakeResponse answers it only if the ID is valid.
 		req.Request.ID = soap.Message.SelectAttrValue("ID", "")
@@ -325,6 +341,7 @@ func (idp *Provider) serveNameIDMapping(w http.ResponseWriter, r *http.Request) 
 
 	state.SigningKeyID = req.signing.signedWith()
 
+	// ASVS v5.0.0-16.3.3: each request is reported to the Observer with its outcome and who asked.
 	idp.observe(r, state.Event(saml.EventNameIDMapping, err))
 }
 
@@ -377,6 +394,8 @@ func (idp *Provider) mapNameID(r *http.Request, req *NameIDMappingRequest) (*sam
 		return nil, saml.ErrUnknownPrincipal.WithDebug("the principal of the request is not identified")
 	}
 
+	// ASVS v5.0.0-11.2.5: the provider is asked although the EncryptedID could not be decrypted, so that the time taken
+	// doesn't tell that it failed.
 	nameID, err := provider.MapNameID(samlcore.RequestContext(r), r, req)
 
 	// What the error of the provider says is not sent: every unknown principal is answered alike, and so is
@@ -403,6 +422,9 @@ func (idp *Provider) mapNameID(r *http.Request, req *NameIDMappingRequest) (*sam
 
 	// SAMLCore §6.2: the identifier is encrypted first, and the response which contains the EncryptedID is
 	// then signed. If it can't be encrypted, it is not sent.
+	//
+	// ASVS v5.0.0-8.2.2, v5.0.0-16.5.3: the identifier is encrypted to the service provider that it is for, so that the
+	// requester can't read it, and is not sent if it can't be.
 	if response.EncryptedID, err = encrypter.EncryptNameID(mapped); err != nil {
 		return nil, saml.ErrServerError.WithDebugf("cannot encrypt the mapped name identifier for %s: %s", req.TargetMetadata.EntityID, err).WithWrap(err)
 	}
@@ -434,6 +456,7 @@ func (idp *Provider) nameIDMappingTarget(r *http.Request, req *NameIDMappingRequ
 	}
 
 	policy := idp.Config.GetNameIDMappingPolicy(samlcore.RequestContext(r))
+	// ASVS v5.0.0-8.2.1: without a NameIDMappingPolicy every mapping is refused.
 	if policy == nil {
 		policy = DefaultNameIDMappingPolicy{}
 	}
@@ -456,6 +479,9 @@ func (idp *Provider) nameIDMappingTarget(r *http.Request, req *NameIDMappingRequ
 // AuthnRequest.completeNameID does for an assertion. It returns an error for an identifier that is not what was
 // requested and allowed: one with no value, of another format than the request names, or in the namespace of another
 // service provider than the target.
+//
+// ASVS v5.0.0-2.2.3: the identifier must be of the format that was asked for, and in the namespace of the service
+// provider that was allowed.
 func (req *NameIDMappingRequest) completeMappedNameID(nameID *saml.NameID) (*saml.NameID, error) {
 	mapped := *nameID
 

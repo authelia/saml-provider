@@ -32,6 +32,9 @@ type Issuance struct {
 	// send altered copies to the service provider, and read the assertion by how it answers to each. A service provider
 	// that follows the erratum refuses such a response. Have it list a cipher in GCM mode instead, if it can decrypt
 	// one.
+	//
+	// ASVS v5.0.0-11.3.3: encrypted data must be protected against modification; a Response with an assertion encrypted
+	// in CBC mode is signed unless this is set.
 	AllowUnsignedCBC bool
 
 	// SigningKeyID is the ID of the one of Config.SigningKeys that the message is signed with. It must be one that
@@ -77,6 +80,9 @@ type Issuance struct {
 	// AdditionalAudiences are further audiences that the AudienceRestriction of the assertion names, after the
 	// entity ID of the service provider, for one that is known by a second name or passes the assertion on
 	// (SAMLCore §2.5.1.4). None may be empty.
+	//
+	// ASVS v5.0.0-9.2.4: a token must name its intended audiences; those that are listed here are in addition to the
+	// service provider, which is always named.
 	AdditionalAudiences []string
 
 	// ProxyRestriction is the limit that the Conditions of the assertion put on a service provider which, as a
@@ -143,6 +149,8 @@ type Issuance struct {
 
 	// signingKey is the index of the key among those of the exchange, once the issuance is complete. What a policy has
 	// in it is never used. It is not the key itself, so that an Issuance that is printed or logged never holds one.
+	//
+	// ASVS v5.0.0-16.2.5: credentials must not be logged; an Issuance that is logged has no key in it.
 	signingKey int
 }
 
@@ -398,6 +406,9 @@ func checkValidityPrecision(lifetime time.Duration, skew timeutil.Skew) error {
 }
 
 // defaultIssuance returns the Issuance that the settings of the identity provider give.
+//
+// ASVS v5.0.0-4.1.5: sensitive messages must have a signature of their own beside TLS; both the Response and the
+// Assertion are signed by default.
 func (idp *Provider) defaultIssuance(ctx context.Context) (Issuance, error) {
 	defaults := Issuance{
 		Sign:                       saml.SignResponseAndAssertion,
@@ -424,6 +435,9 @@ func (idp *Provider) defaultIssuance(ctx context.Context) (Issuance, error) {
 // issuance asks the IssuancePolicy of the identity provider how the message of req is issued, with the Defaults
 // of req filled in, and returns the answer once it is known to be one that can be carried out. Nothing else asks
 // the policy, so every message is issued by an answer that passed here.
+//
+// ASVS v5.0.0-16.5.3: a failure must not fall open; if the policy fails, or its answer can't be carried out, nothing is
+// sent.
 func (idp *Provider) issuance(req IssuanceRequest) (Issuance, error) {
 	issuance, notes, err := idp.resolveIssuance(req)
 	if err != nil {
@@ -510,6 +524,8 @@ func (idp *Provider) resolveIssuance(req IssuanceRequest) (Issuance, []negotiati
 func (idp *Provider) completeIssuance(req IssuanceRequest, issuance Issuance) (Issuance, error) {
 	switch issuance.Sign {
 	case saml.SignResponseAndAssertion, saml.SignAssertion:
+	// ASVS v5.0.0-9.1.1: a token must be protected by its own signature; the assertion is signed as well for a service
+	// provider that wants that.
 	case saml.SignResponse:
 		// SAML2Int SDP-MD01: the service provider says in its metadata whether its assertions are signed, and
 		// that can change without the operator of the identity provider.
@@ -538,6 +554,7 @@ func (idp *Provider) completeIssuance(req IssuanceRequest, issuance Issuance) (I
 
 	issuance.AssertionLifetime = lifetime
 
+	// ASVS v5.0.0-9.1.2: tokens may only be created with allowlisted algorithms; another digest is refused.
 	if issuance.DigestMethod != "" && !slices.Contains(issuanceDigestMethods, issuance.DigestMethod) {
 		return Issuance{}, fmt.Errorf("unsupported digest method %q", issuance.DigestMethod)
 	}

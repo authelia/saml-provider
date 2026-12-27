@@ -21,6 +21,8 @@ import (
 const maxEntityIDLength = 256
 
 // minimumECKeySize is the shortest EC public key that SAML2Int SDP-MD07 allows, in bits.
+//
+// ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security, which a curve of 256 bits has.
 const minimumECKeySize = 256
 
 // encryptedNameIDFormat is the format that requests an EncryptedID, from SAMLCore §3.4.1.1.
@@ -30,6 +32,10 @@ const encryptedNameIDFormat = string(saml.EncryptedNameIDFormat)
 // requestedNameAttributes.
 var nonAlphanumeric = regexp.MustCompile("[^A-Za-z0-9]+")
 
+// defaultResponseFormTemplate renders the page that posts a Response, when the configuration has no template for it.
+//
+// ASVS v5.0.0-1.2.1: output must be encoded for its context in HTML; html/template escapes every value as an attribute,
+// and the URL as a URL.
 var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").Parse(xhtml.Head +
 	`<form method="post" action="{{.URL}}" id="SAMLResponseForm"><div>` +
 	`<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}" />` +
@@ -42,6 +48,11 @@ var defaultResponseFormTemplate = template.Must(template.New("saml-post-form").P
 	`<script type="text/javascript">document.getElementById('SAMLResponseForm').submit();</script>` +
 	xhtml.Foot))
 
+// defaultLogoutRequestFormTemplate renders the page that posts a LogoutRequest, when the configuration has no template
+// for it.
+//
+// ASVS v5.0.0-1.2.1: output must be encoded for its context in HTML; html/template escapes every value as an attribute,
+// and the URL as a URL.
 var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-request-form").Parse(xhtml.Head +
 	`<form method="post" action="{{.URL}}" id="SAMLRequestForm"><div>` +
 	`<input type="hidden" name="SAMLRequest" value="{{.SAMLRequest}}" />` +
@@ -58,6 +69,10 @@ var defaultLogoutRequestFormTemplate = template.Must(template.New("saml-logout-r
 // identity provider, and so the EndpointIndex of every artifact it issues (SAMLProf §5.5).
 const artifactResolutionServiceIndex = 0
 
+// defaultArtifactFormTemplate renders the page that posts an artifact, when the configuration has no template for it.
+//
+// ASVS v5.0.0-1.2.1: output must be encoded for its context in HTML; html/template escapes every value as an attribute,
+// and the URL as a URL.
 var defaultArtifactFormTemplate = template.Must(template.New("saml-artifact-form").Parse(xhtml.Head +
 	`<form method="post" action="{{.URL}}" id="SAMLArtifactForm"><div>` +
 	`<input type="hidden" name="SAMLart" value="{{.SAMLart}}" />` +
@@ -90,6 +105,9 @@ var (
 )
 
 // issuanceDigestMethods are the identifiers that Issuance.DigestMethod may have.
+//
+// ASVS v5.0.0-11.4.3: a signature must use a collision resistant hash; SHA-1 is only used if the IssuancePolicy or the
+// signature method of the key chooses it.
 var issuanceDigestMethods = []string{
 	"http://www.w3.org/2000/09/xmldsig#sha1",
 	"http://www.w3.org/2001/04/xmlenc#sha256",
@@ -116,6 +134,8 @@ const maxSPProvidedIDLength = 256
 
 // minPersistentNameIDSecretLength is the shortest PersistentNameIDProvider.Secret, in bytes, which is the size of
 // the output of the HMAC that it keys.
+//
+// ASVS v5.0.0-11.2.3: a primitive must have at least 128 bits of security; the key of the HMAC has at least 256 bits.
 const minPersistentNameIDSecretLength = 32
 
 // persistentNameIDLabel is the first field of what the secret authenticates to derive an identifier, which keeps
@@ -132,6 +152,9 @@ const maxPersistentNameIDAttempts = 5
 
 // maxAssertionIDRefs is the most assertions that one AssertionIDRequest may ask for. Each one is looked up and
 // encrypted, so this bounds the work of one request.
+//
+// ASVS v5.0.0-15.2.2: functionality that is demanding of resources must be limited; one request can ask for this many
+// assertions at most.
 const maxAssertionIDRefs = 32
 
 // assertionURIContentType is the MIME type of an assertion on the SAML URI binding (SAMLBind §3.7.4).
@@ -160,6 +183,8 @@ const replayKindManageNameIDRequest = "managenameidrequest"
 const replayKindNameIDMappingRequest = "nameidmappingrequest"
 
 // defaultHTTPClientTimeout is the timeout of the client that httpClient returns when HTTPClient is not set.
+//
+// ASVS v5.0.0-13.2.6: a connection to another service must have a timeout.
 const defaultHTTPClientTimeout = 10 * time.Second
 
 // subjectIdentifier and subjectIdentifierScope are the syntax that the profile gives the value of both attributes
@@ -167,6 +192,8 @@ const defaultHTTPClientTimeout = 10 * time.Second
 // letters, digits, "-" and ".", each of which starts with a letter or a digit. \z rather than $ is the end of the
 // value, which a trailing newline is not part of.
 var (
+	// ASVS v5.0.0-1.3.12, v5.0.0-2.2.1: input must be validated against a pattern that cannot backtrack exponentially;
+	// this one is anchored and bounded, and Go matches in linear time.
 	subjectIdentifier      = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9=-]{0,126}@[A-Za-z0-9][A-Za-z0-9.-]{0,126}\z`)
 	subjectIdentifierScope = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9.-]{0,126}\z`)
 )
@@ -177,4 +204,6 @@ const metadataQueryAccept = "application/samlmetadata+xml"
 
 // maxServiceProviderIDLength is the longest entity identifier that SAMLCore §8.3.6 allows, in characters. A service
 // provider isn't held to the shorter one of SAML2Int, as maxEntityIDLength is for this identity provider.
+//
+// ASVS v5.0.0-2.2.1: input must be within its expected range; a longer entity ID is not looked up.
 const maxServiceProviderIDLength = 1024

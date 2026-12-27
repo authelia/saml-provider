@@ -84,6 +84,10 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 	}
 
 	if unsigned {
+		// ASVS v5.0.0-12.3.1: metadata that isn't signed is only loaded over TLS, also after a redirect.
+		//
+		// DEFAULT MISS ASVS v5.0.0-15.3.2: redirects must not be followed unless that is intended, but they are, to any
+		// host. CheckRedirect of HTTPClient can refuse them.
 		resolver.Client = samlcore.HttpsOnlyClient(resolver.Client)
 	}
 
@@ -134,6 +138,10 @@ func identityProviderValidUntil(metadata *saml.EntityDescriptor, skew timeutil.S
 // IdentityProviderMetadata returns the metadata that was loaded last, or an error if none was. It is returned also once
 // it has expired, which happens if it isn't refreshed in time: a Provider then refuses it, unless
 // AllowExpiredIDPMetadata is set, and any other caller must check that itself. It is shared and must not be changed.
+//
+// ASVS v5.0.0-15.4.1: the metadata is swapped atomically, so concurrent use is safe.
+//
+// ASVS v5.0.0-16.5.2: what was loaded last is used for as long as it is valid when the source can't be reached.
 func (r *IdentityProviderMetadataResolver) IdentityProviderMetadata() (*saml.EntityDescriptor, error) {
 	if snapshot := r.resolver.Sources[0].Snapshot.Load(); snapshot != nil {
 		for _, metadata := range snapshot.Entities {

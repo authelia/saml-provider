@@ -21,6 +21,17 @@ import (
 
 // encryptionPolicy returns the algorithms the identity provider allows, or an error if it is configured with an
 // algorithm it does not support.
+//
+// ASVS v5.0.0-11.2.2, v5.0.0-11.3.1: algorithms must be configurable, and PKCS#1 v1.5 padding not be used. The lists of
+// the Config decide what is allowed, and neither RSA PKCS#1 v1.5 nor 3DES can be listed.
+//
+// DEFAULT MISS ASVS v5.0.0-11.3.2: only approved ciphers and modes may be used. The default allows AES-128 and CBC
+// mode, which are legacy, and prefers AES-128-GCM, so ContentEncryptionMethods has to be set to AES-256-GCM and
+// KeyWrapMethods to AES-256.
+//
+// DEFAULT MISS ASVS v5.0.0-11.4.1: only approved hash functions may be used. The default allows SHA-1 for RSA-OAEP and
+// prefers it, so KeyTransportDigestMethods has to be set without it and KeyTransportMethods to the RSA-OAEP of XML
+// Encryption 1.1.
 func (idp *Provider) encryptionPolicy(ctx context.Context) (*samlcore.EncryptionPolicy, error) {
 	listed := idp.Config.GetKeyTransportMethods(ctx)
 	isMLKEM := func(algorithm string) bool { return slices.Contains(samlcore.MlkemAlgorithms, algorithm) }
@@ -68,6 +79,9 @@ func encryptionChoiceOf(issuance Issuance) samlcore.EncryptionChoice {
 // for each type of algorithm. If the service provider lists algorithms of a type and none of them can be used,
 // this fails rather than choose one the service provider might not support, or send the assertion unencrypted.
 // If it lists none of a type, §2.5 leaves the choice to the identity provider, which uses the first one it allows.
+//
+// ASVS v5.0.0-16.5.3: an error must not fail open. If no algorithm that the service provider lists is allowed, this
+// fails, rather than fall back to another one or to plaintext.
 func (req *AuthnRequest) assertionEncrypter(issuance Issuance, key crypto.PublicKey) (xmlenc.Encrypter, error) {
 	policy, err := req.IDP.encryptionPolicy(samlcore.RequestContext(req.HTTPRequest))
 	if err != nil {
@@ -96,6 +110,9 @@ func (req *AuthnRequest) assertionEncrypter(issuance Issuance, key crypto.Public
 //
 // An identity provider with keys that are not valid publishes no encryption key, serves no metadata and decrypts
 // nothing, so an application should call this when it is configured.
+//
+// MISS ASVS v5.0.0-11.2.3: primitives must have 128 bits of security, for which RSA needs 3072 bits. An RSA key of 2048
+// bits, which has 112, is accepted, and no setting raises that.
 func (idp *Provider) CheckEncryptionKeys(ctx context.Context) error {
 	_, _, err := idp.encryptionKeys(ctx)
 
@@ -107,6 +124,9 @@ func (idp *Provider) CheckEncryptionKeys(ctx context.Context) error {
 //
 // The published key is EncryptionCertificate and EncryptionKey. A key that the identity provider signs with is never
 // used in its place, and is refused as it, so that one key is not used for both.
+//
+// ASVS v5.0.0-11.2.2: it must be possible to replace a key. DecryptionKeys holds the retired ones, so that a new key
+// can be published while the old one still decrypts.
 func (idp *Provider) encryptionKeys(ctx context.Context) (published *samlcore.DecryptionKey, keys []samlcore.DecryptionKey, err error) {
 	if err = idp.checkEncryptionKeyIsSeparate(ctx); err != nil {
 		return nil, nil, err

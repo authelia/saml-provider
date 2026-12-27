@@ -81,6 +81,9 @@ func (ctx *ValidationContext) parseCanonicalSignedInfo(sig *types.Signature) (*e
 // InclusiveNamespaces of exclusive canonicalization, none of them has text other than whitespace, and exclusive canonicalization, with or without comments, is
 // both the CanonicalizationMethod of the SignedInfo and the canonicalization transform of the Reference, which
 // must have one (§5.4.3 and §5.4.4).
+//
+// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: an assertion that isn't signed must not be accepted, so the only Reference has to be
+// to the element that is used, which is what prevents signature wrapping.
 func checkReferenceProfile(signedInfo *etree.Element, id string, strict bool) error {
 	if id == "" {
 		return profileError("the signed element has no ID for the signature to reference")
@@ -176,6 +179,8 @@ func checkReferenceProfile(signedInfo *etree.Element, id string, strict bool) er
 			}
 
 		default:
+			// ASVS v5.0.0-1.3.5: scriptable content such as an XSL stylesheet has to be disabled, so a transform with
+			// XSLT or XPath is refused.
 			return profileError("the transform %s is not allowed in a SAML signature", algorithm)
 		}
 	}

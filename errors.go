@@ -108,6 +108,9 @@ var ErrRelayStateTooLong = errors.New("saml: the RelayState is too long")
 
 // The errors of this package. Each is a template: add what is known of the failure with WithDebugf, WithWrap
 // and the other With methods, which return a copy.
+//
+// ASVS v5.0.0-16.5.1: the other party must only be given a generic message, so the StatusMessage of each is constant
+// text that says nothing of the internal state.
 var (
 	// ErrServerError is a failure of the identity provider itself, such as of a store or of a signing key. It
 	// is also what ToStatusError makes of an error that is not a StatusError.

@@ -63,6 +63,10 @@ type Store struct {
 	// MaxClockSkew, so that each is resolved once whether or not that succeeds (SAMLBind §3.6.5.2). Anyone can make up
 	// an artifact, so without a ReplayStore they have a MemoryReplayStore of their own, which doesn't take the place of
 	// assertions. A store that is set should have room for both.
+	//
+	// DEFAULT MISS ASVS v5.0.0-6.8.3: an assertion must be used only once. The default store ensures that within one
+	// process, but forgets it at a restart and does not share it with other instances. Set a store that is persistent
+	// and shared.
 	ReplayStore saml.ReplayStore
 
 	// defaultReplayStore is the *MemoryReplayStore that GetReplayStore makes when ReplayStore is not set, kept like the
@@ -96,6 +100,9 @@ func (s *Store) GetReplayStore(_ context.Context) saml.ReplayStore {
 // store that they are recorded in, and then no artifact can be resolved until the first of them expires. An assertion
 // is only recorded once the identity provider is known to have issued it, so without a ReplayStore the artifacts have a
 // store of their own, and the assertions that come by another binding are still accepted.
+//
+// ASVS v5.0.0-15.2.2: artifacts, which anyone can make up, can't use up the store of the assertions, unless ReplayStore
+// holds both.
 func (s *Store) GetArtifactReplayStore(_ context.Context) saml.ReplayStore {
 	if s.ReplayStore != nil {
 		return s.ReplayStore

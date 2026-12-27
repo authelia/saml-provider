@@ -50,16 +50,25 @@ type TLSClientCertificateAuthenticator struct {
 
 	// IgnoreCertificateValidityPeriod, when it is set, accepts the key of a certificate in the metadata that is expired
 	// or not yet valid, as Config.IgnoreSigningCertificateValidityPeriod does for a signature.
+	//
+	// ASVS v5.0.0-12.1.3: the certificate of the client must be trusted, so its key is only accepted while a
+	// certificate in the metadata with that key is valid. That is met unless this is set.
 	IgnoreCertificateValidityPeriod bool
 
 	// SigningKeyEnforcer decides whether a key in the metadata may authenticate the service provider, as
 	// Config.SigningKeyEnforcer does whether it may verify a signature. Defaults to a DefaultSigningKeyEnforcer with no
 	// options set, which refuses an RSA key shorter than 2048 bits and an elliptic curve key on a curve of fewer than
 	// 256 bits.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.2.3: at least 128 bits of security are required, and an RSA key of 2048 bits, which
+	// the default accepts, has 112. A DefaultSigningKeyEnforcer with a MinimumRSAKeySize of 3072 meets it.
 	SigningKeyEnforcer SigningKeyEnforcer
 }
 
 // AuthenticateSOAPRequester implements SOAPRequesterAuthenticator. An error is metadata whose keys can't be read.
+//
+// ASVS v5.0.0-12.1.3: a client certificate is only trusted if its key is one that the metadata of the service provider
+// has for signing, whatever the certificate says of itself.
 func (a TLSClientCertificateAuthenticator) AuthenticateSOAPRequester(ctx context.Context, r *http.Request, serviceProvider *saml.EntityDescriptor) (bool, error) {
 	if serviceProvider == nil || r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return false, nil

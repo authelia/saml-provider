@@ -27,6 +27,9 @@ type receivedArtifact struct {
 // SAMLBind §3.6.4.2 has the receiver determine whether the SourceID belongs to an issuer it knows, and obtain the
 // location to resolve the artifact at with the EndpointIndex, which is the index of an ArtifactResolutionService
 // (SAMLProf §5.5). There is no other endpoint to fall back to, as an index is what tells them apart.
+//
+// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: the artifact, which is untrusted, only selects one of the endpoints in the
+// metadata, so it can't make the service provider send a request anywhere else.
 func (sp *Provider) receiveArtifact(ctx context.Context, artifactID string) (receivedArtifact, error) {
 	var received receivedArtifact
 
@@ -66,6 +69,9 @@ func (sp *Provider) receiveArtifact(ctx context.Context, artifactID string) (rec
 
 // checkArtifactResolutionLocation returns an error that wraps ErrInsecureEndpoint unless location is an absolute https
 // URL, or an http URL that is on a loopback host or that AllowInsecureArtifactResolution allows.
+//
+// ASVS v5.0.0-12.3.1: an outbound connection must use TLS, unless AllowInsecureArtifactResolution is set. Only a
+// loopback host is exempt.
 func (sp *Provider) checkArtifactResolutionLocation(ctx context.Context, location string) error {
 	if samlcore.IsSecureEndpointLocation(location) || sp.Config.GetAllowInsecureArtifactResolution(ctx) && samlcore.EndpointScheme(location) == "http" {
 		return nil
@@ -86,6 +92,8 @@ func (sp *Provider) artifactReplayStore(ctx context.Context) saml.ReplayStore {
 //
 // The artifact doesn't say when it was issued. It was before now, and so was the message it stands for, which is
 // refused for its age once MaxIssueDelay has passed. So there is no use in the artifact after that.
+//
+// ASVS v5.0.0-6.8.3: an artifact is used only once within the time that its assertion is valid.
 func (sp *Provider) consumeArtifact(ctx context.Context, store saml.ReplayStore, artifact saml.Artifact) error {
 	return samlcore.ConsumeMessage(ctx, store, sp.Config.GetClock(ctx), sp.clockSkew(ctx), samlcore.ReplayKindArtifact, samlcore.FirstSet(sp.Config.GetEntityID(ctx), samlcore.UrlString(sp.Config.GetMetadataURL(ctx))),
 		string(artifact.SourceID[:]), string(artifact.MessageHandle[:]), sp.now(ctx).Add(sp.maxIssueDelay(ctx)))

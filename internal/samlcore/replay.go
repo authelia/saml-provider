@@ -22,6 +22,9 @@ import (
 // ReplayKey returns the key of a ReplayStore for a value of the kind, which parts identify. The parts are
 // digested with their lengths, so that no two lists of parts share a key, and the key has a fixed size whatever
 // the size of the parts, which come from the message.
+//
+// ASVS v5.0.0-6.8.3: an assertion may only be used once. The key that this is remembered by is a digest that no other
+// list of parts gives.
 func ReplayKey(kind string, parts ...string) string {
 	digest := sha256.New()
 
@@ -37,6 +40,8 @@ func ReplayKey(kind string, parts ...string) string {
 }
 
 // NoReplayStore is the ReplayStore of a provider whose Store has none.
+//
+// ASVS v5.0.0-16.5.3: a control that can't be applied must not fail open, so without a store every message is refused.
 type NoReplayStore struct{}
 
 // Consume implements ReplayStore.
@@ -47,6 +52,9 @@ func (NoReplayStore) Consume(context.Context, string, time.Time) error {
 // DefaultReplayStore is the MemoryReplayStore of a provider that has no ReplayStore, which the provider uses with its
 // own Clock. A store whose clock is ahead of that of the provider would forget the ID of a message that the provider
 // still accepts.
+//
+// DEFAULT MISS ASVS v5.0.0-6.8.3: an assertion may only be used once. This ensures that within one process, but forgets
+// it at a restart and does not share it with other instances. Set a ReplayStore that is persistent and shared.
 type DefaultReplayStore struct {
 	Store *saml.MemoryReplayStore
 }
@@ -65,6 +73,9 @@ func (s DefaultReplayStore) Consume(ctx context.Context, key string, expires tim
 // and makes it with newStore if there is none. The field is written once and never again, so that a caller may copy
 // the provider after this returned, as withCurrentIDPMetadata does, while others call it. A compare-and-swap would not
 // do: one that fails is still a write that races with the copy.
+//
+// ASVS v5.0.0-15.4.1, v5.0.0-15.4.2: what several goroutines share has to be accessed safely, and a check be atomic
+// with what depends on it. The pointer is atomic, and is checked again under the lock before a store is made.
 func LoadDefaultStore[T any](p *unsafe.Pointer, newStore func() *T) *T {
 	if store := (*T)(atomic.LoadPointer(p)); store != nil {
 		return store
@@ -94,6 +105,12 @@ func NewDefaultMemoryReplayStore() *saml.MemoryReplayStore {
 // The message was found to be valid at an earlier time than the store looks for its key, and the store may have
 // forgotten the key in between. So the clock is read again once the store has answered, and a message whose key has
 // expired by then is refused with ErrRequestNotCurrent, as it isn't known whether it was used before.
+//
+// ASVS v5.0.0-6.8.3: a message may only be used once within its validity period, so its key is kept until it has
+// expired, clock skew included.
+//
+// ASVS v5.0.0-16.5.3: an error must not make a check fail open, so a message is refused if the store can't say whether
+// it was used.
 func ConsumeMessage(ctx context.Context, store saml.ReplayStore, clock saml.Clock, skew timeutil.Skew, kind, recipient, issuer, id string, expires time.Time) error {
 	expires = expires.Add(2 * time.Duration(skew))
 

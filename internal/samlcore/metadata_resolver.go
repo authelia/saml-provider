@@ -60,6 +60,8 @@ type MetadataLoader struct {
 	// accept is the Accept header of a request.
 	Accept string
 
+	// ASVS v5.0.0-15.4.1: what several goroutines share has to be accessed safely, so what follows is only used while
+	// mu is held.
 	mu      sync.Mutex
 	started bool
 	closed  bool
@@ -86,6 +88,9 @@ type MetadataLoaderSource struct {
 	IdentityProvider bool
 
 	// snapshot is what is served, or nil.
+	//
+	// ASVS v5.0.0-15.4.1: what several goroutines share has to be accessed safely, so a snapshot is replaced as a whole
+	// and never changed.
 	Snapshot atomic.Pointer[MetadataSnapshot]
 
 	// mu is held for a refresh, so that there is one at a time, and guards what follows.
@@ -189,6 +194,12 @@ func NewMetadataLoader(opts MetadataLoaderOptions) (*MetadataLoader, error) {
 // setDefaults replaces each setting that is zero with its default.
 func (r *MetadataLoader) setDefaults() {
 	if r.Client == nil {
+		// ASVS v5.0.0-12.1.1, v5.0.0-12.3.2: a client has to use a current version of TLS and validate the certificate
+		// of the server, which are the defaults of net/http and crypto/tls.
+		//
+		// DEFAULT MISS ASVS v5.0.0-12.3.1, v5.0.0-15.3.2: a redirect should not be followed unless that is intended,
+		// nor lead to an unencrypted protocol, and this client follows one to http. Set HTTPClient with a
+		// CheckRedirect.
 		r.Client = &http.Client{}
 	}
 
@@ -302,6 +313,8 @@ func (r *MetadataLoader) inheritSettings(s *MetadataLoaderSource) error {
 // metadataSourceName returns what the source at index is called in an error and in its status: its file, or its URL
 // without the password. A URL that isn't an absolute one is called by its index if a password in it can't be told
 // apart.
+//
+// ASVS v5.0.0-16.2.5: credentials must not be logged, so the password of a URL is masked.
 func metadataSourceName(index int, source saml.MetadataSource) string {
 	if source.URL == "" {
 		return source.File
@@ -317,6 +330,12 @@ func metadataSourceName(index int, source saml.MetadataSource) string {
 
 // checkMetadataSourceURL returns an error unless the URL of the source is an http or https URL, and the source
 // either has a verifier, or allows unsigned metadata and is an https URL.
+//
+// ASVS v5.0.0-9.1.3: the keys that verify a token have to come from a trusted source, so metadata that isn't signed has
+// to be allowed explicitly and have an https URL.
+//
+// MISS ASVS v5.0.0-12.3.1: every outbound connection has to be encrypted, and an http URL is accepted for metadata that
+// is signed. The application has to give an https URL.
 func checkMetadataSourceURL(source saml.MetadataSource, name string) error {
 	location, err := url.Parse(source.URL)
 	if err != nil || (location.Scheme != "http" && location.Scheme != "https") || location.Host == "" {
@@ -475,6 +494,9 @@ func (r *MetadataLoader) run(ctx context.Context, s *MetadataLoaderSource) {
 }
 
 // refreshInBackground refreshes the source, and gives a failure to the Observer, as there is nobody to return it to.
+//
+// ASVS v5.0.0-16.3.4: an unexpected error has to be logged, so a failure that nobody would be returned is given to the
+// Observer.
 func (r *MetadataLoader) refreshInBackground(ctx context.Context, s *MetadataLoaderSource) {
 	serviceProvider := s.serviceProvider()
 
@@ -549,6 +571,8 @@ func (r *MetadataLoader) RefreshSource(ctx context.Context, s *MetadataLoaderSou
 		s.err = fmt.Errorf("metadata source %s: %w", s.Name, err)
 		s.NextRefresh = now.Add(s.retryInterval(s.failures))
 
+		// ASVS v5.0.0-16.5.2: the application has to keep operating securely when an external resource fails.
+		//
 		// What was loaded before is served until it expires. Once it has, it is dropped, unless it is to be kept,
 		// and so is what would make the next request conditional on it.
 		if current := s.Snapshot.Load(); current != nil && r.Skew.ExpiredAt(current.ValidUntil, now) {
@@ -576,6 +600,8 @@ func (r *MetadataLoader) RefreshSource(ctx context.Context, s *MetadataLoaderSou
 // load returns the document of the source, which is the one that is served already if the source says that it
 // has not changed, and what identifies it.
 func (r *MetadataLoader) load(ctx context.Context, s *MetadataLoaderSource, now time.Time) (*MetadataSnapshot, metadataValidators, error) {
+	// ASVS v5.0.0-13.2.6: a connection to another service has to follow its documented configuration, here how long it
+	// may take.
 	ctx, cancel := context.WithTimeout(ctx, s.FetchTimeout)
 	defer cancel()
 
@@ -624,6 +650,10 @@ func (r *MetadataLoader) load(ctx context.Context, s *MetadataLoaderSource, now 
 
 // fetchURL returns the document at location, which is no larger than maxSize, and what identifies it, or no document if
 // previous still does.
+//
+// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: a request must only go to an allowed resource, so the location is one that is
+// configured. Only the entity ID that a metadata query asks for is from a message, and it is escaped as one segment of
+// the path.
 func (r *MetadataLoader) fetchURL(ctx context.Context, location string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
@@ -662,6 +692,7 @@ func (r *MetadataLoader) fetchURL(ctx context.Context, location string, maxSize 
 		return nil, none, fmt.Errorf("unexpected status %s", resp.Status)
 	}
 
+	// ASVS v5.0.0-15.2.2: what a source can make the provider read has to be bounded.
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 	if err != nil {
 		return nil, none, err
@@ -718,6 +749,9 @@ func readMetadataFile(path string, maxSize int64, previous metadataValidators) (
 // signature covers, and returns the service providers in it.
 func (s *MetadataLoaderSource) parse(data []byte, now time.Time) (*MetadataSnapshot, error) {
 	if s.Verifier != nil {
+		// ASVS v5.0.0-9.1.3: the keys that verify a token have to come from a trusted source, so the metadata that has
+		// them is only used once its own signature is verified.
+		//
 		// From here on data is the element that the signature covers, and nothing else of what was received
 		// is used.
 		var err error
@@ -858,6 +892,9 @@ func (s *MetadataLoaderSource) refreshInterval(snapshot *MetadataSnapshot, now t
 
 // retryInterval returns the time until the next attempt after a number of failures in a row: the minimum
 // interval of the source, doubled for each failure after the first, up to its maximum interval.
+//
+// ASVS v5.0.0-13.2.6: a connection to another service has to follow a documented retry strategy, which is an
+// exponential back-off with a limit.
 func (s *MetadataLoaderSource) retryInterval(failures int) time.Duration {
 	interval := s.MinRefreshInterval
 

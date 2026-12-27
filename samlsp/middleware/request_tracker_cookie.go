@@ -54,6 +54,7 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 
 	trackedRequest := TrackedRequest{
+		// ASVS v5.0.0-11.5.1: the RelayState has 336 bits of a CSPRNG, unless RelayStateFunc returns another.
 		Index:         base64.RawURLEncoding.EncodeToString(randomBytes(42)),
 		SAMLRequestID: samlRequestID,
 		URI:           r.URL.String(),
@@ -75,6 +76,10 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 		return "", err
 	}
 
+	// ASVS v5.0.0-3.3.4: the cookie is HttpOnly.
+	//
+	// MISS ASVS v5.0.0-3.3.5: a cookie must not be larger than 4096 bytes, but this one has the URL that was requested,
+	// of any length, and its size isn't checked as that of the session cookie is.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure follows the ACS URL scheme and SameSite is configurable.
 		Name:     t.NamePrefix + trackedRequest.Index,
 		Value:    signedTrackedRequest,
@@ -90,6 +95,9 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 
 // StopTrackingRequest stops tracking the SAML request given by index, which is a string
 // previously returned from TrackRequest.
+//
+// MISS ASVS v5.0.0-3.3.1: each cookie must be Secure, and the one that is set to remove the other isn't, so a browser
+// also refuses it for a name that begins with __Secure- or __Host-.
 func (t CookieRequestTracker) StopTrackingRequest(w http.ResponseWriter, r *http.Request, index string) error {
 	ctx := r.Context()
 

@@ -132,6 +132,9 @@ type DefaultAttributeReleasePolicy struct {
 	// a service provider that supplies its own metadata can claim any. List a category only if every service
 	// provider gets its metadata from a source that is trusted to assign the category, or set
 	// EntityCategoryTrust.
+	//
+	// ASVS v5.0.0-8.2.3: access to a field must be explicitly permitted; no entity category releases anything unless it
+	// is listed here.
 	EntityCategoryAttributes map[string][]saml.Attribute
 
 	// EntityCategoryTrust reports whether the entity categories in the metadata of serviceProvider were assigned
@@ -168,6 +171,9 @@ type DefaultAttributeReleasePolicy struct {
 }
 
 // ReleaseAttributes implements AttributeReleasePolicy.
+//
+// ASVS v5.0.0-8.2.3, v5.0.0-14.2.6, v5.0.0-15.3.1: only the fields that a consumer may have and needs may be returned;
+// an attribute is withheld unless the metadata requests it or a listed category releases it.
 func (p DefaultAttributeReleasePolicy) ReleaseAttributes(ctx context.Context, req AttributeReleaseRequest, _ *saml.Session, candidates []saml.Attribute) ([]saml.Attribute, error) {
 	requested := requestedAttributes(req.Ceiling)
 	categories := p.entityCategoryAttributes(req)
@@ -207,6 +213,8 @@ func (p DefaultAttributeReleasePolicy) ReleaseAttributes(ctx context.Context, re
 		}
 	}
 
+	// ASVS v5.0.0-14.2.6: only the data that is needed may be returned; a query gets no more than the attributes and
+	// values that it names.
 	return narrowToQueriedAttributes(req.Requested, released), nil
 }
 

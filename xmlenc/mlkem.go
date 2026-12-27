@@ -30,6 +30,9 @@ import (
 //
 // That is what github.com/crewjam/saml does as well, and probably nothing else. If the draft comes to define it, this
 // follows the draft, without what it does now.
+//
+// ASVS v5.0.0-11.2.2: cryptography has to be replaceable, up to post-quantum algorithms, of which this is the key
+// encapsulation.
 type MLKEM struct{}
 
 // MLKEMAlgorithm returns the identifier of ML-KEM for the parameter set of key, which must be an
@@ -56,6 +59,7 @@ func (e MLKEM) Encrypt(recipient any, plaintext []byte, nonce []byte) (*etree.El
 	shared, ciphertext := recipient.(crypto.Encapsulator).Encapsulate()
 	info := mlkemInfo(algorithm)
 
+	// ASVS v5.0.0-11.4.1: a key is to be derived with an approved hash function, which is SHA-384 with HKDF.
 	key, err := hkdf.Key(sha512.New384, shared, nil, info, AES256GCM.KeySize())
 	if err != nil {
 		return nil, err

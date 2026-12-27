@@ -60,6 +60,9 @@ type SessionCodec interface {
 }
 
 // SAMLSession is what the identity provider knows a session by, which a LogoutRequest names it with (SAMLCore §3.7.1).
+//
+// ASVS v5.0.0-6.8.1: a user is identified by the identity provider and the identifier there, so another identity
+// provider can't assert the same user.
 type SAMLSession struct {
 	// Issuer is the entity ID of the identity provider that issued the assertion which the session was made from.
 	Issuer string `json:"iss"`

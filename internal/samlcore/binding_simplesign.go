@@ -49,6 +49,9 @@ func (m postedMessage) Binding() string {
 }
 
 // ParsePostedForm parses the form that r posts.
+//
+// ASVS v5.0.0-15.2.2: what an anonymous client can make the provider read has to be bounded, which it is before the
+// form is parsed.
 func ParsePostedForm(r *http.Request) error {
 	// Limit what ParseForm reads, which is otherwise up to 10MB before any size check applies.
 	if r.Body != nil {
@@ -59,6 +62,9 @@ func ParsePostedForm(r *http.Request) error {
 }
 
 // ReadPostedMessage returns the message in the field of the form that r posts.
+//
+// ASVS v5.0.0-15.3.7: parameters of different sources must not be mixed up, so only those in the body are read and not
+// those of the query.
 func ReadPostedMessage(r *http.Request, field string) (postedMessage, error) {
 	if err := ParsePostedForm(r); err != nil {
 		return postedMessage{}, err
@@ -97,6 +103,9 @@ func SignSimple(signingContext *dsig.SigningContext, parameter string, message [
 
 // VerifySimpleSignature verifies the signature of a message on the HTTP-POST-SimpleSign binding, with the RelayState
 // that came with it, as sigverify.VerifyRedirect does for the HTTP-Redirect binding.
+//
+// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: the signature has to be valid before what it covers is used. It is verified over the
+// message as it was received, before the content is accepted.
 func VerifySimpleSignature(signature *saml.SimpleSignature, parameter string, message []byte, relayState string, keys []sigverify.Key, policy *sigverify.Policy) error {
 	if signature.SigAlg == "" || signature.Signature == "" {
 		return errors.New("missing SigAlg or Signature")
@@ -126,6 +135,9 @@ func VerifySimpleSignature(signature *saml.SimpleSignature, parameter string, me
 // The parts of the string that a SimpleSignature is over are not escaped, so nothing in it says where the message ends.
 // If text after the root were ignored, as a parser may do, whoever relays a message could move the RelayState into the
 // end of it, and the signature would still verify for the message without its RelayState.
+//
+// ASVS v5.0.0-1.5.3: parsers of the same data have to read it the same way, so what one of them might ignore around the
+// root element is refused.
 func CheckNothingAroundRoot(message []byte) error {
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(message); err != nil {

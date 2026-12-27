@@ -41,6 +41,10 @@ func (ks *MemoryX509KeyStore) GetKeyPair() (*rsa.PrivateKey, []byte, error) {
 	return ks.privateKey, ks.cert, nil
 }
 
+// RandomKeyStoreForTest returns a key store with a new RSA key and a certificate for it.
+//
+// MISS ASVS v5.0.0-15.2.3, v5.0.0-11.2.3: test code must not be in production, and a key needs at least 128 bits of
+// security. This is only for tests but is compiled into the package, and its RSA key has 1024 bits.
 func RandomKeyStoreForTest() X509KeyStore {
 	key, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {

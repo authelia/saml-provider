@@ -19,6 +19,9 @@ import (
 // received on goroutines of their own, with a context that is not cancelled with the request. A panic there is not
 // recovered, so ObserveMessage must not panic. It may be called concurrently, and the calls for different service
 // providers don't arrive in a fixed order. It must not change the MessageTrace, whose XML is its own copy.
+//
+// ASVS v5.0.0-16.2.5: sensitive data may only be logged as its protection level allows. No message is shown to anything
+// unless the application sets a MessageObserver, and what that keeps is up to it.
 type MessageObserver interface {
 	// ObserveMessage is shown the message. The ctx is that of the HTTP request that it belongs to, as for
 	// Observer.Observe, so that it can be related to the Event of the operation.

@@ -108,6 +108,12 @@ func PublicKeyAlgorithm(public crypto.PublicKey) x509.PublicKeyAlgorithm {
 // DefaultSignatureMethod returns the identifier of the signature method that the key of public signs with when none is
 // chosen: RSA with SHA-256 for an RSA key, and for an ECDSA key that of DefaultECDSASignatureMethod. It is empty for a
 // key of another type, which includes an ML-DSA key, as its identifiers are those of a draft that few support.
+//
+// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: a signature has to use an approved hash function with an output of at least 256
+// bits, which is at least SHA-256.
+//
+// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signature algorithms are to be used, and that of an RSA key is
+// RSASSA-PKCS1-v1_5, which is disallowed. Sign with an ECDSA key.
 func DefaultSignatureMethod(public crypto.PublicKey) string {
 	switch public := public.(type) {
 	case *rsa.PublicKey:

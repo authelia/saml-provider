@@ -125,6 +125,9 @@ const (
 
 // namedCurves are the curves of XML Encryption 1.1 §5.6.4: P-256, which it requires, and P-384 and P-521, which it
 // recommends.
+//
+// ASVS v5.0.0-11.2.3, v5.0.0-11.6.2: key exchange has to use approved parameters with at least 128 bits of security,
+// which each of these curves has.
 var namedCurves = []namedCurve{
 	{ecdh.P256(), elliptic.P256(), "urn:oid:1.2.840.10045.3.1.7"},
 	{ecdh.P384(), elliptic.P384(), "urn:oid:1.3.132.0.34"},
@@ -213,6 +216,9 @@ var digestIdentifierHashes = map[string]crypto.Hash{
 
 // RandReader is a thunk that allows test to replace the source of randomness used by
 // this package. By default it is Reader from crypto/rand.
+//
+// ASVS v5.0.0-11.5.1: what must not be guessed has to come from a CSPRNG with at least 128 bits of entropy. Every key,
+// IV, nonce and identifier made here does.
 var RandReader = rand.Reader
 
 // The registries are guarded by registryMutex, as something may be registered while something else is decrypted.

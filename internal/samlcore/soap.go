@@ -48,6 +48,7 @@ func PostSOAP(ctx context.Context, client *http.Client, location string, buf []b
 		return nil, false, fmt.Errorf("HTTP status %d (%s)", res.StatusCode, res.Status)
 	}
 
+	// ASVS v5.0.0-15.2.2: what a peer can make the provider read has to be bounded.
 	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return nil, false, err

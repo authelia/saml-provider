@@ -125,6 +125,9 @@ func (m ExtensionElement) Element() *etree.Element {
 // in the XML namespace has the prefix xml, which is never declared, and one in another namespace has a prefix that
 // is declared on el. The prefix of X500AttributeNamespace is x500, and that of any other namespace is ns1, ns2 and
 // so on in order of appearance.
+//
+// ASVS v5.0.0-1.2.1: output must be encoded for its context. A prefix is never taken from the other party, but
+// generated and declared for the namespace.
 func setNamespacedAttrs(el *etree.Element, attrs []xml.Attr) {
 	prefixes := map[string]string{}
 	generated := 0
@@ -310,6 +313,8 @@ func (m *RequestedAttribute) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 		return err
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be validated against its expected structure. An element that is only skipped would
+	// widen the request to every value.
 	if len(content.Unknown) != 0 {
 		name := content.Unknown[0].XMLName
 

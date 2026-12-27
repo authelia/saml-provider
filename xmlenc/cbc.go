@@ -35,6 +35,9 @@ func (e CBC) Algorithm() string {
 
 // Encrypt encrypts plaintext with key, which should be a []byte of length KeySize().
 // It returns an xenc:EncryptedData element.
+//
+// MISS ASVS v5.0.0-11.3.3: encrypted data has to be protected against modification, and CBC has no MAC here, as XML
+// Encryption defines none for it. GCM is the authenticated alternative.
 func (e CBC) Encrypt(key any, plaintext []byte, _ []byte) (*etree.Element, error) {
 	keyBuf, ok := key.([]byte)
 	if !ok {
@@ -70,6 +73,8 @@ func (e CBC) Encrypt(key any, plaintext []byte, _ []byte) (*etree.Element, error
 	ciphertext := make([]byte, block.BlockSize()+len(plaintext))
 	iv := ciphertext[:block.BlockSize()]
 
+	// ASVS v5.0.0-11.3.4: an IV must not be used twice with a key and has to be generated as its mode needs, which for
+	// CBC is at random.
 	if _, err := io.ReadFull(RandReader, iv); err != nil {
 		return nil, err
 	}
@@ -143,6 +148,11 @@ func (e CBC) Decrypt(key any, ciphertextEl *etree.Element) ([]byte, error) {
 	return plaintext, nil
 }
 
+// init registers the block ciphers in CBC mode.
+//
+// MISS ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: only approved ciphers and modes, with authentication, are to be used. Decrypt
+// accepts CBC, which has no MAC, AES-128, which is legacy, and 3DES, which is disallowed, as nothing unregisters them.
+// The providers restrict them with their EncryptionPolicy.
 func init() {
 	RegisterDecrypter(AES128CBC)
 	RegisterDecrypter(AES192CBC)
@@ -167,6 +177,9 @@ func appendPadding(buf []byte, blockSize int) []byte {
 // The last byte is secret, so the check doesn't branch on it: whether it is in range is computed with constant
 // time comparisons, and only that one bit, which the error reveals anyway, is branched on. Every failure returns
 // ErrDecryptionFailed.
+//
+// ASVS v5.0.0-11.2.4, v5.0.0-11.2.5: a comparison must not short-circuit on a secret, and a failure must not become a
+// padding oracle. The padding is checked in constant time, and every failure is the same error.
 func stripPadding(buf []byte, blockSize int) ([]byte, error) {
 	// The length of buf and blockSize are public, so branching on them reveals nothing.
 	if len(buf) == 0 || len(buf)%blockSize != 0 {

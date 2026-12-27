@@ -46,6 +46,9 @@ func WithMeterProvider(provider metric.MeterProvider) Option {
 
 // WithPropagator sets the propagator which adds the trace context to the requests of an instrumented HTTP client. By
 // default nothing is added, whatever the global propagator is, as those requests are for other parties.
+//
+// ASVS v5.0.0-14.2.3: data must not be sent to other parties that do not need it. The trace context and baggage are
+// not, unless this is used.
 func WithPropagator(propagator propagation.TextMapPropagator) Option {
 	return func(o *options) {
 		if propagator != nil {

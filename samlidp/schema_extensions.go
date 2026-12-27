@@ -43,6 +43,9 @@ func checkProtocolExtensions(m *saml.ProtocolExtensions) error {
 // checkExtensionElementNames returns an error if the local name of m, of one of its attributes or of an element in it
 // is not one that Element can write, which is an NCName, or if an attribute in no namespace is named xmlns, which
 // Element declares itself.
+//
+// ASVS v5.0.0-1.2.1: what is put in an XML document must not change its structure. A name that is not an NCName, or
+// that would declare a namespace, is refused.
 func checkExtensionElementNames(m saml.ExtensionElement) error {
 	if !xmlutil.IsNCName(m.XMLName.Local) {
 		return fmt.Errorf("the element name %q is not a valid XML name", m.XMLName.Local)

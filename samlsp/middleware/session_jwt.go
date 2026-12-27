@@ -20,6 +20,9 @@ import (
 
 // JWTSessionCodec implements SessionCoded to encode and decode Sessions from
 // the corresponding JWT.
+//
+// MISS ASVS v5.0.0-7.3.1: a session must end after a time of inactivity, but it lasts for MaxAge whether or not it is
+// used, as the token doesn't record its use.
 type JWTSessionCodec struct {
 	SigningMethod jose.SignatureAlgorithm
 	Audience      string
@@ -43,6 +46,10 @@ type JWTSessionCodec struct {
 // AuthnStatements if that is sooner (SAMLProf §4.1.4.3). The error if that has passed matches ErrSessionExpired.
 //
 // The returned Session is a JWTSessionClaims.
+//
+// ASVS v5.0.0-7.2.2, v5.0.0-7.3.2: the token is made anew for each session, which has an absolute maximum lifetime.
+//
+// ASVS v5.0.0-7.6.1: it ends no later than the identity provider says, unless IgnoreSessionNotOnOrAfter is set.
 func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
 	now := clockTime(c.Clock)
 
@@ -120,6 +127,8 @@ func (c JWTSessionCodec) Encode(s Session) (string, error) {
 
 // Decode parses the serialized session that may have been returned by Encode
 // and returns a Session. The error for one that has expired matches ErrSessionExpired.
+//
+// ASVS v5.0.0-9.2.2: a token of a tracked request, which has the same key, isn't accepted as a session.
 func (c JWTSessionCodec) Decode(signed string) (Session, error) {
 	claims := JWTSessionClaims{}
 
@@ -156,6 +165,10 @@ func (c JWTSessionCodec) SessionLifetime() time.Duration {
 }
 
 // JWTSessionClaims represents the JWT claims in the encoded session.
+//
+// DEFAULT MISS ASVS v5.0.0-14.3.3: a cookie must not have sensitive data in it other than the token, but this one has
+// the NameID and every attribute of the user, signed but not encrypted. A SessionCodec that encrypts them, or a
+// SessionProvider that keeps them, meets it.
 type JWTSessionClaims struct {
 	jwt.Claims
 	Attributes  Attributes `json:"attr"`
@@ -201,6 +214,14 @@ func signJWT(alg jose.SignatureAlgorithm, key crypto.Signer, claims any) (string
 	return jwt.Signed(signer).Claims(claims).Serialize()
 }
 
+// verifyJWT verifies the token at now, and unmarshals its claims into dest, which claims is a part of.
+//
+// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature is verified with the key of the service provider, whatever key the
+// token names.
+//
+// ASVS v5.0.0-9.1.2: only the one asymmetric algorithm that tokens are signed with is accepted.
+//
+// ASVS v5.0.0-9.2.1, v5.0.0-9.2.3: the validity period and the audience are held to.
 func verifyJWT(now time.Time, signed string, alg jose.SignatureAlgorithm, key crypto.Signer, audience, issuer string, dest any, claims *jwt.Claims) error {
 	if err := rsakey.Check(key.Public()); err != nil {
 		return err

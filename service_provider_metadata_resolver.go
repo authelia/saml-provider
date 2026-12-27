@@ -12,6 +12,9 @@ import (
 // an EntityDescriptor, or an EntitiesDescriptor such as the aggregate of a federation.
 type MetadataSource struct {
 	// URL is the http or https URL of the metadata. Either it or File is set.
+	//
+	// ASVS v5.0.0-12.3.1: outbound connections must use TLS. They do with an https URL, but an http one is accepted if
+	// there is a Verifier, as the signature then authenticates the metadata although nothing encrypts it.
 	URL string
 
 	// File is the path of a file that holds the metadata.
@@ -20,11 +23,17 @@ type MetadataSource struct {
 	// Verifier verifies the signature on the root element of the metadata, and only the element that the
 	// signature covers is used. A URL must have one, unless AllowUnsigned is set. A file may have one, for a
 	// file that comes from somewhere else, and is otherwise trusted as the configuration is.
+	//
+	// ASVS v5.0.0-9.1.3: keys that messages are validated with must come from a trusted source that was configured, so
+	// metadata from a URL must be signed unless AllowUnsigned is set.
 	Verifier *MetadataVerifier
 
 	// AllowUnsigned lets a URL be used without a Verifier. The URL must be https, as the certificate of the
 	// server is then all that authenticates the metadata (SAML2Int SDP-MD02): whoever can answer for that
 	// host, or issue a certificate for it that the HTTPClient trusts, decides which keys are trusted.
+	//
+	// ASVS v5.0.0-12.3.2: a TLS client must validate the certificate of the server. As that is all that authenticates
+	// the metadata here, an http URL is refused.
 	AllowUnsigned bool
 
 	// MaxValidity is how far in the future the validUntil of the root element may be. Metadata that is valid for
@@ -50,6 +59,9 @@ type MetadataSource struct {
 	// means the value of the resolver. A negative RefreshJitter means none, also if the resolver has one. The interval
 	// still follows the cacheDuration and the validUntil of the metadata within these bounds (SAMLMeta §2.3.1, and
 	// §4.3.1 as changed by errata E94).
+	//
+	// ASVS v5.0.0-13.2.6, v5.0.0-15.2.2: a connection to another service must have a timeout and a retry strategy, and
+	// what it takes must be bounded. The defaults of the resolver do that, and none of these can turn them off.
 	MinRefreshInterval time.Duration
 	MaxRefreshInterval time.Duration
 	RefreshJitter      float64

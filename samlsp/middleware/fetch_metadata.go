@@ -36,6 +36,9 @@ func ParseMetadata(data []byte, opts MetadataOptions) (*saml.EntityDescriptor, e
 //
 // The server has 30 seconds to answer if httpClient is nil, and otherwise [saml.DefaultMetadataFetchTimeout], or less if
 // httpClient or ctx has a shorter timeout.
+//
+// ASVS v5.0.0-9.1.3, v5.0.0-12.3.1: the metadata, and so the keys in it, is authenticated by a signature or by TLS, and
+// http is refused without a Verifier.
 func FetchMetadata(ctx context.Context, httpClient *http.Client, metadataURL url.URL, opts MetadataOptions) (*saml.EntityDescriptor, error) {
 	var timeout time.Duration
 	if httpClient == nil {

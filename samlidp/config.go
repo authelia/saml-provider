@@ -55,16 +55,28 @@ type Config struct {
 	// previous key by its ID, while that key still signs. A compromised key MUST be removed at once instead.
 	//
 	// See CheckSigningKeys for what is required of them. They are never used for encryption, see EncryptionCertificate.
+	//
+	// ASVS v5.0.0-11.2.2: keys must be replaceable; the next and the previous key are published beside the one that
+	// signs, so it changes without downtime.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signature algorithms may be used; an RSA key signs with PKCS#1
+	// v1.5, which Appendix C disallows. Set an ECDSA key to meet it.
 	SigningKeys []saml.SigningKey
 
 	// Observer is told of each operation, when it starts and when it ends, and of each warning, as Observer describes.
 	// If it is nil the events are logged with [slog.Default], so that a failure is never silent. One that is set
 	// replaces that, so use Observers with a SlogObserver to keep the log.
+	//
+	// ASVS v5.0.0-16.3.1, v5.0.0-16.3.2, v5.0.0-16.3.3, v5.0.0-16.3.4: authentication, refusals, bypass attempts and
+	// errors must be logged; each is an event, and they are logged by default.
 	Observer saml.Observer
 
 	// MessageObserver, if it is not nil, is shown each SAML message that is received from or sent to a service
 	// provider, as XML, as MessageObserver describes. It is for troubleshooting: the messages hold the personal data
 	// of users. When it is nil no message is serialized for it.
+	//
+	// ASVS v5.0.0-16.2.5: sensitive data must only be logged as its protection level allows; messages with personal
+	// data are shown to nothing unless this is set.
 	MessageObserver saml.MessageObserver
 
 	// ExposeDebug adds the debug message of a StatusError to the SAML response that reports it, as a Debug
@@ -73,6 +85,9 @@ type Config struct {
 	// holds text of the request, and the response is signed by the identity provider and carried by the
 	// browser of the user, so whoever can send a request can have text of their choosing signed. The debug
 	// message is never added for a requester that is not established, and is always given to the Observer.
+	//
+	// ASVS v5.0.0-13.4.2, v5.0.0-16.5.1: debugging details must not reach the consumer in production; met unless this
+	// is set, which adds the debug message to the response.
 	ExposeDebug bool
 
 	// HTTPErrorHandler, if it is not nil, answers a request that failed and can't be answered with a SAML
@@ -81,6 +96,9 @@ type Config struct {
 	// renders its own error page. The debug message of err is untrusted text and must not be shown as it is.
 	// The default writes the HTTP status and its text, and nothing of the error. It is not used on the SOAP
 	// binding, where such a request gets a SOAP fault.
+	//
+	// ASVS v5.0.0-16.5.1: an error must be answered with a generic message; the default writes only the HTTP status and
+	// its text.
 	HTTPErrorHandler func(w http.ResponseWriter, r *http.Request, err *saml.StatusError)
 
 	// EncryptionCertificate and EncryptionKey are the key pair that service providers encrypt to, which the
@@ -135,6 +153,9 @@ type Config struct {
 	// each key is tried. Every key that is chosen is used, also after one has decrypted, so that the time taken
 	// doesn't depend on which key a message was encrypted to or on whether it was encrypted to any of them. There
 	// can be four of them at most. One whose certificate is EncryptionCertificate or repeats is left out.
+	//
+	// ASVS v5.0.0-11.2.2: keys must be replaceable; the previous and the next key still decrypt while the published one
+	// is changed.
 	DecryptionKeys []saml.DecryptionKey
 
 	// MaxClockSkew is how far the clock of another party may be behind or ahead of the clock of this identity
@@ -149,6 +170,9 @@ type Config struct {
 	//
 	// A MetadataVerifier and a ServiceProviderMetadataResolver that the identity provider is given metadata by have a
 	// MaxClockSkew of their own.
+	//
+	// ASVS v5.0.0-9.2.1: what states a validity time span must only be accepted within it; it is checked with this much
+	// allowance for the clock of the peer.
 	MaxClockSkew time.Duration
 
 	// MaxIssueDelay is the longest time between the IssueInstant of a message and the time at which it is
@@ -158,6 +182,9 @@ type Config struct {
 	//
 	// An AuthnRequest has a limit of its own, MaxAuthnRequestAge, and an assertion AssertionLifetime, which both
 	// default to it.
+	//
+	// ASVS v5.0.0-2.2.1: input must be within its expected range; a message whose IssueInstant is older than this is
+	// refused.
 	MaxIssueDelay time.Duration
 
 	// Clock gives the time of what the identity provider issues, and the time at which what it receives must be valid,
@@ -179,6 +206,9 @@ type Config struct {
 	// the response, and AssertionLifetime the time from the response to its delivery at the service provider. An
 	// assertion always takes its validity from the clock of the identity provider when it is made, so an old
 	// request does not shorten it.
+	//
+	// ASVS v5.0.0-2.2.1: input must be within its expected range; an AuthnRequest whose IssueInstant is older than this
+	// is refused.
 	MaxAuthnRequestAge time.Duration
 
 	// AssertionLifetime is how long after it is made that an assertion states it is valid, in both the
@@ -242,6 +272,9 @@ type Config struct {
 	//
 	// An error must wrap ErrResponseNotBuilt if nothing was written, and the request is then answered with an error
 	// instead. After any other error nothing more is written.
+	//
+	// DEFAULT MISS ASVS v5.0.0-3.4.3, v5.0.0-3.4.6: a page must have a Content-Security-Policy with frame-ancestors;
+	// the default page has none and an inline script. Set this to write one.
 	ResponseFormWriter func(w http.ResponseWriter, req *AuthnRequest, form AuthnRequestForm) error
 
 	// MessageFormWriter, if it is not nil, writes the page that posts every other message that the identity provider
@@ -258,6 +291,9 @@ type Config struct {
 	// An error must wrap ErrResponseNotBuilt if nothing was written. A response is then answered with an HTTP error
 	// instead, and a LogoutRequest fails its participant and every other pending one, so that the logout is finished
 	// at once, as when the request can't be signed. After any other error nothing more is written.
+	//
+	// DEFAULT MISS ASVS v5.0.0-3.4.3, v5.0.0-3.4.6: a page must have a Content-Security-Policy with frame-ancestors;
+	// the default page has none and an inline script. Set this to write one.
 	MessageFormWriter func(w http.ResponseWriter, r *http.Request, form saml.MessageForm) error
 
 	// LogoutRequestFormTemplate renders the HTTP-POST form of a LogoutRequest, with a LogoutRequestForm. It must post
@@ -297,11 +333,19 @@ type Config struct {
 
 	// NameIDMappingPolicy decides which requester may obtain the identifiers that a principal has at which
 	// service provider, with a NameIDMappingRequest. Without one every such request is refused.
+	//
+	// ASVS v5.0.0-8.2.1: a function must be restricted to consumers with explicit permission; every mapping request is
+	// refused unless this allows it.
 	NameIDMappingPolicy NameIDMappingPolicy
 
 	// HTTPClient sends back-channel messages, such as a LogoutRequest over SOAP. Defaults to a client with a
 	// 10 second timeout. A client that is set is copied, and the copy never follows a redirect, whatever its
 	// CheckRedirect, and has the 10 second timeout if its Timeout is 0; its Transport is kept.
+	//
+	// ASVS v5.0.0-15.3.2: calls to external URLs must not follow redirects; the copy of the client that is used never
+	// does.
+	//
+	// ASVS v5.0.0-13.2.6: connections must have the documented timeout; it is 10 seconds unless the client has another.
 	HTTPClient *http.Client
 
 	// EntityID is the entity identifier of the identity provider, which is the entityID of its metadata, the Issuer
@@ -333,6 +377,9 @@ type Config struct {
 	// WantAuthnRequestsSigned requires every AuthnRequest to be signed, and is declared in the
 	// metadata. A request is also required to be signed if the metadata of its service provider
 	// sets AuthnRequestsSigned, and any signature that is present is always verified.
+	//
+	// DEFAULT MISS ASVS v5.0.0-4.1.5: sensitive requests must have a signature of their own beside TLS; an unsigned
+	// AuthnRequest is accepted unless this or the metadata of the service provider requires one.
 	WantAuthnRequestsSigned bool
 
 	// NameIDPolicyEnforcer decides whether an assertion satisfies the NameIDPolicy of its request.
@@ -370,6 +417,9 @@ type Config struct {
 
 	// URIRequesterAuthenticator names the service provider that sent a request to AssertionURIURL, as the URI
 	// binding carries no signed message. Without it the URI binding is not served.
+	//
+	// ASVS v5.0.0-13.2.1: communication between backends must be authenticated; the URI binding is not served without
+	// this.
 	URIRequesterAuthenticator URIRequesterAuthenticator
 
 	// AuthnContextEnforcer decides whether the authentication of a session satisfies a
@@ -390,6 +440,9 @@ type Config struct {
 	// one ends. It is off by default because that is not what every deployment wants. When it is on, a session
 	// that has already expired is refused rather than asserted, because the service provider would discard it at
 	// once.
+	//
+	// DEFAULT MISS ASVS v5.0.0-7.6.1: session lifetimes must be coordinated between the relying parties and the
+	// identity provider; a service provider is only told when the session ends if this is set.
 	IncludeSessionNotOnOrAfter bool
 
 	// IssuancePolicy decides, for each service provider, which of the Response and the Assertion are signed, with
@@ -414,12 +467,18 @@ type Config struct {
 	// metadata gives the key as a certificate or as a ds:KeyValue (MetaIOP §2.6.1). Defaults to a
 	// DefaultEncryptionKeyEnforcer with no options set, which refuses an RSA key shorter than 2048 bits, and a
 	// certificate that is expired or not yet valid or has a KeyUsage extension without keyEncipherment.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security; the default accepts RSA keys of
+	// 2048 bits, which have 112. Set DefaultEncryptionKeyEnforcer.MinimumRSAKeySize to 3072.
 	EncryptionKeyEnforcer EncryptionKeyEnforcer
 
 	// AttributeReleasePolicy decides which attributes DefaultAssertionMaker and ServeAttributeQuery
 	// state to each service provider. Defaults to DefaultAttributeReleasePolicy{}, which only releases
 	// the attributes that the AttributeConsumingService of the request lists, and none if there is no
 	// such service. It is not used by any other AssertionMaker.
+	//
+	// ASVS v5.0.0-8.2.3, v5.0.0-14.2.6, v5.0.0-15.3.1: only the fields that a consumer may have and needs may be
+	// returned; the default releases no attribute that the metadata of the service provider does not request.
 	AttributeReleasePolicy AttributeReleasePolicy
 
 	// ElementEncryptionPolicy decides which service providers are sent an EncryptedID that they didn't request,
@@ -444,11 +503,17 @@ type Config struct {
 	// treat them as secure contexts. URLs which are not absolute http or https URLs with a host are
 	// always refused. To decide for each service provider, leave this unset and have the
 	// ServiceProviderProvider rewrite or remove the endpoints of the metadata it returns.
+	//
+	// ASVS v5.0.0-12.2.1, v5.0.0-12.3.1: connections must be encrypted with no fallback to plain http; met unless this
+	// is set, as an http endpoint that is not loopback is refused.
 	AllowInsecureServiceProviderEndpoints bool
 
 	// AllowLongRelayState allows ServeIDPInitiated to send a RelayState that is longer than MaxRelayStateLength, which
 	// SAMLBind §3.5.3 and §3.6.3.1 forbid. The RelayState of a request is returned whatever its length, as §3.1.1
 	// requires.
+	//
+	// ASVS v5.0.0-2.2.1: input must be within its expected range; the RelayState of ServeIDPInitiated is limited to 80
+	// bytes unless this is set.
 	AllowLongRelayState bool
 
 	// ContentEncryptionMethods lists the identifiers of the block ciphers the identity provider may encrypt an
@@ -463,6 +528,12 @@ type Config struct {
 	// listed here. The metadata lists them for the encryption key of the identity provider with GCM first, as CBC
 	// doesn't protect the integrity of what it encrypts (errata E93). KeyTransportMethods and KeyTransportDigestMethods
 	// restrict what is accepted in the same way.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.3.2: only approved ciphers and modes may be used; the default allows AES-128, which
+	// is preferred, and CBC mode, and both are legacy. List only AES-256-GCM and AES-192-GCM.
+	//
+	// ASVS v5.0.0-11.3.3: encrypted data must be protected against modification; CBC mode does not do that, so a
+	// Response with an assertion encrypted in it is signed, unless Issuance.AllowUnsignedCBC is set.
 	ContentEncryptionMethods []string
 
 	// KeyTransportMethods lists the identifiers of the key transport algorithms the identity provider may encrypt
@@ -474,6 +545,12 @@ type Config struct {
 	// ML-KEM, which only encrypts to a service provider that registered such a key, is allowed when this is empty.
 	// A list allows it only with xmlenc.MLKEM768Algorithm or xmlenc.MLKEM1024Algorithm, beside at least one of
 	// the RSA algorithms, and ContentEncryptionMethods must allow AES-256-GCM.
+	//
+	// ASVS v5.0.0-11.3.1: weak padding such as PKCS#1 v1.5 must not be used; RSA-1_5 is not supported, and listing it
+	// is an error.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.4.1: only approved hash functions may be used; RSA-OAEP-MGF1P, the default, has MGF1
+	// with SHA-1, which is legacy. List only the RSA-OAEP of XML Encryption 1.1.
 	KeyTransportMethods []string
 
 	// KeyTransportDigestMethods lists the identifiers of the digests the identity provider may use for RSA-OAEP, and
@@ -487,6 +564,9 @@ type Config struct {
 	// "http://www.w3.org/2001/04/xmldsig-more#sha384" (RFC 9231 §2.1.3), which is written, and
 	// "http://www.w3.org/2001/04/xmlenc#sha384" (XML Encryption 1.1 §5.8.3), which is written to a service provider
 	// that lists it.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.4.1: only approved hash functions may be used; the default digest of RSA-OAEP is
+	// SHA-1, which is legacy. List only SHA-256, SHA-384 and SHA-512.
 	KeyTransportDigestMethods []string
 
 	// KeyWrapMethods lists the identifiers of the symmetric key wrap algorithms (XML Encryption §5.6) that the
@@ -495,6 +575,9 @@ type Config struct {
 	// ContentEncryptionMethods. The supported algorithms are AES Key Wrap with a 256-bit, a 192-bit or a 128-bit
 	// key, and empty means all of them in that order. The agreed key is derived with ConcatKDF and SHA-256, which
 	// XML Encryption 1.1 §5.4.1 requires every implementation to support. It has no effect on an RSA key.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.3.2: appendix C requires AES-256 for key wrapping; it is preferred, but the default
+	// also allows AES-192 and AES-128. List only the 256-bit one.
 	KeyWrapMethods []string
 
 	// SignatureMethods lists the identifiers of the signature algorithms that the identity provider accepts on what
@@ -517,6 +600,12 @@ type Config struct {
 	// The metadata lists them, or the default, as alg:SigningMethod in the Extensions of the EntityDescriptor, in
 	// this order, which a service provider reads as the order of preference (Metadata Profile for Algorithm
 	// Support §2.4). So list SHA-1 last if it must be accepted.
+	//
+	// ASVS v5.0.0-9.1.2, v5.0.0-11.4.3: only allowlisted algorithms with a collision resistant hash may verify a
+	// signature; those with SHA-1 are refused unless listed.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signature algorithms may be used; the default accepts RSA with
+	// PKCS#1 v1.5, which Appendix C disallows. List only those of ECDSA.
 	SignatureMethods []string
 
 	// DigestMethods lists the identifiers of the digest algorithms that the identity provider accepts in the XML
@@ -525,6 +614,9 @@ type Config struct {
 	// SHA-1, which is "http://www.w3.org/2000/09/xmldsig#sha1". It doesn't apply to a signature on the
 	// HTTP-Redirect binding, which has no digest of its own, or to KeyTransportDigestMethods, which is for
 	// encryption. The metadata lists them as alg:DigestMethod, as it does the SignatureMethods.
+	//
+	// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: a signature must use an approved, collision resistant hash; SHA-1 is refused
+	// unless it is listed.
 	DigestMethods []string
 
 	// RequireExclusiveCanonicalization, when it is set, refuses an XML signature on what the identity provider
@@ -573,6 +665,9 @@ type Config struct {
 	// options set, which refuses an RSA key shorter than 2048 bits and an elliptic curve key on a curve of fewer than
 	// 256 bits. It doesn't apply to SigningKeys, or to a MetadataVerifier or a TLSClientCertificateAuthenticator, the
 	// last of which has a field of its own.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security; the default trusts RSA keys of
+	// 2048 bits, which have 112. Set DefaultSigningKeyEnforcer.MinimumRSAKeySize to 3072.
 	SigningKeyEnforcer SigningKeyEnforcer
 
 	// SOAPRequesterAuthenticator authenticates the service provider that sent a request on the SOAP binding which
@@ -582,6 +677,9 @@ type Config struct {
 	// which TLSClientCertificateAuthenticator matches to the metadata. A request that is signed is verified by its
 	// signature, and this is not asked about it. Nil, the default, refuses every unsigned request on the binding as
 	// one that must be signed.
+	//
+	// ASVS v5.0.0-13.2.1: communication between backends must be authenticated; a request that is not signed is refused
+	// unless this authenticates its sender.
 	SOAPRequesterAuthenticator SOAPRequesterAuthenticator
 
 	// LogoutNameIDValueOnly makes LogoutRequest.MatchesSession compare only the NameID value and the session indexes of
@@ -598,6 +696,9 @@ type Config struct {
 	// UnsignedLogoutPolicy decides which service providers may send a LogoutRequest that is not signed. Nil, the
 	// default, accepts none. One that is accepted ends no more than the session of the browser that sent it, as
 	// UnsignedLogoutPolicy describes, and needs a LogoutSessionProvider that is a BrowserLogoutSessionProvider.
+	//
+	// ASVS v5.0.0-3.5.1: a cross-origin request must be validated before it uses sensitive functionality; a
+	// LogoutRequest must be signed unless this accepts it.
 	UnsignedLogoutPolicy UnsignedLogoutPolicy
 
 	// LogoutContext derives the context of the messages of a logout that the identity provider exchanges with the
@@ -638,6 +739,9 @@ type Config struct {
 	// default. An endpoint with the HTTP-Artifact binding must accept both. The form is the default because
 	// it keeps the artifact out of the URL, and so out of the history of the browser, the logs of servers and
 	// proxies, and the Referer header: an artifact is a bearer reference to the response until it is resolved.
+	//
+	// ASVS v5.0.0-14.2.1: a URL must not have sensitive data in it; the artifact is posted in a form unless this is
+	// set, which puts it in the query.
 	ArtifactRedirectEncoding bool
 
 	// ArtifactFormTemplate renders the form, with an AuthnRequestArtifact. Defaults to a form which posts SAMLart and

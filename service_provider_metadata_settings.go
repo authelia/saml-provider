@@ -56,6 +56,10 @@ type ServiceProviderSettings struct {
 // The result is not checked against the settings of an identity provider. Like metadata that is parsed, it is
 // registered once samlidp.Provider.CheckServiceProviderMetadata accepts it, which refuses a service provider whose
 // every HTTP-POST assertion consumer service is insecure unless AllowInsecureServiceProviderEndpoints is set.
+//
+// ASVS v5.0.0-2.2.1, v5.0.0-2.2.3: input must be validated against its expected structure, and related items must be
+// consistent with each other. An index is only used once, and AuthnRequestsSigned needs a certificate to verify the
+// requests with.
 func NewServiceProviderMetadata(settings ServiceProviderSettings) (*EntityDescriptor, error) {
 	if err := checkServiceProviderEntityID(settings.EntityID); err != nil {
 		return nil, err
@@ -124,6 +128,9 @@ func NewServiceProviderMetadata(settings ServiceProviderSettings) (*EntityDescri
 
 // checkServiceProviderEntityID returns an error unless entityID is an absolute URI of no more than 1024 characters
 // without white space.
+//
+// ASVS v5.0.0-2.2.1: input must be validated against its expected structure, which has a maximum length, no white space
+// and the form of an absolute URI.
 func checkServiceProviderEntityID(entityID string) error {
 	switch u, err := url.Parse(entityID); {
 	case entityID == "":

@@ -74,6 +74,9 @@ func withRefusedKey(err, refused error) error {
 // NewPolicy returns the policy of the lists of signature and digest methods, and of
 // requireExclusiveCanonicalization, which are the fields of the type named owner. An empty list means the default,
 // and an algorithm that can't be verified is an error.
+//
+// ASVS v5.0.0-9.1.2: only algorithms on an allowlist may verify a token, and an empty list means the default rather
+// than any algorithm.
 func NewPolicy(owner string, signatureMethods, digestMethods []string, requireExclusiveCanonicalization bool) (*Policy, error) {
 	policy := &Policy{
 		SignatureMethods:                 DefaultSignatureMethods,
@@ -176,10 +179,18 @@ func CertificateKeys(certificates []*x509.Certificate) []Key {
 // trusted, and a certificate that the signer put in its signature says nothing that the metadata didn't. A key that
 // has a certificate only does so while that certificate is valid, unless the policy ignores its validity period. A key
 // that the policy doesn't allow is not tried.
+//
+// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: the signature has to be present and valid before the content is accepted, and what
+// is returned is only what it covers.
+//
+// ASVS v5.0.0-9.1.3: the key has to come from a trusted source, so it is one of keys and never one from the KeyInfo of
+// the message.
 func VerifyEnveloped(el *etree.Element, keys []Key, policy *Policy) (*etree.Element, error) {
 	allowed, refused := policy.allowedKeys(keys)
 
 	// Without a key nothing is verified, which must never be taken for a signature that is valid.
+	//
+	// ASVS v5.0.0-16.5.3: validation must not fail open.
 	err := errors.New("no key is allowed to verify the signature")
 
 	for _, key := range allowed {
@@ -214,6 +225,9 @@ func VerifyEnveloped(el *etree.Element, keys []Key, policy *Policy) (*etree.Elem
 // The keys are decoded to match, and a repeat is an error, because [url.Values] also decodes the keys
 // and returns the first value. Otherwise SAML%52equest=forged placed before the signed parameter
 // would be the request that is processed, while this signature is checked over the signed one.
+//
+// ASVS v5.0.0-15.3.7: there have to be defenses against HTTP parameter pollution, so a parameter that is repeated is
+// refused.
 func RedirectParameters(rawQuery string) (map[string]string, error) {
 	parameters := map[string]string{}
 
@@ -276,6 +290,9 @@ func VerifyRedirect(rawQuery, messageParameter string, keys []Key, policy *Polic
 
 // VerifyDetached verifies a signature over signed that is not an XML signature, with its algorithm and its
 // value in base64, which may be wrapped. An algorithm that the policy doesn't list is refused.
+//
+// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1, v5.0.0-9.1.2: the signature has to be valid, and made with an algorithm on the
+// allowlist, before the content is accepted.
 func VerifyDetached(signed, algorithm, encodedSignature string, keys []Key, policy *Policy) error {
 	method, ok := dsig.LookupSignatureMethod(algorithm)
 	if !ok {

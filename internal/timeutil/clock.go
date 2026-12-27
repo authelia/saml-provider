@@ -13,6 +13,8 @@ type Clock interface {
 }
 
 // Now returns the time of clock, or of the system if it is nil, in UTC.
+//
+// ASVS v5.0.0-16.2.2: a timestamp in a security event has to be in UTC or have an offset, and this is in UTC.
 func Now(clock Clock) time.Time {
 	if clock == nil {
 		return time.Now().UTC()

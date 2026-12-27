@@ -30,6 +30,9 @@ func (idp *Provider) serve(w http.ResponseWriter, r *http.Request, kind saml.Eve
 }
 
 // observe gives event to the Observer of the identity provider.
+//
+// ASVS v5.0.0-16.3.3, v5.0.0-16.3.4: security events and errors must be logged; without an Observer they go to the
+// default slog logger.
 func (idp *Provider) observe(r *http.Request, event saml.Event) {
 	samlcore.Observe(samlcore.RequestContext(r), idp.Config.GetObserver(samlcore.RequestContext(r)), idp.Config.GetClock(samlcore.RequestContext(r)), event)
 }
@@ -48,6 +51,9 @@ func (idp *Provider) ErrorStatus(r *http.Request, err error) saml.Status {
 
 // status is the one place where an error becomes the Status of a response, for every profile. A request that
 // is not respondable only gets the status codes, as requestState describes.
+//
+// ASVS v5.0.0-16.5.1: an error must not expose internal data; the debug message is only sent if ExposeDebug is set, and
+// never to a requester that is not established.
 func (idp *Provider) status(r *http.Request, err error, state samlcore.RequestState) saml.Status {
 	if !state.Respondable {
 		return samlcore.ErrorStatusCodes(saml.ToStatusError(err))
@@ -73,5 +79,13 @@ func (idp *Provider) writeHTTPError(w http.ResponseWriter, r *http.Request, err 
 		return
 	}
 
+	// ASVS v5.0.0-16.5.1: an error must be answered with a generic message, which is the text of the HTTP status.
+	//
+	// ASVS v5.0.0-3.4.4, v5.0.0-4.1.1: a response must have a Content-Type with a charset and nosniff, which http.Error
+	// sets.
+	//
+	// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.5, v5.0.0-3.4.6: a response must have HSTS, a
+	// Content-Security-Policy with frame-ancestors and a referrer policy; none is set here, so the application has to
+	// add them.
 	http.Error(w, http.StatusText(e.HTTPStatus()), e.HTTPStatus())
 }

@@ -81,6 +81,8 @@ func (idp *Provider) SendManageNameIDRequest(r *http.Request, serviceProviderEnt
 	}
 
 	request := &saml.ManageNameIDRequest{
+		// ASVS v5.0.0-11.5.1: the ID is 160 bits from a CSPRNG, so that no response can be made for a request that was
+		// not seen.
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
 		Version:      "2.0",
 		IssueInstant: saml.RelaxedTime{Time: idp.now(samlcore.RequestContext(r))},
@@ -94,6 +96,9 @@ func (idp *Provider) SendManageNameIDRequest(r *http.Request, serviceProviderEnt
 
 	// SAMLCore §6.2: the identifiers are encrypted first, and the signature is then calculated over the message
 	// which contains the encrypted elements.
+	//
+	// ASVS v5.0.0-16.5.3: an identifier that has to be encrypted and can't be is not sent at all, rather than in
+	// plaintext.
 	if change.Encrypt {
 		if err = idp.encryptManageNameIDRequest(samlcore.RequestContext(r), request, metadata); err != nil {
 			return fmt.Errorf("cannot encrypt the name identifier management request: %w", err)
@@ -106,6 +111,7 @@ func (idp *Provider) SendManageNameIDRequest(r *http.Request, serviceProviderEnt
 		return err
 	}
 
+	// ASVS v5.0.0-4.1.5: the request is signed, whatever protection the transport gives it.
 	signingContext, err := idp.signingContextFor(r, metadata)
 	if err != nil {
 		return fmt.Errorf("cannot sign the name identifier management request: %w", err)
@@ -135,6 +141,9 @@ func (idp *Provider) SendManageNameIDRequest(r *http.Request, serviceProviderEnt
 
 // manageNameIDRequestEndpoint returns the ManageNameIDService on the SOAP binding to send a ManageNameIDRequest
 // to: the first whose Location passes CheckServiceProviderBackChannelEndpoint.
+//
+// ASVS v5.0.0-12.3.1, v5.0.0-13.2.4: a request is only sent to an endpoint that the metadata of the service provider
+// lists, and which uses TLS unless AllowInsecureServiceProviderEndpoints is set.
 func (idp *Provider) manageNameIDRequestEndpoint(ctx context.Context, metadata *saml.EntityDescriptor) (*saml.Endpoint, error) {
 	var lastErr error
 
@@ -195,10 +204,14 @@ func (idp *Provider) encryptManageNameIDRequest(ctx context.Context, request *sa
 // present, and is required unless the response came back over TLS on the connection to the service provider,
 // which authenticates it (SAMLProfiles §4.5.3.2, SAMLBind §3.2.4).
 func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, metadata *saml.EntityDescriptor, policy *sigverify.Policy, skew timeutil.Skew, maxAge time.Duration, now time.Time) (*saml.ManageNameIDResponse, error) {
+	// ASVS v5.0.0-15.2.2: what is parsed before the sender is authenticated is limited in size, so that it can't
+	// exhaust the server.
 	if err := samlcore.CheckAuthnRequestSize(buf); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD, which entities would be declared in, is refused, and so is XML that the
+	// parsers used below would not read alike.
 	if err := xmlrv.Validate(buf); err != nil {
 		return nil, err
 	}
@@ -215,6 +228,8 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 	response := &saml.ManageNameIDResponse{}
 
 	// The size is limited and the XML validated above, as for a LogoutRequest, into a fixed type.
+	//
+	// ASVS v5.0.0-1.5.2: untrusted XML is only deserialized into a fixed type, which it can't choose.
 	if err := xml.Unmarshal(buf, response); err != nil {
 		return nil, err
 	}
@@ -225,6 +240,8 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 	}
 
 	// An empty ID is never outstanding, and must not match a response that omits InResponseTo.
+	//
+	// ASVS v5.0.0-2.3.1: a response only counts if it answers the request that was sent.
 	if requestID == "" || response.InResponseTo != requestID {
 		return nil, errors.New("response is not to the request that was sent")
 	}
@@ -242,6 +259,7 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 		return nil, fmt.Errorf("expected SAML response version 2.0 got %v", response.Version)
 	}
 
+	// ASVS v5.0.0-9.2.1: a response is only accepted within the time after its IssueInstant that MaxIssueDelay allows.
 	if err := skew.CheckIssueInstant("response", response.IssueInstant.Time, now, maxAge); err != nil {
 		return nil, err
 	}
@@ -259,6 +277,8 @@ func verifyManageNameIDResponseSignature(root *etree.Element, response *saml.Man
 	}
 
 	if signatureEl == nil {
+		// ASVS v5.0.0-9.1.1, v5.0.0-12.3.2: a response may only be unsigned if the TLS client validated the certificate
+		// of the service provider that it was read from.
 		if !overTLS {
 			return nil, errors.New("response is not signed")
 		}
@@ -275,12 +295,17 @@ func verifyManageNameIDResponseSignature(root *etree.Element, response *saml.Man
 		return nil, errors.New("response is signed but the service provider has no signing key")
 	}
 
+	// ASVS v5.0.0-9.1.2, v5.0.0-9.1.3: a signature is only accepted with an allowed algorithm, and with a key of the
+	// metadata, never one that the message brings.
 	verified, err := sigverify.VerifyEnveloped(root, keys, policy)
 	if err != nil {
 		return nil, fmt.Errorf("invalid response signature: %w", err)
 	}
 
 	// Only the content that the signature covers is used.
+	//
+	// ASVS v5.0.0-9.1.1: only the content that the signature covers is used, so what was read before it was verified is
+	// replaced.
 	response = &saml.ManageNameIDResponse{}
 	if err = samlcore.UnmarshalElement(verified, response); err != nil {
 		return nil, err

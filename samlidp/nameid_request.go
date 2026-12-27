@@ -36,6 +36,8 @@ func checkRequestTrust(h *saml.RequestAbstractType) error {
 
 // checkRequestIdentity checks that a request has a valid ID and an Issuer, which every request needs before its issuer
 // can be looked up.
+//
+// ASVS v5.0.0-2.2.1: the ID is validated against the characters and the length that are expected before it is used.
 func checkRequestIdentity(h *saml.RequestAbstractType) error {
 	if !samlcore.IsValidAuthnRequestID(h.ID) {
 		// The value is not included: it is arbitrary text of a request that is not authenticated.
@@ -57,6 +59,7 @@ func checkRequestHeaderStage(h *saml.RequestAbstractType, skew timeutil.Skew, ma
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.1: a request is only accepted within the time after its IssueInstant that MaxIssueDelay allows.
 	if err := skew.CheckIssueInstant("request", h.IssueInstant.Time, now, maxAge); err != nil {
 		return saml.ErrRequestNotCurrent.WithDebugError(err)
 	}
@@ -64,6 +67,8 @@ func checkRequestHeaderStage(h *saml.RequestAbstractType, skew timeutil.Skew, ma
 	// SAMLBind §3.4.5.2 and §3.5.5.2 require the Destination of a signed message on the front channel, which
 	// the caller has checked is present. SAMLBind §3.2 has no such requirement on SOAP, but a Destination that
 	// is present must be this endpoint (SAMLCore §3.2.1).
+	//
+	// ASVS v5.0.0-9.2.3: a request that was made for another endpoint than this one is refused.
 	if h.Destination != "" && h.Destination != endpoint {
 		return saml.ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", endpoint, samlcore.UntrustedValue(h.Destination))
 	}
@@ -74,7 +79,11 @@ func checkRequestHeaderStage(h *saml.RequestAbstractType, skew timeutil.Skew, ma
 // readFrontChannelRequest returns the SAMLRequest of r and its RelayState, with the signature that isn't in it if there
 // is one, and its binding: HTTP-Redirect for a GET, and HTTP-POST or HTTP-POST-SimpleSign for a POST.
 func readFrontChannelRequest(r *http.Request) (signature samlcore.DetachedSignature, binding string, err error) {
+	// ASVS v5.0.0-4.1.4: only GET and POST, the methods of the bindings, are accepted.
 	switch r.Method {
+	// MISS ASVS v5.0.0-3.5.3: an identifier should not be changed by a GET, a safe method. The HTTP-Redirect binding
+	// requires one, there is no setting to refuse it, and the Sec-Fetch headers are not checked. The signature, which
+	// is required, stands in for that.
 	case http.MethodGet:
 		signature.Message, signature.RelayState, signature.RedirectQuery, err = samlcore.ReadRedirectRequest(r.URL.RawQuery)
 
@@ -106,6 +115,8 @@ func (idp *Provider) verifyFrontChannelRequester(r *http.Request, root *etree.El
 		return nil, nil, saml.ErrInvalidSignature.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-3.5.1, v5.0.0-4.1.5: a request without a signature is refused, so another site can't
+	// forge one.
 	if !detached.Present() && signatureEl == nil {
 		return nil, nil, saml.ErrSignatureRequired.WithDebug("request is not signed")
 	}
@@ -120,6 +131,9 @@ func (idp *Provider) verifyFrontChannelRequester(r *http.Request, root *etree.El
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
+	//
+	// ASVS v5.0.0-9.1.2, v5.0.0-9.1.3: a signature is only accepted with an allowed algorithm, and with a key of the
+	// metadata, never one that the message brings.
 	policy, err := idp.signaturePolicy(samlcore.RequestContext(r), metadata)
 	if err != nil {
 		return nil, nil, saml.ErrServerError.WithDebugError(err)
@@ -169,6 +183,9 @@ func parseRequestRoot(buf []byte, tag string) (*etree.Element, error) {
 // front channel (SAMLProfiles §4.5.3.2). It prefers the binding of the request, and otherwise HTTP-Redirect, then
 // HTTP-POST and then HTTP-POST-SimpleSign, which are the only bindings supported. An endpoint whose response location
 // is insecure, as described by AllowInsecureServiceProviderEndpoints, is skipped.
+//
+// ASVS v5.0.0-3.7.2, v5.0.0-12.2.1: the browser is only sent to an endpoint that the metadata of the service provider
+// lists, and which uses TLS, unless it is on a loopback host or AllowInsecureServiceProviderEndpoints is set.
 func (idp *Provider) manageNameIDResponseEndpoint(ctx context.Context, metadata *saml.EntityDescriptor, binding string) (*saml.Endpoint, error) {
 	var insecure error
 
@@ -207,6 +224,7 @@ func (idp *Provider) manageNameIDResponseEndpoint(ctx context.Context, metadata 
 // IssuancePolicy gives for the service provider with that metadata. An error wraps ErrResponseNotBuilt if nothing was
 // written.
 func (idp *Provider) writeFrontChannelResponse(w http.ResponseWriter, r *http.Request, metadata *saml.EntityDescriptor, exchange *signingExchange, binding, destination, relayState string, message samlcore.SignableMessage) error {
+	// ASVS v5.0.0-4.1.5: the response is signed on every binding, whatever protection the transport gives it.
 	signingContext, err := idp.exchangeSigningContext(r, metadata, exchange)
 	if err != nil {
 		return fmt.Errorf("%w: %w", saml.ErrResponseNotBuilt, err)
@@ -223,7 +241,11 @@ func (idp *Provider) writeFrontChannelResponse(w http.ResponseWriter, r *http.Re
 
 		idp.traceSent(r, saml.HTTPRedirectBinding, traceEntityID(metadata), el, nil)
 
+		// ASVS v5.0.0-14.3.2: the redirect, which has the message in its location, must not be cached.
 		samlcore.SetNoCacheHeaders(w)
+		// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6: every response should have
+		// the HSTS, Content-Security-Policy with frame-ancestors, nosniff and Referrer-Policy headers. The redirect has
+		// none of them, so the application has to add them.
 		http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 		return nil
@@ -299,6 +321,8 @@ func (idp *Provider) identifySubject(r *http.Request, verified *etree.Element, n
 	switch {
 	case count[2] != 0:
 		return requestSubject{}, saml.ErrRequestUnsupported.WithDebug("request identifies the principal with a BaseID, which is not supported")
+	// ASVS v5.0.0-2.2.3: a request must identify the principal in one way only, so that two identifiers can't
+	// contradict each other.
 	case count[0]+count[1] != 1:
 		return requestSubject{}, saml.ErrRequestDenied.WithDebug("request does not have exactly one of a NameID and an EncryptedID")
 	}
@@ -330,11 +354,14 @@ func (idp *Provider) identifySubject(r *http.Request, verified *etree.Element, n
 	}
 
 	if reason != nil {
+		// ASVS v5.0.0-11.2.5, v5.0.0-16.3.3: the reason is only reported to the Observer, and every identifier that is
+		// not one of the requester is answered alike, which leaves it no oracle.
 		idp.observe(r, samlcore.RequestState{ServiceProvider: metadata.EntityID, Verified: true, Respondable: true}.Warning(saml.EventPrincipalUnidentified,
 			saml.ErrUnknownPrincipal.WithDebugf("the principal of the request is not identified: %s", reason).WithWrap(reason)))
 
 		// The stand-in is 256 bits from RandReader, so it is not the identifier of anyone.
 		subject.Unidentified = true
+		// ASVS v5.0.0-11.5.1: the stand-in is 256 bits from a CSPRNG, and at least 128 are required.
 		subject.NameID = &saml.NameID{
 			Format: string(saml.TransientNameIDFormat),
 			Value:  base64.RawURLEncoding.EncodeToString(samlcore.RandomBytes(32)),
@@ -355,6 +382,9 @@ func (idp *Provider) identifySubject(r *http.Request, verified *etree.Element, n
 //     it (SAMLCore §3.6.3, §8.3.7).
 //
 // An omitted qualifier is accepted: SAMLCore §3.6.3 allows it, though it is not recommended.
+//
+// ASVS v5.0.0-8.2.2: a service provider may not use an identifier that is qualified for another one, or by another
+// identity provider.
 func (idp *Provider) checkSubjectNameID(r *http.Request, nameID *saml.NameID, metadata *saml.EntityDescriptor, allowTransient bool) error {
 	if !allowTransient && nameID.Format == string(saml.TransientNameIDFormat) {
 		return errors.New("the NameID is of the transient format")

@@ -19,5 +19,8 @@ type DecryptionKey struct {
 
 	// Key is the private key: an *rsa.PrivateKey or another crypto.Decrypter for an RSA key, and an *ecdsa.PrivateKey,
 	// an *ecdh.PrivateKey or another xmlenc.KeyAgreer for an elliptic curve key. See samlidp.Config.EncryptionKey.
+	//
+	// ASVS v5.0.0-13.3.3: cryptographic operations must be performed in an isolated security module. A crypto.Decrypter
+	// or an xmlenc.KeyAgreer lets the key stay in one, but nothing requires it.
 	Key crypto.PrivateKey
 }

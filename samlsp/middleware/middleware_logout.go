@@ -28,6 +28,7 @@ import (
 // After a LogoutResponse with a Success the user is redirected to LogoutRedirectURI. One that is invalid, or which isn't a
 // Success, goes to OnError. If it is a Success with PartialLogout, OnPartialLogout answers instead. The session at this service provider ended before the request was sent.
 func (m *Middleware) ServeSLO(w http.ResponseWriter, r *http.Request) {
+	// ASVS v5.0.0-15.2.2: the size of a request is limited before it is read.
 	r.Body = http.MaxBytesReader(w, r.Body, maxLogoutBodySize)
 
 	// The query of a GET is left to the checks of its signature. This doesn't read the body of a SOAP message, which isn't
@@ -56,6 +57,8 @@ func (m *Middleware) ServeSLO(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 	case answered:
+		// ASVS v5.0.0-16.3.3, v5.0.0-16.4.1: a request that is refused is logged, as an attribute that the handler
+		// escapes.
 		slog.Default().WarnContext(r.Context(), "saml: logout request failed", slog.String("error", logValue(fmt.Sprintf("%+v", err))))
 	default:
 		m.OnError(w, r, err)
@@ -63,6 +66,8 @@ func (m *Middleware) ServeSLO(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveLogoutResponse handles the LogoutResponse to the request of HandleStartLogout.
+//
+// ASVS v5.0.0-3.5.1: only the answer to a LogoutRequest that this browser was sent with is accepted.
 func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -116,6 +121,11 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 //
 // The application must serve it at a path of its own, and protect it against cross-site request forgery if it matters that
 // another site can log the user out, such as by accepting only a POST with a token.
+//
+// ASVS v5.0.0-7.4.1: the session is ended here first, whatever becomes of the request to the identity provider.
+//
+// MISS ASVS v5.0.0-3.5.1, v5.0.0-3.5.3: the request must be shown to come from the application, and not be a GET, but
+// any request logs the user out. The application has to check that.
 func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -158,6 +168,10 @@ func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 // sendLogoutRequest sends the browser to location with a LogoutRequest for session.
+//
+// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.8: the response needs Strict-Transport-Security,
+// X-Content-Type-Options, a Referrer-Policy and, for the page, Cross-Origin-Opener-Policy. The application has to add
+// them.
 func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, session *SAMLSession, binding, location string) error {
 	ctx := r.Context()
 
@@ -177,6 +191,8 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	}
 
 	// SAMLBind §3.4.5.1 and §3.5.5.1.
+	//
+	// ASVS v5.0.0-14.3.2: the message must not be cached by the browser.
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Pragma", "no-cache")
 
@@ -202,6 +218,7 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	}
 
 	w.Header().Set("Content-Security-Policy", requestFormPolicy)
+	// ASVS v5.0.0-4.1.1: the type and the charset are those of the page.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 	_, err = w.Write(xhtml.Page(form))

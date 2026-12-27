@@ -14,6 +14,9 @@ import (
 // parseMLKEMPublicKey returns the key of der, a SubjectPublicKeyInfo, as an *[mlkem.EncapsulationKey768] or an
 // *[mlkem.EncapsulationKey1024] (RFC 9935). It returns nil if der is one of any other key, and an error if it is not a
 // SubjectPublicKeyInfo or the ML-KEM key in it is not valid.
+//
+// ASVS v5.0.0-11.2.1, v5.0.0-11.6.2: key exchange must use an approved algorithm from a validated implementation;
+// crypto/mlkem checks the key against FIPS 203.
 func parseMLKEMPublicKey(der []byte) (crypto.Encapsulator, error) {
 	var info struct {
 		Algorithm pkix.AlgorithmIdentifier

@@ -27,11 +27,17 @@ type RSA struct {
 
 	// DigestMethod is the digest of OAEP, and is ignored by PKCS1v15. It is written as the DigestMethod of the
 	// EncryptionMethod, and nil means SHA-1, the default of XML Encryption §5.4.2 when there is none.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.4.1: only approved hash functions are to be used, and SHA-1 is legacy and unsuitable
+	// for this. Set DigestMethod, as OAEP, OAEP_SHA256 and OAEP_SHA512 do.
 	DigestMethod DigestMethod
 
 	// MGFHash is the hash of the MGF1 mask generation function of XML Encryption 1.1 RSA-OAEP, and is written as
 	// its MGF element. Zero means SHA-1, the default of XML Encryption 1.1 §5.5.2. It is ignored by RSA-OAEP-MGF1P,
 	// which always uses MGF1 with SHA-1 (XML Encryption §5.4.2), and by PKCS1v15.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.4.1: only approved hash functions are to be used, and SHA-1 is legacy and unsuitable
+	// for this. Set MGFHash, as OAEP_SHA256 and OAEP_SHA512 do.
 	MGFHash crypto.Hash
 
 	algorithm    string
@@ -160,6 +166,9 @@ func (e RSA) Encrypt(recipient any, plaintext []byte, nonce []byte) (*etree.Elem
 		}
 	}
 
+	// ASVS v5.0.0-11.3.4, v5.0.0-11.5.1: a key has to be unpredictable, and a nonce not used twice with it, so each
+	// message has a new content encryption key from a CSPRNG.
+	//
 	// generate a key.
 	key := make([]byte, e.BlockCipher.KeySize())
 	if _, err := io.ReadFull(RandReader, key); err != nil {
@@ -289,6 +298,12 @@ func (e RSA) Decrypt(key any, ciphertextEl *etree.Element) ([]byte, error) {
 // mask generation function is always MGF1 with SHA-1, whatever the digest, as §5.4.2 requires.
 //
 // It is registered as a decrypter by default.
+//
+// DEFAULT MISS ASVS v5.0.0-11.3.3: encrypted data has to be protected against modification, which AES-256-CBC doesn't
+// do. Set BlockCipher to AES256GCM.
+//
+// MISS ASVS v5.0.0-11.4.1: only approved hash functions are to be used, and this algorithm fixes that of MGF1 to SHA-1.
+// OAEP_SHA256 doesn't.
 func OAEP() RSA {
 	return RSA{
 		BlockCipher:  AES256CBC,
@@ -306,6 +321,9 @@ func OAEP() RSA {
 //
 // An instance is registered as a decrypter by default, which reads the digest and mask
 // generation function from the EncryptedKey it decrypts.
+//
+// DEFAULT MISS ASVS v5.0.0-11.3.3: encrypted data has to be protected against modification, which AES-256-CBC doesn't
+// do. Set BlockCipher to AES256GCM.
 func OAEP_SHA256() RSA {
 	return RSA{
 		BlockCipher:  AES256CBC,
@@ -321,6 +339,9 @@ func OAEP_SHA256() RSA {
 // §5.5.2. By default the block cipher used is AES-256 CBC, and the digest method and the hash
 // of the MGF1 mask generation function are SHA-512. You can specify others by assigning to
 // BlockCipher, DigestMethod or MGFHash.
+//
+// DEFAULT MISS ASVS v5.0.0-11.3.3: encrypted data has to be protected against modification, which AES-256-CBC doesn't
+// do. Set BlockCipher to AES256GCM.
 func OAEP_SHA512() RSA {
 	return RSA{
 		BlockCipher:  AES256CBC,
@@ -341,6 +362,12 @@ func OAEP_SHA512() RSA {
 // that allows recovery of any value encrypted to the private key. Only if an
 // identity provider cannot be configured to use OAEP, opt in by calling
 // RegisterDecrypter(PKCS1v15()) during program initialization.
+//
+// ASVS v5.0.0-11.3.1: weak padding schemes such as PKCS#1 v1.5 must not be used, and this one is refused unless the
+// application registers it or a service provider lists it.
+//
+// MISS ASVS v5.0.0-11.2.5: a failure must not enable a padding oracle, and the error here tells valid padding from
+// invalid. It must not reach the sender.
 func PKCS1v15() RSA {
 	return RSA{
 		BlockCipher:  AES256CBC,

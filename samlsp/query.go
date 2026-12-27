@@ -110,6 +110,8 @@ func (sp *Provider) queryAuthority(kind *queryKind, location string) (*queryRole
 
 // queryAuthoritySigningCerts returns the certificates that the role at location which serves the kind of request signs
 // with. The metadata may have changed since the request was made, and may then list another one first.
+//
+// ASVS v5.0.0-9.1.3: the keys are those that the metadata lists for the role that was asked, and not from the message.
 func (sp *Provider) queryAuthoritySigningCerts(kind *queryKind, location string) ([]*x509.Certificate, error) {
 	role, _, err := sp.queryAuthority(kind, location)
 	if err != nil {
@@ -132,6 +134,8 @@ func (sp *Provider) queryDestination(ctx context.Context, kind *queryKind) (*que
 		return nil, "", err
 	}
 
+	// ASVS v5.0.0-12.3.1: an outbound connection must use TLS, unless AllowInsecureQuery is set. Only a loopback host
+	// is exempt.
 	if !samlcore.IsSecureEndpointLocation(location) && (!sp.Config.GetAllowInsecureQuery(ctx) || samlcore.EndpointScheme(location) != "http") {
 		return nil, "", responseFailure(kind.failure, fmt.Errorf("cannot %s at %q: %w", kind.action, location, saml.ErrInsecureEndpoint))
 	}
@@ -143,6 +147,7 @@ func (sp *Provider) queryDestination(ctx context.Context, kind *queryKind) (*que
 // which SAMLProf §6.4.1 requires.
 func (sp *Provider) newQueryHeader(ctx context.Context, location string) saml.RequestAbstractType {
 	return saml.RequestAbstractType{
+		// ASVS v5.0.0-11.5.1: an ID that must not be guessable has 160 bits of a CSPRNG.
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
 		Version:      "2.0",
 		IssueInstant: saml.RelaxedTime{Time: sp.now(ctx)},
@@ -181,6 +186,9 @@ func (sp *Provider) newQuerySubject(ctx context.Context, nameID saml.NameID, rol
 // signNewQuery signs a request that was just made, if the service provider has a Key or a SignatureMethod. It is made
 // whole first, as SAMLCore §6.2 has an EncryptedID encrypted before the signature covers it. Without a Key, HTTPClient
 // must authenticate the service provider, such as with a TLS client certificate (SAMLProf §6.3.1).
+//
+// ASVS v5.0.0-4.1.5, v5.0.0-13.2.1: the request between the backends is authenticated with a signature, or by
+// HTTPClient if there is no Key.
 func (sp *Provider) signNewQuery(ctx context.Context, message samlcore.SignableMessage) error {
 	if sp.Config.GetSignatureMethod(ctx) == "" && samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx)) {
 		return nil
@@ -219,6 +227,9 @@ func (sp *Provider) sendQuery(ctx context.Context, kind *queryKind, location str
 // answered the request of the kind whose ID is requestID with, decrypted, with every signature verified, and without
 // their SubjectConfirmations. It validates everything but the content of the assertions, as
 // ParseXMLAttributeQueryResponse describes, and returns the time it is validated at, which they are validated at.
+//
+// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: the Response or each of its assertions must be signed, a signature that is present
+// must be valid, and only what one covers is used.
 func (sp *Provider) parseQueryResponse(ctx context.Context, kind *queryKind, soapResponseXML []byte, requestID, destination string) ([]saml.Assertion, time.Time, error) {
 	if requestID == "" {
 		return nil, time.Time{}, responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("there is no %s with an ID that the response could answer", kind.description))
@@ -262,6 +273,9 @@ func (sp *Provider) parseQueryResponse(ctx context.Context, kind *queryKind, soa
 }
 
 // validateQueryResponse checks everything in the Response but its signature and its assertions.
+//
+// ASVS v5.0.0-9.2.1, v5.0.0-9.2.2: the answer must be recent, from the identity provider, for this service provider and
+// to the request that was sent.
 func (sp *Provider) validateQueryResponse(ctx context.Context, kind *queryKind, response *saml.Response, requestID string, now time.Time) error {
 	if err := checkAnswerVersion("response", response.Version); err != nil {
 		return err
@@ -373,6 +387,8 @@ func (sp *Provider) openQueriedAssertion(ctx context.Context, assertionEl, recei
 
 // validateQueriedAssertion checks that the assertion is about the principal that nameID identifies, and that it is
 // valid now and for this service provider.
+//
+// ASVS v5.0.0-9.2.1, v5.0.0-9.2.3: the assertion must be valid now and be for this service provider.
 func (sp *Provider) validateQueriedAssertion(ctx context.Context, kind *queryKind, assertion *saml.Assertion, nameID saml.NameID, now time.Time) error {
 	if err := checkAnswerVersion("assertion", assertion.Version); err != nil {
 		return err
@@ -387,6 +403,8 @@ func (sp *Provider) validateQueriedAssertion(ctx context.Context, kind *queryKin
 	}
 
 	// The identifiers are not in the error, as a persistent one must not be logged (SAMLCore §8.3.7).
+	//
+	// ASVS v5.0.0-16.2.5: the identifiers, which are personal data, are kept out of the error, as that may be logged.
 	if !sp.sameQueriedNameID(ctx, nameID, *assertion.Subject.NameID) {
 		return responseFailure(saml.ErrInvalidResponse, fmt.Errorf("assertion Subject is not the NameID of the %s", kind.description))
 	}

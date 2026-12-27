@@ -24,6 +24,8 @@ func NewSkew(setting time.Duration) Skew {
 
 // BeforeValidity reports whether now is before a NotBefore, allowing for the clock skew: it is so until
 // the clock skew before notBefore, and not at that instant.
+//
+// ASVS v5.0.0-9.2.1: a token must not be accepted before its validity period begins.
 func (s Skew) BeforeValidity(notBefore, now time.Time) bool {
 	return now.Before(notBefore.Add(-time.Duration(s)))
 }
@@ -31,6 +33,8 @@ func (s Skew) BeforeValidity(notBefore, now time.Time) bool {
 // PastValidity reports whether now is at or after a NotOnOrAfter, allowing for the clock skew: it is so from
 // the clock skew after notOnOrAfter, and at that instant. The zero time is in the past, so a caller for which a
 // time that is absent means no limit checks for that first.
+//
+// ASVS v5.0.0-9.2.1: a token must not be accepted once its validity period has ended.
 func (s Skew) PastValidity(notOnOrAfter, now time.Time) bool {
 	return !now.Before(notOnOrAfter.Add(time.Duration(s)))
 }

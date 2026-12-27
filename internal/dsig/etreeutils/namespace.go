@@ -12,6 +12,7 @@ import (
 )
 
 func NewDefaultNSContext() NSContext {
+	// ASVS v5.0.0-15.2.2: what a document costs before it is authenticated has to be bounded.
 	defaultLimit := 1000
 	return NSContext{
 		prefixes: map[string]string{

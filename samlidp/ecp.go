@@ -101,7 +101,12 @@ func (idp *Provider) serveECP(w http.ResponseWriter, r *http.Request) {
 // validateECP is Validate for the message of a SOAP request, with the checks that only apply to the Enhanced Client
 // or Proxy profile. As for Validate, an error of a request that is not Respondable means that it must not be
 // answered with a Response.
+//
+// ASVS v5.0.0-16.5.3: an error must not fail open. Channel bindings can't be verified here, so a request that has any
+// is refused rather than answered as if they matched.
 func (req *AuthnRequest) validateECP(soap *samlcore.SoapRequest) error {
+	// ASVS v5.0.0-9.2.2: a message must be of the right type for its purpose. Only an AuthnRequest of the SAML protocol
+	// namespace is accepted.
 	if soap.Message.Tag != "AuthnRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		return saml.ErrMalformedRequest.WithDebug("the message is not an AuthnRequest")
 	}
@@ -168,6 +173,8 @@ func (req *AuthnRequest) writeECPResponse(w http.ResponseWriter) error {
 		return fmt.Errorf("%w: no validated assertion consumer service", saml.ErrResponseNotBuilt)
 	}
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only a safe URL scheme and an encrypted connection may be used. The endpoint is
+	// checked again before the client is told to deliver the assertion there.
 	if err := req.IDP.CheckServiceProviderEndpoint(samlcore.RequestContext(req.HTTPRequest), req.acsEndpoint.Location); err != nil {
 		req.responseEl, req.responseParticipant = nil, nil
 

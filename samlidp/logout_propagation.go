@@ -29,6 +29,10 @@ type LogoutRequestForm struct {
 // logoutRequestEndpoint returns the SingleLogoutService to send a LogoutRequest to: the first of the bindings, in
 // order of preference, whose Location passes CheckServiceProviderEndpoint, or CheckServiceProviderBackChannelEndpoint
 // on the SOAP binding.
+//
+// ASVS v5.0.0-3.7.2, v5.0.0-12.3.1, v5.0.0-13.2.4: a request is only sent to an endpoint that the metadata of the
+// service provider lists, and which uses TLS unless AllowInsecureServiceProviderEndpoints is set, or the browser
+// delivers it to a loopback host.
 func (idp *Provider) logoutRequestEndpoint(ctx context.Context, metadata *saml.EntityDescriptor, bindings ...string) (*saml.Endpoint, error) {
 	var lastErr error
 
@@ -144,6 +148,8 @@ func (idp *Provider) makeLogoutRequest(r *http.Request, state *LogoutState, p *L
 	}
 
 	request := &saml.LogoutRequest{
+		// ASVS v5.0.0-11.5.1: the ID is 160 bits from a CSPRNG, so that no response can be made for a request that was
+		// not seen.
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
 		Version:      "2.0",
 		IssueInstant: saml.RelaxedTime{Time: idp.now(samlcore.RequestContext(r))},
@@ -164,6 +170,7 @@ func (idp *Provider) makeLogoutRequest(r *http.Request, state *LogoutState, p *L
 		return request, nil
 	}
 
+	// ASVS v5.0.0-16.5.3: a NameID that has to be encrypted and can't be is not sent at all, rather than in plaintext.
 	encrypter, err := idp.serviceProviderElementEncrypter(samlcore.RequestContext(r), metadata)
 	if err != nil {
 		return nil, fmt.Errorf("cannot encrypt the NameID of the logout request: %w", err)
@@ -282,6 +289,9 @@ func (idp *Provider) laterSOAPLogoutExchanges(r *http.Request, state *LogoutStat
 }
 
 // saveLogoutState saves the next revision of state. On failure state keeps its revision.
+//
+// ASVS v5.0.0-15.4.2: the check of the revision and the save are one atomic operation of the LogoutStateProvider, so
+// that two requests can't both make a step.
 func saveLogoutState(r *http.Request, provider LogoutStateProvider, state *LogoutState) error {
 	state.Revision++
 
@@ -377,12 +387,16 @@ func (s *LogoutState) requestState() samlcore.RequestState {
 // and HTTP-POST-SimpleSign bindings the function writes the form with the MessageFormWriter, which is given r, and its
 // error wraps ErrResponseNotBuilt if nothing was written.
 func (idp *Provider) prepareLogoutRequest(w http.ResponseWriter, r *http.Request, state *LogoutState, request *saml.LogoutRequest, metadata *saml.EntityDescriptor, endpoint *saml.Endpoint) (func() error, error) {
+	// ASVS v5.0.0-4.1.5: the request is signed on every binding, whatever protection the transport gives it.
 	signingContext, err := idp.signingContextFor(r, metadata)
 	if err != nil {
 		return nil, err
 	}
 
 	switch endpoint.Binding {
+	// DEFAULT MISS ASVS v5.0.0-14.2.1: sensitive data should not be in a URL, but the HTTP-Redirect binding has the
+	// NameID and the session indexes in the query. ElementEncryptionPolicy can have the NameID encrypted, which it is
+	// not by default.
 	case saml.HTTPRedirectBinding:
 		el := request.Element()
 
@@ -394,7 +408,11 @@ func (idp *Provider) prepareLogoutRequest(w http.ResponseWriter, r *http.Request
 		return func() error {
 			idp.traceSent(r, saml.HTTPRedirectBinding, metadata.EntityID, el, nil)
 
+			// ASVS v5.0.0-14.3.2: the redirect, which has the message in its location, must not be cached.
 			samlcore.SetNoCacheHeaders(w)
+			// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6: every response should
+			// have the HSTS, Content-Security-Policy with frame-ancestors, nosniff and Referrer-Policy headers. The
+			// redirect has none of them, so the application has to add them.
 			http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 			return nil
@@ -500,6 +518,8 @@ func (idp *Provider) beginLogout(w http.ResponseWriter, r *http.Request, session
 		return err
 	}
 
+	// ASVS v5.0.0-7.6.1: every service provider that was given an assertion for the session is logged out too, and none
+	// is given another.
 	participants, err := closeSessionParticipants(r, participantProvider, sessions)
 	if err != nil {
 		return err
@@ -512,6 +532,8 @@ func (idp *Provider) beginLogout(w http.ResponseWriter, r *http.Request, session
 		return fmt.Errorf("cannot save the logout state: %w", err)
 	}
 
+	// ASVS v5.0.0-7.4.1, v5.0.0-7.6.1: the session is ended before any service provider is visited, so one that never
+	// returns the browser can't keep it alive.
 	idp.terminateLogoutSessions(w, r, sessionProvider, sessions, state, state.requestState())
 
 	// continueLogout and startParallelLogout save the state again, with the result of the termination, before they
@@ -587,6 +609,8 @@ func (idp *Provider) finishLogout(w http.ResponseWriter, r *http.Request, provid
 	state.clearRequests()
 	state.Finished = true
 
+	// ASVS v5.0.0-15.4.2: the state is saved as finished before anything is written, so that of two requests at the
+	// same moment only one finishes the logout.
 	switch err := saveLogoutState(r, provider, state); {
 	case errors.Is(err, saml.ErrLogoutStateConflict):
 		return err
@@ -660,9 +684,17 @@ func (idp *Provider) finishLogout(w http.ResponseWriter, r *http.Request, provid
 		return nil
 	}
 
+	// ASVS v5.0.0-14.3.2: the redirect at the end of a logout must not be cached.
 	samlcore.SetNoCacheHeaders(w)
 	// The return URL is chosen by the application, not the request. The gosec G710 finding here is excluded in
 	// .golangci.yml rather than by a directive, as its taint analysis does not report it on every run.
+	//
+	// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6: every response should have the
+	// HSTS, Content-Security-Policy with frame-ancestors, nosniff and Referrer-Policy headers. The redirect has none of
+	// them, so the application has to add them.
+	//
+	// MISS ASVS v5.0.0-3.7.2: a redirect to another host should only be to one on an allowlist. The return URL is not
+	// checked against any, so the application has to check it before it calls StartLogout.
 	http.Redirect(w, r, state.ReturnURL, http.StatusFound)
 
 	return nil

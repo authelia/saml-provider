@@ -169,6 +169,10 @@ type Options struct {
 	IgnoreSigningCertificateValidityPeriod bool
 }
 
+// getDefaultSigningMethod returns the algorithm that tokens are signed with for the type of key of signer.
+//
+// DEFAULT MISS ASVS v5.0.0-11.6.1: tokens must be signed with an approved algorithm, but for an RSA key it is RS256,
+// which is RSASSA-PKCS1-v1_5 and disallowed. An ECDSA or Ed25519 SessionKey meets it.
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
 	if signer == nil {
 		return jose.RS256
@@ -226,6 +230,20 @@ func DefaultSessionCodec(opts Options) JWTSessionCodec {
 
 // DefaultSessionProvider returns the default SessionProvider for the provided options,
 // a CookieSessionProvider configured to store sessions in a cookie.
+//
+// ASVS v5.0.0-3.3.4: the session cookie is HttpOnly.
+//
+// DEFAULT MISS ASVS v5.0.0-3.3.1, v5.0.0-3.3.3: the name of the cookie must begin with __Host- or __Secure-, but it is
+// "token". A CookieName that begins with __Secure- meets the first. For __Host- the Domain of the provider that is
+// returned must be empty too.
+//
+// DEFAULT MISS ASVS v5.0.0-3.3.2: each cookie must have a SameSite attribute for its purpose, but neither this one nor
+// those of the request trackers have one unless CookieSameSite is set. The bindings that POST the response from another
+// site take None.
+//
+// DEFAULT MISS ASVS v5.0.0-7.4.1: a session that a logout ended must not be used any more. The default store refuses it
+// within one process, but forgets it at a restart and does not share it with other instances. Set a
+// SessionRevocationStore that is persistent and shared.
 func DefaultSessionProvider(opts Options) CookieSessionProvider {
 	cookieName := opts.CookieName
 	if cookieName == "" {
@@ -292,6 +310,9 @@ func DefaultTrackedRequestCodec(opts Options) JWTTrackedRequestCodec {
 
 // DefaultRequestTracker returns a new RequestTracker for the provided options,
 // a CookieRequestTracker which uses cookies to track pending requests.
+//
+// DEFAULT MISS ASVS v5.0.0-3.3.1, v5.0.0-3.3.3: the name of a cookie must begin with __Host- or __Secure-, and those of
+// saml_ don't. A RequestTracker with another NamePrefix does.
 func DefaultRequestTracker(opts Options, serviceProvider *samlsp.Provider) CookieRequestTracker {
 	return CookieRequestTracker{
 		ServiceProvider: serviceProvider,
@@ -306,6 +327,9 @@ func DefaultRequestTracker(opts Options, serviceProvider *samlsp.Provider) Cooki
 // DefaultLogoutRequestTracker returns the default tracker of the LogoutRequests of Middleware.HandleStartLogout for the
 // provided options, a CookieRequestTracker whose cookies are for the path of the SloURL that serviceProvider has for the
 // request. It doesn't use RelayStateFunc, as a user returns from a logout to LogoutRedirectURI.
+//
+// DEFAULT MISS ASVS v5.0.0-3.3.1, v5.0.0-3.3.3: the name of a cookie must begin with __Host- or __Secure-, and those of
+// samlslo_ don't. A LogoutRequestTracker with another NamePrefix does.
 func DefaultLogoutRequestTracker(opts Options, serviceProvider *samlsp.Provider) CookieRequestTracker {
 	return CookieRequestTracker{
 		ServiceProvider: serviceProvider,

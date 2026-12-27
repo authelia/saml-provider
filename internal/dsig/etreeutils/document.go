@@ -12,6 +12,8 @@ import "github.com/beevik/etree"
 // A parser turns a literal carriage return into a line feed (XML 1.0 §2.11), and each of the three in an attribute
 // value into a space (§3.3.3), but leaves what a character reference stands for. The digest of a signature is of the
 // canonical form, so an element written any other way has a different digest once it is parsed.
+//
+// ASVS v5.0.0-1.2.1, v5.0.0-1.5.3: output has to be encoded for XML so that every parser reads back what was signed.
 func NewDocument() *etree.Document {
 	doc := etree.NewDocument()
 	doc.WriteSettings.CanonicalText = true

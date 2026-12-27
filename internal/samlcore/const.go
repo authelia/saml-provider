@@ -31,6 +31,9 @@ const (
 
 	// maxEncryptedKeys is the most EncryptedKey elements of an EncryptedData that are tried, so that an
 	// encrypted element can't be made to cost an unbounded number of private key operations.
+	//
+	// ASVS v5.0.0-15.2.2: functionality that costs much has to be protected against overuse, here private key
+	// operations.
 	maxEncryptedKeys = 4
 )
 
@@ -40,6 +43,9 @@ const (
 
 // x509DigestHashes are the hashes of the X509Digest of XML Signature 1.1 §4.5.4.1 that are compared, by the
 // identifier of the digest.
+//
+// ASVS v5.0.0-11.4.1: a legacy hash such as SHA-1 must not be used for signatures, HMAC, key derivation or random
+// numbers. Here it only names a certificate that is already trusted.
 var x509DigestHashes = map[string]crypto.Hash{
 	"http://www.w3.org/2000/09/xmldsig#sha1":        crypto.SHA1,
 	"http://www.w3.org/2001/04/xmlenc#sha256":       crypto.SHA256,
@@ -51,6 +57,8 @@ var x509DigestHashes = map[string]crypto.Hash{
 // ECDH-ES: SHA-256, which XML Encryption 1.1 §5.4.1 requires, and the stronger SHA-384 and SHA-512. SHA-1, which it
 // keeps only for backwards compatibility, is not. SHA-384 has the identifiers of RFC 9231 §2.1.3 and XML Encryption 1.1
 // §5.8.3.
+//
+// ASVS v5.0.0-11.4.1: a key is to be derived with an approved hash function, so SHA-1 is not accepted.
 var keyAgreementDigests = []string{
 	"http://www.w3.org/2001/04/xmlenc#sha256",
 	"http://www.w3.org/2001/04/xmldsig-more#sha384",
@@ -62,17 +70,24 @@ var keyAgreementDigests = []string{
 // URL, and inflates to a few kilobytes in practice. Every byte that is inflated is then checked and parsed before any
 // signature is verified, and DEFLATE compresses repetitive XML about a thousand times, so the limit bounds the work
 // that a request of a few kilobytes can cause.
+//
+// ASVS v5.0.0-15.2.2: a compressed message has to be bounded in its uncompressed size, or a small request could use up
+// the memory.
 const flateUncompressLimit = 1024 * 1024
 
 // MaxAuthnRequestSize is the largest decoded AuthnRequest that the identity provider will process.
 // Real requests are a few kilobytes, including any signature and certificate, except that those of ML-DSA-87
 // take about 18 KiB. Requests are parsed before any authentication, so this limit bounds the work an anonymous client
 // can cause.
+//
+// ASVS v5.0.0-15.2.2: what an anonymous client can make the provider parse has to be bounded.
 const MaxAuthnRequestSize = 24 * 1024
 
 // MaxAuthnRequestBodySize is the largest HTTP POST body that the identity provider will read. It
 // allows for a request of maxAuthnRequestSize whose base64 is entirely percent-encoded, with room
 // for RelayState and any login form fields.
+//
+// ASVS v5.0.0-15.2.2: what an anonymous client can make the provider read has to be bounded.
 const MaxAuthnRequestBodySize = 128 * 1024
 
 // MaxAuthnRequestIDLength is the longest AuthnRequest ID that the identity provider will accept.
@@ -91,6 +106,9 @@ var oidExtensionKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
 
 // NegotiatedDigestMethods are the digests that are negotiated with a service provider, as the signature methods of
 // package sigverify are. SHA-1 is not among them, for the reason given there.
+//
+// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: a signature has to use an approved hash function with an output of at least 256
+// bits, so SHA-1 is not negotiated.
 var NegotiatedDigestMethods = []string{
 	dsig.SHA256DigestMethod,
 	dsig.SHA384DigestMethod,
@@ -119,6 +137,10 @@ var MlkemAlgorithms = []string{xmlenc.MLKEM768Algorithm, xmlenc.MLKEM1024Algorit
 // when it agrees the key with ECDH-ES, in the default order of samlidp.Config.KeyWrapMethods. XML Encryption 1.1 §5.1
 // requires every implementation to support AES Key Wrap with a 128-bit and a 256-bit key, and the 256-bit one is first,
 // as it is the stronger.
+//
+// DEFAULT MISS ASVS v5.0.0-11.3.2: only approved ciphers are to be used, and a key is to be wrapped with AES-256.
+// AES-128 and AES-192 are accepted and used if the peer asks for them. Set samlidp.Config.KeyWrapMethods; samlsp.Config
+// has no such setting.
 var keyWrapAlgorithms = []xmlenc.KeyWrap{
 	xmlenc.AES256KW,
 	xmlenc.AES192KW,
@@ -147,6 +169,13 @@ var keyWrapIdentifiers = []string{
 // AES-128-GCM or AES-256-GCM to be used and CBC doesn't protect the integrity of what it encrypts (errata E93).
 // AES-128-GCM is the first of them because XML Encryption 1.1 §5.1 requires every implementation to support it and
 // leaves AES-256-GCM optional, so it is what a service provider which lists no algorithm is most likely to decrypt.
+//
+// DEFAULT MISS ASVS v5.0.0-11.3.2: only approved ciphers and modes are to be used, and AES-128, which is the first
+// choice, and CBC are legacy. Set ContentEncryptionMethods to AES-256-GCM. What a service provider encrypts to the
+// identity provider has no setting.
+//
+// ASVS v5.0.0-11.3.3: encrypted data has to be protected against modification, which CBC mode does not do, so the
+// providers only use it where a signature covers the ciphertext, unless samlidp.Issuance.AllowUnsignedCBC is set.
 var contentEncryptionCiphers = []xmlenc.BlockCipher{
 	xmlenc.AES128GCM,
 	xmlenc.AES192GCM,
@@ -166,12 +195,18 @@ var keyTransportAlgorithms = []string{
 
 // legacyContentEncryptionCiphers are the block ciphers that a service provider only decrypts with if
 // samlsp.Config.ContentEncryptionMethods lists them, and that nothing is encrypted with.
+//
+// ASVS v5.0.0-11.3.2: a disallowed cipher such as 3DES must not be used, so it is refused unless a service provider
+// lists it.
 var legacyContentEncryptionCiphers = []xmlenc.BlockCipher{
 	xmlenc.TripleDES,
 }
 
 // legacyKeyTransportAlgorithms are the key transport algorithms that a service provider only decrypts with if
 // samlsp.Config.KeyTransportMethods lists them, and that nothing is encrypted with.
+//
+// ASVS v5.0.0-11.3.1: weak padding such as PKCS#1 v1.5 must not be used, so it is refused unless a service provider
+// lists it.
 var legacyKeyTransportAlgorithms = []string{
 	algorithmRSAPKCS1v15,
 }
@@ -181,6 +216,10 @@ var legacyKeyTransportAlgorithms = []string{
 // the digest a service provider which names none is certain to support, and the key transport digest of SAML2Int
 // SDP-ALG01. SHA-384 has the identifier of RFC 9231 §2.1.3 and XML Signature 1.1, which implementations write, and that
 // of XML Encryption 1.1 §5.8.3.
+//
+// DEFAULT MISS ASVS v5.0.0-11.4.1: only approved hash functions are to be used, and SHA-1, which is the first choice,
+// is legacy and unsuitable for this. Set KeyTransportDigestMethods without it, and KeyTransportMethods without
+// RSA-OAEP-MGF1P, whose MGF1 always uses it.
 var keyTransportDigests = []keyTransportDigest{
 	{method: xmlenc.SHA1, hash: crypto.SHA1, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha1"},
 	{method: xmlenc.SHA256, hash: crypto.SHA256, mgf: "http://www.w3.org/2009/xmlenc11#mgf1sha256"},
@@ -233,10 +272,16 @@ const (
 	// minimumEncryptionKeySize is the size in bits of the smallest RSA key that an entity publishes or accepts as
 	// its own for encryption (SAML V2.0 Deployment Profile for Federation Interoperability
 	// SDP-MD06).
+	//
+	// MISS ASVS v5.0.0-11.2.3: a key needs at least 128 bits of security, which is 3072 bits for RSA, and a 2048-bit
+	// key has 112. No setting raises this for the key of the entity itself.
 	minimumEncryptionKeySize = 2048
 
 	// maxDecryptionKeys is the most DecryptionKeys an entity can have. Each of them may cost a private
 	// key operation for each EncryptedKey of a request, of which maxEncryptedKeys are tried.
+	//
+	// ASVS v5.0.0-15.2.2: functionality that costs much has to be protected against overuse, here private key
+	// operations.
 	maxDecryptionKeys = 4
 )
 
@@ -269,6 +314,8 @@ const (
 	SoapActorNext = "http://schemas.xmlsoap.org/soap/actor/next"
 
 	// SoapMaxMessageSize is the size of the largest message that is read from a request over SOAP.
+	//
+	// ASVS v5.0.0-15.2.2: what a client can make the provider read and parse has to be bounded.
 	SoapMaxMessageSize = 64 << 10
 
 	// SoapActionSAML is the SOAPAction of a SAML message (SAMLBind §3.2.3.1).
@@ -287,6 +334,9 @@ const (
 
 // MessageFormTemplate leaves an empty RelayState out of a form with a SimpleSignature, which covers the field if it is
 // there. The policies of the pages that it is on have the hash of the script for each Parameter.
+//
+// ASVS v5.0.0-1.2.1, v5.0.0-1.2.2, v5.0.0-1.2.3: output has to be encoded for where it goes in HTML, a URL or
+// JavaScript, which html/template does. It also replaces a URL with an unsafe scheme such as javascript.
 var MessageFormTemplate = template.Must(template.New("saml-post-form").Parse(`` +
 	`<form method="post" action="{{.URL}}" id="{{.Parameter}}Form"><div>` +
 	`<input type="hidden" name="{{.Parameter}}" value="{{.Message}}" />` +
@@ -299,6 +349,8 @@ var MessageFormTemplate = template.Must(template.New("saml-post-form").Parse(`` 
 	`document.getElementById('{{.Parameter}}Form').submit();</script>`))
 
 // MaxSOAPResponseSize limits the size of the answer to a message that the service provider sends over SOAP.
+//
+// ASVS v5.0.0-15.2.2: what a peer can make the provider read and parse has to be bounded.
 var MaxSOAPResponseSize int64 = 10 * 1024 * 1024
 
 // MaxUntrustedValueLength is how much of a value that the other party chose freely, such as the Destination or the
@@ -306,4 +358,6 @@ var MaxSOAPResponseSize int64 = 10 * 1024 * 1024
 // HTTP-Redirect binding is compressed, so without a limit a short query would put the whole of a 24 KiB request into
 // the log, once for each place that names the value. It is the longest entity ID (SAMLMeta §2.2.1), so that the
 // Issuer of a service provider is never cut.
+//
+// ASVS v5.0.0-1.3.3: untrusted input has to be trimmed if it is too long for where it goes, here a log.
 const MaxUntrustedValueLength = 1024

@@ -12,6 +12,9 @@ import (
 
 // CheckQueriedAttributes returns an error if the attributes that a query lists are not valid: SAMLCore §2.7.3.1
 // requires each to have a Name, and §3.3.2.3 forbids two with the same Name and NameFormat.
+//
+// ASVS v5.0.0-2.2.1, v5.0.0-2.2.3: input, and how its items combine, has to be validated against the rules for it,
+// which are those of SAMLCore.
 func CheckQueriedAttributes(queried []saml.Attribute) error {
 	for i, attribute := range queried {
 		if attribute.Name == "" {

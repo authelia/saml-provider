@@ -61,6 +61,9 @@ func EndpointScheme(location string) string {
 // IsSecureEndpointLocation returns true if location is an absolute https URL, or an http URL whose
 // host is loopback. Browsers treat both as secure contexts, W3C Secure Contexts §3.2, and so does
 // this identity provider.
+//
+// ASVS v5.0.0-12.2.1, v5.0.0-12.3.1, v5.0.0-1.2.2: connections have to use TLS, and only safe URL schemes may be used.
+// Only https is accepted, or http to the same host, which leaves no network to protect.
 func IsSecureEndpointLocation(location string) bool {
 	switch EndpointScheme(location) {
 	case "https":
@@ -94,6 +97,11 @@ func ReadRedirectRequest(rawQuery string) (buf []byte, relayState, signedQuery s
 
 // ReadRedirectMessage returns the decoded message of the parameter and the RelayState from the query string of the
 // HTTP-Redirect binding, and the query string itself if it carries a signature.
+//
+// ASVS v5.0.0-1.1.1: input has to be decoded once, and before it is checked. The parameter is unescaped, decoded and
+// inflated once, in that order, and what results is what is parsed.
+//
+// ASVS v5.0.0-15.2.2: what an anonymous client can make the provider inflate and parse has to be bounded.
 func ReadRedirectMessage(rawQuery, parameter string) (buf []byte, relayState, signedQuery string, err error) {
 	// The parameters are split as sigverify.VerifyRedirect splits them, so that what is used is what is signed.
 	// url.ParseQuery drops a pair with a semicolon, which a URL may have unencoded, and with it a RelayState that must
@@ -151,6 +159,9 @@ func CheckAuthnRequestSize(buf []byte) error {
 //
 // Unlike xs:ID this does not restrict the first character, because some service providers send IDs
 // which begin with a digit, such as a bare UUID.
+//
+// ASVS v5.0.0-2.2.1: input has to be validated against an allowlist of characters and a range of lengths, here before
+// it is copied into a signed response.
 func IsValidAuthnRequestID(id string) bool {
 	if id == "" || len(id) > MaxAuthnRequestIDLength {
 		return false
@@ -184,6 +195,8 @@ func (e *ElementEncrypter) EncryptAssertion(signedAssertionEl *etree.Element) (*
 
 // SetNoCacheHeaders stops a browser or proxy keeping a page which carries a SAML message, as
 // SAMLBind §3.5.5.1 and §3.4.5.1 ask.
+//
+// ASVS v5.0.0-14.3.2: a browser must not cache sensitive data, so the response has a Cache-Control of no-store.
 func SetNoCacheHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Pragma", "no-cache")

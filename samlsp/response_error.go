@@ -78,6 +78,8 @@ func (sp *Provider) checkResponseInstant(ctx context.Context, what string, issue
 
 // envelopedSignatureFailure returns the error for el, whose signature did not verify with certs for the reason err.
 // Nothing here changes that: what it finds out is only for whoever has to find out what is wrong.
+//
+// ASVS v5.0.0-16.5.3: the relaxed check only explains the failure, and never turns it into a success.
 func envelopedSignatureFailure(ctx *dsig.ValidationContext, el *etree.Element, certs []*x509.Certificate, err error) error {
 	relaxed := *ctx
 	relaxed.IgnoreCertificateValidityPeriod = true
@@ -97,6 +99,9 @@ func envelopedSignatureFailure(ctx *dsig.ValidationContext, el *etree.Element, c
 
 // verifyDetachedSignature verifies the signature, which must be present, of the message in the parameter of that name,
 // with the keys of the identity provider.
+//
+// ASVS v5.0.0-9.1.1, v5.0.0-9.1.2: the signature is verified with the keys of the identity provider and an allowlist of
+// algorithms.
 func (sp *Provider) verifyDetachedSignature(ctx context.Context, detached samlcore.DetachedSignature, messageParameter string) error {
 	certs, err := sp.detachedSigningCertificates(ctx)
 	if err != nil {

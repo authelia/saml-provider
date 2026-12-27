@@ -23,6 +23,10 @@ import (
 // The methods are called on the goroutine that does the work, before a handler returns, so they must not block for
 // long. They may be called concurrently. Use Observers for more than one Observer, and ObserverFunc for one that only
 // needs the events. Package [authelia.com/provider/saml/otel] has one for OpenTelemetry.
+//
+// ASVS v5.0.0-16.3.1, v5.0.0-16.3.2, v5.0.0-16.3.3: authentication operations, refused requests and attempts to bypass
+// a control must be logged. An Event is given for each operation that completes, whether it succeeds or fails, but none
+// for those of a service provider.
 type Observer interface {
 	// StartOperation is called when an operation starts, with the context of its HTTP request, or that of the refresh
 	// of metadata. Everything that is done for the operation is then done with the context it returns, which must be
@@ -233,6 +237,9 @@ const (
 )
 
 // Event is what an Observer is told.
+//
+// ASVS v5.0.0-16.2.1: a log entry must say when, where, who and what, which the fields of the event do for the
+// operation, the service provider and the principal.
 type Event struct {
 	// Kind is what the event is about.
 	Kind EventKind
@@ -292,6 +299,9 @@ type Event struct {
 }
 
 // String returns the event on one line, as %+v prints it.
+//
+// ASVS v5.0.0-16.4.1: log data must be encoded to prevent log injection. Each value that can hold untrusted text is
+// quoted if it has any character that is not plain in a log line.
 func (e Event) String() string {
 	s := string(e.Kind) + " " + string(e.Outcome)
 
@@ -333,6 +343,9 @@ func (e Event) String() string {
 // LogValue implements [slog.LogValuer]. The value is a group with the keys kind, outcome, service_provider, verified,
 // request_id, signing_key_id, subject, name_id_format, session_index, metadata_source and error, of which all but kind
 // and outcome are left out when they have no value. The error is the group that StatusError.LogValue returns.
+//
+// ASVS v5.0.0-16.2.5: sensitive data may only be logged as its protection level allows. The value of the NameID, the
+// attributes and the messages are not fields of an event, so they are not logged with it.
 func (e Event) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.String("kind", string(e.Kind)),
@@ -421,6 +434,13 @@ func (e Event) Fields() map[string]any {
 // SlogObserver is an Observer that logs each event: a success at the level of information, a warning as a warning, and
 // a failure as a warning if it is the fault of the other party and as an error if it is the fault of this one. The zero
 // value is the Observer that is used when none is set.
+//
+// ASVS v5.0.0-16.3.1: successful and unsuccessful authentication operations must be logged, which this does when no
+// Observer is set.
+//
+// DEFAULT MISS ASVS v5.0.0-16.2.2: a timestamp must be in UTC or have a time zone offset. Until the application sets
+// another default, that of package slog writes the local time without one, and the Time of the event is not logged. Set
+// Logger to one with a handler of slog, which writes the offset.
 type SlogObserver struct {
 	// Logger is what the events are logged with. If it is nil that is [slog.Default], as it is at the time.
 	Logger *slog.Logger
@@ -440,6 +460,7 @@ func (o SlogObserver) Observe(ctx context.Context, event Event) {
 
 	level := slog.LevelInfo
 
+	// ASVS v5.0.0-16.3.4: unexpected errors must be logged, and are told apart from a refused request by their level.
 	switch {
 	case event.Outcome == OutcomeFailure && event.Err != nil && event.Err.HTTPStatus() >= http.StatusInternalServerError:
 		level = slog.LevelError

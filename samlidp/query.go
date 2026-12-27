@@ -248,6 +248,7 @@ func (idp *Provider) answerQuery(w http.ResponseWriter, r *http.Request, kind sa
 		err        error
 	)
 
+	// ASVS v5.0.0-9.2.2: a message of another type than the service is for is refused.
 	if soap.Message.Tag != message || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// The response answers it only if the ID is valid.
 		req.id = soap.Message.SelectAttrValue("ID", "")
@@ -260,6 +261,9 @@ func (idp *Provider) answerQuery(w http.ResponseWriter, r *http.Request, kind sa
 
 	if err != nil {
 		// An error that is not a StatusError is not the fault of the requester, and its text is never sent.
+		//
+		// ASVS v5.0.0-16.5.1: a requester that is not verified gets the status codes alone, and no other gets the text
+		// of an internal error.
 		status = idp.status(r, err, state)
 	}
 
@@ -271,6 +275,7 @@ func (idp *Provider) answerQuery(w http.ResponseWriter, r *http.Request, kind sa
 
 	state.SigningKeyID = req.signing.signedWith()
 
+	// ASVS v5.0.0-16.3.3: each query is reported to the Observer with its outcome and who asked.
 	idp.observe(r, state.Event(kind, err))
 }
 
@@ -321,6 +326,9 @@ func (req *QueryRequest) answer() ([]*etree.Element, error) {
 // that is not a StatusError is of a request that could not be read, which is ErrMalformedRequest to the caller.
 func (req *QueryRequest) validate() error {
 	// This code runs before any authentication. The size of the request is limited by soapMaxMessageSize.
+	//
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD, which entities would be declared in, is refused, and so is XML that the
+	// parsers used below would not read alike.
 	if err := xmlrv.Validate(req.RequestBuffer); err != nil {
 		return err
 	}
@@ -345,6 +353,8 @@ func (req *QueryRequest) validate() error {
 
 	serviceProviderID := req.header().Issuer.Value
 
+	// ASVS v5.0.0-9.1.1: the requester is authenticated by its signature, or by the transport if the application allows
+	// it, before the content is acted on.
 	metadata, verified, err := req.IDP.verifySOAPRequester(req.HTTPRequest, doc.Root(), serviceProviderID)
 	if err != nil {
 		return err
@@ -352,6 +362,9 @@ func (req *QueryRequest) validate() error {
 
 	// The request is replaced with the content that the signature covers, and the trust checks that were made on the
 	// original are repeated, as AuthnRequest.useVerifiedRequest does.
+	//
+	// ASVS v5.0.0-9.1.1: only the content that the signature covers is used, so what was read before it was verified is
+	// replaced.
 	if err = req.unmarshal(func(v any) error { return samlcore.UnmarshalElement(verified, v) }); err != nil {
 		return err
 	}
@@ -370,6 +383,7 @@ func (req *QueryRequest) validate() error {
 		return err
 	}
 
+	// ASVS v5.0.0-6.8.3: a request is only accepted once while it is valid, as its ID is consumed.
 	return req.checkReplay()
 }
 
@@ -392,6 +406,8 @@ func (req *QueryRequest) checkReplay() error {
 }
 
 // unmarshal replaces the request field of the message of the service with one that decode fills.
+//
+// ASVS v5.0.0-1.5.2: untrusted XML is only deserialized into the fixed type of the service, which it can't choose.
 func (req *QueryRequest) unmarshal(decode func(v any) error) error {
 	req.AttributeQuery, req.AuthnQuery, req.AssertionIDRequest, req.id = nil, nil, nil, ""
 
@@ -447,6 +463,9 @@ func (req *QueryRequest) checkTrust() error {
 // checkRequestStage makes the checks on the content of the request that are reported to the service provider
 // with a status of their own. It must only run once the requester is verified, on the content that the
 // signature covers. The error is a StatusError.
+//
+// ASVS v5.0.0-9.2.1, v5.0.0-9.2.3: a request is only accepted within the time after its IssueInstant that MaxIssueDelay
+// allows, and if a Destination that it has is this service.
 func (req *QueryRequest) checkRequestStage() error {
 	ctx := samlcore.RequestContext(req.HTTPRequest)
 
@@ -481,6 +500,8 @@ func (req *QueryRequest) subject(subject *saml.Subject) (querySubject, error) {
 
 	identifiers := subjectIdentifiers(req.verified)
 
+	// ASVS v5.0.0-2.2.3: a query must identify the principal in one way only, so that two identifiers can't contradict
+	// each other.
 	if len(identifiers) > 1 {
 		return querySubject{}, saml.ErrRequestDenied.WithDebug("the Subject of the query has more than one identifier")
 	}
@@ -509,6 +530,7 @@ func (req *QueryRequest) subject(subject *saml.Subject) (querySubject, error) {
 	// affiliation that this one is a member of (SAMLCore §2.2.2, §8.3.7).
 	serviceProviderID := req.serviceProviderMetadata.EntityID
 
+	// ASVS v5.0.0-8.2.2: a service provider may not ask about an identifier that is qualified for another one.
 	if nameID.SPNameQualifier != "" && nameID.SPNameQualifier != serviceProviderID {
 		err := req.IDP.checkAffiliation(req.HTTPRequest, serviceProviderID, nameID.SPNameQualifier)
 
@@ -525,6 +547,9 @@ func (req *QueryRequest) subject(subject *saml.Subject) (querySubject, error) {
 
 // encryptedSubject returns the principal that the EncryptedID element of the Subject of a query names, as subject
 // describes.
+//
+// ASVS v5.0.0-11.2.5: an EncryptedID that can't be decrypted is answered like a principal that is not found, which
+// leaves the requester no oracle.
 func (req *QueryRequest) encryptedSubject(encryptedIDEl *etree.Element) (querySubject, error) {
 	if req.authnRequest().spEncryptionKeyDescriptor() == nil {
 		return querySubject{}, saml.ErrRequestUnsupported.WithDebug("the Subject of the query has an EncryptedID, and the service provider has no encryption key to send it back to")
@@ -618,6 +643,8 @@ func (req *QueryRequest) answerAttributeQuery() ([]*etree.Element, error) {
 		return nil, fmt.Errorf("cannot collect attributes: %w", err)
 	}
 
+	// ASVS v5.0.0-8.2.3, v5.0.0-14.2.6: a service provider is only told the attributes that the AttributeReleasePolicy
+	// releases to it, which by default are at most those that its metadata asks for.
 	released, err := req.IDP.attributeReleasePolicy(samlcore.RequestContext(req.HTTPRequest)).ReleaseAttributes(samlcore.RequestContext(req.HTTPRequest), AttributeReleaseRequest{
 		HTTPRequest:             req.HTTPRequest,
 		ServiceProviderMetadata: req.serviceProviderMetadata,
@@ -648,6 +675,8 @@ func (req *QueryRequest) answerAttributeQuery() ([]*etree.Element, error) {
 // narrowToQueriedAttributes returns the parts of attributes that an AttributeQuery listing queried asks for
 // (SAMLCore §3.3.2.3): all of them if it lists none, and otherwise those it lists by Name and a compatible
 // NameFormat, with only the values it lists for any that it lists values of.
+//
+// ASVS v5.0.0-15.3.1: only the attributes and values that were asked for are returned.
 func narrowToQueriedAttributes(queried, attributes []saml.Attribute) []saml.Attribute {
 	if len(queried) == 0 {
 		return attributes
@@ -744,6 +773,7 @@ func (req *QueryRequest) answerAssertionIDRequest() ([]*etree.Element, error) {
 	case len(refs) == 0:
 		// SAMLCore §3.3.1 requires at least one.
 		return nil, saml.ErrInvalidRequest.WithDebug("the request has no AssertionIDRef")
+	// ASVS v5.0.0-15.2.2: the assertions that one request may ask for are limited, as each is looked up and encrypted.
 	case len(refs) > maxAssertionIDRefs:
 		return nil, saml.ErrTooManyResponses.WithDebugf("the request has more than %d AssertionIDRef elements", maxAssertionIDRefs)
 	}
@@ -771,6 +801,9 @@ func (req *QueryRequest) answerAssertionIDRequest() ([]*etree.Element, error) {
 
 		// An assertion issued to another service provider is treated as unknown, which is stricter than the
 		// audience rule a requester would apply itself, so that one can't fetch those of another by guessing.
+		//
+		// ASVS v5.0.0-8.2.2: an assertion is only returned to the service provider that it was issued to, and to any
+		// other it is unknown.
 		if !stored.isFor(req.serviceProviderMetadata.EntityID, id) {
 			continue
 		}
@@ -874,6 +907,7 @@ func (req *QueryRequest) authnRequest() *AuthnRequest {
 // §3.3.4), and has no SubjectConfirmation, as the assertion is not for presenting to anyone.
 func (req *QueryRequest) newAssertion(nameID *saml.NameID) *saml.Assertion {
 	return &saml.Assertion{
+		// ASVS v5.0.0-11.5.1: the ID is 160 bits from a CSPRNG, so it can't be guessed or used twice.
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
 		IssueInstant: saml.RelaxedTime{Time: req.Now},
 		Version:      "2.0",
@@ -885,6 +919,8 @@ func (req *QueryRequest) newAssertion(nameID *saml.NameID) *saml.Assertion {
 		Conditions: &saml.Conditions{
 			NotBefore:    saml.RelaxedTime{Time: req.Now.Add(-time.Duration(req.IDP.clockSkew(samlcore.RequestContext(req.HTTPRequest))))},
 			NotOnOrAfter: saml.RelaxedTime{Time: req.Now.Add(req.IDP.maxIssueDelay(samlcore.RequestContext(req.HTTPRequest)))},
+			// ASVS v5.0.0-9.2.4: the assertion is restricted to the service provider that asked, so that it can't be
+			// used at another one.
 			AudienceRestrictions: []saml.AudienceRestriction{
 				{Audiences: []saml.Audience{{Value: req.serviceProviderMetadata.EntityID}}},
 			},
@@ -952,6 +988,7 @@ func (req *QueryRequest) writeResponse(w http.ResponseWriter, status saml.Status
 		return el, nil
 	}
 
+	// ASVS v5.0.0-4.1.5: the response is signed as well as sent over the transport of the request.
 	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.serviceProviderMetadata, exchangeOf(&req.signing))
 	if err != nil {
 		return err

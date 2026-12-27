@@ -20,6 +20,9 @@ import (
 // VerifiedAssertion, such as the one that creates a session, can't be given an assertion that was only read from a
 // message. The zero value has no assertion. A test makes one with the NewAssertion function of package
 // testsaml/verified.
+//
+// ASVS v5.0.0-9.2.2: that an assertion was verified for a login is part of its type, so one that wasn't can't be used
+// to create a session.
 type VerifiedAssertion struct {
 	assertion *saml.Assertion
 }

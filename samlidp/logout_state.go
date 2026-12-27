@@ -184,6 +184,7 @@ func newLogoutState(ctx context.Context, idp *Provider, participants []SessionPa
 		return a.IssueInstant.Compare(b.IssueInstant)
 	})
 
+	// ASVS v5.0.0-11.5.1: the ID, which the browser finds the logout by, is 256 bits from a CSPRNG.
 	state := &LogoutState{
 		ID:         base64.RawURLEncoding.EncodeToString(samlcore.RandomBytes(32)),
 		ExpireTime: idp.now(ctx).Add(idp.logoutStateLifetime(ctx)),
@@ -264,6 +265,9 @@ func (s *LogoutState) propagated() bool {
 // status returns the status of the LogoutResponse to the service provider that started the logout: Responder if the
 // session was not ended, and otherwise Success, with a PartialLogout second-level status if anything was left logged
 // in (SAMLCore §3.7.3.2).
+//
+// ASVS v5.0.0-16.5.3: a session that was not ended, or a participant that may still be logged in, is never answered
+// with a plain Success.
 func (s *LogoutState) status() saml.Status {
 	switch {
 	case !s.SessionTerminated:
@@ -277,6 +281,9 @@ func (s *LogoutState) status() saml.Status {
 
 // awaiting returns the index of the pending participant whose outstanding LogoutRequest has the ID, or -1. An empty ID
 // is never outstanding, so that a response which omits InResponseTo matches nobody.
+//
+// ASVS v5.0.0-2.3.1: a response is only accepted from a participant that was sent a request and has not answered, and
+// never for an empty ID.
 func (s *LogoutState) awaiting(requestID string) int {
 	if requestID == "" {
 		return -1

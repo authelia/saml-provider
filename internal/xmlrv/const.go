@@ -9,6 +9,8 @@ const (
 	// implementations they were taken from nest a dozen deep at most. The parsers and the canonicalization that a
 	// document goes through before its signature is verified walk it recursively, and a document of a few
 	// kilobytes could otherwise nest thousands deep.
+	//
+	// ASVS v5.0.0-15.2.2: what a document costs before it is authenticated has to be bounded.
 	MaxDepth = 64
 
 	// MaxNamespacesInScope is the most namespace declarations that Validate lets be in scope at an element,
@@ -20,6 +22,8 @@ const (
 	// in scope at each. Declarations repeated on sibling elements, as on each AttributeValue, are never in scope
 	// together, so they don't add up. internal/dsig refuses more than 64 distinct prefixes in scope, which this
 	// keeps, so that a document over the limit is refused before it is parsed.
+	//
+	// ASVS v5.0.0-15.2.2: what a document costs before it is authenticated has to be bounded.
 	MaxNamespacesInScope = 64
 )
 

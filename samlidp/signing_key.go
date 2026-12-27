@@ -22,6 +22,9 @@ import (
 
 // signingKeyAllows returns whether the key may be used with the signature method when it was chosen, and not
 // negotiated.
+//
+// ASVS v5.0.0-9.1.2: tokens may only be created with allowlisted algorithms; a method that the key is not configured
+// for, or is of another type, is refused.
 func signingKeyAllows(k saml.SigningKey, method string) bool {
 	if len(k.SignatureMethods) != 0 {
 		return slices.Contains(k.SignatureMethods, method)
@@ -32,6 +35,9 @@ func signingKeyAllows(k saml.SigningKey, method string) bool {
 
 // checkSigningKey returns an error unless the key can do what it is configured for. The error names its fields as those
 // of field.
+//
+// MISS ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security; an RSA signing key of fewer than 3072 bits is
+// not refused.
 func checkSigningKey(k saml.SigningKey, field string) error {
 	if k.Certificate == nil {
 		return fmt.Errorf("%s.Certificate is not set", field)
@@ -216,6 +222,9 @@ func (s exchangeSigner) Sign(rand io.Reader, digest []byte, opts crypto.SignerOp
 //
 // The note is why the method was not negotiated, for a key that the issuance chose without a method, and is empty
 // otherwise.
+//
+// ASVS v5.0.0-16.5.3: a failure must not fall open; a chosen key or method that can't be used is an error, and nothing
+// else is signed with.
 func selectSigningKey(req IssuanceRequest, issuance Issuance, keys []saml.SigningKey, keysErr error) (selected Issuance, note string, err error) {
 	defaults := req.Defaults
 	chosen := issuance.SignatureMethod != "" && issuance.SignatureMethod != defaults.SignatureMethod

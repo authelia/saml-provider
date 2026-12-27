@@ -42,6 +42,9 @@ import (
 type PersistentNameIDProvider struct {
 	// Secret keys the derivation. It is required, and must be at least 32 bytes from a cryptographic random
 	// source. Anyone who has it and knows the key of a principal can compute the identifiers of that principal.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.2.2, v5.0.0-13.3.4: it should be possible to replace a secret, but a new one changes
+	// every identifier that is derived. ManagedPersistentNameIDProvider keeps those that it stored.
 	Secret []byte
 
 	// Principal returns the key of the principal of the session, which the identifiers are derived from. It must
@@ -188,6 +191,9 @@ func (p PersistentNameIDProvider) requestPrincipal(req NameIDRequest, session *s
 // service provider or affiliation spNameQualifier. Each field is preceded by its length, so that no two sets of
 // fields are authenticated as the same bytes. The generation counts the identifiers that were terminated before
 // this one, and is only a field when it is not zero, so the first is the same with and without a store.
+//
+// ASVS v5.0.0-11.4.1, v5.0.0-11.2.3: the identifier is an HMAC-SHA-256, an approved MAC, with a secret of at least 256
+// bits, without which it is refused.
 func (p PersistentNameIDProvider) derive(nameQualifier, spNameQualifier, principal string, generation uint32) (string, error) {
 	if len(p.Secret) < minPersistentNameIDSecretLength {
 		return "", fmt.Errorf("the Secret of the persistent NameID provider must be at least %d bytes", minPersistentNameIDSecretLength)
@@ -432,6 +438,8 @@ func (p ManagedPersistentNameIDProvider) tryIssue(ctx context.Context, store Per
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.4.2: the save fails if another request changed the record since it was read, so that two can't
+	// both create an identifier.
 	if err = store.SavePersistentNameID(ctx, created); err != nil {
 		return nil, fmt.Errorf("cannot save the persistent NameID: %w", err)
 	}
@@ -454,6 +462,8 @@ func (p ManagedPersistentNameIDProvider) find(ctx context.Context, store Persist
 		spNameQualifier = serviceProvider
 	}
 
+	// ASVS v5.0.0-8.2.2: an identifier is only looked up among those of the service provider that sent it, or of the
+	// affiliation that it was found to be a member of.
 	record, err := store.FindPersistentNameID(ctx, nameQualifier, spNameQualifier, nameID.Value)
 
 	switch {
@@ -509,6 +519,8 @@ func (p ManagedPersistentNameIDProvider) change(ctx context.Context, req *Manage
 
 		changed.Revision++
 
+		// ASVS v5.0.0-15.4.2: the save fails if another request changed the record since it was read, so that neither
+		// change undoes the other.
 		if err = store.SavePersistentNameID(ctx, changed); err != nil {
 			return fmt.Errorf("cannot save the persistent NameID: %w", err)
 		}
@@ -519,6 +531,9 @@ func (p ManagedPersistentNameIDProvider) change(ctx context.Context, req *Manage
 
 // retryPersistentNameIDConflict calls attempt until its error doesn't wrap ErrPersistentNameIDConflict, at most
 // maxPersistentNameIDAttempts times, and returns its last error.
+//
+// ASVS v5.0.0-15.4.3: a change that conflicts is tried again a limited number of times, so no request retries
+// endlessly.
 func retryPersistentNameIDConflict(attempt func() error) error {
 	var err error
 
@@ -599,6 +614,7 @@ func (p ManagedPersistentNameIDProvider) MapNameID(ctx context.Context, _ *http.
 // examples: they are lost when the process ends, and with them every SPProvidedID and termination. The zero value
 // is ready to use.
 type MemoryPersistentNameIDStore struct {
+	// ASVS v5.0.0-15.4.1: every access to the records holds the lock.
 	mu      sync.Mutex
 	records map[[3]string]PersistentNameIDRecord
 }
@@ -635,6 +651,8 @@ func (s *MemoryPersistentNameIDStore) FindPersistentNameID(_ context.Context, na
 }
 
 // SavePersistentNameID implements PersistentNameIDStore.
+//
+// ASVS v5.0.0-15.4.2: the revision is checked and the record stored under one lock.
 func (s *MemoryPersistentNameIDStore) SavePersistentNameID(_ context.Context, record PersistentNameIDRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

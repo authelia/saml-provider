@@ -84,6 +84,10 @@ type BrowserLogoutSessionProvider interface {
 // request may have no Destination, which SAMLBind §3.4.5.2 and §3.5.5.2 only require of a signed message. An
 // EncryptedID is not decrypted, as errata E93 requires integrity protection first, so the principal must be named by a
 // NameID.
+//
+// ASVS v5.0.0-3.5.1, v5.0.0-4.1.5: a logout that another site could forge is refused, as the request must be signed.
+// That is met unless this policy accepts an unsigned request, which any site can have the browser send to end the
+// session of the browser.
 type UnsignedLogoutPolicy interface {
 	// AcceptUnsignedLogoutRequest reports whether the service provider may send a LogoutRequest that is not
 	// signed.
@@ -95,6 +99,9 @@ type UnsignedLogoutPolicy interface {
 type UnsignedLogoutServiceProviders []string
 
 // AcceptUnsignedLogoutRequest implements UnsignedLogoutPolicy.
+//
+// ASVS v5.0.0-8.2.1: an unsigned request is only accepted from the service providers that are listed, and from no
+// other.
 func (s UnsignedLogoutServiceProviders) AcceptUnsignedLogoutRequest(_ context.Context, serviceProvider *saml.EntityDescriptor) bool {
 	return serviceProvider != nil && slices.Contains(s, serviceProvider.EntityID)
 }
@@ -132,6 +139,9 @@ type LogoutRequest struct {
 	// because an answer which tells the requester that decryption failed would let it use the identity provider
 	// to learn about a ciphertext that it didn't make (errata E93). GetLogoutSessions is still called, so that
 	// the time taken doesn't tell either, and whatever it returns is ignored.
+	//
+	// ASVS v5.0.0-11.2.5: a failure to decrypt must not enable a padding oracle, so it is answered like a principal
+	// that is not known.
 	Unidentified bool
 	// Unsigned is whether the request was accepted without a signature, as an UnsignedLogoutPolicy allows. It
 	// then ends no more than the session of the browser that sent it.
@@ -223,6 +233,9 @@ func (req *LogoutRequest) MatchesSession(r *http.Request, session *saml.Session)
 // matchesSessionNameID returns an error unless nameID is that of the session or that asserted to the requesting
 // service provider for it. When the participants of the session are tracked, the requesting service provider must
 // be one of them for either to match.
+//
+// DEFAULT MISS ASVS v5.0.0-8.2.2: without a SessionParticipantProvider any trusted service provider that knows the
+// NameID can end a session that it takes no part in. Store.SessionParticipantProvider restricts it to the participants.
 func (req *LogoutRequest) matchesSessionNameID(r *http.Request, session *saml.Session, nameID *saml.NameID) error {
 	provider := req.IDP.Store.GetSessionParticipantProvider(samlcore.RequestContext(r))
 	tracked := provider != nil
@@ -244,6 +257,8 @@ func (req *LogoutRequest) matchesSessionNameID(r *http.Request, session *saml.Se
 		// session participant. A NameID that isn't bound to the requester, such as an email address, is otherwise
 		// enough for any trusted service provider to end the session of anyone, and the logout of every other
 		// participant with it.
+		//
+		// ASVS v5.0.0-8.2.2: a session is only ended by a service provider that was given an assertion for it.
 		if !slices.ContainsFunc(participants, func(p SessionParticipant) bool {
 			return p.ServiceProviderEntityID == req.serviceProviderMetadata.EntityID
 		}) {
@@ -425,6 +440,7 @@ func (idp *Provider) serveSLO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// ASVS v5.0.0-16.5.3: no session is looked up or ended unless every check of the request passed.
 	if err := req.Validate(); err != nil {
 		req.fail(w, err)
 
@@ -491,6 +507,9 @@ func (req *LogoutRequest) serveUnsigned(w http.ResponseWriter, r *http.Request, 
 
 	// A request that doesn't name the session of the browser is answered as one for a principal with no session, but
 	// one that can't be compared with it is a failure, so that the requester isn't told that a live session ended.
+	//
+	// ASVS v5.0.0-8.2.2: an unsigned request ends no session but that of the browser which sent it, and only if it
+	// names it.
 	if err = req.MatchesSession(r, session); errors.Is(err, saml.ErrCannotMatchSession) {
 		req.fail(w, saml.ErrServerError.WithDebugf("cannot match the session of the browser: %s", err).WithWrap(err))
 
@@ -540,6 +559,8 @@ func (req *LogoutRequest) otherParticipants(r *http.Request, session *saml.Sessi
 // On the SOAP binding the response goes back on the connection of the request, and SAMLBind §3.2.3.3 requires
 // a SAML processing error to be answered with a status, so every request is answered. It is respondable once its
 // signature is verified. Until then the answer has the status codes of the error and nothing else.
+//
+// ASVS v5.0.0-16.5.1: a sender that is not verified is not told why the request failed.
 func (req *LogoutRequest) Respondable() bool {
 	if req.binding == saml.SOAPBinding {
 		return req.verifiedEl != nil
@@ -572,6 +593,7 @@ func (req *LogoutRequest) state() samlcore.RequestState {
 // front channel a request that is not Respondable gets an HTTP error, and any other a LogoutResponse with the
 // status of the error.
 func (req *LogoutRequest) fail(w http.ResponseWriter, err error) {
+	// ASVS v5.0.0-16.3.3: a request that is refused is reported to the Observer with the reason.
 	idp, state := req.IDP, req.state()
 
 	if req.binding != saml.SOAPBinding && !state.Respondable {
@@ -595,6 +617,7 @@ func (req *LogoutRequest) fail(w http.ResponseWriter, err error) {
 // status, which is PartialLogout, is a warning: it is a result and not an error, so it is never a StatusError
 // that is returned. The reason says why the outcome is not a success, if that is known.
 func (req *LogoutRequest) answer(w http.ResponseWriter, status saml.Status, reason error) {
+	// ASVS v5.0.0-16.3.3: each logout is reported to the Observer with its outcome and the service provider that asked.
 	event := logoutStatusEvent(req.state(), status, reason)
 
 	if err := req.writeResponse(w, status); err != nil {
@@ -655,6 +678,8 @@ func logoutStatusEvent(state samlcore.RequestState, status saml.Status, reason e
 // be decrypted names none: the provider is asked all the same, with the random NameID of the request, so that such
 // a request takes as long as one which names nobody, and its answer is ignored.
 func (req *LogoutRequest) logoutSessions(r *http.Request, provider LogoutSessionProvider) ([]*saml.Session, error) {
+	// ASVS v5.0.0-11.2.5: the sessions are looked up although the EncryptedID could not be decrypted, so that the time
+	// taken doesn't tell that it failed.
 	sessions, err := provider.GetLogoutSessions(samlcore.RequestContext(r), r, req)
 	if req.Unidentified {
 		return nil, nil
@@ -692,6 +717,8 @@ func (req *LogoutRequest) identifyPrincipal() error {
 		return nil
 	}
 
+	// ASVS v5.0.0-2.2.3: a request must identify the principal in one way only, so that two identifiers can't
+	// contradict each other.
 	if req.Request.NameID != nil {
 		return errors.New("request has both a NameID and an EncryptedID")
 	}
@@ -704,11 +731,14 @@ func (req *LogoutRequest) identifyPrincipal() error {
 	}
 
 	if err != nil {
+		// ASVS v5.0.0-11.2.5, v5.0.0-16.3.3: the failure to decrypt is only reported to the Observer, and the requester
+		// is answered as if the principal had no session, which leaves it no oracle.
 		req.IDP.observe(req.HTTPRequest, req.state().Warning(saml.EventPrincipalUnidentified,
 			saml.ErrUnknownPrincipal.WithDebugf("cannot decrypt the EncryptedID of the logout request: %s", err).WithWrap(err)))
 
 		// The stand-in is 256 bits from RandReader, so it is not the identifier of anyone.
 		req.Unidentified = true
+		// ASVS v5.0.0-11.5.1: the stand-in is 256 bits from a CSPRNG, and at least 128 are required.
 		req.Request.NameID = &saml.NameID{
 			Format: string(saml.TransientNameIDFormat),
 			Value:  base64.RawURLEncoding.EncodeToString(samlcore.RandomBytes(32)),
@@ -748,6 +778,7 @@ func isLogoutResponse(r *http.Request) (bool, error) {
 		return r.URL.Query().Has("SAMLResponse"), nil
 	case http.MethodPost:
 		if r.Body != nil {
+			// ASVS v5.0.0-15.2.2: the body is limited in size before it is parsed, so that it can't exhaust the server.
 			r.Body = http.MaxBytesReader(nil, r.Body, samlcore.MaxAuthnRequestBodySize)
 		}
 
@@ -777,6 +808,7 @@ func (idp *Provider) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 	// The first is that of the response. Those of the participants that are logged out next come after it.
 	samlcore.CompletesOtherwise(samlcore.RequestContext(r), saml.EventLogoutPropagation)
 
+	// ASVS v5.0.0-16.3.3: a response that is refused is reported to the Observer with the reason.
 	refuse := func(err *saml.StatusError) {
 		idp.observe(r, samlcore.RequestState{}.Event(saml.EventLogoutPropagation, err))
 		idp.writeHTTPError(w, r, err)
@@ -808,6 +840,8 @@ func (idp *Provider) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 		refuse(saml.ErrServerError.WithDebugf("cannot load logout state: %s", err).WithWrap(err))
 
 		return
+	// ASVS v5.0.0-2.3.1: a response is only accepted while the logout is in progress and waits for one, so the steps
+	// can't be skipped or repeated.
 	case !resp.Now.Before(state.ExpireTime):
 		refuse(saml.ErrLogoutNotFound.WithDebugf("cannot handle logout response: the logout expired at %s", state.ExpireTime))
 
@@ -853,6 +887,9 @@ func (idp *Provider) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 // terminateSessions ends each of the sessions, and returns the status of the LogoutResponse. A failure
 // of one session doesn't stop the others from being ended, and is reported as an EventSessionTermination for the
 // request in state.
+//
+// ASVS v5.0.0-7.4.1: the application ends each session in its backend with the LogoutSessionProvider, and a session
+// that could not be ended is never answered with Success.
 func (idp *Provider) terminateSessions(w http.ResponseWriter, r *http.Request, provider LogoutSessionProvider, sessions []*saml.Session, state samlcore.RequestState) saml.Status {
 	var failed, partial bool
 
@@ -901,7 +938,11 @@ func newLogoutRequest(idp *Provider, r *http.Request) (*LogoutRequest, error) {
 
 	var err error
 
+	// ASVS v5.0.0-4.1.4: only GET and POST, the methods of the bindings, are accepted.
 	switch r.Method {
+	// MISS ASVS v5.0.0-3.5.3: a session should not be ended by a GET, a safe method. The HTTP-Redirect binding requires
+	// one, there is no setting to refuse it, and the Sec-Fetch headers are not checked. The signature stands in for
+	// that.
 	case http.MethodGet:
 		req.binding = saml.HTTPRedirectBinding
 
@@ -944,13 +985,19 @@ func newLogoutRequest(idp *Provider, r *http.Request) (*LogoutRequest, error) {
 func (req *LogoutRequest) Validate() error {
 	// This code runs before any authentication, and the cost of the XML parsing below is
 	// proportional to the size of the request.
+	//
+	// ASVS v5.0.0-15.2.2: what is parsed before the sender is authenticated is limited in size, so that it can't
+	// exhaust the server.
 	if err := samlcore.CheckAuthnRequestSize(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD, which entities would be declared in, is refused, and so is XML that the
+	// parsers used below would not read alike.
 	if err := xmlrv.Validate(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
+	// ASVS v5.0.0-1.5.2: untrusted XML is only deserialized into a fixed type, which it can't choose.
 	//nolint:gosec // G709: the size is limited and the XML validated above, as for an AuthnRequest, into a fixed type.
 	if err := xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
@@ -975,6 +1022,7 @@ func (req *LogoutRequest) Validate() error {
 
 	req.serviceProviderMetadata = serviceProvider
 
+	// ASVS v5.0.0-9.1.1: the signature is verified before the content of the request is acted on.
 	if err := req.verifySignature(); err != nil {
 		return statusErrorOr(err, saml.ErrInvalidSignature)
 	}
@@ -996,6 +1044,7 @@ func (req *LogoutRequest) Validate() error {
 		return nil
 	}
 
+	// ASVS v5.0.0-6.8.3: a request is only accepted once while it is valid, as its ID is consumed.
 	return req.checkReplay()
 }
 
@@ -1012,6 +1061,8 @@ func (req *LogoutRequest) validateSOAP() error {
 		return saml.ErrMalformedRequest.WithDebug("request has no root element")
 	}
 
+	// ASVS v5.0.0-9.1.1: the requester is authenticated by its signature, or by the transport if the application allows
+	// it, before the content is acted on.
 	metadata, verified, err := req.IDP.verifySOAPRequester(req.HTTPRequest, doc.Root(), req.Request.Issuer.Value)
 	if err != nil {
 		return err
@@ -1019,6 +1070,8 @@ func (req *LogoutRequest) validateSOAP() error {
 
 	req.serviceProviderMetadata = metadata
 
+	// ASVS v5.0.0-9.1.1: only the content that the signature covers is used, so what was read before it was verified is
+	// replaced.
 	if err = req.useVerifiedRequest(verified); err != nil {
 		return statusErrorOr(err, saml.ErrInvalidSignature)
 	}
@@ -1033,12 +1086,16 @@ func (req *LogoutRequest) validateSOAP() error {
 		return err
 	}
 
+	// ASVS v5.0.0-6.8.3: a request is only accepted once while it is valid, as its ID is consumed.
 	return req.checkReplay()
 }
 
 // checkTrust makes the checks on the identity of the request that are needed before the service
 // provider can be looked up. Nothing in the request is acted on before these pass, and no response is
 // sent for a request that fails them.
+//
+// ASVS v5.0.0-2.2.1: the ID and the Issuer are validated against the characters, length and format that are expected
+// before they are used.
 func (req *LogoutRequest) checkTrust() error {
 	if !samlcore.IsValidAuthnRequestID(req.Request.ID) {
 		// The value is not included: it is arbitrary text of a request that is not authenticated.
@@ -1062,6 +1119,8 @@ func (req *LogoutRequest) checkRequestStage() error {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.1: a request is only accepted within the time after its IssueInstant that MaxIssueDelay allows,
+	// and before its NotOnOrAfter.
 	if err := req.IDP.clockSkew(samlcore.RequestContext(req.HTTPRequest)).CheckIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxIssueDelay(samlcore.RequestContext(req.HTTPRequest))); err != nil {
 		return saml.ErrRequestNotCurrent.WithDebugError(err)
 	}
@@ -1089,6 +1148,7 @@ func (req *LogoutRequest) checkRequestStage() error {
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.3: a request that was made for another endpoint than this one is refused.
 	if req.Request.Destination != destination {
 		return saml.ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, samlcore.UntrustedValue(req.Request.Destination))
 	}
@@ -1116,6 +1176,8 @@ func (req *LogoutRequest) verifySignature() error {
 
 	detached := samlcore.DetachedSignature{RedirectQuery: req.RedirectQuery, Simple: req.SimpleSignature, Message: req.RequestBuffer, RelayState: req.RelayState}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-4.1.5: a request without a signature is refused, unless the UnsignedLogoutPolicy
+	// accepts it.
 	if !detached.Present() && signatureEl == nil {
 		return req.acceptUnsigned()
 	}
@@ -1130,6 +1192,9 @@ func (req *LogoutRequest) verifySignature() error {
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
+	//
+	// ASVS v5.0.0-9.1.2, v5.0.0-9.1.3: a signature is only accepted with an allowed algorithm, and with a key of the
+	// metadata, never one that the message brings.
 	policy, err := req.IDP.signaturePolicy(samlcore.RequestContext(req.HTTPRequest), req.serviceProviderMetadata)
 	if err != nil {
 		return saml.ErrServerError.WithDebugError(err)
@@ -1150,6 +1215,8 @@ func (req *LogoutRequest) verifySignature() error {
 			return fmt.Errorf("invalid request signature: %w", err)
 		}
 
+		// ASVS v5.0.0-9.1.1: only the content that the signature covers is used, so what was read before it was
+		// verified is replaced.
 		if err := req.useVerifiedRequest(verified); err != nil {
 			return err
 		}
@@ -1213,6 +1280,9 @@ func (req *LogoutRequest) useVerifiedRequest(verified *etree.Element) error {
 // An endpoint whose response location is insecure, as described by Config.AllowInsecureServiceProviderEndpoints, is
 // skipped. If no other endpoint remains it returns an error which wraps ErrInsecureEndpoint, so the request is refused
 // before the session is ended or a response is made.
+//
+// ASVS v5.0.0-3.7.2, v5.0.0-12.2.1: the browser is only sent to an endpoint that the metadata of the service provider
+// lists, and which uses TLS, unless it is on a loopback host or AllowInsecureServiceProviderEndpoints is set.
 func (req *LogoutRequest) getSLOEndpoint() error {
 	var insecure error
 
@@ -1295,6 +1365,7 @@ func (req *LogoutRequest) WriteResponse(w http.ResponseWriter, status saml.Statu
 
 	response := req.MakeResponse(status)
 
+	// ASVS v5.0.0-4.1.5: the response is signed on every binding, whatever protection the transport gives it.
 	signingContext, err := req.IDP.exchangeSigningContext(req.HTTPRequest, req.serviceProviderMetadata, exchangeOf(&req.signing))
 	if err != nil {
 		return fmt.Errorf("%w: %w", saml.ErrResponseNotBuilt, err)
@@ -1319,7 +1390,11 @@ func (req *LogoutRequest) WriteResponse(w http.ResponseWriter, status saml.Statu
 
 		req.IDP.traceSent(req.HTTPRequest, saml.HTTPRedirectBinding, traceEntityID(req.serviceProviderMetadata), el, nil)
 
+		// ASVS v5.0.0-14.3.2: the redirect, which has the message in its location, must not be cached.
 		samlcore.SetNoCacheHeaders(w)
+		// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6: every response should have
+		// the HSTS, Content-Security-Policy with frame-ancestors, nosniff and Referrer-Policy headers. The redirect has
+		// none of them, so the application has to add them.
 		http.Redirect(w, req.HTTPRequest, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 		return nil

@@ -94,6 +94,9 @@ func (h *StatusResponseType) element(tag string, xmlSchema bool) *etree.Element 
 
 // newProtocolElement returns the element tag of a message of the protocol, which declares the prefixes of the
 // protocol and of an assertion, and that of XML Schema if xmlSchema is set.
+//
+// ASVS v5.0.0-1.1.2, v5.0.0-1.2.1: data must be encoded for XML as the last step before it is used. The message is
+// built as elements, and etree escapes every text and attribute value when it writes them.
 func newProtocolElement(tag string, xmlSchema bool) *etree.Element {
 	el := etree.NewElement(tag)
 	el.CreateAttr("xmlns:saml", xmlutil.SAMLAssertionNamespace)

@@ -98,6 +98,11 @@ func (sp *Provider) MakeLogoutResponseForBinding(ctx context.Context, binding, l
 //
 // It returns an error that matches ErrRelayStateTooLong for the relayState of a request that CheckRelayState refuses.
 // The relayState of a response is that of the request it answers, and is sent as it is.
+//
+// ASVS v5.0.0-4.1.5: the message is signed on top of TLS, together with the RelayState.
+//
+// DEFAULT MISS ASVS v5.0.0-14.2.1: a URL must not have sensitive data in it, but the query has the NameID of a
+// LogoutRequest, unless EncryptNameID is set.
 func (sp *Provider) RedirectURL(ctx context.Context, message BrowserMessage, relayState string) (*url.URL, error) {
 	m, err := sp.browserMessage(ctx, message, relayState)
 	if err != nil {
@@ -149,6 +154,9 @@ func (sp *Provider) PostSimpleSignForm(ctx context.Context, message BrowserMessa
 
 // browserMessage returns what the bindings need of message, or an error if it is not one that the service provider
 // sends through the browser, or it is a request and CheckRelayState refuses relayState.
+//
+// ASVS v5.0.0-4.2.5: a RelayState that is longer than a receiver has to accept isn't sent with a request, unless
+// AllowLongRelayState is set.
 func (sp *Provider) browserMessage(ctx context.Context, message BrowserMessage, relayState string) (m browserMessage, err error) {
 	switch message := message.(type) {
 	case *saml.AuthnRequest:

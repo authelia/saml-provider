@@ -32,6 +32,9 @@ type IdentityProviderMetadataProvider interface {
 // returns ErrIDPMetadataExpired if the metadata itself has expired or no IDPSSODescriptor is left (SAMLMeta §2.3.2,
 // §2.4.1 and §4.3.1). A validUntil has passed once it is MaxClockSkew ago. With AllowExpiredIDPMetadata the metadata
 // is returned as it is. It must not be changed.
+//
+// ASVS v5.0.0-9.1.3: the metadata is the trusted source of the keys, and those that are no longer valid are left out,
+// unless AllowExpiredIDPMetadata is set.
 func (sp *Provider) CurrentIDPMetadata(ctx context.Context) (*saml.EntityDescriptor, error) {
 	metadata := sp.metadata
 
@@ -103,6 +106,9 @@ func (sp *Provider) noIDPEndpoint(ctx context.Context, service, binding string) 
 // checkIDPEndpoint returns an error that wraps ErrInsecureEndpoint unless location, which a user is sent to, is an
 // absolute https URL, an http URL that is on a loopback host or that AllowInsecureIdentityProviderEndpoints allows, or
 // empty, as it is for a message that is not sent to an endpoint of the metadata.
+//
+// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only a URL with a safe scheme is used, which is https, or http on a loopback host
+// unless AllowInsecureIdentityProviderEndpoints is set.
 func (sp *Provider) checkIDPEndpoint(ctx context.Context, location string) error {
 	if location == "" || samlcore.IsSecureEndpointLocation(location) || sp.Config.GetAllowInsecureIdentityProviderEndpoints(ctx) && samlcore.EndpointScheme(location) == "http" {
 		return nil
@@ -159,6 +165,9 @@ type IdentityProviderMetadataOptions struct {
 	// Verifier verifies the signature on the root element of the metadata, and only the element that the signature
 	// covers is used. Without one a signature is not looked at, so the metadata must come from a source that
 	// authenticates it (SAML2Int SDP-MD02).
+	//
+	// ASVS v5.0.0-9.1.3: the keys come from a source that is trusted by configuration: the signature of the metadata
+	// with a Verifier, and otherwise wherever the application read it.
 	Verifier *saml.MetadataVerifier
 
 	// MaxValidity, when it isn't zero, refuses metadata whose root element has no validUntil, or one that is further
@@ -207,6 +216,8 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 	}
 
 	// This is before the document is read for anything else.
+	//
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD is refused, as is a document that two parsers may read differently.
 	if err := xmlrv.Validate(data); err != nil {
 		return nil, err
 	}
@@ -238,6 +249,9 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 }
 
 // chooseIdentityProvider returns the only one of entities, or the only one with the entity ID if it isn't empty.
+//
+// ASVS v5.0.0-6.8.1: which identity provider is trusted is never left to the order of the metadata, so another one in
+// it can't take its place.
 func chooseIdentityProvider(entities []*saml.EntityDescriptor, entityID string) (*saml.EntityDescriptor, error) {
 	if entityID == "" {
 		switch len(entities) {

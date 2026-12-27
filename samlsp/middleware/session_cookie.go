@@ -50,6 +50,13 @@ type CookieSessionProvider struct {
 //
 // It returns ErrSessionEnded if the identity provider has ended the session since it issued the assertion (SAMLCore
 // §3.7.3.1), and ErrSessionCookieTooLarge if a browser would drop the cookie.
+//
+// ASVS v5.0.0-7.2.4: each login has a new session token.
+//
+// MISS ASVS v5.0.0-7.2.4: the session token that the browser had must also be ended, but its cookie is only
+// overwritten, and a copy of it is accepted until it expires.
+//
+// ASVS v5.0.0-3.3.5: a cookie that is larger than browsers keep is an error.
 func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Request, assertion *samlsp.VerifiedAssertion) error {
 	session, err := c.Codec.New(assertion.Assertion())
 	if err != nil {
@@ -128,6 +135,12 @@ func (c CookieSessionProvider) DeleteSession(w http.ResponseWriter, r *http.Requ
 // an error that matches ErrNoSession if there is no valid session, or if a logout ended it. If there is a cookie that the
 // Codec doesn't accept, the error also wraps that of the Codec. Any other error is one of Revocations, and the request
 // must be refused, as it isn't known whether the session was ended.
+//
+// ASVS v5.0.0-7.2.1: the session token is verified here, in the backend.
+//
+// ASVS v5.0.0-7.4.1: a session that a logout ended is refused, if there are Revocations.
+//
+// ASVS v5.0.0-16.5.3: a failure of Revocations is an error, and not a session.
 func (c CookieSessionProvider) GetSession(r *http.Request) (Session, error) {
 	session, err := c.decodeSession(r)
 	if err != nil {
@@ -169,6 +182,9 @@ func (c CookieSessionProvider) decodeSession(r *http.Request) (Session, error) {
 //
 // The sessions of a principal are those with the Issuer of the request, and with the Format and the value of its NameID.
 // The qualifiers are not compared, as they may be omitted from one and not from the other.
+//
+// ASVS v5.0.0-7.4.1, v5.0.0-7.6.1: the identity provider can end every session of the user here, and no copy of one is
+// accepted afterwards.
 func (c CookieSessionProvider) EndSessions(w http.ResponseWriter, r *http.Request, request *saml.LogoutRequest) error {
 	ended := SAMLSession{Issuer: request.Issuer.Value, NameID: *request.NameID, IssueInstant: request.IssueInstant.Time}
 	for _, index := range request.SessionIndexes {
@@ -191,6 +207,9 @@ func (c CookieSessionProvider) EndSessions(w http.ResponseWriter, r *http.Reques
 
 // EndCurrentSession implements LogoutSessionProvider. It removes the cookie, and if there are Revocations records the
 // logout, so that no copy of the session is accepted.
+//
+// ASVS v5.0.0-7.4.1: the session can't be used any more after a logout, also with a copy of its token, if there are
+// Revocations.
 func (c CookieSessionProvider) EndCurrentSession(w http.ResponseWriter, r *http.Request) (*SAMLSession, error) {
 	session, err := c.decodeSession(r)
 	if err != nil {

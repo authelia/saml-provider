@@ -21,6 +21,8 @@ import (
 // must be verified with a MetadataVerifier first, and the XML that it returns parsed:
 // samlsp.ParseIdentityProviderMetadata does that, chooses the identity provider and refuses metadata that has expired.
 func ParseIdentityProvidersMetadata(data []byte) ([]*EntityDescriptor, error) {
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: an XML parser must be restrictive, and parsers of the same data must agree on
+	// it. A DTD is refused, so there are no entities to resolve, and so is a token that does not survive a round trip.
 	if err := xmlrv.Validate(data); err != nil {
 		return nil, err
 	}
