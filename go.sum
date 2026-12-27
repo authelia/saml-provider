@@ -1,5 +1,5 @@
-authelia.com/provider/jose v0.2.1 h1:qL9ySHYQbxUwxzur0ISuNzzdWoCzhHi8NqCyE2YpxM4=
-authelia.com/provider/jose v0.2.1/go.mod h1:xDYHQF6hQu15fpyl2BoPpOtjiBOoVJSwErjd5Rdqi1g=
+authelia.com/provider/jose v0.3.0 h1:ulst4izHotLqTYJUkucWkKJu2ZUhAExiQVTRry/VhbM=
+authelia.com/provider/jose v0.3.0/go.mod h1:8FAM4l3muTn5pLQvxKQRjeONhf5woKzkp2YZlLxUngs=
 github.com/beevik/etree v1.8.1 h1:MchsAnqPGCGsfQezhwcouHPlAHlcAOqWpyCVZoyWfjU=
 github.com/beevik/etree v1.8.1/go.mod h1:bh4zJxiIr62SOf9pRzN7UUYaEDa9HEKafK25+sLc0Gc=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
