@@ -7,7 +7,7 @@ module authelia.com/provider/saml
 go 1.27.0
 
 require (
-	authelia.com/provider/jose v0.3.0
+	authelia.com/provider/jose v0.4.0
 	github.com/beevik/etree v1.8.1
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/crypto v0.62.0
