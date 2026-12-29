@@ -17,6 +17,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/samlsp"
 )
 
@@ -218,6 +219,10 @@ func (a Attributes) Get(key string) string {
 }
 
 func signJWT(alg jose.SignatureAlgorithm, key crypto.Signer, claims any) (string, error) {
+	if samlcore.IsNilPrivateKey(key) {
+		return "", errNoCookieKey
+	}
+
 	if err := rsakey.Check(key.Public()); err != nil {
 		return "", err
 	}
@@ -231,6 +236,10 @@ func signJWT(alg jose.SignatureAlgorithm, key crypto.Signer, claims any) (string
 }
 
 func verifyJWT(now time.Time, signed string, alg jose.SignatureAlgorithm, key crypto.Signer, audience, issuer string, dest any, claims *jwt.Claims) error {
+	if samlcore.IsNilPrivateKey(key) {
+		return errNoCookieKey
+	}
+
 	if err := rsakey.Check(key.Public()); err != nil {
 		return err
 	}

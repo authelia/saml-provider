@@ -21,7 +21,7 @@ func TestOptionsClockAndMaxIssueDelayReachEveryPart(t *testing.T) {
 
 	middleware, err := New(Options{
 		URL:           mustParseURL("https://sp.example.org/"),
-		Key:           test.JWTKey,
+		SessionKey:    test.JWTKey,
 		IDPMetadata:   test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata,
 		Clock:         saml.FixedClock(now),
 		MaxIssueDelay: 10 * time.Minute,

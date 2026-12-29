@@ -28,6 +28,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/rsakey"
 	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/internal/sigverify"
 	"authelia.com/provider/saml/internal/timeutil"
@@ -1262,6 +1263,35 @@ func (sp *Provider) encryptionPolicy(ctx context.Context) (*samlcore.EncryptionP
 	policy.KeyWraps = nil
 
 	return policy, nil
+}
+
+// CheckSigningKey returns an error unless the service provider can sign with Key and Certificate: both are set, the key
+// is that of the certificate, it is an RSA or ECDSA key, or any key that SignatureMethod is for, an RSA key is no
+// longer than MaximumRSAKeySize, and none of Intermediates is nil. The validity period of the certificate is not
+// checked. A service provider may have none of Key, Certificate and SignatureMethod, and then signs nothing.
+//
+// A service provider with a key that is not valid can't start a login, unless SendUnsignedAuthnRequests is set, or a
+// logout, and serves no signed metadata. With the key of another certificate it can, but the identity provider refuses what
+// it signs. An application should call this when it is configured.
+func (sp *Provider) CheckSigningKey(ctx context.Context) error {
+	if samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx)) && sp.Config.GetCertificate(ctx) == nil && sp.Config.GetSignatureMethod(ctx) == "" {
+		return nil
+	}
+
+	if _, err := sp.defaultSigningContext(ctx); err != nil {
+		return err
+	}
+
+	if err := rsakey.Check(sp.Config.GetKey(ctx).Public()); err != nil {
+		return fmt.Errorf("samlsp.Config.Key cannot sign: %w", err)
+	}
+
+	certified, ok := sp.Config.GetCertificate(ctx).PublicKey.(interface{ Equal(crypto.PublicKey) bool })
+	if !ok || !certified.Equal(sp.Config.GetKey(ctx).Public()) {
+		return errors.New("samlsp.Config.Key is not the private key of samlsp.Config.Certificate")
+	}
+
+	return nil
 }
 
 // CheckEncryptionKeys returns an error unless EncryptionCertificate, EncryptionKey and DecryptionKeys are valid: each

@@ -8,7 +8,9 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rsa"
+	"crypto/x509"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +18,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/testcert"
 )
 
 func TestGetSigningContextRefusesNilKeys(t *testing.T) {
@@ -48,6 +51,42 @@ func TestGetSigningContextRefusesNilKeys(t *testing.T) {
 				assert.ErrorContains(t, sp.SignAuthnRequest(context.Background(), &saml.AuthnRequest{ID: "id-1", Version: "2.0"}), tc.expected)
 				assert.ErrorContains(t, sp.SignLogoutRequest(context.Background(), &saml.LogoutRequest{ID: "id-1", Version: "2.0"}), tc.expected)
 			})
+		})
+	}
+}
+
+func TestCheckSigningKey(t *testing.T) {
+	test := NewServiceProviderTest(t)
+	otherKey := testcert.RSA(t)
+	longKey := testcert.RSAPublicKeyOfSize(saml.MaximumRSAKeySize + 1)
+	ecdsaKey, _ := newECDSATestKey(t, elliptic.P256())
+
+	testCases := []struct {
+		name     string
+		have     Config
+		expected string
+	}{
+		{name: "None"},
+		{name: "Pair", have: Config{Key: test.Key, Certificate: test.Certificate}},
+		{name: "WithoutAKey", have: Config{Certificate: test.Certificate}, expected: "samlsp.Config.Key is not set"},
+		{name: "TypedNilKey", have: Config{Key: (*rsa.PrivateKey)(nil), Certificate: test.Certificate}, expected: "samlsp.Config.Key is not set"},
+		{name: "OnlyASignatureMethod", have: Config{SignatureMethod: dsig.RSASHA256SignatureMethod}, expected: "samlsp.Config.Key is not set"},
+		{name: "WithoutACertificate", have: Config{Key: test.Key}, expected: "samlsp.Config.Certificate is not set"},
+		{name: "KeyOfAnotherCertificate", have: Config{Key: otherKey, Certificate: test.Certificate}, expected: "samlsp.Config.Key is not the private key of samlsp.Config.Certificate"},
+		{name: "RSAKeyThatIsTooLong", have: Config{Key: &rsa.PrivateKey{PublicKey: *longKey}, Certificate: testcert.NewFor(t, longKey, otherKey)}, expected: "the RSA key is 16385-bit, longer than the maximum of 16384 bits"},
+		{name: "KeyOfAnotherType", have: Config{Key: ecdsaKey, Certificate: test.Certificate}, expected: "samlsp.Config.Key is not the private key of samlsp.Config.Certificate"},
+		{name: "NilIntermediate", have: Config{Key: test.Key, Certificate: test.Certificate, Intermediates: []*x509.Certificate{nil}}, expected: "samlsp.Config.Intermediates[0] is nil"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (&Provider{Store: &Store{}, Config: &tc.have}).CheckSigningKey(t.Context())
+			if tc.expected != "" {
+				require.ErrorContains(t, err, tc.expected)
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }
