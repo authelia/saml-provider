@@ -270,7 +270,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128CBC, false, false)
 		require.False(t, hasSignature(t, body, "./Signature"))
 
-		assertion, err := spParseArtifactResponse(t.Context(), &test.SP, artifactResponseFor(t, test, body, true), []string{"id-request"}, "id-resolve", testNow(), spConfig(&test.SP).AcsURL)
+		assertion, err := spParseArtifactResponse(t.Context(), &test.SP, artifactResponseFor(t, test, body, true), []string{"id-request"}, "id-resolve", testNow())
 		require.NoError(t, privateError(err))
 		assert.Equal(t, "alice@example.com", assertion.Subject.NameID.Value)
 		assert.NotZero(t, key.decryptions)
@@ -279,7 +279,7 @@ func TestSPDecryptsCBCInUnsignedResponseOfSignedArtifactResponse(t *testing.T) {
 	t.Run("Unsigned", func(t *testing.T) {
 		test, key, body := decryptionPolicyResponse(t, saml.SignAssertion, aes128CBC, false, false)
 
-		_, err := spParseArtifactResponse(t.Context(), &test.SP, artifactResponseFor(t, test, body, false), []string{"id-request"}, "id-resolve", testNow(), spConfig(&test.SP).AcsURL)
+		_, err := spParseArtifactResponse(t.Context(), &test.SP, artifactResponseFor(t, test, body, false), []string{"id-request"}, "id-resolve", testNow())
 		require.Error(t, err)
 		assert.ErrorContains(t, privateError(err), "not covered by a verified signature")
 		assert.Equal(t, 0, key.decryptions)

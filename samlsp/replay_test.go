@@ -45,10 +45,10 @@ func TestSPRefusesAssertionReplayedAcrossBindings(t *testing.T) {
 	resolved := w.Body.Bytes()
 	message := assertResolvedArtifactResponse(t, w, resolveID, id)
 
-	_, err := sp.ParseXMLArtifactResponse(context.Background(), resolved, []string{id}, resolveID, spConfig(sp).AcsURL)
+	_, err := sp.ParseXMLArtifactResponse(context.Background(), resolved, []string{id}, resolveID)
 	require.NoError(t, err)
 
-	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), resolved, []string{id}, resolveID, spConfig(sp).AcsURL)
+	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), resolved, []string{id}, resolveID)
 	assertReplayed(t, assertion.Assertion(), err)
 
 	message.CreateAttr("xmlns:samlp", "urn:oasis:names:tc:SAML:2.0:protocol")

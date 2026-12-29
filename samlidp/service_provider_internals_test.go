@@ -7,7 +7,6 @@ package samlidp
 import (
 	"context"
 	"crypto/x509"
-	"net/url"
 	"time"
 
 	"github.com/beevik/etree"
@@ -27,8 +26,8 @@ func spIDPSigningCerts(ctx context.Context, sp *samlsp.Provider) ([]*x509.Certif
 	return sphook.Of(sp).IDPSigningCerts(ctx)
 }
 
-func spParseArtifactResponse(ctx context.Context, sp *samlsp.Provider, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time, currentURL url.URL) (*saml.Assertion, error) {
-	return sphook.Of(sp).ParseArtifactResponse(ctx, artifactResponseEl, possibleRequestIDs, artifactRequestID, now, currentURL)
+func spParseArtifactResponse(ctx context.Context, sp *samlsp.Provider, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time) (*saml.Assertion, error) {
+	return sphook.Of(sp).ParseArtifactResponse(ctx, artifactResponseEl, possibleRequestIDs, artifactRequestID, now)
 }
 
 func spPostSOAP(ctx context.Context, sp *samlsp.Provider, location string, envelope *etree.Element, kind *saml.StatusError) ([]byte, error) {

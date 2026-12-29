@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -192,6 +193,62 @@ func TestArtifactResolutionDefaultClientOnlyConnectsToPublicAddresses(t *testing
 	_, err := sp.ParseResponse(req, nil)
 	require.ErrorIs(t, privateError(err), publicnet.ErrNotPublic)
 	assert.Zero(t, hits.Load())
+}
+
+func TestSPRefusesAResolvedResponseForAnotherDestination(t *testing.T) {
+	const location = "https://idp.example.com/artifact"
+
+	testCases := []struct {
+		name     string
+		have     func(response *etree.Element)
+		signed   bool
+		expected bool
+	}{
+		{name: "AcsURL", have: func(*etree.Element) {}, expected: true},
+		{name: "AcsURLSigned", have: func(*etree.Element) {}, signed: true, expected: true},
+		{name: "Missing", have: func(response *etree.Element) { response.RemoveAttr("Destination") }, expected: true},
+		{name: "MissingSigned", have: func(response *etree.Element) { response.RemoveAttr("Destination") }, signed: true},
+		{name: "ResolutionEndpoint", have: func(response *etree.Element) { response.CreateAttr("Destination", location) }},
+		{name: "ResolutionEndpointSigned", have: func(response *etree.Element) { response.CreateAttr("Destination", location) }, signed: true},
+		{name: "Another", have: func(response *etree.Element) { response.CreateAttr("Destination", "https://other.example.com/acs") }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := newLoginResponseTest(t)
+
+			response := test.unsignedResponse(t, loginRequestID, test.sign(t, test.assertion(t, "id-assertion", loginRequestID)))
+			tc.have(response)
+
+			if tc.signed {
+				response = test.sign(t, response)
+			}
+
+			spStore(test.sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []saml.IndexedEndpoint{{Binding: saml.SOAPBinding, Location: location}}
+			spConfig(test.sp).HTTPClient = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				resolve := etree.NewDocument()
+				if _, err := resolve.ReadFrom(r.Body); err != nil {
+					return nil, err
+				}
+
+				message := test.artifactResponse(t, response)
+				message.CreateAttr("InResponseTo", resolve.FindElement("//ArtifactResolve").SelectAttrValue("ID", ""))
+
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(soapEnvelopeOf(t, message)))}, nil
+			})}
+
+			assertion, err := resolveArtifact(t, test.sp, artifactFor(spStore(test.sp).IDPMetadata, 0, 1), loginRequestID)
+			if tc.expected {
+				require.NoError(t, privateError(err))
+				assert.NotNil(t, assertion)
+
+				return
+			}
+
+			require.ErrorIs(t, err, saml.ErrDestinationMismatch)
+			assert.Nil(t, assertion)
+		})
+	}
 }
 
 type recordingTransport struct {
