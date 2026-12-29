@@ -542,7 +542,9 @@ func (r *loginResponseTest) parseSimpleSigned(t *testing.T, response *etree.Elem
 	signature, err := samlcore.SignSimple(r.signature, "SAMLResponse", message, "")
 	require.NoError(t, err)
 
-	return r.sp.parseXMLResponse(context.Background(), message, samlcore.DetachedSignature{Simple: signature, Message: message}, []string{loginRequestID}, spConfig(r.sp).AcsURL)
+	verified, err := r.sp.parseXMLResponse(context.Background(), message, samlcore.DetachedSignature{Simple: signature, Message: message}, []string{loginRequestID}, spConfig(r.sp).AcsURL)
+
+	return verified.Assertion(), err
 }
 
 func (r *loginResponseTest) parseLogout(t *testing.T, logoutResponse *etree.Element) error {

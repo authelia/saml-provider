@@ -758,13 +758,13 @@ func (sp *Provider) ParseResponse(req *http.Request, possibleRequestIDs []string
 	}
 
 	if artifactID != "" {
-		return verifiedAssertion(sp.handleArtifactRequest(req.Context(), artifactID, possibleRequestIDs))
+		return sp.handleArtifactRequest(req.Context(), artifactID, possibleRequestIDs)
 	}
 
-	return verifiedAssertion(sp.parseResponseHTTP(req, possibleRequestIDs))
+	return sp.parseResponseHTTP(req, possibleRequestIDs)
 }
 
-func (sp *Provider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*saml.Assertion, error) {
+func (sp *Provider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*VerifiedAssertion, error) {
 	retErr := &InvalidResponseError{Now: sp.now(ctx)}
 
 	// The copy of the service provider that is made next has the store for assertions as its ReplayStore.
@@ -807,7 +807,7 @@ func (sp *Provider) handleArtifactRequest(ctx context.Context, artifactID string
 	return assertion, nil
 }
 
-func (sp *Provider) parseResponseHTTP(req *http.Request, possibleRequestIDs []string) (*saml.Assertion, error) {
+func (sp *Provider) parseResponseHTTP(req *http.Request, possibleRequestIDs []string) (*VerifiedAssertion, error) {
 	ctx := req.Context()
 
 	retErr := &InvalidResponseError{
@@ -846,10 +846,10 @@ func (sp *Provider) parseResponseHTTP(req *http.Request, possibleRequestIDs []st
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
 // ErrReplayed, as Store.ReplayStore describes. The store is given ctx.
 func (sp *Provider) ParseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string) (*VerifiedAssertion, error) {
-	return verifiedAssertion(sp.parseXMLArtifactResponse(ctx, soapResponseXML, possibleRequestIDs, artifactRequestID))
+	return sp.parseXMLArtifactResponse(ctx, soapResponseXML, possibleRequestIDs, artifactRequestID)
 }
 
-func (sp *Provider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string) (*saml.Assertion, error) {
+func (sp *Provider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string) (*VerifiedAssertion, error) {
 	now := sp.now(ctx)
 	retErr := &InvalidResponseError{
 		Response: string(soapResponseXML),
@@ -865,7 +865,7 @@ func (sp *Provider) parseXMLArtifactResponse(ctx context.Context, soapResponseXM
 	return sp.parseArtifactResponse(ctx, artifactResponseEl, possibleRequestIDs, artifactRequestID, now)
 }
 
-func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time) (*saml.Assertion, error) {
+func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time) (*VerifiedAssertion, error) {
 	retErr := &InvalidResponseError{
 		Now:      now,
 		Response: samlcore.ElementToString(artifactResponseEl),
@@ -974,11 +974,11 @@ func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseE
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
 // ErrReplayed, as Store.ReplayStore describes. The store is given ctx.
 func (sp *Provider) ParseXMLResponse(ctx context.Context, decodedResponseXML []byte, possibleRequestIDs []string, currentURL url.URL) (*VerifiedAssertion, error) {
-	return verifiedAssertion(sp.parseXMLResponse(ctx, decodedResponseXML, samlcore.DetachedSignature{}, possibleRequestIDs, currentURL))
+	return sp.parseXMLResponse(ctx, decodedResponseXML, samlcore.DetachedSignature{}, possibleRequestIDs, currentURL)
 }
 
 // parseXMLResponse is ParseXMLResponse for a response that detached is the signature of, if it is present.
-func (sp *Provider) parseXMLResponse(ctx context.Context, decodedResponseXML []byte, detached samlcore.DetachedSignature, possibleRequestIDs []string, currentURL url.URL) (*saml.Assertion, error) {
+func (sp *Provider) parseXMLResponse(ctx context.Context, decodedResponseXML []byte, detached samlcore.DetachedSignature, possibleRequestIDs []string, currentURL url.URL) (*VerifiedAssertion, error) {
 	now := sp.now(ctx)
 
 	var err error
@@ -1053,7 +1053,7 @@ const (
 // signature and those of its assertions are verified on (see receivedChildren), and is otherwise responseEl.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
-func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*saml.Assertion, error) {
+func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*VerifiedAssertion, error) {
 	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
 		return nil, responseFailure(saml.ErrServerError, err)
@@ -1219,7 +1219,7 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 		return nil, replayFailure(err)
 	}
 
-	return assertion, nil
+	return &VerifiedAssertion{assertion: assertion, inResponseTo: response.InResponseTo}, nil
 }
 
 // receivedURL returns the URL that a response was received at: the path and the query of currentURL, at the scheme and

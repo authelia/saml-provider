@@ -12,7 +12,7 @@ import (
 
 // NewAssertion returns assertion as a [saml.VerifiedAssertion], although nothing verified it. It is for a test of code
 // that takes one, such as a session provider, and must not be used otherwise: a samlsp.VerifiedAssertion is what says
-// that a service provider accepted the assertion.
+// that a service provider accepted the assertion. Its InResponseTo is that of the first bearer confirmation that has one.
 func NewAssertion(assertion *saml.Assertion) *samlsp.VerifiedAssertion {
 	return testhook.VerifiedAssertion(assertion).(*samlsp.VerifiedAssertion)
 }

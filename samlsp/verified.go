@@ -6,8 +6,12 @@ package samlsp
 
 import (
 	"context"
+	"time"
+
+	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/internal/sphook"
 	"authelia.com/provider/saml/internal/testhook"
 )
@@ -21,7 +25,8 @@ import (
 // message. The zero value has no assertion. A test makes one with the NewAssertion function of package
 // testsaml/verified.
 type VerifiedAssertion struct {
-	assertion *saml.Assertion
+	assertion    *saml.Assertion
+	inResponseTo string
 }
 
 // Assertion returns the assertion, which is nil for the zero value and for nil. It must not be changed.
@@ -33,29 +38,52 @@ func (v *VerifiedAssertion) Assertion() *saml.Assertion {
 	return v.assertion
 }
 
-// verifiedAssertion returns assertion as one that was verified, for the functions that return an accepted assertion,
-// and nil with the error if there is one.
-func verifiedAssertion(assertion *saml.Assertion, err error) (*VerifiedAssertion, error) {
-	if err != nil || assertion == nil {
-		return nil, err
+// InResponseTo returns the ID of the request that the response with the assertion answered, which is one of those that it
+// was parsed for, or whatever Config.ValidateRequestID accepted. It is empty for a response that no request asked for, and
+// for the zero value and nil. The application can use it to find what it stored for the login.
+func (v *VerifiedAssertion) InResponseTo() string {
+	if v == nil {
+		return ""
 	}
 
-	return &VerifiedAssertion{assertion: assertion}, nil
+	return v.inResponseTo
+}
+
+// bearerInResponseTo returns the InResponseTo of the first bearer confirmation of the assertion that has one.
+func bearerInResponseTo(assertion *saml.Assertion) string {
+	if assertion == nil || assertion.Subject == nil {
+		return ""
+	}
+
+	for _, confirmation := range assertion.Subject.SubjectConfirmations {
+		if data := confirmation.SubjectConfirmationData; confirmation.Method == samlcore.BearerSubjectConfirmationMethod && data != nil && data.InResponseTo != "" {
+			return data.InResponseTo
+		}
+	}
+
+	return ""
 }
 
 func init() {
 	testhook.VerifiedAssertion = func(assertion any) any {
-		return &VerifiedAssertion{assertion: assertion.(*saml.Assertion)}
+		verified := &VerifiedAssertion{assertion: assertion.(*saml.Assertion)}
+		verified.inResponseTo = bearerInResponseTo(verified.assertion)
+
+		return verified
 	}
 
 	sphook.Of = func(provider any) sphook.API {
 		sp := provider.(*Provider)
 
 		return sphook.API{
-			ValidateSignature:     sp.validateSignature,
-			IDPSigningCerts:       sp.getIDPSigningCerts,
-			ParseArtifactResponse: sp.parseArtifactResponse,
-			PostSOAP:              sp.postSOAP,
+			ValidateSignature: sp.validateSignature,
+			IDPSigningCerts:   sp.getIDPSigningCerts,
+			ParseArtifactResponse: func(ctx context.Context, el *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time) (*saml.Assertion, error) {
+				verified, err := sp.parseArtifactResponse(ctx, el, possibleRequestIDs, artifactRequestID, now)
+
+				return verified.Assertion(), err
+			},
+			PostSOAP: sp.postSOAP,
 			CheckReplay: func(ctx context.Context, assertion *saml.Assertion) error {
 				return sp.checkReplay(ctx, assertion)
 			},

@@ -239,7 +239,8 @@
 // # Verified assertions
 //
 // [Provider.ParseResponse], ParseXMLResponse and ParseXMLArtifactResponse return a [VerifiedAssertion], which only they
-// can make, and whose Assertion method returns the [saml.Assertion]. What must only be done for an assertion that was
+// can make, and whose Assertion method returns the [saml.Assertion]. Its InResponseTo method returns the ID of the request
+// that was answered, which is empty for a login that the IdP started. What must only be done for an assertion that was
 // accepted takes one: samlsp/middleware creates a session from a VerifiedAssertion, so it can't be given an assertion
 // that an application only read from a message. The package testsaml/verified makes one for the test of such code.
 //
