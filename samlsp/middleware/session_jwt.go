@@ -5,6 +5,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/samlsp"
 )
 
 // JWTSessionCodec implements SessionCoded to encode and decode Sessions from
@@ -25,6 +27,12 @@ type JWTSessionCodec struct {
 	Audience      string
 	Issuer        string
 	Key           crypto.Signer
+
+	// ServiceProvider is the service provider that the sessions are for. A session is only accepted for the service provider
+	// that it was made for, by its entity ID, and while the identity provider that logged the user in is still that of the
+	// service provider. Neither is checked if it is nil, and any service provider with the same Key, Audience and Issuer
+	// then accepts the sessions of the others.
+	ServiceProvider *samlsp.Provider
 
 	// MaxAge is how long a session lasts, unless the identity provider ends it sooner. See IgnoreSessionNotOnOrAfter.
 	MaxAge time.Duration
@@ -43,7 +51,7 @@ type JWTSessionCodec struct {
 // AuthnStatements if that is sooner (SAMLProf §4.1.4.3). The error if that has passed matches ErrSessionExpired.
 //
 // The returned Session is a JWTSessionClaims.
-func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
+func (c JWTSessionCodec) New(ctx context.Context, assertion *saml.Assertion) (Session, error) {
 	now := clockTime(c.Clock)
 
 	expires := now.Add(c.MaxAge)
@@ -62,6 +70,11 @@ func (c JWTSessionCodec) New(assertion *saml.Assertion) (Session, error) {
 		IssuedAt:    jwt.NewNumericDate(now),
 		Expiry:      jwt.NewNumericDate(expires),
 		NotBefore:   jwt.NewNumericDate(now)}
+
+	if c.ServiceProvider != nil {
+		claims.ServiceProvider = serviceProviderID(ctx, c.ServiceProvider)
+		claims.IdentityProvider = assertion.Issuer.Value
+	}
 
 	if sub := assertion.Subject; sub != nil {
 		if nameID := sub.NameID; nameID != nil {
@@ -120,7 +133,7 @@ func (c JWTSessionCodec) Encode(s Session) (string, error) {
 
 // Decode parses the serialized session that may have been returned by Encode
 // and returns a Session. The error for one that has expired matches ErrSessionExpired.
-func (c JWTSessionCodec) Decode(signed string) (Session, error) {
+func (c JWTSessionCodec) Decode(ctx context.Context, signed string) (Session, error) {
 	claims := JWTSessionClaims{}
 
 	err := verifyJWT(clockTime(c.Clock), signed, c.SigningMethod, c.Key, c.Audience, c.Issuer, &claims, &claims.Claims)
@@ -134,6 +147,17 @@ func (c JWTSessionCodec) Decode(signed string) (Session, error) {
 
 	if !claims.SAMLSession {
 		return nil, errors.New("expected saml-session")
+	}
+
+	if c.ServiceProvider != nil {
+		identityProvider, err := identityProviderID(ctx, c.ServiceProvider)
+		if err != nil {
+			return nil, err
+		}
+
+		if claims.ServiceProvider != serviceProviderID(ctx, c.ServiceProvider) || claims.IdentityProvider != identityProvider {
+			return nil, errSessionOfAnotherProvider
+		}
 	}
 
 	// New gives every session with a subject its SAML details. A logout can't end one without them, such as one from
@@ -160,6 +184,11 @@ type JWTSessionClaims struct {
 	jwt.Claims
 	Attributes  Attributes `json:"attr"`
 	SAMLSession bool       `json:"saml-session"`
+
+	// ServiceProvider and IdentityProvider are the entity IDs of the service provider that the session is for, and of the
+	// identity provider that logged the user in.
+	ServiceProvider  string `json:"sp,omitempty"`
+	IdentityProvider string `json:"idp,omitempty"`
 
 	// SAML is what the identity provider knows the session by, or nil if the assertion had no NameID.
 	SAML *SAMLSession `json:"saml,omitempty"`

@@ -58,6 +58,12 @@
 // A session lasts for an hour, or until the SessionNotOnOrAfter of the assertion if that is sooner, as SAMLProf §4.1.4.3
 // recommends. An assertion for which that has passed is refused. [Options].IgnoreSessionNotOnOrAfter ignores it.
 //
+// A session is only accepted for the service provider that it was made for, and while the identity provider that logged the
+// user in is that of the service provider. A login that is in progress is likewise only finished by the service provider
+// that started it, at the same endpoint. Service providers can therefore share a key and a URL, if each has an
+// entity ID and an [Options.CookieName] of its own. A session is only accepted once the metadata of the identity provider
+// has been loaded, but also after it has expired.
+//
 // Browsers send the session cookie only to the host of [Options.URL], and not to its subdomains, unless
 // [Options.CookieDomain] shares it with the hosts of a domain, each of which can then use the sessions.
 //

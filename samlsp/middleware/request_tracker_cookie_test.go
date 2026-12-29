@@ -112,7 +112,10 @@ func newIndexMismatchRequest(t *testing.T) (CookieRequestTracker, *http.Request)
 	test := NewMiddlewareTest(t)
 	tracker := test.Middleware.RequestTracker.(CookieRequestTracker)
 
-	token, err := tracker.Codec.Encode(TrackedRequest{Index: "theirs", SAMLRequestID: "id-1", URI: "/"})
+	tracked, err := tracker.bound(t.Context(), TrackedRequest{Index: "theirs", SAMLRequestID: "id-1", URI: "/"})
+	require.NoError(t, err)
+
+	token, err := tracker.Codec.Encode(tracked)
 	require.NoError(t, err)
 
 	req := httptest.NewRequest(http.MethodPost, "https://15661444.ngrok.io/saml2/acs", nil)

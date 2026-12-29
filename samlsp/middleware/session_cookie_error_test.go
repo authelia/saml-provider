@@ -5,6 +5,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -146,7 +147,7 @@ func TestMiddlewareDoesNotRedirectWithASessionThatABrowserDrops(t *testing.T) {
 
 type failingSessionCodec struct{ SessionCodec }
 
-func (failingSessionCodec) Decode(string) (Session, error) { return nil, errTestCodec }
+func (failingSessionCodec) Decode(context.Context, string) (Session, error) { return nil, errTestCodec }
 
 type sizedSessionCodec struct {
 	SessionCodec
@@ -155,7 +156,9 @@ type sizedSessionCodec struct {
 	suffix string
 }
 
-func (sizedSessionCodec) New(*saml.Assertion) (Session, error) { return struct{}{}, nil }
+func (sizedSessionCodec) New(context.Context, *saml.Assertion) (Session, error) {
+	return struct{}{}, nil
+}
 
 func (c sizedSessionCodec) Encode(Session) (string, error) {
 	return strings.Repeat("a", c.size) + c.suffix, nil

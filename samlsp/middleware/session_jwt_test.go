@@ -18,7 +18,7 @@ import (
 func TestJWTSessionCodecRoundTrip(t *testing.T) {
 	codec := newTestSessionCodec(t)
 
-	session, err := codec.Decode(encodeTestSession(t, codec))
+	session, err := codec.Decode(t.Context(), encodeTestSession(t, codec))
 	require.NoError(t, err)
 	assert.Equal(t, "alice", session.(JWTSessionClaims).Subject)
 }
@@ -77,7 +77,7 @@ func TestJWTSessionCodecDecodeRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			codec := newTestSessionCodec(t)
 
-			_, err := codec.Decode(tc.have(t, codec))
+			_, err := codec.Decode(t.Context(), tc.have(t, codec))
 			assert.EqualError(t, err, tc.expected)
 		})
 	}
@@ -89,11 +89,14 @@ func newTestSessionCodec(t *testing.T) JWTSessionCodec {
 	return DefaultSessionCodec(Options{
 		URL: mustParseURL("https://15661444.ngrok.io/"),
 		Key: test.JWTKey,
-	})
+	}, nil)
 }
 
 func encodeTestSession(t *testing.T, codec JWTSessionCodec) string {
-	session, err := codec.New(&saml.Assertion{Subject: &saml.Subject{NameID: &saml.NameID{Value: "alice"}}})
+	session, err := codec.New(t.Context(), &saml.Assertion{
+		Issuer:  saml.Issuer{Value: "https://idp.testshib.org/idp/shibboleth"},
+		Subject: &saml.Subject{NameID: &saml.NameID{Value: "alice"}},
+	})
 	require.NoError(t, err)
 	token, err := codec.Encode(session)
 	require.NoError(t, err)

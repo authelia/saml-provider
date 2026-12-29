@@ -27,7 +27,7 @@ func TestCookieSameSite(t *testing.T) {
 		Codec: DefaultSessionCodec(Options{
 			Clock: testClock{},
 			Key:   NewMiddlewareTest(t).JWTKey,
-		}),
+		}, nil),
 	}
 
 	getSessionCookie := func(tb testing.TB) *http.Cookie {
@@ -140,7 +140,7 @@ func TestCookieSessionProviderDeleteSession(t *testing.T) {
 		Codec: DefaultSessionCodec(Options{
 			Clock: testClock{},
 			Key:   NewMiddlewareTest(t).JWTKey,
-		}),
+		}, nil),
 	}
 
 	t.Run("ExpiresTheCookie", func(t *testing.T) {

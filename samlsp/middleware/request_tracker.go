@@ -33,11 +33,19 @@ type RequestTracker interface {
 	GetTrackedRequest(r *http.Request, index string) (*TrackedRequest, error)
 }
 
-// TrackedRequest holds the data we store for each pending request.
+// TrackedRequest holds the data we store for each pending request. A TrackedRequestCodec must keep all of it.
 type TrackedRequest struct {
 	Index         string `json:"-"`
 	SAMLRequestID string `json:"id"`
 	URI           string `json:"uri"`
+
+	// ServiceProvider and IdentityProvider are the entity IDs of the service provider that sent the request, and of the
+	// identity provider that it was sent to. ResponseURL is the endpoint that the response is sent to. Only a request for
+	// which they are those of the service provider now is a tracked one, so that a login which one service provider started
+	// is not finished at another with the same key.
+	ServiceProvider  string `json:"sp"`
+	IdentityProvider string `json:"idp"`
+	ResponseURL      string `json:"rsp"`
 }
 
 // TrackedRequestCodec handles encoding and decoding of a TrackedRequest.

@@ -215,8 +215,8 @@ func endpointURL(opts Options, path, defaultPath string) url.URL {
 }
 
 // DefaultSessionCodec returns the default SessionCodec for the provided options,
-// a JWTSessionCodec configured to issue signed tokens.
-func DefaultSessionCodec(opts Options) JWTSessionCodec {
+// a JWTSessionCodec configured to issue signed tokens for serviceProvider.
+func DefaultSessionCodec(opts Options, serviceProvider *samlsp.Provider) JWTSessionCodec {
 	return JWTSessionCodec{
 		SigningMethod: getDefaultSigningMethod(cookieKey(opts)),
 		Audience:      opts.URL.String(),
@@ -225,13 +225,14 @@ func DefaultSessionCodec(opts Options) JWTSessionCodec {
 		Key:           cookieKey(opts),
 		Clock:         opts.Clock,
 
+		ServiceProvider:           serviceProvider,
 		IgnoreSessionNotOnOrAfter: opts.IgnoreSessionNotOnOrAfter,
 	}
 }
 
 // DefaultSessionProvider returns the default SessionProvider for the provided options,
-// a CookieSessionProvider configured to store sessions in a cookie.
-func DefaultSessionProvider(opts Options) CookieSessionProvider {
+// a CookieSessionProvider configured to store the sessions of serviceProvider in a cookie.
+func DefaultSessionProvider(opts Options, serviceProvider *samlsp.Provider) CookieSessionProvider {
 	cookieName := opts.CookieName
 	if cookieName == "" {
 		cookieName = defaultSessionCookieName
@@ -251,7 +252,7 @@ func DefaultSessionProvider(opts Options) CookieSessionProvider {
 		HTTPOnly:        true,
 		Secure:          opts.URL.Scheme == "https",
 		SameSite:        opts.CookieSameSite,
-		Codec:           DefaultSessionCodec(opts),
+		Codec:           DefaultSessionCodec(opts, serviceProvider),
 		Revocations:     revocations,
 		MaxAssertionAge: maxAssertionAge(opts),
 		Clock:           opts.Clock,
@@ -406,7 +407,6 @@ func New(opts Options) (*Middleware, error) {
 		Binding:          "",
 		ResponseBinding:  saml.HTTPPostBinding,
 		OnError:          DefaultOnError,
-		Session:          DefaultSessionProvider(opts),
 		AssertionHandler: DefaultAssertionHandler(opts),
 
 		LogoutRedirectURI: opts.LogoutRedirectURI,
@@ -425,6 +425,8 @@ func New(opts Options) (*Middleware, error) {
 	if strings.Contains(acsPath+sloPath, ";") {
 		return nil, fmt.Errorf("saml: the paths of the AssertionConsumerService and the SingleLogoutService must not have a semicolon: %q and %q", acsPath, sloPath)
 	}
+
+	m.Session = DefaultSessionProvider(opts, &m.ServiceProvider)
 
 	m.RequestTracker = DefaultRequestTracker(opts, &m.ServiceProvider)
 

@@ -45,7 +45,7 @@ func TestJWTSessionCodecSessionNotOnOrAfter(t *testing.T) {
 				assertion.AuthnStatements = append(assertion.AuthnStatements, saml.AuthnStatement{SessionNotOnOrAfter: &saml.RelaxedTime{Time: now.Add(end)}})
 			}
 
-			session, err := codec.New(assertion)
+			session, err := codec.New(t.Context(), assertion)
 			if tc.err != nil {
 				require.ErrorIs(t, err, tc.err)
 

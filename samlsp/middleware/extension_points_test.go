@@ -168,12 +168,12 @@ func TestSessionKeySignsTheCookiesAndNothingElse(t *testing.T) {
 			withSAMLKey := opts
 			opts.SessionKey = tc.have
 
-			claims, err := DefaultSessionCodec(opts).New(&saml.Assertion{})
+			claims, err := DefaultSessionCodec(opts, nil).New(t.Context(), &saml.Assertion{})
 			require.NoError(t, err)
-			session, err := DefaultSessionCodec(opts).Encode(claims)
+			session, err := DefaultSessionCodec(opts, nil).Encode(claims)
 			require.NoError(t, err)
-			assert.NoError(t, decodeSession(opts, session))
-			assert.Error(t, decodeSession(withSAMLKey, session))
+			assert.NoError(t, decodeSession(t, opts, session))
+			assert.Error(t, decodeSession(t, withSAMLKey, session))
 
 			tracked, err := DefaultTrackedRequestCodec(opts).Encode(TrackedRequest{Index: "index"})
 			require.NoError(t, err)
@@ -182,10 +182,10 @@ func TestSessionKeySignsTheCookiesAndNothingElse(t *testing.T) {
 			_, err = DefaultTrackedRequestCodec(withSAMLKey).Decode(tracked)
 			assert.Error(t, err)
 
-			forged, err := DefaultSessionCodec(withSAMLKey).Encode(claims)
+			forged, err := DefaultSessionCodec(withSAMLKey, nil).Encode(claims)
 			require.NoError(t, err)
-			assert.NoError(t, decodeSession(withSAMLKey, forged))
-			assert.Error(t, decodeSession(opts, forged))
+			assert.NoError(t, decodeSession(t, withSAMLKey, forged))
+			assert.Error(t, decodeSession(t, opts, forged))
 
 			m, err := New(opts)
 			require.NoError(t, err)
@@ -236,8 +236,8 @@ func TestOptionsRequestAcsByIndex(t *testing.T) {
 	assert.Equal(t, "2", request.AssertionConsumerServiceIndex)
 }
 
-func decodeSession(opts Options, signed string) error {
-	_, err := DefaultSessionCodec(opts).Decode(signed)
+func decodeSession(t *testing.T, opts Options, signed string) error {
+	_, err := DefaultSessionCodec(opts, nil).Decode(t.Context(), signed)
 
 	return err
 }
