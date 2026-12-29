@@ -801,6 +801,7 @@ func TestSPSingleSignOnDoesNotUseTheAttributeAuthority(t *testing.T) {
 			NotOnOrAfter: saml.RelaxedTime{Time: testNow().Add(time.Minute)},
 		},
 	}}
+	a.assertion.AuthnStatements = []saml.AuthnStatement{{AuthnInstant: saml.RelaxedTime{Time: testNow()}}}
 	a.response.Destination = spConfig(f.sp).AcsURL.String()
 	response := samlcore.ElementToString(a.element(t, f))
 

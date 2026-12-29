@@ -55,7 +55,7 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 		expected   *saml.StatusError
 	}{
 		{"NothingRequested", all(), []saml.AuthnStatement{oldWeak}, nil},
-		{"NothingRequestedOrStated", all(), nil, nil},
+		{"NothingRequestedOrStated", all(), nil, saml.ErrInvalidResponse},
 		{"ForceAuthnFalse", func(sp *samlsp.Provider) { spConfig(sp).ForceAuthn = new(false) }, []saml.AuthnStatement{oldWeak}, nil},
 		{"ContextStated", classes("exact", authnTestStrong), []saml.AuthnStatement{oldStrong}, nil},
 		{"ContextIsTheDefault", classes("", authnTestStrong), []saml.AuthnStatement{strong}, nil},

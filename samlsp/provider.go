@@ -1613,18 +1613,21 @@ func (sp *Provider) validateAssertion(ctx context.Context, assertion *saml.Asser
 	return sp.validateConditions(ctx, assertion, now)
 }
 
-// validateAuthentication checks that the user authenticated in the way that RequestedAuthnContext asks for, and as
-// recently as MaxAuthnAge or ForceAuthn does. An AuthnRequest need not be signed, and an unsolicited response has none,
-// so the identity provider may never have been asked for either. One AuthnStatement must meet both, as an old
-// authentication with a strong context and a recent one with a weak context are not a recent one with a strong context.
+// validateAuthentication checks that the assertion states that the user authenticated, and did so in the way that
+// RequestedAuthnContext asks for, and as recently as MaxAuthnAge or ForceAuthn does. An AuthnRequest need not be signed,
+// and an unsolicited response has none, so the identity provider may never have been asked for either. One
+// AuthnStatement must meet both, as an old authentication with a strong context and a recent one with a weak context are
+// not a recent one with a strong context.
 func (sp *Provider) validateAuthentication(ctx context.Context, assertion *saml.Assertion, now time.Time) error {
+	// SAMLProf §4.1.4.2: the assertions of a response have at least one AuthnStatement, for the authentication of the
+	// user. An assertion without one, as is issued for a query, says nothing of a login, whoever presents it.
+	if len(assertion.AuthnStatements) == 0 {
+		return responseFailure(saml.ErrInvalidResponse, errors.New("the assertion has no AuthnStatement"))
+	}
+
 	maxAge, limited := sp.maxAuthnAge(ctx)
 	if !limited && sp.Config.GetRequestedAuthnContext(ctx) == nil {
 		return nil
-	}
-
-	if len(assertion.AuthnStatements) == 0 {
-		return responseFailure(saml.ErrInvalidResponse, errors.New("the assertion has no AuthnStatement"))
 	}
 
 	var errs []error
