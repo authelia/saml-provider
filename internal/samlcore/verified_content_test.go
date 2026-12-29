@@ -63,6 +63,32 @@ func TestElementToBytesCopiesDefaultNamespaceInScope(t *testing.T) {
 	assert.Equal(t, parsed.Root().NamespaceURI(), "urn:default")
 }
 
+func TestElementToBytesCopiesPrefixesOfAttributes(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
+	}{
+		{name: "OfTheElement", have: `<el b:x="1"/>`, expected: `<el b:x="1" xmlns="urn:default" xmlns:b="urn:b"/>`},
+		{name: "OfADescendant", have: `<el><c b:x="1"/></el>`, expected: `<el xmlns="urn:default" xmlns:b="urn:b"><c b:x="1"/></el>`},
+		{name: "DeclaredBelow", have: `<el><c xmlns:d="urn:d" d:x="1"/></el>`, expected: `<el xmlns="urn:default"><c xmlns:d="urn:d" d:x="1"/></el>`},
+		{name: "Undeclared", have: `<el e:x="1"/>`, expected: `<el e:x="1" xmlns="urn:default"/>`},
+		{name: "OfXML", have: `<el xml:lang="en"/>`, expected: `<el xml:lang="en" xmlns="urn:default"/>`},
+		{name: "None", have: `<el x="1"/>`, expected: `<el x="1" xmlns="urn:default"/>`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := etree.NewDocument()
+			require.NoError(t, doc.ReadFromString(`<root xmlns="urn:default" xmlns:b="urn:b">`+tc.have+`</root>`))
+
+			actual, err := ElementToBytes(doc.Root().ChildElements()[0])
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, string(actual))
+		})
+	}
+}
+
 func TestElementToBytesReturnsErrorForInvalidNamespaceContext(t *testing.T) {
 	doc := etree.NewDocument()
 	require.NoError(t, doc.ReadFromString(`<a:root xmlns:a="urn:a" xmlns:xmlns="urn:reserved"><a:el/></a:root>`))

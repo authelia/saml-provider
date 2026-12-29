@@ -209,12 +209,8 @@ func ElementToBytes(el *etree.Element) ([]byte, error) {
 	// Only what's in scope at el is copied, for the prefixes that el and its descendants use. A
 	// declaration elsewhere in the document, or below el, must not change the namespace of anything
 	// else. Those below el stay with their descendants, so a prefix may not be in scope here.
-	for _, childEl := range append([]*etree.Element{el}, el.FindElements(".//*")...) {
-		if childEl.Space == "xml" {
-			continue
-		}
-
-		uri, err := ctx.LookupPrefix(childEl.Space)
+	for _, prefix := range prefixesUsed(el) {
+		uri, err := ctx.LookupPrefix(prefix)
 
 		if _, undeclared := errors.AsType[etreeutils.ErrUndeclaredNSPrefix](err); undeclared {
 			continue
@@ -224,8 +220,8 @@ func ElementToBytes(el *etree.Element) ([]byte, error) {
 			return nil, err
 		}
 
-		key := "xmlns:" + childEl.Space
-		if childEl.Space == "" {
+		key := "xmlns:" + prefix
+		if prefix == "" {
 			// A context with no default namespace reports the XML namespace for this prefix.
 			if uri == etreeutils.XMLNamespace {
 				continue
@@ -240,6 +236,33 @@ func ElementToBytes(el *etree.Element) ([]byte, error) {
 	}
 
 	return doc.WriteToBytes()
+}
+
+// prefixesUsed returns each namespace prefix that el and its descendants use for an element or an attribute, once. It is
+// empty for an element without one. An attribute without a prefix is in no namespace, so it uses none.
+func prefixesUsed(el *etree.Element) []string {
+	var prefixes []string
+
+	seen := map[string]struct{}{"xml": {}, "xmlns": {}}
+
+	use := func(prefix string) {
+		if _, ok := seen[prefix]; !ok {
+			seen[prefix] = struct{}{}
+			prefixes = append(prefixes, prefix)
+		}
+	}
+
+	for _, used := range append([]*etree.Element{el}, el.FindElements(".//*")...) {
+		use(used.Space)
+
+		for _, attr := range used.Attr {
+			if attr.Space != "" {
+				use(attr.Space)
+			}
+		}
+	}
+
+	return prefixes
 }
 
 // UnmarshalElement serializes el into v by serializing el and then parsing it with [xml.Unmarshal].
