@@ -57,6 +57,9 @@ var nameStartChars = &unicode.RangeTable{
 // XSNamespace is the namespace of XML Schema.
 const XSNamespace = "http://www.w3.org/2001/XMLSchema"
 
+// SAMLProtocolNamespace is the namespace of the SAML protocol messages.
+const SAMLProtocolNamespace = "urn:oasis:names:tc:SAML:2.0:protocol"
+
 // XSINamespace is the namespace of the attributes of XML Schema in an instance document, such as xsi:type.
 const XSINamespace = "http://www.w3.org/2001/XMLSchema-instance"
 

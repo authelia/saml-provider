@@ -6,7 +6,6 @@ package samlidp
 
 import (
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
@@ -119,8 +118,7 @@ func (resp *LogoutResponse) Validate(state *LogoutState) error {
 		return fmt.Errorf("%w: %w", saml.ErrLogoutResponseUncorrelated, err)
 	}
 
-	//nolint:gosec // G709: the size is limited and the XML validated above, as for a LogoutRequest, into a fixed type.
-	if err := xml.Unmarshal(resp.ResponseBuffer, &resp.Response); err != nil {
+	if err := samlcore.UnmarshalMessage(resp.ResponseBuffer, &resp.Response); err != nil {
 		return fmt.Errorf("%w: %w", saml.ErrLogoutResponseUncorrelated, err)
 	}
 

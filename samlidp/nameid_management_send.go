@@ -6,7 +6,6 @@ package samlidp
 
 import (
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
@@ -215,7 +214,7 @@ func validateManageNameIDResponse(buf []byte, overTLS bool, requestID string, me
 	response := &saml.ManageNameIDResponse{}
 
 	// The size is limited and the XML validated above, as for a LogoutRequest, into a fixed type.
-	if err := xml.Unmarshal(buf, response); err != nil {
+	if err := samlcore.UnmarshalMessage(buf, response); err != nil {
 		return nil, err
 	}
 
