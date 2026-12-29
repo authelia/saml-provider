@@ -243,6 +243,44 @@ func TestOptionsRequestAcsByIndex(t *testing.T) {
 	assert.Equal(t, "2", request.AssertionConsumerServiceIndex)
 }
 
+func TestOptionsAssertionConsumerBindings(t *testing.T) {
+	testCases := []struct {
+		name         string
+		have         []string
+		haveArtifact bool
+		expected     string
+		expectedErr  string
+	}{
+		{name: "Default", expected: saml.HTTPPostBinding},
+		{name: "DefaultWithUseArtifactResponse", haveArtifact: true, expected: saml.HTTPArtifactBinding},
+		{name: "PostIsPreferred", have: []string{saml.HTTPPostSimpleSignBinding, saml.HTTPPostBinding}, expected: saml.HTTPPostBinding},
+		{name: "FirstWithoutPost", have: []string{saml.HTTPPostSimpleSignBinding, saml.HTTPArtifactBinding}, expected: saml.HTTPPostSimpleSignBinding},
+		{name: "UseArtifactResponse", have: []string{saml.HTTPPostBinding, saml.HTTPArtifactBinding}, haveArtifact: true, expected: saml.HTTPArtifactBinding},
+		{name: "UseArtifactResponseWithoutArtifact", have: []string{saml.HTTPPostBinding}, haveArtifact: true, expectedErr: "UseArtifactResponse"},
+		{name: "Unsupported", have: []string{saml.PAOSBinding}, expectedErr: saml.PAOSBinding},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := NewMiddlewareTest(t)
+
+			m, err := New(Options{
+				URL: mustParseURL("https://sp.example.com/"), Key: test.Key, Certificate: test.Certificate, Clock: testClock{},
+				IDPMetadata: test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata, AssertionConsumerBindings: tc.have, UseArtifactResponse: tc.haveArtifact,
+			})
+			if tc.expectedErr != "" {
+				require.ErrorContains(t, err, tc.expectedErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, m.ResponseBinding)
+			assert.Equal(t, tc.have, m.ServiceProvider.Config.(*samlsp.Config).AssertionConsumerBindings)
+		})
+	}
+}
+
 func decodeSession(t *testing.T, opts Options, signed string) error {
 	_, err := DefaultSessionCodec(opts, nil).Decode(t.Context(), signed)
 

@@ -203,28 +203,43 @@ func (sp *Provider) publishedSigningCertificates(ctx context.Context) []*x509.Ce
 
 // assertionConsumerServices returns the endpoints that the metadata lists for responses.
 func (sp *Provider) assertionConsumerServices(ctx context.Context) []saml.IndexedEndpoint {
-	return []saml.IndexedEndpoint{
-		{
-			Binding:  saml.HTTPPostBinding,
-			Location: samlcore.UrlString(sp.Config.GetAcsURL(ctx)),
-			Index:    1,
-		},
-		{
-			Binding:  saml.HTTPArtifactBinding,
-			Location: samlcore.UrlString(sp.Config.GetAcsURL(ctx)),
-			Index:    2,
-		},
-		{
-			Binding:  saml.HTTPPostSimpleSignBinding,
-			Location: samlcore.UrlString(sp.Config.GetAcsURL(ctx)),
-			Index:    3,
-		},
+	var endpoints []saml.IndexedEndpoint
+
+	for i, binding := range assertionConsumerBindings {
+		if sp.acceptsResponseOn(ctx, binding) {
+			endpoints = append(endpoints, saml.IndexedEndpoint{Binding: binding, Location: samlcore.UrlString(sp.Config.GetAcsURL(ctx)), Index: i + 1})
+		}
 	}
+
+	return endpoints
+}
+
+// acceptsResponseOn reports whether AssertionConsumerBindings has binding, which is one of assertionConsumerBindings.
+func (sp *Provider) acceptsResponseOn(ctx context.Context, binding string) bool {
+	accepted := sp.Config.GetAssertionConsumerBindings(ctx)
+
+	return len(accepted) == 0 || slices.Contains(accepted, binding)
+}
+
+// CheckAssertionConsumerBindings returns an error if one of AssertionConsumerBindings is a binding that ParseResponse
+// doesn't support. The metadata leaves such a one out. An application should call this when it is configured.
+func (sp *Provider) CheckAssertionConsumerBindings(ctx context.Context) error {
+	for _, binding := range sp.Config.GetAssertionConsumerBindings(ctx) {
+		if !slices.Contains(assertionConsumerBindings, binding) {
+			return fmt.Errorf("samlsp.Config.AssertionConsumerBindings has the binding %q, which responses are not received on", binding)
+		}
+	}
+
+	return nil
 }
 
 // requestAcs has req name the AssertionConsumerService that receives the response on binding: by its location and
 // binding, or by its index if RequestAcsByIndex is set. A request must not have both (SAMLCore §3.4.1).
 func (sp *Provider) requestAcs(ctx context.Context, req *saml.AuthnRequest, binding string) error {
+	if slices.Contains(assertionConsumerBindings, binding) && !sp.acceptsResponseOn(ctx, binding) {
+		return fmt.Errorf("saml: samlsp.Config.AssertionConsumerBindings doesn't have the binding %q to request a response on", binding)
+	}
+
 	if !sp.Config.GetRequestAcsByIndex(ctx) {
 		req.AssertionConsumerServiceURL, req.ProtocolBinding = samlcore.UrlString(sp.Config.GetAcsURL(ctx)), binding
 
@@ -718,8 +733,31 @@ func (ivr *InvalidResponseError) Error() string {
 // the RelayState, the assertions need not be signed themselves, but an XML signature that is present must be valid too.
 // The keys are those for the HTTP-Redirect binding, and a KeyInfo field is ignored. A SignatureVerifier must be a
 // DetachedSignatureVerifier for it.
+//
+// A response on a binding that isn't one of AssertionConsumerBindings is refused before anything is done with it.
 func (sp *Provider) ParseResponse(req *http.Request, possibleRequestIDs []string) (*VerifiedAssertion, error) {
-	if artifactID := req.Form.Get("SAMLart"); artifactID != "" {
+	artifactID := req.Form.Get("SAMLart")
+
+	// Without the SimpleSign fields it may be on either, as both allow XML signatures (SimpleSign §2.4).
+	bindings := []string{saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding}
+
+	switch {
+	case artifactID != "":
+		bindings = []string{saml.HTTPArtifactBinding}
+	case samlcore.ReadSimpleSignature(req.PostForm) != nil:
+		bindings = []string{saml.HTTPPostSimpleSignBinding}
+	}
+
+	ctx := req.Context()
+
+	if !slices.ContainsFunc(bindings, func(binding string) bool { return sp.acceptsResponseOn(ctx, binding) }) {
+		return nil, &InvalidResponseError{
+			Now:        sp.now(ctx),
+			PrivateErr: responseFailure(saml.ErrInvalidResponse, fmt.Errorf("the response is on the binding %q, which is not one of samlsp.Config.AssertionConsumerBindings", bindings[0])),
+		}
+	}
+
+	if artifactID != "" {
 		return verifiedAssertion(sp.handleArtifactRequest(req.Context(), artifactID, possibleRequestIDs))
 	}
 

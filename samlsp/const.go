@@ -54,5 +54,9 @@ const logoutResponseFormPolicy = "default-src 'none'; script-src 'sha256-ae3F9sw
 // maxIDPEntityIDLength is the most characters that the entity ID of an identity provider may have (SAMLMeta §2.2.1).
 const maxIDPEntityIDLength = 1024
 
+// assertionConsumerBindings are the bindings that ParseResponse supports. The index that the metadata gives the endpoint of
+// each is its place here, from 1.
+var assertionConsumerBindings = []string{saml.HTTPPostBinding, saml.HTTPArtifactBinding, saml.HTTPPostSimpleSignBinding}
+
 // defaultSOAPTimeout is the timeout of the client that is used if there is no HTTPClient.
 var defaultSOAPTimeout = 30 * time.Second
