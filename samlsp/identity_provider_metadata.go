@@ -152,13 +152,14 @@ func currentIdentityProvider(metadata *saml.EntityDescriptor, skew timeutil.Skew
 // entity in it to return.
 type IdentityProviderMetadataOptions struct {
 	// EntityID is the entity ID of the identity provider. It is required for metadata that has several, such as the
-	// aggregate of a federation, as which of them to trust is not for the order of the document to decide. If it is
-	// set, metadata without that identity provider is refused.
+	// aggregate of a federation, as which of them to trust is not for the order of the document to decide, and with a
+	// Verifier. If it is set, metadata without that identity provider is refused.
 	EntityID string
 
 	// Verifier verifies the signature on the root element of the metadata, and only the element that the signature
 	// covers is used. Without one a signature is not looked at, so the metadata must come from a source that
-	// authenticates it (SAML2Int SDP-MD02).
+	// authenticates it (SAML2Int SDP-MD02). It needs an EntityID: a federation signs the metadata of all of its members
+	// with the same key, so the signature alone doesn't say that the metadata is that of the identity provider.
 	Verifier *saml.MetadataVerifier
 
 	// MaxValidity, when it isn't zero, refuses metadata whose root element has no validUntil, or one that is further
@@ -191,6 +192,10 @@ func ParseIdentityProviderMetadata(data []byte, opts IdentityProviderMetadataOpt
 func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*saml.EntityDescriptor, error) {
 	if opts.MaxValidity < 0 {
 		return nil, errors.New("MaxValidity must not be negative")
+	}
+
+	if opts.Verifier != nil && opts.EntityID == "" {
+		return nil, errVerifierWithoutEntityID
 	}
 
 	source := samlcore.MetadataLoaderSource{

@@ -248,6 +248,7 @@ func TestMetadataVerifierVerifiesAtItsOwnTime(t *testing.T) {
 
 	_, err = samlsp.ParseIdentityProviderMetadata(signed, samlsp.IdentityProviderMetadataOptions{
 		Clock:    saml.FixedClock(now),
+		EntityID: test.IDP.Metadata(t.Context()).EntityID,
 		Verifier: &saml.MetadataVerifier{Certificates: verifier.Certificates},
 	})
 	assert.NoError(t, err)

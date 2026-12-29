@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -245,7 +246,7 @@ func TestParseIdentityProviderMetadataCacheDuration(t *testing.T) {
 
 func TestParseIdentityProviderMetadataSignature(t *testing.T) {
 	rt := newResolverTest(t)
-	options := IdentityProviderMetadataOptions{Clock: testClock{}, Verifier: rt.verifier}
+	options := IdentityProviderMetadataOptions{Clock: testClock{}, EntityID: idp1, Verifier: rt.verifier}
 	signed := signMetadataXML(t, testIDP(idp1, rt.in(time.Hour)))
 
 	metadata, err := ParseIdentityProviderMetadata([]byte(signed), options)
@@ -280,7 +281,7 @@ func TestParseIdentityProviderMetadataSignature(t *testing.T) {
 func TestIdentityProviderMetadataResolverRefreshes(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(48*time.Hour)+` cacheDuration="PT1H"`)))
-	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, EntityID: idp1, Verifier: rt.verifier})
 
 	_, err := resolver.IdentityProviderMetadata()
 	assert.ErrorContains(t, err, "not been loaded")
@@ -295,19 +296,41 @@ func TestIdentityProviderMetadataResolverRefreshes(t *testing.T) {
 	rt.waitTimers(1)
 
 	server.set(func(s *metadataServer) {
-		s.body = signMetadataXML(t, testIDP(idp2, rt.in(72*time.Hour)+` cacheDuration="PT1H"`))
+		s.body = signMetadataXML(t, strings.ReplaceAll(testIDP(idp1, rt.in(72*time.Hour)+` cacheDuration="PT1H"`), idp1+"/sso", idp1+"/new"))
 	})
 	rt.clock.Advance(time.Hour)
 	rt.waitTimers(1)
 
-	assert.Equal(t, idp2+"/sso", sp.GetSSOBindingLocation(context.Background(), saml.HTTPRedirectBinding))
+	assert.Equal(t, idp1+"/new", sp.GetSSOBindingLocation(context.Background(), saml.HTTPRedirectBinding))
+}
+
+func TestSignedIdentityProviderMetadataNeedsAnEntityID(t *testing.T) {
+	rt := newResolverTest(t)
+	other := signMetadataXML(t, testIDP(idp2, rt.in(time.Hour)))
+	server := newMetadataServer(t, other)
+
+	_, err := ParseIdentityProviderMetadata([]byte(other), IdentityProviderMetadataOptions{Clock: testClock{}, Verifier: rt.verifier})
+	require.ErrorIs(t, err, errVerifierWithoutEntityID)
+
+	_, err = ParseIdentityProviderMetadata([]byte(other), IdentityProviderMetadataOptions{Clock: testClock{}, EntityID: idp1, Verifier: rt.verifier})
+	require.ErrorContains(t, err, "no identity provider")
+
+	for _, options := range []IdentityProviderMetadataResolverOptions{{URL: server.URL}, {File: "metadata.xml"}} {
+		options.Verifier = rt.verifier
+
+		_, err = NewIdentityProviderMetadataResolver(options)
+		require.ErrorIs(t, err, errVerifierWithoutEntityID)
+	}
+
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, EntityID: idp1, Verifier: rt.verifier})
+	require.ErrorContains(t, resolver.Refresh(t.Context()), "no identity provider")
 }
 
 func TestIdentityProviderMetadataResolverReportsTheSourceOfAFailedRefresh(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(48*time.Hour)+` cacheDuration="PT1H"`)))
 	observer := &saml.RecordingObserver{}
-	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier, Observer: observer})
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, EntityID: idp1, Verifier: rt.verifier, Observer: observer})
 
 	require.NoError(t, resolver.Start(t.Context()))
 	rt.waitTimers(1)
@@ -327,7 +350,7 @@ func TestIdentityProviderMetadataResolverReportsTheSourceOfAFailedRefresh(t *tes
 func TestIdentityProviderMetadataResolverFailure(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(time.Hour))))
-	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, EntityID: idp1, Verifier: rt.verifier})
 	sp := Provider{Store: &Store{IDPMetadataProvider: resolver}, Config: &Config{Clock: testClock{}}}
 
 	require.NoError(t, resolver.Refresh(t.Context()))
@@ -396,7 +419,7 @@ func TestNewIdentityProviderMetadataResolverRefuses(t *testing.T) {
 	}{
 		{name: "NoSource", have: IdentityProviderMetadataResolverOptions{}},
 		{name: "TwoSources", have: IdentityProviderMetadataResolverOptions{URL: idp1, File: "metadata.xml"}},
-		{name: "VerifierWithNoKeys", have: IdentityProviderMetadataResolverOptions{URL: idp1, Verifier: &saml.MetadataVerifier{Clock: testClock{}}}},
+		{name: "VerifierWithNoKeys", have: IdentityProviderMetadataResolverOptions{URL: idp1, EntityID: idp1, Verifier: &saml.MetadataVerifier{Clock: testClock{}}}},
 		{name: "MaxValidityIsNegative", have: IdentityProviderMetadataResolverOptions{URL: idp1, MaxValidity: -1}},
 		{name: "MinRefreshIntervalIsLong", have: IdentityProviderMetadataResolverOptions{URL: idp1, MinRefreshInterval: 24 * time.Hour}},
 	}
@@ -432,7 +455,7 @@ func TestIdentityProviderMetadataResolverCacheDurationOfZero(t *testing.T) {
 	rt := newResolverTest(t)
 	server := newMetadataServer(t, signMetadataXML(t, testIDP(idp1, rt.in(48*time.Hour)+` cacheDuration="PT0S"`)))
 
-	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, Verifier: rt.verifier})
+	resolver := rt.idpResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, EntityID: idp1, Verifier: rt.verifier})
 	require.NoError(t, resolver.Refresh(t.Context()))
 	assert.Equal(t, saml.DefaultMetadataMinRefreshInterval, resolver.Status().NextRefresh.Sub(rt.clock.Now()))
 }

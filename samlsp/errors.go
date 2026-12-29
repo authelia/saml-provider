@@ -15,3 +15,7 @@ var errNoIDPMetadata = errors.New("samlsp.Store.IDPMetadata is not set")
 
 // errSignatureElementNotPresent is returned by verifySignature, as it is, for an element without a signature.
 var errSignatureElementNotPresent = responseFailure(saml.ErrSignatureRequired, errors.New("signature element not present"))
+
+// errVerifierWithoutEntityID is metadata of an identity provider that is trusted for its signature, without saying whose it
+// must be.
+var errVerifierWithoutEntityID = errors.New("the EntityID of the identity provider must be set with a Verifier")

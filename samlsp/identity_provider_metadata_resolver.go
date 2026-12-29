@@ -27,7 +27,8 @@ type IdentityProviderMetadataResolverOptions struct {
 	File string
 
 	// EntityID, Verifier, MaxValidity and MaxClockSkew are those of IdentityProviderMetadataOptions. If EntityID isn't
-	// set, the identity provider is whichever one the metadata has, also if that is another after a refresh.
+	// set, which it must be with a Verifier, the identity provider is whichever one the metadata has, also if that is
+	// another after a refresh.
 	EntityID     string
 	Verifier     *saml.MetadataVerifier
 	MaxValidity  time.Duration
@@ -59,6 +60,10 @@ type IdentityProviderMetadataResolver struct {
 // NewIdentityProviderMetadataResolver returns a resolver, or an error if opts can't be used. It doesn't load anything:
 // call Refresh to load the metadata once, and Start to keep it fresh.
 func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOptions) (*IdentityProviderMetadataResolver, error) {
+	if opts.Verifier != nil && opts.EntityID == "" {
+		return nil, errVerifierWithoutEntityID
+	}
+
 	unsigned := opts.URL != "" && opts.Verifier == nil
 
 	resolver, err := samlcore.NewMetadataLoader(samlcore.MetadataLoaderOptions{

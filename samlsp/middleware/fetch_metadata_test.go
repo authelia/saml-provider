@@ -106,7 +106,7 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 	require.NoError(t, err)
 
 	unsigned := testIDPEntity("https://idp.example.org", "")
-	options := MetadataOptions{Verifier: &saml.MetadataVerifier{Certificates: []*x509.Certificate{cert}}}
+	options := MetadataOptions{EntityID: "https://idp.example.org", Verifier: &saml.MetadataVerifier{Certificates: []*x509.Certificate{cert}}}
 
 	handler := func(body string) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
