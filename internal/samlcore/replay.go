@@ -86,6 +86,23 @@ type ReplayMessage struct {
 	Expires time.Time
 }
 
+// ReplayStoreWithClock returns store as a provider with the clock uses it: with that clock if it is the one that a Store
+// makes when it has none, or a MemoryReplayStore without a Clock, and one that fails if it is nil.
+func ReplayStoreWithClock(store saml.ReplayStore, clock saml.Clock) saml.ReplayStore {
+	switch store := store.(type) {
+	case nil:
+		return NoReplayStore{}
+	case DefaultReplayStore:
+		return store.WithClock(clock)
+	case *saml.MemoryReplayStore:
+		if store.Clock == nil {
+			return store.WithClock(clock)
+		}
+	}
+
+	return store
+}
+
 // LoadDefaultStore returns the store at p, the field of a provider that holds the store it makes when none is set,
 // and makes it with newStore if there is none. The field is written once and never again, so that a caller may copy
 // the provider after this returned, as withCurrentIDPMetadata does, while others call it. A compare-and-swap would not

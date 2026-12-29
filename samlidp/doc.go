@@ -735,9 +735,9 @@
 // [saml.Clock], a setting of [Config] and of [authelia.com/provider/saml/samlsp.Config] each, gives the time of what
 // the provider issues and the time at which what it receives must be valid, the certificates of signatures included. It
 // defaults to the clock of the system. [saml.FixedClock] is a Clock that stands still, for tests and to verify a
-// message as of a given time. The replay and artifact stores that a provider makes for itself follow its Clock, but a
-// store that is set on it keeps its own: give a [saml.MemoryReplayStore] or [MemoryArtifactStore] the same Clock. If
-// the clock of a [saml.ReplayStore] is ahead of that of the provider, the store forgets a message that the provider
+// message as of a given time. The replay and artifact stores that a provider makes for itself follow its Clock, and so does
+// a [saml.MemoryReplayStore] that is set on it without a Clock. Any other store that is set on it keeps its own: give a
+// [MemoryArtifactStore] the same Clock. If the clock of a [saml.ReplayStore] is ahead of that of the provider, the store forgets a message that the provider
 // still accepts, and the message can be replayed. [saml.MetadataVerifier] and the metadata resolvers have a Clock too,
 // and a Verifier without one uses that of its resolver. middleware.Options.Clock also sets the time of the session and
 // tracked request tokens.
