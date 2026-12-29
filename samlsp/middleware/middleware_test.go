@@ -195,7 +195,7 @@ func TestMiddlewareRequireAccountCreds(t *testing.T) {
 			assert.Equal(t, "555-5555", jwtSession.Attributes.Get("telephoneNumber"))
 			assert.Equal(t, "And I", jwtSession.Attributes.Get("sn"))
 			assert.Equal(t, "urn:mace:dir:entitlement:common-lib-terms", jwtSession.Attributes.Get("eduPersonEntitlement"))
-			assert.Equal(t, "", jwtSession.Attributes.Get("eduPersonTargetedID"))
+			assert.Equal(t, "8F+M9ovyaYNwCId0pVkVsnZYRDo=", jwtSession.Attributes.Get("eduPersonTargetedID"))
 			assert.Equal(t, "Me Myself", jwtSession.Attributes.Get("givenName"))
 			assert.Equal(t, "Me Myself And I", jwtSession.Attributes.Get("cn"))
 			assert.Equal(t, "myself", jwtSession.Attributes.Get("uid"))
