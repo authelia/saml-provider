@@ -115,16 +115,14 @@ func (sp *Provider) Metadata(ctx context.Context) *saml.EntityDescriptor {
 
 	var keyDescriptors []saml.KeyDescriptor
 
-	// The signing key is first, as WSO2 Identity Server only imports the first key, and only if it is for signing. The
-	// key is published even if SignatureMethod is empty, as an ArtifactResolve and logout messages are signed with it
-	// all the same.
-	if sp.Config.GetCertificate(ctx) != nil && (sp.Config.GetSignatureMethod(ctx) != "" || !samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx))) {
+	// The signing key is first, as WSO2 Identity Server only imports the first key, and only if it is for signing.
+	for _, certificate := range sp.publishedSigningCertificates(ctx) {
 		keyDescriptors = append(keyDescriptors, saml.KeyDescriptor{
 			Use: "signing",
 			KeyInfo: saml.KeyInfo{
 				X509Data: saml.X509Data{
 					X509Certificates: []saml.X509Certificate{
-						{Data: base64.StdEncoding.EncodeToString(sp.Config.GetCertificate(ctx).Raw)},
+						{Data: base64.StdEncoding.EncodeToString(certificate.Raw)},
 					},
 				},
 			},
@@ -182,6 +180,25 @@ func (sp *Provider) Metadata(ctx context.Context) *saml.EntityDescriptor {
 	}
 
 	return metadata
+}
+
+// publishedSigningCertificates returns the certificates that the metadata publishes for signing: Certificate, which is
+// there even if SignatureMethod is empty, as an ArtifactResolve and logout messages are signed with its key all the same,
+// and then AdditionalSigningCertificates, each once.
+func (sp *Provider) publishedSigningCertificates(ctx context.Context) []*x509.Certificate {
+	var published []*x509.Certificate
+
+	if certificate := sp.Config.GetCertificate(ctx); certificate != nil && (sp.Config.GetSignatureMethod(ctx) != "" || !samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx))) {
+		published = append(published, certificate)
+	}
+
+	for _, certificate := range sp.Config.GetAdditionalSigningCertificates(ctx) {
+		if certificate != nil && !slices.ContainsFunc(published, certificate.Equal) {
+			published = append(published, certificate)
+		}
+	}
+
+	return published
 }
 
 // assertionConsumerServices returns the endpoints that the metadata lists for responses.
@@ -1275,13 +1292,18 @@ func (sp *Provider) encryptionPolicy(ctx context.Context) (*samlcore.EncryptionP
 
 // CheckSigningKey returns an error unless the service provider can sign with Key and Certificate: both are set, the key
 // is that of the certificate, it is an RSA or ECDSA key, or any key that SignatureMethod is for, an RSA key is no
-// longer than MaximumRSAKeySize, and none of Intermediates is nil. The validity period of the certificate is not
-// checked. A service provider may have none of Key, Certificate and SignatureMethod, and then signs nothing.
+// longer than MaximumRSAKeySize, and none of Intermediates is nil. None of AdditionalSigningCertificates may be nil
+// either. The validity period of the certificate is not checked. A service provider may have none of Key, Certificate
+// and SignatureMethod, and then signs nothing.
 //
 // A service provider with a key that is not valid can't start a login, unless SendUnsignedAuthnRequests is set, or a
 // logout, and serves no signed metadata. With the key of another certificate it can, but the identity provider refuses what
 // it signs. An application should call this when it is configured.
 func (sp *Provider) CheckSigningKey(ctx context.Context) error {
+	if slices.Contains(sp.Config.GetAdditionalSigningCertificates(ctx), nil) {
+		return errors.New("one of samlsp.Config.AdditionalSigningCertificates is nil")
+	}
+
 	if samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx)) && sp.Config.GetCertificate(ctx) == nil && sp.Config.GetSignatureMethod(ctx) == "" {
 		return nil
 	}

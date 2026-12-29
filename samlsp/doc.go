@@ -279,6 +279,16 @@
 //
 // [Provider.CheckSigningKey] checks that Key can sign and is that of Certificate, and middleware.New returns its error.
 //
+// # Signing key rollover
+//
+// [Config.AdditionalSigningCertificates], or middleware.Options has the same, are published for signing after Certificate
+// and nothing is signed with their keys, so that Key can be changed without downtime (SAML2Int SDP-SP37). Add the
+// certificate of the next key until the IdP has the new metadata, then make it Key and Certificate and move the previous
+// certificate there, and remove that once nothing its key signed can still arrive. An IdP that is given the metadata by
+// hand has to be given it before Key changes, and one that only trusts the first certificate in it, as WSO2 Identity
+// Server does, when Key changes. If Key also decrypts, the previous pair belongs in DecryptionKeys as well, see the
+// section Encryption key and its rollover.
+//
 // # ECDSA signatures
 //
 // Only the r||s form that XML Signature 1.1 §6.4.3 requires is accepted. For an IdP that writes DER instead, set

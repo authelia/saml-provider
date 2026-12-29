@@ -48,6 +48,9 @@ type SigningConfigProvider interface {
 	// GetIntermediates returns the Intermediates, as Config describes.
 	GetIntermediates(ctx context.Context) []*x509.Certificate
 
+	// GetAdditionalSigningCertificates returns the AdditionalSigningCertificates, as Config describes.
+	GetAdditionalSigningCertificates(ctx context.Context) []*x509.Certificate
+
 	// GetSignatureMethod returns the SignatureMethod, as Config describes.
 	GetSignatureMethod(ctx context.Context) string
 }
@@ -244,6 +247,19 @@ type Config struct {
 	// a certificate it trusts. The metadata doesn't publish them, as a KeyDescriptor holds a single certificate
 	// (Metadata Interoperability Profile §2.5.1).
 	Intermediates []*x509.Certificate
+
+	// AdditionalSigningCertificates are published for signing after Certificate, each in a KeyDescriptor of its own, and
+	// nothing is signed with their keys. They allow Key to be changed without downtime (SAML2Int SDP-SP37):
+	//
+	//  1. Add the certificate of the next key here, until the identity provider has the new metadata.
+	//  2. Make the next key Key and its certificate Certificate, and move the previous certificate here. An identity
+	//     provider that only trusts the first certificate in the metadata has to be given the new metadata now.
+	//  3. Remove the previous certificate once nothing that was signed with its key can still arrive. That of a
+	//     compromised key must be removed at once instead.
+	//
+	// If the key also decrypts, as there is no EncryptionCertificate, see DecryptionKeys for what else to do. A
+	// certificate here is not published for encryption.
+	AdditionalSigningCertificates []*x509.Certificate
 
 	// EncryptionCertificate and EncryptionKey are the key pair that the identity provider encrypts to, which the
 	// metadata publishes in the KeyDescriptor for encryption (SAMLMeta §2.4.1.1, errata E62). Key then only signs,
@@ -671,6 +687,11 @@ func (c *Config) GetCertificate(_ context.Context) *x509.Certificate {
 // GetIntermediates implements SigningConfigProvider.
 func (c *Config) GetIntermediates(_ context.Context) []*x509.Certificate {
 	return c.Intermediates
+}
+
+// GetAdditionalSigningCertificates implements SigningConfigProvider.
+func (c *Config) GetAdditionalSigningCertificates(_ context.Context) []*x509.Certificate {
+	return c.AdditionalSigningCertificates
 }
 
 // GetSignatureMethod implements SigningConfigProvider.

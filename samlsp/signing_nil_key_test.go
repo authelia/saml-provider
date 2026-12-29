@@ -76,6 +76,8 @@ func TestCheckSigningKey(t *testing.T) {
 		{name: "RSAKeyThatIsTooLong", have: Config{Key: &rsa.PrivateKey{PublicKey: *longKey}, Certificate: testcert.NewFor(t, longKey, otherKey)}, expected: "the RSA key is 16385-bit, longer than the maximum of 16384 bits"},
 		{name: "KeyOfAnotherType", have: Config{Key: ecdsaKey, Certificate: test.Certificate}, expected: "samlsp.Config.Key is not the private key of samlsp.Config.Certificate"},
 		{name: "NilIntermediate", have: Config{Key: test.Key, Certificate: test.Certificate, Intermediates: []*x509.Certificate{nil}}, expected: "samlsp.Config.Intermediates[0] is nil"},
+		{name: "AdditionalSigningCertificate", have: Config{Key: test.Key, Certificate: test.Certificate, AdditionalSigningCertificates: []*x509.Certificate{test.Certificate}}},
+		{name: "NilAdditionalSigningCertificate", have: Config{Key: test.Key, Certificate: test.Certificate, AdditionalSigningCertificates: []*x509.Certificate{test.Certificate, nil}}, expected: "one of samlsp.Config.AdditionalSigningCertificates is nil"},
 	}
 
 	for _, tc := range testCases {
