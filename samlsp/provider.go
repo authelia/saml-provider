@@ -2203,7 +2203,8 @@ func (sp *Provider) validateLogoutResponseForm(ctx context.Context, form url.Val
 // See ValidateLogoutResponseForm for possibleRequestIDs, and for ErrPartialLogout, which a valid response may return.
 //
 // The signature must be in the SigAlg and Signature parameters as SAMLBind §3.4.4.1 requires, or else
-// embedded in the message, which that section does not allow but some identity providers send.
+// embedded in the message, which that section does not allow but some identity providers send. A message
+// that inflates to more than 64 KiB is refused.
 //
 // URL Binding appears to be gzip / flate encoded
 // See https://www.oasis-open.org/committees/download.php/20645/sstc-saml-tech-overview-2%200-draft-10.pdf  6.6.
