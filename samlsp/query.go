@@ -280,8 +280,8 @@ func (sp *Provider) validateQueryResponse(ctx context.Context, kind *queryKind, 
 		return responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", sp.metadata.EntityID))
 	}
 
-	if err := samlcore.CheckIssuerFormat("the response", response.Issuer); err != nil {
-		return responseFailure(saml.ErrIssuerMismatch, err)
+	if err := checkAnswerIssuerFormat("the response", response.Issuer); err != nil {
+		return err
 	}
 
 	// SAMLCore §3.2.2 has a Destination that isn't where the message was received be refused.
@@ -398,6 +398,16 @@ func checkAnswerVersion(what, version string) error {
 	}
 
 	return nil
+}
+
+// checkAnswerIssuerFormat returns an error if the issuer of what has a Format that is not that of an entity, which it
+// must have or leave out (SAMLProf §4.1.4.2, §4.4.4.2, §5.4.2, §6.4.2). An issuer that is absent has none.
+func checkAnswerIssuerFormat(what string, issuer *saml.Issuer) error {
+	if issuer == nil {
+		return nil
+	}
+
+	return responseFailure(saml.ErrIssuerMismatch, samlcore.CheckIssuerFormat(what, issuer))
 }
 
 // sameQueriedNameID reports whether two identifiers are identical, as SAMLCore §3.3.4 defines it, with the values that

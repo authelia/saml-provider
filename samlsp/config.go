@@ -202,6 +202,9 @@ type CompatibilityConfigProvider interface {
 	// GetAllowExpiredIDPMetadata returns the AllowExpiredIDPMetadata, as Config describes.
 	GetAllowExpiredIDPMetadata(ctx context.Context) bool
 
+	// GetAllowMissingResponseIssuer returns the AllowMissingResponseIssuer, as Config describes.
+	GetAllowMissingResponseIssuer(ctx context.Context) bool
+
 	// GetAllowOtherNameIDFormat returns the AllowOtherNameIDFormat, as Config describes.
 	GetAllowOtherNameIDFormat(ctx context.Context) bool
 
@@ -327,6 +330,12 @@ type Config struct {
 	// before the LogoutRequest is sent, as samlsp/middleware does. A LogoutResponse that has a signature is still
 	// refused if that isn't valid. A LogoutRequest must always be signed.
 	AllowUnsignedLogoutResponse bool
+
+	// AllowMissingResponseIssuer accepts a Response without an Issuer that is signed, or that has an EncryptedAssertion,
+	// which must have one (SAMLProf §4.1.4.2, errata E17). It is for an identity provider that leaves it out. An Issuer
+	// that is there must still be that of the identity provider, and so must that of the assertion, which is always
+	// required. A Response that has neither may leave it out whether this is set or not.
+	AllowMissingResponseIssuer bool
 
 	// AcceptDERSignatures accepts an ECDSA signature of the identity provider whose value is the DER encoding of r and
 	// s, as well as one that is r||s. It applies to every signature the service provider verifies, except one that a
@@ -866,6 +875,11 @@ func (c *Config) GetAllowUnsignedLogoutResponse(_ context.Context) bool {
 // GetAllowExpiredIDPMetadata implements CompatibilityConfigProvider.
 func (c *Config) GetAllowExpiredIDPMetadata(_ context.Context) bool {
 	return c.AllowExpiredIDPMetadata
+}
+
+// GetAllowMissingResponseIssuer implements CompatibilityConfigProvider.
+func (c *Config) GetAllowMissingResponseIssuer(_ context.Context) bool {
+	return c.AllowMissingResponseIssuer
 }
 
 // GetAllowOtherNameIDFormat implements CompatibilityConfigProvider.

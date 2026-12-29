@@ -151,6 +151,10 @@ type Options struct {
 	// isn't signed, against the profile.
 	AllowUnsignedLogoutResponse bool
 
+	// AllowMissingResponseIssuer sets the saml.ServiceProvider field of the same name, which accepts a Response without an
+	// Issuer that must have one, against the profile.
+	AllowMissingResponseIssuer bool
+
 	// AcceptDERSignatures sets the saml.ServiceProvider field of the same name, which accepts ECDSA signatures in DER.
 	AcceptDERSignatures bool
 
@@ -396,6 +400,7 @@ func DefaultServiceProvider(opts Options) samlsp.Provider {
 		AllowLongRelayState:                    opts.AllowLongRelayState,
 		SendUnsignedAuthnRequests:              opts.SendUnsignedAuthnRequests,
 		AllowUnsignedLogoutResponse:            opts.AllowUnsignedLogoutResponse,
+		AllowMissingResponseIssuer:             opts.AllowMissingResponseIssuer,
 		AcceptDERSignatures:                    opts.AcceptDERSignatures,
 		IgnoreSigningCertificateValidityPeriod: opts.IgnoreSigningCertificateValidityPeriod,
 	}}

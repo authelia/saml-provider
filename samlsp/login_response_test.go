@@ -20,6 +20,8 @@ import (
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/samlcore"
+	"authelia.com/provider/saml/xmlenc"
 )
 
 func TestSPConditionsWithoutNotOnOrAfter(t *testing.T) {
@@ -475,6 +477,34 @@ func (r *loginResponseTest) parseArtifact(t *testing.T, artifactResponse *etree.
 	verified, err := r.sp.ParseXMLArtifactResponse(context.Background(), elementDocument(t, envelope), []string{loginRequestID}, artifactResolveID, spConfig(r.sp).AcsURL)
 
 	return verified.Assertion(), err
+}
+
+// encrypt returns the assertion in an EncryptedAssertion, to a key that the service provider gets.
+func (r *loginResponseTest) encrypt(t *testing.T, assertion *etree.Element) *etree.Element {
+	t.Helper()
+
+	pair := encryptionTestPair(t, 0, "sp.example.com")
+	spConfig(r.sp).EncryptionKey, spConfig(r.sp).EncryptionCertificate = pair.Key, pair.Certificate
+
+	encrypter := xmlenc.OAEP()
+	encrypter.BlockCipher = xmlenc.AES128GCM
+
+	encrypted, err := (&samlcore.ElementEncrypter{Certificate: pair.Certificate, Encrypter: encrypter}).Encrypt("EncryptedAssertion", assertion)
+	require.NoError(t, err)
+
+	return encrypted
+}
+
+// parseSimpleSigned parses the response with a signature of the HTTP-POST-SimpleSign binding.
+func (r *loginResponseTest) parseSimpleSigned(t *testing.T, response *etree.Element) (*saml.Assertion, error) {
+	t.Helper()
+
+	message := elementDocument(t, response)
+
+	signature, err := samlcore.SignSimple(r.signature, "SAMLResponse", message, "")
+	require.NoError(t, err)
+
+	return r.sp.parseXMLResponse(context.Background(), message, samlcore.DetachedSignature{Simple: signature, Message: message}, []string{loginRequestID}, spConfig(r.sp).AcsURL)
 }
 
 func (r *loginResponseTest) parseLogout(t *testing.T, logoutResponse *etree.Element) error {
