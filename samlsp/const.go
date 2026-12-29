@@ -40,6 +40,9 @@ var (
 
 const replayKindAssertion = "assertion"
 
+// minimumArtifactMemory is the shortest time that an artifact is remembered for after it was received.
+const minimumArtifactMemory = 10 * time.Minute
+
 // maxUnsignedQueryAssertions is the most assertions that the answer to a query may have if it isn't signed itself. Each
 // has a signature to verify, and may have to be decrypted first.
 const maxUnsignedQueryAssertions = 32
