@@ -374,10 +374,6 @@ func (sp *Provider) openQueriedAssertion(ctx context.Context, assertionEl, recei
 // validateQueriedAssertion checks that the assertion is about the principal that nameID identifies, and that it is
 // valid now and for this service provider.
 func (sp *Provider) validateQueriedAssertion(ctx context.Context, kind *queryKind, assertion *saml.Assertion, nameID saml.NameID, now time.Time) error {
-	if err := checkAnswerVersion("assertion", assertion.Version); err != nil {
-		return err
-	}
-
 	if err := sp.validateAssertionIssue(ctx, assertion, now); err != nil {
 		return err
 	}

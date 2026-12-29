@@ -85,6 +85,8 @@ const interopMessageRequestID = "id-request"
 
 const loginRequestID = "id-request"
 
+const artifactResolveID = "id-resolve"
+
 // delegationCondition is a condition of SAML V2.0 Condition for Delegation Restriction §2.4.
 const delegationCondition = `<saml:Condition xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ` +
 	`xmlns:del="urn:oasis:names:tc:SAML:2.0:conditions:delegation" xsi:type="del:DelegationRestrictionType">` +
