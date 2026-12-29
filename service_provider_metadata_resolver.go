@@ -22,9 +22,10 @@ type MetadataSource struct {
 	// file that comes from somewhere else, and is otherwise trusted as the configuration is.
 	Verifier *MetadataVerifier
 
-	// AllowUnsigned lets a URL be used without a Verifier. The URL must be https, as the certificate of the
-	// server is then all that authenticates the metadata (SAML2Int SDP-MD02): whoever can answer for that
-	// host, or issue a certificate for it that the HTTPClient trusts, decides which keys are trusted.
+	// AllowUnsigned lets a URL be used without a Verifier. The URL must be https, and so must every URL that it
+	// redirects to, whatever the CheckRedirect of the HTTPClient, as the certificate of the server is then all that
+	// authenticates the metadata (SAML2Int SDP-MD02): whoever can answer for that host, or issue a certificate for it
+	// that the HTTPClient trusts, decides which keys are trusted.
 	AllowUnsigned bool
 
 	// MaxValidity is how far in the future the validUntil of the root element may be. Metadata that is valid for

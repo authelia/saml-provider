@@ -64,14 +64,12 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 		return nil, errVerifierWithoutEntityID
 	}
 
-	unsigned := opts.URL != "" && opts.Verifier == nil
-
 	resolver, err := samlcore.NewMetadataLoader(samlcore.MetadataLoaderOptions{
 		Sources: []saml.MetadataSource{{
 			URL:           opts.URL,
 			File:          opts.File,
 			Verifier:      opts.Verifier,
-			AllowUnsigned: unsigned,
+			AllowUnsigned: opts.URL != "" && opts.Verifier == nil,
 			MaxValidity:   opts.MaxValidity,
 		}},
 		HTTPClient:         opts.HTTPClient,
@@ -86,10 +84,6 @@ func NewIdentityProviderMetadataResolver(opts IdentityProviderMetadataResolverOp
 	})
 	if err != nil {
 		return nil, err
-	}
-
-	if unsigned {
-		resolver.Client = samlcore.HttpsOnlyClient(resolver.Client)
 	}
 
 	options := IdentityProviderMetadataOptions{

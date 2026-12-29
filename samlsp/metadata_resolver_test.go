@@ -532,6 +532,57 @@ func TestMetadataResolverUnsignedURL(t *testing.T) {
 	isNotExist(t, resolver, sp1)
 }
 
+// SAML2Int SDP-MD02.
+func TestMetadataResolverRedirectedToHTTP(t *testing.T) {
+	rt := newResolverTest(t)
+	unsigned := testSPRoot(sp1, rt.in(time.Hour))
+
+	testCases := []struct {
+		name         string
+		haveBody     string
+		haveSource   saml.MetadataSource
+		haveRedirect func(req *http.Request, via []*http.Request) error
+		expected     string
+	}{
+		{name: "Unsigned", haveBody: unsigned, haveSource: saml.MetadataSource{AllowUnsigned: true}, expected: "not https"},
+		{
+			name: "UnsignedWithACheckRedirect", haveBody: unsigned, haveSource: saml.MetadataSource{AllowUnsigned: true},
+			haveRedirect: func(*http.Request, []*http.Request) error { return nil }, expected: "not https",
+		},
+		{name: "Signed", haveBody: signMetadataXML(t, unsigned), haveSource: saml.MetadataSource{Verifier: rt.verifier}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			plain := newMetadataServer(t, tc.haveBody)
+			secure := httptest.NewTestServer(t, http.RedirectHandler(plain.URL, http.StatusFound))
+			secure.StartTLS()
+
+			client := *secure.Client()
+			client.CheckRedirect = tc.haveRedirect
+
+			tc.haveSource.URL = secure.URL
+			signed := newMetadataServer(t, signMetadataXML(t, testSPRoot(sp2, rt.in(time.Hour))))
+			resolver := rt.resolver(samlidp.ServiceProviderMetadataResolverOptions{
+				Sources: []saml.MetadataSource{tc.haveSource, {URL: signed.URL, Verifier: rt.verifier}}, HTTPClient: &client,
+			})
+
+			err := resolver.Refresh(t.Context())
+			isServed(t, resolver, sp2)
+
+			if tc.expected == "" {
+				require.NoError(t, err)
+				isServed(t, resolver, sp1)
+
+				return
+			}
+
+			require.ErrorContains(t, err, tc.expected)
+			isNotExist(t, resolver, sp1)
+		})
+	}
+}
+
 func TestMetadataResolverValidity(t *testing.T) {
 	const day = 24 * time.Hour
 
