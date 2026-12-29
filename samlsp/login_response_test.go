@@ -1,0 +1,228 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+package samlsp
+
+import (
+	"context"
+	"crypto/elliptic"
+	"encoding/base64"
+	"testing"
+	"time"
+
+	"github.com/beevik/etree"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/dsig"
+)
+
+func TestSPEmptyPossibleRequestID(t *testing.T) {
+	testCases := []struct {
+		name         string
+		have         []string
+		idpInitiated bool
+		inResponseTo string
+		expected     string
+	}{
+		{name: "UnsolicitedWithEmptyID", have: []string{""}, expected: "`InResponseTo` does not match"},
+		{name: "UnsolicitedWithEmptyIDAmongOthers", have: []string{loginRequestID, ""}, expected: "`InResponseTo` does not match"},
+		{name: "UnsolicitedWithNoID", expected: "`InResponseTo` does not match"},
+		{name: "UnsolicitedAllowed", have: []string{""}, idpInitiated: true},
+		{name: "UnsolicitedAllowedWithNoID", idpInitiated: true},
+		{name: "SolicitedWithEmptyIDAmongOthers", have: []string{"", loginRequestID}, inResponseTo: loginRequestID},
+		{name: "SolicitedWithEmptyID", have: []string{""}, inResponseTo: loginRequestID, expected: "`InResponseTo` does not match"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := newLoginResponseTest(t)
+			spConfig(test.sp).AllowIDPInitiated = tc.idpInitiated
+
+			assertion, err := test.parse(t, test.response(t, tc.inResponseTo, test.assertion(t, "id-assertion", tc.inResponseTo)), tc.have...)
+			if tc.expected != "" {
+				require.ErrorIs(t, err, saml.ErrInResponseToMismatch)
+				assert.Nil(t, assertion)
+				assert.ErrorContains(t, privateError(err), tc.expected)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, assertion)
+		})
+	}
+
+	t.Run("AssertionOfAResponseThatIsNotChecked", func(t *testing.T) {
+		test := newLoginResponseTest(t)
+		spConfig(test.sp).ValidateRequestID = func(saml.Response, []string) error { return nil }
+
+		_, err := test.parse(t, test.response(t, "", test.assertion(t, "id-assertion", "")), "")
+		require.ErrorIs(t, err, saml.ErrInResponseToMismatch)
+		assert.ErrorContains(t, privateError(err), "assertion SubjectConfirmation")
+	})
+}
+
+func TestSPResponseAndAssertionAnswerTheSameRequest(t *testing.T) {
+	const other = "id-other-request"
+
+	testCases := []struct {
+		name         string
+		response     string
+		have         []string
+		idpInitiated bool
+		validate     func(saml.Response, []string) error
+		expected     bool
+	}{
+		{name: "Same", response: loginRequestID, have: []string{loginRequestID}, expected: true},
+		{name: "SameOther", response: other, have: []string{other}, expected: true},
+		{name: "Different", response: loginRequestID, have: []string{other}},
+		{name: "SameAmongConfirmations", response: loginRequestID, have: []string{other, loginRequestID}, expected: true},
+		{name: "DifferentWithIDPInitiated", response: loginRequestID, have: []string{other}, idpInitiated: true},
+		{name: "OnlyTheResponse", response: loginRequestID, have: []string{""}},
+		{name: "OnlyTheResponseWithIDPInitiated", response: loginRequestID, have: []string{""}, idpInitiated: true},
+		{name: "OnlyTheAssertionWithIDPInitiated", have: []string{loginRequestID}, idpInitiated: true},
+		{name: "NeitherWithIDPInitiated", have: []string{""}, idpInitiated: true, expected: true},
+		{
+			name:     "DifferentWithValidateRequestID",
+			response: "id-from-elsewhere",
+			have:     []string{loginRequestID},
+			validate: func(saml.Response, []string) error { return nil },
+			expected: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := newLoginResponseTest(t)
+			spConfig(test.sp).AllowIDPInitiated = tc.idpInitiated
+			spConfig(test.sp).ValidateRequestID = tc.validate
+
+			el := test.assertion(t, "id-assertion", tc.have[0])
+			for _, inResponseTo := range tc.have[1:] {
+				confirmation := el.FindElement("./Subject/SubjectConfirmation").Copy()
+				confirmation.FindElement("./SubjectConfirmationData").CreateAttr("InResponseTo", inResponseTo)
+				el.FindElement("./Subject").AddChild(confirmation)
+			}
+
+			assertion, err := test.parse(t, test.response(t, tc.response, el), loginRequestID, other)
+			if !tc.expected {
+				require.ErrorIs(t, err, saml.ErrInResponseToMismatch)
+				assert.Nil(t, assertion)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, assertion)
+		})
+	}
+
+	t.Run("ExpiredConfirmationOfTheSameRequest", func(t *testing.T) {
+		test := newLoginResponseTest(t)
+
+		el := test.assertion(t, "id-expired", other)
+		confirmation := el.FindElement("./Subject/SubjectConfirmation").Copy()
+		data := confirmation.FindElement("./SubjectConfirmationData")
+		data.CreateAttr("InResponseTo", loginRequestID)
+		data.CreateAttr("NotOnOrAfter", saml.RelaxedTime{Time: testNow().Add(-time.Hour)}.String())
+		el.FindElement("./Subject").AddChild(confirmation)
+
+		_, err := test.parse(t, test.response(t, loginRequestID, el), loginRequestID, other)
+		require.ErrorIs(t, err, saml.ErrInResponseToMismatch)
+	})
+}
+
+// loginResponseTest makes signed responses to a service provider, with assertions that a test can change first.
+type loginResponseTest struct {
+	sp        *Provider
+	template  *saml.Assertion
+	signature *dsig.SigningContext
+}
+
+func newLoginResponseTest(t *testing.T) *loginResponseTest {
+	t.Helper()
+
+	setTestNow(t, time.Now().UTC().Truncate(time.Second))
+
+	key, certificate := newECDSATestKey(t, elliptic.P256())
+
+	signature, err := dsig.NewSigningContext(key, [][]byte{certificate.Raw})
+	require.NoError(t, err)
+
+	signature.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
+
+	sp, template := clockSkewAssertion(testNow())
+	template.Subject.NameID = &saml.NameID{Value: "alice"}
+	template.AuthnStatements = []saml.AuthnStatement{{AuthnInstant: saml.RelaxedTime{Time: testNow()}, SessionIndex: "session"}}
+
+	spStore(sp).IDPMetadata.IDPSSODescriptors = []saml.IDPSSODescriptor{{SSODescriptor: saml.SSODescriptor{RoleDescriptor: saml.RoleDescriptor{
+		KeyDescriptors: []saml.KeyDescriptor{{Use: "signing", KeyInfo: saml.KeyInfo{X509Data: saml.X509Data{
+			X509Certificates: []saml.X509Certificate{{Data: base64.StdEncoding.EncodeToString(certificate.Raw)}},
+		}}}},
+	}}}}
+
+	return &loginResponseTest{sp: sp, template: template, signature: signature}
+}
+
+// assertion returns an assertion that is valid and isn't signed. An empty inResponseTo leaves the attribute out.
+func (r *loginResponseTest) assertion(t *testing.T, id, inResponseTo string) *etree.Element {
+	t.Helper()
+
+	r.template.ID = id
+	r.template.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo = inResponseTo
+
+	el, err := r.template.Element()
+	require.NoError(t, err)
+
+	return el
+}
+
+// sign returns el with a signature of the identity provider.
+func (r *loginResponseTest) sign(t *testing.T, el *etree.Element) *etree.Element {
+	t.Helper()
+
+	signed, err := r.signature.SignEnveloped(el)
+	require.NoError(t, err)
+
+	return signed
+}
+
+// response returns a signed response with the assertions. An empty inResponseTo leaves the attribute out.
+func (r *loginResponseTest) response(t *testing.T, inResponseTo string, assertions ...*etree.Element) *etree.Element {
+	t.Helper()
+
+	return r.sign(t, r.unsignedResponse(t, inResponseTo, assertions...))
+}
+
+func (r *loginResponseTest) unsignedResponse(t *testing.T, inResponseTo string, assertions ...*etree.Element) *etree.Element {
+	t.Helper()
+
+	response := &saml.Response{}
+	response.ID = "id-response"
+	response.Version = "2.0"
+	response.InResponseTo = inResponseTo
+	response.IssueInstant = saml.RelaxedTime{Time: testNow()}
+	response.Destination = spConfig(r.sp).AcsURL.String()
+	response.Issuer = &saml.Issuer{Value: spStore(r.sp).IDPMetadata.EntityID}
+	response.Status = saml.Status{StatusCode: saml.StatusCode{Value: saml.StatusSuccess}}
+
+	el, err := response.Element()
+	require.NoError(t, err)
+
+	for _, assertion := range assertions {
+		el.AddChild(assertion)
+	}
+
+	return el
+}
+
+func (r *loginResponseTest) parse(t *testing.T, response *etree.Element, possibleRequestIDs ...string) (*saml.Assertion, error) {
+	t.Helper()
+
+	verified, err := r.sp.ParseXMLResponse(context.Background(), elementDocument(t, response), possibleRequestIDs, spConfig(r.sp).AcsURL)
+
+	return verified.Assertion(), err
+}
