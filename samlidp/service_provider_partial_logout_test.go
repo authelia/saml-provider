@@ -44,6 +44,8 @@ func TestSPReportsPartialLogout(t *testing.T) {
 			location, err := idp.RedirectURL(context.Background(), response, "")
 			require.NoError(t, err)
 
+			spStore(&f.sp).ReplayStore = forgetfulReplayStore{}
+
 			for _, err := range []error{
 				f.sp.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString(elementBytes(t, response.Element())), tc.ids),
 				f.sp.ValidateLogoutResponseRedirect(context.Background(), location, tc.ids),

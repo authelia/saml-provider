@@ -117,6 +117,7 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 
 			t.Run("Redirect/"+tc.name+"/"+name, func(t *testing.T) {
 				f := newLogoutResponseFixture(t)
+				spStore(&f.sp).ReplayStore = forgetfulReplayStore{}
 				setTestNow(t, f.cert.NotBefore.Add(time.Hour))
 				spConfig(&f.sp).IgnoreSigningCertificateValidityPeriod = false
 				spConfig(&f.sp).MaxClockSkew = 100 * 365 * 24 * time.Hour

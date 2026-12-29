@@ -71,6 +71,8 @@ func TestServiceProviderRefusesSmallSigningKeysOfTheIdentityProvider(t *testing.
 				},
 			}
 
+			spStore(&test.sp).ReplayStore = forgetfulReplayStore{}
+
 			for _, trust := range []string{"Metadata", "Certificate", "Fingerprint"} {
 				trusts[trust]()
 

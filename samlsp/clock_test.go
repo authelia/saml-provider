@@ -5,6 +5,7 @@
 package samlsp
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -15,6 +16,16 @@ type testClock struct{}
 
 func (testClock) Now() time.Time {
 	return testNow()
+}
+
+type forgetfulReplayStore struct{}
+
+func (forgetfulReplayStore) Consume(context.Context, string, time.Time) error {
+	return nil
+}
+
+func (forgetfulReplayStore) ConsumeAll(context.Context, []saml.ReplayEntry) error {
+	return nil
 }
 
 func newTestReplayStore(capacity int) *saml.MemoryReplayStore {

@@ -69,6 +69,19 @@ func (sp *Provider) replayExpiry(ctx context.Context, assertion *saml.Assertion)
 	return expires
 }
 
+// checkLogoutResponseReplay consumes the ID of a LogoutResponse in the ReplayStore of the service provider (SAMLSec
+// §6.1.2), until it is too old to be accepted. The errors are those of checkReplay. It must only be called for a response
+// that the identity provider signed and that has passed every other check, so that nobody else can add to the store.
+func (sp *Provider) checkLogoutResponseReplay(ctx context.Context, resp *saml.LogoutResponse) error {
+	if resp.ID == "" {
+		return responseFailure(saml.ErrInvalidResponse, errors.New("the logout response has no ID"))
+	}
+
+	return samlcore.ConsumeMessage(ctx, sp.replayStore(ctx), sp.Config.GetClock(ctx), sp.clockSkew(ctx), replayKindLogoutResponse,
+		samlcore.FirstSet(sp.Config.GetEntityID(ctx), samlcore.UrlString(sp.Config.GetMetadataURL(ctx))), resp.Issuer.Value, resp.ID,
+		resp.IssueInstant.Add(sp.maxIssueDelay(ctx)))
+}
+
 // checkOneTimeUse consumes the ID of every one of the assertions, which answer a query, that has a OneTimeUse condition in
 // the ReplayStore of the service provider. The same assertion should then not have been processed before (SAMLCore
 // §2.5.1.5), be it for a query or for single sign-on. The errors are those of checkReplay, and like that it must only be

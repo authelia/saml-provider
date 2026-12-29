@@ -58,7 +58,8 @@ type Store struct {
 	// is solicited (SAMLProf §4.1.4.5). Defaults to a MemoryReplayStore of DefaultMemoryReplayStoreCapacity, which is
 	// private to this Store: service providers that run as several instances, or that are made anew for each request,
 	// must share a store, or an assertion can be used once at each of them. An assertion that answers a query is only
-	// recorded if it has a OneTimeUse condition.
+	// recorded if it has a OneTimeUse condition. The ID of every signed LogoutResponse is recorded in the same way, until it
+	// is too old to be accepted.
 	//
 	// It also records every artifact of the HTTP-Artifact binding before it is resolved, for MaxIssueDelay and twice
 	// MaxClockSkew, so that each is resolved once whether or not that succeeds (SAMLBind §3.6.5.2). Anyone can make up
