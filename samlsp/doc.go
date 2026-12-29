@@ -232,8 +232,9 @@
 //
 // # Replay detection
 //
-// The ID of every assertion that is accepted is recorded in [Store.ReplayStore] until the assertion expires, and the
-// same assertion presented again is refused with an error that matches [saml.ErrReplayed] (SAMLProf §4.1.4.5), on any
+// The ID of every valid assertion in a [saml.Response] that is accepted, also of those that are not returned, is
+// recorded in [Store.ReplayStore] until the assertion expires, and the same assertion presented again is refused, with
+// the Response it is in, with an error that matches [saml.ErrReplayed] (SAMLProf §4.1.4.5), on any
 // binding and whether or not the response is solicited. A user who reloads the page that posted the response must
 // therefore log in again. The default store is a bounded [saml.MemoryReplayStore] that is private to the [Store], so an
 // SP which runs as several instances, or which makes a Store for each request, must set a [saml.ReplayStore] they

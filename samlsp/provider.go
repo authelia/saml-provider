@@ -1057,7 +1057,7 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 
 	var (
 		errs       []error
-		assertions []saml.Assertion
+		assertions []*saml.Assertion
 	)
 
 	for _, encryptedAssertionEl := range encryptedAssertionEls {
@@ -1071,7 +1071,7 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 			continue
 		}
 
-		assertions = append(assertions, *assertion)
+		assertions = append(assertions, assertion)
 	}
 
 	for i, assertionEl := range assertionEls {
@@ -1085,7 +1085,7 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 			continue
 		}
 
-		assertions = append(assertions, *assertion)
+		assertions = append(assertions, assertion)
 	}
 
 	if len(assertions) == 0 {
@@ -1100,11 +1100,12 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	// contain only one assertion. This is less that fully correct, but we didn't realize that there could be more
 	// than one assertion at the time of establishing the public interface of ParseXMLResponse(), so for compatibility
 	// we return the first one.
-	assertion := &assertions[0]
+	assertion := assertions[0]
 
-	// Only the assertion that is returned is used. A replay of it is refused, and not passed over for another one in
-	// the same Response, as the Response has then been used.
-	if err := sp.checkReplay(ctx, assertion); err != nil {
+	// Every one that is valid is used, not only the one that is returned, as an assertion with a signature of its own
+	// could otherwise be presented again in another Response (SAMLProf §4.1.4.5). The Response is refused if any of
+	// them was used before, and then uses up none of the others.
+	if err := sp.checkReplay(ctx, assertions...); err != nil {
 		return nil, replayFailure(err)
 	}
 

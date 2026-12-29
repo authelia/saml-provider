@@ -32,6 +32,76 @@ func TestMemoryReplayStoreRefusesSecondUse(t *testing.T) {
 	assert.Equal(t, store.Len(), 3)
 }
 
+func TestMemoryReplayStoreConsumeAll(t *testing.T) {
+	expires := func() time.Time { return testNow().Add(time.Minute) }
+
+	testCases := []struct {
+		name     string
+		have     []string
+		expired  []string
+		expected error
+		length   int
+	}{
+		{name: "New", have: []string{"kind:a", "kind:b"}, length: 3},
+		{name: "LastIsRecorded", have: []string{"kind:a", "kind:used"}, expected: ErrReplayed, length: 1},
+		{name: "FirstIsRecorded", have: []string{"kind:used", "kind:z"}, expected: ErrReplayed, length: 1},
+		{name: "Full", have: []string{"kind:a", "kind:b", "kind:c", "kind:d"}, expected: ErrReplayStoreFull, length: 1},
+		{name: "ExactlyFull", have: []string{"kind:a", "kind:b", "kind:c"}, length: 4},
+		{name: "ExpiredIsNotRecorded", have: []string{"kind:a", "kind:b", "kind:c"}, expired: []string{"kind:d"}, length: 4},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			replayTestClock(t)
+
+			store := newTestReplayStore(4)
+			require.NoError(t, store.Consume(t.Context(), "kind:used", expires()))
+
+			var entries []ReplayEntry
+
+			for _, key := range tc.have {
+				entries = append(entries, ReplayEntry{Key: key, Expires: expires()})
+			}
+
+			for _, key := range tc.expired {
+				entries = append(entries, ReplayEntry{Key: key, Expires: testNow()})
+			}
+
+			require.ErrorIs(t, store.ConsumeAll(t.Context(), entries), tc.expected)
+			assert.Equal(t, tc.length, store.Len())
+
+			if tc.expected == nil {
+				assert.ErrorIs(t, store.ConsumeAll(t.Context(), entries), ErrReplayed)
+			}
+		})
+	}
+}
+
+func TestMemoryReplayStoreConsumeAllIsAtomic(t *testing.T) {
+	replayTestClock(t)
+
+	store := newTestReplayStore(0)
+	expires := testNow().Add(time.Minute)
+
+	var (
+		accepted atomic.Int64
+		wg       sync.WaitGroup
+	)
+
+	for i := range 64 {
+		wg.Go(func() {
+			own := fmt.Sprintf("kind:own%d", i)
+			if store.ConsumeAll(context.Background(), []ReplayEntry{{Key: own, Expires: expires}, {Key: "kind:shared", Expires: expires}}) == nil {
+				accepted.Add(1)
+			}
+		})
+	}
+
+	wg.Wait()
+	assert.EqualValues(t, 1, accepted.Load())
+	assert.Equal(t, 2, store.Len())
+}
+
 func TestMemoryReplayStoreForgetsExpiredKeys(t *testing.T) {
 	advance := replayTestClock(t)
 

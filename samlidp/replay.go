@@ -88,7 +88,7 @@ func (idp *Provider) checkReplay(ctx context.Context, kind, issuer, id string, e
 
 // serviceProviderReplayStore returns the ReplayStore of the identity provider, which records every key for the service
 // provider with the entity ID if it is a ServiceProviderReplayStore.
-func (idp *Provider) serviceProviderReplayStore(ctx context.Context, entityID string) saml.ReplayStore {
+func (idp *Provider) serviceProviderReplayStore(ctx context.Context, entityID string) samlcore.ReplayConsumer {
 	store := idp.replayStore(ctx)
 
 	if limited, ok := store.(ServiceProviderReplayStore); ok {
@@ -98,13 +98,13 @@ func (idp *Provider) serviceProviderReplayStore(ctx context.Context, entityID st
 	return store
 }
 
-// serviceProviderReplayStore is a ReplayStore that records every key in store for serviceProvider.
+// serviceProviderReplayStore is a ReplayConsumer that records every key in store for serviceProvider.
 type serviceProviderReplayStore struct {
 	store           ServiceProviderReplayStore
 	serviceProvider string
 }
 
-// Consume implements ReplayStore.
+// Consume implements ReplayConsumer.
 func (s serviceProviderReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {
 	return s.store.ConsumeForServiceProvider(ctx, s.serviceProvider, key, expires)
 }
@@ -113,7 +113,7 @@ func (s serviceProviderReplayStore) Consume(ctx context.Context, key string, exp
 // replayPrincipal, or empty if it isn't known. A PrincipalReplayStore limits how many IDs it records for one. It isn't
 // recorded for the issuer: the request need not be signed, so that a user could use up what the service provider has.
 func (idp *Provider) checkPrincipalReplay(ctx context.Context, principal, kind, issuer, id string, expires time.Time) error {
-	store := idp.replayStore(ctx)
+	var store samlcore.ReplayConsumer = idp.replayStore(ctx)
 
 	if limited, ok := store.(PrincipalReplayStore); ok && principal != "" {
 		store = principalReplayStore{store: limited, principal: principal}
@@ -122,13 +122,13 @@ func (idp *Provider) checkPrincipalReplay(ctx context.Context, principal, kind, 
 	return samlcore.ConsumeMessage(ctx, store, idp.Config.GetClock(ctx), idp.clockSkew(ctx), kind, idp.entityID(ctx), issuer, id, expires)
 }
 
-// principalReplayStore is a ReplayStore that records every key in store for principal.
+// principalReplayStore is a ReplayConsumer that records every key in store for principal.
 type principalReplayStore struct {
 	store     PrincipalReplayStore
 	principal string
 }
 
-// Consume implements ReplayStore.
+// Consume implements ReplayConsumer.
 func (s principalReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {
 	return s.store.ConsumeForPrincipal(ctx, s.principal, key, expires)
 }

@@ -178,6 +178,23 @@ func (s *recordingReplayStore) Consume(ctx context.Context, key string, expires 
 	return s.store.Consume(ctx, key, expires)
 }
 
+func (s *recordingReplayStore) ConsumeAll(ctx context.Context, entries []saml.ReplayEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, entry := range entries {
+		s.keys = append(s.keys, entry.Key)
+		s.expiries = append(s.expiries, entry.Expires)
+		s.contexts = append(s.contexts, ctx)
+	}
+
+	if s.err != nil {
+		return s.err
+	}
+
+	return s.store.ConsumeAll(ctx, entries)
+}
+
 func (s *recordingReplayStore) calls() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

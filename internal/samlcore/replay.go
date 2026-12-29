@@ -10,7 +10,10 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -44,6 +47,11 @@ func (NoReplayStore) Consume(context.Context, string, time.Time) error {
 	return errors.New("the storage has no ReplayStore")
 }
 
+// ConsumeAll implements ReplayStore.
+func (NoReplayStore) ConsumeAll(context.Context, []saml.ReplayEntry) error {
+	return errors.New("the storage has no ReplayStore")
+}
+
 // DefaultReplayStore is the MemoryReplayStore of a provider that has no ReplayStore, which the provider uses with its
 // own Clock. A store whose clock is ahead of that of the provider would forget the ID of a message that the provider
 // still accepts.
@@ -59,6 +67,23 @@ func (s DefaultReplayStore) WithClock(clock saml.Clock) saml.ReplayStore {
 // Consume implements ReplayStore, with the clock of the store, for a caller that isn't a provider.
 func (s DefaultReplayStore) Consume(ctx context.Context, key string, expires time.Time) error {
 	return s.Store.Consume(ctx, key, expires)
+}
+
+// ConsumeAll implements ReplayStore, as Consume does.
+func (s DefaultReplayStore) ConsumeAll(ctx context.Context, entries []saml.ReplayEntry) error {
+	return s.Store.ConsumeAll(ctx, entries)
+}
+
+// ReplayConsumer is what ConsumeMessage needs of a ReplayStore, which one that records keys for somebody has too.
+type ReplayConsumer interface {
+	Consume(ctx context.Context, key string, expires time.Time) error
+}
+
+// ReplayMessage is a message that ConsumeMessages consumes the ID of.
+type ReplayMessage struct {
+	Issuer  string
+	ID      string
+	Expires time.Time
 }
 
 // LoadDefaultStore returns the store at p, the field of a provider that holds the store it makes when none is set,
@@ -94,20 +119,57 @@ func NewDefaultMemoryReplayStore() *saml.MemoryReplayStore {
 // The message was found to be valid at an earlier time than the store looks for its key, and the store may have
 // forgotten the key in between. So the clock is read again once the store has answered, and a message whose key has
 // expired by then is refused with ErrRequestNotCurrent, as it isn't known whether it was used before.
-func ConsumeMessage(ctx context.Context, store saml.ReplayStore, clock saml.Clock, skew timeutil.Skew, kind, recipient, issuer, id string, expires time.Time) error {
+func ConsumeMessage(ctx context.Context, store ReplayConsumer, clock saml.Clock, skew timeutil.Skew, kind, recipient, issuer, id string, expires time.Time) error {
 	expires = expires.Add(2 * time.Duration(skew))
 
-	err := store.Consume(ctx, ReplayKey(kind, recipient, issuer, id), expires)
+	return consumed(store.Consume(ctx, ReplayKey(kind, recipient, issuer, id), expires), clock, expires, fmt.Sprintf("%s %s of %s", kind, id, issuer))
+}
 
+// ConsumeMessages is ConsumeMessage for all of the messages, which were received together. If any of them is refused, none
+// of the IDs is recorded. That two of them have the same ID is a replay too.
+func ConsumeMessages(ctx context.Context, store saml.ReplayStore, clock saml.Clock, skew timeutil.Skew, kind, recipient string, messages []ReplayMessage) error {
+	switch len(messages) {
+	case 0:
+		return nil
+	case 1:
+		return ConsumeMessage(ctx, store, clock, skew, kind, recipient, messages[0].Issuer, messages[0].ID, messages[0].Expires)
+	}
+
+	entries := make([]saml.ReplayEntry, 0, len(messages))
+	names := make([]string, 0, len(messages))
+
+	for _, message := range messages {
+		entries = append(entries, saml.ReplayEntry{
+			Key:     ReplayKey(kind, recipient, message.Issuer, message.ID),
+			Expires: message.Expires.Add(2 * time.Duration(skew)),
+		})
+		names = append(names, fmt.Sprintf("%s %s of %s", kind, message.ID, message.Issuer))
+	}
+
+	subject := "one of " + strings.Join(names, ", ")
+	oldest := slices.MinFunc(entries, func(a, b saml.ReplayEntry) int { return a.Expires.Compare(b.Expires) }).Expires
+
+	slices.SortFunc(entries, func(a, b saml.ReplayEntry) int { return strings.Compare(a.Key, b.Key) })
+
+	if len(slices.CompactFunc(slices.Clone(entries), func(a, b saml.ReplayEntry) bool { return a.Key == b.Key })) != len(entries) {
+		return consumed(saml.ErrReplayed, clock, oldest, subject)
+	}
+
+	return consumed(store.ConsumeAll(ctx, entries), clock, oldest, subject)
+}
+
+// consumed returns the error for subject once the store has answered with err, with expires the first time that one of the
+// keys expires at.
+func consumed(err error, clock saml.Clock, expires time.Time, subject string) error {
 	switch {
 	case err == nil && !timeutil.Now(clock).Before(expires):
-		return saml.ErrRequestNotCurrent.WithDebugf("%s %s of %s expired before it was checked for a replay", kind, id, issuer)
+		return saml.ErrRequestNotCurrent.WithDebugf("%s expired before it was checked for a replay", subject)
 	case err == nil:
 		return nil
 	case errors.Is(err, saml.ErrReplayed):
-		return saml.ErrReplayed.WithDebugf("%s %s of %s is a replay", kind, id, issuer).WithWrap(err)
+		return saml.ErrReplayed.WithDebugf("%s is a replay", subject).WithWrap(err)
 	default:
-		return saml.ErrServerError.WithDebugf("cannot check whether %s %s of %s is a replay: %s", kind, id, issuer, err).WithWrap(err)
+		return saml.ErrServerError.WithDebugf("cannot check whether %s is a replay: %s", subject, err).WithWrap(err)
 	}
 }
 
