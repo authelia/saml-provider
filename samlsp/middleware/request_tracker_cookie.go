@@ -24,7 +24,11 @@ type CookieRequestTracker struct {
 	Codec           TrackedRequestCodec
 	MaxAge          time.Duration
 	RelayStateFunc  func(w http.ResponseWriter, r *http.Request) string
-	SameSite        http.SameSite
+
+	// SameSite is that of the cookies. If it is zero, it is None over https, as the identity provider sends the response
+	// with a cross-site POST, which a browser leaves other cookies off, and there is none over http, where browsers refuse
+	// None. [http.SameSiteDefaultMode] leaves the attribute out.
+	SameSite http.SameSite
 
 	// Path is the path of the cookies, which is that of the endpoint that the responses are sent to. If it is empty, it is
 	// that of the AcsURL of ServiceProvider, or of the SloURL for a DefaultLogoutRequestTracker.
@@ -68,6 +72,25 @@ func (t CookieRequestTracker) bound(ctx context.Context, request TrackedRequest)
 	return request, nil
 }
 
+// cookie returns the cookie that tracks the request of index, without a value. A browser only removes or replaces a cookie
+// for one with the same name, path and domain, and this one has no domain, so that only the host that set it receives it.
+func (t CookieRequestTracker) cookie(ctx context.Context, index string) *http.Cookie {
+	secure := t.responseURL(ctx).Scheme == "https"
+
+	sameSite := t.SameSite
+	if sameSite == 0 && secure {
+		sameSite = http.SameSiteNoneMode
+	}
+
+	return &http.Cookie{ //nolint:gosec // Secure follows the scheme of the endpoint and SameSite is configurable.
+		Name:     t.NamePrefix + index,
+		HttpOnly: true,
+		SameSite: sameSite,
+		Secure:   secure,
+		Path:     t.path(ctx),
+	}
+}
+
 // TrackRequest starts tracking the SAML request with the given ID. It returns an
 // `index` that should be used as the RelayState in the SAMl request flow.
 func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Request, samlRequestID string) (string, error) {
@@ -98,15 +121,10 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 		return "", err
 	}
 
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure follows the ACS URL scheme and SameSite is configurable.
-		Name:     t.NamePrefix + trackedRequest.Index,
-		Value:    signedTrackedRequest,
-		MaxAge:   int(t.MaxAge.Seconds()),
-		HttpOnly: true,
-		SameSite: t.SameSite,
-		Secure:   t.ServiceProvider.Config.GetAcsURL(ctx).Scheme == "https",
-		Path:     t.path(ctx),
-	})
+	cookie := t.cookie(ctx, trackedRequest.Index) //nolint:gosec // The cookie attributes are configurable by the caller.
+	cookie.Value = signedTrackedRequest
+	cookie.MaxAge = int(t.MaxAge.Seconds())
+	http.SetCookie(w, cookie)
 
 	return trackedRequest.Index, nil
 }
@@ -114,18 +132,12 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 // StopTrackingRequest stops tracking the SAML request given by index, which is a string
 // previously returned from TrackRequest.
 func (t CookieRequestTracker) StopTrackingRequest(w http.ResponseWriter, r *http.Request, index string) error {
-	ctx := r.Context()
-
-	cookie, err := r.Cookie(t.NamePrefix + index)
-	if err != nil {
+	if _, err := r.Cookie(t.NamePrefix + index); err != nil {
 		return err
 	}
 
-	cookie.Value = ""
-	acsURL := t.ServiceProvider.Config.GetAcsURL(ctx)
-	cookie.Domain = acsURL.Hostname()
-	cookie.Expires = time.Unix(1, 0) // past time as close to epoch as possible, but not zero time.Time{}.
-	cookie.Path = t.path(ctx)
+	cookie := t.cookie(r.Context(), index) //nolint:gosec // The cookie attributes are configurable by the caller.
+	cookie.Expires = time.Unix(1, 0)       // past time as close to epoch as possible, but not zero time.Time{}.
 	http.SetCookie(w, cookie)
 
 	return nil

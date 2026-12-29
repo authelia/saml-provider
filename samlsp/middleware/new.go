@@ -37,9 +37,13 @@ type Options struct {
 	UseArtifactResponse   bool
 	ForceAuthn            bool // TODO(ross): this should be *bool.
 	RequestedAuthnContext *saml.RequestedAuthnContext
-	CookieSameSite        http.SameSite
 	CookieName            string
 	RelayStateFunc        func(w http.ResponseWriter, r *http.Request) string
+
+	// CookieSameSite is the SameSite attribute of the session cookie and of the cookies that track a login or a logout. If
+	// it is zero, the session cookie has none, and the others have None over https: with Lax or Strict, browsers leave them
+	// off the cross-site POST that the identity provider sends the response with, which is then refused.
+	CookieSameSite http.SameSite
 
 	// CookieDomain shares the session cookie with every host of a domain, such as example.com for a URL at
 	// app.example.com. Whichever service runs on one of them receives the sessions of the users, and can use them. If it is
@@ -102,9 +106,13 @@ type Options struct {
 	MaxClockSkew time.Duration
 
 	// MaxIssueDelay sets saml.ServiceProvider.MaxIssueDelay, how long after it was issued a message or an assertion of
-	// the identity provider is accepted. It is also how long a user has to log in, as it is the MaxAge of the default
-	// RequestTracker. Defaults to saml.DefaultMaxIssueDelay.
+	// the identity provider is accepted. Defaults to saml.DefaultMaxIssueDelay.
 	MaxIssueDelay time.Duration
+
+	// TrackedRequestMaxAge is how long the user has to log in, or to log out, at the identity provider, for the default
+	// request trackers. A response that arrives later is refused, as its request is no longer known. Defaults to
+	// DefaultTrackedRequestMaxAge, or to MaxIssueDelay if that is longer.
+	TrackedRequestMaxAge time.Duration
 
 	// Clock sets saml.ServiceProvider.Clock, and the Clock of the default session and tracked request codecs. If it is
 	// nil, the time is that of the system.
@@ -284,6 +292,15 @@ func maxIssueDelay(opts Options) time.Duration {
 	return opts.MaxIssueDelay
 }
 
+// trackedRequestMaxAge returns the TrackedRequestMaxAge of the options, or the default if it is not set.
+func trackedRequestMaxAge(opts Options) time.Duration {
+	if opts.TrackedRequestMaxAge == 0 {
+		return max(DefaultTrackedRequestMaxAge, maxIssueDelay(opts))
+	}
+
+	return opts.TrackedRequestMaxAge
+}
+
 // DefaultTrackedRequestCodec returns a new TrackedRequestCodec for the provided
 // options, a JWTTrackedRequestCodec that uses a JWT to encode TrackedRequests.
 func DefaultTrackedRequestCodec(opts Options) JWTTrackedRequestCodec {
@@ -291,7 +308,7 @@ func DefaultTrackedRequestCodec(opts Options) JWTTrackedRequestCodec {
 		SigningMethod: getDefaultSigningMethod(cookieKey(opts)),
 		Audience:      opts.URL.String(),
 		Issuer:        opts.URL.String(),
-		MaxAge:        maxIssueDelay(opts),
+		MaxAge:        trackedRequestMaxAge(opts),
 		Key:           cookieKey(opts),
 		Clock:         opts.Clock,
 	}
@@ -304,7 +321,7 @@ func DefaultRequestTracker(opts Options, serviceProvider *samlsp.Provider) Cooki
 		ServiceProvider: serviceProvider,
 		NamePrefix:      "saml_",
 		Codec:           DefaultTrackedRequestCodec(opts),
-		MaxAge:          maxIssueDelay(opts),
+		MaxAge:          trackedRequestMaxAge(opts),
 		RelayStateFunc:  opts.RelayStateFunc,
 		SameSite:        opts.CookieSameSite,
 	}
@@ -318,7 +335,7 @@ func DefaultLogoutRequestTracker(opts Options, serviceProvider *samlsp.Provider)
 		ServiceProvider: serviceProvider,
 		NamePrefix:      "samlslo_",
 		Codec:           DefaultTrackedRequestCodec(opts),
-		MaxAge:          maxIssueDelay(opts),
+		MaxAge:          trackedRequestMaxAge(opts),
 		SameSite:        opts.CookieSameSite,
 		logout:          true,
 	}
@@ -337,8 +354,8 @@ func DefaultServiceProvider(opts Options) samlsp.Provider {
 	}
 
 	if opts.LogoutBindings == nil {
-		// SAML2Int §3.2.1 and §3.2.2 require HTTP-Redirect. It is first as the cookies of a SameSite=Lax session, and of the
-		// tracked request, aren't sent with a cross-site POST.
+		// SAML2Int §3.2.1 and §3.2.2 require HTTP-Redirect. It is first as the cookie of a SameSite=Lax session isn't sent
+		// with a cross-site POST.
 		opts.LogoutBindings = []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding, saml.SOAPBinding}
 	}
 
