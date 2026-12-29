@@ -40,6 +40,9 @@ func TestIDPNegotiatesEncryptionWithServiceProvider(t *testing.T) {
 		{"OnlyKeyTransportListed", []saml.EncryptionMethod{method(rsaOAEP)}, defaults},
 		{"AES256GCMOnly", []saml.EncryptionMethod{method(aes256GCM)}, with(func(n *negotiated) { n.content = aes256GCM })},
 		{"AES192GCMPreferred", []saml.EncryptionMethod{method(aes192GCM), method(aes128CBC)}, with(func(n *negotiated) { n.content = aes192GCM })},
+		{"GCMListedAfterCBC", []saml.EncryptionMethod{method(aes256CBC), method(aes128CBC), method(aes256GCM), method(aes128GCM)}, with(func(n *negotiated) { n.content = aes256GCM })},
+		{"CBCInTheListedOrder", []saml.EncryptionMethod{method(aes256CBC), method(aes128CBC)}, with(func(n *negotiated) { n.content = aes256CBC })},
+		{"CBCAfterAGCMThatCannotBe", []saml.EncryptionMethod{method(aes128CBC), {Algorithm: aes256GCM, KeySize: 128}}, with(func(n *negotiated) { n.content = aes128CBC })},
 		{"UnsupportedContentSkipped", []saml.EncryptionMethod{method(tripleDES), method(camellia128CBC), method(aes128GCM)}, with(func(n *negotiated) { n.content = aes128GCM })},
 		{"UnrecognisedAlgorithmIgnored", []saml.EncryptionMethod{method("urn:example:unknown"), method(rsaOAEP)}, defaults},
 		{"KeySizeThatCannotBeSkipped", []saml.EncryptionMethod{{Algorithm: aes256GCM, KeySize: 128}, method(aes192GCM)}, with(func(n *negotiated) { n.content = aes192GCM })},
@@ -117,6 +120,12 @@ func TestIDPEncryptionAlgorithmConfiguration(t *testing.T) {
 			haveConfigure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes128GCM, aes256GCM} },
 			haveMethods:   []saml.EncryptionMethod{method(aes256GCM), method(aes128GCM)},
 			expected:      negotiated{content: aes256GCM, keyTransport: rsaOAEP, digest: digestSHA1},
+		},
+		{
+			name:          "CBCWhenGCMIsNotAllowed",
+			haveConfigure: func(idp *Provider) { idpConfig(idp).ContentEncryptionMethods = []string{aes128CBC} },
+			haveMethods:   []saml.EncryptionMethod{method(aes256GCM), method(aes128CBC)},
+			expected:      negotiated{content: aes128CBC, keyTransport: rsaOAEP, digest: digestSHA1},
 		},
 		{
 			name:          "ContentMethodNotAllowed",
