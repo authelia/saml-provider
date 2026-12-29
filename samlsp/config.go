@@ -108,6 +108,9 @@ type SignatureVerificationConfigProvider interface {
 	// GetIgnoreSigningCertificateValidityPeriod returns the IgnoreSigningCertificateValidityPeriod, as Config
 	// describes.
 	GetIgnoreSigningCertificateValidityPeriod(ctx context.Context) bool
+
+	// GetMinimumSigningRSAKeySize returns the MinimumSigningRSAKeySize, as Config describes.
+	GetMinimumSigningRSAKeySize(ctx context.Context) int
 }
 
 // EncryptionConfigProvider configures the algorithms that the service provider decrypts with.
@@ -540,6 +543,14 @@ type Config struct {
 	// that doesn't use that context to verify the signature has to see to the validity period itself.
 	IgnoreSigningCertificateValidityPeriod bool
 
+	// MinimumSigningRSAKeySize is the shortest RSA key, in bits, that a signature of the identity provider is verified with,
+	// whether it is in the metadata or is what IDPCertificate or IDPCertificateFingerprint gives. Defaults to
+	// saml.DefaultMinimumRSAKeySize, the smallest that SAML2Int allows (SDP-MD06). Whoever finds the private key of a shorter
+	// one can log in as anyone, so only set it lower for an identity provider that can't change its key. crypto/rsa verifies
+	// nothing with a key shorter than 1024 bits whatever this is set to, unless GODEBUG has rsa1024min=0. A key on an elliptic
+	// curve of fewer than saml.DefaultMinimumECKeySize bits is never used (SDP-MD07). It doesn't apply to a MetadataVerifier.
+	MinimumSigningRSAKeySize int
+
 	// SignatureMethods lists the identifiers of the signature algorithms that the service provider accepts on what it
 	// receives: the SignatureMethod of the XML signature of a Response, an Assertion, an ArtifactResponse and a
 	// LogoutResponse, and the SigAlg of a LogoutResponse signed on the HTTP-Redirect binding. A message signed with an
@@ -755,6 +766,11 @@ func (c *Config) GetDigestMethods(_ context.Context) []string {
 // GetRequireExclusiveCanonicalization implements SignatureVerificationConfigProvider.
 func (c *Config) GetRequireExclusiveCanonicalization(_ context.Context) bool {
 	return c.RequireExclusiveCanonicalization
+}
+
+// GetMinimumSigningRSAKeySize implements SignatureVerificationConfigProvider.
+func (c *Config) GetMinimumSigningRSAKeySize(_ context.Context) int {
+	return c.MinimumSigningRSAKeySize
 }
 
 // GetIgnoreSigningCertificateValidityPeriod implements SignatureVerificationConfigProvider.

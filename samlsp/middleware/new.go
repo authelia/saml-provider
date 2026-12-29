@@ -149,6 +149,10 @@ type Options struct {
 	// from SAMLProf §4.1.4.3, which recommends that a session ends when the identity provider says that it does.
 	IgnoreSessionNotOnOrAfter bool
 
+	// MinimumSigningRSAKeySize is [samlsp.Config.MinimumSigningRSAKeySize]. A lower one than the default departs from
+	// SAML2Int SDP-MD06.
+	MinimumSigningRSAKeySize int
+
 	// SendUnsignedAuthnRequests is [saml.ServiceProvider.SendUnsignedAuthnRequests]. It departs from SAMLCore §3.4.1, which
 	// recommends a signature.
 	SendUnsignedAuthnRequests bool
@@ -465,6 +469,7 @@ func DefaultServiceProvider(opts Options) samlsp.Provider {
 		AllowInsecureArtifactResolution:        opts.AllowInsecureArtifactResolution,
 		AllowInsecureIdentityProviderEndpoints: opts.AllowInsecureIdentityProviderEndpoints,
 		AllowLongRelayState:                    opts.AllowLongRelayState,
+		MinimumSigningRSAKeySize:               opts.MinimumSigningRSAKeySize,
 		SendUnsignedAuthnRequests:              opts.SendUnsignedAuthnRequests,
 		AllowUnsignedLogoutResponse:            opts.AllowUnsignedLogoutResponse,
 		AllowMissingResponseIssuer:             opts.AllowMissingResponseIssuer,

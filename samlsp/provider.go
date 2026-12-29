@@ -172,6 +172,13 @@ func (sp *Provider) Metadata(ctx context.Context) *saml.EntityDescriptor {
 	// message is then refused.
 	if policy, err := sp.signaturePolicy(ctx); err == nil {
 		samlcore.DescribeEntitySignaturePolicy(metadata, policy)
+
+		// Leaving the smallest key size out would say that there is none.
+		for i := range metadata.Extensions.SigningMethods {
+			if method, ok := dsig.LookupSignatureMethod(metadata.Extensions.SigningMethods[i].Algorithm); ok {
+				metadata.Extensions.SigningMethods[i].MinKeySize = sp.minimumSigningKeySize(ctx, method.PublicKeyAlgorithm)
+			}
+		}
 	}
 
 	return metadata
@@ -1918,8 +1925,26 @@ func (sp *Provider) validateAudienceRestriction(ctx context.Context, assertion *
 	return nil
 }
 
+// minimumSigningKeySize returns the size in bits of the smallest key of the type that the identity provider may sign with, or 0
+// for another type.
+func (sp *Provider) minimumSigningKeySize(ctx context.Context, algorithm x509.PublicKeyAlgorithm) int {
+	switch algorithm {
+	case x509.RSA:
+		if minimum := sp.Config.GetMinimumSigningRSAKeySize(ctx); minimum > 0 {
+			return minimum
+		}
+
+		return saml.DefaultMinimumRSAKeySize
+	case x509.ECDSA:
+		return saml.DefaultMinimumECKeySize
+	default:
+		return 0
+	}
+}
+
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
-// exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
+// exclusive canonicalization, or an error if it is configured with an algorithm it can't verify. A key of the identity
+// provider that is smaller than minimumSigningKeySize verifies nothing, wherever it is configured.
 func (sp *Provider) signaturePolicy(ctx context.Context) (*sigverify.Policy, error) {
 	policy, err := sigverify.NewPolicy("samlsp.Config", sp.Config.GetSignatureMethods(ctx), sp.Config.GetDigestMethods(ctx), sp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
@@ -1929,6 +1954,9 @@ func (sp *Provider) signaturePolicy(ctx context.Context) (*sigverify.Policy, err
 	policy.IgnoreCertificateValidityPeriod = sp.Config.GetIgnoreSigningCertificateValidityPeriod(ctx)
 	policy.AcceptDERSignatures = sp.Config.GetAcceptDERSignatures(ctx)
 	policy.Clock = sp.Config.GetClock(ctx)
+	policy.EnforceKey = func(key sigverify.Key) error {
+		return samlcore.CheckVerificationKey(key.PublicKey, sp.minimumSigningKeySize(ctx, x509.RSA), sp.minimumSigningKeySize(ctx, x509.ECDSA))
+	}
 
 	return policy, nil
 }
@@ -2003,6 +2031,10 @@ func (sp *Provider) verifySignatureOfRole(ctx context.Context, el *etree.Element
 	policy, err := sp.signaturePolicy(ctx)
 	if err != nil {
 		return nil, responseFailure(saml.ErrServerError, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
+	}
+
+	if certs, err = policy.AllowedCertificates(certs); err != nil {
+		return nil, responseFailure(saml.ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 	}
 
 	validationContext, detached, err := sigverify.ValidationContext(el, certs, policy)

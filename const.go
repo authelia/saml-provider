@@ -29,7 +29,8 @@ const RedirectQueryFormField = "SAMLRedirectQuery"
 
 // DefaultMinimumRSAKeySize is the shortest RSA key, in bits, that samlidp.DefaultEncryptionKeyEnforcer
 // accepts unless its MinimumRSAKeySize is set. It follows NIST SP 800-131A, which disallows RSA keys
-// shorter than 2048 bits for key transport.
+// shorter than 2048 bits for key transport. A samlsp.Provider verifies no signature of the identity provider with a
+// shorter one either, unless samlsp.Config.MinimumSigningRSAKeySize is set.
 const DefaultMinimumRSAKeySize = 2048
 
 // MaximumRSAKeySize is the longest RSA key that is used, in bits, whether it is public or private, the key of this

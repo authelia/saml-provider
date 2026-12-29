@@ -29,8 +29,8 @@ func TestServiceProviderMetadataListsAlgorithms(t *testing.T) {
 			expected: &saml.Extensions{
 				DigestMethods: []saml.DigestMethod{{Algorithm: dsig.SHA256DigestMethod}, {Algorithm: dsig.SHA384DigestMethod}, {Algorithm: dsig.SHA512DigestMethod}},
 				SigningMethods: []saml.SigningMethod{
-					{Algorithm: dsig.RSASHA256SignatureMethod}, {Algorithm: dsig.RSASHA384SignatureMethod}, {Algorithm: dsig.RSASHA512SignatureMethod},
-					{Algorithm: dsig.ECDSASHA256SignatureMethod}, {Algorithm: dsig.ECDSASHA384SignatureMethod}, {Algorithm: dsig.ECDSASHA512SignatureMethod},
+					{Algorithm: dsig.RSASHA256SignatureMethod, MinKeySize: 2048}, {Algorithm: dsig.RSASHA384SignatureMethod, MinKeySize: 2048}, {Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: 2048},
+					{Algorithm: dsig.ECDSASHA256SignatureMethod, MinKeySize: 256}, {Algorithm: dsig.ECDSASHA384SignatureMethod, MinKeySize: 256}, {Algorithm: dsig.ECDSASHA512SignatureMethod, MinKeySize: 256},
 				},
 			},
 		},
@@ -40,7 +40,7 @@ func TestServiceProviderMetadataListsAlgorithms(t *testing.T) {
 			digests: []string{dsig.SHA512DigestMethod},
 			expected: &saml.Extensions{
 				DigestMethods:  []saml.DigestMethod{{Algorithm: dsig.SHA512DigestMethod}},
-				SigningMethods: []saml.SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod}, {Algorithm: dsig.RSASHA1SignatureMethod}},
+				SigningMethods: []saml.SigningMethod{{Algorithm: dsig.RSASHA512SignatureMethod, MinKeySize: 2048}, {Algorithm: dsig.RSASHA1SignatureMethod, MinKeySize: 2048}},
 			},
 		},
 		{name: "ShouldListNothingThatIsRefused", have: []string{"urn:example:unsupported"}},
@@ -50,6 +50,7 @@ func TestServiceProviderMetadataListsAlgorithms(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sp := NewIdentityProviderTest(t, applyKey).SP
 			spConfig(&sp).SignatureMethods, spConfig(&sp).DigestMethods = tc.have, tc.digests
+			spConfig(&sp).MinimumSigningRSAKeySize = 0
 
 			assert.Equal(t, tc.expected, sp.Metadata(context.Background()).Extensions)
 		})
