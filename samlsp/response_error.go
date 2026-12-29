@@ -96,7 +96,7 @@ func envelopedSignatureFailure(ctx *dsig.ValidationContext, el *etree.Element, c
 }
 
 // verifyDetachedSignature verifies the signature, which must be present, of the message in the parameter of that name,
-// with the keys of the identity provider.
+// with the keys of the identity provider, or by the SignatureVerifier. One that can't is not passed over.
 func (sp *Provider) verifyDetachedSignature(ctx context.Context, detached samlcore.DetachedSignature, messageParameter string) error {
 	certs, err := sp.detachedSigningCertificates(ctx)
 	if err != nil {
@@ -109,6 +109,21 @@ func (sp *Provider) verifyDetachedSignature(ctx context.Context, detached samlco
 	}
 
 	keys := sigverify.CertificateKeys(certs)
+
+	if signatureVerifier := sp.Config.GetSignatureVerifier(ctx); signatureVerifier != nil {
+		verifier, ok := signatureVerifier.(DetachedSignatureVerifier)
+		if !ok {
+			return responseFailure(saml.ErrInvalidSignature, errDetachedSignatureNotVerifiable)
+		}
+
+		policy.Detached = func(signed, algorithm string, signature []byte, verify func() error) error {
+			return verifier.VerifyDetachedSignature(ctx, &DetachedSignature{
+				Signed: []byte(signed), Algorithm: algorithm, Value: signature, Certificates: certs, verify: verify,
+			})
+		}
+
+		return responseFailure(saml.ErrInvalidSignature, detached.Verify(messageParameter, keys, policy))
+	}
 
 	err = detached.Verify(messageParameter, keys, policy)
 	if err == nil {

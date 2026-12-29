@@ -499,7 +499,8 @@ type Config struct {
 
 	// SignatureVerifier, if non-nil, allows you to implement an alternative way
 	// to verify signatures. A signature whose algorithms SignatureMethods and DigestMethods don't allow is
-	// refused before it is given one.
+	// refused before it is given one. A message with a signature on the HTTP-Redirect or HTTP-POST-SimpleSign
+	// binding is refused unless it is a DetachedSignatureVerifier.
 	SignatureVerifier SignatureVerifier
 
 	// RequireExclusiveCanonicalization is the samlidp.Config field of the same name: when it is set, every XML

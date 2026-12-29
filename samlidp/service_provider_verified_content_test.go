@@ -143,7 +143,6 @@ func rebindSignaturePrefix(t *testing.T, body, rootPrefix, attributes, used, pre
 
 type recordingVerifier struct{}
 
-func (recordingVerifier) VerifySignature(validationContext *samlsp.ValidationContext, el *etree.Element) error {
-	_, err := validationContext.Validate(el)
-	return err
+func (recordingVerifier) VerifySignature(validationContext *samlsp.ValidationContext, el *etree.Element) (*etree.Element, error) {
+	return validationContext.Validate(el)
 }

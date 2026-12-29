@@ -91,7 +91,8 @@
 // Logout messages are signed whenever the SP has a Key, also if SignatureMethod is empty.
 //
 // A received HTTP Redirect logout message may also use an embedded XML signature instead of the SigAlg and Signature
-// query parameters the binding requires. [SignatureVerifier] does not apply to the query parameters.
+// query parameters the binding requires. With a [SignatureVerifier], the query parameters are refused unless it is a
+// [DetachedSignatureVerifier].
 //
 // # HTTP POST "SimpleSign"
 //
@@ -103,7 +104,8 @@
 // themselves, as with an XML signature of the Response. The message must have a Destination (SimpleSign §2.4).
 //
 // The keys are those for HTTP Redirect. A [saml.KeyInfo] field is ignored, so IDPCertificateFingerprint only works if
-// the certificate is in the metadata of the IdP. [SignatureVerifier] does not apply.
+// the certificate is in the metadata of the IdP. With a [SignatureVerifier], the signature is refused unless it is a
+// [DetachedSignatureVerifier].
 //
 // Only ParseResponse, ValidateLogoutResponseRequest and HandleLogoutRequest see the fields of the form.
 // ParseXMLResponse and ValidateLogoutResponseForm are given the message alone, and verify its XML signatures.

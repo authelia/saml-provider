@@ -91,7 +91,7 @@ func TestServiceProviderSigningCertificateValidityPeriod(t *testing.T) {
 			spConfig(sp).IDPCertificateFingerprint, spConfig(sp).IDPCertificateFingerprintAlgorithm = &sum, &algorithm
 		}},
 		{name: "SignatureVerifier", have: func(sp *samlsp.Provider, _ *x509.Certificate) {
-			spConfig(sp).SignatureVerifier = recordingVerifier{}
+			spConfig(sp).SignatureVerifier = detachedVerifier{SignatureVerifier: recordingVerifier{}, verify: (*samlsp.DetachedSignature).Verify}
 		}},
 	}
 

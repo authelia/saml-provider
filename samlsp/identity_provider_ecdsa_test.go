@@ -15,10 +15,10 @@ import (
 
 type derSignatureVerifier struct{}
 
-func (derSignatureVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) error {
+func (derSignatureVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) (*etree.Element, error) {
 	certificates, err := validationContext.CertificateStore.Certificates()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	public := certificates[0].PublicKey.(*ecdsa.PublicKey)
@@ -28,12 +28,12 @@ func (derSignatureVerifier) VerifySignature(validationContext *ValidationContext
 
 	der, err := base64.StdEncoding.DecodeString(value.Text())
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var signature struct{ R, S *big.Int }
 	if _, err = asn1.Unmarshal(der, &signature); err != nil {
-		return err
+		return nil, err
 	}
 
 	raw := make([]byte, 2*size)
@@ -41,7 +41,5 @@ func (derSignatureVerifier) VerifySignature(validationContext *ValidationContext
 	signature.S.FillBytes(raw[size:])
 	value.SetText(base64.StdEncoding.EncodeToString(raw))
 
-	_, err = validationContext.Validate(el)
-
-	return err
+	return validationContext.Validate(el)
 }

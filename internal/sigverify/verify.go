@@ -42,6 +42,10 @@ type Policy struct {
 
 	// enforceKey returns an error for a key that must not verify a signature. Nil allows every key.
 	EnforceKey func(key Key) error
+
+	// Detached, if it isn't nil, decides about a signature over signed that is not an XML signature, once its algorithm is
+	// known to be allowed. verify verifies it with the keys, as is done without Detached.
+	Detached func(signed, algorithm string, signature []byte, verify func() error) error
 }
 
 // allowedKeys returns the keys that may verify a signature, and the error for the first that may not, if there is one.
@@ -291,6 +295,16 @@ func VerifyDetached(signed, algorithm, encodedSignature string, keys []Key, poli
 		return errors.New("malformed Signature parameter")
 	}
 
+	verify := func() error { return policy.verifyDetached(signed, method, signature, keys) }
+	if policy.Detached != nil {
+		return policy.Detached(signed, algorithm, signature, verify)
+	}
+
+	return verify()
+}
+
+// verifyDetached verifies the signature over signed with the keys that the policy allows and that are valid now.
+func (policy *Policy) verifyDetached(signed string, method dsig.SignatureMethod, signature []byte, keys []Key) error {
 	now := timeutil.Now(policy.Clock)
 	allowed, refused := policy.allowedKeys(keys)
 

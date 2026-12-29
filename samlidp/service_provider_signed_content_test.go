@@ -296,6 +296,6 @@ func useInSignature(t *testing.T, body, prefix string) string {
 
 type acceptingVerifier struct{}
 
-func (acceptingVerifier) VerifySignature(*samlsp.ValidationContext, *etree.Element) error {
-	return nil
+func (acceptingVerifier) VerifySignature(_ *samlsp.ValidationContext, el *etree.Element) (*etree.Element, error) {
+	return el, nil
 }
