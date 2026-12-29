@@ -40,6 +40,10 @@ var (
 
 const replayKindAssertion = "assertion"
 
+// maxUnsignedQueryAssertions is the most assertions that the answer to a query may have if it isn't signed itself. Each
+// has a signature to verify, and may have to be decrypted first.
+const maxUnsignedQueryAssertions = 32
+
 // logoutResponseFormPolicy is the Content-Security-Policy of the page that posts a LogoutResponse. The hash is that of
 // the script of the form that Provider.PostForm returns.
 const logoutResponseFormPolicy = "default-src 'none'; script-src 'sha256-ae3F9sw3MnGNUqmT+7gdyojm/I6ukOUOr9mHRkJJvCU='"

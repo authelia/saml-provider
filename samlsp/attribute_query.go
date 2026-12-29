@@ -124,7 +124,7 @@ func (sp *Provider) SignAttributeQuery(ctx context.Context, query *saml.Attribut
 //
 // If only the assertions are signed, nothing in the message authenticates the Response itself, including which query it
 // answers. The caller must then have received it over a channel that authenticates the attribute authority, such as TLS
-// to the Destination of the query (SAMLProf §6.4.2).
+// to the Destination of the query (SAMLProf §6.4.2). Such a Response may have no more than 32 assertions.
 //
 // Every assertion must be valid, or none is returned: issued recently by the identity provider, with Conditions that
 // hold now and name the service provider as the audience, and with the NameID that was queried. SAMLCore §3.3.4
@@ -144,7 +144,7 @@ func (sp *Provider) ParseXMLAttributeQueryResponse(ctx context.Context, soapResp
 		id, destination = query.ID, query.Destination
 	}
 
-	assertions, now, err := sp.parseQueryResponse(ctx, attributeQueryKind, soapResponseXML, id, destination)
+	assertions, now, err := sp.parseQueryResponse(ctx, attributeQueryKind, soapResponseXML, id, destination, maxUnsignedQueryAssertions)
 	if err != nil {
 		return nil, err
 	}

@@ -536,6 +536,104 @@ func TestSPReturnsTheAttributesOfEveryAssertion(t *testing.T) {
 	assert.Len(t, result.Attributes, 2)
 }
 
+func TestSPLimitsTheAssertionsOfAnUnsignedAnswer(t *testing.T) {
+	attributes := func(t *testing.T, change func(a *attributeAnswer)) (int, error) {
+		t.Helper()
+
+		f := newAttributeQueryFixture(t)
+		a := f.newAnswer(t)
+		change(a)
+
+		result, err := f.parse(t, a.bytes(t, f))
+		if err != nil {
+			return 0, err
+		}
+
+		return len(result.Assertions), nil
+	}
+
+	authentications := func(t *testing.T, change func(a *attributeAnswer)) (int, error) {
+		t.Helper()
+
+		f := newAuthnQueryFixture(t)
+		a := f.newAuthnAnswer(t)
+		change(a)
+
+		result, err := f.parseAuthn(t, a.bytes(t, f), "", nil)
+		if err != nil {
+			return 0, err
+		}
+
+		return len(result.Assertions), nil
+	}
+
+	assertions := func(t *testing.T, change func(a *attributeAnswer)) (int, error) {
+		t.Helper()
+
+		f := newAssertionIDRequestFixture(t)
+		a := f.newAnswer(t)
+		change(a)
+
+		request := f.assertionIDRequest()
+		request.AssertionIDRefs = append(request.AssertionIDRefs, saml.AssertionIDRef{Value: "id-assertion-again"})
+
+		result, err := f.sp.ParseXMLAssertionIDRequestResponse(context.Background(), a.bytes(t, f), request)
+		if err != nil {
+			return 0, err
+		}
+
+		return len(result.Assertions), nil
+	}
+
+	testCases := []struct {
+		name     string
+		ask      func(t *testing.T, change func(a *attributeAnswer)) (int, error)
+		have     func(a *attributeAnswer)
+		expected string
+		count    int
+	}{
+		{name: "AttributesAtTheLimit", ask: attributes, have: func(a *attributeAnswer) { a.responseKey, a.copies = nil, 32 }, count: 32},
+		{
+			name: "AttributesOverTheLimit", ask: attributes, have: func(a *attributeAnswer) { a.responseKey, a.copies = nil, 33 },
+			expected: "has 33 assertions, more than the 32 that are accepted",
+		},
+		{
+			name: "EncryptedAttributesOverTheLimit", ask: attributes, have: func(a *attributeAnswer) { a.responseKey, a.copies, a.encrypt = nil, 33, true },
+			expected: "has 33 assertions, more than the 32 that are accepted",
+		},
+		{
+			name: "OverTheLimitWithNothingSigned", ask: attributes, have: func(a *attributeAnswer) { a.responseKey, a.assertionKey, a.copies = nil, nil, 33 },
+			expected: "has 33 assertions, more than the 32 that are accepted",
+		},
+		{name: "SignedAttributesOverTheLimit", ask: attributes, have: func(a *attributeAnswer) { a.copies = 33 }, count: 33},
+		{name: "AuthenticationsAtTheLimit", ask: authentications, have: func(a *attributeAnswer) { a.responseKey, a.copies = nil, 32 }, count: 32},
+		{
+			name: "AuthenticationsOverTheLimit", ask: authentications, have: func(a *attributeAnswer) { a.responseKey, a.copies = nil, 33 },
+			expected: "has 33 assertions, more than the 32 that are accepted",
+		},
+		{name: "AsManyAssertionsAsRequested", ask: assertions, have: func(a *attributeAnswer) { a.responseKey, a.copies = nil, 2 }, count: 2},
+		{
+			name: "MoreAssertionsThanRequested", ask: assertions, have: func(a *attributeAnswer) { a.responseKey, a.copies = nil, 3 },
+			expected: "has 3 assertions, more than the 2 that are accepted",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			count, err := tc.ask(t, tc.have)
+			if tc.expected != "" {
+				require.ErrorIs(t, err, saml.ErrInvalidResponse)
+				assert.ErrorContains(t, err, tc.expected)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.count, count)
+		})
+	}
+}
+
 func TestSPRefusesAttributeQueryAnswer(t *testing.T) {
 	testCases := []struct {
 		name     string

@@ -218,8 +218,9 @@ func (sp *Provider) sendQuery(ctx context.Context, kind *queryKind, location str
 // parseQueryResponse returns the assertions of soapResponseXML, the SOAP envelope that the role at destination
 // answered the request of the kind whose ID is requestID with, decrypted, with every signature verified, and without
 // their SubjectConfirmations. It validates everything but the content of the assertions, as
-// ParseXMLAttributeQueryResponse describes, and returns the time it is validated at, which they are validated at.
-func (sp *Provider) parseQueryResponse(ctx context.Context, kind *queryKind, soapResponseXML []byte, requestID, destination string) ([]saml.Assertion, time.Time, error) {
+// ParseXMLAttributeQueryResponse describes, and returns the time it is validated at, which they are validated at. A
+// response that isn't signed must not have more than limit assertions.
+func (sp *Provider) parseQueryResponse(ctx context.Context, kind *queryKind, soapResponseXML []byte, requestID, destination string, limit int) ([]saml.Assertion, time.Time, error) {
 	if requestID == "" {
 		return nil, time.Time{}, responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("there is no %s with an ID that the response could answer", kind.description))
 	}
@@ -251,6 +252,12 @@ func (sp *Provider) parseQueryResponse(ctx context.Context, kind *queryKind, soa
 
 	if err := sp.validateQueryResponse(ctx, kind, &response, requestID, now); err != nil {
 		return nil, time.Time{}, err
+	}
+
+	if requirement == signatureRequired {
+		if err := checkAssertionCount(responseEl, limit); err != nil {
+			return nil, time.Time{}, err
+		}
 	}
 
 	assertions, err := sp.openQueriedAssertions(ctx, responseEl, receivedEl, requirement, signingCerts)
@@ -291,6 +298,28 @@ func (sp *Provider) validateQueryResponse(ctx context.Context, kind *queryKind, 
 
 	if response.Status.StatusCode.Value != saml.StatusSuccess {
 		return saml.StatusErrorFromStatus(response.Status)
+	}
+
+	return nil
+}
+
+// checkAssertionCount returns an error if responseEl has more than limit assertions, encrypted or not. It is for a
+// response that nothing has authenticated yet, before any of them is decrypted or has its signature verified. SAMLCore
+// §3.3.4 allows an answer to have any number of them, so unlike a login it isn't limited to one.
+func checkAssertionCount(responseEl *etree.Element, limit int) error {
+	var n int
+
+	for _, tag := range []string{"Assertion", "EncryptedAssertion"} {
+		els, err := xmlutil.FindChildren(responseEl, samlcore.SamlAssertionNS, tag)
+		if err != nil {
+			return responseFailure(saml.ErrMalformedRequest, err)
+		}
+
+		n += len(els)
+	}
+
+	if n > limit {
+		return responseFailure(saml.ErrInvalidResponse, fmt.Errorf("the response is not signed and has %d assertions, more than the %d that are accepted", n, limit))
 	}
 
 	return nil
