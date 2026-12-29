@@ -159,6 +159,10 @@
 // Conditions still hold. An answer without an assertion is not an error if the Response is signed: the IdP had nothing
 // to state, or doesn't know the principal or the ID.
 //
+// An assertion with a [saml.OneTimeUse] condition is accepted once, whichever of these answers or login it is in, and is
+// then refused with an error that matches [saml.ErrReplayed] (SAMLCore §2.5.1.5). It is recorded in [Store.ReplayStore],
+// see the section Replay detection. An application must not keep what is in one for later, and asks again instead.
+//
 // # HTTP Artifact
 //
 // An artifact is resolved at the SOAP ArtifactResolutionService whose index is its EndpointIndex (SAMLBind §3.6.4.2).
@@ -249,6 +253,10 @@
 // The session of an application SHOULD end at the earliest SessionNotOnOrAfter of the AuthnStatements of the assertion,
 // if one has it (SAMLProf §4.1.4.3). [Provider] has no sessions and leaves that to its caller. The package
 // samlsp/middleware does it.
+//
+// A session keeps what is in the assertion, which SAMLCore §2.5.1.5 doesn't allow for one with a [saml.OneTimeUse]
+// condition. [Provider] doesn't refuse it, and it is up to the caller what to keep. The sessions of samlsp/middleware keep
+// the NameID and the attributes all the same.
 //
 // # Signed requests
 //

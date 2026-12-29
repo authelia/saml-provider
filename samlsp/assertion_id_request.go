@@ -118,7 +118,8 @@ func (sp *Provider) SignAssertionIDRequest(ctx context.Context, request *saml.As
 // whoever it is about, as the request names none. Unlike the answer to a query, an assertion is returned as it was
 // issued, so it is not refused for being old: its IssueInstant must only not be in the future, and its Conditions limit
 // how long it may be used. No SubjectConfirmation is looked at or returned, as nobody presents the assertion, and the
-// assertion isn't recorded in the ReplayStore, as it may be one that single sign-on has already consumed.
+// assertion isn't recorded in the ReplayStore, as it may be one that single sign-on has already consumed. One with a
+// OneTimeUse condition is, and is then refused with ErrReplayed (SAMLCore §2.5.1.5).
 func (sp *Provider) ParseXMLAssertionIDRequestResponse(ctx context.Context, soapResponseXML []byte, request *saml.AssertionIDRequest) (*AssertionIDRequestResult, error) {
 	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
@@ -165,6 +166,10 @@ func (sp *Provider) ParseXMLAssertionIDRequestResponse(ctx context.Context, soap
 		if err := sp.validateRequestedAssertion(ctx, &assertions[i], now); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := sp.checkOneTimeUse(ctx, assertions, now); err != nil {
+		return nil, err
 	}
 
 	return &AssertionIDRequestResult{Assertions: assertions}, nil

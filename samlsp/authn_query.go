@@ -20,7 +20,8 @@ import (
 type AuthnQueryResult struct {
 	// Assertions are those of the answer, decrypted. There is none if the authentication authority had nothing to state
 	// about the principal, which it may not tell apart from a principal that it doesn't know (SAMLCore §3.3.4). Their
-	// SubjectConfirmations are left out, as nothing has checked them.
+	// SubjectConfirmations are left out, as nothing has checked them. What is in one with a OneTimeUse condition must
+	// not be kept for later (SAMLCore §2.5.1.5).
 	Assertions []saml.Assertion
 
 	// AuthnStatements are those of every assertion, in the order of the answer.
@@ -161,6 +162,10 @@ func (sp *Provider) ParseXMLAuthnQueryResponse(ctx context.Context, soapResponse
 		if err := checkQueriedAuthnStatements(query, result.AuthnStatements); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := sp.checkOneTimeUse(ctx, assertions, now); err != nil {
+		return nil, err
 	}
 
 	return result, nil

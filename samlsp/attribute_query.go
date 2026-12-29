@@ -19,7 +19,8 @@ import (
 type AttributeQueryResult struct {
 	// Assertions are those of the answer, decrypted. There is none if the attribute authority had nothing to state
 	// about the principal, which it may not tell apart from a principal that it doesn't know (SAMLCore §3.3.4). Their
-	// SubjectConfirmations are left out, as nothing has checked them.
+	// SubjectConfirmations are left out, as nothing has checked them. What is in one with a OneTimeUse condition must
+	// not be kept for later (SAMLCore §2.5.1.5).
 	Assertions []saml.Assertion
 
 	// Attributes are those of every assertion, in the order of the answer.
@@ -130,7 +131,8 @@ func (sp *Provider) SignAttributeQuery(ctx context.Context, query *saml.Attribut
 // requires that to be identical, where an omitted Format is the unspecified one, and the omitted qualifiers of a
 // persistent identifier are the two providers (§8.3.7). Unlike for single sign-on, no SubjectConfirmation is required
 // and none is looked at or returned, as nobody presents the assertion, and the assertion isn't recorded in the
-// ReplayStore, as an attribute authority may answer two queries with the same one.
+// ReplayStore, as an attribute authority may answer two queries with the same one. One with a OneTimeUse condition is,
+// and is refused with ErrReplayed if it was accepted before, for a query or for single sign-on (SAMLCore §2.5.1.5).
 func (sp *Provider) ParseXMLAttributeQueryResponse(ctx context.Context, soapResponseXML []byte, query *saml.AttributeQuery, nameID saml.NameID) (*AttributeQueryResult, error) {
 	sp, err := sp.withCurrentIDPMetadata(ctx)
 	if err != nil {
@@ -157,6 +159,10 @@ func (sp *Provider) ParseXMLAttributeQueryResponse(ctx context.Context, soapResp
 		for _, statement := range assertions[i].AttributeStatements {
 			result.Attributes = append(result.Attributes, statement.Attributes...)
 		}
+	}
+
+	if err := sp.checkOneTimeUse(ctx, assertions, now); err != nil {
+		return nil, err
 	}
 
 	return result, nil
