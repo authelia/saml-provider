@@ -28,25 +28,27 @@ func (sp *Provider) postSOAP(ctx context.Context, location string, envelope *etr
 		return nil, responseFailure(saml.ErrServerError, err)
 	}
 
-	httpClient := *http.DefaultClient
-	if httpClient.Timeout == 0 {
-		httpClient.Timeout = defaultSOAPTimeout
-	}
-
-	if sp.Config.GetHTTPClient(ctx) != nil {
-		httpClient = *sp.Config.GetHTTPClient(ctx)
-	}
-	// A redirect would send the signed request somewhere other than the location in the metadata.
-	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	responseBody, _, err := samlcore.PostSOAP(ctx, &httpClient, location, requestBody, samlcore.MaxSOAPResponseSize)
+	responseBody, _, err := samlcore.PostSOAP(ctx, sp.httpClient(ctx), location, requestBody, samlcore.MaxSOAPResponseSize)
 	if err != nil {
 		return nil, responseFailure(kind, err)
 	}
 
 	return responseBody, nil
+}
+
+// httpClient returns a copy of HTTPClient, or a client with a timeout that only connects to public addresses, which follows
+// no redirects: one would send the signed request somewhere other than the location in the metadata.
+func (sp *Provider) httpClient(ctx context.Context) *http.Client {
+	client := http.Client{Transport: saml.PublicTransport(), Timeout: defaultSOAPTimeout}
+	if configured := sp.Config.GetHTTPClient(ctx); configured != nil {
+		client = *configured
+	}
+
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
+	return &client
 }
 
 // parseSOAPResponse returns the SAML protocol message with the local name tag that buf, a SOAP envelope, holds, as

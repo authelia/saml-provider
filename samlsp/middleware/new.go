@@ -29,7 +29,7 @@ type Options struct {
 	Key                crypto.Signer
 	Certificate        *x509.Certificate
 	Intermediates      []*x509.Certificate
-	HTTPClient         *http.Client
+	HTTPClient         *http.Client // The saml.ServiceProvider field of the same name. Nil only connects to public addresses.
 	AllowIDPInitiated  bool
 	DefaultRedirectURI string
 	IDPMetadata        *saml.EntityDescriptor

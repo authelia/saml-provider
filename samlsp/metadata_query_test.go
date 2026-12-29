@@ -386,6 +386,11 @@ func (rt *resolverTest) query(s *metadataResponder, opts samlidp.ServiceProvider
 	rt.t.Helper()
 
 	opts.URL, opts.Clock, opts.RefreshJitter = s.URL+"/mdq/", rt.clock, -1
+
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = &http.Client{}
+	}
+
 	if !opts.AllowUnsigned {
 		opts.Verifier = rt.verifier
 	}

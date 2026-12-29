@@ -1275,6 +1275,10 @@ func (rt *resolverTest) resolver(opts samlidp.ServiceProviderMetadataResolverOpt
 		opts.RefreshJitter = -1
 	}
 
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = &http.Client{}
+	}
+
 	resolver, err := samlidp.NewServiceProviderMetadataResolver(opts)
 	require.NoError(rt.t, err)
 

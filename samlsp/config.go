@@ -275,7 +275,8 @@ type Config struct {
 	DecryptionKeys []saml.DecryptionKey
 
 	// HTTPClient to use during SAML artifact resolution and for an AttributeQuery. It should have a timeout, as
-	// the default of 30 seconds only applies when this is not set. Its CheckRedirect is not used because
+	// the default of 30 seconds only applies when this is not set. The default client also only connects to public
+	// addresses, as saml.PublicTransport describes: set one for an identity provider on a private network. Its CheckRedirect is not used because
 	// redirects are not followed.
 	HTTPClient *http.Client
 

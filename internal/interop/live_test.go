@@ -569,6 +569,7 @@ func newLiveIDP(t *testing.T, user string) *liveIDP {
 	}}}
 
 	idp.config = &samlidp.Config{
+		HTTPClient:                            &http.Client{Transport: liveNetwork(), Timeout: 30 * time.Second},
 		SigningKeys:                           []saml.SigningKey{{ID: "interop", Signer: key, Certificate: certificate}},
 		MetadataURL:                           mustParseURL("https://idp.example.com/saml/metadata"),
 		SSOURL:                                mustParseURL("https://idp.example.com/saml/sso"),

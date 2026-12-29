@@ -20,8 +20,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/publicnet"
 	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/internal/timeutil"
+	"authelia.com/provider/saml/samlidp"
 )
 
 func TestServiceProviderRefusesExpiredIDPMetadata(t *testing.T) {
@@ -412,6 +414,31 @@ func TestIdentityProviderMetadataResolverUnsigned(t *testing.T) {
 	assert.Zero(t, hits)
 }
 
+func TestMetadataDefaultClientOnlyConnectsToPublicAddresses(t *testing.T) {
+	rt := newResolverTest(t)
+	server := newMetadataServer(t, "")
+
+	idp, err := NewIdentityProviderMetadataResolver(IdentityProviderMetadataResolverOptions{URL: server.URL, EntityID: idp1, Verifier: rt.verifier})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, idp.Close()) })
+	require.ErrorIs(t, idp.Refresh(t.Context()), publicnet.ErrNotPublic)
+
+	sps, err := samlidp.NewServiceProviderMetadataResolver(samlidp.ServiceProviderMetadataResolverOptions{
+		Sources: []saml.MetadataSource{{URL: server.URL, Verifier: rt.verifier}},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, sps.Close()) })
+	require.ErrorIs(t, sps.Refresh(t.Context()), publicnet.ErrNotPublic)
+
+	query, err := samlidp.NewServiceProviderMetadataQuery(samlidp.ServiceProviderMetadataQueryOptions{URL: server.URL + "/", Verifier: rt.verifier})
+	require.NoError(t, err)
+
+	_, err = query.GetServiceProvider(t.Context(), sp1)
+	require.ErrorIs(t, err, publicnet.ErrNotPublic)
+
+	assert.Zero(t, server.hits)
+}
+
 func TestNewIdentityProviderMetadataResolverRefuses(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -560,6 +587,10 @@ func (rt *resolverTest) idpResolver(opts IdentityProviderMetadataResolverOptions
 
 	opts.Clock = rt.clock
 	opts.RefreshJitter = -1
+
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = &http.Client{}
+	}
 
 	resolver, err := NewIdentityProviderMetadataResolver(opts)
 	require.NoError(rt.t, err)

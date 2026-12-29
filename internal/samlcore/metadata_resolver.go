@@ -189,7 +189,7 @@ func NewMetadataLoader(opts MetadataLoaderOptions) (*MetadataLoader, error) {
 // setDefaults replaces each setting that is zero with its default.
 func (r *MetadataLoader) setDefaults() {
 	if r.Client == nil {
-		r.Client = &http.Client{}
+		r.Client = &http.Client{Transport: saml.PublicTransport()}
 	}
 
 	if r.Clock == nil {

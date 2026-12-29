@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/publicnet"
 	"authelia.com/provider/saml/internal/samlcore"
 )
 
@@ -48,7 +49,7 @@ func TestArtifactResolutionDoesNotFollowRedirects(t *testing.T) {
 				name string
 				have *http.Client
 			}{
-				{name: "DefaultClient", have: nil},
+				{name: "ClientWithoutACheckRedirect", have: &http.Client{}},
 				{name: "CustomClient", have: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return nil }}},
 			}
 
@@ -152,7 +153,13 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 
 	t.Run("TheDefaultClientHasOne", func(t *testing.T) {
+		public := publicnet.Transport
+		publicnet.Transport = func() http.RoundTripper { return http.DefaultTransport }
+
+		t.Cleanup(func() { publicnet.Transport = public })
+
 		sp, req := artifactRequestTo(t, idp.URL)
+		spConfig(sp).HTTPClient = nil
 		start := time.Now()
 		_, err := sp.ParseResponse(req, nil)
 		require.NotNil(t, err)
@@ -162,7 +169,6 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 
 	t.Run("TheClientOfTheCallerDecides", func(t *testing.T) {
 		sp, req := artifactRequestTo(t, idp.URL)
-		spConfig(sp).HTTPClient = &http.Client{}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
@@ -172,6 +178,20 @@ func TestArtifactResolutionTimeout(t *testing.T) {
 		require.NotNil(t, err)
 		assert.True(t, time.Since(start) >= 400*time.Millisecond, "took %s", time.Since(start))
 	})
+}
+
+func TestArtifactResolutionDefaultClientOnlyConnectsToPublicAddresses(t *testing.T) {
+	var hits atomic.Int32
+
+	idp := httptest.NewTestServer(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	idp.Start()
+
+	sp, req := artifactRequestTo(t, idp.URL)
+	spConfig(sp).HTTPClient = nil
+
+	_, err := sp.ParseResponse(req, nil)
+	require.ErrorIs(t, privateError(err), publicnet.ErrNotPublic)
+	assert.Zero(t, hits.Load())
 }
 
 type recordingTransport struct {
@@ -205,6 +225,7 @@ func artifactRequestTo(t *testing.T, location string) (*Provider, *http.Request)
 		Certificate: test.Certificate,
 		MetadataURL: mustParseURL("https://sp.example.com/saml2/metadata"),
 		AcsURL:      mustParseURL("https://sp.example.com/saml2/acs"),
+		HTTPClient:  &http.Client{},
 	}}
 	require.NoError(t, xml.Unmarshal(test.IDPMetadata, spStore(sp).IDPMetadata))
 	spStore(sp).IDPMetadata.IDPSSODescriptors[0].ArtifactResolutionServices = []saml.IndexedEndpoint{{Binding: saml.SOAPBinding, Location: location}}

@@ -34,8 +34,9 @@ func ParseMetadata(data []byte, opts MetadataOptions) (*saml.EntityDescriptor, e
 // With one, http is allowed. Redirects are otherwise followed according to httpClient, including to other hosts, and
 // its CheckRedirect can restrict them.
 //
-// The server has 30 seconds to answer if httpClient is nil, and otherwise [saml.DefaultMetadataFetchTimeout], or less if
-// httpClient or ctx has a shorter timeout.
+// If httpClient is nil, only public addresses are connected to, as [saml.PublicTransport] describes, so an identity
+// provider on a private network needs one. The server then has 30 seconds to answer, and otherwise
+// [saml.DefaultMetadataFetchTimeout], or less if httpClient or ctx has a shorter timeout.
 func FetchMetadata(ctx context.Context, httpClient *http.Client, metadataURL url.URL, opts MetadataOptions) (*saml.EntityDescriptor, error) {
 	var timeout time.Duration
 	if httpClient == nil {

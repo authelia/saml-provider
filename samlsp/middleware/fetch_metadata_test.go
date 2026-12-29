@@ -131,10 +131,10 @@ func TestFetchMetadataAuthenticatesTheSource(t *testing.T) {
 		haveOptions MetadataOptions
 		expected    string
 	}{
-		{name: "SignedOverHTTP", haveURL: plainSigned.URL, haveOptions: options},
+		{name: "SignedOverHTTP", haveURL: plainSigned.URL, haveClient: plainSigned.Client(), haveOptions: options},
 		{name: "UnsignedOverHTTPS", haveURL: tlsUnsigned.URL, haveClient: tlsUnsigned.Client()},
 		{name: "NotVerifiedOverHTTP", haveURL: plainSigned.URL, expected: "https"},
-		{name: "UnsignedOverHTTPToBeSigned", haveURL: plainUnsigned.URL, haveOptions: options, expected: "not signed"},
+		{name: "UnsignedOverHTTPToBeSigned", haveURL: plainUnsigned.URL, haveClient: plainUnsigned.Client(), haveOptions: options, expected: "not signed"},
 		{name: "UnsignedOverHTTPSToBeSigned", haveURL: tlsUnsigned.URL, haveClient: tlsUnsigned.Client(), haveOptions: options, expected: "not signed"},
 		{name: "UnsignedRedirectedToHTTP", haveURL: downgrade.URL, haveClient: downgrade.Client(), expected: "not https"},
 	}

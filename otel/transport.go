@@ -15,14 +15,17 @@ import (
 	resilientotel "github.com/go-resilient/resilient/otel"
 	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
+
+	"authelia.com/provider/saml"
 )
 
 // HTTPClient returns a copy of client, whose transport is instrumented as Transport does. Neither client nor its transport
-// is changed, and the copy uses the connections of client. If client is nil it returns one with no timeout of its own, for
-// which package saml uses its default, as it does without a client. A client for anything else should be given with a
-// timeout.
+// is changed, and the copy uses the connections of client. If client is nil it returns one that only connects to public
+// addresses, as [saml.PublicTransport] describes, and that has no timeout of its own. Package samlidp then uses its default
+// timeout, but package samlsp has none for a client that is set, so a client for that, or for anything else, should be
+// given with a timeout.
 func (i *Instrumentation) HTTPClient(client *http.Client) *http.Client {
-	instrumented := &http.Client{}
+	instrumented := &http.Client{Transport: saml.PublicTransport()}
 
 	if client != nil {
 		*instrumented = *client

@@ -40,7 +40,8 @@ type ServiceProviderMetadataQueryOptions struct {
 	// returns false for is not served. It is called at any time, also concurrently.
 	Filter func(metadata *saml.EntityDescriptor) bool
 
-	// HTTPClient makes the requests. If it is nil, a client with no settings of its own is used.
+	// HTTPClient makes the requests. If it is nil, one that only connects to public addresses is used, as
+	// saml.PublicTransport describes: set one for metadata on a private network.
 	HTTPClient *http.Client
 
 	// Clock gives the time. If it is nil, it is that of the system. See ServiceProviderMetadataResolverOptions.

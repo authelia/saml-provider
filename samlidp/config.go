@@ -300,7 +300,8 @@ type Config struct {
 	NameIDMappingPolicy NameIDMappingPolicy
 
 	// HTTPClient sends back-channel messages, such as a LogoutRequest over SOAP. Defaults to a client with a
-	// 10 second timeout. A client that is set is copied, and the copy never follows a redirect, whatever its
+	// 10 second timeout, which only connects to public addresses, as saml.PublicTransport describes: set one for a
+	// service provider on a private network. A client that is set is copied, and the copy never follows a redirect, whatever its
 	// CheckRedirect, and has the 10 second timeout if its Timeout is 0; its Transport is kept.
 	HTTPClient *http.Client
 
