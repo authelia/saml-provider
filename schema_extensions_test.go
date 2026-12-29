@@ -6,6 +6,8 @@ package saml
 
 import (
 	"encoding/xml"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +135,129 @@ func TestProtocolExtensionsParsedFromRequest(t *testing.T) {
 	require.NotNil(t, hint)
 	assert.Equal(t, hint.Children[0].Content, " 42 ")
 	assert.True(t, req.Extensions.Find(extensionsTestNamespace, "Flag") == nil)
+}
+
+func TestManyXMLAttributes(t *testing.T) {
+	const size = 100000
+
+	attributes := func(format string) string {
+		var out strings.Builder
+
+		for i := range size {
+			_, _ = fmt.Fprintf(&out, format, i)
+		}
+
+		return out.String()
+	}
+
+	names := make([]xml.Attr, size)
+	for i := range names {
+		names[i] = xml.Attr{Name: xml.Name{Space: "urn:example:" + strconv.Itoa(i%2), Local: "a" + strconv.Itoa(i)}}
+	}
+
+	testCases := []struct {
+		name     string
+		have     func(t *testing.T) *etree.Element
+		expected int
+	}{
+		{
+			name: "StatusDetail",
+			have: func(t *testing.T) *etree.Element {
+				return unmarshalStatusDetail(t, "<a"+attributes(` a%d=""`)+"/>")
+			},
+			expected: size,
+		},
+		{
+			name: "StatusDetailWithNamespace",
+			have: func(t *testing.T) *etree.Element {
+				return unmarshalStatusDetail(t, `<a xmlns:x="urn:example"`+attributes(` x:a%d=""`)+"/>")
+			},
+			expected: 2 * size,
+		},
+		{
+			name: "ExtensionElement",
+			have: func(*testing.T) *etree.Element {
+				return ExtensionElement{XMLName: xml.Name{Local: "a"}, Attrs: names}.Element()
+			},
+			expected: size + 3,
+		},
+		{
+			name: "Attribute",
+			have: func(*testing.T) *etree.Element {
+				return (&Attribute{Name: "a", Attrs: names}).Element()
+			},
+			expected: size + 3,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Now()
+
+			assert.Len(t, tc.have(t).Attr, tc.expected)
+			assert.Less(t, time.Since(start), 5*time.Second)
+		})
+	}
+}
+
+func TestStatusDetailXMLAttributes(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
+	}{
+		{name: "None", have: `<a/>`, expected: `<a/>`},
+		{name: "Order", have: `<a z="1" b="2" y="3"/>`, expected: `<a z="1" b="2" y="3"/>`},
+		{name: "LastOfTheSameName", have: `<a b="1" c="2" b="3"/>`, expected: `<a b="3" c="2"/>`},
+		{
+			name:     "SameLocalNameInNamespaces",
+			have:     `<a xmlns="urn:a" xmlns:x="urn:x" xmlns:y="urn:y" b="1" x:b="2" y:b="3"/>`,
+			expected: `<a xmlns="urn:a" b="1" xmlns:a4="urn:x" a4:b="2" xmlns:a5="urn:y" a5:b="3"/>`,
+		},
+		{name: "Child", have: `<a b="1"><c b="2">d</c></a>`, expected: `<a b="1"><c b="2">d</c></a>`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := etree.NewDocument()
+			doc.SetRoot(unmarshalStatusDetail(t, tc.have))
+
+			out, err := doc.WriteToString()
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, out)
+		})
+	}
+}
+
+func TestSetXMLAttributes(t *testing.T) {
+	el := etree.NewElement("a")
+	el.CreateAttr("xmlns:x", "urn:x")
+	el.CreateAttr("b", "1")
+
+	setXMLAttributes(el, []etree.Attr{{Key: "b", Value: "2"}, {Key: "x:b", Value: "3"}, {Key: "c", Value: "4"}, {Key: "x:b", Value: "5"}})
+
+	doc := etree.NewDocument()
+	doc.SetRoot(el)
+
+	out, err := doc.WriteToString()
+	require.NoError(t, err)
+	assert.Equal(t, `<a xmlns:x="urn:x" b="2" x:b="5" c="4"/>`, out)
+
+	for _, attr := range el.Attr {
+		assert.Same(t, el, attr.Element())
+	}
+
+	assert.Equal(t, "urn:x", el.SelectAttr("x:b").NamespaceURI())
+}
+
+func unmarshalStatusDetail(t *testing.T, content string) *etree.Element {
+	t.Helper()
+
+	var detail StatusDetail
+	require.NoError(t, xml.Unmarshal([]byte("<StatusDetail>"+content+"</StatusDetail>"), &detail))
+	require.Len(t, detail.Children, 1)
+
+	return detail.Children[0]
 }
 
 func TestProtocolExtensionsElementDeclaresNamespaces(t *testing.T) {

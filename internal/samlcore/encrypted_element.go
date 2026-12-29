@@ -168,12 +168,7 @@ func (d ElementDecrypter) Decrypt(encryptedEl *etree.Element) (*etree.Element, e
 
 	// The content encryption key is decrypted above, with each of the keys of this entity that may hold it, so xmlenc
 	// is given the EncryptedData without the EncryptedKey that it would decrypt with a single key.
-	dataEl := encryptedDataEl.Copy()
-	for _, keyInfoEl := range dataEl.FindElements("./KeyInfo") {
-		dataEl.RemoveChild(keyInfoEl)
-	}
-
-	plaintext, err := xmlenc.Decrypt(key, dataEl)
+	plaintext, err := xmlenc.Decrypt(key, withoutKeyInfo(encryptedDataEl))
 	if err != nil {
 		return nil, err
 	}
@@ -192,6 +187,21 @@ func (d ElementDecrypter) Decrypt(encryptedEl *etree.Element) (*etree.Element, e
 	}
 
 	return doc.Root(), nil
+}
+
+// withoutKeyInfo returns a copy of encryptedDataEl, with its child elements other than each KeyInfo. The elements that are
+// kept are copied to a new element, as to remove one from an element takes time in proportion to those that follow it.
+func withoutKeyInfo(encryptedDataEl *etree.Element) *etree.Element {
+	dataEl := etree.NewElement(encryptedDataEl.FullTag())
+	dataEl.Attr = slices.Clone(encryptedDataEl.Attr)
+
+	for _, childEl := range encryptedDataEl.ChildElements() {
+		if childEl.Tag != "KeyInfo" {
+			dataEl.AddChild(childEl.Copy())
+		}
+	}
+
+	return dataEl
 }
 
 // plaintextError returns err, which refuses the plaintext of encryptedEl, when encryptedEl is encrypted with a

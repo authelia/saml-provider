@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/beevik/etree"
 	"github.com/stretchr/testify/assert"
@@ -316,6 +317,44 @@ func TestElementDecrypterSiblingKeys(t *testing.T) {
 		_, err := testElementDecrypter().DecryptNameID(reparse(t, el))
 		assert.NotNil(t, err)
 	})
+}
+
+func TestElementDecrypterManyKeyInfos(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "KeyInfo", have: "<KeyInfo/>"},
+		{name: "KeyInfoOfXMLSignature", have: `<ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"/>`},
+		{name: "KeyInfoBeforeOtherElements", have: "<KeyInfo/><Other/>"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			encryptedID, err := testElementEncrypter(t).EncryptNameID(&testEncryptedNameID)
+			require.NoError(t, err)
+
+			doc := etree.NewDocument()
+			doc.SetRoot(encryptedID.Copy())
+
+			raw, err := doc.WriteToString()
+			require.NoError(t, err)
+
+			i := strings.LastIndex(raw, "</xenc:EncryptedData>")
+			require.Positive(t, i)
+
+			doc = etree.NewDocument()
+			require.NoError(t, doc.ReadFromString(raw[:i]+strings.Repeat(tc.have, 100000)+raw[i:]))
+			require.Greater(t, len(doc.Root().FindElement("./EncryptedData").Child), 100000)
+
+			start := time.Now()
+
+			nameID, err := testElementDecrypter().DecryptNameID(doc.Root())
+			require.NoError(t, err)
+			assert.Equal(t, testEncryptedNameID.Value, nameID.Value)
+			assert.Less(t, time.Since(start), 5*time.Second)
+		})
+	}
 }
 
 func TestEncryptedIDReplacesNameIDWhenSerialized(t *testing.T) {
