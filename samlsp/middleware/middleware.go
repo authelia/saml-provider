@@ -157,13 +157,15 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 // session, then rather than serve the request, the middleware redirects the user
 // to start the SAML auth flow.
 //
+// A session that GetSession of the SessionProvider returns with an error is not used.
+//
 // If the request has a session that is not accepted, such as one that was made with another key, the reason is logged
 // with [slog.Default], unless it is that the session has expired (ErrSessionExpired). A user who is sent to the identity
 // provider again and again otherwise leaves no trace of why.
 func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := m.Session.GetSession(r)
-		if session != nil {
+		if err == nil && session != nil {
 			r = r.WithContext(ContextWithSession(r.Context(), session))
 			handler.ServeHTTP(w, r)
 
@@ -179,6 +181,10 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 			m.HandleStartAuthFlow(w, r)
 
 			return
+		}
+
+		if err == nil {
+			err = errNoSessionResult
 		}
 
 		m.OnError(w, r, err)

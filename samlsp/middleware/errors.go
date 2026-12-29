@@ -31,3 +31,6 @@ var ErrSessionCookieTooLarge = errors.New("saml: the session cookie is larger th
 
 // ErrSessionRevocationStoreFull is returned by MemorySessionRevocationStore.RevokeSessions when it has no room.
 var ErrSessionRevocationStoreFull = errors.New("the session revocation store is full")
+
+// errNoSessionResult is a SessionProvider that breaks the contract of GetSession.
+var errNoSessionResult = errors.New("saml: the session provider returned neither a session nor an error")
