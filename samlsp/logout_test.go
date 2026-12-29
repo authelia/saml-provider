@@ -277,6 +277,21 @@ func TestMakeSessionLogoutRequest(t *testing.T) {
 	assert.NotNil(t, request.Signature)
 }
 
+func TestMakeLogoutRequestRefusesAnEmptyNameID(t *testing.T) {
+	test, _ := logoutReceiver(t)
+
+	for _, have := range []string{"", " \n"} {
+		_, err := test.SP.MakeSessionLogoutRequest(t.Context(), logoutTestSLOURL, saml.NameID{Value: have}, "index")
+		require.ErrorContains(t, err, "the NameID is empty")
+
+		_, err = test.SP.MakeLogoutRequest(t.Context(), logoutTestSLOURL, have)
+		require.ErrorContains(t, err, "the NameID is empty")
+
+		_, err = test.SP.MakeLogoutRequestForBinding(t.Context(), saml.HTTPRedirectBinding, have)
+		assert.ErrorContains(t, err, "the NameID is empty")
+	}
+}
+
 func logoutReceiver(t *testing.T) (*IdentityProviderTest, *Provider) {
 	t.Helper()
 

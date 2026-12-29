@@ -611,6 +611,12 @@ func TestHandleStartLogoutWithoutARequest(t *testing.T) {
 
 	f.setIDPLogoutServices(saml.HTTPRedirectBinding)
 
+	cookie = f.login(t, "", "three")
+	w = f.startLogout(cookie)
+	assert.Equal(t, "/", w.Header().Get("Location"))
+	assert.Len(t, w.Result().Cookies(), 1)
+	assert.False(t, f.loggedIn(t, cookie))
+
 	for _, bindings := range [][]string{nil, {saml.SOAPBinding}} {
 		f.Middleware.ServiceProvider.Config.(*samlsp.Config).LogoutBindings = bindings
 		cookie = f.login(t, "carol", "index"+strings.Join(bindings, ""))

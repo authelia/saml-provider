@@ -2092,8 +2092,14 @@ func (sp *Provider) MakeLogoutRequest(ctx context.Context, idpURL, nameID string
 // attributes, and sessionIndexes those of its AuthnStatements, of which there must be at least one (SAMLProf §4.4.4.1).
 // With EncryptNameID it identifies the principal with an EncryptedID in place of the NameID. It is signed if the
 // service provider has a Key, with SignatureMethod or the default for the key. It returns an error that wraps
-// ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
+// ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set, and one if the value of
+// nameID is empty.
 func (sp *Provider) MakeSessionLogoutRequest(ctx context.Context, idpURL string, nameID saml.NameID, sessionIndexes ...string) (*saml.LogoutRequest, error) {
+	// SAMLCore §3.7.1 requires an identifier, and §1.3.1 that it isn't only white space.
+	if strings.TrimSpace(nameID.Value) == "" {
+		return nil, errors.New("cannot make a LogoutRequest: the NameID is empty")
+	}
+
 	if err := sp.checkIDPEndpoint(ctx, idpURL); err != nil {
 		return nil, err
 	}
