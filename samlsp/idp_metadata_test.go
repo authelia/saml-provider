@@ -147,6 +147,8 @@ func TestParseIdentityProviderMetadataChoosesTheEntity(t *testing.T) {
 
 	two := testGroupOf("", testSPEntity(sp1), testIDP(idp1, ""), testGroupOf("", testIDP(idp2, "")))
 
+	longest := idp1 + strings.Repeat("é", maxIDPEntityIDLength-len(idp1))
+
 	testCases := []struct {
 		name           string
 		data, entityID string
@@ -164,6 +166,11 @@ func TestParseIdentityProviderMetadataChoosesTheEntity(t *testing.T) {
 		{name: "OneInAGroupWithinByItsID", data: two, entityID: idp2, expected: idp2},
 		{name: "TheSameEntityIDTwice", data: testGroupOf("", testIDP(idp1, ""), testGroupOf("", testIDP(idp1, ""))), entityID: idp1, err: "more than one"},
 		{name: "None", data: testGroupOf("", testSPEntity(sp1)), err: "no identity provider"},
+		{name: "WithoutAnEntityID", data: strings.Replace(testIDP(idp1, ""), `entityID="`+idp1+`"`, ``, 1), err: "has no entityID"},
+		{name: "WithABlankEntityID", data: strings.Replace(testIDP(idp1, ""), `entityID="`+idp1+`"`, `entityID=" "`, 1), err: "has no entityID"},
+		{name: "WithTheLongestEntityID", data: testIDP(longest, ""), expected: longest},
+		{name: "WithALongerEntityID", data: testIDP(longest+"é", ""), err: "longer than 1024 characters"},
+		{name: "AnotherWithoutAnEntityID", data: testGroupOf("", strings.Replace(testIDP(idp1, ""), `entityID="`+idp1+`"`, ``, 1), testIDP(idp1, "")), entityID: idp1, expected: idp1},
 		{name: "AnElementInAnotherNamespace", data: `<EntityDescriptor entityID="x"/>`, err: "expected element type"},
 		{name: "AnEntityIDIsComparedExactly", data: two, entityID: idp1 + "/", err: "no identity provider"},
 	}
@@ -180,6 +187,48 @@ func TestParseIdentityProviderMetadataChoosesTheEntity(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, metadata.EntityID)
+		})
+	}
+}
+
+// SAMLMeta §2.2.1.
+func TestServiceProviderRefusesMetadataWithALongEntityID(t *testing.T) {
+	test := newExpiringIDPTest(t)
+	test.metadata.EntityID = "https://idp.example.com/" + strings.Repeat("a", maxIDPEntityIDLength)
+
+	for _, allowExpired := range []bool{false, true} {
+		spConfig(&test.sp).AllowExpiredIDPMetadata = allowExpired
+
+		_, err := test.sp.CurrentIDPMetadata(t.Context())
+		require.ErrorIs(t, err, errIDPEntityIDTooLong)
+		assert.NotContains(t, err.Error(), "aaaa")
+		assert.ErrorIs(t, test.validate(), errIDPEntityIDTooLong)
+	}
+}
+
+// SAMLMeta §2.3.2.
+func TestServiceProviderRefusesMetadataWithoutAnEntityID(t *testing.T) {
+	testCases := []struct {
+		name         string
+		have         string
+		allowExpired bool
+	}{
+		{name: "Empty"},
+		{name: "Blank", have: " \n"},
+		{name: "EmptyWithExpiredMetadataAllowed", allowExpired: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := newExpiringIDPTest(t)
+			spConfig(&test.sp).AllowExpiredIDPMetadata = tc.allowExpired
+			test.metadata.EntityID = tc.have
+
+			_, err := test.sp.CurrentIDPMetadata(t.Context())
+			require.ErrorIs(t, err, errNoIDPEntityID)
+			assert.ErrorIs(t, test.validate(), errNoIDPEntityID)
+
+			assert.Empty(t, test.sp.GetSSOBindingLocation(t.Context(), saml.HTTPRedirectBinding))
 		})
 	}
 }

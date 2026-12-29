@@ -41,7 +41,7 @@ func TestSPDoesNotMakeUnsignedMessageWithInvalidXMLCharacter(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			sp := &Provider{Store: &Store{
-				IDPMetadata: &saml.EntityDescriptor{IDPSSODescriptors: []saml.IDPSSODescriptor{{
+				IDPMetadata: &saml.EntityDescriptor{EntityID: "https://idp.example.com", IDPSSODescriptors: []saml.IDPSSODescriptor{{
 					SingleLogoutServices: []saml.Endpoint{{Binding: saml.HTTPPostBinding, Location: "https://idp.example.com/slo"}},
 					SingleSignOnServices: []saml.Endpoint{{Binding: saml.HTTPPostBinding, Location: "https://idp.example.com/sso"}},
 				}}},
