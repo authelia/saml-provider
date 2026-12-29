@@ -2984,7 +2984,7 @@ func (req *AuthnRequest) WriteResponse(w http.ResponseWriter) error {
 	err = req.PublishResponse(func() error {
 		published = true
 
-		samlcore.SetNoCacheHeaders(w)
+		samlcore.SetMessageHeaders(w)
 
 		return write(w, req, form)
 	})

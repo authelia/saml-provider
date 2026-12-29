@@ -168,7 +168,7 @@ func (idp *Provider) startParallelLogout(w http.ResponseWriter, r *http.Request,
 	}
 
 	// The page carries signed requests that name the user, as the sequential responses do.
-	samlcore.SetNoCacheHeaders(w)
+	samlcore.SetMessageHeaders(w)
 
 	handler.WriteParallelLogout(samlcore.RequestContext(r), w, r, &ParallelLogout{
 		StateID:    state.ID,
@@ -294,7 +294,7 @@ func (idp *Provider) serveParallelLogoutResponse(w http.ResponseWriter, r *http.
 
 // writeParallelLogoutFrame writes frame with the ParallelLogoutHandler, or, if there is none any more, an empty page.
 func (idp *Provider) writeParallelLogoutFrame(w http.ResponseWriter, r *http.Request, frame *ParallelLogoutFrame) {
-	samlcore.SetNoCacheHeaders(w)
+	samlcore.SetMessageHeaders(w)
 
 	if handler := idp.Config.GetParallelLogoutHandler(samlcore.RequestContext(r)); handler != nil {
 		handler.WriteParallelLogoutFrame(samlcore.RequestContext(r), w, r, frame)

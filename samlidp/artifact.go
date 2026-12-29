@@ -469,7 +469,7 @@ func (req *AuthnRequest) writeArtifactResponse(w http.ResponseWriter) error {
 		published = true
 
 		// SAMLBind §3.6.5.1.
-		samlcore.SetNoCacheHeaders(w)
+		samlcore.SetMessageHeaders(w)
 
 		if location != nil {
 			// SAMLBind §3.6.5: the status of the redirect is 302 or 303.

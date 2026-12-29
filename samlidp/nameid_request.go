@@ -223,7 +223,7 @@ func (idp *Provider) writeFrontChannelResponse(w http.ResponseWriter, r *http.Re
 
 		idp.traceSent(r, saml.HTTPRedirectBinding, traceEntityID(metadata), el, nil)
 
-		samlcore.SetNoCacheHeaders(w)
+		samlcore.SetMessageHeaders(w)
 		http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 		return nil

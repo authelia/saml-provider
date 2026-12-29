@@ -182,6 +182,14 @@ func (e *ElementEncrypter) EncryptAssertion(signedAssertionEl *etree.Element) (*
 	return encryptedAssertionEl, nil
 }
 
+// SetMessageHeaders sets the headers of a page or redirect that sends a SAML message through the browser: those of
+// SetNoCacheHeaders, and a Referrer-Policy that keeps the URL, which may hold a message, from where the browser goes
+// next. It isn't no-referrer, as a form is then sent with the Origin null, which a peer may refuse.
+func SetMessageHeaders(w http.ResponseWriter) {
+	SetNoCacheHeaders(w)
+	w.Header().Set("Referrer-Policy", "strict-origin")
+}
+
 // SetNoCacheHeaders stops a browser or proxy keeping a page which carries a SAML message, as
 // SAMLBind §3.5.5.1 and §3.4.5.1 ask.
 func SetNoCacheHeaders(w http.ResponseWriter) {

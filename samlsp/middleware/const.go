@@ -28,9 +28,8 @@ const maxLogoutBodySize = 1 << 20
 
 // requestFormPolicy is the Content-Security-Policy of a page that posts a request to the identity provider. The hash is
 // that of the script of the form of saml.ServiceProvider.PostForm, which is also that of its PostSimpleSignForm.
-const requestFormPolicy = "default-src; " +
-	"script-src 'sha256-AjPdJSbZmeWHnEc5ykvJFay8FTWeTeRbs9dutfZ0HqE='; " +
-	"reflected-xss block; referrer no-referrer;"
+const requestFormPolicy = "default-src 'none'; " +
+	"script-src 'sha256-AjPdJSbZmeWHnEc5ykvJFay8FTWeTeRbs9dutfZ0HqE='"
 
 // defaultMaxClockSkew is the clock skew that saml.ServiceProvider allows when its MaxClockSkew is zero.
 const defaultMaxClockSkew = 3 * time.Minute

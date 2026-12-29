@@ -43,6 +43,7 @@ func TestWriteResponseIsNotCached(t *testing.T) {
 			require.NoError(t, tc.have(req, w))
 			assert.Equal(t, w.Header().Get("Cache-Control"), "no-cache, no-store")
 			assert.Equal(t, w.Header().Get("Pragma"), "no-cache")
+			assert.Equal(t, "strict-origin", w.Header().Get("Referrer-Policy"))
 		})
 	}
 }
