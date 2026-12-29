@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/internal/xhtml"
 	"authelia.com/provider/saml/samlsp"
 )
@@ -305,22 +306,26 @@ func firstLocation(location func(binding string) string) (binding, found string)
 // The user is redirected to the URI of the tracked request, or for an IdP-initiated flow to the
 // RelayState, when it is a path on this service provider or an absolute URL with the same scheme
 // and host as the ACS URL. Otherwise, the user is redirected to redirectURI.
+//
+// Nothing protects the RelayState, so the tracked request that it is of is only finished by an assertion that answers it
+// (SAMLBind §3.5.5.2 and §3.6.5.2). It stays pending, and its URI is not used, if the assertion is unsolicited,
+// and an assertion that answers another request is refused.
 func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.Request, assertion *samlsp.VerifiedAssertion, redirectURI string) {
 	ctx := r.Context()
 
-	if trackedRequestIndex := relayState(r); trackedRequestIndex != "" {
-		trackedRequest, err := m.RequestTracker.GetTrackedRequest(r, trackedRequestIndex)
-		if err != nil {
-			if err == http.ErrNoCookie && m.ServiceProvider.Config.GetAllowIDPInitiated(ctx) {
-				if m.isLocalRedirect(ctx, trackedRequestIndex) {
-					redirectURI = trackedRequestIndex
-				}
-			} else {
-				m.OnError(w, r, err)
-				return
+	if index := relayState(r); index != "" {
+		trackedRequest, err := m.RequestTracker.GetTrackedRequest(r, index)
+
+		switch {
+		case err == http.ErrNoCookie && m.ServiceProvider.Config.GetAllowIDPInitiated(ctx):
+			if m.isLocalRedirect(ctx, index) {
+				redirectURI = index
 			}
-		} else {
-			if err := m.RequestTracker.StopTrackingRequest(w, r, trackedRequestIndex); err != nil {
+		case err != nil:
+			m.OnError(w, r, err)
+			return
+		case trackedRequest.SAMLRequestID != "" && answersRequest(assertion.Assertion(), trackedRequest.SAMLRequestID):
+			if err = m.RequestTracker.StopTrackingRequest(w, r, index); err != nil {
 				m.OnError(w, r, err)
 				return
 			}
@@ -328,6 +333,9 @@ func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.R
 			if m.isLocalRedirect(ctx, trackedRequest.URI) {
 				redirectURI = trackedRequest.URI
 			}
+		case !answersRequest(assertion.Assertion(), ""):
+			m.OnError(w, r, saml.ErrInResponseToMismatch.WithDebug("the assertion does not answer the request that the RelayState is of"))
+			return
 		}
 	}
 
@@ -337,6 +345,29 @@ func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.R
 	}
 
 	http.Redirect(w, r, redirectURI, http.StatusFound) //nolint:gosec // Client supplied targets are restricted by isLocalRedirect.
+}
+
+// answersRequest returns whether a bearer confirmation of the assertion has requestID as its InResponseTo. With an empty
+// requestID it returns whether the assertion is unsolicited, as no confirmation then has an InResponseTo.
+func answersRequest(assertion *saml.Assertion, requestID string) bool {
+	unsolicited := true
+
+	if assertion.Subject != nil {
+		for _, confirmation := range assertion.Subject.SubjectConfirmations {
+			data := confirmation.SubjectConfirmationData
+			if confirmation.Method != samlcore.BearerSubjectConfirmationMethod || data == nil || data.InResponseTo == "" {
+				continue
+			}
+
+			if data.InResponseTo == requestID {
+				return true
+			}
+
+			unsolicited = false
+		}
+	}
+
+	return requestID == "" && unsolicited
 }
 
 // relayState returns the RelayState sent alongside the SAML message, so a
