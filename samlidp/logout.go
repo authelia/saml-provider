@@ -454,7 +454,16 @@ func (idp *Provider) serveSLO(w http.ResponseWriter, r *http.Request) {
 	if _, _, _, err := idp.logoutProviders(samlcore.RequestContext(r)); err != nil || len(sessions) == 0 {
 		// Without the providers of a propagated logout, or without a session to propagate, the sessions
 		// are ended and the requester is answered at once.
-		req.answer(w, idp.terminateSessions(w, r, provider, sessions, req.state()), nil)
+		untold := req.mayLeaveParticipants(r, sessions)
+		status := idp.terminateSessions(w, r, provider, sessions, req.state())
+
+		if untold && status.StatusCode.Value == saml.StatusSuccess {
+			req.answer(w, withPartialLogout(status), errParticipantsNotTold)
+
+			return
+		}
+
+		req.answer(w, status, nil)
 
 		return
 	}
@@ -501,7 +510,7 @@ func (req *LogoutRequest) serveUnsigned(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	others := req.otherParticipants(r, session)
+	others := req.mayLeaveParticipants(r, []*saml.Session{session})
 	status := req.IDP.terminateSessions(w, r, provider, []*saml.Session{session}, req.state())
 
 	if others {
@@ -529,6 +538,19 @@ func (req *LogoutRequest) otherParticipants(r *http.Request, session *saml.Sessi
 	return slices.ContainsFunc(participants, func(p SessionParticipant) bool {
 		return p.ServiceProviderEntityID != req.serviceProviderMetadata.EntityID
 	})
+}
+
+// mayLeaveParticipants reports whether a service provider other than the requester may still be logged in to one of the
+// sessions, which are ended without telling the participants. If they aren't tracked, it is so if
+// PartialLogoutWhenUntracked is set. It must be called before the sessions end.
+func (req *LogoutRequest) mayLeaveParticipants(r *http.Request, sessions []*saml.Session) bool {
+	ctx := samlcore.RequestContext(r)
+
+	if req.IDP.Store.GetSessionParticipantProvider(ctx) == nil {
+		return len(sessions) != 0 && req.IDP.Config.GetPartialLogoutWhenUntracked(ctx)
+	}
+
+	return slices.ContainsFunc(sessions, func(session *saml.Session) bool { return req.otherParticipants(r, session) })
 }
 
 // Respondable reports whether a failure of the request may be answered with a LogoutResponse that says what failed. On

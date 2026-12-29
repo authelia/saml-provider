@@ -96,7 +96,8 @@
 //     see the section Subject identifier requirement.
 //   - SDP-IDP18 to SDP-IDP20 (default): For the attributes [DefaultAssertionMaker] makes;
 //     [saml.Session.CustomAttributes] are sent as they are.
-//   - SDP-IDP21 to SDP-IDP31 (enforced): A [saml.LogoutResponse] uses the binding of the request if the SP has an
+//   - SDP-IDP21 to SDP-IDP31 (enforced): SDP-IDP31 needs a [Store.SessionParticipantProvider] or
+//     [Config.PartialLogoutWhenUntracked]. A [saml.LogoutResponse] uses the binding of the request if the SP has an
 //     endpoint for it, and HTTP-Redirect otherwise. An EncryptedID is only sent to an SP that was sent one.
 //   - SDP-IDP32 (enforced): A signature is verified with any signing key of the SP.
 //   - SDP-IDP33 (deployment): As SDP-MD09 to SDP-MD12.
@@ -184,7 +185,9 @@
 //
 // StartLogout and an SP-started logout need [Store.LogoutSessionProvider], [SessionParticipantProvider] and
 // LogoutStateProvider to be set, which may all be one value. Without them a request from an SP is only answered for the
-// session at the IdP.
+// session at the IdP. If only the LogoutStateProvider is missing, a request on the front channel is answered with a
+// PartialLogout second-level status when there are other participants. Without a SessionParticipantProvider the answer is
+// Success although other SPs may still be logged in, unless [Config.PartialLogoutWhenUntracked] is set.
 //
 // [LogoutRequest.MatchesSession] tells a LogoutSessionProvider whether the request names a session: the whole NameID
 // (value, Format and qualifiers) and any session indexes must match. The qualifiers may only be omitted from an

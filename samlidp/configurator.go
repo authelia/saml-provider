@@ -166,6 +166,9 @@ type LogoutConfigProvider interface {
 	// GetLogoutNameIDValueOnly returns the LogoutNameIDValueOnly, as Config describes.
 	GetLogoutNameIDValueOnly(ctx context.Context) bool
 
+	// GetPartialLogoutWhenUntracked returns the PartialLogoutWhenUntracked, as Config describes.
+	GetPartialLogoutWhenUntracked(ctx context.Context) bool
+
 	// GetLogoutStateLifetime returns the LogoutStateLifetime, as Config describes.
 	GetLogoutStateLifetime(ctx context.Context) time.Duration
 
