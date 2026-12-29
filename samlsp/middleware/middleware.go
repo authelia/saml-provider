@@ -134,10 +134,7 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 		possibleRequestIDs = append(possibleRequestIDs, "")
 	}
 
-	trackedRequests := m.RequestTracker.GetTrackedRequests(r)
-	for _, tr := range trackedRequests {
-		possibleRequestIDs = append(possibleRequestIDs, tr.SAMLRequestID)
-	}
+	possibleRequestIDs = append(possibleRequestIDs, trackedRequestIDs(m.RequestTracker, r)...)
 
 	assertion, err := m.ServiceProvider.ParseResponse(r, possibleRequestIDs)
 	if err != nil {
@@ -345,6 +342,26 @@ func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.R
 	}
 
 	http.Redirect(w, r, redirectURI, http.StatusFound) //nolint:gosec // Client supplied targets are restricted by isLocalRedirect.
+}
+
+// trackedRequestIDs returns the IDs of the requests that the response in r may answer: those that the tracker returns, and
+// that of the RelayState, which the tracker may leave out if there are many.
+func trackedRequestIDs(tracker RequestTracker, r *http.Request) []string {
+	index := relayState(r)
+	tracked := tracker.GetTrackedRequests(r)
+	ids := make([]string, 0, len(tracked)+1)
+
+	for _, request := range tracked {
+		ids = append(ids, request.SAMLRequestID)
+	}
+
+	if index != "" && !slices.ContainsFunc(tracked, func(request TrackedRequest) bool { return request.Index == index }) {
+		if request, err := tracker.GetTrackedRequest(r, index); err == nil {
+			ids = append(ids, request.SAMLRequestID)
+		}
+	}
+
+	return ids
 }
 
 // answersRequest returns whether a bearer confirmation of the assertion has requestID as its InResponseTo. With an empty

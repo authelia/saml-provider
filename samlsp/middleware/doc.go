@@ -76,6 +76,13 @@
 // Browsers send the session cookie only to the host of [Options.URL], and not to its subdomains, unless
 // [Options.CookieDomain] shares it with the hosts of a domain, each of which can then use the sessions.
 //
+// The cookie of a login that is in progress has the URL that the user asked for. If it would be too large for browsers to
+// keep, it is made without, and the user returns to [Options.DefaultRedirectURI]. A login that is abandoned leaves its
+// cookie until [Options.TrackedRequestMaxAge], and browsers only send it to the assertion consumer service. When a login
+// finishes, the cookies of all but the 32 newest are removed. They can't be counted before, so an application whose pages
+// send many requests in the background must not have each of them start a login: a web server may refuse the response of the
+// identity provider if the cookies with it are too large.
+//
 // # Endpoints, Keys and Pages
 //
 // [Options] has MetadataPath, AcsPath and SloPath for the paths of the endpoints, and [Options.SessionKey] for a key

@@ -39,5 +39,8 @@ var errSessionOfAnotherProvider = errors.New("the session is of another service 
 // provider or is answered at another endpoint.
 var errRequestOfAnotherProvider = errors.New("the tracked request is of another service provider, identity provider or endpoint")
 
+// errTrackingCookieTooLarge is a tracked request that doesn't fit in a cookie, even without its URI.
+var errTrackingCookieTooLarge = errors.New("saml: the cookie that tracks the request is larger than browsers accept")
+
 // errNoSessionResult is a SessionProvider that breaks the contract of GetSession.
 var errNoSessionResult = errors.New("saml: the session provider returned neither a session nor an error")
