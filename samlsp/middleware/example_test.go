@@ -65,7 +65,7 @@ func ExampleNew() {
 	mux := http.NewServeMux()
 	mux.Handle("/hello", mw.RequireAccount(hello))
 	mux.Handle("/saml/", mw)
-	mux.HandleFunc("POST /logout", mw.HandleStartLogout)
+	mux.Handle("POST /logout", http.NewCrossOriginProtection().Handler(http.HandlerFunc(mw.HandleStartLogout)))
 
 	server := &http.Server{
 		Addr:              ":8000",

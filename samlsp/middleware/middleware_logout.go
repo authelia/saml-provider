@@ -110,8 +110,17 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 // return the user to. The session at the identity provider then remains.
 //
 // The application must serve it at a path of its own, and protect it against cross-site request forgery if it matters that
-// another site can log the user out, such as by accepting only a POST with a token.
+// another site can log the user out. For that set LogoutPostOnly, and refuse a POST of another origin with
+// [http.CrossOriginProtection], which lets a GET through. The session cookie has no SameSite attribute unless
+// [Options.CookieSameSite] is set, and some browsers send such a cookie with a POST from another site.
 func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
+	if m.LogoutPostOnly && r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+
+		return
+	}
+
 	ctx := r.Context()
 
 	provider, ok := m.Session.(LogoutSessionProvider)
@@ -180,7 +189,7 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 			return err
 		}
 
-		http.Redirect(w, r, u.String(), http.StatusFound)
+		http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // The location is from the metadata of the identity provider, not the request.
 
 		return nil
 	}
