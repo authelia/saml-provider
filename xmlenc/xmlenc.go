@@ -43,6 +43,9 @@ type CryptoHasher interface {
 }
 
 // decrypterFor returns the decrypter registered for the algorithm.
+//
+// ASVS v5.0.0-15.4.1: what several goroutines share has to be accessed safely, so the registries are only used while
+// registryMutex is held.
 func decrypterFor(algorithm string) (Decrypter, bool) {
 	registryMutex.RLock()
 	defer registryMutex.RUnlock()

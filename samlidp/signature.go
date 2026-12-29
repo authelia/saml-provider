@@ -27,6 +27,13 @@ import (
 // SignatureVerificationConfigProvider are asked with a context which carries the metadata, which
 // ServiceProviderFromContext returns. A nil metadata is for what no service provider signed, such as the algorithms
 // that the metadata of the identity provider lists.
+//
+// ASVS v5.0.0-9.1.2, v5.0.0-11.4.1, v5.0.0-11.4.3: only algorithms on an allowlist may verify a signature, with a hash
+// that resists collisions. What SignatureMethods and DigestMethods don't list is refused, and SHA-1 is not in their
+// defaults.
+//
+// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signature algorithms may be used. The default list accepts RSA with
+// PKCS#1 v1.5 padding, which ASVS disallows, so SignatureMethods has to be set to the ECDSA ones.
 func (idp *Provider) signaturePolicy(ctx context.Context, metadata *saml.EntityDescriptor) (*sigverify.Policy, error) {
 	if metadata != nil {
 		ctx = context.WithValue(ctx, serviceProviderContextKey{}, metadata)
@@ -58,6 +65,9 @@ func (idp *Provider) signaturePolicy(ctx context.Context, metadata *saml.EntityD
 
 // registeredMLDSAMethods returns the signature method of each ML-DSA signing key in the metadata of a service provider.
 // Registering such a key is what opts in to ML-DSA, for that service provider alone.
+//
+// ASVS v5.0.0-11.2.2: post-quantum algorithms must be able to take over. A service provider opts in to ML-DSA by
+// registering such a key.
 func registeredMLDSAMethods(metadata *saml.EntityDescriptor) []string {
 	// Whoever verifies a signature reads the keys too, and reports the error.
 	keys, err := serviceProviderSigningKeys(metadata)
@@ -112,6 +122,10 @@ func ServiceProviderFromContext(ctx context.Context) *saml.EntityDescriptor {
 // RequestBuffer was inflated from, and the whole of the document. That of the HTTP-POST-SimpleSign binding is over
 // RequestBuffer itself.
 //
+// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: a signature must be validated before the contents are accepted, with keys from a
+// trusted source. Any signature must be valid under a key in the registered metadata, whatever the KeyInfo of the
+// request says.
+//
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (req *AuthnRequest) verifyAuthnRequestSignature() error {
 	doc := etree.NewDocument()
@@ -133,6 +147,9 @@ func (req *AuthnRequest) verifyAuthnRequestSignature() error {
 	detached := samlcore.DetachedSignature{RedirectQuery: req.RedirectQuery, Simple: req.SimpleSignature, Message: req.RequestBuffer, RelayState: req.RelayState}
 
 	if !detached.Present() && signatureEl == nil {
+		// DEFAULT MISS ASVS v5.0.0-4.1.5: messages that pass through several systems should have their own signature. A
+		// request without one is accepted unless WantAuthnRequestsSigned is set or the metadata has
+		// AuthnRequestsSigned.
 		if req.IDP.Config.GetWantAuthnRequestsSigned(samlcore.RequestContext(req.HTTPRequest)) || req.serviceProviderSignsAuthnRequests() {
 			return saml.ErrSignatureRequired.WithDebug("request is not signed")
 		}
@@ -191,6 +208,9 @@ func (req *AuthnRequest) verifyAuthnRequestSignature() error {
 // The original can't be trusted even with a valid signature. Exclusive canonicalization drops unused
 // namespace declarations, so xmlns:IssueInstant="..." doesn't change the digest, while encoding/xml
 // matches attributes on their local name in any namespace and would read it as the IssueInstant.
+//
+// ASVS v5.0.0-1.5.3, v5.0.0-9.1.1: parsers must agree on the data, and only what is signed may be accepted. The request
+// is read again from the element that the signature covers, and the original is dropped.
 func (req *AuthnRequest) useVerifiedRequest(verified *etree.Element) error {
 	serviceProviderID := req.Request.Issuer.Value
 
@@ -213,6 +233,9 @@ func (req *AuthnRequest) useVerifiedRequest(verified *etree.Element) error {
 // serviceProviderSignsAuthnRequests returns true if any SPSSODescriptor declares that its requests
 // are signed. All are considered because the descriptor in use is selected by the ACS in the request,
 // which must not be able to avoid the signature.
+//
+// ASVS v5.0.0-2.2.2: a control must not rely on what the client chooses. Every descriptor is looked at, so that the
+// endpoint in the request can't avoid the signature.
 func (req *AuthnRequest) serviceProviderSignsAuthnRequests() bool {
 	for _, descriptor := range req.serviceProviderMetadata.SPSSODescriptors {
 		if descriptor.AuthnRequestsSigned != nil && *descriptor.AuthnRequestsSigned {
@@ -247,6 +270,9 @@ func (req *AuthnRequest) serviceProviderSigningKeys() ([]sigverify.Key, error) {
 // A certificate or an RSAKeyValue which is present and can't be parsed is an error instead, as the metadata is
 // then broken rather than merely of no use. A ds:KeyValue has no validity period and no key usage that could be
 // checked. The size of a key is not checked here, but by the SigningKeyEnforcer when the key is used.
+//
+// ASVS v5.0.0-9.1.3: keys must come from trusted sources that are configured for the issuer. They are those of the
+// registered metadata of the service provider alone.
 func serviceProviderSigningKeys(metadata *saml.EntityDescriptor) ([]sigverify.Key, error) {
 	var keys []sigverify.Key
 
@@ -293,6 +319,9 @@ func keyDescriptorSigningCertificates(keyDescriptor *saml.KeyDescriptor) ([]*x50
 		}
 		// samlsp.Provider.Metadata concatenates any intermediates after the certificate. Those aren't what the service
 		// provider signs with, and must not become trusted signers.
+		//
+		// ASVS v5.0.0-9.1.3: keys must come from trusted sources. Only the first certificate is trusted, and not the
+		// authorities that issued it.
 		parsed, err := x509.ParseCertificates(der)
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse service provider certificate: %w", err)

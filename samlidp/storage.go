@@ -105,12 +105,19 @@ type Store struct {
 	// artifact is resolved. Defaults to a MemoryArtifactStore of DefaultMemoryArtifactStoreCapacity, which
 	// is private to this process: identity providers that run as several instances must set a store that
 	// they share, and a ReplayStore that they share, which is what makes an artifact single use.
+	//
+	// ASVS v5.0.0-15.4.1: shared objects must be safe for concurrent use. The default is, within one process, so
+	// several instances have to set a store that they share.
 	ArtifactStore ArtifactStore
 
 	// ReplayStore records the ID of every request the identity provider acts on until the request expires, so
 	// that a request which is presented again is refused. Defaults to a MemoryReplayStore of
 	// DefaultMemoryReplayStoreCapacity, which is private to this process: identity providers that run as
 	// several instances must set a store that they share.
+	//
+	// DEFAULT MISS ASVS v5.0.0-6.8.3: a message must be accepted only once. The default store ensures that within one
+	// process, but forgets it at a restart and does not share it with other instances. Set a store that is persistent
+	// and shared.
 	ReplayStore saml.ReplayStore
 
 	// defaultReplayStore is the *MemoryReplayStore that GetReplayStore makes when ReplayStore is not set. It is only
@@ -165,6 +172,9 @@ func (s *Store) GetPersistentNameIDStore(_ context.Context) PersistentNameIDStor
 
 // GetArtifactStore implements ArtifactStorageProvider. It returns the MemoryArtifactStore that this keeps if
 // ArtifactStore is not set, which is made on first use, and goes by the Clock of the identity provider.
+//
+// ASVS v5.0.0-15.4.1: shared objects must be safe for concurrent use. The default store is made once, under a lock, and
+// read atomically.
 func (s *Store) GetArtifactStore(_ context.Context) ArtifactStore {
 	if s.ArtifactStore != nil {
 		return s.ArtifactStore
@@ -175,6 +185,9 @@ func (s *Store) GetArtifactStore(_ context.Context) ArtifactStore {
 
 // GetReplayStore implements ReplayStorageProvider. It returns the MemoryReplayStore that this keeps if ReplayStore is
 // not set, which is made on first use, and goes by the Clock of the identity provider.
+//
+// ASVS v5.0.0-15.4.1: shared objects must be safe for concurrent use. The default store is made once, under a lock, and
+// read atomically.
 func (s *Store) GetReplayStore(_ context.Context) saml.ReplayStore {
 	if s.ReplayStore != nil {
 		return s.ReplayStore

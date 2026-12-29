@@ -29,6 +29,9 @@ type MessageForm struct {
 }
 
 // ExecuteMessageForm returns the page that posts form to its destination.
+//
+// ASVS v5.0.0-1.1.2: output has to be encoded as the last step before the interpreter that it is for, which the
+// template does as it writes the page.
 func ExecuteMessageForm(form MessageForm) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := MessageFormTemplate.Execute(&buf, form); err != nil {

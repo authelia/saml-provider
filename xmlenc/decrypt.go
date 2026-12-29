@@ -92,6 +92,8 @@ func Decrypt(key any, ciphertextEl *etree.Element) ([]byte, error) {
 		return nil, ErrAlgorithmNotImplemented(algorithm)
 	}
 
+	// ASVS v5.0.0-11.2.5: a cryptographic module has to fail securely, so a block cipher named for an EncryptedKey is
+	// refused before it can serve as a padding oracle for a captured key.
 	if ciphertextEl.Tag == "EncryptedKey" && !carriesKeys(decrypter) {
 		return nil, ErrKeyAlgorithmNotAllowed(algorithm)
 	}

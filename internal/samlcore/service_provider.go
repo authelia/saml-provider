@@ -27,6 +27,9 @@ import (
 
 // RedirectURLWithContext returns a URL for the HTTP-Redirect binding which delivers the message, signed in
 // the query with signingContext unless it is nil.
+//
+// ASVS v5.0.0-1.2.2: data in a URL has to be encoded for where it is, so each parameter is base64 where the binding
+// says so and escaped for a query.
 func RedirectURLWithContext(destination, parameter string, message *etree.Element, relayState string, signingContext *dsig.SigningContext) (*url.URL, error) {
 	if err := CheckXMLCharacters(message); err != nil {
 		return nil, err
@@ -83,6 +86,9 @@ func RedirectURLWithContext(destination, parameter string, message *etree.Elemen
 }
 
 // SigningCertsOf returns the certificates of keyDescriptors that are for signing or for any use, which may be none.
+//
+// ASVS v5.0.0-9.1.3: the key that verifies a token has to come from a trusted source configured for its issuer, which
+// is the metadata that these key descriptors are from.
 func SigningCertsOf(keyDescriptors []saml.KeyDescriptor) ([]*x509.Certificate, error) {
 	var certStrs []string
 
@@ -243,6 +249,8 @@ func ElementToBytes(el *etree.Element) ([]byte, error) {
 }
 
 // UnmarshalElement serializes el into v by serializing el and then parsing it with [xml.Unmarshal].
+//
+// ASVS v5.0.0-1.5.2: deserialization has to restrict the types that untrusted data can make, which are only those of v.
 func UnmarshalElement(el *etree.Element, v any) error {
 	buf, err := ElementToBytes(el)
 	if err != nil {
@@ -269,6 +277,9 @@ func UnmarshalElement(el *etree.Element, v any) error {
 //
 // Exclusive canonicalization omits these, so a signature doesn't cover them. They must be removed
 // before using encoding/xml, which also matches a struct's attributes against xmlns:name.
+//
+// ASVS v5.0.0-1.5.3: parsers of the same data have to read it the same way, and encoding/xml would take a declaration
+// that no signature covers for an attribute.
 func removeUnusedNamespaceDeclarations(el *etree.Element) *etree.Element {
 	stripped := el.Copy()
 	stripUnusedNamespaceDeclarations(stripped)

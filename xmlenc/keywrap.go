@@ -31,6 +31,9 @@ type KeyWrap interface {
 
 // AESKeyWrap is the AES Key Wrap of RFC 3394, which XML Encryption §5.6.3 identifies by the size of its key
 // encryption key.
+//
+// MISS ASVS v5.0.0-11.2.1: industry-validated implementations are to be used for cryptographic operations. AES is that
+// of crypto/aes, but RFC 3394 is implemented here, as the standard library exposes no key wrap.
 type AESKeyWrap struct {
 	keySize   int
 	algorithm string
@@ -121,6 +124,8 @@ func (w AESKeyWrap) Unwrap(kek, wrapped []byte) ([]byte, error) {
 	check := make([]byte, 8)
 	binary.BigEndian.PutUint64(check, a)
 
+	// ASVS v5.0.0-11.2.4: a comparison must not short-circuit on a secret, so the integrity check is made in constant
+	// time.
 	if subtle.ConstantTimeCompare(check, keyWrapIV) != 1 {
 		return nil, errors.New("the wrapped key failed its integrity check")
 	}

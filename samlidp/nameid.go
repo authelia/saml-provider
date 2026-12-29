@@ -105,6 +105,9 @@ func (p DefaultNameIDProvider) NameIDFormats(_ context.Context) []string {
 
 // NameID implements NameIDProvider. The qualifiers are left empty, and are set when the NameID is resolved if the
 // format has them.
+//
+// ASVS v5.0.0-14.2.6: a persistent NameID that is not a pseudonym is never issued, and the default is a random
+// transient one, which says nothing of the user.
 func (DefaultNameIDProvider) NameID(_ context.Context, _ *http.Request, req NameIDRequest, session *saml.Session) (*saml.NameID, error) {
 	var value string
 
@@ -114,6 +117,8 @@ func (DefaultNameIDProvider) NameID(_ context.Context, _ *http.Request, req Name
 	case req.Format == string(saml.TransientNameIDFormat):
 		// SAMLCore §8.3.8 has the value follow §1.3.4, which recommends 160 bits. They are from RandReader, which is
 		// crypto/rand unless a test replaces it.
+		//
+		// ASVS v5.0.0-11.5.1: the identifier is 160 bits from a CSPRNG, so it can't be guessed.
 		value = base64.RawURLEncoding.EncodeToString(samlcore.RandomBytes(20))
 	case session.NameIDFormat != "" && canonicalNameIDFormat(session.NameIDFormat) == req.Format:
 		// Not ErrInvalidNameIDPolicy, which would fall back to another format: the session is incomplete.
@@ -414,6 +419,9 @@ func serviceProviderNameIDFormats(metadata *saml.EntityDescriptor) []string {
 // current and lists serviceProviderID as a member (SAMLMeta §2.5). It uses the ServiceProviderProvider
 // directly, because an affiliation has no SPSSODescriptor. The error wraps ErrInvalidNameIDPolicy,
 // unless the ServiceProviderProvider failed for another reason than that the entity doesn't exist.
+//
+// ASVS v5.0.0-8.2.2: only a current member of an affiliation, as the metadata of it lists, may use an identifier of the
+// affiliation.
 func (idp *Provider) checkAffiliation(r *http.Request, serviceProviderID, affiliationID string) error {
 	entity, err := idp.registeredMetadata(samlcore.RequestContext(r), affiliationID)
 	switch {

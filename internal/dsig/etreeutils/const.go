@@ -18,6 +18,8 @@ const (
 	// MaxPrefixes is the most namespace prefixes that may be in scope at an element, counting the default
 	// namespace and the xml and xmlns prefixes. A context is copied for each element that declares a namespace,
 	// so without a bound a document could make each of its elements copy every prefix that its root declares.
+	//
+	// ASVS v5.0.0-15.2.2: what a document costs before it is authenticated has to be bounded.
 	MaxPrefixes = 64
 )
 

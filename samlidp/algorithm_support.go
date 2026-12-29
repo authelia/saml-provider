@@ -91,6 +91,12 @@ func algorithmRole(req IssuanceRequest) *saml.RoleDescriptor {
 // for every service provider, and it is what such a service provider was sent before its metadata was read for this,
 // when metadata that is out of date or incomplete did no harm. A service provider that really can't verify the
 // signature refuses it.
+//
+// ASVS v5.0.0-11.2.2: algorithms must be replaceable; the method and digest follow what the metadata of the service
+// provider lists.
+//
+// ASVS v5.0.0-11.4.3: a signature must use a collision resistant hash; metadata can't step down to SHA-1 unless the
+// signing key is configured to prefer it.
 func (idp *Provider) negotiateAlgorithms(req IssuanceRequest, defaults Issuance, keys []saml.SigningKey) (Issuance, []negotiationNote) {
 	metadata := req.ServiceProviderMetadata
 	if metadata == nil {
@@ -179,6 +185,7 @@ func (idp *Provider) observeAlgorithmFallback(r *http.Request, state samlcore.Re
 	}
 
 	for _, note := range notes {
+		// ASVS v5.0.0-16.3.4: unexpected failures of a security control must be logged, as this failed negotiation is.
 		idp.observe(r, state.Warning(saml.EventAlgorithmFallback,
 			saml.ErrServerError.WithStatusMessage("an algorithm was not negotiated with the service provider").
 				WithDebugf("signing for service provider %s: %s", metadata.EntityID, note.text)))

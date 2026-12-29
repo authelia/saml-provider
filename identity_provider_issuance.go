@@ -12,12 +12,18 @@ type ResponseSigning int
 const (
 	// SignResponseAndAssertion signs the Response and the Assertion in it. It is the default, and satisfies a
 	// service provider which verifies either.
+	//
+	// ASVS v5.0.0-4.1.5: highly sensitive messages must have a digital signature of their own on top of the protection
+	// of the transport, as both have by default.
 	SignResponseAndAssertion ResponseSigning = iota
 
 	// SignAssertion signs the Assertion and leaves the Response unsigned, for a service provider that can't
 	// process a signed Response. A Response without an assertion, which reports an error, is still signed, and so
 	// is one that carries ResponseExtensions, which the signature of the assertion doesn't cover, and one whose
 	// assertion is encrypted with a block cipher in CBC mode, unless Issuance.AllowUnsignedCBC is set.
+	//
+	// ASVS v5.0.0-11.3.3: encrypted data must be protected against modification. CBC mode does not do that, so the
+	// Response is then signed as well, unless Issuance.AllowUnsignedCBC is set.
 	SignAssertion
 
 	// SignResponse signs the Response, and the Assertion only if the metadata of the service provider sets

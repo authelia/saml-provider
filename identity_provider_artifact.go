@@ -27,6 +27,10 @@ type Artifact struct {
 
 // ArtifactSourceID returns the SourceID of the artifacts of the entity: the SHA-1 hash of its entity ID
 // (SAMLBind §3.6.4).
+//
+// ASVS v5.0.0-11.4.1: no disallowed hash may be used for any purpose. SHA-1 is a legacy one, which this use needs for
+// compatibility: the hash names the issuer, and is not part of a signature, an HMAC, a key derivation or a random
+// value.
 func ArtifactSourceID(entityID string) [20]byte {
 	return sha1.Sum([]byte(entityID)) //nolint:gosec // As above: the specification names the hash, which only identifies the issuer.
 }
@@ -46,6 +50,9 @@ func (a Artifact) String() string {
 // ParseArtifact parses an artifact of type 0x0004 as it is sent in the SAMLart parameter or an ArtifactResolve.
 // Anything else is an error, including an artifact of another type, as artifacts of earlier versions of SAML
 // have no place in SAML V2.0 (SAMLBind §3.6.4.2, errata E4).
+//
+// ASVS v5.0.0-2.2.1: input must be validated against its expected structure. Only 44 bytes of strict base64 with the
+// type code 0x0004 are an artifact.
 func ParseArtifact(s string) (Artifact, error) {
 	var a Artifact
 

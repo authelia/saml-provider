@@ -238,6 +238,9 @@
 // is refused, as the IdP itself would connect to it (CheckServiceProviderBackChannelEndpoint).
 // AllowInsecureServiceProviderEndpoints allows any http URL.
 //
+// ASVS v5.0.0-7.1.3: the controls that coordinate session lifetimes and termination in a federation must be documented,
+// which this section does.
+//
 // # Enhanced Client or Proxy (ECP)
 //
 // [Provider.ServeECP] handles a [saml.AuthnRequest] that a non-browser client relays in a SOAP envelope at

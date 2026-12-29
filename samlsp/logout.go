@@ -96,6 +96,7 @@ func (sp *Provider) HandleLogoutRequest(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case err == nil:
 	case received.verified == nil:
+		// ASVS v5.0.0-16.5.1: a sender that isn't authenticated is only told the status codes.
 		status = samlcore.ErrorStatusCodes(saml.ToStatusError(err))
 	default:
 		status, _ = samlcore.ErrorStatus(saml.ToStatusError(err), false)
@@ -114,6 +115,8 @@ func (sp *Provider) HandleLogoutRequest(w http.ResponseWriter, r *http.Request, 
 
 // readLogoutRequest reads the LogoutRequest of r, which is on the HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign
 // binding.
+//
+// ASVS v5.0.0-4.1.4: only the methods of the bindings, GET and POST, are accepted.
 func (sp *Provider) readLogoutRequest(r *http.Request) (*receivedLogoutRequest, error) {
 	switch r.Method {
 	case http.MethodGet:
@@ -139,10 +142,12 @@ func (sp *Provider) readLogoutRequest(r *http.Request) (*receivedLogoutRequest, 
 
 // validate checks the request, and assigns request and verified. The error is a StatusError.
 func (req *receivedLogoutRequest) validate(ctx context.Context) error {
+	// ASVS v5.0.0-15.2.2: the size of the message is limited before it is parsed.
 	if err := samlcore.CheckAuthnRequestSize(req.message); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD is refused, as is a document that two parsers may read differently.
 	if err := xmlrv.Validate(req.message); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
@@ -190,6 +195,10 @@ func (req *receivedLogoutRequest) validate(ctx context.Context) error {
 // binding the signature is in the query (SAMLBind §3.4.4.1), or else in the message as some identity providers send it.
 // On the HTTP-POST-SimpleSign binding it is in the form (SimpleSign §2.5). If there is one in the message as well, both
 // must be valid.
+//
+// ASVS v5.0.0-9.1.1: the signature is required, and is verified before any of the content is accepted.
+//
+// ASVS v5.0.0-3.5.1: it is also what tells a request of the identity provider from a forged one of another site.
 func (req *receivedLogoutRequest) verify(ctx context.Context, root *etree.Element) (*etree.Element, error) {
 	// The ID is only used as the InResponseTo of an answer to a request that isn't verified.
 	req.request.ID = root.SelectAttrValue("ID", "")
@@ -237,6 +246,8 @@ func (req *receivedLogoutRequest) checkSender() error {
 // checkContent checks the version and the age of the request, and that it is for SloURL. A Destination is required on
 // the front channel (SAMLBind §3.4.5.2, §3.5.5.2, SimpleSign §2.4), and over SOAP it must be right if it is there
 // (SAMLCore §3.2.1).
+//
+// ASVS v5.0.0-9.2.1, v5.0.0-9.2.2: the request must be recent, not expired, and for this endpoint.
 func (req *receivedLogoutRequest) checkContent(ctx context.Context) error {
 	if err := samlcore.VersionError(req.request.Version); err != nil {
 		return err
@@ -302,6 +313,12 @@ func (req *receivedLogoutRequest) checkReplay(ctx context.Context) error {
 }
 
 // writeResponse answers the request with status. The LogoutResponse must be signed (SAMLProf §4.4.3.4).
+//
+// ASVS v5.0.0-4.1.5: the response is signed on top of TLS.
+//
+// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.8: the response needs Strict-Transport-Security,
+// X-Content-Type-Options, a Referrer-Policy and, for the page, Cross-Origin-Opener-Policy. The application has to add
+// them.
 func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.Request, status saml.Status) error {
 	ctx := r.Context()
 
@@ -350,6 +367,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 			return err
 		}
 
+		// ASVS v5.0.0-14.3.2: the message must not be cached by the browser.
 		samlcore.SetNoCacheHeaders(w)
 		http.Redirect(w, r, u.String(), http.StatusFound)
 
@@ -370,8 +388,10 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return err
 	}
 
+	// ASVS v5.0.0-14.3.2: the message must not be cached by the browser.
 	samlcore.SetNoCacheHeaders(w)
 	w.Header().Set("Content-Security-Policy", logoutResponseFormPolicy)
+	// ASVS v5.0.0-4.1.1: the type and the charset are those of the page.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 
 	_, err = w.Write(xhtml.Page(form))
@@ -405,6 +425,7 @@ func (sp *Provider) logoutResponseEndpoint(ctx context.Context, bindings ...stri
 // newLogoutResponse returns an unsigned LogoutResponse with status.
 func (sp *Provider) newLogoutResponse(ctx context.Context, location, logoutRequestID string, status saml.Status) *saml.LogoutResponse {
 	return &saml.LogoutResponse{
+		// ASVS v5.0.0-11.5.1: an ID that must not be guessable has 160 bits of a CSPRNG.
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
 		InResponseTo: logoutRequestID,
 		Version:      "2.0",
@@ -420,6 +441,8 @@ func (sp *Provider) newLogoutResponse(ctx context.Context, location, logoutReque
 
 // signsLogoutMessages returns whether the service provider signs a LogoutRequest or a LogoutResponse, which it does
 // whenever it can: SAMLProf §4.4.3.1 and §4.4.3.4 require it on the HTTP-Redirect and HTTP-POST bindings.
+//
+// ASVS v5.0.0-4.1.5: a logout message has a signature of its own on top of TLS, whenever there is a Key.
 func (sp *Provider) signsLogoutMessages(ctx context.Context) bool {
 	return sp.Config.GetSignatureMethod(ctx) != "" || !samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx))
 }

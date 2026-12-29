@@ -105,6 +105,9 @@ func (r *LogoutRequest) Element() *etree.Element {
 	}
 
 	// The schema has one identifier, and a NameID must never be written beside its own ciphertext.
+	//
+	// ASVS v5.0.0-14.2.6: only the sensitive data that is required may be returned, so an identifier in plaintext is
+	// not written beside its ciphertext.
 	switch {
 	case r.EncryptedID != nil:
 		el.AddChild(r.EncryptedID.Copy())
@@ -527,6 +530,9 @@ type Assertion struct {
 // Element returns an etree.Element representing the object in XML form, in canonical form. It returns an error if
 // the assertion can't be canonicalized, such as when an element that the caller supplied, like the Signature or
 // the EncryptedID of the Subject, uses a namespace prefix that it doesn't declare.
+//
+// ASVS v5.0.0-1.1.2, v5.0.0-1.2.1: data must be encoded for XML as the last step before it is used. The assertion is
+// built as elements, and etree escapes every text and attribute value when it writes them.
 func (a *Assertion) Element() (*etree.Element, error) {
 	el := etree.NewElement("saml:Assertion")
 	el.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
@@ -588,6 +594,9 @@ func (a *Subject) Element() *etree.Element {
 	el := etree.NewElement("saml:Subject")
 
 	// The schema has one identifier, and a NameID must never be written beside its own ciphertext.
+	//
+	// ASVS v5.0.0-14.2.6: only the sensitive data that is required may be returned, so an identifier in plaintext is
+	// not written beside its ciphertext.
 	switch {
 	case a.EncryptedID != nil:
 		el.AddChild(a.EncryptedID.Copy())
@@ -677,6 +686,8 @@ func (a *SubjectConfirmation) Element() *etree.Element {
 	el := etree.NewElement("saml:SubjectConfirmation")
 	el.CreateAttr("Method", a.Method)
 
+	// ASVS v5.0.0-14.2.6: only the sensitive data that is required may be returned, so an identifier in plaintext is
+	// not written beside its ciphertext.
 	switch {
 	case a.EncryptedID != nil:
 		el.AddChild(a.EncryptedID.Copy())
@@ -821,6 +832,9 @@ type ProxyRestriction struct {
 }
 
 // UnmarshalXML implements [xml.Unmarshaler]. It returns an error if the Count is not a non-negative integer.
+//
+// ASVS v5.0.0-2.2.1: input must be validated against its expected structure, so a Count that is not a non-negative
+// integer is refused.
 func (a *ProxyRestriction) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	aux := struct {
 		Count     *string    `xml:",attr"`
@@ -1082,6 +1096,9 @@ type AttributeValue struct {
 // xsType returns the Type as it is written, which is with the prefix xs that is declared for XML Schema. The Type of a
 // value that was read may have the prefix xsd instead, by which most implementations mean the same. One with any other
 // prefix is left out, as the namespace of the prefix isn't known, and the QName would be invalid without it.
+//
+// ASVS v5.0.0-1.2.1: output must be encoded for its context, and a prefix that is not declared would change the meaning
+// of the document, so only a type of XML Schema is written.
 func (a *AttributeValue) xsType() string {
 	prefix, local, _ := strings.Cut(a.Type, ":")
 	if local == "" || (prefix != "xs" && prefix != "xsd") {

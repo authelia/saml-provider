@@ -307,6 +307,9 @@ type AttributeReleasePolicy interface {
 // sessionAuthnContext returns the authentication context that is stated for session: its class, its
 // declaration reference, and its authenticating authorities without those that are blank, leaving out
 // whatever is empty (SAMLCore §2.7.2.2).
+//
+// ASVS v5.0.0-6.8.4: a relying party must be able to verify the authentication strength and methods, so the class, the
+// declaration and the authorities of the session are stated to it.
 func sessionAuthnContext(session *saml.Session) saml.AuthnContext {
 	var authn saml.AuthnContext
 
@@ -330,6 +333,9 @@ func sessionAuthnContext(session *saml.Session) saml.AuthnContext {
 // satisfiesAuthnContext returns an error unless every AuthnStatement of assertion satisfies requested of the
 // service provider with that metadata, by asking the AuthnContextEnforcer about a copy of session with the class,
 // declaration reference and authorities that the statement asserts.
+//
+// ASVS v5.0.0-6.8.4: the authentication strength that is expected must be verified, so what every AuthnStatement
+// asserts is compared with the RequestedAuthnContext, and an assertion that falls short is not issued.
 func (idp *Provider) satisfiesAuthnContext(ctx context.Context, serviceProvider *saml.EntityDescriptor, requested *saml.RequestedAuthnContext, assertion *saml.Assertion, session *saml.Session) error {
 	if assertion == nil || len(assertion.AuthnStatements) == 0 {
 		return fmt.Errorf("assertion has no AuthnStatement")
@@ -388,6 +394,10 @@ func New(store Storage, config Configurator) *Provider {
 // provider would refuse to send a response to location, which must be an absolute https URL or an
 // http URL on a loopback host, unless AllowInsecureServiceProviderEndpoints allows any http URL.
 // A ServiceProviderProvider can use it to refuse unusable metadata when it is registered.
+//
+// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1, v5.0.0-12.3.1: only safe URL schemes and encrypted connections may be used. An
+// endpoint must be https, or http on a loopback host, unless AllowInsecureServiceProviderEndpoints is set, which allows
+// any http URL and nothing else.
 func (idp *Provider) CheckServiceProviderEndpoint(ctx context.Context, location string) error {
 	if samlcore.IsSecureEndpointLocation(location) {
 		return nil
@@ -408,6 +418,9 @@ func (idp *Provider) CheckServiceProviderEndpoint(ctx context.Context, location 
 // whereas a back-channel message is sent by the identity provider itself, and a loopback URL would
 // reach services on its own host. A ServiceProviderProvider can use it to refuse unusable metadata
 // when it is registered.
+//
+// ASVS v5.0.0-1.3.6, v5.0.0-12.3.1: a URL that the server itself calls must be validated against SSRF and use TLS. It
+// must be https, without the exemption for loopback, unless AllowInsecureServiceProviderEndpoints is set.
 func (idp *Provider) CheckServiceProviderBackChannelEndpoint(ctx context.Context, location string) error {
 	if err := idp.CheckServiceProviderEndpoint(ctx, location); err != nil {
 		return err
@@ -657,6 +670,9 @@ func (idp *Provider) checkEntityID(ctx context.Context) error {
 // checkSigningKeySize returns an error if public is an ECDSA key on a curve of fewer than 256 bits, such as
 // P-224, which SAML2Int SDP-MD07 does not allow, or an RSA key longer than MaximumRSAKeySize. An RSA key is not
 // checked for being too short.
+//
+// MISS ASVS v5.0.0-11.2.3: primitives must have 128 bits of security. A curve of 256 bits or more has, but an RSA
+// signing key is not checked for being too short, and needs 3072 bits. No setting refuses a shorter one.
 func checkSigningKeySize(public crypto.PublicKey) error {
 	if err := rsakey.Check(public); err != nil {
 		return fmt.Errorf("the signing key of the identity provider can't be used: %w", err)
@@ -678,6 +694,8 @@ func (idp *Provider) ServeMetadata(w http.ResponseWriter, r *http.Request) {
 	idp.serve(w, r, saml.EventMetadata, idp.serveMetadata)
 }
 
+// MISS ASVS v5.0.0-4.1.4: methods that are not supported must be blocked. The metadata is served for every method and
+// not only for GET and HEAD.
 func (idp *Provider) serveMetadata(w http.ResponseWriter, r *http.Request) {
 	fail := func(err error) {
 		idp.observe(r, samlcore.RequestState{}.Event(saml.EventMetadata, err))
@@ -703,6 +721,11 @@ func (idp *Provider) serveMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// MISS ASVS v5.0.0-4.1.1: the Content-Type must have a charset parameter for an XML type. It is sent without one,
+	// although the body is UTF-8.
+	//
+	// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.4: every response must have the Strict-Transport-Security and
+	// X-Content-Type-Options: nosniff headers. They are not set here, so the application has to add them.
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")
 
 	if _, err := w.Write(buf); err != nil {
@@ -799,6 +822,9 @@ func (idp *Provider) serveSSO(w http.ResponseWriter, r *http.Request) {
 // the answer is an HTTP error, with the HTTPStatus of the error. If it is respondable, that error and any later
 // one, such as of CheckReplay or of an AssertionMaker, is answered with WriteErrorResponse, which sends the
 // status of the error to the service provider. ServeSSO and ServeECP do this.
+//
+// ASVS v5.0.0-16.5.1: a consumer must not be told more than a generic message for a security error. A requester that is
+// not established only gets an HTTP status, and never a SAML response.
 func (req *AuthnRequest) Respondable() bool {
 	return req.acsEndpoint != nil
 }
@@ -851,6 +877,9 @@ func (req *AuthnRequest) issued(state samlcore.RequestState) samlcore.RequestSta
 
 // fail completes the HTTP request for a request that failed with err, as writeError describes, and reports the
 // failure as the one event of the operation.
+//
+// ASVS v5.0.0-16.3.1, v5.0.0-16.3.2, v5.0.0-16.3.3: failed authentication and authorization, and attempts to bypass the
+// checks, must be logged. Every failure is reported to the Observer, which by default is a SlogObserver.
 func (req *AuthnRequest) fail(w http.ResponseWriter, kind saml.EventKind, err error) {
 	state := req.state()
 
@@ -878,6 +907,9 @@ func (req *AuthnRequest) respond(w http.ResponseWriter, session *saml.Session, k
 
 	req.Session = session
 
+	// ASVS v5.0.0-6.8.3, v5.0.0-16.5.3: messages must be used once, and an error must not fail open. A request that is a
+	// replay, or that can't be checked for one, is answered with an error before an assertion is made.
+	//
 	// The request is used up here, once it is about to be answered for a session, and not when it is
 	// validated: a SessionProvider that shows a login form re-presents the same request (SAMLSec §6.1.2).
 	if err := req.CheckReplay(); err != nil {
@@ -907,6 +939,8 @@ func (req *AuthnRequest) respond(w http.ResponseWriter, session *saml.Session, k
 		return
 	}
 
+	// ASVS v5.0.0-16.3.1: successful authentication must be logged too, with its metadata: the event has the service
+	// provider, the subject, the NameID format, the session index and the signing key.
 	idp.observe(req.HTTPRequest, req.issued(req.state()).Event(kind, nil))
 }
 
@@ -914,6 +948,10 @@ func (req *AuthnRequest) respond(w http.ResponseWriter, session *saml.Session, k
 // the NameIDPolicy and the RequestedAuthnContext of the request. The error is the StatusError that the request
 // is answered with. An error of an enforcer that is not a StatusError is AuthnFailed for the Subject,
 // InvalidNameIDPolicy for the NameIDPolicy and NoAuthnContext for the RequestedAuthnContext.
+//
+// ASVS v5.0.0-2.2.3, v5.0.0-16.5.3: combined data must be consistent, and an error must not fail open. The assertion is
+// only used if it agrees with the Subject, the NameIDPolicy and the RequestedAuthnContext of the request, and an error
+// of any check refuses it.
 func (req *AuthnRequest) makeAssertion(session *saml.Session) error {
 	idp := req.IDP
 
@@ -1001,6 +1039,8 @@ func (req *AuthnRequest) sessionOf(w http.ResponseWriter, r *http.Request) (*sam
 		return session, nil
 	}
 
+	// ASVS v5.0.0-7.6.1: re-authentication between a relying party and its identity provider must behave as documented.
+	// ForceAuthn never falls back to an existing session: without a ForceAuthnSessionProvider the request is refused.
 	if req.Request.ForceAuthn != nil && *req.Request.ForceAuthn {
 		provider, ok := sessions.(ForceAuthnSessionProvider)
 		if !ok {
@@ -1038,6 +1078,10 @@ func sessionFailure(err error) error {
 //
 // If that Response can't be written, the request is completed with an internal server error, or with a Server
 // fault on the SOAP binding, and the reason is returned. Nothing more is written if the body had already started.
+//
+// ASVS v5.0.0-16.5.1: a generic message must be returned when an error occurs. An unestablished requester gets the text
+// of the HTTP status or a fixed SOAP fault, and a service provider the status, without the debug message unless
+// ExposeDebug is set.
 func (req *AuthnRequest) writeError(w http.ResponseWriter, err error) error {
 	if !req.Respondable() {
 		switch e := saml.ToStatusError(err); {
@@ -1263,6 +1307,8 @@ func (idp *Provider) startIDPInitiated(r *http.Request, request IDPInitiatedRequ
 
 	var err error
 
+	// ASVS v5.0.0-2.2.1: input must be held to its expected limits. A RelayState of more than 80 bytes is refused,
+	// unless AllowLongRelayState is set.
 	if !idp.Config.GetAllowLongRelayState(samlcore.RequestContext(r)) {
 		if err = samlcore.CheckRelayStateLength(request.RelayState); err != nil {
 			return nil, issue.fail(saml.ErrMalformedRequest.WithDebugError(err).WithWrap(err))
@@ -1316,6 +1362,9 @@ func (issue *idpInitiated) state() samlcore.RequestState {
 }
 
 // fail tells the Observer that the Response failed with err, and returns err.
+//
+// ASVS v5.0.0-16.3.1, v5.0.0-16.3.2: failed authentication and authorization must be logged. Each failure is reported
+// to the Observer.
 func (issue *idpInitiated) fail(err *saml.StatusError) error {
 	issue.req.IDP.observe(issue.req.HTTPRequest, issue.state().Event(saml.EventIDPInitiatedSSO, err))
 
@@ -1323,6 +1372,9 @@ func (issue *idpInitiated) fail(err *saml.StatusError) error {
 }
 
 // issued tells the Observer that the Response was issued.
+//
+// ASVS v5.0.0-16.3.1: successful authentication must be logged. Each Response that is issued is reported to the
+// Observer.
 func (issue *idpInitiated) issued() {
 	issue.req.IDP.observe(issue.req.HTTPRequest, issue.req.issued(issue.state()).Event(saml.EventIDPInitiatedSSO, nil))
 }
@@ -1338,6 +1390,9 @@ type AuthnRequest struct {
 	// serviceProviderMetadata, spSSODescriptor and acsEndpoint are what Validate establishes of the requester: its
 	// metadata, the role in it that the request is for, and the endpoint that the response is sent to. Nothing else
 	// sets them, so that a response can only be sent where the metadata of a service provider that was found says.
+	//
+	// ASVS v5.0.0-3.7.2: a browser must only be sent to a destination on an allowlist. These are unexported, so that
+	// nothing but a lookup in the registered metadata chooses where the response goes.
 	serviceProviderMetadata *saml.EntityDescriptor
 	spSSODescriptor         *saml.SPSSODescriptor
 	acsEndpoint             *saml.IndexedEndpoint
@@ -1506,6 +1561,9 @@ func newAuthnRequest(idp *Provider, r *http.Request) (*AuthnRequest, error) {
 	}
 
 	switch r.Method {
+	// MISS ASVS v5.0.0-3.5.3: sensitive functionality must not be reached with a safe method such as GET, unless the
+	// Sec-Fetch headers are validated. The HTTP-Redirect binding of SAML is a GET, which may lead to an assertion, and
+	// they are not looked at.
 	case "GET":
 		if err := req.readRedirectQuery(r.URL.RawQuery); err != nil {
 			return nil, err
@@ -1513,6 +1571,7 @@ func newAuthnRequest(idp *Provider, r *http.Request) (*AuthnRequest, error) {
 
 		idp.traceReceived(r, saml.HTTPRedirectBinding, req.RequestBuffer)
 	case "POST":
+		// ASVS v5.0.0-15.2.2: demanding work must be bounded. No more than 128 KiB of the form is read.
 		if err := samlcore.ParsePostedForm(r); err != nil {
 			return nil, err
 		}
@@ -1529,6 +1588,8 @@ func newAuthnRequest(idp *Provider, r *http.Request) (*AuthnRequest, error) {
 			return req, nil
 		}
 
+		// ASVS v5.0.0-15.3.7: parameter pollution must be prevented. The fields are read from the body alone, so a
+		// parameter of the query is never taken for one of them.
 		posted, err := samlcore.ReadPostedMessage(r, "SAMLRequest")
 		if err != nil {
 			return nil, err
@@ -1537,6 +1598,8 @@ func newAuthnRequest(idp *Provider, r *http.Request) (*AuthnRequest, error) {
 		req.RequestBuffer, req.RelayState, req.SimpleSignature = posted.Buf, posted.RelayState, posted.Signature
 
 		idp.traceReceived(r, posted.Binding(), req.RequestBuffer)
+	// ASVS v5.0.0-4.1.4: methods that are not supported must be blocked. Anything but GET and POST gets 405 Method Not
+	// Allowed.
 	default:
 		return nil, saml.ErrMalformedRequest.WithHTTPStatus(http.StatusMethodNotAllowed).
 			WithDebugf("the method %q is not GET or POST", r.Method)
@@ -1546,6 +1609,9 @@ func newAuthnRequest(idp *Provider, r *http.Request) (*AuthnRequest, error) {
 }
 
 // readRedirectQuery reads the request from the query string of the HTTP-Redirect binding.
+//
+// ASVS v5.0.0-15.2.2, v5.0.0-15.3.7: demanding work must be bounded and parameter pollution prevented. A message is
+// inflated to 24 KiB at most, and a query that repeats a parameter of the binding is refused.
 func (req *AuthnRequest) readRedirectQuery(rawQuery string) error {
 	buf, relayState, signedQuery, err := samlcore.ReadRedirectRequest(rawQuery)
 	if err != nil {
@@ -1569,14 +1635,20 @@ func (req *AuthnRequest) readRedirectQuery(rawQuery string) error {
 func (req *AuthnRequest) Validate() error {
 	// This must come first: this code runs before any authentication, and the cost of the XML
 	// parsing below is proportional to the size of the request.
+	//
+	// ASVS v5.0.0-15.2.2: demanding work must be bounded. A request of more than 24 KiB is refused before it is parsed.
 	if err := samlcore.CheckAuthnRequestSize(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: XML must be parsed restrictively, and alike by every parser. A document type
+	// declaration, and so any entity, is refused, and so is XML that is not the same once it is written and read again.
 	if err := xmlrv.Validate(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.2: deserialization must restrict the types of objects. The request is only read into the fixed
+	// fields of saml.AuthnRequest.
 	//nolint:gosec // The request is size limited and passed XML round trip validation above.
 	if err := xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
@@ -1598,6 +1670,8 @@ func (req *AuthnRequest) Validate() error {
 
 	req.serviceProviderMetadata = serviceProvider
 
+	// ASVS v5.0.0-9.1.1: a signature must be validated before the contents are accepted. It is, before the endpoint is
+	// chosen or anything else of the request is acted on.
 	if err := req.verifyAuthnRequestSignature(); err != nil {
 		return statusErrorOr(err, saml.ErrInvalidSignature)
 	}
@@ -1631,6 +1705,10 @@ func (req *AuthnRequest) Validate() error {
 // Observer, and makeAssertion then fails the request with AuthnFailed at the point where a Subject that names
 // another principal fails. An answer which tells the requester that an EncryptedID was decrypted, or what it
 // held, would let it use the identity provider to learn about a ciphertext that it didn't make (errata E93).
+//
+// ASVS v5.0.0-11.2.5, v5.0.0-11.3.3: cryptographic errors must not make an oracle, and ciphertext must be protected
+// against changes. An EncryptedID is only decrypted from content that a verified signature covers, and one that can't
+// be decrypted gets the same answer as another principal.
 func (req *AuthnRequest) identifySubject() error {
 	req.SubjectEncrypted, req.subjectUnidentified, req.encryptedIDRequested = false, false, false
 
@@ -1697,6 +1775,9 @@ func (req *AuthnRequest) identifySubject() error {
 // checkTrust makes the checks on the identity of the request that are needed before the service
 // provider can be looked up. Nothing in the request is acted on before these pass, and no response is
 // sent for a request that fails them.
+//
+// ASVS v5.0.0-2.2.1: input must be validated against an allowlist. The ID may have 256 ASCII letters, digits, "_", "-"
+// and "." at most, and there must be an Issuer of the entity format.
 func (req *AuthnRequest) checkTrust() error {
 	if !samlcore.IsValidAuthnRequestID(req.Request.ID) {
 		// The value is not included: it is arbitrary text of a request that is not authenticated.
@@ -1719,6 +1800,8 @@ func (req *AuthnRequest) checkRequestStage() error {
 		return err
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be within its logical limits. The IssueInstant must not be in the future or older
+	// than MaxAuthnRequestAge, which is 90 seconds by default, with the clock skew allowed for.
 	if err := req.IDP.clockSkew(samlcore.RequestContext(req.HTTPRequest)).CheckIssueInstant("request", req.Request.IssueInstant.Time, req.Now, req.IDP.maxAuthnRequestAge(samlcore.RequestContext(req.HTTPRequest))); err != nil {
 		return saml.ErrRequestNotCurrent.WithDebugError(err)
 	}
@@ -1744,6 +1827,8 @@ func (req *AuthnRequest) checkRequestStage() error {
 	}
 
 	if required || req.Request.Destination != "" {
+		// ASVS v5.0.0-9.2.3: only what is intended for this service may be accepted. A Destination must be exactly the
+		// URL of the endpoint, and must be there if the request is signed on a browser binding.
 		if req.Request.Destination != destination {
 			return saml.ErrDestinationMismatch.WithDebugf("expected destination to be %q, not %q", destination, samlcore.UntrustedValue(req.Request.Destination))
 		}
@@ -1758,6 +1843,9 @@ func (req *AuthnRequest) checkRequestStage() error {
 
 // listsACSLocation reports whether the metadata of the service provider lists an AssertionConsumerService at
 // location, with any binding.
+//
+// ASVS v5.0.0-3.7.2: a browser must only be sent to a destination on an allowlist, so a location is compared exactly
+// with those in the registered metadata.
 func (req *AuthnRequest) listsACSLocation(location string) bool {
 	for _, spssoDescriptor := range req.serviceProviderMetadata.SPSSODescriptors {
 		for _, endpoint := range spssoDescriptor.AssertionConsumerServices {
@@ -1819,6 +1907,9 @@ func (req *AuthnRequest) acsBindings() []string {
 // is a binding that is not supported gets the default endpoint, which only receives the UnsupportedBinding
 // status that checkRequestStage reports, as long as any AssertionConsumerServiceURL it names is listed in
 // the metadata with some binding.
+//
+// ASVS v5.0.0-3.7.2: a browser must only be sent to a destination on an allowlist. The response only goes to an
+// endpoint in the registered metadata of the service provider, and the request is refused if it names another.
 func (req *AuthnRequest) getACSEndpoint() error {
 	index, location := req.Request.AssertionConsumerServiceIndex, req.Request.AssertionConsumerServiceURL
 
@@ -1849,6 +1940,9 @@ func (request IDPInitiatedRequest) choosesEndpoint() bool {
 }
 
 // useChosenACSEndpoint selects the endpoint that the IDPInitiatedRequest names, as described there.
+//
+// ASVS v5.0.0-3.7.2: a browser must only be sent to a destination on an allowlist. An endpoint that the application
+// names must be in the registered metadata too.
 func (req *AuthnRequest) useChosenACSEndpoint(request IDPInitiatedRequest) error {
 	index, location, binding := request.AssertionConsumerServiceIndex, request.AssertionConsumerServiceURL, request.ProtocolBinding
 
@@ -1883,6 +1977,9 @@ func (req *AuthnRequest) useChosenACSEndpoint(request IDPInitiatedRequest) error
 // useRequestedACSEndpoint selects the endpoint that the request names by index or location, among those
 // with one of bindings. Several endpoints may share a location with different bindings, in which case
 // the first in the metadata is used.
+//
+// ASVS v5.0.0-3.7.2: a browser must only be sent to a destination on an allowlist. The index or the exact URL must be
+// that of an endpoint in the registered metadata, which must be secure as well.
 func (req *AuthnRequest) useRequestedACSEndpoint(bindings []string, index, location string) error {
 	// The index is an xs:unsignedShort, so "01" and " 1 " name index 1.
 	var number int
@@ -1926,6 +2023,9 @@ func (req *AuthnRequest) useRequestedACSEndpoint(bindings []string, index, locat
 // endpoints of a binding that this identity provider doesn't support are. So a service provider which lists an http
 // endpoint as the default, alongside an https one, receives the response at the https endpoint. If every such endpoint
 // is insecure it returns an error which wraps ErrInsecureEndpoint.
+//
+// ASVS v5.0.0-3.7.2: a browser must only be sent to a destination on an allowlist, so the default is chosen among the
+// secure endpoints of the registered metadata.
 func (req *AuthnRequest) useDefaultACSEndpoint(bindings []string) error {
 	preference := func(endpoint saml.IndexedEndpoint) int {
 		switch {
@@ -1977,6 +2077,9 @@ type DefaultSubjectEnforcer struct {
 // must have the value of the asserted NameID. Its format, unless left unspecified, and any qualifier
 // or SPProvidedID it has must also be the same. If the request has SubjectConfirmation elements, the
 // assertion must have a bearer confirmation which meets the conditions of one of them.
+//
+// ASVS v5.0.0-2.2.3: related data must be consistent. The principal that is asserted must be the one that the request
+// names, with the same format and qualifiers, or no assertion is issued.
 func (DefaultSubjectEnforcer) EnforceSubject(ctx context.Context, req *AuthnRequest, _ *saml.Session) error {
 	requested := req.Request.Subject.NameID
 	if requested == nil || requested.Value == "" {
@@ -2102,6 +2205,9 @@ type DefaultNameIDPolicyEnforcer struct {
 // MakeAssertionEl sends as an EncryptedID, so it only requires that the service provider has a key to
 // encrypt it to (SAMLCore §3.4.1.1, errata E6). If the policy has an SPNameQualifier, the NameID must
 // also have that value.
+//
+// ASVS v5.0.0-2.2.3: related data must be consistent. The NameID must have the format and the SPNameQualifier that the
+// request requires, or no assertion is issued.
 func (DefaultNameIDPolicyEnforcer) EnforceNameIDPolicy(_ context.Context, req *AuthnRequest, _ *saml.Session) error {
 	policy := req.Request.NameIDPolicy
 	if req.Assertion == nil || req.Assertion.Subject == nil || req.Assertion.Subject.NameID == nil {
@@ -2145,6 +2251,8 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *AuthnReques
 	// SAMLCore §2.7.2 requires SessionNotOnOrAfter to be encoded in UTC.
 	var sessionNotOnOrAfter *saml.RelaxedTime
 
+	// DEFAULT MISS ASVS v5.0.0-7.6.1: session lifetimes must be coordinated between relying parties and the identity
+	// provider. The end of the session is only stated to the service provider if IncludeSessionNotOnOrAfter is set.
 	if issuance.IncludeSessionNotOnOrAfter && !session.ExpireTime.IsZero() {
 		if !req.Now.Before(session.ExpireTime) {
 			return fmt.Errorf("the session expired at %s", session.ExpireTime)
@@ -2166,6 +2274,9 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *AuthnReques
 		return fmt.Errorf("cannot collect attributes: %w", err)
 	}
 
+	// ASVS v5.0.0-8.2.3, v5.0.0-14.2.6, v5.0.0-15.3.1: only the fields that a consumer needs and may have are to be
+	// returned. The AttributeReleasePolicy decides on every attribute, and by default releases only those that the
+	// metadata requests.
 	attributes, err = req.IDP.attributeReleasePolicy(ctx).ReleaseAttributes(ctx, AttributeReleaseRequest{
 		HTTPRequest:             req.HTTPRequest,
 		ServiceProviderMetadata: req.serviceProviderMetadata,
@@ -2176,6 +2287,8 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *AuthnReques
 		return fmt.Errorf("cannot release attributes: %w", err)
 	}
 
+	// ASVS v5.0.0-9.2.4: an issuer that signs for several audiences with one key must restrict each token to its
+	// audience. The entity ID of the service provider always is one, and only the IssuancePolicy adds others.
 	audiences := []saml.Audience{{Value: req.serviceProviderMetadata.EntityID}}
 	for _, audience := range issuance.AdditionalAudiences {
 		audiences = append(audiences, saml.Audience{Value: audience})
@@ -2187,6 +2300,9 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *AuthnReques
 	notOnOrAfter := req.Now.Add(issuance.AssertionLifetime)
 
 	// The ID is taken first so that a transient NameID doesn't change it.
+	//
+	// ASVS v5.0.0-11.5.1: what must not be guessed needs 128 bits of entropy from a CSPRNG. The ID has 160 bits from
+	// crypto/rand.
 	assertionID := fmt.Sprintf("id-%x", samlcore.RandomBytes(20))
 
 	nameID, err := req.resolveNameID(session)
@@ -2231,6 +2347,8 @@ func (DefaultAssertionMaker) MakeAssertion(ctx context.Context, req *AuthnReques
 		},
 		AuthnStatements: []saml.AuthnStatement{
 			{
+				// ASVS v5.0.0-6.8.4: a relying party must be able to verify how recent the authentication is, so the
+				// time of it is stated.
 				AuthnInstant:        saml.RelaxedTime{Time: session.CreateTime},
 				SessionIndex:        session.Index,
 				SessionNotOnOrAfter: sessionNotOnOrAfter,
@@ -2386,6 +2504,9 @@ func requestedNameAttributes(service *saml.AttributeConsumingService, session *s
 //
 // Otherwise the default service is selected by SAMLMeta §2.4.4, as changed by errata E87: the first
 // with isDefault set to true, otherwise the first without isDefault set to false, otherwise the first.
+//
+// ASVS v5.0.0-15.3.1: only the required fields are to be returned. An index that names no service selects none, rather
+// than one whose attributes were not asked for.
 func (req *AuthnRequest) AttributeConsumingService() *saml.AttributeConsumingService {
 	if req.spSSODescriptor == nil {
 		return nil
@@ -2439,6 +2560,9 @@ func defaultAttributeConsumingService(services []saml.AttributeConsumingService)
 // narrowAttribute returns the part of candidate which wanted asks for, and false if it asks for none of
 // it. An entry of wanted asks for the candidate if it has the same Name and a compatible NameFormat. If
 // every entry that does lists values, only those values of the candidate are kept.
+//
+// ASVS v5.0.0-15.3.1: only the required fields are to be returned, so an attribute is reduced to the values that were
+// asked for.
 func narrowAttribute(wanted []saml.Attribute, candidate saml.Attribute) (saml.Attribute, bool) {
 	matched, anyValue := false, false
 
@@ -2506,6 +2630,9 @@ func compatibleAttrNameFormats(a, b string) bool {
 // clientAddress returns the IP address of the user for an assertion, which SAMLCore §2.4.1.2 and
 // §2.7.2.1 require to have no port. It is the ClientAddress of the session, or else the host of the
 // RemoteAddr of the HTTP request. It returns "" if that isn't an IP address.
+//
+// ASVS v5.0.0-4.1.3, v5.0.0-15.3.4: the IP address must come from a source that the user can't manipulate. It is that
+// of the session, which the application sets, or of the connection, and never that of a header such as X-Forwarded-For.
 func clientAddress(r *http.Request, session *saml.Session) string {
 	address := session.ClientAddress
 	if address == "" {
@@ -2554,6 +2681,9 @@ func subjectLocality(address string) *saml.SubjectLocality {
 // The assertion is saved in the AssertionStore of the identity provider, if it has one, before it is encrypted as
 // a whole: as it is sent, so signed if it is, and with any EncryptedID and EncryptedAttribute in place of their
 // plaintext.
+//
+// ASVS v5.0.0-16.5.3: an error must not fail open. If the key can't be used or a part can't be encrypted, there is no
+// assertion, rather than one in plaintext.
 func (req *AuthnRequest) MakeAssertionEl() error {
 	if req.Assertion == nil {
 		return errNoAssertion
@@ -2621,6 +2751,10 @@ func (req *AuthnRequest) MakeAssertionEl() error {
 // when an AssertionMaker leaves an element in it that uses a namespace prefix it doesn't declare, or if it has a
 // character that XML can't have, which nothing else would refuse before the assertion is saved if only the Response is
 // signed.
+//
+// ASVS v5.0.0-4.1.5, v5.0.0-9.1.1: a token must be protected by a digital signature. The assertion is signed by
+// default, and always if the metadata has WantAssertionsSigned; an IssuancePolicy that leaves it unsigned has the
+// Response signed.
 func (req *AuthnRequest) signAssertion(issuance Issuance, sent *saml.Assertion) (*etree.Element, error) {
 	req.Assertion.Signature, sent.Signature = nil, nil
 
@@ -2682,6 +2816,9 @@ func (req *AuthnRequest) wholeAssertionEncrypter() (*samlcore.ElementEncrypter, 
 // checkPlaintextAssertion returns an error if issuance, which is that of the request, doesn't allow an assertion
 // to be issued to the service provider in plaintext, which it would be as the service provider has no encryption
 // key.
+//
+// ASVS v5.0.0-16.5.3: an error must not fail open. An assertion that must be encrypted is not sent if there is no key
+// to encrypt it to.
 func (req *AuthnRequest) checkPlaintextAssertion(issuance Issuance) error {
 	if issuance.AssertionEncryption != saml.RequireAssertionEncryption {
 		return nil
@@ -2750,6 +2887,9 @@ func (req *AuthnRequest) elementEncryptionPolicy() ElementEncryptionPolicy {
 // partEncrypter returns the encrypter that resolveEncrypter gives, for a part of an assertion that must be
 // encrypted. The error is missing if the service provider has no encryption key, and that of resolveEncrypter if
 // its key can't be used, so that the part is never left in plaintext.
+//
+// ASVS v5.0.0-16.5.3: an error must not fail open. A part that must be encrypted is never left in plaintext because its
+// key is missing or refused.
 func partEncrypter(resolveEncrypter func() (*samlcore.ElementEncrypter, error), missing error) (*samlcore.ElementEncrypter, error) {
 	encrypter, err := resolveEncrypter()
 
@@ -2874,6 +3014,8 @@ func (req *AuthnRequest) PostBinding() (AuthnRequestForm, error) {
 		return form, fmt.Errorf("%s: unsupported binding %s", entityID, req.acsEndpoint.Binding)
 	}
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only a safe URL scheme and an encrypted connection may be used. The endpoint is
+	// checked again before its URL is put in the form.
 	if err := req.IDP.CheckServiceProviderEndpoint(samlcore.RequestContext(req.HTTPRequest), req.acsEndpoint.Location); err != nil {
 		req.responseEl, req.responseParticipant = nil, nil
 		return form, err
@@ -2952,6 +3094,8 @@ func (req *AuthnRequest) WriteResponse(w http.ResponseWriter) error {
 	err = req.PublishResponse(func() error {
 		published = true
 
+		// ASVS v5.0.0-14.3.2: sensitive data must not be cached by the browser. The page with the assertion has
+		// Cache-Control: no-store.
 		samlcore.SetNoCacheHeaders(w)
 
 		return write(w, req, form)
@@ -2967,6 +3111,17 @@ func (req *AuthnRequest) WriteResponse(w http.ResponseWriter) error {
 
 // templateFormWriter returns a ResponseFormWriter that writes form as ResponseFormTemplate renders it, which is done
 // first, so that a template that fails is an error before the response is published.
+//
+// ASVS v5.0.0-1.1.2, v5.0.0-1.2.1: output must be encoded for its context as the last step. The page is rendered by
+// html/template, which escapes the URL, the message and the RelayState in their attributes.
+//
+// DEFAULT MISS ASVS v5.0.0-3.7.3: the user must be notified before being sent to a site of another party, and be able
+// to cancel. The default page submits itself, so ResponseFormTemplate or ResponseFormWriter has to be set to ask.
+//
+// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6, v5.0.0-3.4.8: a page must have the
+// Strict-Transport-Security, Content-Security-Policy with frame-ancestors, X-Content-Type-Options, Referrer-Policy and
+// Cross-Origin-Opener-Policy headers. None is set here, so the application has to add them, and allow for the inline
+// scripts of the default page.
 func (idp *Provider) templateFormWriter(ctx context.Context, form AuthnRequestForm) (func(http.ResponseWriter, *AuthnRequest, AuthnRequestForm) error, error) {
 	tmpl := idp.Config.GetResponseFormTemplate(ctx)
 	if tmpl == nil {
@@ -3005,6 +3160,9 @@ func (req *AuthnRequest) spEncryptionKeyDescriptor() *saml.KeyDescriptor {
 // provider that registers one beside another key does so to be encrypted to with it, and MetaIOP §2.6.1 lets a consumer
 // use any of them. One that isn't allowed is passed over, as a key that can't be encrypted to is, and so is one when
 // issuance chooses algorithms that it isn't encrypted to with, as those are used whatever the service provider lists.
+//
+// ASVS v5.0.0-11.2.2: post-quantum algorithms must be able to take over. An ML-KEM key of the service provider is
+// preferred to one that a quantum computer breaks.
 func (req *AuthnRequest) selectSPEncryptionKey(issuance Issuance) (*saml.KeyDescriptor, ServiceProviderEncryptionKey, error) {
 	for _, use := range []string{"encryption", ""} {
 		var (
@@ -3078,6 +3236,9 @@ func (req *AuthnRequest) allowsKeyEncapsulation(algorithm string) bool {
 // A certificate, an RSAKeyValue or a DEREncodedKeyValue which is present and can't be parsed is an error instead. The
 // metadata is then broken rather than merely of no use, and to pass over it could encrypt to another key than the one
 // its author meant, or send in plaintext what a readable key would have had encrypted.
+//
+// ASVS v5.0.0-16.5.3: an error must not fail open. A key that can't be parsed is an error, rather than a reason to use
+// another key or to send plaintext.
 func keyDescriptorEncryptionKey(keyDescriptor *saml.KeyDescriptor) (key ServiceProviderEncryptionKey, ok bool, err error) {
 	if data := samlcore.FirstCertificateData(*keyDescriptor); data != "" {
 		der, err := base64.StdEncoding.DecodeString(data)
@@ -3134,6 +3295,9 @@ func (req *AuthnRequest) spEncryptionKey(issuance Issuance) (*ServiceProviderEnc
 	if keyDescriptor == nil {
 		// os.ErrNotExist makes the caller send the assertion in plaintext, which is not acceptable
 		// if the service provider asked for encryption with a key we are unable to use.
+		//
+		// ASVS v5.0.0-16.5.3: an error must not fail open. If the metadata has keys for encryption and none can be
+		// used, the login fails instead of going on in plaintext.
 		if req.serviceProviderAcceptsEncryption() {
 			return nil, errors.New("service provider metadata allows encryption but has no usable key in the selected descriptor: " +
 				"none of its keys is a certificate with an RSA public key or an elliptic curve key on P-256, P-384 or P-521, an RSAKeyValue, or an ML-KEM key that the identity provider allows")
@@ -3180,6 +3344,9 @@ type DefaultEncryptionKeyEnforcer struct {
 	// IgnoreValidityPeriod accepts a certificate which is expired or not yet valid, as the Metadata
 	// Interoperability Profile expects. Such a certificate is common where metadata is managed by
 	// key rather than by certificate.
+	//
+	// ASVS v5.0.0-11.1.1: keys must follow a documented lifecycle. An expired certificate is refused unless this is
+	// set, and the metadata then has to withdraw its key.
 	IgnoreValidityPeriod bool
 
 	// IgnoreKeyUsage accepts a certificate whose KeyUsage extension doesn't assert keyEncipherment for an RSA or ML-KEM
@@ -3189,11 +3356,17 @@ type DefaultEncryptionKeyEnforcer struct {
 	// MinimumRSAKeySize is the shortest RSA key accepted, in bits, whether it is in a certificate or a
 	// ds:KeyValue. Defaults to DefaultMinimumRSAKeySize. It may be set lower to accept legacy keys, or higher to
 	// be stricter.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.2.3: primitives must have 128 bits of security, for which RSA needs 3072 bits. The
+	// default of 2048 has 112, so this has to be set to 3072.
 	MinimumRSAKeySize int
 
 	// MinimumECKeySize is the size in bits of the smallest curve of an elliptic curve key that is accepted.
 	// Defaults to DefaultMinimumECKeySize. Only P-256, P-384 and P-521 can be encrypted to, so it may only be set
 	// higher, to be stricter.
+	//
+	// ASVS v5.0.0-11.2.3, v5.0.0-11.6.2: a key exchange must have secure parameters and 128 bits of security, which the
+	// default of 256 bits has.
 	MinimumECKeySize int
 }
 
@@ -3223,6 +3396,8 @@ func (e DefaultEncryptionKeyEnforcer) EnforceEncryptionKey(ctx context.Context, 
 		return e.enforceRSAKey(public, cert)
 	case *ecdsa.PublicKey:
 		return e.enforceECKey(public, cert)
+	// ASVS v5.0.0-11.2.3, v5.0.0-11.6.2: a key exchange must have secure parameters. ML-KEM-768 and ML-KEM-1024 are the
+	// only sets that are accepted, and both have more than 128 bits of security.
 	case *mlkem.EncapsulationKey768, *mlkem.EncapsulationKey1024:
 		// Either parameter set is strong enough. RFC 9935 §5 has keyEncipherment be the only usage of the key.
 		if cert != nil && !e.IgnoreKeyUsage && samlcore.HasKeyUsageExtension(cert) && cert.KeyUsage&x509.KeyUsageKeyEncipherment == 0 {
@@ -3250,6 +3425,7 @@ func (e DefaultEncryptionKeyEnforcer) enforceRSAKey(public *rsa.PublicKey, cert 
 		return fmt.Errorf("the RSA key is %d-bit, shorter than the minimum of %d bits", size, minimum)
 	}
 
+	// ASVS v5.0.0-15.2.2: demanding work must be bounded, so an RSA key of more than 16384 bits is refused.
 	if err := rsakey.Check(public); err != nil {
 		return err
 	}
@@ -3290,6 +3466,9 @@ func (e DefaultEncryptionKeyEnforcer) enforceECKey(public *ecdsa.PublicKey, cert
 // serviceProviderAcceptsEncryption returns true if any of the service provider's key descriptors might be used for
 // encryption, which includes any with an unrecognized use. This includes its other SPSSODescriptors, because the
 // descriptor in use is selected by the ACS in the unauthenticated request, which must not be able to avoid encryption.
+//
+// ASVS v5.0.0-2.2.2: a control must not rely on what the client chooses. Every descriptor is looked at, so that the
+// endpoint in the request can't avoid encryption.
 func (req *AuthnRequest) serviceProviderAcceptsEncryption() bool {
 	descriptors := []saml.SPSSODescriptor{*req.spSSODescriptor}
 	if req.serviceProviderMetadata != nil {
@@ -3362,6 +3541,9 @@ func (req *AuthnRequest) MakeResponse() error {
 // It returns an error if the request is not Respondable, because a response must only be sent to an
 // endpoint that has been checked against the metadata of the service provider. Requests which fail
 // before that point can't be answered with a SAML response.
+//
+// ASVS v5.0.0-16.5.1: a generic message must be returned when an unexpected error occurs. An error that is not a
+// StatusError is sent as Responder and nothing else, and a debug message only if ExposeDebug is set.
 func (req *AuthnRequest) MakeErrorResponse(failure error) error {
 	req.responseEl, req.responseParticipant = nil, nil
 
@@ -3402,6 +3584,9 @@ func (req *AuthnRequest) WriteErrorResponse(w http.ResponseWriter, failure error
 }
 
 // newResponse returns the Response for this request with the given status.
+//
+// ASVS v5.0.0-11.5.1: what must not be guessed needs 128 bits of entropy from a CSPRNG. The ID has 160 bits from
+// crypto/rand.
 func (req *AuthnRequest) newResponse(status saml.Status) *saml.Response {
 	return &saml.Response{
 		Destination:  req.acsEndpoint.Location,
@@ -3437,6 +3622,10 @@ func isEncryptedWithCBC(assertionEl *etree.Element) bool {
 // an error, which the service provider could otherwise be sent by anyone. So is one with extensions, which the
 // signature of the assertion doesn't cover, and one whose assertion is encrypted in CBC mode, unless
 // Issuance.AllowUnsignedCBC is set.
+//
+// ASVS v5.0.0-4.1.5, v5.0.0-11.3.3: a sensitive message must have its own signature, and ciphertext be protected
+// against changes. The Response is signed by default, and always if it is an error, has extensions or has an assertion
+// encrypted in CBC mode, which has no integrity of its own, unless Issuance.AllowUnsignedCBC is set.
 func (req *AuthnRequest) signResponse(response *saml.Response, assertionEl *etree.Element) (*etree.Element, error) {
 	issuance, err := req.Issuance(req.Session)
 	if err != nil {

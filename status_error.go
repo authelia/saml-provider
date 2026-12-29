@@ -34,6 +34,9 @@ import (
 //
 // The package level errors, such as ErrRequestDenied, are never changed: every With method returns a copy.
 // [errors.Is] matches by ErrorField, so a copy with a debug message or a cause is still that error.
+//
+// ASVS v5.0.0-16.5.1: the other party must only be given a generic message, without internal data. What is specific to
+// the failure is kept apart in DebugField, which is not sent unless ExposeDebug is set.
 type StatusError struct {
 	// ErrorField is the stable name of the error in snake case, such as request_denied. It is what
 	// [errors.Is] compares and what the logs name the error by. It is never sent to the other party.
@@ -96,6 +99,8 @@ func ToStatusError(err error) *StatusError {
 	e, ok := errors.AsType[*StatusError](err)
 
 	if !ok {
+		// ASVS v5.0.0-16.5.1: an unexpected error must be answered with a generic message, so its text is only the
+		// debug message.
 		return ErrServerError.WithWrap(err).WithDebug(err.Error())
 	}
 
@@ -144,6 +149,9 @@ func StatusErrorFromStatus(status Status) *StatusError {
 	return &e
 }
 
+// truncateDebug returns s, or the start of it if it is longer than maxReceivedDebugLength.
+//
+// ASVS v5.0.0-1.3.3: input that is too long must be trimmed before it is passed on, here to the logs.
 func truncateDebug(s string) string {
 	if len(s) > maxReceivedDebugLength {
 		return strings.ToValidUTF8(s[:maxReceivedDebugLength], "") + "..."
@@ -154,6 +162,9 @@ func truncateDebug(s string) string {
 
 // Error implements error. It is the name of the error and its StatusMessage, and never includes the debug
 // message.
+//
+// ASVS v5.0.0-16.5.1: a message for another party must not have internal data, so the debug message and the cause are
+// left out.
 func (e *StatusError) Error() string {
 	switch {
 	case e.StatusMessageField == "":
@@ -337,6 +348,9 @@ func (e *StatusError) statusCodes() string {
 }
 
 // logToken returns s as it is if it only has characters that are plain in a log line, and quoted otherwise.
+//
+// ASVS v5.0.0-16.4.1: log data must be encoded to prevent log injection, so untrusted text is quoted, which escapes
+// line breaks and control characters.
 func logToken(s string) string {
 	plain := func(r rune) bool {
 		return r < 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(":/._-#?&%+~@", r))
@@ -373,6 +387,8 @@ func (e *StatusError) detailed() string {
 	b.WriteString(" status=" + e.statusCodes())
 	b.WriteString(" http_status=" + strconv.Itoa(e.HTTPStatus()))
 
+	// ASVS v5.0.0-16.4.1: log data must be encoded to prevent log injection. The debug message and the cause hold
+	// untrusted text, and are quoted.
 	if e.DebugField != "" {
 		b.WriteString(" debug=" + strconv.Quote(e.DebugField))
 	}

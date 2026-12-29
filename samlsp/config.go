@@ -221,6 +221,12 @@ type Config struct {
 
 	// Key is private key we use to sign requests. Its public key must be either
 	// an *rsa.PublicKey or an *ecdsa.PublicKey.
+	//
+	// ASVS v5.0.0-13.3.3: it can be a key that never leaves a hardware security module, as only a crypto.Signer is
+	// needed.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security, which for RSA is 3072 bits, but
+	// the size of the key isn't checked. An ECDSA key on P-256 or larger has them.
 	Key crypto.Signer
 
 	// Certificate is the public part of Key. The metadata publishes it for
@@ -247,6 +253,8 @@ type Config struct {
 	// for encryption if Certificate has an RSA key, and otherwise lists no encryption key, so that the identity
 	// provider has no key to encrypt to. See CheckEncryptionKeys for what is required of them, and DecryptionKeys
 	// for how to change them.
+	//
+	// ASVS v5.0.0-13.3.3: the key can be one that never leaves a hardware security module.
 	EncryptionCertificate *x509.Certificate
 
 	EncryptionKey crypto.PrivateKey
@@ -269,11 +277,17 @@ type Config struct {
 	//
 	// The requirements, and the limit of four keys, are those of samlidp.Config.DecryptionKeys, except that only RSA
 	// keys are supported, and the key to decrypt with is chosen in the same way.
+	//
+	// ASVS v5.0.0-11.2.2: the encryption key can be replaced at any time without losing what is encrypted to the
+	// previous one.
 	DecryptionKeys []saml.DecryptionKey
 
 	// HTTPClient to use during SAML artifact resolution and for an AttributeQuery. It should have a timeout, as
 	// the default of 30 seconds only applies when this is not set. Its CheckRedirect is not used because
 	// redirects are not followed.
+	//
+	// ASVS v5.0.0-12.1.1, v5.0.0-12.3.2: if it is nil, the client of net/http is used, which has TLS 1.2 or later and
+	// validates the certificate of the server.
 	HTTPClient *http.Client
 
 	// IDPArtifactSourceID is the SourceID of the artifacts of the identity provider, by which an artifact says who
@@ -288,6 +302,8 @@ type Config struct {
 	// Enabling this is a risk. SAMLBind §3.6.5.2 leaves the protection of the exchange to the environment, and the
 	// response holds an assertion, which anyone who can read it in transit sees unless it is encrypted. It is only
 	// meant for testing, or for a network where something other than TLS provides that confidentiality.
+	//
+	// ASVS v5.0.0-12.3.1: an artifact is only resolved over TLS, unless this is set.
 	AllowInsecureArtifactResolution bool
 
 	// AllowInsecureQuery allows an AttributeQuery, an AuthnQuery or an AssertionIDRequest to be sent to an endpoint
@@ -296,6 +312,8 @@ type Config struct {
 	// Enabling this is a risk. A query names a principal, and the answer to any of them holds assertions about one,
 	// which anyone who can read them in transit sees unless they are encrypted. It is only meant for testing, or for a
 	// network where something other than TLS provides that confidentiality.
+	//
+	// ASVS v5.0.0-12.3.1: a query is only sent over TLS, unless this is set.
 	AllowInsecureQuery bool
 
 	// AllowInsecureIdentityProviderEndpoints allows a user to be sent to a SingleSignOnService or SingleLogoutService
@@ -305,6 +323,8 @@ type Config struct {
 	//
 	// Enabling this is a risk. Anyone who can read or change what is sent there can send the user to a page of their
 	// own that asks for the password, and sees who logs in where. It is only meant for testing.
+	//
+	// ASVS v5.0.0-12.2.1: a user is only sent to the identity provider over TLS, unless this is set.
 	AllowInsecureIdentityProviderEndpoints bool
 
 	// AllowLongRelayState allows a request to be sent with a RelayState that is longer than MaxRelayStateLength, which
@@ -322,6 +342,8 @@ type Config struct {
 	// say that the logout which was asked for succeeded, or that it didn't, so end the session at the service provider
 	// before the LogoutRequest is sent, as samlsp/middleware does. A LogoutResponse that has a signature is still
 	// refused if that isn't valid. A LogoutRequest must always be signed.
+	//
+	// ASVS v5.0.0-9.1.1: a LogoutResponse must have a valid signature, unless this is set.
 	AllowUnsignedLogoutResponse bool
 
 	// AcceptDERSignatures accepts an ECDSA signature of the identity provider whose value is the DER encoding of r and
@@ -350,6 +372,8 @@ type Config struct {
 	// then, with ErrIDPMetadataExpired as the reason. With it a key that the identity provider has withdrawn, as it may
 	// be compromised, is trusted for as long as no newer metadata is loaded. It doesn't make
 	// ParseIdentityProviderMetadata or an IdentityProviderMetadataResolver accept metadata that has already expired.
+	//
+	// ASVS v5.0.0-9.1.3: a key is only trusted while the metadata that lists it is valid, unless this is set.
 	AllowExpiredIDPMetadata bool
 
 	// IDPCertificateFingerprint is fingerprint of the idp public certificate. If this field is specified,
@@ -359,6 +383,9 @@ type Config struct {
 	// IDPCertificateFingerprintAlgorithm is fingerprint algorithm used to obtain fingerprint of the idp public
 	// certificate. If this field is specified, IDPCertificateFingerprint must also be specified, and IDPCertificate
 	// must not be specified.
+	//
+	// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: only SHA-256 and SHA-512 are supported, which are approved and collision
+	// resistant.
 	IDPCertificateFingerprintAlgorithm *string
 
 	// IDPCertificate to use as idp public certificate. If this field is specified, IDPCertificateFingerprint and
@@ -393,6 +420,10 @@ type Config struct {
 	// encrypted. One that hasn't is refused with ErrNameIDPolicyNotMet, see AllowPlaintextNameID.
 	//
 	// An EncryptedID or EncryptedAttribute in an assertion is always decrypted, whether this is set or not.
+	//
+	// DEFAULT MISS ASVS v5.0.0-14.2.1: a URL must not have sensitive data in it, but a LogoutRequest on the
+	// HTTP-Redirect binding has the NameID in the query, which may be an email address, in plaintext. It is encrypted
+	// if this is set.
 	EncryptNameID bool
 
 	// AllowPlaintextNameID accepts an assertion with no EncryptedID in its Subject although EncryptNameID is set, which
@@ -427,6 +458,13 @@ type Config struct {
 	// identity provider which follows the Metadata Profile for Algorithm Support §2.5 chooses GCM. An identifier
 	// that isn't supported is an error, which refuses everything that is encrypted, and the metadata then has no
 	// encryption key.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.3.2: only approved ciphers and modes may be used, but the default accepts AES-128 and
+	// CBC mode, which are legacy. List AES-256 and AES-192 in GCM mode to meet it. Triple DES, which is disallowed, is
+	// refused unless it is listed.
+	//
+	// ASVS v5.0.0-11.3.3: CBC mode has no integrity of its own, and is only decrypted if a verified signature covers
+	// the ciphertext.
 	ContentEncryptionMethods []string
 
 	// KeyTransportMethods lists the identifiers of the key transport algorithms that the service provider decrypts
@@ -444,6 +482,9 @@ type Config struct {
 	// signature that verified covers it, as for CBC above, also with content in GCM mode. That leaves whoever can sign
 	// as the identity provider. Use an EncryptionKey for this service provider alone, that signs nothing and is used
 	// nowhere else.
+	//
+	// ASVS v5.0.0-11.3.1: weak padding must not be used: the default is RSA-OAEP, and PKCS #1 v1.5 is refused unless it
+	// is listed.
 	KeyTransportMethods []string
 
 	// KeyTransportDigestMethods lists the identifiers of the digests that the service provider accepts for
@@ -453,6 +494,9 @@ type Config struct {
 	// names no digest uses. When it is not listed, the metadata states the first digest that is. SHA-384 has two
 	// standard identifiers, and either one allows both: "http://www.w3.org/2001/04/xmldsig-more#sha384" (RFC 9231
 	// §2.1.3), which the metadata states, and "http://www.w3.org/2001/04/xmlenc#sha384" (XML Encryption 1.1 §5.8.3).
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.4.1: only approved hashes may be used, but the default accepts SHA-1, which is
+	// legacy, for OAEP. List only those of SHA-2 to meet it.
 	KeyTransportDigestMethods []string
 
 	// MetadataValidDuration is a duration used to calculate validUntil
@@ -462,6 +506,9 @@ type Config struct {
 	// ForceAuthn allows you to force re-authentication of users even if the user has a SSO session at the IdP. Whoever
 	// delivers the request can take it out unless the identity provider requires a signature, so the assertion is held
 	// to it too: one that states an older authentication than MaxAuthnAge allows is refused with ErrAuthnTooOld.
+	//
+	// ASVS v5.0.0-7.6.1: the service provider can require that the user authenticates again, and verifies that they
+	// did.
 	ForceAuthn *bool
 
 	// MaxAuthnAge is the longest time between the AuthnInstant of an assertion, which is when the user authenticated at
@@ -469,12 +516,18 @@ type Config struct {
 	// assertion with no AuthnStatement that is recent enough is refused with ErrAuthnTooOld, whether or not the
 	// response is solicited. Zero means MaxIssueDelay when ForceAuthn is true, and otherwise no limit. Set it if a user
 	// may take longer than that to complete a login. It must not be negative, as every assertion would be refused.
+	//
+	// ASVS v5.0.0-6.8.4, v5.0.0-7.6.1: the time since the user authenticated at the identity provider can be limited,
+	// and is verified with the AuthnInstant.
 	MaxAuthnAge time.Duration
 
 	// RequestedAuthnContext allow you to specify the requested authentication
 	// context in authentication requests. Whoever delivers the request can take it out unless the identity provider
 	// requires a signature, so the assertion is held to it too: one with no AuthnStatement that satisfies it, by
 	// AuthnContextEnforcer, is refused with ErrAuthnContextMismatch, whether or not the response is solicited.
+	//
+	// ASVS v5.0.0-6.8.4: the strength of the authentication that is expected is verified in the assertion, and not only
+	// asked for.
 	RequestedAuthnContext *saml.RequestedAuthnContext
 
 	// AuthnContextEnforcer decides whether an assertion satisfies RequestedAuthnContext, and isn't used without one. If
@@ -489,6 +542,9 @@ type Config struct {
 	Scoping *saml.Scoping
 
 	// AllowIdpInitiated.
+	//
+	// ASVS v5.0.0-3.5.1: only the answer to a request of this service provider is accepted, against cross-site request
+	// forgery of a login, unless this is set. Another site can then log the user in as somebody else.
 	AllowIDPInitiated bool
 
 	// DefaultRedirectURI where untracked requests (as of IDPInitiated) are redirected to.
@@ -531,6 +587,12 @@ type Config struct {
 	// ML-DSA is supported too, and only accepted if it is listed: "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44",
 	// "#ml-dsa-65" or "#ml-dsa-87" of the same namespace, which are the identifiers of an Internet-Draft and may
 	// change.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: signatures must be verified with approved algorithms only, but the default
+	// accepts RSASSA-PKCS1-v1_5, which is disallowed. List only those of ECDSA to meet it.
+	//
+	// ASVS v5.0.0-9.1.2: it is an allowlist of asymmetric algorithms, and an algorithm that isn't supported is an
+	// error.
 	SignatureMethods []string
 
 	// DigestMethods lists the identifiers of the digest algorithms that the service provider accepts in the XML
@@ -539,6 +601,9 @@ type Config struct {
 	// SHA-1, which is "http://www.w3.org/2000/09/xmldsig#sha1". It doesn't apply to a signature on the
 	// HTTP-Redirect binding, which has no digest of its own, or to KeyTransportDigestMethods, which is for
 	// encryption.
+	//
+	// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: only the collision resistant hashes of SHA-2 are accepted, unless SHA-1 is
+	// listed.
 	DigestMethods []string
 
 	// SignatureMethod is the signature algorithm for what the service provider signs: its authentication requests,
@@ -557,6 +622,11 @@ type Config struct {
 	// If Key is an ECDSA key, then this must be one of dsig.ECDSASHA1SignatureMethod,
 	// dsig.ECDSASHA256SignatureMethod, dsig.ECDSASHA384SignatureMethod, or
 	// dsig.ECDSASHA512SignatureMethod.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: signatures must be made with an approved algorithm, but the default for an RSA
+	// Key is RSASSA-PKCS1-v1_5, which is disallowed. RSASSA-PSS isn't supported, so it takes an ECDSA Key to meet it.
+	//
+	// ASVS v5.0.0-11.4.3: a signature is only made with SHA-1, which isn't collision resistant, if it is set here.
 	SignatureMethod string
 
 	// SendUnsignedAuthnRequests sends an AuthnRequest without a signature, although SAMLCore §3.4.1 says that it SHOULD
@@ -565,6 +635,8 @@ type Config struct {
 	// signature anybody can make a request that is taken for one of this service provider, and can change what one asks
 	// for, such as ForceAuthn or the RequestedAuthnContext, on its way through the browser. It doesn't apply to other
 	// messages.
+	//
+	// ASVS v5.0.0-4.1.5: each AuthnRequest has a signature of its own on top of TLS, unless this is set.
 	SendUnsignedAuthnRequests bool
 
 	// LogoutBindings are the bindings that the metadata lists a SingleLogoutService at SloURL for. If it is empty the
@@ -587,10 +659,16 @@ type Config struct {
 
 	// ValidateAudienceRestriction allows you to override the default audience validation
 	// for an assertion. If nil, the default audience validation is used.
+	//
+	// ASVS v5.0.0-9.2.3: the default only accepts an assertion that is for this service provider. A function set here
+	// replaces that check.
 	ValidateAudienceRestriction func(assertion *saml.Assertion) error
 
 	// ValidateRequestID allows you to override the default request ID validation.
 	// If nil, the default request ID validation is used.
+	//
+	// ASVS v5.0.0-3.5.1: the default only accepts the answer to a request that was made. A function set here replaces
+	// that check.
 	ValidateRequestID func(response saml.Response, possibleRequestIDs []string) error
 
 	// MaxClockSkew is how far the clock of the identity provider may be behind or ahead of the clock of this service
@@ -603,6 +681,8 @@ type Config struct {
 	// is received, so that an old one is not accepted. MaxClockSkew is allowed on top of it, at both ends: a message is
 	// accepted from MaxClockSkew before its IssueInstant until MaxIssueDelay and MaxClockSkew after it. Defaults to
 	// DefaultMaxIssueDelay, and must not be negative, as every message would be refused.
+	//
+	// ASVS v5.0.0-9.2.1: a message is also refused for its age, whatever validity period it states.
 	MaxIssueDelay time.Duration
 
 	// Clock gives the time of what the service provider issues, and the time at which what it receives must

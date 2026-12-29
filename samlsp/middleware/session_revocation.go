@@ -53,6 +53,8 @@ func (r SessionRevocation) ends(session *SAMLSession) bool {
 
 // MemorySessionRevocationStore is a SessionRevocationStore in the memory of the process. It is emptied by a restart, after
 // which a session that was ended is accepted again until it expires, unless the key that signs the sessions has changed.
+//
+// ASVS v5.0.0-15.4.1: the records are guarded by a mutex.
 type MemorySessionRevocationStore struct {
 	// Clock gives the time that records expire at. If it is nil, it is that of the system. It must not be ahead of that of
 	// the CookieSessionProvider.
@@ -75,6 +77,9 @@ func NewMemorySessionRevocationStore(capacity int) *MemorySessionRevocationStore
 }
 
 // RevokeSessions implements SessionRevocationStore.
+//
+// ASVS v5.0.0-15.2.2, v5.0.0-16.5.3: the memory that is used is limited, and a store that is full is an error, not a
+// logout that is forgotten.
 func (s *MemorySessionRevocationStore) RevokeSessions(_ context.Context, keys []string, revocation SessionRevocation) error {
 	now := clockTime(s.Clock)
 

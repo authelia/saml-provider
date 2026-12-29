@@ -75,6 +75,9 @@ func SigningKeyBits(k saml.SigningKey) int {
 
 // NegotiateSigningKey returns the first of the methods that the service provider lists which one of keys can sign with,
 // and the index of the first such key. It returns false if there is none.
+//
+// ASVS v5.0.0-9.1.2: only algorithms on an allowlist may create a token, so what the peer lists only chooses among
+// those that are allowed for a key.
 func NegotiateSigningKey(listed []saml.SigningMethod, keys []saml.SigningKey) (index int, method string, ok bool) {
 	for _, candidate := range listed {
 		index = slices.IndexFunc(keys, func(key saml.SigningKey) bool {

@@ -22,4 +22,6 @@ var errNoArtifactStore = errors.New("the storage has no ArtifactStore")
 // errUnreadableKey is the error of an ML-KEM key that can't be read, and of a DEREncodedKeyValue that can't be, as it may
 // have been one. It is never passed over for another key, as that could encrypt with less than the service provider
 // registered.
+//
+// ASVS v5.0.0-16.5.3: a failure must not fall open; an unreadable key fails the encryption instead of weakening it.
 var errUnreadableKey = errors.New("cannot read a key of the service provider")

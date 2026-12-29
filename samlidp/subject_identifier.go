@@ -18,6 +18,9 @@ import (
 // pairwise-id attribute: uniqueID@scope, where the uniqueID is 1 to 127 ASCII letters, digits, "=" and "-", the
 // scope is 1 to 127 ASCII letters, digits, "-" and ".", and both start with a letter or a digit. The error doesn't
 // hold the value.
+//
+// ASVS v5.0.0-2.2.1: data must be validated against an allowlist of patterns. The characters and the length of both
+// parts are, over the whole value.
 func ValidateSubjectIdentifier(value string) error {
 	if !subjectIdentifier.MatchString(value) {
 		return errors.New("the value is not a subject identifier of the form uniqueID@scope")

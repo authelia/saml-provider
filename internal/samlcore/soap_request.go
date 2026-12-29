@@ -24,6 +24,8 @@ type SoapFault struct {
 	Code string
 
 	// String is the faultstring. It is a fixed constant, never the text of a Go error.
+	//
+	// ASVS v5.0.0-16.5.1: an error must not expose internal data, so it is a generic message.
 	String string
 }
 
@@ -54,6 +56,7 @@ func readSOAPRequestError(r *http.Request, understood []xml.Name) (*SoapRequest,
 		return nil, errSOAPContentType
 	}
 
+	// ASVS v5.0.0-15.2.2: what a client can make the provider read has to be bounded.
 	buf, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, SoapMaxMessageSize))
 	if err != nil {
 		return nil, errSOAPReadFailed
@@ -96,6 +99,14 @@ func writeSOAPDocument(w http.ResponseWriter, status int, doc *etree.Document) e
 }
 
 // WriteSOAPBytes writes a serialized SOAP envelope.
+//
+// ASVS v5.0.0-14.3.2: sensitive data must not be cached, so the response has a Cache-Control of no-store.
+//
+// ASVS v5.0.0-4.1.1: a response with a body needs a Content-Type that matches it and has the charset.
+//
+// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.6: a response is to have the headers
+// Strict-Transport-Security, Content-Security-Policy with frame-ancestors, and X-Content-Type-Options, which are not
+// set. The application has to add them.
 func WriteSOAPBytes(w http.ResponseWriter, status int, buf []byte) error {
 	// SAMLBind §3.2.3.2 recommends more of a responder over SOAP than §3.4.5.1 and §3.5.5.1 do of the other bindings.
 	SetNoCacheHeaders(w)

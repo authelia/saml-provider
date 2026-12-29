@@ -69,6 +69,9 @@ func (e GCM) Encrypt(key any, plaintext []byte, nonce []byte) (*etree.Element, e
 	}
 
 	if nonce == nil {
+		// ASVS v5.0.0-11.3.4: a nonce must not be used twice with a key. It is random, and each caller here generates a
+		// new key for each message.
+		//
 		// generate random nonce when it's nil.
 		nonce = make([]byte, aesgcm.NonceSize())
 		if _, err := io.ReadFull(RandReader, nonce); err != nil {
@@ -81,6 +84,9 @@ func (e GCM) Encrypt(key any, plaintext []byte, nonce []byte) (*etree.Element, e
 	}
 
 	// XML Encryption 1.1 §5.2.4: the cipher value is the nonce followed by the ciphertext and tag.
+	//
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: data is to be encrypted with an approved cipher and mode that also protects
+	// its integrity, which AES-GCM does.
 	text := aesgcm.Seal(nonce[:len(nonce):len(nonce)], nonce, plaintext, nil)
 
 	cd := encryptedDataEl.CreateElement("xenc:CipherData")
@@ -138,6 +144,9 @@ func (e GCM) Decrypt(key any, ciphertextEl *etree.Element) ([]byte, error) {
 
 	// The error of crypto/cipher says no more than that the ciphertext failed authentication, which is what
 	// ErrDecryptionFailed says for every mode.
+	//
+	// ASVS v5.0.0-11.3.3, v5.0.0-11.2.5: modified data has to be refused, and without saying why. GCM authenticates the
+	// ciphertext before any plaintext is returned.
 	plainText, err := aesgcm.Open(nil, nonce, text, nil)
 	if err != nil {
 		return nil, ErrDecryptionFailed

@@ -125,6 +125,10 @@ func (m *EntityDescriptor) SubjectIDRequirement() SubjectIDRequirement {
 // What it holds is written by the entity it describes and is not vetted unless the source of the metadata does
 // so. Escape the text when it is shown, and don't have the browser of the user fetch a logo from its URL or render
 // one from a data URI, which may be an SVG with a script, without restricting what it can be.
+//
+// MISS ASVS v5.0.0-1.2.2, v5.0.0-1.3.4: only safe URL protocols may be permitted, and an SVG of another party must be
+// sanitized. The URLs are returned with any scheme, such as javascript:, and a logo as it is, so the application has to
+// check them before it shows them.
 func (m *EntityDescriptor) UIInfo() *UIInfo {
 	if m == nil {
 		return nil

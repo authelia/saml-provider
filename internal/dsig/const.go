@@ -92,6 +92,12 @@ var digestAlgorithmsByIdentifier = map[string]crypto.Hash{}
 
 // signatureMethods is every signature method, those for an RSA key and then those for an ECDSA key, each from the
 // weakest hash, and then those for an ML-DSA key from the weakest parameter set.
+//
+// MISS ASVS v5.0.0-11.6.1: only approved signature algorithms are to be used, and those for an RSA key are all
+// RSASSA-PKCS1-v1_5, which is disallowed. RSASSA-PSS isn't implemented.
+//
+// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: a signature must not use SHA-1, whose methods are here to be recognized and are in
+// no default list.
 var signatureMethods = []SignatureMethod{
 	{RSASHA1SignatureMethod, x509.RSA, crypto.SHA1, x509.SHA1WithRSA},
 	{RSASHA256SignatureMethod, x509.RSA, crypto.SHA256, x509.SHA256WithRSA},

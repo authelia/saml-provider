@@ -65,6 +65,9 @@ func NewDefaultSigningContext(ks X509KeyStore) *SigningContext {
 // The certificate chain is a slice of ASN.1 DER-encoded X.509 certificates.
 // A SigningContext created with this function should not use the KeyStore field.
 // It will return error if passed a nil crypto.Signer
+//
+// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: a signature has to use an approved hash function with an output of at least 256
+// bits, so the default is SHA-256.
 func NewSigningContext(signer crypto.Signer, certs [][]byte) (*SigningContext, error) {
 	if signer == nil {
 		return nil, errors.New("signer cannot be nil for NewSigningContext")
@@ -175,6 +178,8 @@ func (ctx *SigningContext) signDigest(digest []byte) ([]byte, error) {
 			return nil, err
 		}
 
+		// MISS ASVS v5.0.0-11.6.1: only approved signature algorithms are to be used, and RSASSA-PKCS1-v1_5 is
+		// disallowed. RSASSA-PSS isn't implemented.
 		rawSignature, err := rsa.SignPKCS1v15(rand.Reader, key, ctx.Hash, digest)
 		if err != nil {
 			return nil, err
@@ -186,6 +191,8 @@ func (ctx *SigningContext) signDigest(digest []byte) ([]byte, error) {
 			return nil, err
 		}
 
+		// MISS ASVS v5.0.0-11.6.1: only approved signature algorithms are to be used, and with an RSA key this is
+		// RSASSA-PKCS1-v1_5, which is disallowed. It is ECDSA, which is approved, with an elliptic curve key.
 		rawSignature, err := ctx.signer.Sign(rand.Reader, digest, ctx.Hash)
 		if err != nil {
 			return nil, err

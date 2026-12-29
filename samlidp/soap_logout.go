@@ -21,6 +21,9 @@ import (
 
 // httpClient returns a client which follows no redirects: a copy of HTTPClient, with the 10 second timeout if its
 // Timeout is 0, or a client with the 10 second timeout.
+//
+// ASVS v5.0.0-13.2.6, v5.0.0-15.3.2, v5.0.0-12.3.2: a request has a timeout and follows no redirect, and the
+// certificate of the server is validated unless the transport of Config.HTTPClient is set not to.
 func (idp *Provider) httpClient(ctx context.Context) *http.Client {
 	client := &http.Client{}
 
@@ -90,6 +93,9 @@ func (idp *Provider) sendSOAPLogoutRequests(r *http.Request, state *LogoutState,
 	for _, exchange := range sent {
 		exchange.done = make(chan struct{})
 
+		// MISS ASVS v5.0.0-16.5.4: a last resort handler should catch every panic. One here, such as of the transport
+		// of HTTPClient or of the MessageObserver, is not recovered and ends the process, as [net/http] only recovers
+		// those of its own goroutines.
 		go func() {
 			defer close(exchange.done)
 
@@ -101,6 +107,8 @@ func (idp *Provider) sendSOAPLogoutRequests(r *http.Request, state *LogoutState,
 	for _, exchange := range sent {
 		<-exchange.done
 
+		// ASVS v5.0.0-16.5.2: a service provider that can't be reached only fails its own logout, and the others are
+		// logged out all the same.
 		resp, err := idp.finishSOAPLogoutRequest(r, state, exchange)
 		if err != nil {
 			idp.failSOAPLogoutRequest(r, state, exchange, err)
@@ -128,6 +136,7 @@ func (idp *Provider) prepareSOAPLogoutRequest(r *http.Request, state *LogoutStat
 		return false
 	}
 
+	// ASVS v5.0.0-4.1.5: the request is signed, whatever protection the transport gives it.
 	signingContext, err := idp.signingContextFor(exchange.request, exchange.metadata)
 	if err != nil {
 		idp.failSOAPLogoutRequest(r, state, exchange, fmt.Errorf("cannot sign the logout request: %w", err))
@@ -190,6 +199,7 @@ func (idp *Provider) postSOAPMessage(r *http.Request, serviceProvider, location 
 		return nil, false, fmt.Errorf("cannot serialize the %s request: %w", kind, err)
 	}
 
+	// ASVS v5.0.0-15.2.2: the answer is limited in size, so that a service provider can't exhaust the server.
 	body, overTLS, err := samlcore.PostSOAP(r.Context(), idp.httpClient(samlcore.RequestContext(r)), location, buf, samlcore.SoapMaxMessageSize)
 	if err != nil {
 		return nil, false, fmt.Errorf("the %s request failed: %w", kind, err)
@@ -258,6 +268,7 @@ func (idp *Provider) serveSOAPLogout(w http.ResponseWriter, r *http.Request) {
 
 	req := newSOAPLogoutRequest(idp, r, soap)
 
+	// ASVS v5.0.0-9.2.2: a message of another type than the service is for is refused.
 	if soap.Message.Tag != "LogoutRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// MakeResponse answers it only if the ID is valid.
 		req.Request.ID = soap.Message.SelectAttrValue("ID", "")
@@ -338,6 +349,9 @@ func (idp *Provider) soapLogoutStatus(r *http.Request, req *LogoutRequest) (saml
 // It returns an error, having sent nothing, if there is no SessionParticipantProvider. If the participants of a
 // session can't be read it still logs out those of the sessions before it, whose participants are already closed and
 // can't be read again, and returns their state with the error; the state is nil if there were none.
+//
+// ASVS v5.0.0-7.4.5, v5.0.0-7.6.1: an administrator who ends the sessions of a user can have the service providers of
+// those sessions end theirs.
 func (idp *Provider) BackChannelLogout(ctx context.Context, sessions []*saml.Session) (*LogoutState, error) {
 	provider := idp.Store.GetSessionParticipantProvider(ctx)
 	if provider == nil {

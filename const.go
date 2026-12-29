@@ -18,6 +18,8 @@ const (
 	year  = 365 * day // Assumed to be non-leap year.
 )
 
+// ASVS v5.0.0-1.3.12: regular expressions must not backtrack exponentially. These run on untrusted durations, and
+// package regexp takes time linear in its input.
 var (
 	durationRegexp     = regexp.MustCompile(`^(-?)P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(.+))?$`)
 	durationTimeRegexp = regexp.MustCompile(`^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.(\d+))?S)?$`)
@@ -30,6 +32,9 @@ const RedirectQueryFormField = "SAMLRedirectQuery"
 // DefaultMinimumRSAKeySize is the shortest RSA key, in bits, that samlidp.DefaultEncryptionKeyEnforcer
 // accepts unless its MinimumRSAKeySize is set. It follows NIST SP 800-131A, which disallows RSA keys
 // shorter than 2048 bits for key transport.
+//
+// DEFAULT MISS ASVS v5.0.0-11.2.3: every primitive must have at least 128 bits of security, which takes an RSA key of
+// 3072 bits, and one of 2048 bits has 112. Set MinimumRSAKeySize of the enforcer to 3072.
 const DefaultMinimumRSAKeySize = 2048
 
 // MaximumRSAKeySize is the longest RSA key that is used, in bits, whether it is public or private, the key of this
@@ -37,11 +42,17 @@ const DefaultMinimumRSAKeySize = 2048
 // a longer one, and no option allows it. The cost of an operation with an RSA key grows with the square of its size,
 // crypto/rsa has no limit of its own, and metadata can hold a key of millions of bits, with which a single operation
 // takes seconds or more.
+//
+// ASVS v5.0.0-15.2.2: functionality that is resource-demanding must be defended against a loss of availability, which
+// is that of an RSA operation with a huge key that another party chose.
 const MaximumRSAKeySize = rsakey.MaximumSize
 
 // DefaultMinimumECKeySize is the size in bits of the smallest curve of an elliptic curve key that
 // samlidp.DefaultEncryptionKeyEnforcer accepts unless its MinimumECKeySize is set. It is that of P-256, the smallest
 // curve that the SAML V2.0 Deployment Profile for Federation Interoperability allows (SDP-MD07).
+//
+// ASVS v5.0.0-11.2.3: every primitive must have at least 128 bits of security, which an elliptic curve key of 256 bits
+// has.
 const DefaultMinimumECKeySize = 256
 
 // artifactTypeCode is the type code of the one artifact format of SAML V2.0 (SAMLBind §3.6.4.2). No other
@@ -112,6 +123,9 @@ const DefaultMemoryReplayStoreCapacity = 65536
 // AuthnRequest is held for up to ten and a half minutes with the default MaxIssueDelay and MaxClockSkew, in which no
 // user logs in to nearly as many service providers, and it takes hundreds of users to fill a store of the default
 // capacity.
+//
+// ASVS v5.0.0-15.2.2: use of a limited resource must be bounded for each user, so that none of them can fill the store
+// and have the messages of the others refused.
 const DefaultMemoryReplayStorePrincipalLimit = 256
 
 const (
@@ -224,6 +238,9 @@ const (
 const REFEDSSecurityContactType = "http://refeds.org/metadata/contactType/security"
 
 // MaxRelayStateLength is the length in bytes that a RelayState must not exceed (SAMLBind §3.4.3, §3.5.3, §3.6.3.1).
+//
+// ASVS v5.0.0-4.2.5: what is sent must not make a URI that is too long for its receiver to accept. This is the limit
+// unless AllowLongRelayState is set.
 const MaxRelayStateLength = 80
 
 // The values of RequestedAuthnContext.Comparison, from SAMLCore §3.3.2.2.1. An empty Comparison
@@ -449,19 +466,32 @@ const DefaultCacheDuration = time.Hour * 24 * 1
 const (
 	// DefaultMetadataQueryRetryInterval is the time until a service provider is asked for again after it was not
 	// found or the request failed.
+	//
+	// ASVS v5.0.0-13.2.6: the retry strategy for a service that is connected to must be the documented one, so a
+	// failure is not asked for again at once.
 	DefaultMetadataQueryRetryInterval = time.Minute
 
 	// DefaultMetadataQueryFetchTimeout is the time the responder has to answer a request in full, which a user may be
 	// waiting for.
+	//
+	// ASVS v5.0.0-13.2.6: a connection to another service must have its documented timeout.
 	DefaultMetadataQueryFetchTimeout = 10 * time.Second
 
 	// DefaultMetadataQueryMaxSize is the size of the largest answer that is read, which is the metadata of one entity.
+	//
+	// ASVS v5.0.0-15.2.2: what takes many resources must be bounded, here the memory that one answer of the responder
+	// takes.
 	DefaultMetadataQueryMaxSize int64 = 4 << 20
 
 	// DefaultMetadataQueryMaxEntities is the number of service providers that are kept.
+	//
+	// ASVS v5.0.0-15.2.2: what takes many resources must be bounded, here what is kept for the entity IDs that anybody
+	// can ask with.
 	DefaultMetadataQueryMaxEntities = 1000
 
 	// DefaultMetadataQueryMaxRequests is the number of requests that are made at the same time.
+	//
+	// ASVS v5.0.0-13.2.6: the number of parallel connections to another service must have a maximum.
 	DefaultMetadataQueryMaxRequests = 10
 )
 
@@ -473,6 +503,9 @@ const (
 	DefaultMetadataMaxValidity = 14 * 24 * time.Hour
 
 	// DefaultMetadataMinRefreshInterval is the least time between two requests to a source.
+	//
+	// ASVS v5.0.0-13.2.6: the retry strategy for a service that is connected to must be the documented one, which is no
+	// sooner than this.
 	DefaultMetadataMinRefreshInterval = 5 * time.Minute
 
 	// DefaultMetadataMaxRefreshInterval is the most time between two requests to a source.
@@ -482,10 +515,14 @@ const (
 	DefaultMetadataRefreshJitter = 0.1
 
 	// DefaultMetadataFetchTimeout is the time a source has to answer a request in full.
+	//
+	// ASVS v5.0.0-13.2.6: a connection to another service must have its documented timeout.
 	DefaultMetadataFetchTimeout = time.Minute
 
 	// DefaultMetadataMaxSize is the size of the largest document that is read, which allows for the aggregate of
 	// a large federation.
+	//
+	// ASVS v5.0.0-15.2.2: what takes many resources must be bounded, here the memory that one document takes.
 	DefaultMetadataMaxSize int64 = 128 << 20
 )
 
@@ -506,4 +543,7 @@ const statusCodePrefix = "urn:oasis:names:tc:SAML:2.0:status:"
 // RandReader is the [io.Reader] that produces cryptographically random
 // bytes when they are need by the library. The default value is
 // [rand.Reader], but it can be replaced for testing.
+//
+// ASVS v5.0.0-11.5.1, v5.0.0-11.5.2: what must not be guessable must come from a cryptographically secure generator
+// that also works securely under heavy demand, which crypto/rand is.
 var RandReader = rand.Reader

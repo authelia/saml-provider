@@ -32,6 +32,9 @@ func CheckIssuerFormat(what string, issuer *saml.Issuer) error {
 // GCM mode, which protects the integrity of what it encrypts, unlike one in CBC mode (errata E93). The EncryptedData
 // is found as elementDecrypter.decrypt finds it, by its namespace, so that it is the one which is decrypted and not
 // an element of another namespace with the same name before it.
+//
+// ASVS v5.0.0-11.3.3: encrypted data has to be protected against modification, and this tells whether its cipher does
+// so by itself or it needs a signature.
 func IsAuthenticatedEncryption(encryptedEl *etree.Element) bool {
 	encryptedDataEl, err := xmlutil.FindOneChild(encryptedEl, xmlencNamespace, "EncryptedData")
 

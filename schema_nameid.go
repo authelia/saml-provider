@@ -45,6 +45,9 @@ func (r *ManageNameIDRequest) Element() *etree.Element {
 	el := r.element("samlp:ManageNameIDRequest", false)
 
 	// The schema has one identifier, and a NameID must never be written beside its own ciphertext.
+	//
+	// ASVS v5.0.0-14.2.6: only the sensitive data that is required may be returned, so an identifier in plaintext is
+	// not written beside its ciphertext.
 	switch {
 	case r.EncryptedID != nil:
 		el.AddChild(r.EncryptedID.Copy())
@@ -53,6 +56,9 @@ func (r *ManageNameIDRequest) Element() *etree.Element {
 	}
 
 	// The schema has one of these three, and a NewID must never be written beside its own ciphertext.
+	//
+	// ASVS v5.0.0-14.2.6: only the sensitive data that is required may be returned, so an identifier in plaintext is
+	// not written beside its ciphertext.
 	switch {
 	case r.NewEncryptedID != nil:
 		el.AddChild(r.NewEncryptedID.Copy())
@@ -130,6 +136,9 @@ func (r *NameIDMappingRequest) Element() *etree.Element {
 	el := r.element("samlp:NameIDMappingRequest", false)
 
 	// The schema has one identifier, and a NameID must never be written beside its own ciphertext.
+	//
+	// ASVS v5.0.0-14.2.6: only the sensitive data that is required may be returned, so an identifier in plaintext is
+	// not written beside its ciphertext.
 	switch {
 	case r.EncryptedID != nil:
 		el.AddChild(r.EncryptedID.Copy())
@@ -167,6 +176,9 @@ func (r *NameIDMappingResponse) Element() *etree.Element {
 	el := r.element("samlp:NameIDMappingResponse", false)
 
 	// A NameID must never be written beside its own ciphertext.
+	//
+	// ASVS v5.0.0-14.2.6: only the sensitive data that is required may be returned, so an identifier in plaintext is
+	// not written beside its ciphertext.
 	switch {
 	case r.EncryptedID != nil:
 		el.AddChild(r.EncryptedID.Copy())

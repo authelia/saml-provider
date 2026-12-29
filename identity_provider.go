@@ -78,6 +78,10 @@ type Session struct {
 	// provider is behind a proxy, as the address of the HTTP request is then the proxy's. If it is
 	// empty the address of the HTTP request is used. An address which isn't an IP address is left
 	// out of the assertion.
+	//
+	// ASVS v5.0.0-4.1.3, v5.0.0-15.3.4: a user must not be able to override the address that a proxy reports. No header
+	// of the request is read for it: only the application, which knows its proxy, can state another than that of the
+	// connection.
 	ClientAddress string `json:",omitempty"`
 }
 
@@ -139,6 +143,9 @@ type DefaultAuthnContextEnforcer struct {
 // With minimum and maximum the reference of the session must be at least as strong as, or no stronger
 // than, one of the requested references, and with better it must be stronger than one of them. They are
 // ranked by the ServiceProviderStrength of the service provider if it has one, and otherwise by Strength.
+//
+// ASVS v5.0.0-6.8.4: when a certain authentication strength is expected, what the identity provider states must be
+// verified. A reference that is not ranked satisfies nothing but itself, and an unknown Comparison is refused.
 func (e DefaultAuthnContextEnforcer) SatisfiesAuthnContext(_ context.Context, serviceProvider *EntityDescriptor, requested *RequestedAuthnContext, session *Session) error {
 	strength := e.Strength
 
@@ -203,6 +210,9 @@ func (e DefaultAuthnContextEnforcer) requestedReferences(requested *RequestedAut
 // AuthnContextEnforcer compares with the classes that a request lists. That is PasswordProtectedTransport when the
 // session sets neither a class nor a declaration reference, and empty when it sets only a declaration reference. A
 // class or declaration reference that is blank is absent.
+//
+// ASVS v5.0.0-6.8.4: if the identity provider states no strength, the documented fallback must assume the weakest
+// mechanism, which is a password here.
 func (s *Session) AuthnContextClass() string {
 	class, declRef := strings.TrimSpace(s.AuthnContextClassRef), strings.TrimSpace(s.AuthnContextDeclRef)
 	if class != "" || declRef != "" {

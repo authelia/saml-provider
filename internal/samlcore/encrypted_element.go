@@ -126,6 +126,9 @@ type ElementDecrypter struct {
 	// ciphertext that might have been tampered with then tells nothing about what it decrypts to, whatever error
 	// would follow its decryption. A key that is transported with RSA PKCS #1 v1.5 is refused too, as its padding is
 	// an oracle in the same way.
+	//
+	// ASVS v5.0.0-11.3.3, v5.0.0-11.2.5: data without integrity protection must not be decrypted as it is, nor serve as
+	// a padding oracle, so what no verified signature covers has to be encrypted with GCM.
 	Uncovered bool
 }
 
@@ -200,6 +203,9 @@ func (d ElementDecrypter) Decrypt(encryptedEl *etree.Element) (*etree.Element, e
 // padding, and from the reason the plaintext is refused, whether it is well-formed XML, which is what the attacks
 // on XML Encryption in CBC mode (Jager and Somorovsky, 2011) learn from. The plaintext of GCM is that of whoever
 // holds the key, so it is refused with the reason.
+//
+// ASVS v5.0.0-11.2.5: an error of decryption must not enable an oracle, so for CBC what is wrong with the plaintext is
+// not told apart from wrong padding.
 func plaintextError(encryptedEl *etree.Element, err error) error {
 	if IsAuthenticatedEncryption(encryptedEl) {
 		return err
@@ -254,6 +260,8 @@ func (d ElementDecrypter) encryptedKeys(encryptedEl, encryptedDataEl *etree.Elem
 
 	slices.SortStableFunc(encryptedKeyEls, func(a, b *etree.Element) int { return rank(a) - rank(b) })
 
+	// ASVS v5.0.0-15.2.2: functionality that costs much has to be protected against overuse, so the number of private
+	// key operations is bounded.
 	if len(encryptedKeyEls) > maxEncryptedKeys {
 		encryptedKeyEls = encryptedKeyEls[:maxEncryptedKeys]
 	}
@@ -287,6 +295,9 @@ func (d ElementDecrypter) decryptKey(encryptedKeyEls []*etree.Element) ([]byte, 
 // depends on the keys of this entity and on the KeyInfo, which the sender wrote in the clear, and never on which
 // key decrypts or on whether one does. The time that an answer takes would otherwise tell a requester so, which is
 // more than errata E93 lets it learn about a ciphertext it may not have made.
+//
+// ASVS v5.0.0-11.2.4: a cryptographic operation must not return early in a way that leaks information, so every
+// candidate key is tried whether or not one has succeeded.
 func (d ElementDecrypter) decryptOneKey(encryptedKeyEl *etree.Element) ([]byte, error) {
 	if d.Policy != nil {
 		if err := d.Policy.acceptsKeyTransport(encryptedKeyEl); err != nil {
@@ -517,6 +528,9 @@ func (d ElementDecrypter) DecryptNameID(encryptedIDEl *etree.Element) (*saml.Nam
 }
 
 // acceptsContentEncryption returns an error unless the policy allows the block cipher of encryptedDataEl.
+//
+// ASVS v5.0.0-11.3.2: only approved ciphers are to be used, so one that the policy doesn't list is refused before
+// anything is decrypted. See contentEncryptionCiphers for what it lists by default.
 func (policy *EncryptionPolicy) acceptsContentEncryption(encryptedDataEl *etree.Element) error {
 	algorithm := ""
 	if methodEl := encryptedDataEl.FindElement("./EncryptionMethod"); methodEl != nil {
@@ -534,6 +548,9 @@ func (policy *EncryptionPolicy) acceptsContentEncryption(encryptedDataEl *etree.
 // with its digest and mask generation function. Those it doesn't name are SHA-1 and MGF1 with SHA-1 (XML
 // Encryption §5.4.2 and XML Encryption 1.1 §5.5.2). A key that is wrapped with a key agreed by ECDH-ES is
 // accepted as acceptsKeyAgreement says.
+//
+// ASVS v5.0.0-11.3.1: weak padding such as PKCS#1 v1.5 must not be used, so a key transport that the policy doesn't
+// list is refused before any key is used.
 func (policy *EncryptionPolicy) acceptsKeyTransport(encryptedKeyEl *etree.Element) error {
 	methodEl := encryptedKeyEl.FindElement("./EncryptionMethod")
 	if methodEl == nil {
@@ -584,6 +601,9 @@ func (policy *EncryptionPolicy) acceptsKeyTransport(encryptedKeyEl *etree.Elemen
 // acceptsKeyAgreement returns an error unless encryptedKeyEl wraps its key with keyWrap, which the policy allows,
 // under a key that its AgreementMethod agrees by ECDH-ES with ConcatKDF and a digest of keyAgreementDigests. A
 // key that is wrapped under one which this entity would have to hold already isn't supported.
+//
+// ASVS v5.0.0-11.6.2, v5.0.0-11.4.1: a key exchange has to use approved algorithms, so it has to be ECDH-ES and derive
+// the key with a hash of the SHA-2 family.
 func (policy *EncryptionPolicy) acceptsKeyAgreement(encryptedKeyEl *etree.Element, keyWrap string) error {
 	if !slices.ContainsFunc(policy.KeyWraps, func(w xmlenc.KeyWrap) bool { return w.Algorithm() == keyWrap }) {
 		return fmt.Errorf("the key wrap algorithm %q is not allowed", keyWrap)

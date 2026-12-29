@@ -48,6 +48,9 @@ type SessionParticipantProvider interface {
 	// the session, such as a conditional insert, or under the same lock. Once CloseSessionParticipants has been called
 	// for the session, or once the session has been ended, it must return an error, such as
 	// ErrSessionParticipantsClosed. The same participant may be added more than once.
+	//
+	// ASVS v5.0.0-15.4.2: a check and the action that depends on it must be one atomic operation; an implementation
+	// must check that the session is open as it records the participant.
 	AddSessionParticipant(ctx context.Context, session *saml.Session, participant SessionParticipant) error
 
 	// CloseSessionParticipants is called when a logout of session begins. It returns the participants of the session
@@ -119,8 +122,13 @@ func assertionNotOnOrAfter(assertion *saml.Assertion) time.Time {
 //
 // WriteResponse calls it. A caller which sends the response itself, such as one which renders the form PostBinding
 // returns, must send it from publish, or a logout may miss the service provider.
+//
+// ASVS v5.0.0-7.6.1: the ends of sessions must be coordinated with relying parties; each service provider is recorded
+// before it gets an assertion, so that a logout reaches it.
 func (req *AuthnRequest) PublishResponse(publish func() error) error {
 	if provider := req.IDP.Store.GetSessionParticipantProvider(samlcore.RequestContext(req.HTTPRequest)); provider != nil && req.responseParticipant != nil {
+		// ASVS v5.0.0-7.4.1: a session that has ended must not be used any more; no assertion is sent once a logout has
+		// closed its participants.
 		if err := provider.AddSessionParticipant(samlcore.RequestContext(req.HTTPRequest), req.Session, *req.responseParticipant); err != nil {
 			return fmt.Errorf("cannot record the service provider of a session: %w", err)
 		}

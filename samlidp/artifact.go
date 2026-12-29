@@ -109,6 +109,8 @@ type MemoryArtifactStore struct {
 	// Zero is a quarter of the capacity, and a negative number is no limit. It must be set before the store is used.
 	AnonymousLimit int
 
+	// ASVS v5.0.0-15.4.1: shared objects must be accessed safely by concurrent code; every access of the entries holds
+	// the lock.
 	mu       sync.Mutex
 	capacity int
 	entries  map[string]ArtifactEntry
@@ -125,6 +127,9 @@ func NewMemoryArtifactStore(capacity int) *MemoryArtifactStore {
 }
 
 // limit returns the most messages that the store holds with principal, which is not positive if there is no limit.
+//
+// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: excessive calls must not use up a resource; one principal, and everybody without
+// one, can only hold a part of the capacity.
 func (s *MemoryArtifactStore) limit(principal string) int {
 	switch {
 	case principal == "" && s.AnonymousLimit == 0:
@@ -154,6 +159,8 @@ func (s *MemoryArtifactStore) save(key string, entry ArtifactEntry, now time.Tim
 
 	for k, e := range s.entries {
 		switch {
+		// ASVS v5.0.0-14.2.7: sensitive data that is no longer needed must be deleted; a message that has expired is
+		// removed by the next call.
 		case !e.Expires.After(now):
 			delete(s.entries, k)
 		case k != key && e.Principal == entry.Principal:
@@ -165,6 +172,8 @@ func (s *MemoryArtifactStore) save(key string, entry ArtifactEntry, now time.Tim
 		return saml.ErrArtifactPrincipalLimit
 	}
 
+	// ASVS v5.0.0-15.2.2: functionality that is demanding of resources must be limited; the store refuses a message
+	// once it is full.
 	if _, ok := s.entries[key]; !ok && len(s.entries) >= s.capacity {
 		return saml.ErrArtifactStoreFull
 	}
@@ -330,6 +339,8 @@ func (idp *Provider) issueArtifact(ctx context.Context, serviceProviderEntityID,
 		EndpointIndex: artifactResolutionServiceIndex,
 		SourceID:      saml.ArtifactSourceID(idp.entityID(ctx)),
 	}
+	// ASVS v5.0.0-11.5.1: what must not be guessed must have at least 128 bits from a CSPRNG; the MessageHandle has 160
+	// bits of crypto/rand.
 	copy(artifact.MessageHandle[:], samlcore.RandomBytes(len(artifact.MessageHandle)))
 
 	key = idp.artifactKey(ctx, artifact)
@@ -369,6 +380,7 @@ func (a AuthnRequestArtifact) RedirectURL() (*url.URL, error) {
 	}
 
 	query := u.Query()
+	// ASVS v5.0.0-1.2.2: untrusted data in a URL must be encoded for its context; url.Values escapes the parameters.
 	query.Set("SAMLart", a.SAMLart)
 
 	if a.RelayState != "" {
@@ -398,6 +410,8 @@ func (req *AuthnRequest) ArtifactBinding() (AuthnRequestArtifact, error) {
 		return delivery, errors.New("the identity provider has no ArtifactResolutionURL or no ArtifactStore")
 	}
 
+	// ASVS v5.0.0-12.2.1: the browser must only be sent to a TLS endpoint; an http one is refused, as
+	// AllowInsecureServiceProviderEndpoints describes.
 	if err := req.IDP.CheckServiceProviderEndpoint(samlcore.RequestContext(req.HTTPRequest), req.acsEndpoint.Location); err != nil {
 		req.responseEl, req.responseParticipant = nil, nil
 		return delivery, err
@@ -469,6 +483,12 @@ func (req *AuthnRequest) writeArtifactResponse(w http.ResponseWriter) error {
 		published = true
 
 		// SAMLBind §3.6.5.1.
+		//
+		// ASVS v5.0.0-14.3.2: sensitive data must not be cached in the browser; Cache-Control has no-store.
+		//
+		// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6: a page must have HSTS, a
+		// Content-Security-Policy with frame-ancestors, nosniff and a referrer policy; none is set here, so the
+		// application has to add them.
 		samlcore.SetNoCacheHeaders(w)
 
 		if location != nil {
@@ -479,6 +499,8 @@ func (req *AuthnRequest) writeArtifactResponse(w http.ResponseWriter) error {
 			return nil
 		}
 
+		// ASVS v5.0.0-4.1.1: a response must have a Content-Type with a charset; net/http derives text/html with
+		// charset=utf-8 from the DOCTYPE of the default page.
 		_, err := w.Write(body.Bytes())
 
 		return err
@@ -557,6 +579,8 @@ func (idp *Provider) ServeArtifactResolution(w http.ResponseWriter, r *http.Requ
 	idp.serve(w, r, saml.EventArtifactResolve, idp.serveArtifactResolution)
 }
 
+// ASVS v5.0.0-16.3.2, v5.0.0-16.3.3: refused requests and attempts to bypass a control must be logged; each request
+// ends as one event, with the reason if it got no message.
 func (idp *Provider) serveArtifactResolution(w http.ResponseWriter, r *http.Request) {
 	if !idp.artifactEnabled(samlcore.RequestContext(r)) {
 		http.NotFound(w, r)
@@ -624,6 +648,9 @@ func (req *artifactResolveRequest) state() samlcore.RequestState {
 // *errArtifactNotResolved if the request is to be answered with an empty response, and otherwise a StatusError
 // with the status that it is to be answered with: ErrMalformedRequest without its second-level status, which is
 // Requester, for a request that could not be understood.
+//
+// ASVS v5.0.0-16.5.1: an error must not expose security-sensitive detail; the requester is not told why it gets no
+// message.
 func (req *artifactResolveRequest) resolve() (*etree.Element, error) {
 	if err := req.validate(); err != nil {
 		return nil, err
@@ -657,6 +684,9 @@ func (req *artifactResolveRequest) resolve() (*etree.Element, error) {
 	// response. The ReplayStore makes that hold between concurrent requests and across instances, which the
 	// ArtifactStore is not asked to. Only an authenticated service provider that holds a real artifact gets
 	// this far, so nobody else can add to the store.
+	//
+	// ASVS v5.0.0-15.4.2: a check and the action that depends on it must be one atomic operation; the ReplayStore lets
+	// only one of several concurrent requests have the message.
 	switch err = idp.serviceProviderReplayStore(ctx, req.requester).Consume(ctx, key, entry.Expires.Add(time.Duration(idp.clockSkew(ctx)))); {
 	case errors.Is(err, saml.ErrReplayed):
 		return nil, artifactNotResolved("%s sent an artifact that is already resolved: %w", req.requester, err)
@@ -671,11 +701,16 @@ func (req *artifactResolveRequest) resolve() (*etree.Element, error) {
 
 	// SAMLCore §3.5.3, SAMLProf §4.1.4.4 and SAMLSec §6.5.3: only the intended recipient is given the message.
 	// The artifact is already used up, as another party having it means it was stolen or misdirected.
+	//
+	// ASVS v5.0.0-8.2.2: data must only be given to a consumer with permission for it; only the service provider that
+	// the artifact was issued for gets the message.
 	if entry.ServiceProviderEntityID != req.requester {
 		return nil, artifactNotResolved("%s sent an artifact that was issued for %s, which can no longer be resolved",
 			req.requester, entry.ServiceProviderEntityID)
 	}
 
+	// ASVS v5.0.0-9.2.1: what has a validity time span must only be accepted within it; an artifact is not resolved
+	// after it expired.
 	if !entry.Expires.After(req.Now) {
 		return nil, artifactNotResolved("%s sent an artifact that expired at %s", req.requester, entry.Expires)
 	}
@@ -698,10 +733,15 @@ func (req *artifactResolveRequest) validate() error {
 
 	// This code runs before any authentication, and the cost of the XML parsing below is proportional to the
 	// size of the request.
+	//
+	// ASVS v5.0.0-15.2.2: functionality that is demanding of resources must be limited; a request that is too large is
+	// refused before it is parsed.
 	if err := samlcore.CheckAuthnRequestSize(req.RequestBuffer); err != nil {
 		return malformed.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.3: parsers of the same data must agree on it; XML that encoding/xml and etree could read
+	// differently is refused.
 	if err := xmlrv.Validate(req.RequestBuffer); err != nil {
 		return malformed.WithDebugError(err)
 	}
@@ -724,6 +764,9 @@ func (req *artifactResolveRequest) validate() error {
 	// SAMLBind §3.6.5.2 and SAMLProf §4.1.4.4: the sender must be authenticated, by a valid signature by a key in
 	// its metadata or by the binding. SAMLCore §3.5.3: a requester that can't authenticate itself as the intended
 	// recipient gets an empty response.
+	//
+	// ASVS v5.0.0-13.2.1: communication between backends must be authenticated; the requester is, by its signature or
+	// by the SOAPRequesterAuthenticator.
 	metadata, verified, err := req.IDP.verifySOAPRequester(req.HTTPRequest, doc.Root(), issuer)
 	if err != nil {
 		if errors.Is(err, saml.ErrServerError) {
@@ -734,6 +777,8 @@ func (req *artifactResolveRequest) validate() error {
 	}
 
 	req.Request = saml.ArtifactResolve{}
+	// ASVS v5.0.0-4.1.5: a signature must protect the message; the request is read again from only the content that the
+	// signature covers.
 	if err = samlcore.UnmarshalElement(verified, &req.Request); err != nil {
 		return malformed.WithDebugError(err)
 	}
@@ -831,6 +876,8 @@ func (req *artifactResolveRequest) writeResponse(w http.ResponseWriter, status s
 		return err
 	}
 
+	// ASVS v5.0.0-4.1.5: sensitive messages must have a signature of their own beside TLS; every ArtifactResponse is
+	// signed.
 	if response.Signature, err = samlcore.SignEnveloped(signingContext, el); err != nil {
 		return err
 	}

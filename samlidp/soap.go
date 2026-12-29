@@ -21,7 +21,9 @@ import (
 // cases, which it reports as the failure of the operation of the kind. These are the errors of SOAP itself,
 // which SAMLBind §3.2.3.3 has answered with a fault, before there is a SAML message to answer with a status.
 func (idp *Provider) receiveSOAPRequest(w http.ResponseWriter, r *http.Request, kind saml.EventKind, understood ...xml.Name) (*samlcore.SoapRequest, bool) {
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: only POST is accepted.
 	if r.Method != http.MethodPost {
+		// ASVS v5.0.0-16.3.3: a request that is refused is reported to the Observer with the reason.
 		idp.observe(r, samlcore.RequestState{}.Event(kind, saml.ErrMalformedRequest.WithHTTPStatus(http.StatusMethodNotAllowed).
 			WithDebug("failed to read SOAP request: the method is not POST")))
 
@@ -36,6 +38,7 @@ func (idp *Provider) receiveSOAPRequest(w http.ResponseWriter, r *http.Request, 
 		// The faultstring is one of the constants of this file, and holds nothing of the request.
 		idp.observe(r, samlcore.RequestState{}.Event(kind, saml.ErrMalformedRequest.WithDebug("failed to read SOAP request: "+fault.String)))
 
+		// ASVS v5.0.0-16.5.1: the fault has a fixed text, and holds nothing of the error.
 		samlcore.WriteSOAPFault(w, fault)
 
 		return nil, false
@@ -60,6 +63,9 @@ func (idp *Provider) receiveSOAPRequest(w http.ResponseWriter, r *http.Request, 
 // element is then the whole message. The requester is not established when one of these errors is returned, so the
 // answer has its status codes and nothing else, as requestState describes: the three errors of the requester are
 // then the same answer, and nothing tells whether an entity ID is that of a service provider.
+//
+// ASVS v5.0.0-8.2.1, v5.0.0-16.5.1: every service on the SOAP binding is only for a service provider that is known and
+// authenticated, and one that is not is answered alike whatever the reason.
 func (idp *Provider) verifySOAPRequester(r *http.Request, message *etree.Element, issuer string) (*saml.EntityDescriptor, *etree.Element, error) {
 	metadata, err := idp.serviceProvider(r, issuer)
 	if errors.Is(err, os.ErrNotExist) {
@@ -73,6 +79,8 @@ func (idp *Provider) verifySOAPRequester(r *http.Request, message *etree.Element
 		return nil, nil, saml.ErrInvalidSignature.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-4.1.5: a message without a signature is refused, unless the SOAPRequesterAuthenticator
+	// authenticates its transport.
 	if signatureEl == nil {
 		if err = idp.authenticateSOAPTransport(r, metadata); err != nil {
 			return nil, nil, err
@@ -91,11 +99,15 @@ func (idp *Provider) verifySOAPRequester(r *http.Request, message *etree.Element
 	}
 
 	// A list that can't be used is a fault of the identity provider, and not of the requester.
+	//
+	// ASVS v5.0.0-9.1.2, v5.0.0-9.1.3: a signature is only accepted with an allowed algorithm, and with a key of the
+	// metadata, never one that the message brings.
 	policy, err := idp.signaturePolicy(samlcore.RequestContext(r), metadata)
 	if err != nil {
 		return nil, nil, saml.ErrServerError.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-16.5.3: a signature that fails is an error, and the transport is not asked to make up for it.
 	verified, err := sigverify.VerifyEnveloped(message, keys, policy)
 	if err != nil {
 		return nil, nil, saml.ErrInvalidSignature.WithDebugf("invalid message signature: %s", err).WithWrap(err)
@@ -110,6 +122,8 @@ func (idp *Provider) authenticateSOAPTransport(r *http.Request, metadata *saml.E
 	ctx := samlcore.RequestContext(r)
 
 	authenticator := idp.Config.GetSOAPRequesterAuthenticator(ctx)
+	// ASVS v5.0.0-16.5.3, v5.0.0-9.1.1: without a SOAPRequesterAuthenticator, which is the default, nothing makes up
+	// for a signature.
 	if authenticator == nil {
 		return saml.ErrSignatureRequired.WithDebug("the message is not signed")
 	}

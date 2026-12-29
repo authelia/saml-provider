@@ -21,6 +21,9 @@ func NewSOAPEnvelope() (*etree.Document, *etree.Element) {
 }
 
 // NewSOAPMessage returns a SOAP envelope carrying the header blocks, if any, and a copy of the message.
+//
+// ASVS v5.0.0-1.2.1: output has to be encoded for the XML document that it goes in. The message is added as an element,
+// which etree escapes, and not as text.
 func NewSOAPMessage(headers []*etree.Element, message *etree.Element) *etree.Document {
 	doc, envelope := NewSOAPEnvelope()
 

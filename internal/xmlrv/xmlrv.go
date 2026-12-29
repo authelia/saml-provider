@@ -50,6 +50,9 @@ func (err ValidationError) Unwrap() error {
 //
 // It runs on documents before their signature is verified, so what it allocates is a small multiple of the size
 // of data: the encoder and the decoder that check each token share their buffers with the tokens before.
+//
+// ASVS v5.0.0-1.5.3: parsers of the same data have to read it the same way, so a document that they might disagree
+// about is refused before it is parsed.
 func Validate(data []byte) error {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	decoder.Strict = false
@@ -105,6 +108,8 @@ type scope struct {
 func (s *scope) update(token xml.Token) error {
 	switch t := token.(type) {
 	case xml.Directive:
+		// ASVS v5.0.0-1.5.1: an XML parser has to have unsafe features such as external entities disabled. Any DOCTYPE
+		// is refused, so no entity can be declared.
 		return ErrDirective
 	case xml.StartElement:
 		if len(s.declared) == 0 && s.rooted {

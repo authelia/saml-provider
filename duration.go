@@ -111,6 +111,9 @@ func (d *Duration) UnmarshalText(text []byte) error {
 		}
 
 		// The digits are known to be digits, so the only error is that the number is out of range.
+		//
+		// ASVS v5.0.0-1.4.2: range checks must prevent an integer overflow. A component that does not fit gives the
+		// longest duration there is.
 		n, err := strconv.ParseUint(component.digits, 10, 64)
 		if err != nil || n > (limit-magnitude)/component.unit {
 			magnitude = limit

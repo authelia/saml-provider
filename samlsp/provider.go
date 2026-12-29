@@ -226,6 +226,9 @@ func (sp *Provider) scriptNonce(r *http.Request) string {
 // of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
 // is none or CurrentIDPMetadata returns an error. One that is not https is passed over, unless
 // AllowInsecureIdentityProviderEndpoints is set.
+//
+// ASVS v5.0.0-3.7.2: a user is only sent to another host that is on an allowlist, which is the endpoints in the
+// metadata.
 func (sp *Provider) GetSSOBindingLocation(ctx context.Context, binding string) string {
 	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
@@ -268,6 +271,9 @@ func (sp *Provider) GetArtifactBindingLocation(ctx context.Context, binding stri
 // of the specified type (HTTPRedirectBinding, HTTPPostBinding or HTTPPostSimpleSignBinding), or "" if there
 // is none or CurrentIDPMetadata returns an error. One that is not https is passed over, unless
 // AllowInsecureIdentityProviderEndpoints is set.
+//
+// ASVS v5.0.0-3.7.2: a user is only sent to another host that is on an allowlist, which is the endpoints in the
+// metadata.
 func (sp *Provider) GetSLOBindingLocation(ctx context.Context, binding string) string {
 	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
@@ -287,6 +293,12 @@ func (sp *Provider) GetSLOBindingLocation(ctx context.Context, binding string) s
 
 // getIDPSigningCerts returns the certificates which we can use to verify things
 // signed by the IDP in PEM format, or nil if no such certificate is found.
+//
+// ASVS v5.0.0-9.1.3: the keys that verify an assertion come from a trusted source that is configured, the metadata of
+// the identity provider, and not from the message.
+//
+// MISS ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security, but no minimum is held to for a signing key in
+// the metadata, so an RSA key of fewer than 3072 bits is used.
 func (sp *Provider) getIDPSigningCerts(ctx context.Context) ([]*x509.Certificate, error) {
 	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
@@ -306,6 +318,11 @@ func (sp *Provider) getIDPSigningCerts(ctx context.Context) ([]*x509.Certificate
 	return certs, err
 }
 
+// getCertBasedOnFingerprint returns the certificate in the signature of el if it has the fingerprint of
+// IDPCertificateFingerprint.
+//
+// ASVS v5.0.0-9.1.3: the certificate in the message is only used if it has the fingerprint that is configured, so an
+// attacker can't choose the key.
 func (sp *Provider) getCertBasedOnFingerprint(ctx context.Context, el *etree.Element) ([]*x509.Certificate, error) {
 	x509CertEl := el.FindElement("./Signature/KeyInfo/X509Data/X509Certificate")
 	if x509CertEl == nil {
@@ -338,6 +355,10 @@ func (sp *Provider) getCertBasedOnFingerprint(ctx context.Context, el *etree.Ele
 	return []*x509.Certificate{cert}, nil
 }
 
+// fingerprint returns the digest of the certificate with the algorithm, in the format of fingerprintFormat.
+//
+// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: only approved, collision resistant hashes of at least 256 bits identify a
+// certificate: SHA-256 and SHA-512.
 func fingerprint(cert *x509.Certificate, fingerprintAlgorithm string) (string, error) {
 	switch fingerprintAlgorithm {
 	case "http://www.w3.org/2001/04/xmlenc#sha256":
@@ -382,6 +403,7 @@ func fingerprintFormat(fp []byte) (string, error) {
 // signature.
 func (sp *Provider) MakeArtifactResolveRequest(ctx context.Context, idpURL, artifactID string) (*saml.ArtifactResolve, error) {
 	req := saml.ArtifactResolve{
+		// ASVS v5.0.0-11.5.1: an ID that must not be guessable has 160 bits of a CSPRNG.
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
 		IssueInstant: saml.RelaxedTime{Time: sp.now(ctx)},
 		Version:      "2.0",
@@ -393,6 +415,8 @@ func (sp *Provider) MakeArtifactResolveRequest(ctx context.Context, idpURL, arti
 		Artifact:    artifactID,
 	}
 
+	// ASVS v5.0.0-4.1.5, v5.0.0-13.2.1: the request between the backends is authenticated with a signature if there is
+	// a Key, and without one HTTPClient must authenticate the service provider.
 	if sp.Config.GetSignatureMethod(ctx) != "" || !samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx)) {
 		if err := sp.SignArtifactResolve(ctx, &req); err != nil {
 			return nil, err
@@ -407,10 +431,12 @@ func (sp *Provider) MakeArtifactResolveRequest(ctx context.Context, idpURL, arti
 // returns an error that wraps ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints
 // is set.
 func (sp *Provider) MakeAuthenticationRequest(ctx context.Context, idpURL string, binding string, resultBinding string) (*saml.AuthnRequest, error) {
+	// ASVS v5.0.0-12.2.1: a user is only sent to the identity provider over TLS.
 	if err := sp.checkIDPEndpoint(ctx, idpURL); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-11.5.1: an ID that must not be guessable has 160 bits of a CSPRNG.
 	req := saml.AuthnRequest{
 		Destination:  idpURL,
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
@@ -460,6 +486,9 @@ func (sp *Provider) messageSigningContext(ctx context.Context, destination strin
 
 // signingContextOf is messageSigningContext for a message with the element name message, which says which role it is
 // for if more than one kind of role has an endpoint at destination. See identityProviderRole.
+//
+// ASVS v5.0.0-11.4.3: the hash of a signature is collision resistant: only one of SHA-2 is negotiated, so the metadata
+// can't step it down to SHA-1.
 func (sp *Provider) signingContextOf(ctx context.Context, destination, message string) (*dsig.SigningContext, error) {
 	signingContext, err := sp.defaultSigningContext(ctx)
 	if err != nil || sp.Config.GetSignatureMethod(ctx) != "" {
@@ -495,6 +524,9 @@ func (sp *Provider) signingContextOf(ctx context.Context, destination, message s
 
 // signsAuthnRequests returns whether the service provider signs an AuthnRequest, which it does whenever it can, as
 // SAMLCore §3.4.1 recommends, unless SendUnsignedAuthnRequests is set.
+//
+// ASVS v5.0.0-4.1.5: a request that passes through the browser has a signature of its own on top of TLS, whenever there
+// is a Key.
 func (sp *Provider) signsAuthnRequests(ctx context.Context) bool {
 	return !sp.Config.GetSendUnsignedAuthnRequests(ctx) && (sp.Config.GetSignatureMethod(ctx) != "" || !samlcore.IsNilPrivateKey(sp.Config.GetKey(ctx)))
 }
@@ -506,6 +538,8 @@ func (sp *Provider) defaultSigningContext(ctx context.Context) (*dsig.SigningCon
 		return sp.signingContextWith(ctx, sp.Config.GetSignatureMethod(ctx))
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: signatures must use an approved algorithm, but an RSA key signs with
+	// RSASSA-PKCS1-v1_5, which is disallowed. An ECDSA Key signs with ECDSA, which is approved.
 	if method := dsig.DefaultSignatureMethod(sp.Config.GetKey(ctx).Public()); method != "" {
 		return sp.signingContextWith(ctx, method)
 	}
@@ -666,6 +700,8 @@ func (ivr *InvalidResponseError) Unwrap() error {
 
 // Error implements the error interface. The private error is deliberately not
 // disclosed.
+//
+// ASVS v5.0.0-16.5.1: the text of the error is generic, and why the message was refused is only in PrivateErr.
 func (ivr *InvalidResponseError) Error() string {
 	return "Authentication failed"
 }
@@ -686,6 +722,10 @@ func (sp *Provider) ParseResponse(req *http.Request, possibleRequestIDs []string
 	return verifiedAssertion(sp.parseResponseHTTP(req, possibleRequestIDs))
 }
 
+// handleArtifactRequest resolves the artifact, and returns the assertion of the response that it stands for.
+//
+// ASVS v5.0.0-6.8.3: an artifact is consumed before it is resolved, so that it is used only once whether or not that
+// succeeds.
 func (sp *Provider) handleArtifactRequest(ctx context.Context, artifactID string, possibleRequestIDs []string) (*saml.Assertion, error) {
 	retErr := &InvalidResponseError{Now: sp.now(ctx)}
 
@@ -742,6 +782,8 @@ func (sp *Provider) parseResponseHTTP(req *http.Request, possibleRequestIDs []st
 		Now: sp.now(ctx),
 	}
 
+	// ASVS v5.0.0-15.3.7: the message is only read from the body, so a query parameter of the same name can't take its
+	// place.
 	rawResponseBuf, err := base64.StdEncoding.DecodeString(req.PostForm.Get("SAMLResponse"))
 	if err != nil {
 		retErr.PrivateErr = responseFailure(saml.ErrMalformedRequest, fmt.Errorf("cannot parse base64: %w", err))
@@ -809,6 +851,8 @@ func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseE
 	signatureRequirement := signatureRequired
 
 	// SAMLCore §3.2.2: nothing in a response whose signature is invalid may be relied on.
+	//
+	// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: a signature that is present must be valid, and only what it covers is used.
 	switch verifiedEl, err := sp.verifySignature(ctx, artifactResponseEl); err {
 	case nil:
 		artifactResponseEl = verifiedEl
@@ -826,6 +870,7 @@ func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseE
 			return nil, retErr
 		}
 
+		// ASVS v5.0.0-9.2.2: the response must be the answer to the request that was sent.
 		if artifactResponse.InResponseTo != artifactRequestID {
 			retErr.PrivateErr = responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match the artifact request ID (expected %s)", artifactRequestID))
 			return nil, retErr
@@ -898,6 +943,9 @@ func (sp *Provider) parseXMLResponse(ctx context.Context, decodedResponseXML []b
 	}
 
 	// ensure that the response XML is well-formed before we parse it.
+	//
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD, and so an external entity, is refused, as is a document that two parsers
+	// may read differently.
 	if err := xmlrv.Validate(decodedResponseXML); err != nil {
 		retErr.PrivateErr = responseFailure(saml.ErrMalformedRequest, fmt.Errorf("invalid xml: %w", err))
 		return nil, retErr
@@ -961,6 +1009,11 @@ const (
 // responseEl is from the content that it covers. receivedEl is the same Response as it was received, which its own
 // signature and those of its assertions are verified on (see receivedChildren), and is otherwise responseEl.
 //
+// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: the signature of the Response or of its assertion is always required and verified
+// before any of it is accepted, and only the content that it covers is used.
+//
+// ASVS v5.0.0-16.5.3: every failed check returns an error and no assertion.
+//
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *etree.Element, possibleRequestIDs []string, now time.Time, signatureRequirement signatureRequirement, currentURL url.URL) (*saml.Assertion, error) {
 	sp, err := sp.withCurrentIDPMetadata(ctx)
@@ -1005,6 +1058,8 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 			// received, i.e. currentURL. Historically, we checked against the SP's ACS URL instead of currentURL, which
 			// is usually the same but may differ in query params. To mitigate the risk of switching to comparing
 			// against currentURL, we still allow it if the ACS URL matches, even if the current URL doesn't.
+			//
+			// ASVS v5.0.0-9.2.2, v5.0.0-9.2.3: a response is only accepted at the endpoint that it was issued for.
 			if response.Destination != currentURL.String() && response.Destination != samlcore.UrlString(sp.Config.GetAcsURL(ctx)) {
 				return nil, responseFailure(saml.ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", samlcore.UntrustedValue(response.Destination), currentURL.String(), samlcore.UrlString(sp.Config.GetAcsURL(ctx))))
 			}
@@ -1018,6 +1073,7 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 			return nil, err
 		}
 
+		// ASVS v5.0.0-6.8.1: a response of another identity provider can't stand in for one of this identity provider.
 		if response.Issuer != nil && response.Issuer.Value != metadata.EntityID {
 			return nil, responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
 		}
@@ -1043,6 +1099,8 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	// assertion in practice, and only the first that is valid is returned, so one with more is refused before any
 	// of them is looked at. SAMLProf §4.1.4.2 allows more, but other implementations refuse them unsigned too, and
 	// an assertion beside the one that is signed is a way to wrap a signature.
+	//
+	// ASVS v5.0.0-15.2.2: a message that nobody has authenticated costs at most one decryption and one verification.
 	if signatureRequirement == signatureRequired {
 		if n := len(encryptedAssertionEls) + len(assertionEls); n > 1 {
 			return nil, responseFailure(saml.ErrInvalidResponse, fmt.Errorf("an unsigned Response must contain exactly one Assertion or EncryptedAssertion, not %d", n))
@@ -1103,6 +1161,8 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 
 	// Only the assertion that is returned is used. A replay of it is refused, and not passed over for another one in
 	// the same Response, as the Response has then been used.
+	//
+	// ASVS v5.0.0-6.8.3: an assertion is accepted only once.
 	if err := sp.checkReplay(ctx, assertion); err != nil {
 		return nil, replayFailure(err)
 	}
@@ -1110,6 +1170,12 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	return assertion, nil
 }
 
+// validateRequestID returns an error unless the response is to one of possibleRequestIDs, or to none if
+// AllowIDPInitiated is set.
+//
+// ASVS v5.0.0-3.5.1: a response that the user did not ask for is refused, against cross-site request forgery of a
+// login, unless AllowIDPInitiated or ValidateRequestID allows it. The caller must bind possibleRequestIDs to the
+// browser.
 func (sp *Provider) validateRequestID(ctx context.Context, response saml.Response, possibleRequestIDs []string) error {
 	if sp.Config.GetValidateRequestID(ctx) != nil {
 		return responseFailure(saml.ErrInResponseToMismatch, sp.Config.GetValidateRequestID(ctx)(response, possibleRequestIDs))
@@ -1148,6 +1214,9 @@ func (sp *Provider) parseEncryptedAssertion(ctx context.Context, encryptedAssert
 
 // decryptAssertion returns the Assertion that encryptedAssertionEl holds, with covered as parseEncryptedAssertion
 // describes it.
+//
+// ASVS v5.0.0-11.2.5, v5.0.0-11.3.3: ciphertext is authenticated, by GCM or by a signature that covers it, or it isn't
+// decrypted, so there is no padding oracle in CBC mode or PKCS #1 v1.5.
 func (sp *Provider) decryptAssertion(ctx context.Context, encryptedAssertionEl *etree.Element, covered bool) (*etree.Element, error) {
 	decrypter, err := sp.elementDecrypter(ctx, covered)
 	if err != nil {
@@ -1167,6 +1236,8 @@ func (sp *Provider) decryptAssertion(ctx context.Context, encryptedAssertionEl *
 // encryptionPolicy returns the algorithms the service provider decrypts with, or an error if it is configured with
 // an algorithm that is not supported. No key wrap is allowed, as the service provider decrypts with an RSA key and
 // doesn't agree keys with ECDH-ES.
+//
+// ASVS v5.0.0-11.2.2: the ciphers, key transports and digests that are decrypted with can be configured.
 func (sp *Provider) encryptionPolicy(ctx context.Context) (*samlcore.EncryptionPolicy, error) {
 	policy, err := samlcore.NewEncryptionPolicy("samlsp.Config", true, sp.Config.GetContentEncryptionMethods(ctx), sp.Config.GetKeyTransportMethods(ctx), sp.Config.GetKeyTransportDigestMethods(ctx), nil)
 	if err != nil {
@@ -1187,6 +1258,9 @@ func (sp *Provider) encryptionPolicy(ctx context.Context) (*samlcore.EncryptionP
 //
 // A service provider with keys that are not valid decrypts nothing, and its Metadata has no encryption key, so that an
 // identity provider might send it assertions in plaintext. An application should call this when it is configured.
+//
+// MISS ASVS v5.0.0-11.2.3: keys must have at least 128 bits of security, which for RSA is 3072 bits, but 2048 bits are
+// accepted and no setting raises that.
 func (sp *Provider) CheckEncryptionKeys(ctx context.Context) error {
 	_, _, err := sp.encryptionKeys(ctx)
 
@@ -1316,6 +1390,9 @@ func hasEncryptedNameID(assertionEl *etree.Element) bool {
 // answers a request if a bearer confirmation that is valid, which is the only kind that the assertion is accepted for,
 // is in response to one of possibleRequestIDs. The encrypted format asks for an EncryptedID as EncryptNameID does, and
 // says nothing of the format of the identifier that is encrypted.
+//
+// ASVS v5.0.0-2.2.1: the identifier is checked against the format that was requested, before the user is identified by
+// it.
 func (sp *Provider) validateNameIDPolicy(ctx context.Context, assertion *saml.Assertion, possibleRequestIDs []string, now time.Time, encrypted bool) error {
 	solicited := slices.ContainsFunc(assertion.Subject.SubjectConfirmations, func(confirmation saml.SubjectConfirmation) bool {
 		data := confirmation.SubjectConfirmationData
@@ -1439,6 +1516,9 @@ func (sp *Provider) decryptAssertionParts(ctx context.Context, assertionEl *etre
 // BaseID has a type that an extension of SAML defines (§2.2.1), so what it identifies isn't known. It is refused,
 // because an assertion about a principal that can't be told would otherwise look like one that identifies nobody,
 // which is allowed.
+//
+// ASVS v5.0.0-2.2.1: only the expected structure is accepted, which is one identifier of a kind that is supported, so
+// it is never ambiguous who the user is.
 func checkIdentifier(parentEl *etree.Element) error {
 	var found []string
 
@@ -1531,6 +1611,9 @@ func (sp *Provider) idpElementEncrypter(ctx context.Context) (*samlcore.ElementE
 }
 
 // encrypterTo is idpElementEncrypter for the keyDescriptors of a role of the identity provider with that entity ID.
+//
+// MISS ASVS v5.0.0-11.3.2: only approved ciphers may be used, but if the metadata lists none AES-128 is, which is
+// legacy, and it or CBC mode is if it is listed first. The service provider has no setting for what it encrypts with.
 func encrypterTo(entityID string, keyDescriptors []saml.KeyDescriptor) (*samlcore.ElementEncrypter, error) {
 	policy, err := samlcore.NewEncryptionPolicy("samlsp.Config", false, nil, nil, nil, nil)
 	if err != nil {
@@ -1584,6 +1667,9 @@ func (sp *Provider) validateAssertion(ctx context.Context, assertion *saml.Asser
 // recently as MaxAuthnAge or ForceAuthn does. An AuthnRequest need not be signed, and an unsolicited response has none,
 // so the identity provider may never have been asked for either. One AuthnStatement must meet both, as an old
 // authentication with a strong context and a recent one with a weak context are not a recent one with a strong context.
+//
+// ASVS v5.0.0-6.8.4, v5.0.0-7.6.1: the strength and the recentness of the authentication that the service provider
+// expects are verified with the AuthnContext and the AuthnInstant that the identity provider states.
 func (sp *Provider) validateAuthentication(ctx context.Context, assertion *saml.Assertion, now time.Time) error {
 	maxAge, limited := sp.maxAuthnAge(ctx)
 	if !limited && sp.Config.GetRequestedAuthnContext(ctx) == nil {
@@ -1658,6 +1744,8 @@ func (sp *Provider) validateAssertionIssue(ctx context.Context, assertion *saml.
 }
 
 // validateAssertionIssuer checks that the identity provider issued the assertion.
+//
+// ASVS v5.0.0-6.8.1: an assertion of another identity provider is refused, so it can't spoof a user of this one.
 func (sp *Provider) validateAssertionIssuer(ctx context.Context, assertion *saml.Assertion) error {
 	metadata, err := sp.CurrentIDPMetadata(ctx)
 	if err != nil {
@@ -1672,6 +1760,8 @@ func (sp *Provider) validateAssertionIssuer(ctx context.Context, assertion *saml
 }
 
 // validateConditions checks that the assertion is valid now, and for this service provider.
+//
+// ASVS v5.0.0-9.2.1: the assertion is only accepted between its NotBefore and NotOnOrAfter, give or take MaxClockSkew.
 func (sp *Provider) validateConditions(ctx context.Context, assertion *saml.Assertion, now time.Time) error {
 	if assertion.Conditions != nil {
 		if sp.clockSkew(ctx).BeforeValidity(assertion.Conditions.NotBefore.Time, now) {
@@ -1715,6 +1805,14 @@ func (sp *Provider) validateSubjectConfirmations(ctx context.Context, assertion 
 	return failures
 }
 
+// validateBearerSubjectConfirmation returns an error unless the bearer confirmation holds for this service provider
+// now.
+//
+// ASVS v5.0.0-9.2.2: the assertion must be meant for a login at this endpoint: as a bearer token, for the AcsURL as its
+// Recipient and in response to a request that was made.
+//
+// MISS ASVS v5.0.0-9.2.1: a validity period that is present must be held to. The NotOnOrAfter is, but a NotBefore,
+// which the profile forbids here, is ignored rather than checked or refused.
 func (sp *Provider) validateBearerSubjectConfirmation(ctx context.Context, subjectConfirmation saml.SubjectConfirmation, possibleRequestIDs []string, now time.Time) error {
 	data := subjectConfirmation.SubjectConfirmationData
 	if data == nil {
@@ -1738,6 +1836,11 @@ func (sp *Provider) validateBearerSubjectConfirmation(ctx context.Context, subje
 	return nil
 }
 
+// validateAudienceRestriction returns an error unless every AudienceRestriction has the service provider as an
+// audience.
+//
+// ASVS v5.0.0-9.2.3: only an assertion with this service provider as an audience is accepted, and one with no
+// AudienceRestriction is refused, unless ValidateAudienceRestriction decides otherwise.
 func (sp *Provider) validateAudienceRestriction(ctx context.Context, assertion *saml.Assertion) error {
 	if sp.Config.GetValidateAudienceRestriction(ctx) != nil {
 		if err := sp.Config.GetValidateAudienceRestriction(ctx)(assertion); err != nil {
@@ -1764,6 +1867,8 @@ func (sp *Provider) validateAudienceRestriction(ctx context.Context, assertion *
 
 // signaturePolicy returns the algorithms the service provider accepts a signature with, and whether it requires
 // exclusive canonicalization, or an error if it is configured with an algorithm it can't verify.
+//
+// ASVS v5.0.0-9.1.2: signatures are only verified with the algorithms of an allowlist, which has no symmetric ones.
 func (sp *Provider) signaturePolicy(ctx context.Context) (*sigverify.Policy, error) {
 	policy, err := sigverify.NewPolicy("samlsp.Config", sp.Config.GetSignatureMethods(ctx), sp.Config.GetDigestMethods(ctx), sp.Config.GetRequireExclusiveCanonicalization(ctx))
 	if err != nil {
@@ -1795,6 +1900,10 @@ func (sp *Provider) verifySignature(ctx context.Context, el *etree.Element) (*et
 
 // verifySignatureOfRole is verifySignature for a role of the identity provider whose signing certificates in its
 // metadata are what roleCerts returns. They are only used if no certificate or fingerprint is configured.
+//
+// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: the signature is verified, and what is returned is the content that it covers.
+//
+// ASVS v5.0.0-9.1.3: it is verified with the certificates of the metadata or the configuration only.
 //
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *Provider) verifySignatureOfRole(ctx context.Context, el *etree.Element, roleCerts func() ([]*x509.Certificate, error)) (*etree.Element, error) {
@@ -1862,6 +1971,8 @@ func (sp *Provider) verifySignatureOfRole(ctx context.Context, el *etree.Element
 		}
 
 		// A SignatureVerifier may not look at the algorithms of the context, so they are held to here.
+		//
+		// ASVS v5.0.0-9.1.2: the allowlist of algorithms also holds for a SignatureVerifier.
 		if err := policy.AcceptsSignatureAlgorithms(sigEl); err != nil {
 			return nil, responseFailure(saml.ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
@@ -1920,6 +2031,7 @@ func (sp *Provider) MakeLogoutRequest(ctx context.Context, idpURL, nameID string
 // service provider has a Key, with SignatureMethod or the default for the key. It returns an error that wraps
 // ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
 func (sp *Provider) MakeSessionLogoutRequest(ctx context.Context, idpURL string, nameID saml.NameID, sessionIndexes ...string) (*saml.LogoutRequest, error) {
+	// ASVS v5.0.0-12.2.1: a user is only sent to the identity provider over TLS.
 	if err := sp.checkIDPEndpoint(ctx, idpURL); err != nil {
 		return nil, err
 	}
@@ -1930,6 +2042,7 @@ func (sp *Provider) MakeSessionLogoutRequest(ctx context.Context, idpURL string,
 	}
 
 	req := saml.LogoutRequest{
+		// ASVS v5.0.0-11.5.1: an ID that must not be guessable has 160 bits of a CSPRNG.
 		ID:           fmt.Sprintf("id-%x", samlcore.RandomBytes(20)),
 		IssueInstant: saml.RelaxedTime{Time: sp.now(ctx)},
 		Version:      "2.0",
@@ -1974,6 +2087,7 @@ func (sp *Provider) MakeSessionLogoutRequest(ctx context.Context, idpURL string,
 // MakeLogoutResponse produces a new LogoutResponse object for idpURL and logoutRequestID. It returns an error that
 // wraps ErrInsecureEndpoint if idpURL is not https, unless AllowInsecureIdentityProviderEndpoints is set.
 func (sp *Provider) MakeLogoutResponse(ctx context.Context, idpURL, logoutRequestID string) (*saml.LogoutResponse, error) {
+	// ASVS v5.0.0-12.2.1: a user is only sent to the identity provider over TLS.
 	if err := sp.checkIDPEndpoint(ctx, idpURL); err != nil {
 		return nil, err
 	}
@@ -2086,6 +2200,8 @@ func (sp *Provider) validateLogoutResponseForm(ctx context.Context, form url.Val
 	retErr.Response = string(rawResponseBuf)
 
 	// TODO(ross): add test case for this (SLO does not have tests right now).
+	//
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD is refused, as is a document that two parsers may read differently.
 	if err := xmlrv.Validate(rawResponseBuf); err != nil {
 		retErr.PrivateErr = responseFailure(saml.ErrMalformedRequest, fmt.Errorf("response contains invalid XML: %w", err))
 		return retErr
@@ -2115,6 +2231,7 @@ func (sp *Provider) validateLogoutResponseForm(ctx context.Context, form url.Val
 
 	switch {
 	case err == nil:
+	// ASVS v5.0.0-9.1.1: a LogoutResponse without a signature is refused, unless AllowUnsignedLogoutResponse is set.
 	case err == errSignatureElementNotPresent && (detached.Present() || sp.Config.GetAllowUnsignedLogoutResponse(ctx)):
 		// The signature in the form covers the whole message.
 		verifiedEl = responseEl
@@ -2151,6 +2268,7 @@ func (sp *Provider) ValidateLogoutResponseRedirect(ctx context.Context, u *url.U
 		Now: sp.now(ctx),
 	}
 
+	// ASVS v5.0.0-15.3.7: a parameter that is repeated is refused, so the one that is verified is the one that is used.
 	parameters, err := sigverify.RedirectParameters(u.RawQuery)
 	if err != nil {
 		retErr.PrivateErr = responseFailure(saml.ErrMalformedRequest, err)
@@ -2174,6 +2292,7 @@ func (sp *Provider) ValidateLogoutResponseRedirect(ctx context.Context, u *url.U
 		}
 	}
 
+	// ASVS v5.0.0-1.1.1: the value is decoded once, before it is validated.
 	queryParameterData, err := url.QueryUnescape(parameters["SAMLResponse"])
 	if err != nil {
 		retErr.PrivateErr = responseFailure(saml.ErrMalformedRequest, fmt.Errorf("unable to parse SAMLResponse: %w", err))
@@ -2188,12 +2307,14 @@ func (sp *Provider) ValidateLogoutResponseRedirect(ctx context.Context, u *url.U
 
 	retErr.Response = string(rawResponseBuf)
 
+	// ASVS v5.0.0-15.2.2: what the message inflates to is limited in size, against a decompression bomb.
 	gr, err := io.ReadAll(samlcore.NewSaferFlateReader(bytes.NewBuffer(rawResponseBuf)))
 	if err != nil {
 		retErr.PrivateErr = responseFailure(saml.ErrMalformedRequest, err)
 		return retErr
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD is refused, as is a document that two parsers may read differently.
 	if err := xmlrv.Validate(gr); err != nil {
 		retErr.PrivateErr = responseFailure(saml.ErrMalformedRequest, err)
 		return retErr
@@ -2242,6 +2363,9 @@ func (sp *Provider) verifyLogoutResponseSignature(ctx context.Context, el *etree
 // selects from the certificates in the metadata, because a query has no certificate and the KeyInfo of a
 // form, which is optional, is not read.
 //
+// ASVS v5.0.0-9.1.3: the certificates are those of the metadata or the configuration, and a KeyInfo in the form is
+// ignored.
+//
 //nolint:gocyclo // Complexity is inherent to the specification being implemented.
 func (sp *Provider) detachedSigningCertificates(ctx context.Context) ([]*x509.Certificate, error) {
 	hasFingerprint := sp.Config.GetIDPCertificateFingerprint(ctx) != nil && sp.Config.GetIDPCertificateFingerprintAlgorithm(ctx) != nil
@@ -2289,6 +2413,9 @@ func (sp *Provider) detachedSigningCertificates(ctx context.Context) ([]*x509.Ce
 }
 
 // validateLogoutResponse validates the LogoutResponse fields. Returns a nil error if the LogoutResponse is valid.
+//
+// ASVS v5.0.0-9.2.1, v5.0.0-9.2.2: the response must be recent, for this endpoint, from the identity provider and the
+// answer to a request that was made.
 func (sp *Provider) validateLogoutResponse(ctx context.Context, resp *saml.LogoutResponse, possibleRequestIDs []string) error {
 	if resp.Destination != samlcore.UrlString(sp.Config.GetSloURL(ctx)) {
 		return responseFailure(saml.ErrDestinationMismatch, fmt.Errorf("`Destination` does not match SloURL (expected %q)", samlcore.UrlString(sp.Config.GetSloURL(ctx))))

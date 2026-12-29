@@ -73,6 +73,7 @@ func NewLogoutResponse(idp *Provider, r *http.Request) (*LogoutResponse, error) 
 
 	var err error
 
+	// ASVS v5.0.0-4.1.4: only GET and POST, the methods of the bindings, are accepted.
 	switch r.Method {
 	case http.MethodGet:
 		resp.ResponseBuffer, resp.RelayState, resp.RedirectQuery, err = samlcore.ReadRedirectMessage(r.URL.RawQuery, "SAMLResponse")
@@ -111,19 +112,27 @@ func (resp *LogoutResponse) Validate(state *LogoutState) error {
 
 	// This code runs before any authentication, and the cost of the XML parsing below is
 	// proportional to the size of the response.
+	//
+	// ASVS v5.0.0-15.2.2: what is parsed before the sender is authenticated is limited in size, so that it can't
+	// exhaust the server.
 	if err := samlcore.CheckAuthnRequestSize(resp.ResponseBuffer); err != nil {
 		return fmt.Errorf("%w: %w", saml.ErrLogoutResponseUncorrelated, err)
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD, which entities would be declared in, is refused, and so is XML that the
+	// parsers used below would not read alike.
 	if err := xmlrv.Validate(resp.ResponseBuffer); err != nil {
 		return fmt.Errorf("%w: %w", saml.ErrLogoutResponseUncorrelated, err)
 	}
 
+	// ASVS v5.0.0-1.5.2: untrusted XML is only deserialized into a fixed type, which it can't choose.
 	//nolint:gosec // G709: the size is limited and the XML validated above, as for a LogoutRequest, into a fixed type.
 	if err := xml.Unmarshal(resp.ResponseBuffer, &resp.Response); err != nil {
 		return fmt.Errorf("%w: %w", saml.ErrLogoutResponseUncorrelated, err)
 	}
 
+	// ASVS v5.0.0-2.3.1: a response only counts if it answers a request that is outstanding, so a stale or repeated one
+	// changes nothing.
 	resp.participant = state.awaiting(resp.Response.InResponseTo)
 	if resp.participant < 0 {
 		return saml.ErrLogoutResponseUncorrelated
@@ -156,6 +165,9 @@ func (resp *LogoutResponse) Validate(state *LogoutState) error {
 // other check can fail a participant on account of a response that is not its own.
 func (resp *LogoutResponse) checkResponse(ctx context.Context, state *LogoutState, entityID string) error {
 	// The response that a signature covers must answer the same participant as the one that was read.
+	//
+	// ASVS v5.0.0-2.3.1: the content that is signed must answer the same outstanding request as the content that was
+	// read first.
 	if i := state.awaiting(resp.Response.InResponseTo); i < 0 || i != resp.participant {
 		return saml.ErrLogoutResponseUncorrelated
 	}
@@ -173,10 +185,12 @@ func (resp *LogoutResponse) checkResponse(ctx context.Context, state *LogoutStat
 		return fmt.Errorf("expected SAML response version 2.0 got %v", resp.Response.Version)
 	}
 
+	// ASVS v5.0.0-9.2.3: a response that was made for another endpoint than this one is refused.
 	if resp.binding != saml.SOAPBinding && resp.Response.Destination != "" && resp.Response.Destination != samlcore.UrlString(resp.IDP.Config.GetLogoutURL(ctx)) {
 		return fmt.Errorf("expected destination to be %q, not %q", samlcore.UrlString(resp.IDP.Config.GetLogoutURL(ctx)), samlcore.UntrustedValue(resp.Response.Destination))
 	}
 
+	// ASVS v5.0.0-9.2.1: a response is only accepted within the time after its IssueInstant that MaxIssueDelay allows.
 	return resp.IDP.clockSkew(ctx).CheckIssueInstant("response", resp.Response.IssueInstant.Time, resp.Now, resp.IDP.maxIssueDelay(ctx))
 }
 
@@ -203,6 +217,8 @@ func (resp *LogoutResponse) verifySignature(ctx context.Context, state *LogoutSt
 
 	detached := samlcore.DetachedSignature{RedirectQuery: resp.RedirectQuery, Simple: resp.SimpleSignature, Message: resp.ResponseBuffer, RelayState: resp.RelayState}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-4.1.5: a response without a signature is refused, unless it came back over the TLS
+	// connection to the service provider.
 	if !detached.Present() && signatureEl == nil {
 		return resp.checkUnsigned()
 	}
@@ -216,6 +232,8 @@ func (resp *LogoutResponse) verifySignature(ctx context.Context, state *LogoutSt
 		return errors.New("response is signed but the service provider has no signing key")
 	}
 
+	// ASVS v5.0.0-9.1.2, v5.0.0-9.1.3: a signature is only accepted with an allowed algorithm, and with a key of the
+	// metadata, never one that the message brings.
 	policy, err := resp.IDP.signaturePolicy(ctx, metadata)
 	if err != nil {
 		return err
@@ -231,6 +249,8 @@ func (resp *LogoutResponse) verifySignature(ctx context.Context, state *LogoutSt
 			return fmt.Errorf("invalid response signature: %w", err)
 		}
 
+		// ASVS v5.0.0-9.1.1: only the content that the signature covers is used, so what was read before it was
+		// verified is replaced.
 		resp.Response = saml.LogoutResponse{}
 		if err := samlcore.UnmarshalElement(verified, &resp.Response); err != nil {
 			return err
@@ -275,6 +295,9 @@ func (resp *LogoutResponse) statusError() *saml.StatusError {
 }
 
 // checkUnsigned returns nil if the response may be unsigned, which is only on SOAP over TLS.
+//
+// ASVS v5.0.0-12.3.2: a response may only be unsigned if the TLS client validated the certificate of the service
+// provider that it was read from.
 func (resp *LogoutResponse) checkUnsigned() error {
 	if resp.binding == saml.SOAPBinding && resp.overTLS {
 		return nil

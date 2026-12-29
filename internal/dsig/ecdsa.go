@@ -93,6 +93,9 @@ func VerifyECDSA(public *ecdsa.PublicKey, digest, signature []byte, acceptDER bo
 // key, whose signature is r||s (XML Signature 1.1 §6.4.3), or as well in DER if acceptDER is set. An ML-DSA key must be of
 // the parameter set of the algorithm, and its signature is over signed itself with an empty context string. An RSA
 // key longer than rsakey.MaximumSize verifies nothing.
+//
+// ASVS v5.0.0-11.2.1: industry-validated implementations are to be used for cryptographic operations, and each
+// verification is that of the standard library.
 func Verify(public crypto.PublicKey, method SignatureMethod, signed, signature []byte, acceptDER bool) error {
 	algorithm, hash := method.Algorithm, method.Hash
 
@@ -104,6 +107,7 @@ func Verify(public crypto.PublicKey, method SignatureMethod, signed, signature [
 		return mldsa.Verify(key, signed, signature, nil)
 	}
 
+	// ASVS v5.0.0-9.1.2: an algorithm must not be used with a key of another type, which would confuse the two.
 	if !method.IsFor(public) {
 		return fmt.Errorf("cannot verify signature: algorithm %s is not one for a key of type %T", algorithm, public)
 	}
@@ -123,6 +127,8 @@ func Verify(public crypto.PublicKey, method SignatureMethod, signed, signature [
 			return fmt.Errorf("cannot verify signature: %w", err)
 		}
 
+		// MISS ASVS v5.0.0-11.6.1: only approved signature algorithms are to be used, and RSASSA-PKCS1-v1_5 is
+		// disallowed. RSASSA-PSS isn't implemented.
 		return rsa.VerifyPKCS1v15(public, hash, digest, signature)
 	case *ecdsa.PublicKey:
 		return VerifyECDSA(public, digest, signature, acceptDER)
@@ -133,6 +139,9 @@ func Verify(public crypto.PublicKey, method SignatureMethod, signed, signature [
 
 // DefaultECDSASignatureMethod returns the signature method whose hash matches the strength of the
 // curve of the key.
+//
+// ASVS v5.0.0-11.4.3, v5.0.0-11.6.1: a signature has to use an approved algorithm and a hash function with an output of
+// at least 256 bits.
 func DefaultECDSASignatureMethod(public *ecdsa.PublicKey) string {
 	switch size := public.Curve.Params().N.BitLen(); {
 	case size <= 256:

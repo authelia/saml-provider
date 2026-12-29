@@ -24,6 +24,9 @@ import (
 // sets a field whose tag has no namespace from an attribute of that local name in any namespace, and even from a
 // declaration such as xmlns:entityID. The type of each element of metadata with attributes is decoded from this, so
 // that nothing else on the element can state what they do.
+//
+// ASVS v5.0.0-1.5.3: parsers of the same data must read it consistently. An attribute of another namespace is not taken
+// for that of SAML, as encoding/xml would.
 func unqualified(start xml.StartElement) *xml.StartElement {
 	attrs := make([]xml.Attr, 0, len(start.Attr))
 
@@ -126,6 +129,9 @@ func (m *EntityDescriptor) WithRegistration(registered RegisteredServiceProvider
 // metadata of the entity.
 //
 // See http://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf §2.3.2.3.
+//
+// ASVS v5.0.0-1.3.6: untrusted data must not choose what the server requests. The Location is only read, and nothing is
+// ever retrieved from it.
 type AdditionalMetadataLocation struct {
 	// Namespace is the XML namespace of the root element of the document at Location. It is required.
 	Namespace string `xml:"namespace,attr"`
@@ -405,6 +411,9 @@ func (m *MGF) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 // A KeyName, an RSAKeyValue and an X509Certificate are kept, and written again in that order whatever the order
 // they were read in. Every other child is dropped when the element is read, such as a DSAKeyValue or an
 // ECKeyValue, an X509SubjectName and a RetrievalMethod, none of which this package can use.
+//
+// ASVS v5.0.0-9.1.3: keys must only come from trusted sources that were configured. A RetrievalMethod, which would have
+// the key fetched from elsewhere, is dropped.
 type KeyInfo struct {
 	XMLName xml.Name `xml:"http://www.w3.org/2000/09/xmldsig# KeyInfo"`
 
@@ -495,11 +504,16 @@ func (v RSAKeyValue) PublicKey() (*rsa.PublicKey, error) {
 		return nil, errors.New("the RSAKeyValue has no Modulus")
 	}
 
+	// ASVS v5.0.0-15.2.2: what takes many resources must be bounded, which is the cost of an operation with a key that
+	// metadata states.
 	if size := n.BitLen(); size > MaximumRSAKeySize {
 		return nil, fmt.Errorf("the RSAKeyValue has a Modulus of %d bits, which is longer than the maximum of %d bits", size, MaximumRSAKeySize)
 	}
 
 	// The bounds are those of crypto/rsa, which refuses an exponent that doesn't fit in 31 bits.
+	//
+	// ASVS v5.0.0-1.4.2: range checks must prevent an integer overflow, so the exponent is checked before it is made an
+	// int.
 	if !e.IsInt64() || e.Int64() < 2 || e.Int64() > 1<<31-1 {
 		return nil, errors.New("the RSAKeyValue has an Exponent that can't be used")
 	}
@@ -530,6 +544,10 @@ type Endpoint struct {
 
 // checkEndpointLocation returns the location of an endpoint with the binding, without the white space around it, which
 // the anyURI type of XML Schema collapses, or an error if it isn't one that the binding can have.
+//
+// ASVS v5.0.0-1.2.2, v5.0.0-2.2.1: only safe URL protocols may be permitted, and input must be validated against its
+// expected structure. Only an http or https URL is accepted, so not javascript: or data:, and the location of an
+// unknown binding is dropped.
 func checkEndpointLocation(binding string, location string) (string, error) {
 	location = xmlutil.TrimXMLSpace(location)
 
@@ -750,6 +768,9 @@ func (m *SPSSODescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) e
 
 // checkIndex returns an error if the element has no index, or one that is not an xs:unsignedShort, as an indexed
 // endpoint and an AttributeConsumingService must have (SAMLMeta §2.2.3 and §2.4.4.1).
+//
+// ASVS v5.0.0-2.2.1: input must be validated against its expected structure, so an index that is missing or is not an
+// unsigned short is refused.
 func checkIndex(start xml.StartElement) error {
 	for _, attr := range start.Attr {
 		if attr.Name.Space != "" || attr.Name.Local != "index" {

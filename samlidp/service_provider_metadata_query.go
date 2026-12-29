@@ -31,6 +31,9 @@ type ServiceProviderMetadataQueryOptions struct {
 	// Verifier, AllowUnsigned, MaxValidity and AllowMissingValidUntil are those of a MetadataSource, and apply to the
 	// metadata of each service provider. Without a Verifier the URL must be https, and so must every URL that it
 	// redirects to.
+	//
+	// ASVS v5.0.0-9.1.3: keys that validate tokens must come from trusted sources; the answers must have a Verifier, or
+	// AllowUnsigned must be set, which needs https.
 	Verifier               *saml.MetadataVerifier
 	AllowUnsigned          bool
 	MaxValidity            time.Duration
@@ -41,6 +44,9 @@ type ServiceProviderMetadataQueryOptions struct {
 	Filter func(metadata *saml.EntityDescriptor) bool
 
 	// HTTPClient makes the requests. If it is nil, a client with no settings of its own is used.
+	//
+	// DEFAULT MISS ASVS v5.0.0-15.3.2: calls to external URLs must not follow redirects unless intended; the default
+	// client follows them. Set a client whose CheckRedirect refuses.
 	HTTPClient *http.Client
 
 	// Clock gives the time. If it is nil, it is that of the system. See ServiceProviderMetadataResolverOptions.
@@ -58,20 +64,33 @@ type ServiceProviderMetadataQueryOptions struct {
 
 	// RetryInterval is the time until a service provider is asked for again after it was not found or the request
 	// failed. Zero means DefaultMetadataQueryRetryInterval.
+	//
+	// ASVS v5.0.0-2.4.1: excessive calls that use up a resource must be prevented; an entity that failed is not asked
+	// for again before this has passed.
 	RetryInterval time.Duration
 
 	// FetchTimeout is the time the responder has to answer in full, including the time that the request waits for
 	// others because of MaxRequests. Zero means DefaultMetadataQueryFetchTimeout.
+	//
+	// ASVS v5.0.0-13.2.6: a connection to another service must have the documented timeout.
 	FetchTimeout time.Duration
 
 	// MaxSize is the size in bytes of the largest answer that is read. Zero means DefaultMetadataQueryMaxSize.
+	//
+	// ASVS v5.0.0-15.2.2: functionality that is demanding of resources must be limited; a larger answer is refused.
 	MaxSize int64
 
 	// MaxEntities is the number of service providers whose metadata is kept, and the number of entity IDs without any
 	// that are remembered. The one used longest ago is forgotten first. Zero means DefaultMetadataQueryMaxEntities.
+	//
+	// ASVS v5.0.0-15.2.2: functionality that is demanding of resources must be limited; the memory for entities is
+	// bounded by this.
 	MaxEntities int
 
 	// MaxRequests is the number of requests that are made at the same time. Zero means DefaultMetadataQueryMaxRequests.
+	//
+	// ASVS v5.0.0-13.1.2, v5.0.0-13.2.6: the limit of concurrent connections to a service must be documented and kept;
+	// further requests wait until FetchTimeout and then fail.
 	MaxRequests int
 
 	// MaxClockSkew is that of ServiceProviderMetadataResolverOptions.
@@ -105,6 +124,9 @@ type ServiceProviderMetadataQuery struct {
 	requests    chan struct{}
 
 	// mu guards what follows, and the fields of every entry. It is never held during a request.
+	//
+	// ASVS v5.0.0-15.4.1: shared objects must be accessed safely by concurrent code; every access of the entries holds
+	// the lock.
 	mu      sync.Mutex
 	entries map[string]*metadataQueryEntry
 
@@ -224,6 +246,9 @@ func checkMetadataQueryURL(location string) error {
 
 // entityURL returns the URL of the metadata of the entity. The entity ID is percent-encoded as a single segment of a
 // path, in which a slash is %2F, a space is %20 and a plus is itself (draft-young-md-query §3.2.1).
+//
+// ASVS v5.0.0-1.2.2, v5.0.0-1.3.6: untrusted data in a URL must be encoded and must not choose the target; the entity
+// ID is escaped as one segment below the configured URL.
 func (q *ServiceProviderMetadataQuery) entityURL(entityID string) string {
 	return q.base + "entities/" + url.PathEscape(entityID)
 }
@@ -234,6 +259,9 @@ func (q *ServiceProviderMetadataQuery) entityURL(entityID string) string {
 // others that wait for it.
 func (q *ServiceProviderMetadataQuery) GetServiceProvider(ctx context.Context, serviceProviderID string) (saml.RegisteredServiceProvider, error) {
 	// A segment that is one or two dots is removed from a path, also if it is percent-encoded.
+	//
+	// ASVS v5.0.0-2.2.1: input must be validated; an entity ID that is empty, too long or a dot segment is not asked
+	// for.
 	if serviceProviderID == "" || serviceProviderID == "." || serviceProviderID == ".." ||
 		utf8.RuneCountInString(serviceProviderID) > maxServiceProviderIDLength {
 		return nil, os.ErrNotExist
@@ -335,6 +363,8 @@ func (q *ServiceProviderMetadataQuery) request(ctx context.Context, entry *metad
 	)
 
 	// The source is the responder, and not the URL of the entity, which anyone can choose.
+	//
+	// ASVS v5.0.0-16.2.5: credentials must not be logged; a password in the URL is redacted.
 	responder := redactedURL(q.base)
 
 	_ = samlcore.Operate(ctx, q.resolver.Observer, saml.Operation{Kind: saml.EventMetadataRefresh, MetadataSource: responder}, func(ctx context.Context) error {
@@ -370,6 +400,8 @@ func (q *ServiceProviderMetadataQuery) load(ctx context.Context, entry *metadata
 		entry.next = entry.source.NextRefresh
 		entry.metadata, entry.validUntil = metadata, entry.source.Snapshot.Load().ValidUntil
 	case errors.Is(err, os.ErrNotExist) || q.expired(entry, now):
+		// ASVS v5.0.0-16.5.2: the application must keep working when an external resource fails; metadata that has not
+		// expired is kept.
 		// Otherwise what was loaded before is still served.
 		entry.metadata = nil
 	}
@@ -406,6 +438,9 @@ func (q *ServiceProviderMetadataQuery) fetch(ctx context.Context, entry *metadat
 
 	// The answer may be any document that the verifier trusts. One that is about another entity must not be taken for
 	// this one, and the drafts leave it to the requester to check.
+	//
+	// ASVS v5.0.0-9.1.3: keys that validate a token must be those of its issuer; an answer about another entity is
+	// refused.
 	metadata, ok := source.Snapshot.Load().Entities[entry.entityID]
 	if !ok {
 		source.Snapshot.Store(nil)

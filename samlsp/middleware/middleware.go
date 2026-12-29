@@ -77,6 +77,9 @@ type Middleware struct {
 // on the URIs specified by m.ServiceProvider.MetadataURL and
 // m.ServiceProvider.AcsURL, and m.ServiceProvider.SloURL if there are
 // m.ServiceProvider.LogoutBindings.
+//
+// MISS ASVS v5.0.0-4.1.4: only the methods that are supported may be used, but the metadata and the ACS are served for
+// any method.
 func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -102,6 +105,11 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // saml.ServiceProvider.SignedMetadata. It responds with 500 if it can't be signed, or if the encryption keys of the
 // samlsp.Provider are not valid, as an identity provider might send assertions in plaintext if it were served metadata
 // without one.
+//
+// ASVS v5.0.0-16.5.3: if the metadata can't be made with its signature and valid keys, none is served.
+//
+// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.4: the response needs Strict-Transport-Security and X-Content-Type-Options. The
+// application has to add them.
 func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -111,6 +119,7 @@ func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// MISS ASVS v5.0.0-4.1.1: the Content-Type of XML must have a charset, and this one has none.
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")
 
 	if _, err = w.Write(buf); err != nil { //nolint:gosec // The metadata is generated from configuration, not the request.
@@ -122,6 +131,7 @@ func (m *Middleware) ServeMetadata(w http.ResponseWriter, r *http.Request) {
 func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	// ASVS v5.0.0-15.2.2: net/http limits the body of a form to 10 MiB.
 	err := r.ParseForm()
 	if err != nil {
 		m.OnError(w, r, err)
@@ -133,6 +143,8 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 		possibleRequestIDs = append(possibleRequestIDs, "")
 	}
 
+	// ASVS v5.0.0-2.3.1, v5.0.0-3.5.1: a response is only accepted from the browser that the request was made for,
+	// which has its cookie, so a login can't be forged by another site or skip a step.
 	trackedRequests := m.RequestTracker.GetTrackedRequests(r)
 	for _, tr := range trackedRequests {
 		possibleRequestIDs = append(possibleRequestIDs, tr.SAMLRequestID)
@@ -144,6 +156,8 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-16.3.1: a successful authentication must be logged as a failed one is, but nothing is
+	// logged here. An AssertionHandler can do that.
 	if handlerErr := m.AssertionHandler.HandleAssertion(assertion); handlerErr != nil {
 		m.OnError(w, r, handlerErr)
 		return
@@ -160,6 +174,15 @@ func (m *Middleware) ServeACS(w http.ResponseWriter, r *http.Request) {
 // If the request has a session that is not accepted, such as one that was made with another key, the reason is logged
 // with [slog.Default], unless it is that the session has expired (ErrSessionExpired). A user who is sent to the identity
 // provider again and again otherwise leaves no trace of why.
+//
+// ASVS v5.0.0-8.2.1, v5.0.0-8.3.1: a request is only served with a valid session, which is checked here and not by the
+// client.
+//
+// ASVS v5.0.0-16.5.3: if it isn't known whether the session is valid, the request is refused.
+//
+// DEFAULT MISS ASVS v5.0.0-7.6.2: a new session must take an action of the user, but any request, such as one that
+// another site causes, starts a login that an identity provider with a session may complete unseen. ForceAuthn has the
+// user authenticate.
 func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := m.Session.GetSession(r)
@@ -173,6 +196,8 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 		if errors.Is(err, ErrNoSession) {
 			//nolint:errorlint // ErrNoSession itself is that there is no session, and an error that wraps it says why one isn't accepted.
 			if err != ErrNoSession && !errors.Is(err, ErrSessionExpired) {
+				// ASVS v5.0.0-16.3.3: a session that isn't accepted, such as a forged one, is logged, without the token
+				// in it.
 				slog.Default().WarnContext(r.Context(), "saml: the session cookie is not accepted", slog.String("error", logValue(err.Error())))
 			}
 
@@ -187,6 +212,10 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 
 // HandleStartAuthFlow is called to start the SAML authentication process. If it can't be started the response is a 500
 // without the reason, which is logged with [slog.Default].
+//
+// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.8: the response needs Strict-Transport-Security,
+// X-Content-Type-Options, a Referrer-Policy and, for the page, Cross-Origin-Opener-Policy. The application has to add
+// them. The referrer directive of the policy is obsolete.
 func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -241,6 +270,8 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	}
 
 	// SAMLBind §3.4.5.1 and §3.5.5.1.
+	//
+	// ASVS v5.0.0-14.3.2: the message must not be cached by the browser.
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Pragma", "no-cache")
 
@@ -270,6 +301,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 		}
 
 		w.Header().Add("Content-Security-Policy", requestFormPolicy)
+		// MISS ASVS v5.0.0-4.1.1: the Content-Type of a page must have a charset, and this one has none.
 		w.Header().Add("Content-type", "text/html")
 
 		if _, err := w.Write(xhtml.Page(form)); err != nil {
@@ -299,6 +331,11 @@ func firstLocation(location func(binding string) string) (binding, found string)
 // The user is redirected to the URI of the tracked request, or for an IdP-initiated flow to the
 // RelayState, when it is a path on this service provider or an absolute URL with the same scheme
 // and host as the ACS URL. Otherwise, the user is redirected to redirectURI.
+//
+// ASVS v5.0.0-3.7.2: the user is only redirected to this service provider, or to redirectURI, which is configured.
+//
+// MISS ASVS v5.0.0-14.3.2: the response sets the session cookie, but has no Cache-Control: no-store. The application
+// has to add it.
 func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.Request, assertion *samlsp.VerifiedAssertion, redirectURI string) {
 	ctx := r.Context()
 
@@ -335,6 +372,9 @@ func (m *Middleware) CreateSessionFromAssertion(w http.ResponseWriter, r *http.R
 
 // relayState returns the RelayState sent alongside the SAML message, so a
 // query string parameter cannot stand in for one missing from a POST body.
+//
+// ASVS v5.0.0-15.3.7: where the parameter is read from depends on where the message was, so one in the query can't take
+// the place of one in the body.
 func relayState(r *http.Request) string {
 	if r.PostForm.Has("SAMLResponse") || r.PostForm.Has("SAMLart") {
 		return r.PostForm.Get("RelayState")
@@ -345,6 +385,9 @@ func relayState(r *http.Request) string {
 
 // isLocalRedirect reports whether uri is a path on this service provider, or
 // an absolute URL with the same scheme and host as the ACS URL.
+//
+// ASVS v5.0.0-1.2.2, v5.0.0-3.7.2: an untrusted URL is only redirected to if it is a path here, or has the scheme and
+// the host of the ACS URL.
 func (m *Middleware) isLocalRedirect(ctx context.Context, uri string) bool {
 	if strings.ContainsFunc(uri, unicode.IsControl) {
 		return false
@@ -368,6 +411,14 @@ func (m *Middleware) isLocalRedirect(ctx context.Context, uri string) bool {
 // SAML attribute `name` be set to `value`. This can be used to require
 // that a remote user be a member of a group. It relies on the Claims assigned
 // to to the context in RequireAccount.
+//
+// ASVS v5.0.0-8.2.1, v5.0.0-8.3.1: access is restricted to users with an explicit attribute, which is checked here and
+// refused by default.
+//
+// MISS ASVS v5.0.0-8.3.2: a change of the attribute must apply at once, but it is that of the assertion until the
+// session ends.
+//
+// MISS ASVS v5.0.0-16.3.2: a failed authorization must be logged, and this one isn't.
 func RequireAttribute(name, value string) func(http.Handler) http.Handler {
 	return func(handler http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

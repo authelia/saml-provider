@@ -41,6 +41,9 @@ type ReplayStore interface {
 	// hexadecimal SHA-256 digest of who issued it, to whom and its identifier. It holds nothing secret or
 	// personal. A key whose expires has passed may be forgotten, and one that arrives already expired need
 	// not be recorded, as the message it stands for is refused for its age.
+	//
+	// ASVS v5.0.0-6.8.3, v5.0.0-15.4.2: an assertion must be used only once while it is valid, which takes a check and
+	// a record that are one atomic operation.
 	Consume(ctx context.Context, key string, expires time.Time) error
 }
 
@@ -61,6 +64,10 @@ type ReplayStore interface {
 //
 // It is not shared between processes, and is emptied by a restart, so it only detects a replay at the instance
 // that saw the message first, while that instance runs.
+//
+// DEFAULT MISS ASVS v5.0.0-6.8.3: an assertion must be used only once while it is valid. The store that is used when
+// none is set forgets what it recorded at a restart, and does not share it with other instances. Set a ReplayStore that
+// is persistent and shared.
 type MemoryReplayStore struct {
 	// Clock gives the time that keys expire at. If it is nil, it is that of the system. It must be set before the store
 	// is used, to the Clock of the providers that use the store if they have one: if the clock of the store is ahead of
@@ -70,11 +77,15 @@ type MemoryReplayStore struct {
 	// PrincipalLimit is the most keys that have not expired that ConsumeForPrincipal records for one principal, which
 	// must be well below the capacity to be of use. Zero is DefaultMemoryReplayStorePrincipalLimit, and a negative
 	// number is no limit. It must be set before the store is used.
+	//
+	// ASVS v5.0.0-15.2.2: use of a limited resource must be bounded for each user. It is unless this is negative.
 	PrincipalLimit int
 
 	// ServiceProviderLimit is the most keys that have not expired that ConsumeForServiceProvider records for one
 	// service provider. Zero is a quarter of the capacity, and a negative number is no limit. It must be set before the
 	// store is used.
+	//
+	// ASVS v5.0.0-15.2.2: use of a limited resource must be bounded for each consumer. It is unless this is negative.
 	ServiceProviderLimit int
 
 	mu       sync.Mutex
@@ -200,6 +211,8 @@ func (s *MemoryReplayStore) serviceProviderShare(serviceProvider string) memoryR
 func (s *MemoryReplayStore) consume(share memoryReplayShare, key string, expires, now time.Time) error {
 	added := memoryReplayEntry{key: sha256.Sum256([]byte(key)), expires: expires, owner: share.owner, limited: share.limit > 0}
 
+	// ASVS v5.0.0-15.4.1, v5.0.0-15.4.2: shared objects must be accessed safely, and a check of a state and what
+	// depends on it must be one atomic operation. The lock is held from the lookup of the key until it is recorded.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -211,6 +224,8 @@ func (s *MemoryReplayStore) consume(share memoryReplayShare, key string, expires
 		s.release(entry)
 	}
 
+	// ASVS v5.0.0-6.8.3: an assertion must be used only once while it is valid, so a key that is still recorded is
+	// refused.
 	if _, ok := s.expiries[added.key]; ok {
 		return ErrReplayed
 	}
@@ -223,6 +238,8 @@ func (s *MemoryReplayStore) consume(share memoryReplayShare, key string, expires
 		return share.full
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-16.5.3: memory must be bounded, and a failure must not open the control. A full store
+	// refuses the message, rather than forget a key early.
 	if len(s.expiries) >= s.capacity {
 		return ErrReplayStoreFull
 	}
@@ -256,6 +273,8 @@ func (s *MemoryReplayStore) Capacity() int {
 // Len returns the number of keys that the store holds, which may include keys that have expired since the last
 // call of Consume.
 func (s *MemoryReplayStore) Len() int {
+	// ASVS v5.0.0-15.4.1: shared objects must be accessed safely by several goroutines, which takes the lock to read as
+	// well.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

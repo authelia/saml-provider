@@ -17,6 +17,9 @@ import (
 // AuthnQueryResult is the answer of an authentication authority to an AuthnQuery: what it states of the authentications
 // of the principal that the query named, which have happened before (SAMLCore §3.3.2.2). It says nothing of whether the
 // principal is present now, so it must never be used to start a session.
+//
+// ASVS v5.0.0-9.2.2: an assertion that wasn't presented by a user isn't returned as a VerifiedAssertion, so it can't be
+// used to log one in.
 type AuthnQueryResult struct {
 	// Assertions are those of the answer, decrypted. There is none if the authentication authority had nothing to state
 	// about the principal, which it may not tell apart from a principal that it doesn't know (SAMLCore §3.3.4). Their
@@ -197,6 +200,9 @@ func checkQueriedAuthnContext(requested *saml.RequestedAuthnContext) error {
 // checkQueriedAuthnStatements returns an error if the statements in answer to query don't meet its filters (SAMLCore
 // §3.3.2.2): at least one of them must have its SessionIndex, and with the exact comparison, at least one must have an
 // AuthnContext with one of the references of its RequestedAuthnContext.
+//
+// ASVS v5.0.0-6.8.4: the authentication that was asked about is verified in the answer, by its session and, with the
+// exact comparison, its AuthnContext.
 func checkQueriedAuthnStatements(query *saml.AuthnQuery, statements []saml.AuthnStatement) error {
 	if query.SessionIndex != "" && !slices.ContainsFunc(statements, func(statement saml.AuthnStatement) bool {
 		return statement.SessionIndex == query.SessionIndex

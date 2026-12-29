@@ -21,6 +21,8 @@ func (sp *Provider) replayStore(ctx context.Context) saml.ReplayStore {
 
 // storeWithClock returns store with the Clock of the service provider if it is the one that a Store makes when it has
 // none, and one that fails if it is nil.
+//
+// ASVS v5.0.0-16.5.3: without a store every assertion is refused, and not accepted without the check.
 func (sp *Provider) storeWithClock(ctx context.Context, store saml.ReplayStore) saml.ReplayStore {
 	switch store := store.(type) {
 	case nil:
@@ -44,6 +46,10 @@ func (sp *Provider) storeWithClock(ctx context.Context, store saml.ReplayStore) 
 // The assertion is valid until the sooner of MaxIssueDelay after its IssueInstant and the NotOnOrAfter of its bearer
 // confirmation. One confirmation that holds is enough (errata E26), and which of them does may differ between two
 // responses, as it depends on the request IDs that are possible, so it is the latest NotOnOrAfter that counts.
+//
+// ASVS v5.0.0-6.8.3: an assertion is used only once within its validity period, on any binding.
+//
+// ASVS v5.0.0-15.4.2: the check and the record are one operation of the store, so two requests at once can't both pass.
 func (sp *Provider) checkReplay(ctx context.Context, assertion *saml.Assertion) error {
 	if assertion.ID == "" {
 		return responseFailure(saml.ErrInvalidResponse, errors.New("the assertion has no ID"))

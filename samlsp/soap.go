@@ -28,6 +28,8 @@ func (sp *Provider) postSOAP(ctx context.Context, location string, envelope *etr
 		return nil, responseFailure(saml.ErrServerError, err)
 	}
 
+	// ASVS v5.0.0-12.1.1, v5.0.0-12.3.2: the default client only has TLS 1.2 or later, and validates the certificate of
+	// the server.
 	httpClient := *http.DefaultClient
 	if httpClient.Timeout == 0 {
 		httpClient.Timeout = defaultSOAPTimeout
@@ -37,10 +39,13 @@ func (sp *Provider) postSOAP(ctx context.Context, location string, envelope *etr
 		httpClient = *sp.Config.GetHTTPClient(ctx)
 	}
 	// A redirect would send the signed request somewhere other than the location in the metadata.
+	//
+	// ASVS v5.0.0-15.3.2: redirects are not followed.
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
 
+	// ASVS v5.0.0-15.2.2: the size of the answer is limited.
 	responseBody, _, err := samlcore.PostSOAP(ctx, &httpClient, location, requestBody, samlcore.MaxSOAPResponseSize)
 	if err != nil {
 		return nil, responseFailure(kind, err)

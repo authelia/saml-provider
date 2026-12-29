@@ -53,6 +53,9 @@ func (s *Scoping) Element() *etree.Element {
 
 // UnmarshalXML implements [xml.Unmarshaler]. It returns an error for an element that the schema doesn't allow: a
 // ProxyCount that is not a non-negative integer, more than one IDPList, or a RequesterID that is empty.
+//
+// ASVS v5.0.0-2.2.1: input must be validated against its expected structure, so what the schema does not allow is
+// refused rather than ignored.
 func (s *Scoping) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	aux := struct {
 		ProxyCount   *string   `xml:",attr"`
@@ -106,6 +109,9 @@ type IDPList struct {
 
 	// GetComplete is where the complete list can be retrieved from, when IDPEntries is not all of it. The
 	// identity provider never retrieves it.
+	//
+	// ASVS v5.0.0-1.3.6: untrusted data must not choose what the server requests, so the URL is only read and nothing
+	// is ever retrieved from it.
 	GetComplete string `xml:"urn:oasis:names:tc:SAML:2.0:protocol GetComplete,omitempty"`
 }
 
@@ -125,6 +131,9 @@ func (l *IDPList) Element() *etree.Element {
 
 // UnmarshalXML implements [xml.Unmarshaler]. It returns an error for an element that the schema doesn't allow: no
 // IDPEntry, one without a ProviderID, or more than one GetComplete.
+//
+// ASVS v5.0.0-2.2.1: input must be validated against its expected structure, so what the schema does not allow is
+// refused rather than ignored.
 func (l *IDPList) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	aux := struct {
 		IDPEntries []struct {
@@ -222,6 +231,9 @@ func (e *IDPEntry) Element() *etree.Element {
 // parseNonNegativeInteger returns the value of an xs:nonNegativeInteger: decimal digits, which a plus sign may
 // precede. The type has no largest value, so one that is too large for an int is the largest int. The error is
 // worded to follow the name of what was parsed.
+//
+// ASVS v5.0.0-1.4.2: range checks must prevent an integer overflow, so a number that does not fit is read as the
+// largest one that does.
 func parseNonNegativeInteger(s string) (int, error) {
 	digits := strings.TrimPrefix(strings.TrimSpace(s), "+")
 	if digits == "" || strings.ContainsFunc(digits, func(r rune) bool { return r < '0' || r > '9' }) {

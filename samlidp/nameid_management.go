@@ -192,6 +192,8 @@ func NewManageNameIDRequest(idp *Provider, r *http.Request) (*ManageNameIDReques
 // Respondable reports whether a failure of the request may be answered with a ManageNameIDResponse that says what
 // failed: on the front channel once ResponseEndpoint is set, and on the SOAP binding once the requester is
 // authenticated, as LogoutRequest.Respondable describes.
+//
+// ASVS v5.0.0-16.5.1: a sender that is not verified is not told why the request failed.
 func (req *ManageNameIDRequest) Respondable() bool {
 	if req.binding == saml.SOAPBinding {
 		return req.verifiedEl != nil
@@ -245,19 +247,26 @@ func (req *ManageNameIDRequest) header() *saml.RequestAbstractType {
 func (req *ManageNameIDRequest) Validate() error {
 	// This code runs before any authentication, and the cost of the XML parsing below is proportional to the
 	// size of the request.
+	//
+	// ASVS v5.0.0-15.2.2: what is parsed before the sender is authenticated is limited in size, so that it can't
+	// exhaust the server.
 	if err := samlcore.CheckAuthnRequestSize(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: a DTD, which entities would be declared in, is refused, and so is XML that the
+	// parsers used below would not read alike.
 	if err := xmlrv.Validate(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-9.2.2: a message of another type than the service is for is refused.
 	root, err := parseRequestRoot(req.RequestBuffer, "ManageNameIDRequest")
 	if err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-1.5.2: untrusted XML is only deserialized into a fixed type, which it can't choose.
 	//nolint:gosec // G709: the size is limited and the XML validated above, as for a LogoutRequest, into a fixed type.
 	if err = xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
@@ -267,6 +276,7 @@ func (req *ManageNameIDRequest) Validate() error {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
+	// ASVS v5.0.0-9.1.1: the requester is authenticated before the content of the request is acted on.
 	endpoint, err := req.verifyRequester(root)
 	if err != nil {
 		return statusErrorOr(err, saml.ErrInvalidSignature)
@@ -287,6 +297,7 @@ func (req *ManageNameIDRequest) Validate() error {
 
 	req.Request.NameID, req.NameIDEncrypted, req.Unidentified = subject.NameID, subject.Encrypted, subject.Unidentified
 
+	// ASVS v5.0.0-6.8.3: a request is only accepted once while it is valid, as its ID is consumed.
 	return checkRequestHeaderReplay(req.header(), req.IDP, req.HTTPRequest, replayKindManageNameIDRequest)
 }
 
@@ -333,6 +344,8 @@ func (req *ManageNameIDRequest) verifyRequester(root *etree.Element) (string, er
 func (req *ManageNameIDRequest) useVerifiedRequest() error {
 	serviceProviderID := req.Request.Issuer.Value
 
+	// ASVS v5.0.0-9.1.1: only the content that the signature covers is used, so what was read before it was verified is
+	// replaced.
 	req.Request = saml.ManageNameIDRequest{}
 	if err := samlcore.UnmarshalElement(req.verifiedEl, &req.Request); err != nil {
 		return err
@@ -375,6 +388,7 @@ func (req *ManageNameIDRequest) readNewID() error {
 		count[i] = len(els)
 	}
 
+	// ASVS v5.0.0-2.2.3: a request must ask for one change only, so that two can't contradict each other.
 	if count[0]+count[1]+count[2] != 1 {
 		return denied(errors.New("request does not have exactly one of a NewID, a NewEncryptedID and a Terminate"))
 	}
@@ -396,6 +410,7 @@ func (req *ManageNameIDRequest) readNewID() error {
 		req.Request.NewID = newID
 	}
 
+	// ASVS v5.0.0-2.2.1: the identifier that a service provider registers is limited in length.
 	if req.Request.NewID == "" || utf8.RuneCountInString(req.Request.NewID) > maxSPProvidedIDLength {
 		return denied(fmt.Errorf("the NewID is empty or longer than %d characters", maxSPProvidedIDLength))
 	}
@@ -411,6 +426,8 @@ func (req *ManageNameIDRequest) decryptNewID() (string, error) {
 		return "", err
 	}
 
+	// ASVS v5.0.0-11.3.3, v5.0.0-11.2.5: only authenticated encryption is accepted here, as the answer tells whether
+	// the identifier was decrypted, which would be a padding oracle with CBC.
 	if !samlcore.IsAuthenticatedEncryption(encryptedEl) {
 		return "", errors.New("it is not encrypted with a block cipher in GCM mode")
 	}
@@ -531,6 +548,7 @@ func (idp *Provider) serveManageNameID(w http.ResponseWriter, r *http.Request) {
 // reports it as the event of the operation. On the front channel a request that is not Respondable gets an HTTP
 // error, and any other a ManageNameIDResponse with success or with the status of the error.
 func (req *ManageNameIDRequest) answer(w http.ResponseWriter, err error) {
+	// ASVS v5.0.0-16.3.3: each request is reported to the Observer with its outcome and who asked.
 	idp, state := req.IDP, req.state()
 
 	if err != nil && req.binding != saml.SOAPBinding && !state.Respondable {
@@ -586,6 +604,7 @@ func (idp *Provider) serveSOAPManageNameID(w http.ResponseWriter, r *http.Reques
 
 	var err error
 
+	// ASVS v5.0.0-9.2.2: a message of another type than the service is for is refused.
 	if soap.Message.Tag != "ManageNameIDRequest" || soap.Message.NamespaceURI() != xmlutil.SAMLProtocolNS {
 		// MakeResponse answers it only if the ID is valid.
 		req.Request.ID = soap.Message.SelectAttrValue("ID", "")
@@ -609,6 +628,9 @@ func (idp *Provider) manageNameID(r *http.Request, req *ManageNameIDRequest) err
 	// and must never be given the stand-in for an identifier that couldn't be decrypted or isn't one of the
 	// requester's. SAMLCore §3.6.3: an identifier that isn't recognized MUST be answered with an error status,
 	// and this is the status of every such identifier, so the answer doesn't tell them apart (errata E93).
+	//
+	// ASVS v5.0.0-11.2.5, v5.0.0-8.2.2: an identifier that could not be decrypted, or is not one of the requester,
+	// changes nothing and is answered like one that is not known.
 	if req.Unidentified {
 		return saml.ErrUnknownPrincipal.WithDebug("the principal of the request is not identified")
 	}

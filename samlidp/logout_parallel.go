@@ -168,6 +168,8 @@ func (idp *Provider) startParallelLogout(w http.ResponseWriter, r *http.Request,
 	}
 
 	// The page carries signed requests that name the user, as the sequential responses do.
+	//
+	// ASVS v5.0.0-14.3.2: the page has signed requests that name the user, so it must not be cached.
 	samlcore.SetNoCacheHeaders(w)
 
 	handler.WriteParallelLogout(samlcore.RequestContext(r), w, r, &ParallelLogout{
@@ -190,6 +192,9 @@ func (idp *Provider) parallelLogoutRequest(r *http.Request, state *LogoutState, 
 	}
 
 	switch endpoint.Binding {
+	// DEFAULT MISS ASVS v5.0.0-14.2.1: sensitive data should not be in a URL, but the HTTP-Redirect binding has the
+	// NameID and the session indexes in the query. ElementEncryptionPolicy can have the NameID encrypted, which it
+	// isn't by default.
 	case saml.HTTPRedirectBinding:
 		u, err := samlcore.RedirectURLWithContext(endpoint.Location, "SAMLRequest", request.Element(), state.ID, signingContext)
 		if err != nil {
@@ -235,6 +240,9 @@ func (idp *Provider) failLogoutParticipant(r *http.Request, state *LogoutState, 
 // this answer. Each conflict follows a save by another request, the answer of another participant or the one of
 // FinishParallelLogout, so there are no more conflicts than participants. The participant is reported to the
 // Observer once its outcome is saved.
+//
+// ASVS v5.0.0-15.4.3: a save that conflicts is tried again no more often than there are participants, so no request
+// retries endlessly.
 func (idp *Provider) serveParallelLogoutResponse(w http.ResponseWriter, r *http.Request, provider LogoutStateProvider, state *LogoutState, resp *LogoutResponse, validateErr error) {
 	refuse := func(err *saml.StatusError) {
 		idp.observe(r, state.requestState().Event(saml.EventLogoutPropagation, err))
@@ -294,6 +302,7 @@ func (idp *Provider) serveParallelLogoutResponse(w http.ResponseWriter, r *http.
 
 // writeParallelLogoutFrame writes frame with the ParallelLogoutHandler, or, if there is none any more, an empty page.
 func (idp *Provider) writeParallelLogoutFrame(w http.ResponseWriter, r *http.Request, frame *ParallelLogoutFrame) {
+	// ASVS v5.0.0-14.3.2: the outcome of the logout of a user must not be cached.
 	samlcore.SetNoCacheHeaders(w)
 
 	if handler := idp.Config.GetParallelLogoutHandler(samlcore.RequestContext(r)); handler != nil {
@@ -302,7 +311,11 @@ func (idp *Provider) writeParallelLogoutFrame(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ASVS v5.0.0-4.1.1: the Content-Type is that of the content, with its charset.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// MISS ASVS v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6: every response should have the
+	// HSTS, Content-Security-Policy with frame-ancestors, nosniff and Referrer-Policy headers. The empty page has none
+	// of them, so the application has to add them.
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -363,6 +376,8 @@ func (idp *Provider) finishParallelLogout(w http.ResponseWriter, r *http.Request
 	}
 
 	switch {
+	// ASVS v5.0.0-2.3.1: a logout is only finished once, while it has not expired, and if it was started as a parallel
+	// one.
 	case state.Finished:
 		return fmt.Errorf("the logout was finished already: %w", os.ErrNotExist)
 	case !idp.now(samlcore.RequestContext(r)).Before(state.ExpireTime):

@@ -16,6 +16,9 @@ import (
 // AttributeQueryResult is the answer of an attribute authority to an AttributeQuery. It describes the principal that
 // the query named, and says nothing of whether they are present or logged in, so it must never be used to start a
 // session.
+//
+// ASVS v5.0.0-9.2.2: an assertion that wasn't presented by a user isn't returned as a VerifiedAssertion, so it can't be
+// used to log one in.
 type AttributeQueryResult struct {
 	// Assertions are those of the answer, decrypted. There is none if the attribute authority had nothing to state
 	// about the principal, which it may not tell apart from a principal that it doesn't know (SAMLCore §3.3.4). Their

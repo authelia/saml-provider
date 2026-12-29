@@ -52,6 +52,11 @@ func (s JWTTrackedRequestCodec) Encode(value TrackedRequest) (string, error) {
 }
 
 // Decode returns a Tracked request from an encoded string.
+//
+// ASVS v5.0.0-9.1.1, v5.0.0-9.2.1, v5.0.0-9.2.3: the signature, the validity period and the audience of the token are
+// verified before it is used.
+//
+// ASVS v5.0.0-9.2.2: a session token isn't accepted as one of a tracked request.
 func (s JWTTrackedRequestCodec) Decode(signed string) (*TrackedRequest, error) {
 	claims := JWTTrackedRequestClaims{}
 

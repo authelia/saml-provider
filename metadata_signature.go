@@ -29,6 +29,12 @@ type MetadataVerifier struct {
 	// used, as SAMLMetaIOP §2.5.1 treats a certificate as a container for a key, so the metadata may hold another
 	// certificate for the same key. One that is expired or not yet valid verifies nothing, and there is no setting
 	// to ignore that: unlike a key in metadata, nothing else bounds how long a key given here is trusted.
+	//
+	// ASVS v5.0.0-9.1.3: keys that signed data is validated with must come from trusted sources that were configured.
+	// Only these are used, and never one that the metadata names.
+	//
+	// MISS ASVS v5.0.0-11.2.3: every primitive must have at least 128 bits of security, but no minimum size of these
+	// keys is enforced, so an RSA key of 1024 or 2048 bits is accepted.
 	Certificates []*x509.Certificate
 
 	// MaxValidity, when it isn't zero, refuses metadata which has no validUntil, or whose validUntil is further
@@ -53,6 +59,12 @@ type MetadataVerifier struct {
 	// with, and of the digest algorithms the Reference of the signature may name. They are the samlidp.Provider fields
 	// of the same names: empty means every supported algorithm but those of SHA-1, an algorithm that is not supported
 	// is an error, and metadata signed with one that isn't listed is refused.
+	//
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved algorithms may verify a signature, and RSASSA-PKCS1-v1_5 is
+	// disallowed but accepted by default. List only the methods of ECDSA in SignatureMethods.
+	//
+	// ASVS v5.0.0-11.4.3: the hash of a signature must resist collisions with at least 256 bits, so SHA-1 is refused
+	// unless it is listed.
 	SignatureMethods []string
 	DigestMethods    []string
 
@@ -70,6 +82,8 @@ type MetadataVerifier struct {
 // single reference, to that ID. Signatures on elements within the root are ignored, as the one on the root covers
 // them. Metadata whose validUntil has passed is refused.
 func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
+	// ASVS v5.0.0-16.5.3: a failure must not open the control, so without a certificate the metadata is refused rather
+	// than not verified.
 	if len(v.Certificates) == 0 {
 		return nil, errors.New("no certificates to verify the metadata with")
 	}
@@ -83,6 +97,8 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 	now := timeutil.Now(v.Clock)
 	policy.Clock = FixedClock(now)
 
+	// ASVS v5.0.0-1.5.1, v5.0.0-1.5.3: an XML parser must be restrictive, and parsers of the same data must agree on
+	// it. A DTD is refused, so there are no entities to resolve, and so is a token that does not survive a round trip.
 	if err := xmlrv.Validate(data); err != nil {
 		return nil, err
 	}
@@ -110,6 +126,8 @@ func (v *MetadataVerifier) Verify(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-1.5.3: parsers of the same data must read it consistently, so only the element that the signature
+	// covers is returned to be parsed again.
 	out := etreeutils.NewDocumentWithRoot(verified)
 
 	return out.WriteToBytes()

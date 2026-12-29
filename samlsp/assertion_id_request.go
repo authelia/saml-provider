@@ -20,6 +20,9 @@ import (
 // AssertionIDRequestResult is the answer of the identity provider to an AssertionIDRequest: the assertions that it
 // returned by their IDs (SAMLCore §3.3.1). Nobody presented them, so they say nothing of whether their principal is
 // present now, and must never be used to start a session.
+//
+// ASVS v5.0.0-9.2.2: an assertion that wasn't presented by a user isn't returned as a VerifiedAssertion, so it can't be
+// used to log one in.
 type AssertionIDRequestResult struct {
 	// Assertions are those of the answer, decrypted, in its order. An ID that the identity provider doesn't know, or
 	// doesn't return to this service provider, has none (SAMLCore §3.3.4). Their SubjectConfirmations are left out, as
@@ -72,6 +75,7 @@ func (sp *Provider) MakeAssertionIDRequest(ctx context.Context, ids ...string) (
 	refs := make([]saml.AssertionIDRef, 0, len(ids))
 
 	for _, id := range ids {
+		// ASVS v5.0.0-2.2.1: the ID is checked against the structure that the schema gives it.
 		if !xmlutil.IsNCName(id) {
 			return nil, fmt.Errorf("cannot make an AssertionIDRequest: the assertion ID %q is not an NCName", id)
 		}
@@ -150,6 +154,7 @@ func (sp *Provider) ParseXMLAssertionIDRequestResponse(ctx context.Context, soap
 
 	// SAMLCore §3.3.4 allows the assertions that the request references, and no other.
 	for i := range assertions {
+		// ASVS v5.0.0-9.2.2: only the assertions that were asked for are accepted.
 		if _, found := slices.BinarySearch(requested, assertions[i].ID); !found {
 			return nil, responseFailure(saml.ErrInvalidResponse, fmt.Errorf("the assertion %q was not requested", samlcore.UntrustedValue(assertions[i].ID)))
 		}
@@ -172,6 +177,8 @@ func (sp *Provider) ParseXMLAssertionIDRequestResponse(ctx context.Context, soap
 
 // validateRequestedAssertion checks that the identity provider issued the assertion, and that it is valid now and for
 // this service provider.
+//
+// ASVS v5.0.0-9.2.1, v5.0.0-9.2.3: the assertion must be valid now and be for this service provider.
 func (sp *Provider) validateRequestedAssertion(ctx context.Context, assertion *saml.Assertion, now time.Time) error {
 	if err := checkAnswerVersion("assertion", assertion.Version); err != nil {
 		return err

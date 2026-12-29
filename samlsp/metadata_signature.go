@@ -18,6 +18,7 @@ import (
 // It returns an error if the keys for encryption are not valid, see CheckEncryptionKeys, as an identity provider might
 // send assertions in plaintext if it were given metadata without one.
 func (sp *Provider) SignedMetadata(ctx context.Context) ([]byte, error) {
+	// ASVS v5.0.0-16.5.3: keys that aren't valid are an error, and not a reason to have assertions sent in plaintext.
 	if err := sp.CheckEncryptionKeys(ctx); err != nil {
 		return nil, err
 	}

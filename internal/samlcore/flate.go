@@ -12,6 +12,9 @@ import (
 
 // NewSaferFlateReader returns what inflates r and fails once what is inflated is larger than a message may be, so that
 // a small message can't be inflated into one that uses the memory up.
+//
+// ASVS v5.0.0-15.2.2: functionality that costs much has to be protected against overuse, so what is inflated is
+// bounded.
 func NewSaferFlateReader(r io.Reader) io.ReadCloser {
 	return &saferFlateReader{r: flate.NewReader(r)}
 }

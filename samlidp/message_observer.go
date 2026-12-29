@@ -35,6 +35,9 @@ func (idp *Provider) traceReceived(r *http.Request, binding string, message []by
 // traceSent shows the MessageObserver, if there is one, the message el that is sent to the service provider on the
 // binding during r, and the assertion that assertion returns if it is not nil. Nothing is serialized unless there is
 // an observer, and el is not changed.
+//
+// ASVS v5.0.0-16.2.5: sensitive data must only be logged as its protection level allows; nothing is serialized unless
+// there is a MessageObserver.
 func (idp *Provider) traceSent(r *http.Request, binding, serviceProvider string, el *etree.Element, assertion func() []byte) {
 	ctx := samlcore.RequestContext(r)
 
@@ -133,6 +136,8 @@ func plaintextAssertion(assertion *saml.Assertion) []byte {
 // further than that, and returns what it has read when the message is not XML.
 func messageHeader(message []byte) (name, id, inResponseTo, issuer string) {
 	//nolint:gosec // G709: only what is logged is read, no further than the Issuer, of a message the binding size limited.
+	//
+	// ASVS v5.0.0-1.5.1: an XML parser must not resolve external entities; encoding/xml has no support for them.
 	decoder := xml.NewDecoder(bytes.NewReader(message))
 
 	for depth := 0; ; {

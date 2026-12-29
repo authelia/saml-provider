@@ -53,6 +53,9 @@ type ServiceProviderReplayStore interface {
 
 // replayStore returns the ReplayStore of the identity provider, or one that fails if the Store has none, so that every
 // message is refused rather than accepted without the check.
+//
+// ASVS v5.0.0-16.5.3: an error must not fail open. Without a store every message is refused, rather than accepted
+// unchecked.
 func (idp *Provider) replayStore(ctx context.Context) saml.ReplayStore {
 	switch store := idp.Store.GetReplayStore(ctx).(type) {
 	case nil:
@@ -82,12 +85,18 @@ func (idp *Provider) replayStore(ctx context.Context) saml.ReplayStore {
 // ErrServerError, which is Responder, as the message is refused although nothing is known to be wrong with it.
 //
 // A ServiceProviderReplayStore limits how many IDs it records for one issuer.
+//
+// ASVS v5.0.0-6.8.3, v5.0.0-15.4.2: a message must be accepted only once, and the check and its effect be one
+// operation. The ID is looked up and recorded by a single Consume, and kept until the message has expired.
 func (idp *Provider) checkReplay(ctx context.Context, kind, issuer, id string, expires time.Time) error {
 	return samlcore.ConsumeMessage(ctx, idp.serviceProviderReplayStore(ctx, issuer), idp.Config.GetClock(ctx), idp.clockSkew(ctx), kind, idp.entityID(ctx), issuer, id, expires)
 }
 
 // serviceProviderReplayStore returns the ReplayStore of the identity provider, which records every key for the service
 // provider with the entity ID if it is a ServiceProviderReplayStore.
+//
+// ASVS v5.0.0-2.4.1: excessive calls must not exhaust a quota. A store can limit the IDs of one service provider, as
+// the default does, so that it can't fill the store for all others.
 func (idp *Provider) serviceProviderReplayStore(ctx context.Context, entityID string) saml.ReplayStore {
 	store := idp.replayStore(ctx)
 
@@ -112,6 +121,9 @@ func (s serviceProviderReplayStore) Consume(ctx context.Context, key string, exp
 // checkPrincipalReplay is checkReplay for an AuthnRequest that is answered for the principal, which is that of
 // replayPrincipal, or empty if it isn't known. A PrincipalReplayStore limits how many IDs it records for one. It isn't
 // recorded for the issuer: the request need not be signed, so that a user could use up what the service provider has.
+//
+// ASVS v5.0.0-2.4.1: excessive calls must not exhaust a quota. A store can limit the IDs of one principal, as the
+// default does, so that a user can't fill the store for all others.
 func (idp *Provider) checkPrincipalReplay(ctx context.Context, principal, kind, issuer, id string, expires time.Time) error {
 	store := idp.replayStore(ctx)
 
@@ -136,6 +148,9 @@ func (s principalReplayStore) Consume(ctx context.Context, key string, expires t
 // replayPrincipal returns what a PrincipalReplayStore knows the principal of session by, or an empty string if the
 // session doesn't identify one. It is taken from what stays the same for a user who logs in again, as far as the
 // session has it, so that another session is not another allowance.
+//
+// ASVS v5.0.0-14.2.6: no more sensitive data than is needed may be exposed, so the store is given a SHA-256 digest of
+// the identifier.
 func (idp *Provider) replayPrincipal(ctx context.Context, session *saml.Session) string {
 	if session == nil {
 		return ""
@@ -173,6 +188,9 @@ func (idp *Provider) replayPrincipal(ctx context.Context, session *saml.Session)
 // It must only be called after Validate has returned nil. The error is a StatusError: ErrReplayed for a replay,
 // which is Requester with RequestDenied, and ErrServerError if the store failed, which is Responder, in which
 // case the request must not be answered with an assertion either.
+//
+// ASVS v5.0.0-6.8.3: a message must be accepted only once. A request is used up when it is answered for a session, and
+// an error means that it must not be answered with an assertion.
 func (req *AuthnRequest) CheckReplay() error {
 	if req.Request.Issuer == nil {
 		return errors.New("the request has no issuer: call Validate first")
@@ -188,6 +206,9 @@ func (req *AuthnRequest) CheckReplay() error {
 // Validate, so the request is verified and its response endpoint resolved. The ID is recorded until the request
 // would be refused for its age, which is MaxClockSkew after the sooner of its NotOnOrAfter and MaxIssueDelay after
 // its IssueInstant, and MaxClockSkew longer.
+//
+// ASVS v5.0.0-6.8.3: a message must be accepted only once. The ID of a LogoutRequest is recorded until the request has
+// expired.
 func (req *LogoutRequest) checkReplay() error {
 	expires := req.Request.IssueInstant.Add(req.IDP.maxIssueDelay(samlcore.RequestContext(req.HTTPRequest)))
 	if notOnOrAfter := req.Request.NotOnOrAfter; notOnOrAfter != nil && notOnOrAfter.Before(expires) {

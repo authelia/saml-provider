@@ -50,6 +50,9 @@ type ECDHES struct {
 }
 
 // ECDH_ES returns an ECDHES with AES-128-GCM, AES Key Wrap with a 256-bit key, and ConcatKDF with SHA-256.
+//
+// DEFAULT MISS ASVS v5.0.0-11.3.2: only approved ciphers are to be used, and AES-128 is legacy. Set BlockCipher to
+// AES256GCM.
 func ECDH_ES() ECDHES {
 	return ECDHES{BlockCipher: AES128GCM, KeyWrap: AES256KW, DigestMethod: SHA256}
 }
@@ -128,6 +131,8 @@ func (e ECDHES) Encrypt(recipient any, plaintext []byte, nonce []byte) (*etree.E
 		return nil, ErrAlgorithmNotImplemented(digest.Algorithm())
 	}
 
+	// ASVS v5.0.0-11.6.2: an approved key exchange has to be used with secure parameters. It is ECDH with a new key
+	// pair for each message.
 	ephemeral, err := curve.ecdh.GenerateKey(RandReader)
 	if err != nil {
 		return nil, err
@@ -273,6 +278,9 @@ func decodeKDFParam(name, value string) ([]byte, error) {
 
 // concatKDF returns keyLen bytes of keying material derived from the shared secret by the single-step key
 // derivation function of SP 800-56A §5.8.1 with hash.
+//
+// MISS ASVS v5.0.0-11.2.1: industry-validated implementations are to be used for cryptographic operations. The hash is
+// that of the standard library, but the derivation around it is implemented here, as the library has no ConcatKDF.
 func concatKDF(hash crypto.Hash, shared, otherInfo []byte, keyLen int) ([]byte, error) {
 	if !hash.Available() {
 		return nil, ErrAlgorithmNotImplemented(hash.String())
@@ -441,6 +449,9 @@ func readConcatKDFParams(paramsEl *etree.Element) (params concatKDFParams, hash 
 
 // readECKeyValue returns the public key of a dsig11:ECKeyValue, which must be a point on curve, named by its
 // NamedCurve. Explicit curve parameters are not supported.
+//
+// ASVS v5.0.0-11.6.2: a key exchange must not be open to attacks on its parameters, so only a named curve that is that
+// of the private key is accepted, and the point has to be on it.
 func readECKeyValue(keyValueEl *etree.Element, curve ecdh.Curve) (*ecdh.PublicKey, error) {
 	if keyValueEl == nil {
 		return nil, ErrCannotFindRequiredElement("KeyValue/ECKeyValue")

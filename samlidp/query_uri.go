@@ -33,6 +33,8 @@ type URIRequesterAuthenticator interface {
 // assertionURIEnabled reports whether the identity provider serves the SAML URI binding: it has an
 // AssertionURIURL, an AssertionStore to find the assertions in, and a URIRequesterAuthenticator to learn whom
 // to give them to.
+//
+// ASVS v5.0.0-8.2.1: the service is not there unless something authenticates who asks.
 func (idp *Provider) assertionURIEnabled(ctx context.Context) bool {
 	return samlcore.UrlString(idp.Config.GetAssertionURIURL(ctx)) != "" && idp.Store.GetAssertionStore(ctx) != nil && idp.Config.GetURIRequesterAuthenticator(ctx) != nil
 }
@@ -63,6 +65,7 @@ func (idp *Provider) ServeAssertionURI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (idp *Provider) serveAssertionURI(w http.ResponseWriter, r *http.Request) {
+	// ASVS v5.0.0-14.3.2: an assertion, which has the attributes of a user, must not be cached.
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Pragma", "no-cache")
 
@@ -87,6 +90,7 @@ func (idp *Provider) serveAssertionURI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
+		// ASVS v5.0.0-16.3.3: a request that is refused is reported to the Observer with the reason.
 		idp.observe(r, state.Event(saml.EventAssertionURI, err))
 
 		if code == http.StatusMethodNotAllowed {
@@ -100,6 +104,9 @@ func (idp *Provider) serveAssertionURI(w http.ResponseWriter, r *http.Request) {
 
 	idp.traceSent(r, saml.URIBinding, state.ServiceProvider, assertion, nil)
 
+	// MISS ASVS v5.0.0-4.1.1, v5.0.0-3.4.1, v5.0.0-3.4.3, v5.0.0-3.4.4, v5.0.0-3.4.5, v5.0.0-3.4.6: the Content-Type of
+	// XML should have a charset, and every response the HSTS, Content-Security-Policy with frame-ancestors, nosniff and
+	// Referrer-Policy headers. The answer has none of these, so the application has to add the headers.
 	w.Header().Set("Content-Type", assertionURIContentType)
 	w.WriteHeader(http.StatusOK)
 
@@ -115,6 +122,7 @@ func (idp *Provider) serveAssertionURI(w http.ResponseWriter, r *http.Request) {
 // assertionURI returns the assertion that a request on the SAML URI binding asks for, or the HTTP status to
 // answer with and the error to report. state is filled in with the service provider once it is known.
 func (idp *Provider) assertionURI(r *http.Request, state *samlcore.RequestState) (*etree.Element, int, error) {
+	// ASVS v5.0.0-4.1.4: only GET, the method of the binding, is accepted.
 	if r.Method != http.MethodGet {
 		return nil, http.StatusMethodNotAllowed, saml.ErrInvalidRequest.WithDebugf("the method is %s, not GET", r.Method)
 	}
@@ -129,6 +137,7 @@ func (idp *Provider) assertionURI(r *http.Request, state *samlcore.RequestState)
 	switch {
 	case err != nil:
 		return nil, http.StatusInternalServerError, saml.ErrServerError.WithDebugf("failed to authenticate the requester: %s", err).WithWrap(err)
+	// ASVS v5.0.0-8.2.1: a requester that is not authenticated is refused.
 	case entityID == "":
 		return nil, http.StatusForbidden, saml.ErrRequestDenied.WithDebug("the requester is not authenticated")
 	}
@@ -155,12 +164,17 @@ func (idp *Provider) assertionURI(r *http.Request, state *samlcore.RequestState)
 
 	// An assertion issued to another service provider is answered as an unknown one, so that the answer
 	// doesn't tell a requester which IDs there are.
+	//
+	// ASVS v5.0.0-8.2.2: an assertion is only returned to the service provider that it was issued to, and to any other
+	// it is unknown.
 	if !stored.isFor(metadata.EntityID, id) {
 		return nil, http.StatusNotFound, saml.ErrRequestDenied.WithDebug("the assertion is unknown, or was not issued to the requester")
 	}
 
 	// The URI binding has no EncryptedAssertion, and an assertion that was sent encrypted is never sent in
 	// plaintext, whatever the IssuancePolicy now gives.
+	//
+	// ASVS v5.0.0-16.5.3: an assertion that was kept from intermediaries is refused rather than sent in plaintext.
 	if stored.Encrypted {
 		return nil, http.StatusForbidden, saml.ErrRequestDenied.WithDebug("the assertion was sent encrypted, which the URI binding can't carry")
 	}
@@ -190,6 +204,8 @@ func (idp *Provider) assertionURI(r *http.Request, state *samlcore.RequestState)
 
 // assertionURIID returns the ID that a request on the SAML URI binding asks for, which is the only query
 // parameter and has a single value (SAMLBind §3.7.5.1). The value is an xs:NCName, whose whitespace collapses.
+//
+// ASVS v5.0.0-15.3.7, v5.0.0-2.2.1: a query with a second ID, or with any other parameter, is refused.
 func assertionURIID(r *http.Request) (string, error) {
 	query := r.URL.Query()
 

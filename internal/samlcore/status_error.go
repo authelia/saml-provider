@@ -17,6 +17,8 @@ import (
 )
 
 // UntrustedValue returns s, cut to maxUntrustedValueLength bytes with the length that it had if it is longer.
+//
+// ASVS v5.0.0-1.3.3: untrusted input has to be trimmed if it is too long for where it goes, here a log.
 func UntrustedValue(s string) string {
 	if len(s) > MaxUntrustedValueLength {
 		return fmt.Sprintf("%s... (%d bytes)", strings.ToValidUTF8(s[:MaxUntrustedValueLength], ""), len(s))
@@ -62,6 +64,9 @@ func VersionError(version string) error {
 // ErrorStatusCodes returns the Status that reports e to a party that is not authenticated, which must be told no more than
 // the status codes. They are those of e, or Responder alone if its top-level code is not one that an error may have
 // (SAMLCore §3.2.2.2), and a second-level code that is not an absolute URI is left out.
+//
+// ASVS v5.0.0-16.5.1: an error must not expose internal data, so a party that is not authenticated is only told generic
+// codes.
 func ErrorStatusCodes(e *saml.StatusError) saml.Status {
 	switch e.TopLevelField {
 	case saml.StatusRequester, saml.StatusResponder, saml.StatusVersionMismatch:
@@ -103,6 +108,8 @@ func ErrorStatus(e *saml.StatusError, exposeDebug bool) (saml.Status, []error) {
 		children = append(children, child.Copy())
 	}
 
+	// ASVS v5.0.0-13.4.2, v5.0.0-16.5.1: debugging information must not be exposed in production, so it is left out
+	// unless exposeDebug is set.
 	if exposeDebug && e.DebugField != "" {
 		children = append(children, newDebugStatusDetail(e.DebugField))
 	}

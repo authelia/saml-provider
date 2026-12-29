@@ -23,6 +23,9 @@ import (
 
 // truncate bounds a value that the sender of a message may have chosen, as the SDK does not by default. The result is valid
 // UTF-8, which the OTLP exporters require.
+//
+// ASVS v5.0.0-1.3.3: input that is too long, or has characters that its destination does not accept, must be sanitized
+// before it is passed on.
 func truncate(value string, length int) string {
 	if len(value) > length {
 		for length > 0 && !utf8.RuneStart(value[length]) {
@@ -37,6 +40,8 @@ func truncate(value string, length int) string {
 
 // metadataSource returns the source of metadata without the user information, query and fragment of a URL, which can have
 // credentials. The path of a file is left as it is.
+//
+// ASVS v5.0.0-16.2.5: credentials must not be logged, and a URL can have them in its user information and query.
 func metadataSource(source string) string {
 	location, err := url.Parse(source)
 	if err != nil || location.Host == "" {
@@ -53,6 +58,9 @@ func withoutCredentials(location *url.URL) string {
 
 // eventAttributes returns the attributes of what event says, other than its Kind, Outcome and Err. The Subject and the
 // SessionIndex are left out, as they identify the user.
+//
+// ASVS v5.0.0-14.2.3, v5.0.0-16.2.5: sensitive data must not be sent to those who do not need it, or be logged.
+// Telemetry is often sent elsewhere, and is not given what identifies the user.
 func eventAttributes(event *saml.Event) []attribute.KeyValue {
 	var attrs []attribute.KeyValue
 
@@ -126,6 +134,8 @@ func (i *Instrumentation) errorAttributes(err error) []attribute.KeyValue {
 		}
 	}
 
+	// ASVS v5.0.0-16.2.5: sensitive data may only be logged as its protection level allows. The debug message can hold
+	// personal data, and is left out unless WithErrorDebug is used.
 	if !i.errorDebug {
 		return attrs
 	}

@@ -49,6 +49,9 @@ func (idp *Provider) CurrentMetadata(ctx context.Context, metadata *saml.EntityD
 // didn't ask for it. The error of metadata that has expired also wraps ErrServiceProviderMetadataExpired, as invalid
 // metadata must not be used (SAMLMeta §4.3.2, errata E94). A caller that answers with ErrUnknownServiceProvider wraps
 // the error, so that the application can tell the two apart.
+//
+// ASVS v5.0.0-9.1.3: keys that validate a token must come from a trusted source for its issuer; only current metadata
+// whose entity ID is exactly the issuer is used.
 func (idp *Provider) serviceProvider(r *http.Request, serviceProviderID string) (*saml.EntityDescriptor, error) {
 	metadata, err := idp.registeredMetadata(samlcore.RequestContext(r), serviceProviderID)
 	if err != nil {
@@ -117,6 +120,9 @@ func ParseServiceProviderMetadata(data []byte) (*saml.EntityDescriptor, error) {
 // key descriptor has an unrecognized use, the metadata has expired at now, or the identity provider would refuse to
 // send a response to every HTTP-POST assertion consumer service that has not expired, as the service could then never
 // receive an assertion. See Config.AllowInsecureServiceProviderEndpoints.
+//
+// ASVS v5.0.0-2.2.1: input must be validated against the expected structure; metadata that is expired or has no usable
+// endpoint is refused.
 func (idp *Provider) CheckServiceProviderMetadata(ctx context.Context, metadata *saml.EntityDescriptor, now time.Time) error {
 	for _, descriptor := range metadata.SPSSODescriptors {
 		for _, keyDescriptor := range descriptor.KeyDescriptors {
@@ -146,6 +152,8 @@ func (idp *Provider) CheckServiceProviderMetadata(ctx context.Context, metadata 
 				continue
 			}
 
+			// ASVS v5.0.0-12.2.1: responses must only be sent over TLS; an http endpoint is refused, as
+			// AllowInsecureServiceProviderEndpoints describes.
 			if err := idp.CheckServiceProviderEndpoint(ctx, endpoint.Location); err != nil {
 				refused = err
 				continue

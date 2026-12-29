@@ -42,7 +42,9 @@ The packages of the module are:
   and the errors.
 
 The documentation of `samlidp` and of `samlsp` describes how to set up each role, every setting and the limitations of the
-role in detail, and has examples. That of `saml` lists the specifications that are cited.
+role in detail, and has examples. That of `saml` lists the specifications that are cited, and its
+section **OWASP ASVS** says which requirements of the OWASP Application Security Verification Standard are met, and what is
+left to an application.
 
 ## Observability
 
