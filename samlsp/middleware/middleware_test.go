@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -378,7 +377,7 @@ func TestMiddlewareCanParseResponse(t *testing.T) {
 	assert.Equal(t, []string{
 		"saml_KCosLjAyNDY4Ojw-QEJERkhKTE5QUlRWWFpcXmBiZGZoamxucHJ0dnh6=; Path=/saml2/acs; Domain=15661444.ngrok.io; Expires=Thu, 01 Jan 1970 00:00:01 GMT",
 		"ttt=" + test.expectedSessionCookie + "; " +
-			"Path=/; Domain=15661444.ngrok.io; Max-Age=7200; HttpOnly; Secure",
+			"Path=/; Max-Age=7200; HttpOnly; Secure",
 	},
 		resp.Header()["Set-Cookie"])
 }
@@ -447,43 +446,39 @@ func TestMiddlewareRedirectAfterLogin(t *testing.T) {
 	}
 }
 
-func TestMiddlewareDefaultCookieDomainIPv4(t *testing.T) {
-	test := NewMiddlewareTest(t)
-	ipv4Loopback := net.IP{127, 0, 0, 1}
+func TestDefaultSessionProviderCookieDomain(t *testing.T) {
+	testCases := []struct {
+		name       string
+		haveURL    string
+		haveDomain string
+		expected   string
+	}{
+		{name: "Host", haveURL: "https://app.example.com/"},
+		{name: "HostWithPort", haveURL: "https://app.example.com:8443/"},
+		{name: "IPv4", haveURL: "https://127.0.0.1:54321"},
+		{name: "IPv6", haveURL: "https://[::1]:54321"},
+		{name: "Shared", haveURL: "https://app.example.com/", haveDomain: "example.com", expected: "example.com"},
+	}
 
-	sp := DefaultSessionProvider(Options{
-		Clock: testClock{},
-		URL:   mustParseURL("https://" + net.JoinHostPort(ipv4Loopback.String(), "54321")),
-		Key:   test.JWTKey,
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := NewMiddlewareTest(t)
+			sp := DefaultSessionProvider(Options{Clock: testClock{}, URL: mustParseURL(tc.haveURL), Key: test.JWTKey, CookieDomain: tc.haveDomain})
 
-	req, _ := http.NewRequest("GET", "/", nil)
-	resp := httptest.NewRecorder()
-	assert.NoError(t, sp.CreateSession(resp, req, verified.NewAssertion(&saml.Assertion{})))
+			r := httptest.NewRequest(http.MethodGet, tc.haveURL, nil)
+			w := httptest.NewRecorder()
+			require.NoError(t, sp.CreateSession(w, r, verified.NewAssertion(&saml.Assertion{})))
+			require.Len(t, w.Result().Cookies(), 1)
+			assert.Equal(t, tc.expected, w.Result().Cookies()[0].Domain)
 
-	assert.True(t,
-		strings.Contains(resp.Header().Get("Set-Cookie"), "Domain=127.0.0.1;"),
-		"Cookie domain must not contain a port or the cookie cannot be set properly: %v", resp.Header().Get("Set-Cookie"))
-}
+			r.AddCookie(w.Result().Cookies()[0])
 
-func TestMiddlewareDefaultCookieDomainIPv6(t *testing.T) {
-	t.Skip("fails")
-
-	test := NewMiddlewareTest(t)
-
-	sp := DefaultSessionProvider(Options{
-		Clock: testClock{},
-		URL:   mustParseURL("https://" + net.JoinHostPort(net.IPv6loopback.String(), "54321")),
-		Key:   test.JWTKey,
-	})
-
-	req, _ := http.NewRequest("GET", "/", nil)
-	resp := httptest.NewRecorder()
-	assert.NoError(t, sp.CreateSession(resp, req, verified.NewAssertion(&saml.Assertion{})))
-
-	assert.True(t,
-		strings.Contains(resp.Header().Get("Set-Cookie"), "Domain=::1;"),
-		"Cookie domain must not contain a port or the cookie cannot be set properly: %v", resp.Header().Get("Set-Cookie"))
+			w = httptest.NewRecorder()
+			require.NoError(t, sp.DeleteSession(w, r))
+			require.Len(t, w.Result().Cookies(), 1)
+			assert.Equal(t, tc.expected, w.Result().Cookies()[0].Domain)
+		})
+	}
 }
 
 func TestMiddlewareRejectsInvalidRelayState(t *testing.T) {

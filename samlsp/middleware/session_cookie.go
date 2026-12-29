@@ -20,10 +20,18 @@ import (
 // CookieSessionProvider is an implementation of SessionProvider that stores
 // session tokens in an HTTP cookie.
 type CookieSessionProvider struct {
-	Name     string
-	Domain   string
+	Name string
+
+	// Domain is that of the cookie, which browsers send to every host in it. If it is empty, they send the cookie to the
+	// host that set it alone.
+	Domain string
+
 	HTTPOnly bool
-	Secure   bool
+
+	// Secure has browsers send the cookie over https alone. A request that was received over TLS has it set too, but one
+	// that a proxy received over TLS doesn't show it, so set it behind one.
+	Secure bool
+
 	SameSite http.SameSite
 	MaxAge   time.Duration
 	Path     string
@@ -102,7 +110,7 @@ func (c CookieSessionProvider) cookie(r *http.Request) *http.Cookie {
 		Name:     c.Name,
 		Domain:   domain,
 		HttpOnly: c.HTTPOnly,
-		Secure:   c.Secure || r.URL.Scheme == "https",
+		Secure:   c.Secure || r.TLS != nil || r.URL.Scheme == "https",
 		SameSite: c.SameSite,
 		Path:     path,
 	}
@@ -146,21 +154,27 @@ func (c CookieSessionProvider) GetSession(r *http.Request) (Session, error) {
 	return session, nil
 }
 
-// decodeSession returns the session in the cookie of r, whether or not a logout ended it.
+// decodeSession returns the session in the cookie of r, whether or not a logout ended it. A browser also sends a cookie of
+// the same name with another domain or path, such as one from before Domain was changed, and may send it first, so one that
+// isn't accepted is passed over.
 func (c CookieSessionProvider) decodeSession(r *http.Request) (Session, error) {
-	cookie, err := r.Cookie(c.Name)
-	if err == http.ErrNoCookie {
+	cookies := r.CookiesNamed(c.Name)
+	if len(cookies) == 0 {
 		return nil, ErrNoSession
-	} else if err != nil {
-		return nil, err
 	}
 
-	session, err := c.Codec.Decode(cookie.Value)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNoSession, err)
+	var errs []error
+
+	for _, cookie := range cookies[:min(len(cookies), maxSessionCookies)] {
+		session, err := c.Codec.Decode(cookie.Value)
+		if err == nil {
+			return session, nil
+		}
+
+		errs = append(errs, err)
 	}
 
-	return session, nil
+	return nil, fmt.Errorf("%w: %w", ErrNoSession, errors.Join(errs...))
 }
 
 // EndSessions implements LogoutSessionProvider. It removes the cookie of r if request refers to its session, and records

@@ -41,6 +41,11 @@ type Options struct {
 	CookieName            string
 	RelayStateFunc        func(w http.ResponseWriter, r *http.Request) string
 
+	// CookieDomain shares the session cookie with every host of a domain, such as example.com for a URL at
+	// app.example.com. Whichever service runs on one of them receives the sessions of the users, and can use them. If it is
+	// empty, browsers send the cookie to the host of URL alone.
+	CookieDomain string
+
 	// MaxAuthnAge sets saml.ServiceProvider.MaxAuthnAge, how long ago the user may have authenticated at the identity
 	// provider. Zero means MaxIssueDelay when ForceAuthn is set, and otherwise no limit.
 	MaxAuthnAge time.Duration
@@ -241,7 +246,7 @@ func DefaultSessionProvider(opts Options) CookieSessionProvider {
 
 	return CookieSessionProvider{
 		Name:            cookieName,
-		Domain:          opts.URL.Host,
+		Domain:          opts.CookieDomain,
 		MaxAge:          defaultSessionMaxAge,
 		HTTPOnly:        true,
 		Secure:          opts.URL.Scheme == "https",
