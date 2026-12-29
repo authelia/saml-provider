@@ -1410,6 +1410,10 @@ func (sp *Provider) openAssertion(ctx context.Context, assertionEl *etree.Elemen
 		return nil, responseFailure(saml.ErrMalformedRequest, err)
 	}
 
+	if err := sp.checkConditions(ctx, &assertion, assertionEl); err != nil {
+		return nil, err
+	}
+
 	return &assertion, nil
 }
 
@@ -1706,7 +1710,8 @@ func (sp *Provider) validateConditions(ctx context.Context, assertion *saml.Asse
 			return responseFailure(saml.ErrResponseNotYetValid, errors.New("assertion Conditions is not yet valid"))
 		}
 
-		if sp.clockSkew(ctx).PastValidity(assertion.Conditions.NotOnOrAfter.Time, now) {
+		// SAMLCore §2.5.1.2: without a NotOnOrAfter the Conditions have no expiry.
+		if notOnOrAfter := assertion.Conditions.NotOnOrAfter; !notOnOrAfter.IsZero() && sp.clockSkew(ctx).PastValidity(notOnOrAfter.Time, now) {
 			return responseFailure(saml.ErrResponseExpired, errors.New("assertion Conditions is expired"))
 		}
 	}

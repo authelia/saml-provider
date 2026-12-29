@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/xml"
 	"errors"
 	"net/http/httptest"
 	"regexp"
@@ -83,6 +84,13 @@ const hostileMarker = "HOSTILE-MARKER"
 const interopMessageRequestID = "id-request"
 
 const loginRequestID = "id-request"
+
+// delegationCondition is a condition of SAML V2.0 Condition for Delegation Restriction §2.4.
+const delegationCondition = `<saml:Condition xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ` +
+	`xmlns:del="urn:oasis:names:tc:SAML:2.0:conditions:delegation" xsi:type="del:DelegationRestrictionType">` +
+	`<del:Delegate><saml:NameID>https://portal.example.com</saml:NameID></del:Delegate></saml:Condition>`
+
+var delegationType = xml.Name{Space: "urn:oasis:names:tc:SAML:2.0:conditions:delegation", Local: "DelegationRestrictionType"}
 
 const (
 	extensionsTestNamespace = "urn:example:extension"

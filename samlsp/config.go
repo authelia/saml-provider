@@ -157,6 +157,9 @@ type ResponseConfigProvider interface {
 	// GetValidateAudienceRestriction returns the ValidateAudienceRestriction, as Config describes.
 	GetValidateAudienceRestriction(ctx context.Context) func(assertion *saml.Assertion) error
 
+	// GetValidateCondition returns the ValidateCondition, as Config describes.
+	GetValidateCondition(ctx context.Context) func(ctx context.Context, condition ExtensionCondition) error
+
 	// GetValidateRequestID returns the ValidateRequestID, as Config describes.
 	GetValidateRequestID(ctx context.Context) func(response saml.Response, possibleRequestIDs []string) error
 
@@ -589,6 +592,15 @@ type Config struct {
 	// for an assertion. If nil, the default audience validation is used.
 	ValidateAudienceRestriction func(assertion *saml.Assertion) error
 
+	// ValidateCondition is given each condition of an assertion that SAML itself doesn't define, and returns nil only if
+	// it understands the condition and the condition holds. An assertion with a condition that is not understood MUST be
+	// rejected (SAMLCore §2.5.1.1), so if this is nil an assertion that has one is refused, and one that accepts every
+	// condition ignores restrictions that the identity provider put on the assertion.
+	//
+	// It is called once the signature is verified and before the rest of the assertion is validated, for a login and for
+	// the answer to a query, so that it returns nil doesn't mean that the assertion is accepted.
+	ValidateCondition func(ctx context.Context, condition ExtensionCondition) error
+
 	// ValidateRequestID allows you to override the default request ID validation.
 	// If nil, the default request ID validation is used, and the assertion must answer the same request as the response.
 	// What it returns is only about the response: the assertion must still answer one of possibleRequestIDs, or none if
@@ -792,6 +804,11 @@ func (c *Config) GetAuthnContextEnforcer(_ context.Context) saml.AuthnContextEnf
 // GetValidateAudienceRestriction implements ResponseConfigProvider.
 func (c *Config) GetValidateAudienceRestriction(_ context.Context) func(assertion *saml.Assertion) error {
 	return c.ValidateAudienceRestriction
+}
+
+// GetValidateCondition implements ResponseConfigProvider.
+func (c *Config) GetValidateCondition(_ context.Context) func(ctx context.Context, condition ExtensionCondition) error {
+	return c.ValidateCondition
 }
 
 // GetValidateRequestID implements ResponseConfigProvider.
