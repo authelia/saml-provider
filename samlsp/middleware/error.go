@@ -26,12 +26,15 @@ type ErrorFunction func(w http.ResponseWriter, r *http.Request, err error)
 // client or from the identity provider, which a [slog.Handler] escapes, so that it can't forge log lines. The
 // saml.StatusError that says why the response is refused is logged as the group that its LogValue returns, with each
 // of its text values limited in size as the others are.
+//
+// The Response of a samlsp.InvalidResponseError is not logged. It can hold an assertion that was not used, as when the
+// ReplayStore failed, and which whoever reads the log could then log in with until it expires, as well as what the
+// identity provider says about the user.
 func DefaultOnError(w http.ResponseWriter, r *http.Request, err error) {
 	var attrs []slog.Attr
 
 	if parseErr, ok := errors.AsType[*samlsp.InvalidResponseError](err); ok {
 		attrs = append(attrs,
-			slog.String("response", logValue(parseErr.Response)),
 			slog.Time("now", parseErr.Now),
 			slog.String("error", logValue(fmt.Sprint(parseErr.PrivateErr))))
 	} else {

@@ -660,9 +660,15 @@ type AssertionAttribute struct {
 // TopLevelField or SecondLevelField is taken for what the identity provider answered. None of it is for the user agent:
 // the reason that a message was refused helps whoever is trying to have a forged one accepted.
 type InvalidResponseError struct {
+	// PrivateErr is why the response is refused.
 	PrivateErr error
-	Response   string
-	Now        time.Time
+
+	// Response is the message that was received, if it could be read. It must be kept as secret as a password, and not
+	// be logged: an assertion in it may not have been used yet, and then still be accepted until it expires.
+	Response string
+
+	// Now is when the response was validated.
+	Now time.Time
 }
 
 // Unwrap returns PrivateErr, for [errors.Is] and [errors.As]. Error still discloses nothing of it.

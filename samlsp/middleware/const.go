@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// maxLoggedValueSize limits how much of a value from a client is logged. A response can otherwise be
+// maxLoggedValueSize limits how much of a value from a client is logged. An error can otherwise be
 // logged at up to the size of the largest request the server accepts.
 const maxLoggedValueSize = 4096
 
