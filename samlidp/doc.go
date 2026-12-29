@@ -85,7 +85,7 @@
 //     curve needs ECDSA-SHA256 first in its SignatureMethods), AES-128-GCM, RSA-OAEP-MGF1P with SHA-1. An SP gets
 //     another algorithm only if its metadata lists it first or [IssuancePolicy] names it.
 //   - SDP-IDP02 to SDP-IDP08 (enforced): An http endpoint needs AllowInsecureServiceProviderEndpoints; ForceAuthn needs
-//     a [ForceAuthnSessionProvider].
+//     a [ForceAuthnSessionProvider], and a session that is not older than the request.
 //   - SDP-IDP09, SDP-IDP10 (default): IssuancePolicy may sign only the assertion for an SP.
 //   - SDP-IDP11 encrypted assertion (default): Encrypted whenever the SP has an encryption key, and sent in plaintext
 //     to one that has none unless IssuancePolicy sets [saml.RequireAssertionEncryption], which refuses it.
@@ -562,7 +562,9 @@
 // A [SessionProvider] must also implement [ForceAuthnSessionProvider] or [PassiveSessionProvider] to serve these
 // requests. Otherwise they receive an AuthnFailed or NoPassive status. A provider that authenticates with a login form
 // resumes the request with [AuthnRequest.ResumeFormValues], and can only answer NoPassive to a request that sets both,
-// as it can't authenticate without the form.
+// as it can't authenticate without the form. The CreateTime of a session for a request with ForceAuthn must not be before
+// the IssueInstant of the request, allowing for MaxClockSkew: the user was then not authenticated for it (SAML2Int
+// SDP-IDP07), and it receives the same status. The assertion states CreateTime as the AuthnInstant.
 //
 // # RequestedAuthnContext
 //

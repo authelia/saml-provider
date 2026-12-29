@@ -70,7 +70,7 @@ func TestServeSSOIsPassiveWithoutInterfaceReturnsNoPassive(t *testing.T) {
 func TestServeSSOForceAuthnUsesForcedSession(t *testing.T) {
 	test := NewIdentityProviderTest(t, applyKey)
 	yes := true
-	base := &constraintSessionProvider{session: &saml.Session{ID: "s", NameID: "alice"}}
+	base := &constraintSessionProvider{session: &saml.Session{ID: "s", NameID: "alice", CreateTime: testNow()}}
 	w := serveConstrainedSSO(t, test, forceProvider{base}, &yes, nil)
 	assertSuccessStatus(t, w)
 	assert.Equal(t, base.calls, []string{"GetForcedSession"})

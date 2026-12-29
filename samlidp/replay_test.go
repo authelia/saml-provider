@@ -414,7 +414,14 @@ func TestServeSSOAllowsRequestRepresentedAfterLogin(t *testing.T) {
 
 			assert.Equal(t, store.calls(), 0)
 
-			provider.session = &saml.Session{ID: "f00f00", UserName: "alice", NameID: "alice"}
+			if tc.have {
+				provider.session = &saml.Session{ID: "e01d", UserName: "alice", NameID: "alice", CreateTime: testNow().Add(-time.Hour)}
+
+				assertRequestStatus(t, serveSSO(test, replayPostRequest(body, nil)), id, saml.StatusResponder, saml.StatusAuthnFailed)
+				assert.Equal(t, store.calls(), 0)
+			}
+
+			provider.session = &saml.Session{ID: "f00f00", UserName: "alice", NameID: "alice", CreateTime: testNow()}
 
 			assertAssertionResponse(t, serveSSO(test, replayPostRequest(body, url.Values{"password": {"correct"}})), id)
 			assert.Equal(t, store.calls(), 1)
