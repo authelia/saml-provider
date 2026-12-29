@@ -144,7 +144,8 @@ type Options struct {
 	// than saml.MaxRelayStateLength bytes.
 	AllowLongRelayState bool
 
-	// IgnoreSessionNotOnOrAfter is [JWTSessionCodec.IgnoreSessionNotOnOrAfter] of the default session provider. It departs
+	// IgnoreSessionNotOnOrAfter is [samlsp.Config.IgnoreSessionNotOnOrAfter], and
+	// [JWTSessionCodec.IgnoreSessionNotOnOrAfter] of the default session provider. It departs
 	// from SAMLProf §4.1.4.3, which recommends that a session ends when the identity provider says that it does.
 	IgnoreSessionNotOnOrAfter bool
 
@@ -444,6 +445,7 @@ func DefaultServiceProvider(opts Options) samlsp.Provider {
 		AllowExpiredIDPMetadata:                opts.AllowExpiredIDPMetadata,
 		ForceAuthn:                             forceAuthn,
 		MaxAuthnAge:                            opts.MaxAuthnAge,
+		IgnoreSessionNotOnOrAfter:              opts.IgnoreSessionNotOnOrAfter,
 		RequestedAuthnContext:                  opts.RequestedAuthnContext,
 		AuthnContextEnforcer:                   opts.AuthnContextEnforcer,
 		AllowIDPInitiated:                      opts.AllowIDPInitiated,

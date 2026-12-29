@@ -254,7 +254,8 @@
 //
 // The session of an application SHOULD end at the earliest SessionNotOnOrAfter of the AuthnStatements of the assertion,
 // if one has it (SAMLProf §4.1.4.3). [Provider] has no sessions and leaves that to its caller. The package
-// samlsp/middleware does it.
+// samlsp/middleware does it. [Provider] does refuse the assertion of a login for which that has passed already, with
+// ErrAssertedSessionExpired, unless [Config.IgnoreSessionNotOnOrAfter] is set. MaxClockSkew is allowed on top of it.
 //
 // A session keeps what is in the assertion, which SAMLCore §2.5.1.5 doesn't allow for one with a [saml.OneTimeUse]
 // condition. [Provider] doesn't refuse it, and it is up to the caller what to keep. The sessions of samlsp/middleware keep

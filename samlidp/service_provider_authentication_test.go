@@ -45,6 +45,14 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 		}
 	}
 
+	ending := func(in time.Duration) saml.AuthnStatement {
+		statement := authnTestStatement(authnTestWeak, "", 0)
+		statement.SessionNotOnOrAfter = &saml.RelaxedTime{Time: testNow().Add(in)}
+
+		return statement
+	}
+	ignoreEnd := func(sp *samlsp.Provider) { spConfig(sp).IgnoreSessionNotOnOrAfter = true }
+
 	weak, strong := authnTestStatement(authnTestWeak, "", 0), authnTestStatement(authnTestStrong, "", 0)
 	oldWeak, oldStrong := authnTestStatement(authnTestWeak, "", 20*time.Hour), authnTestStatement(authnTestStrong, "", 20*time.Hour)
 
@@ -87,6 +95,11 @@ func TestSPHoldsAssertionToRequestedAuthentication(t *testing.T) {
 		{"MaxAuthnAgeAlone", maxAge(time.Hour), []saml.AuthnStatement{oldWeak}, saml.ErrAuthnTooOld},
 		{"OneStatementMustMeetBoth", all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{weak, oldStrong}, saml.ErrAuthnContextMismatch},
 		{"OneStatementDoesMeetBoth", all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{oldWeak, strong}, nil},
+		{"SessionThatLasts", all(), []saml.AuthnStatement{ending(time.Hour)}, nil},
+		{"SessionThatEndedWithinTheSkew", all(), []saml.AuthnStatement{ending(time.Second - skew)}, nil},
+		{"SessionThatEnded", all(), []saml.AuthnStatement{ending(-skew)}, saml.ErrAssertedSessionExpired},
+		{"OneOfTheSessionsEnded", all(), []saml.AuthnStatement{ending(time.Hour), ending(-time.Hour)}, saml.ErrAssertedSessionExpired},
+		{"SessionThatEndedIsIgnored", ignoreEnd, []saml.AuthnStatement{ending(-time.Hour)}, nil},
 		{"StrongButOldWithForceAuthn", all(force, classes("exact", authnTestStrong)), []saml.AuthnStatement{oldStrong}, saml.ErrAuthnTooOld},
 	}
 

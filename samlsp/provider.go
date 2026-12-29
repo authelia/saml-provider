@@ -651,6 +651,7 @@ type AssertionAttribute struct {
 //   - ErrAudienceMismatch: the assertion is for another service provider.
 //   - ErrAuthnContextMismatch: the user did not authenticate in the way that RequestedAuthnContext asks for.
 //   - ErrAuthnTooOld: the user authenticated longer ago than MaxAuthnAge or ForceAuthn allows.
+//   - ErrAssertedSessionExpired: the session at the identity provider is over.
 //   - ErrReplayed: the assertion was accepted before, or the artifact was received before.
 //   - ErrArtifactResolution: the artifact can't be exchanged for the message.
 //   - ErrInvalidResponse: it is not valid in another way, such as without an assertion.
@@ -1712,6 +1713,10 @@ func (sp *Provider) validateAuthentication(ctx context.Context, assertion *saml.
 		return responseFailure(saml.ErrInvalidResponse, errors.New("the assertion has no AuthnStatement"))
 	}
 
+	if err := sp.validateSessionEnd(ctx, assertion, now); err != nil {
+		return err
+	}
+
 	maxAge, limited := sp.maxAuthnAge(ctx)
 	if !limited && sp.Config.GetRequestedAuthnContext(ctx) == nil {
 		return nil
@@ -1729,6 +1734,22 @@ func (sp *Provider) validateAuthentication(ctx context.Context, assertion *saml.
 	}
 
 	return errs[0]
+}
+
+// validateSessionEnd checks that the session which the assertion is for is not over at the identity provider, which it is
+// at the earliest SessionNotOnOrAfter (SAMLProf §4.1.4.3).
+func (sp *Provider) validateSessionEnd(ctx context.Context, assertion *saml.Assertion, now time.Time) error {
+	if sp.Config.GetIgnoreSessionNotOnOrAfter(ctx) {
+		return nil
+	}
+
+	for _, statement := range assertion.AuthnStatements {
+		if end := statement.SessionNotOnOrAfter; end != nil && sp.clockSkew(ctx).PastValidity(end.Time, now) {
+			return responseFailure(saml.ErrAssertedSessionExpired, fmt.Errorf("the session at the identity provider ended at %s", end.Time))
+		}
+	}
+
+	return nil
 }
 
 // validateAuthnStatement is validateAuthentication for one AuthnStatement, whose age is only checked if limited is set.

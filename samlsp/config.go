@@ -151,6 +151,9 @@ type ResponseConfigProvider interface {
 	// GetMaxAuthnAge returns the MaxAuthnAge, as Config describes.
 	GetMaxAuthnAge(ctx context.Context) time.Duration
 
+	// GetIgnoreSessionNotOnOrAfter returns the IgnoreSessionNotOnOrAfter, as Config describes.
+	GetIgnoreSessionNotOnOrAfter(ctx context.Context) bool
+
 	// GetAuthnContextEnforcer returns the AuthnContextEnforcer, as Config describes.
 	GetAuthnContextEnforcer(ctx context.Context) saml.AuthnContextEnforcer
 
@@ -484,6 +487,13 @@ type Config struct {
 	// may take longer than that to complete a login. It must not be negative, as every assertion would be refused.
 	MaxAuthnAge time.Duration
 
+	// IgnoreSessionNotOnOrAfter accepts an assertion for a login although the SessionNotOnOrAfter of one of its
+	// AuthnStatements has passed. The session at the identity provider is then over, and SAMLProf §4.1.4.3 (errata E26) says
+	// that one at the service provider SHOULD end with it, so such an assertion is otherwise refused with
+	// ErrAssertedSessionExpired. MaxClockSkew is allowed on top of it. Only set it for an identity provider that states a
+	// time which is of no use, such as that at which the user authenticated.
+	IgnoreSessionNotOnOrAfter bool
+
 	// RequestedAuthnContext allow you to specify the requested authentication
 	// context in authentication requests. Whoever delivers the request can take it out unless the identity provider
 	// requires a signature, so the assertion is held to it too: one with no AuthnStatement that satisfies it, by
@@ -805,6 +815,11 @@ func (c *Config) GetAllowIDPInitiated(_ context.Context) bool {
 // GetMaxAuthnAge implements ResponseConfigProvider.
 func (c *Config) GetMaxAuthnAge(_ context.Context) time.Duration {
 	return c.MaxAuthnAge
+}
+
+// GetIgnoreSessionNotOnOrAfter implements ResponseConfigProvider.
+func (c *Config) GetIgnoreSessionNotOnOrAfter(_ context.Context) bool {
+	return c.IgnoreSessionNotOnOrAfter
 }
 
 // GetAuthnContextEnforcer implements ResponseConfigProvider.
