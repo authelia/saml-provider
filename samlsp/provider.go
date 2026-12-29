@@ -1830,6 +1830,12 @@ func (sp *Provider) validateBearerSubjectConfirmation(ctx context.Context, subje
 		return responseFailure(saml.ErrDestinationMismatch, fmt.Errorf("assertion SubjectConfirmation Recipient is not %s", samlcore.UrlString(sp.Config.GetAcsURL(ctx))))
 	}
 
+	// SAMLProf §4.1.4.2: a bearer confirmation must not have a NotBefore, but some identity providers send one. What it
+	// means is defined in SAMLCore §2.4.1.2, so it is held to that.
+	if sp.clockSkew(ctx).BeforeValidity(data.NotBefore.Time, now) {
+		return responseFailure(saml.ErrResponseNotYetValid, errors.New("assertion SubjectConfirmationData is not yet valid"))
+	}
+
 	if sp.clockSkew(ctx).PastValidity(data.NotOnOrAfter.Time, now) {
 		return responseFailure(saml.ErrResponseExpired, errors.New("assertion SubjectConfirmationData is expired"))
 	}
