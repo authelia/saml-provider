@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/samlsp"
 )
 
@@ -36,6 +37,10 @@ type CookieSessionProvider struct {
 	MaxAge   time.Duration
 	Path     string
 	Codec    SessionCodec
+
+	// ServiceProvider is whose sessions these are, which says what the SPNameQualifier is that a NameID omits. Without one,
+	// a logout doesn't compare the SPNameQualifier.
+	ServiceProvider *samlsp.Provider
 
 	// Revocations records the sessions that a logout ended, as the service provider keeps no list of sessions: a cookie is
 	// otherwise accepted until it expires wherever there is a copy of it. Every request with a session looks it up, and
@@ -181,30 +186,33 @@ func (c CookieSessionProvider) decodeSession(r *http.Request) (Session, error) {
 // the logout in Revocations, so that no copy of a session that it refers to is accepted: every one that exists now, and
 // one for an assertion which arrives later but was issued no later than the request. The principal may log in again.
 //
-// The sessions of a principal are those with the Issuer of the request, and with the Format and the value of its NameID.
-// The qualifiers are not compared, as they may be omitted from one and not from the other.
+// The sessions of a principal are those with the Issuer of the request, and with the Format, the value and the qualifiers of
+// its NameID (SAMLCore §3.7.3.1). A NameQualifier that is omitted is the entity ID of the identity provider, and an
+// SPNameQualifier that is omitted is that of the service provider (SAMLCore §8.3.7).
 func (c CookieSessionProvider) EndSessions(w http.ResponseWriter, r *http.Request, request *saml.LogoutRequest) error {
 	ended := SAMLSession{Issuer: request.Issuer.Value, NameID: *request.NameID, IssueInstant: request.IssueInstant.Time}
 	for _, index := range request.SessionIndexes {
 		ended.SessionIndexes = append(ended.SessionIndexes, index.Value)
 	}
 
+	qualified := c.qualified(r.Context(), &ended)
 	codec, revocable := c.Codec.(RevocableSessionCodec)
 
 	var deleteErr error
 
 	if session, err := c.decodeSession(r); err == nil {
 		// If it isn't known whose session it is, it may be one that has to be ended.
-		if !revocable || ended.refersTo(codec.SAMLSession(session)) {
+		if !revocable || qualified.refersTo(c.qualified(r.Context(), codec.SAMLSession(session))) {
 			deleteErr = c.DeleteSession(w, r)
 		}
 	}
 
-	return errors.Join(deleteErr, c.revoke(r.Context(), &ended))
+	return errors.Join(deleteErr, c.revoke(r.Context(), &ended, qualified.revokedKeys()))
 }
 
 // EndCurrentSession implements LogoutSessionProvider. It removes the cookie, and if there are Revocations records the
-// logout, so that no copy of the session is accepted.
+// logout, so that no copy of the session is accepted. The sessions of the user in other browsers remain, unless they have
+// the same SessionIndex.
 func (c CookieSessionProvider) EndCurrentSession(w http.ResponseWriter, r *http.Request) (*SAMLSession, error) {
 	session, err := c.decodeSession(r)
 	if err != nil {
@@ -233,19 +241,19 @@ func (c CookieSessionProvider) EndCurrentSession(w http.ResponseWriter, r *http.
 
 	// The IssueInstant is that of the assertion and not the time now, which is of another clock than that of the identity
 	// provider, so that an assertion for a new login is not taken for an earlier one.
-	return current, c.revoke(r.Context(), current)
+	return current, c.revoke(r.Context(), current, c.qualified(r.Context(), current).ownKeys())
 }
 
-// revoke records that the sessions which ended refers to are ended.
-func (c CookieSessionProvider) revoke(ctx context.Context, ended *SAMLSession) error {
+// revoke records that the sessions of keys, which are those of ended, are ended.
+func (c CookieSessionProvider) revoke(ctx context.Context, ended *SAMLSession, keys []string) error {
 	codec, ok := c.Codec.(RevocableSessionCodec)
-	if !ok || c.Revocations == nil {
+	if !ok || c.Revocations == nil || len(keys) == 0 {
 		return ErrSessionsNotRevocable
 	}
 
 	now := clockTime(c.Clock)
 
-	if err := c.Revocations.RevokeSessions(ctx, ended.revokedKeys(), SessionRevocation{
+	if err := c.Revocations.RevokeSessions(ctx, keys, SessionRevocation{
 		IssueInstant: ended.IssueInstant,
 		RevokedAt:    now,
 		Expires:      now.Add(codec.SessionLifetime() + c.MaxAssertionAge),
@@ -268,12 +276,31 @@ func (c CookieSessionProvider) revoked(ctx context.Context, session Session) (bo
 		return false, nil
 	}
 
-	revocations, err := c.Revocations.SessionRevocations(ctx, details.keys())
+	revocations, err := c.Revocations.SessionRevocations(ctx, c.qualified(ctx, details).keys())
 	if err != nil {
 		return false, fmt.Errorf("cannot find out whether the session was ended: %w", err)
 	}
 
 	return slices.ContainsFunc(revocations, func(revocation SessionRevocation) bool { return revocation.ends(details) }), nil
+}
+
+// qualified returns a copy of session whose NameID has the qualifiers that it omits, so that it has the keys of one that
+// doesn't omit them. The SPNameQualifier is removed if there is no ServiceProvider. It returns nil for nil.
+func (c CookieSessionProvider) qualified(ctx context.Context, session *SAMLSession) *SAMLSession {
+	if session == nil {
+		return nil
+	}
+
+	qualified := *session
+	qualified.NameID.NameQualifier = samlcore.FirstSet(session.NameID.NameQualifier, session.Issuer)
+
+	if c.ServiceProvider == nil {
+		qualified.NameID.SPNameQualifier = ""
+	} else {
+		qualified.NameID.SPNameQualifier = samlcore.FirstSet(session.NameID.SPNameQualifier, serviceProviderID(ctx, c.ServiceProvider))
+	}
+
+	return &qualified
 }
 
 // refersTo returns whether session is one of those that s, the details in a LogoutRequest, refers to.

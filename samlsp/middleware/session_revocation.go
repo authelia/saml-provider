@@ -20,7 +20,8 @@ import (
 // the LogoutRequest. The clocks of the instances must agree: a session made just before a logout by an instance whose clock
 // is ahead may otherwise remain, if its assertion was also issued later than SessionRevocation.IssueInstant.
 //
-// A key stands for the sessions of a principal, or for those of a principal with one SessionIndex. It is at most 80 bytes
+// A key stands for the sessions of a principal, for those of a principal with one SessionIndex, or for the session that was
+// made from one assertion. It is at most 80 bytes
 // of printable ASCII, and holds nothing secret or personal. It must be safe for concurrent use.
 type SessionRevocationStore interface {
 	// RevokeSessions records revocation for each of keys. If there is one for a key already, the later of each of the times
@@ -139,9 +140,28 @@ func latest(a, b time.Time) time.Time {
 	return b
 }
 
-// keys returns the keys that the session is ended by: that of its principal, and that of each of its SessionIndexes.
+// keys returns the keys that the session is ended by: that of its principal, that of each of its SessionIndexes, and that of
+// its assertion.
 func (s *SAMLSession) keys() []string {
-	return append(s.indexKeys(), s.key("principal"))
+	return append(append(s.indexKeys(), s.key("principal")), s.assertionKeys()...)
+}
+
+// ownKeys returns the keys to record to end the session s alone: those of its SessionIndexes, or that of its assertion if it
+// has none, as the principal may have other sessions. There are none if it can't be told from those.
+func (s *SAMLSession) ownKeys() []string {
+	if len(s.SessionIndexes) == 0 {
+		return s.assertionKeys()
+	}
+
+	return s.indexKeys()
+}
+
+func (s *SAMLSession) assertionKeys() []string {
+	if s.AssertionID == "" {
+		return nil
+	}
+
+	return []string{s.key("assertion", s.AssertionID)}
 }
 
 // revokedKeys returns the keys to record to end the sessions that s refers to: those of its SessionIndexes, or that of the
@@ -155,7 +175,7 @@ func (s *SAMLSession) revokedKeys() []string {
 }
 
 func (s *SAMLSession) indexKeys() []string {
-	keys := make([]string, 0, len(s.SessionIndexes)+1)
+	keys := make([]string, 0, len(s.SessionIndexes)+2)
 	for _, index := range s.SessionIndexes {
 		keys = append(keys, s.key("session", index))
 	}
@@ -175,7 +195,7 @@ func (s *SAMLSession) key(kind string, parts ...string) string {
 
 	var length [8]byte
 
-	for _, part := range append([]string{s.Issuer, format, s.NameID.Value}, parts...) {
+	for _, part := range append([]string{s.Issuer, format, s.NameID.Value, s.NameID.NameQualifier, s.NameID.SPNameQualifier}, parts...) {
 		binary.BigEndian.PutUint64(length[:], uint64(len(part)))
 		digest.Write(length[:])
 		digest.Write([]byte(part))
