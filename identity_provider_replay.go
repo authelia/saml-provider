@@ -8,6 +8,7 @@ import (
 	"container/heap"
 	"context"
 	"crypto/sha256"
+	"slices"
 	"sync"
 	"time"
 
@@ -42,6 +43,27 @@ type ReplayStore interface {
 	// personal. A key whose expires has passed may be forgotten, and one that arrives already expired need
 	// not be recorded, as the message it stands for is refused for its age.
 	Consume(ctx context.Context, key string, expires time.Time) error
+
+	// ConsumeAll is Consume for every one of the entries, of which it records all or none. It returns ErrReplayed, which
+	// may be wrapped, if any of the keys is recorded and has not yet expired, and any other error if that could not be
+	// determined, and has then recorded nothing. It is used for the assertions of one response, so that a response which
+	// is refused doesn't use up an assertion that was never returned.
+	//
+	// All of it must be one atomic operation with respect to every other call with any of the keys, such as a single
+	// INSERT of a row for each under a unique constraint, a transaction, or a Redis script that looks at every key before
+	// it sets any. A series of calls of Consume is not. If the store can't tell whether the operation took effect, such as
+	// when the connection is lost, it returns an error, and must not remove the keys: one that is forgotten can be
+	// replayed.
+	//
+	// There are at least two entries, which are sorted by their Key so that two calls take locks in the same order, and
+	// no two have the same Key.
+	ConsumeAll(ctx context.Context, entries []ReplayEntry) error
+}
+
+// ReplayEntry is a key that ReplayStore.ConsumeAll records, and until when. Both are as for ReplayStore.Consume.
+type ReplayEntry struct {
+	Key     string
+	Expires time.Time
 }
 
 // MemoryReplayStore is a ReplayStore that keeps its keys in the memory of the process, which is safe for
@@ -126,20 +148,26 @@ func NewMemoryReplayStore(capacity int) *MemoryReplayStore {
 // Consume implements ReplayStore. The context is not used, as nothing here blocks. A key which has already
 // expired is not recorded.
 func (s *MemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.consume(memoryReplayShare{}, key, expires, timeutil.Now(s.Clock))
+	return s.consume(memoryReplayShare{}, timeutil.Now(s.Clock), ReplayEntry{Key: key, Expires: expires})
+}
+
+// ConsumeAll implements ReplayStore. It returns ErrReplayStoreFull, and records nothing, if there isn't room for every one
+// of the entries that has not expired.
+func (s *MemoryReplayStore) ConsumeAll(_ context.Context, entries []ReplayEntry) error {
+	return s.consume(memoryReplayShare{}, timeutil.Now(s.Clock), entries...)
 }
 
 // ConsumeForPrincipal implements samlidp.PrincipalReplayStore. It is Consume, but returns ErrReplayPrincipalLimit once
 // the store holds PrincipalLimit keys for principal, until one of them expires.
 func (s *MemoryReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
-	return s.consume(s.principalShare(principal), key, expires, timeutil.Now(s.Clock))
+	return s.consume(s.principalShare(principal), timeutil.Now(s.Clock), ReplayEntry{Key: key, Expires: expires})
 }
 
 // ConsumeForServiceProvider implements samlidp.ServiceProviderReplayStore. It is Consume, but returns
 // ErrReplayServiceProviderLimit once the store holds ServiceProviderLimit keys for serviceProvider, until one of them
 // expires.
 func (s *MemoryReplayStore) ConsumeForServiceProvider(_ context.Context, serviceProvider, key string, expires time.Time) error {
-	return s.consume(s.serviceProviderShare(serviceProvider), key, expires, timeutil.Now(s.Clock))
+	return s.consume(s.serviceProviderShare(serviceProvider), timeutil.Now(s.Clock), ReplayEntry{Key: key, Expires: expires})
 }
 
 // WithClock returns a ReplayStore that records what it consumes in s, within the same limits, and takes the time from
@@ -161,17 +189,22 @@ type clockedMemoryReplayStore struct {
 
 // Consume implements ReplayStore.
 func (s clockedMemoryReplayStore) Consume(_ context.Context, key string, expires time.Time) error {
-	return s.store.consume(memoryReplayShare{}, key, expires, timeutil.Now(s.clock))
+	return s.store.consume(memoryReplayShare{}, timeutil.Now(s.clock), ReplayEntry{Key: key, Expires: expires})
+}
+
+// ConsumeAll implements ReplayStore.
+func (s clockedMemoryReplayStore) ConsumeAll(_ context.Context, entries []ReplayEntry) error {
+	return s.store.consume(memoryReplayShare{}, timeutil.Now(s.clock), entries...)
 }
 
 // ConsumeForPrincipal implements samlidp.PrincipalReplayStore.
 func (s clockedMemoryReplayStore) ConsumeForPrincipal(_ context.Context, principal, key string, expires time.Time) error {
-	return s.store.consume(s.store.principalShare(principal), key, expires, timeutil.Now(s.clock))
+	return s.store.consume(s.store.principalShare(principal), timeutil.Now(s.clock), ReplayEntry{Key: key, Expires: expires})
 }
 
 // ConsumeForServiceProvider implements samlidp.ServiceProviderReplayStore.
 func (s clockedMemoryReplayStore) ConsumeForServiceProvider(_ context.Context, serviceProvider, key string, expires time.Time) error {
-	return s.store.consume(s.store.serviceProviderShare(serviceProvider), key, expires, timeutil.Now(s.clock))
+	return s.store.consume(s.store.serviceProviderShare(serviceProvider), timeutil.Now(s.clock), ReplayEntry{Key: key, Expires: expires})
 }
 
 // principalShare returns the share of principal, whose limit is PrincipalLimit, or
@@ -196,9 +229,12 @@ func (s *MemoryReplayStore) serviceProviderShare(serviceProvider string) memoryR
 	return memoryReplayShare{owner: sha256.Sum256([]byte(replayServiceProviderPrefix + ":" + serviceProvider)), limit: limit, full: ErrReplayServiceProviderLimit}
 }
 
-// consume is Consume at now, for a key that is recorded for whoever has share.
-func (s *MemoryReplayStore) consume(share memoryReplayShare, key string, expires, now time.Time) error {
-	added := memoryReplayEntry{key: sha256.Sum256([]byte(key)), expires: expires, owner: share.owner, limited: share.limit > 0}
+// consume is ConsumeAll at now, for keys that are recorded for whoever has share.
+func (s *MemoryReplayStore) consume(share memoryReplayShare, now time.Time, entries ...ReplayEntry) error {
+	added := make([]memoryReplayEntry, 0, len(entries))
+	for _, entry := range entries {
+		added = append(added, memoryReplayEntry{key: sha256.Sum256([]byte(entry.Key)), expires: entry.Expires, owner: share.owner, limited: share.limit > 0})
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -211,28 +247,32 @@ func (s *MemoryReplayStore) consume(share memoryReplayShare, key string, expires
 		s.release(entry)
 	}
 
-	if _, ok := s.expiries[added.key]; ok {
-		return ErrReplayed
+	// Nothing is recorded before every key has been looked at.
+	for _, entry := range added {
+		if _, ok := s.expiries[entry.key]; ok {
+			return ErrReplayed
+		}
 	}
 
-	if !expires.After(now) {
+	added = slices.DeleteFunc(added, func(entry memoryReplayEntry) bool { return !entry.expires.After(now) })
+
+	switch {
+	case len(added) == 0:
 		return nil
-	}
-
-	if added.limited && s.shares[added.owner] >= share.limit {
+	case share.limit > 0 && s.shares[share.owner]+len(added) > share.limit:
 		return share.full
-	}
-
-	if len(s.expiries) >= s.capacity {
+	case len(s.expiries)+len(added) > s.capacity:
 		return ErrReplayStoreFull
 	}
 
-	if added.limited {
-		s.shares[added.owner]++
-	}
+	for _, entry := range added {
+		if entry.limited {
+			s.shares[entry.owner]++
+		}
 
-	s.expiries[added.key] = expires
-	heap.Push(&s.queue, added)
+		s.expiries[entry.key] = entry.expires
+		heap.Push(&s.queue, entry)
+	}
 
 	return nil
 }

@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/elliptic"
 	"encoding/base64"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -211,6 +213,83 @@ func TestSPResponseAndAssertionAnswerTheSameRequest(t *testing.T) {
 
 		_, err := test.parse(t, test.response(t, loginRequestID, el), loginRequestID, other)
 		require.ErrorIs(t, err, saml.ErrInResponseToMismatch)
+	})
+}
+
+func TestSPRecordsEveryAssertionOfAResponse(t *testing.T) {
+	setup := func(t *testing.T) (test *loginResponseTest, first, second *etree.Element) {
+		t.Helper()
+
+		test = newLoginResponseTest(t)
+
+		return test, test.sign(t, test.assertion(t, "id-first", loginRequestID)), test.sign(t, test.assertion(t, "id-second", loginRequestID))
+	}
+
+	testCases := []struct {
+		name string
+		have func(first, second *etree.Element) *etree.Element
+	}{
+		{name: "First", have: func(first, _ *etree.Element) *etree.Element { return first }},
+		{name: "Second", have: func(_, second *etree.Element) *etree.Element { return second }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, first, second := setup(t)
+
+			assertion, err := test.parse(t, test.response(t, loginRequestID, first.Copy(), second.Copy()), loginRequestID)
+			require.NoError(t, err)
+			assert.Equal(t, "id-first", assertion.ID)
+
+			assertion, err = test.parse(t, test.unsignedResponse(t, loginRequestID, tc.have(first, second)), loginRequestID)
+			assertReplayed(t, assertion, err)
+		})
+	}
+
+	t.Run("SecondWasUsedBefore", func(t *testing.T) {
+		test, first, second := setup(t)
+
+		_, err := test.parse(t, test.unsignedResponse(t, loginRequestID, second.Copy()), loginRequestID)
+		require.NoError(t, err)
+
+		assertion, err := test.parse(t, test.response(t, loginRequestID, first.Copy(), second), loginRequestID)
+		assertReplayed(t, assertion, err)
+
+		assertion, err = test.parse(t, test.unsignedResponse(t, loginRequestID, first), loginRequestID)
+		require.NoError(t, err)
+		assert.Equal(t, "id-first", assertion.ID)
+	})
+
+	t.Run("StoreFails", func(t *testing.T) {
+		test, first, second := setup(t)
+
+		store := newRecordingReplayStore()
+		store.err = errors.New("the store is down")
+		spStore(test.sp).ReplayStore = store
+
+		_, err := test.parse(t, test.response(t, loginRequestID, first.Copy(), second.Copy()), loginRequestID)
+		require.ErrorIs(t, err, saml.ErrServerError)
+		assert.Equal(t, 2, store.calls())
+		assert.True(t, slices.IsSorted(store.keys))
+
+		store.err = nil
+
+		_, err = test.parse(t, test.response(t, loginRequestID, first, second), loginRequestID)
+		require.NoError(t, err)
+	})
+
+	t.Run("RefusedAssertionIsNotRecorded", func(t *testing.T) {
+		test, first, _ := setup(t)
+
+		store := newRecordingReplayStore()
+		spStore(test.sp).ReplayStore = store
+
+		refused := test.assertion(t, "id-refused", loginRequestID)
+		refused.FindElement("./Conditions/AudienceRestriction/Audience").SetText("https://other.example.com")
+
+		_, err := test.parse(t, test.response(t, loginRequestID, refused, first), loginRequestID)
+		require.NoError(t, err)
+		assert.Equal(t, 1, store.calls())
 	})
 }
 

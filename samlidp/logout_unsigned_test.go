@@ -243,6 +243,8 @@ func (p *browserLogoutSessionProvider) GetBrowserLogoutSession(_ context.Context
 }
 
 type countingReplayStore struct {
+	saml.ReplayStore
+
 	calls int
 }
 

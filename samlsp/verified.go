@@ -56,7 +56,9 @@ func init() {
 			IDPSigningCerts:       sp.getIDPSigningCerts,
 			ParseArtifactResponse: sp.parseArtifactResponse,
 			PostSOAP:              sp.postSOAP,
-			CheckReplay:           sp.checkReplay,
+			CheckReplay: func(ctx context.Context, assertion *saml.Assertion) error {
+				return sp.checkReplay(ctx, assertion)
+			},
 			ElementDecrypter:      sp.elementDecrypter,
 			IDPElementEncrypter:   sp.idpElementEncrypter,
 			MessageSigningContext: sp.messageSigningContext,

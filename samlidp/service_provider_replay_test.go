@@ -318,6 +318,8 @@ type acceptingReplayStore struct{}
 
 func (acceptingReplayStore) Consume(context.Context, string, time.Time) error { return nil }
 
+func (acceptingReplayStore) ConsumeAll(context.Context, []saml.ReplayEntry) error { return nil }
+
 type delayedReplayStore struct {
 	saml.ReplayStore
 	delay func()

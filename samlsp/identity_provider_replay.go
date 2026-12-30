@@ -32,23 +32,34 @@ func (sp *Provider) storeWithClock(ctx context.Context, store saml.ReplayStore) 
 	}
 }
 
-// checkReplay consumes the ID of an assertion in the ReplayStore of the service provider, which MUST ensure that a
-// bearer assertion is not used twice (SAMLProf §4.1.4.5). The error is ErrReplayed if the assertion was used before,
-// ErrRequestNotCurrent if it expired before the store was asked, and ErrServerError if the store failed, in which case
-// the assertion must not be used either. That an assertion has a OneTimeUse condition makes no difference, as every one
-// is used once (SAMLCore §2.5.1.5).
+// checkReplay consumes the IDs of the assertions of one Response in the ReplayStore of the service provider, which MUST
+// ensure that a bearer assertion is not used twice (SAMLProf §4.1.4.5). The error is ErrReplayed if any of them was used
+// before, ErrRequestNotCurrent if one expired before the store was asked, and ErrServerError if the store failed, in which
+// case the assertions must not be used either. That an assertion has a OneTimeUse condition makes no difference, as every
+// one is used once (SAMLCore §2.5.1.5).
 //
-// It must only be called for an assertion that has passed every other check and that is about to be returned, so that
-// a message which is refused uses nothing up, and only the identity provider can add to the store.
-//
-// The assertion is valid until the sooner of MaxIssueDelay after its IssueInstant and the NotOnOrAfter of its bearer
-// confirmation. One confirmation that holds is enough (errata E26), and which of them does may differ between two
-// responses, as it depends on the request IDs that are possible, so it is the latest NotOnOrAfter that counts.
-func (sp *Provider) checkReplay(ctx context.Context, assertion *saml.Assertion) error {
-	if assertion.ID == "" {
-		return responseFailure(saml.ErrInvalidResponse, errors.New("the assertion has no ID"))
+// It must only be called for assertions that have passed every other check, so that a message which is refused uses nothing
+// up, and only the identity provider can add to the store. For the same reason the store records all of them or none.
+func (sp *Provider) checkReplay(ctx context.Context, assertions ...*saml.Assertion) error {
+	messages := make([]samlcore.ReplayMessage, 0, len(assertions))
+
+	for _, assertion := range assertions {
+		if assertion.ID == "" {
+			return responseFailure(saml.ErrInvalidResponse, errors.New("the assertion has no ID"))
+		}
+
+		messages = append(messages, samlcore.ReplayMessage{Issuer: assertion.Issuer.Value, ID: assertion.ID, Expires: sp.replayExpiry(ctx, assertion)})
 	}
 
+	return sp.consumeAssertions(ctx, messages)
+}
+
+// replayExpiry returns the time until which the assertion can be used to log in.
+//
+// It is valid until the sooner of MaxIssueDelay after its IssueInstant and the NotOnOrAfter of its bearer
+// confirmation. One confirmation that holds is enough (errata E26), and which of them does may differ between two
+// responses, as it depends on the request IDs that are possible, so it is the latest NotOnOrAfter that counts.
+func (sp *Provider) replayExpiry(ctx context.Context, assertion *saml.Assertion) time.Time {
 	var expires time.Time
 
 	if assertion.Subject != nil {
@@ -64,6 +75,11 @@ func (sp *Provider) checkReplay(ctx context.Context, assertion *saml.Assertion) 
 		expires = oldest
 	}
 
-	return samlcore.ConsumeMessage(ctx, sp.replayStore(ctx), sp.Config.GetClock(ctx), sp.clockSkew(ctx), replayKindAssertion,
-		samlcore.FirstSet(sp.Config.GetEntityID(ctx), samlcore.UrlString(sp.Config.GetMetadataURL(ctx))), assertion.Issuer.Value, assertion.ID, expires)
+	return expires
+}
+
+// consumeAssertions records the assertions in the ReplayStore until they expire, or none of them if it returns an error.
+func (sp *Provider) consumeAssertions(ctx context.Context, assertions []samlcore.ReplayMessage) error {
+	return samlcore.ConsumeMessages(ctx, sp.replayStore(ctx), sp.Config.GetClock(ctx), sp.clockSkew(ctx), replayKindAssertion,
+		samlcore.FirstSet(sp.Config.GetEntityID(ctx), samlcore.UrlString(sp.Config.GetMetadataURL(ctx))), assertions)
 }
