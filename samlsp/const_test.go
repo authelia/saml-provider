@@ -82,6 +82,8 @@ const hostileMarker = "HOSTILE-MARKER"
 
 const interopMessageRequestID = "id-request"
 
+const loginRequestID = "id-request"
+
 const (
 	extensionsTestNamespace = "urn:example:extension"
 	x500Namespace           = "urn:oasis:names:tc:SAML:2.0:profiles:attribute:X500"

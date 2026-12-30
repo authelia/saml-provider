@@ -992,9 +992,10 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 		return nil, err
 	}
 
+	var response saml.Response
+
 	// validate request attributes.
 	{
-		var response saml.Response
 		if err := samlcore.UnmarshalElement(responseEl, &response); err != nil {
 			return nil, responseFailure(saml.ErrMalformedRequest, fmt.Errorf("cannot unmarshal response: %w", err))
 		}
@@ -1062,7 +1063,7 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	for _, encryptedAssertionEl := range encryptedAssertionEls {
 		assertion, err := sp.parseEncryptedAssertion(ctx, encryptedAssertionEl, possibleRequestIDs, now, signatureRequirement, covered)
 		if err == nil {
-			err = sp.validateAuthentication(ctx, assertion, now)
+			err = sp.validateLoginAssertion(ctx, assertion, response, possibleRequestIDs, now)
 		}
 
 		if err != nil {
@@ -1076,7 +1077,7 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	for i, assertionEl := range assertionEls {
 		assertion, err := sp.parseAssertion(ctx, assertionEl, receivedAssertionEls[i], possibleRequestIDs, now, signatureRequirement)
 		if err == nil {
-			err = sp.validateAuthentication(ctx, assertion, now)
+			err = sp.validateLoginAssertion(ctx, assertion, response, possibleRequestIDs, now)
 		}
 
 		if err != nil {
@@ -1115,22 +1116,49 @@ func (sp *Provider) validateRequestID(ctx context.Context, response saml.Respons
 		return responseFailure(saml.ErrInResponseToMismatch, sp.Config.GetValidateRequestID(ctx)(response, possibleRequestIDs))
 	}
 
-	requestIDvalid := false
-	if sp.Config.GetAllowIDPInitiated(ctx) && response.InResponseTo == "" {
-		requestIDvalid = true
-	} else {
-		for _, possibleRequestID := range possibleRequestIDs {
-			if response.InResponseTo == possibleRequestID {
-				requestIDvalid = true
-			}
-		}
-	}
-
-	if !requestIDvalid {
+	unsolicited := response.InResponseTo == "" && sp.Config.GetAllowIDPInitiated(ctx)
+	if !unsolicited && !answersRequest(response.InResponseTo, possibleRequestIDs) {
 		return responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs))
 	}
 
 	return nil
+}
+
+// answersRequest returns whether inResponseTo is the ID of one of the requests. An empty one is not, also if an empty ID
+// is among possibleRequestIDs, as a message without an InResponseTo answers no request.
+func answersRequest(inResponseTo string, possibleRequestIDs []string) bool {
+	return inResponseTo != "" && slices.Contains(possibleRequestIDs, inResponseTo)
+}
+
+// validateLoginAssertion checks what is required of an assertion of response that logs a user in, and not of one that
+// answers a query.
+func (sp *Provider) validateLoginAssertion(ctx context.Context, assertion *saml.Assertion, response saml.Response, possibleRequestIDs []string, now time.Time) error {
+	if err := sp.validateSameRequest(ctx, assertion, response, possibleRequestIDs, now); err != nil {
+		return err
+	}
+
+	return sp.validateAuthentication(ctx, assertion, now)
+}
+
+// validateSameRequest checks that the assertion answers the request that response does, or that neither answers one. Both
+// have the ID of the original AuthnRequest, or none if the response is unsolicited (SAMLProf §4.1.4.3 and §4.1.5), so
+// the assertion must be confirmed by a bearer confirmation that is valid and has the InResponseTo of the response. With
+// a ValidateRequestID the application decides what the response may answer, which then says nothing of the assertion.
+func (sp *Provider) validateSameRequest(ctx context.Context, assertion *saml.Assertion, response saml.Response, possibleRequestIDs []string, now time.Time) error {
+	if sp.Config.GetValidateRequestID(ctx) != nil {
+		return nil
+	}
+
+	if slices.ContainsFunc(assertion.Subject.SubjectConfirmations, func(confirmation saml.SubjectConfirmation) bool {
+		data := confirmation.SubjectConfirmationData
+
+		return confirmation.Method == samlcore.BearerSubjectConfirmationMethod && data != nil && data.InResponseTo == response.InResponseTo &&
+			sp.validateBearerSubjectConfirmation(ctx, confirmation, possibleRequestIDs, now) == nil
+	}) {
+		return nil
+	}
+
+	return responseFailure(saml.ErrInResponseToMismatch, errors.New("the assertion does not answer the request that the response answers"))
 }
 
 // parseEncryptedAssertion decrypts and parses the assertion of encryptedAssertionEl. With covered a signature that
@@ -1722,7 +1750,7 @@ func (sp *Provider) validateBearerSubjectConfirmation(ctx context.Context, subje
 	}
 
 	if !sp.Config.GetAllowIDPInitiated(ctx) || data.InResponseTo != "" {
-		if !slices.Contains(possibleRequestIDs, data.InResponseTo) {
+		if !answersRequest(data.InResponseTo, possibleRequestIDs) {
 			return responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("assertion SubjectConfirmation one of the possible request IDs (%v)", possibleRequestIDs))
 		}
 	}
@@ -2307,7 +2335,7 @@ func (sp *Provider) validateLogoutResponse(ctx context.Context, resp *saml.Logou
 		return responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
 	}
 	// Logout is always in response to a request, so unlike a Response there is no unsolicited form.
-	if resp.InResponseTo == "" || !slices.Contains(possibleRequestIDs, resp.InResponseTo) {
+	if !answersRequest(resp.InResponseTo, possibleRequestIDs) {
 		return responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs))
 	}
 

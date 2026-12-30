@@ -590,7 +590,9 @@ type Config struct {
 	ValidateAudienceRestriction func(assertion *saml.Assertion) error
 
 	// ValidateRequestID allows you to override the default request ID validation.
-	// If nil, the default request ID validation is used.
+	// If nil, the default request ID validation is used, and the assertion must answer the same request as the response.
+	// What it returns is only about the response: the assertion must still answer one of possibleRequestIDs, or none if
+	// AllowIDPInitiated is set.
 	ValidateRequestID func(response saml.Response, possibleRequestIDs []string) error
 
 	// MaxClockSkew is how far the clock of the identity provider may be behind or ahead of the clock of this service
