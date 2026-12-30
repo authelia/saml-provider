@@ -35,8 +35,7 @@ func (sp *Provider) storeWithClock(ctx context.Context, store saml.ReplayStore) 
 // checkReplay consumes the IDs of the assertions of one Response in the ReplayStore of the service provider, which MUST
 // ensure that a bearer assertion is not used twice (SAMLProf §4.1.4.5). The error is ErrReplayed if any of them was used
 // before, ErrRequestNotCurrent if one expired before the store was asked, and ErrServerError if the store failed, in which
-// case the assertions must not be used either. That an assertion has a OneTimeUse condition makes no difference, as every
-// one is used once (SAMLCore §2.5.1.5).
+// case the assertions must not be used either. Every assertion is used once here, also one without a OneTimeUse condition.
 //
 // It must only be called for assertions that have passed every other check, so that a message which is refused uses nothing
 // up, and only the identity provider can add to the store. For the same reason the store records all of them or none.
@@ -58,7 +57,8 @@ func (sp *Provider) checkReplay(ctx context.Context, assertions ...*saml.Asserti
 //
 // It is valid until the sooner of MaxIssueDelay after its IssueInstant and the NotOnOrAfter of its bearer
 // confirmation. One confirmation that holds is enough (errata E26), and which of them does may differ between two
-// responses, as it depends on the request IDs that are possible, so it is the latest NotOnOrAfter that counts.
+// responses, as it depends on the request IDs that are possible, so it is the latest NotOnOrAfter that counts. One with a
+// OneTimeUse condition is remembered for as long as checkOneTimeUse needs, as the answer to a query may have it later.
 func (sp *Provider) replayExpiry(ctx context.Context, assertion *saml.Assertion) time.Time {
 	var expires time.Time
 
@@ -75,7 +75,51 @@ func (sp *Provider) replayExpiry(ctx context.Context, assertion *saml.Assertion)
 		expires = oldest
 	}
 
+	if isOneTimeUse(assertion) && assertion.Conditions.NotOnOrAfter.After(expires) {
+		expires = assertion.Conditions.NotOnOrAfter.Time
+	}
+
 	return expires
+}
+
+// checkOneTimeUse consumes the ID of every one of the assertions, which answer a query, that has a OneTimeUse condition in
+// the ReplayStore of the service provider. The same assertion should then not have been processed before (SAMLCore
+// §2.5.1.5), be it for a query or for single sign-on. The errors are those of checkReplay, and like that it must only be
+// called once every one of the assertions has passed every other check, and records all of them or none.
+//
+// The Conditions limit how long the assertion can be used. It is remembered for MaxIssueDelay if they have no
+// NotOnOrAfter, as the store can't keep it forever: the answer to an AttributeQuery or AuthnQuery is then too old, but not
+// that to an AssertionIDRequest.
+func (sp *Provider) checkOneTimeUse(ctx context.Context, assertions []saml.Assertion, now time.Time) error {
+	var messages []samlcore.ReplayMessage
+
+	for i := range assertions {
+		assertion := &assertions[i]
+		if !isOneTimeUse(assertion) {
+			continue
+		}
+
+		if assertion.ID == "" {
+			return responseFailure(saml.ErrInvalidResponse, errors.New("the assertion has no ID"))
+		}
+
+		expires := assertion.Conditions.NotOnOrAfter.Time
+		if expires.IsZero() {
+			expires = now.Add(sp.maxIssueDelay(ctx))
+		}
+
+		messages = append(messages, samlcore.ReplayMessage{Issuer: assertion.Issuer.Value, ID: assertion.ID, Expires: expires})
+	}
+
+	if err := sp.consumeAssertions(ctx, messages); err != nil {
+		return replayFailure(err)
+	}
+
+	return nil
+}
+
+func isOneTimeUse(assertion *saml.Assertion) bool {
+	return assertion.Conditions != nil && assertion.Conditions.OneTimeUse != nil
 }
 
 // consumeAssertions records the assertions in the ReplayStore until they expire, or none of them if it returns an error.

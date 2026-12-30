@@ -60,6 +60,13 @@
 // A session lasts for an hour, or until the SessionNotOnOrAfter of the assertion if that is sooner, as SAMLProf §4.1.4.3
 // recommends. An assertion for which that has passed is refused. [Options].IgnoreSessionNotOnOrAfter ignores it.
 //
+// OneTimeUse: a session is made in the same way from an assertion with a [saml.OneTimeUse] condition, and keeps its NameID
+// and attributes for as long as it lasts. SAMLCore §2.5.1.5 doesn't allow what is in such an assertion to be kept for later,
+// but a user could not stay logged in otherwise, so this departs from it. An application for which that matters has a
+// [SessionCodec] that leaves the attributes of such an assertion out, and asks for them again with
+// [samlsp.Provider.QueryAttributes]. That still keeps the NameID, which the query needs. Only an [AssertionHandler] that
+// refuses the assertion keeps nothing of it.
+//
 // A session is only accepted for the service provider that it was made for, and while the identity provider that logged the
 // user in is that of the service provider. A login that is in progress is likewise only finished by the service provider
 // that started it, at the same endpoint. Service providers can therefore share a key and a URL, if each has an
