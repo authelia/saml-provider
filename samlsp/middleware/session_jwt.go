@@ -9,6 +9,7 @@ import (
 	"crypto"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -95,7 +96,7 @@ func (c JWTSessionCodec) New(ctx context.Context, assertion *saml.Assertion) (Se
 			}
 
 			for _, value := range attr.Values {
-				claims.Attributes[claimName] = append(claims.Attributes[claimName], value.Value)
+				claims.Attributes[claimName] = append(claims.Attributes[claimName], attributeValue(value))
 			}
 		}
 	}
@@ -107,6 +108,16 @@ func (c JWTSessionCodec) New(ctx context.Context, assertion *saml.Assertion) (Se
 	}
 
 	return claims, nil
+}
+
+// attributeValue returns the text of value, or the value of its NameID if that is what it has, as that of
+// eduPersonTargetedID does. The text around a NameID is only white space.
+func attributeValue(value saml.AttributeValue) string {
+	if value.NameID != nil && strings.TrimSpace(value.Value) == "" {
+		return value.NameID.Value
+	}
+
+	return value.Value
 }
 
 // earliestSessionEnd returns the earliest SessionNotOnOrAfter of assertion, or nil if it has none.

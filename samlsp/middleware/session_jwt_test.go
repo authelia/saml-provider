@@ -23,6 +23,32 @@ func TestJWTSessionCodecRoundTrip(t *testing.T) {
 	assert.Equal(t, "alice", session.(JWTSessionClaims).Subject)
 }
 
+func TestJWTSessionCodecAttributes(t *testing.T) {
+	nameID := &saml.NameID{Format: string(saml.PersistentNameIDFormat), NameQualifier: idp1, Value: "abc"}
+
+	testCases := []struct {
+		name     string
+		have     []saml.AttributeValue
+		expected []string
+	}{
+		{name: "Text", have: []saml.AttributeValue{{Value: "one"}, {Value: " two "}}, expected: []string{"one", " two "}},
+		{name: "NameID", have: []saml.AttributeValue{{NameID: nameID}}, expected: []string{"abc"}},
+		{name: "IndentedNameID", have: []saml.AttributeValue{{Value: "\n  ", NameID: nameID}}, expected: []string{"abc"}},
+		{name: "TextAndNameID", have: []saml.AttributeValue{{Value: "one", NameID: nameID}, {NameID: nameID}}, expected: []string{"one", "abc"}},
+		{name: "Empty", have: []saml.AttributeValue{{}}, expected: []string{""}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			session, err := newTestSessionCodec(t).New(t.Context(), &saml.Assertion{AttributeStatements: []saml.AttributeStatement{{
+				Attributes: []saml.Attribute{{Name: saml.EduPersonTargetedIDAttributeName, FriendlyName: "eduPersonTargetedID", Values: tc.have}},
+			}}})
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, session.(JWTSessionClaims).Attributes["eduPersonTargetedID"])
+		})
+	}
+}
+
 func TestJWTSessionCodecDecodeRejects(t *testing.T) {
 	testCases := []struct {
 		name     string
