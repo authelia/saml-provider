@@ -6,6 +6,7 @@ package middleware
 
 import (
 	"crypto"
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -109,6 +110,7 @@ func TestOptionsCompatibility(t *testing.T) {
 		sentUnsigned bool
 		noIssuer     bool
 		rsaKeySize   int
+		certificates int
 	}{
 		{name: "ShouldBeStrictByDefault"},
 		{name: "ShouldAllowUnsignedLogoutResponse", have: Options{AllowUnsignedLogoutResponse: true}, unsigned: true},
@@ -116,6 +118,7 @@ func TestOptionsCompatibility(t *testing.T) {
 		{name: "ShouldSendUnsignedAuthnRequests", have: Options{SendUnsignedAuthnRequests: true}, sentUnsigned: true},
 		{name: "ShouldAllowMissingResponseIssuer", have: Options{AllowMissingResponseIssuer: true}, noIssuer: true},
 		{name: "ShouldAcceptASmallerRSAKey", have: Options{MinimumSigningRSAKeySize: 1024}, rsaKeySize: 1024},
+		{name: "ShouldPublishAdditionalSigningCertificates", have: Options{AdditionalSigningCertificates: []*x509.Certificate{{}}}, certificates: 1},
 	}
 
 	for _, tc := range testCases {
@@ -127,6 +130,7 @@ func TestOptionsCompatibility(t *testing.T) {
 			assert.Equal(t, tc.sentUnsigned, actual.Config.(*samlsp.Config).SendUnsignedAuthnRequests)
 			assert.Equal(t, tc.noIssuer, actual.Config.(*samlsp.Config).AllowMissingResponseIssuer)
 			assert.Equal(t, tc.rsaKeySize, actual.Config.(*samlsp.Config).MinimumSigningRSAKeySize)
+			assert.Len(t, actual.Config.(*samlsp.Config).AdditionalSigningCertificates, tc.certificates)
 		})
 	}
 }

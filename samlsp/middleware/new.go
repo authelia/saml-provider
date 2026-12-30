@@ -29,11 +29,16 @@ import (
 
 // Options represents the parameters for creating a new middleware.
 type Options struct {
-	EntityID           string
-	URL                url.URL
-	Key                crypto.Signer
-	Certificate        *x509.Certificate
-	Intermediates      []*x509.Certificate
+	EntityID      string
+	URL           url.URL
+	Key           crypto.Signer
+	Certificate   *x509.Certificate
+	Intermediates []*x509.Certificate
+
+	// AdditionalSigningCertificates sets the saml.ServiceProvider field of the same name, which are published for signing
+	// after Certificate, for a change of Key without downtime.
+	AdditionalSigningCertificates []*x509.Certificate
+
 	HTTPClient         *http.Client // The saml.ServiceProvider field of the same name. Nil only connects to public addresses.
 	AllowIDPInitiated  bool
 	DefaultRedirectURI string
@@ -443,6 +448,7 @@ func DefaultServiceProvider(opts Options) samlsp.Provider {
 		SignatureMethod:                        opts.SignatureMethod,
 		HTTPClient:                             opts.HTTPClient,
 		Intermediates:                          opts.Intermediates,
+		AdditionalSigningCertificates:          opts.AdditionalSigningCertificates,
 		MetadataURL:                            endpointURL(opts, opts.MetadataPath, "saml/metadata"),
 		AcsURL:                                 endpointURL(opts, opts.AcsPath, "saml/acs"),
 		SloURL:                                 endpointURL(opts, opts.SloPath, "saml/slo"),
