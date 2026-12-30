@@ -397,7 +397,7 @@ func TestSessionThatALogoutCannotNameIsRefused(t *testing.T) {
 			assertion := f.assertion("alice", "one", testNow())
 			tc.have(assertion, &JWTSessionClaims{})
 
-			session, err := codec.New(assertion)
+			session, err := codec.New(t.Context(), assertion)
 			require.NoError(t, err)
 
 			claims, ok := session.(JWTSessionClaims)
@@ -407,7 +407,7 @@ func TestSessionThatALogoutCannotNameIsRefused(t *testing.T) {
 			value, err := codec.Encode(claims)
 			require.NoError(t, err)
 
-			_, err = codec.Decode(value)
+			_, err = codec.Decode(t.Context(), value)
 			assert.Equal(t, tc.expected, err != nil)
 		})
 	}

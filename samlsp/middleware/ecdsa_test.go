@@ -25,9 +25,9 @@ func TestDefaultCodecsRoundTripWithECDSA(t *testing.T) {
 
 				opts := Options{URL: *u, Key: signer}
 
-				sessions := DefaultSessionCodec(opts)
+				sessions := DefaultSessionCodec(opts, nil)
 				assert.Equal(t, tc.algorithm, sessions.SigningMethod)
-				session, err := sessions.Decode(encodeTestSession(t, sessions))
+				session, err := sessions.Decode(t.Context(), encodeTestSession(t, sessions))
 				require.NoError(t, err)
 				assert.Equal(t, "alice", session.(JWTSessionClaims).Subject)
 

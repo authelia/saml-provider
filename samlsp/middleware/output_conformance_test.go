@@ -94,8 +94,8 @@ func TestOptionsAllowLongRelayState(t *testing.T) {
 func TestOptionsIgnoreSessionNotOnOrAfter(t *testing.T) {
 	key := newEncryptionPair(t).Key.(crypto.Signer)
 
-	assert.False(t, DefaultSessionCodec(Options{Key: key}).IgnoreSessionNotOnOrAfter)
-	assert.True(t, DefaultSessionCodec(Options{Key: key, IgnoreSessionNotOnOrAfter: true}).IgnoreSessionNotOnOrAfter)
+	assert.False(t, DefaultSessionCodec(Options{Key: key}, nil).IgnoreSessionNotOnOrAfter)
+	assert.True(t, DefaultSessionCodec(Options{Key: key, IgnoreSessionNotOnOrAfter: true}, nil).IgnoreSessionNotOnOrAfter)
 }
 
 func TestOptionsCompatibility(t *testing.T) {

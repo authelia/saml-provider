@@ -44,8 +44,9 @@ type SessionProvider interface {
 // SessionCodec is an interface to convert SAML assertions to a
 // Session. The default implementation uses JWTs, JWTSessionCodec.
 type SessionCodec interface {
-	// New creates a Session from the SAML assertion.
-	New(assertion *saml.Assertion) (Session, error)
+	// New creates a Session from the SAML assertion. ctx is that of the request, by which the service provider and its
+	// identity provider may differ: a session must only be accepted for those that it was made for.
+	New(ctx context.Context, assertion *saml.Assertion) (Session, error)
 
 	// Encode returns a serialized version of the Session.
 	//
@@ -55,8 +56,9 @@ type SessionCodec interface {
 
 	// Decode parses the serialized session that may have been returned by Encode
 	// and returns a Session. The error for a session that has expired should match ErrSessionExpired, and no error
-	// may have the serialized session in it, as it is logged.
-	Decode(string) (Session, error)
+	// may have the serialized session in it, as it is logged. It returns an error for a session of another service provider
+	// or identity provider than those of ctx.
+	Decode(ctx context.Context, signed string) (Session, error)
 }
 
 // SAMLSession is what the identity provider knows a session by, which a LogoutRequest names it with (SAMLCore §3.7.1).

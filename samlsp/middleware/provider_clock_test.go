@@ -49,10 +49,10 @@ func TestOptionsClockAndMaxIssueDelayReachEveryPart(t *testing.T) {
 	sessions := middleware.Session.(CookieSessionProvider).Codec.(JWTSessionCodec)
 	session := encodeTestSession(t, sessions)
 
-	_, err = sessions.Decode(session)
+	_, err = sessions.Decode(t.Context(), session)
 	assert.NoError(t, err)
 
 	sessions.Clock = saml.FixedClock(now.Add(sessions.MaxAge + time.Second))
-	_, err = sessions.Decode(session)
-	assert.Error(t, err)
+	_, err = sessions.Decode(t.Context(), session)
+	assert.ErrorIs(t, err, ErrSessionExpired)
 }

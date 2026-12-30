@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -39,13 +40,32 @@ func (t CookieRequestTracker) path(ctx context.Context) string {
 		return t.Path
 	}
 
-	endpoint := t.ServiceProvider.Config.GetAcsURL(ctx)
-	if t.logout {
-		endpoint = t.ServiceProvider.Config.GetSloURL(ctx)
-	}
+	endpoint := t.responseURL(ctx)
 
 	// A browser compares the path of a cookie with the path as it requests it, which is escaped (RFC 6265 §5.1.4).
 	return endpoint.EscapedPath()
+}
+
+// responseURL returns the endpoint that the responses to the requests are sent to.
+func (t CookieRequestTracker) responseURL(ctx context.Context) url.URL {
+	if t.logout {
+		return t.ServiceProvider.Config.GetSloURL(ctx)
+	}
+
+	return t.ServiceProvider.Config.GetAcsURL(ctx)
+}
+
+// bound returns request with the service provider, the identity provider and the endpoint that a request has now.
+func (t CookieRequestTracker) bound(ctx context.Context, request TrackedRequest) (TrackedRequest, error) {
+	identityProvider, err := identityProviderID(ctx, t.ServiceProvider)
+	if err != nil {
+		return TrackedRequest{}, err
+	}
+
+	responseURL := t.responseURL(ctx)
+	request.ServiceProvider, request.IdentityProvider, request.ResponseURL = serviceProviderID(ctx, t.ServiceProvider), identityProvider, responseURL.String()
+
+	return request, nil
 }
 
 // TrackRequest starts tracking the SAML request with the given ID. It returns an
@@ -53,10 +73,13 @@ func (t CookieRequestTracker) path(ctx context.Context) string {
 func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Request, samlRequestID string) (string, error) {
 	ctx := r.Context()
 
-	trackedRequest := TrackedRequest{
+	trackedRequest, err := t.bound(ctx, TrackedRequest{
 		Index:         base64.RawURLEncoding.EncodeToString(randomBytes(42)),
 		SAMLRequestID: samlRequestID,
 		URI:           r.URL.String(),
+	})
+	if err != nil {
+		return "", err
 	}
 
 	if t.RelayStateFunc != nil {
@@ -117,13 +140,8 @@ func (t CookieRequestTracker) GetTrackedRequests(r *http.Request) []TrackedReque
 			continue
 		}
 
-		trackedRequest, err := t.Codec.Decode(cookie.Value)
+		trackedRequest, err := t.decode(r.Context(), cookie.Value, strings.TrimPrefix(cookie.Name, t.NamePrefix))
 		if err != nil {
-			continue
-		}
-
-		index := strings.TrimPrefix(cookie.Name, t.NamePrefix)
-		if index != trackedRequest.Index {
 			continue
 		}
 
@@ -140,13 +158,27 @@ func (t CookieRequestTracker) GetTrackedRequest(r *http.Request, index string) (
 		return nil, err
 	}
 
-	trackedRequest, err := t.Codec.Decode(cookie.Value)
+	return t.decode(r.Context(), cookie.Value, index)
+}
+
+// decode returns the tracked request of the cookie for index that has value.
+func (t CookieRequestTracker) decode(ctx context.Context, value, index string) (*TrackedRequest, error) {
+	trackedRequest, err := t.Codec.Decode(value)
 	if err != nil {
 		return nil, err
 	}
 
 	if trackedRequest.Index != index {
 		return nil, fmt.Errorf("expected index %q, got %q", index, trackedRequest.Index)
+	}
+
+	bound, err := t.bound(ctx, *trackedRequest)
+	if err != nil {
+		return nil, err
+	}
+
+	if *trackedRequest != bound {
+		return nil, errRequestOfAnotherProvider
 	}
 
 	return trackedRequest, nil

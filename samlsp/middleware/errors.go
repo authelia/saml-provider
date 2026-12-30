@@ -32,5 +32,12 @@ var ErrSessionCookieTooLarge = errors.New("saml: the session cookie is larger th
 // ErrSessionRevocationStoreFull is returned by MemorySessionRevocationStore.RevokeSessions when it has no room.
 var ErrSessionRevocationStoreFull = errors.New("the session revocation store is full")
 
+// errSessionOfAnotherProvider is a session cookie that was made for another service provider or identity provider.
+var errSessionOfAnotherProvider = errors.New("the session is of another service provider or identity provider")
+
+// errRequestOfAnotherProvider is a tracked request that another service provider sent, or that was sent to another identity
+// provider or is answered at another endpoint.
+var errRequestOfAnotherProvider = errors.New("the tracked request is of another service provider, identity provider or endpoint")
+
 // errNoSessionResult is a SessionProvider that breaks the contract of GetSession.
 var errNoSessionResult = errors.New("saml: the session provider returned neither a session nor an error")

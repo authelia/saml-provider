@@ -415,11 +415,15 @@ func TestMiddlewareRedirectAfterLogin(t *testing.T) {
 			test := NewMiddlewareTest(t)
 			test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowIDPInitiated = tc.haveAllowIDPInitiated
 
-			token, err := test.Middleware.RequestTracker.(CookieRequestTracker).Codec.Encode(TrackedRequest{
+			tracker := test.Middleware.RequestTracker.(CookieRequestTracker)
+			tracked, err := tracker.bound(t.Context(), TrackedRequest{
 				Index:         index,
 				SAMLRequestID: "id-9e61753d64e928af5a7a341a97f420c9",
 				URI:           tc.haveTrackedURI,
 			})
+			require.NoError(t, err)
+
+			token, err := tracker.Codec.Encode(tracked)
 			require.NoError(t, err)
 
 			v := &url.Values{}
@@ -463,7 +467,7 @@ func TestDefaultSessionProviderCookieDomain(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			test := NewMiddlewareTest(t)
-			sp := DefaultSessionProvider(Options{Clock: testClock{}, URL: mustParseURL(tc.haveURL), Key: test.JWTKey, CookieDomain: tc.haveDomain})
+			sp := DefaultSessionProvider(Options{Clock: testClock{}, URL: mustParseURL(tc.haveURL), Key: test.JWTKey, CookieDomain: tc.haveDomain}, nil)
 
 			r := httptest.NewRequest(http.MethodGet, tc.haveURL, nil)
 			w := httptest.NewRecorder()
@@ -612,7 +616,7 @@ func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
 	requestTracker.Codec = requestTrackerCodec
 	test.Middleware.RequestTracker = requestTracker
 
-	sessionProvider := DefaultSessionProvider(opts)
+	sessionProvider := DefaultSessionProvider(opts, &test.Middleware.ServiceProvider)
 	sessionProvider.Name = "ttt"
 	sessionProvider.MaxAge = 7200 * time.Second
 
@@ -641,13 +645,18 @@ func NewMiddlewareTest(t *testing.T) *MiddlewareTest {
 }
 
 func (test *MiddlewareTest) makeTrackedRequest(id string) string {
-	codec := test.Middleware.RequestTracker.(CookieRequestTracker).Codec
+	tracker := test.Middleware.RequestTracker.(CookieRequestTracker)
 
-	token, err := codec.Encode(TrackedRequest{
+	tracked, err := tracker.bound(context.Background(), TrackedRequest{
 		Index:         "KCosLjAyNDY4Ojw-QEJERkhKTE5QUlRWWFpcXmBiZGZoamxucHJ0dnh6",
 		SAMLRequestID: id,
 		URI:           "/frob",
 	})
+	if err != nil {
+		panic(err)
+	}
+
+	token, err := tracker.Codec.Encode(tracked)
 	if err != nil {
 		panic(err)
 	}
