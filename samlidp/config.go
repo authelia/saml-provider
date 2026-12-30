@@ -162,8 +162,8 @@ type Config struct {
 
 	// Clock gives the time of what the identity provider issues, and the time at which what it receives must be valid,
 	// including the certificates that signatures are verified with. If it is nil, it is that of the system. A
-	// ReplayStore or an ArtifactStore with a clock of its own must agree with it, as a MemoryReplayStore does when its
-	// Clock is this one: see ReplayStore.
+	// ReplayStore or an ArtifactStore with a clock of its own must agree with it, as a MemoryReplayStore does when it
+	// has no Clock: see ReplayStore.
 	//
 	// A MetadataVerifier and a ServiceProviderMetadataResolver that the identity provider is given metadata by have a
 	// Clock of their own.

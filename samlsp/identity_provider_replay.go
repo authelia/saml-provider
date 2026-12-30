@@ -16,20 +16,7 @@ import (
 // replayStore returns the ReplayStore of the service provider, or one that fails if the Store has none, so that every
 // assertion is refused rather than accepted without the check.
 func (sp *Provider) replayStore(ctx context.Context) saml.ReplayStore {
-	return sp.storeWithClock(ctx, sp.Store.GetReplayStore(ctx))
-}
-
-// storeWithClock returns store with the Clock of the service provider if it is the one that a Store makes when it has
-// none, and one that fails if it is nil.
-func (sp *Provider) storeWithClock(ctx context.Context, store saml.ReplayStore) saml.ReplayStore {
-	switch store := store.(type) {
-	case nil:
-		return samlcore.NoReplayStore{}
-	case samlcore.DefaultReplayStore:
-		return store.WithClock(sp.Config.GetClock(ctx))
-	default:
-		return store
-	}
+	return samlcore.ReplayStoreWithClock(sp.Store.GetReplayStore(ctx), sp.Config.GetClock(ctx))
 }
 
 // checkReplay consumes the IDs of the assertions of one Response in the ReplayStore of the service provider, which MUST

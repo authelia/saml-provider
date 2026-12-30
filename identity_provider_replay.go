@@ -25,8 +25,9 @@ import (
 //
 // A store that forgets a key at its expires does so by a clock of its own, which must not be ahead of the Clock of the
 // provider, or the message can be replayed. That is the case for a provider whose Clock is set to a time in the past and
-// a store that keeps the time of the system. The default store goes by the Clock of the provider that uses it, so
-// providers that are made with one storage share it and must have Clocks with the same time: it forgets a key once any of
+// a store that keeps the time of the system. The default store, and a
+// MemoryReplayStore without a Clock, go by the Clock of the provider that uses it, so providers that share one must have
+// Clocks with the same time: it forgets a key once any of
 // them is past its expires, and one whose Clock is behind would accept the message again.
 //
 // The store is not specific to a kind of message: each key names its kind, so one store also serves any other
@@ -84,9 +85,10 @@ type ReplayEntry struct {
 // It is not shared between processes, and is emptied by a restart, so it only detects a replay at the instance
 // that saw the message first, while that instance runs.
 type MemoryReplayStore struct {
-	// Clock gives the time that keys expire at. If it is nil, it is that of the system. It must be set before the store
-	// is used, to the Clock of the providers that use the store if they have one: if the clock of the store is ahead of
-	// theirs, it forgets the key of a message that they still accept, which can then be replayed.
+	// Clock gives the time that keys expire at. If it is nil, it is that of the provider that uses the store, or of the
+	// system for any other caller. It must be set before the store is used, and is only needed for a caller that isn't a
+	// provider and has a clock of its own. If the clock of the store is ahead of that of a provider, it forgets the key of
+	// a message that the provider still accepts, which can then be replayed.
 	Clock Clock
 
 	// PrincipalLimit is the most keys that have not expired that ConsumeForPrincipal records for one principal, which

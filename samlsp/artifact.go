@@ -77,7 +77,7 @@ func (sp *Provider) checkArtifactResolutionLocation(ctx context.Context, locatio
 
 // artifactReplayStore returns the ReplayStore that artifacts are recorded in, or one that fails if the Store has none.
 func (sp *Provider) artifactReplayStore(ctx context.Context) saml.ReplayStore {
-	return sp.storeWithClock(ctx, sp.Store.GetArtifactReplayStore(ctx))
+	return samlcore.ReplayStoreWithClock(sp.Store.GetArtifactReplayStore(ctx), sp.Config.GetClock(ctx))
 }
 
 // consumeArtifact records artifact in store, and returns ErrReplayed if it was recorded before. SAMLBind §3.6.5.2

@@ -54,14 +54,7 @@ type ServiceProviderReplayStore interface {
 // replayStore returns the ReplayStore of the identity provider, or one that fails if the Store has none, so that every
 // message is refused rather than accepted without the check.
 func (idp *Provider) replayStore(ctx context.Context) saml.ReplayStore {
-	switch store := idp.Store.GetReplayStore(ctx).(type) {
-	case nil:
-		return samlcore.NoReplayStore{}
-	case samlcore.DefaultReplayStore:
-		return store.WithClock(idp.Config.GetClock(ctx))
-	default:
-		return store
-	}
+	return samlcore.ReplayStoreWithClock(idp.Store.GetReplayStore(ctx), idp.Config.GetClock(ctx))
 }
 
 // checkReplay consumes the ID of a message of the kind, which issuer sent to this identity provider, in the
