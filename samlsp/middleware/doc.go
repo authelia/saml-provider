@@ -58,6 +58,9 @@
 // A session lasts for an hour, or until the SessionNotOnOrAfter of the assertion if that is sooner, as SAMLProf §4.1.4.3
 // recommends. An assertion for which that has passed is refused. [Options].IgnoreSessionNotOnOrAfter ignores it.
 //
+// Browsers send the session cookie only to the host of [Options.URL], and not to its subdomains, unless
+// [Options.CookieDomain] shares it with the hosts of a domain, each of which can then use the sessions.
+//
 // # Endpoints, Keys and Pages
 //
 // [Options] has MetadataPath, AcsPath and SloPath for the paths of the endpoints, and [Options.SessionKey] for a key

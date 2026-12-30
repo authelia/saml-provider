@@ -41,6 +41,9 @@ const defaultSessionCookieName = "token"
 // it. RFC 6265 §6.1 has them keep a cookie of at least 4096 bytes, and they silently drop one that is larger.
 const maxSessionCookieSize = 4096
 
+// maxSessionCookies is the most cookies with the name of the session cookie that are looked at in a request.
+const maxSessionCookies = 4
+
 const (
 	defaultSessionMaxAge  = time.Hour
 	claimNameSessionIndex = "SessionIndex"
