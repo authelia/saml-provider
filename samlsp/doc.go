@@ -174,7 +174,7 @@
 //
 // Each artifact is resolved once, even if that fails (SAMLBind §3.6.5.2). It is recorded in [Store.ReplayStore], or in
 // an in-memory store of its own if none is set. Anyone can make up an artifact, so a [saml.ReplayStore] that is set
-// needs room for them.
+// needs room for them. It is remembered for ten minutes, or for as long as a message is accepted if that is longer.
 //
 // The endpoint must be https, or http on a loopback host, unless AllowInsecureArtifactResolution is set.
 //

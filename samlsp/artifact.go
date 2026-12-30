@@ -7,6 +7,7 @@ package samlsp
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/samlcore"
@@ -85,8 +86,13 @@ func (sp *Provider) artifactReplayStore(ctx context.Context) saml.ReplayStore {
 // message the artifact stands for.
 //
 // The artifact doesn't say when it was issued. It was before now, and so was the message it stands for, which is
-// refused for its age once MaxIssueDelay has passed. So there is no use in the artifact after that.
+// refused for its age once MaxIssueDelay has passed. So there is no use in the artifact after that. It is remembered for
+// minimumArtifactMemory at least, as the clock of the identity provider may be further ahead than MaxClockSkew, and it may
+// still resolve the artifact.
 func (sp *Provider) consumeArtifact(ctx context.Context, store saml.ReplayStore, artifact saml.Artifact) error {
+	// ConsumeMessage adds the clock skew twice.
+	lifetime := max(sp.maxIssueDelay(ctx), minimumArtifactMemory-2*time.Duration(sp.clockSkew(ctx)))
+
 	return samlcore.ConsumeMessage(ctx, store, sp.Config.GetClock(ctx), sp.clockSkew(ctx), samlcore.ReplayKindArtifact, samlcore.FirstSet(sp.Config.GetEntityID(ctx), samlcore.UrlString(sp.Config.GetMetadataURL(ctx))),
-		string(artifact.SourceID[:]), string(artifact.MessageHandle[:]), sp.now(ctx).Add(sp.maxIssueDelay(ctx)))
+		string(artifact.SourceID[:]), string(artifact.MessageHandle[:]), sp.now(ctx).Add(lifetime))
 }

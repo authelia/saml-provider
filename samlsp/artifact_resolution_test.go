@@ -177,6 +177,21 @@ func TestSPResolvesAnArtifactOnce(t *testing.T) {
 		assert.Equal(t, testNow().Add(12*time.Minute), store.expiries[0])
 	})
 
+	t.Run("ForTenMinutesAtLeast", func(t *testing.T) {
+		for _, skew := range []time.Duration{0, time.Minute, 4 * time.Minute} {
+			sp, _ := artifactSP(t)
+			spConfig(sp).MaxClockSkew = skew
+
+			store := newRecordingReplayStore()
+			spStore(sp).ReplayStore = store
+
+			_, err := resolveArtifact(t, sp, artifactFor(spStore(sp).IDPMetadata, 0, 1))
+			require.Error(t, err)
+			require.Equal(t, 1, store.calls())
+			assert.Equal(t, testNow().Add(10*time.Minute), store.expiries[0])
+		}
+	})
+
 	t.Run("NotWhenTheStoreFails", func(t *testing.T) {
 		sp, transport := artifactSP(t)
 		store := newRecordingReplayStore()
