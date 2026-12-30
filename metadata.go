@@ -60,7 +60,7 @@ func (m *EntitiesDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement
 		return err
 	}
 
-	m.resolveRoleTypes(start.Attr)
+	m.resolveRoleTypes(namespaceDeclarations(start.Attr))
 
 	return nil
 }
@@ -151,7 +151,7 @@ func (m *EntityDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartElement) 
 		return err
 	}
 
-	m.resolveRoleTypes(start.Attr)
+	m.resolveRoleTypes(namespaceDeclarations(start.Attr))
 
 	return nil
 }
@@ -281,49 +281,68 @@ func (m *ExtensionRoleDescriptor) UnmarshalXML(d *xml.Decoder, start xml.StartEl
 		}
 	}
 
-	m.resolveType(start.Attr)
+	m.resolveType(namespaceDeclarations(start.Attr))
 
 	return nil
 }
 
-// resolveType sets Type if it is still unresolved and one of the attributes, which are those of the element or of one
-// around it, declares its prefix. It must be called for the innermost element first.
-func (m *ExtensionRoleDescriptor) resolveType(attrs []xml.Attr) {
+// resolveType sets Type if it is still unresolved and its prefix is one of the declarations, which are those of the
+// element or of one around it. It must be called for the innermost element first.
+func (m *ExtensionRoleDescriptor) resolveType(declarations map[string]string) {
 	if m.unresolvedType == "" {
 		return
 	}
 
-	// A declaration of a prefix has the name xmlns:prefix, and that of the default namespace xmlns.
-	declaration, local := xml.Name{Local: "xmlns"}, m.unresolvedType
-	if prefix, name, ok := strings.Cut(m.unresolvedType, ":"); ok {
-		declaration, local = xml.Name{Space: "xmlns", Local: prefix}, name
+	prefix, local, ok := strings.Cut(m.unresolvedType, ":")
+	if !ok {
+		prefix, local = "", m.unresolvedType
 	}
+
+	if space, ok := declarations[prefix]; ok {
+		m.Type, m.unresolvedType = xml.Name{Space: space, Local: local}, ""
+	}
+}
+
+// namespaceDeclarations returns the namespace that attrs, which the decoder read, declare for each prefix, and for "" that
+// of the default namespace. The first counts if there are several, which XML doesn't allow. The attributes of an element are only looked through once for all the role descriptors in it,
+// as metadata can have any number of both.
+func namespaceDeclarations(attrs []xml.Attr) map[string]string {
+	declarations := map[string]string{}
 
 	for _, attr := range attrs {
-		if attr.Name == declaration {
-			m.Type, m.unresolvedType = xml.Name{Space: attr.Value, Local: local}, ""
+		prefix := attr.Name.Local
 
-			return
+		switch {
+		case attr.Name.Space == "xmlns":
+		case attr.Name == xml.Name{Local: "xmlns"}:
+			prefix = ""
+		default:
+			continue
+		}
+
+		if _, declared := declarations[prefix]; !declared {
+			declarations[prefix] = attr.Value
 		}
 	}
+
+	return declarations
 }
 
-// resolveRoleTypes resolves the types of the role descriptors of m with the namespace declarations among attrs.
-func (m *EntityDescriptor) resolveRoleTypes(attrs []xml.Attr) {
+// resolveRoleTypes resolves the types of the role descriptors of m with the namespace declarations.
+func (m *EntityDescriptor) resolveRoleTypes(declarations map[string]string) {
 	for i := range m.RoleDescriptors {
-		m.RoleDescriptors[i].resolveType(attrs)
+		m.RoleDescriptors[i].resolveType(declarations)
 	}
 }
 
-// resolveRoleTypes resolves the types of the role descriptors of every entity in m with the namespace declarations
-// among attrs.
-func (m *EntitiesDescriptor) resolveRoleTypes(attrs []xml.Attr) {
+// resolveRoleTypes resolves the types of the role descriptors of every entity in m with the namespace declarations.
+func (m *EntitiesDescriptor) resolveRoleTypes(declarations map[string]string) {
 	for i := range m.EntitiesDescriptors {
-		m.EntitiesDescriptors[i].resolveRoleTypes(attrs)
+		m.EntitiesDescriptors[i].resolveRoleTypes(declarations)
 	}
 
 	for i := range m.EntityDescriptors {
-		m.EntityDescriptors[i].resolveRoleTypes(attrs)
+		m.EntityDescriptors[i].resolveRoleTypes(declarations)
 	}
 }
 

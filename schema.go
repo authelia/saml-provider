@@ -467,22 +467,27 @@ func (sm *StatusDetail) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 		case xml.StartElement:
 			el := etree.NewElement(t.Name.Local)
 
+			var attrs []etree.Attr
+
 			if t.Name.Space != spaces[len(spaces)-1] {
-				el.CreateAttr("xmlns", t.Name.Space)
+				attrs = append(attrs, etree.Attr{Key: "xmlns", Value: t.Name.Space})
 			}
 
 			for i, attr := range t.Attr {
 				switch {
 				case attr.Name.Space == "xmlns", attr.Name.Space == "" && attr.Name.Local == "xmlns":
 				case attr.Name.Space == "":
-					el.CreateAttr(attr.Name.Local, attr.Value)
+					attrs = append(attrs, etree.Attr{Key: attr.Name.Local, Value: attr.Value})
 				default:
 					prefix := fmt.Sprintf("a%d", i)
 
-					el.CreateAttr("xmlns:"+prefix, attr.Name.Space)
-					el.CreateAttr(prefix+":"+attr.Name.Local, attr.Value)
+					attrs = append(attrs,
+						etree.Attr{Key: "xmlns:" + prefix, Value: attr.Name.Space},
+						etree.Attr{Key: prefix + ":" + attr.Name.Local, Value: attr.Value})
 				}
 			}
+
+			setXMLAttributes(el, attrs)
 
 			if len(stack) == 0 {
 				sm.Children = append(sm.Children, el)

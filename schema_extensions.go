@@ -7,6 +7,7 @@ package saml
 import (
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -128,13 +129,14 @@ func (m ExtensionElement) Element() *etree.Element {
 func setNamespacedAttrs(el *etree.Element, attrs []xml.Attr) {
 	prefixes := map[string]string{}
 	generated := 0
+	set := make([]etree.Attr, 0, len(attrs))
 
 	for _, attr := range attrs {
 		switch attr.Name.Space {
 		case "":
-			el.CreateAttr(attr.Name.Local, attr.Value)
+			set = append(set, etree.Attr{Key: attr.Name.Local, Value: attr.Value})
 		case xmlutil.XMLNamespace:
-			el.CreateAttr("xml:"+attr.Name.Local, attr.Value)
+			set = append(set, etree.Attr{Key: "xml:" + attr.Name.Local, Value: attr.Value})
 		default:
 			prefix, ok := prefixes[attr.Name.Space]
 			if !ok {
@@ -147,12 +149,44 @@ func setNamespacedAttrs(el *etree.Element, attrs []xml.Attr) {
 
 				prefixes[attr.Name.Space] = prefix
 
-				el.CreateAttr("xmlns:"+prefix, attr.Name.Space)
+				set = append(set, etree.Attr{Key: "xmlns:" + prefix, Value: attr.Name.Space})
 			}
 
-			el.CreateAttr(prefix+":"+attr.Name.Local, attr.Value)
+			set = append(set, etree.Attr{Key: prefix + ":" + attr.Name.Local, Value: attr.Value})
 		}
 	}
+
+	setXMLAttributes(el, set)
+}
+
+// setXMLAttributes sets attrs on el, whose Key has the prefix of the attribute, as [etree.Element.CreateAttr] does for
+// each: one that el already has gets the new value and keeps its place. CreateAttr looks through every attribute of the
+// element for that, so an element with many of them would take time in proportion to the square of their number.
+func setXMLAttributes(el *etree.Element, attrs []etree.Attr) {
+	set := slices.Grow(el.Attr, len(attrs))
+	positions := make(map[xml.Name]int, len(set)+len(attrs))
+
+	for i, attr := range set {
+		positions[xml.Name{Space: attr.Space, Local: attr.Key}] = i
+	}
+
+	for _, attr := range attrs {
+		// An attribute refers to its element, which only CreateAttr can set.
+		el.Attr = nil
+		created := *el.CreateAttr(attr.Key, attr.Value)
+		name := xml.Name{Space: created.Space, Local: created.Key}
+
+		if i, ok := positions[name]; ok {
+			set[i].Value = created.Value
+
+			continue
+		}
+
+		positions[name] = len(set)
+		set = append(set, created)
+	}
+
+	el.Attr = set
 }
 
 // attributeExtensionAttrs returns the XML attributes of the Attribute Extensions that a has, OriginalIssuer and
