@@ -2337,7 +2337,11 @@ func (sp *Provider) ValidateLogoutResponseRequest(req *http.Request, possibleReq
 // The response must be in response to one of possibleRequestIDs, which are the IDs of the requests the
 // caller has sent and not yet received a response to. Use MakeLogoutRequest to obtain the ID of a
 // request, then send it with its Redirect or Post method. A caller should stop accepting an ID once it
-// has been used, or a response can be replayed until it expires.
+// has been used.
+//
+// A signed response is accepted once. The same one again is refused with an error that matches ErrReplayed, as
+// Store.ReplayStore describes, so each must only be validated once. One without a signature, which
+// AllowUnsignedLogoutResponse accepts, isn't recorded, as anyone can make another.
 func (sp *Provider) ValidateLogoutResponseForm(ctx context.Context, postFormData string, possibleRequestIDs []string) error {
 	return sp.validateLogoutResponseForm(ctx, url.Values{"SAMLResponse": {postFormData}}, possibleRequestIDs)
 }
@@ -2383,14 +2387,8 @@ func (sp *Provider) validateLogoutResponseForm(ctx context.Context, form url.Val
 		}
 	}
 
-	verifiedEl, err := sp.verifySignature(ctx, responseEl)
-
-	switch {
-	case err == nil:
-	case err == errSignatureElementNotPresent && (detached.Present() || sp.Config.GetAllowUnsignedLogoutResponse(ctx)):
-		// The signature in the form covers the whole message.
-		verifiedEl = responseEl
-	default:
+	verifiedEl, signed, err := sp.verifyLogoutResponseSignature(ctx, responseEl, detached.Present())
+	if err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
@@ -2401,7 +2399,7 @@ func (sp *Provider) validateLogoutResponseForm(ctx context.Context, form url.Val
 		return retErr
 	}
 
-	if err = sp.validateLogoutResponse(ctx, &resp, possibleRequestIDs); err != nil {
+	if err = sp.validateLogoutResponse(ctx, &resp, signed, possibleRequestIDs); err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
@@ -2478,9 +2476,11 @@ func (sp *Provider) ValidateLogoutResponseRedirect(ctx context.Context, u *url.U
 		return retErr
 	}
 
+	signed := signedInQuery
+
 	// A signature in the query covers the whole message, so all of it is verified content.
 	if !signedInQuery {
-		if verifiedEl, err = sp.verifyLogoutResponseSignature(ctx, verifiedEl); err != nil {
+		if verifiedEl, signed, err = sp.verifyLogoutResponseSignature(ctx, verifiedEl, false); err != nil {
 			retErr.PrivateErr = err
 			return retErr
 		}
@@ -2492,7 +2492,7 @@ func (sp *Provider) ValidateLogoutResponseRedirect(ctx context.Context, u *url.U
 		return retErr
 	}
 
-	if err = sp.validateLogoutResponse(ctx, &resp, possibleRequestIDs); err != nil {
+	if err = sp.validateLogoutResponse(ctx, &resp, signed, possibleRequestIDs); err != nil {
 		retErr.PrivateErr = err
 		return retErr
 	}
@@ -2501,14 +2501,15 @@ func (sp *Provider) ValidateLogoutResponseRedirect(ctx context.Context, u *url.U
 }
 
 // verifyLogoutResponseSignature returns the content that the signature embedded in a LogoutResponse covers, or all of
-// el if it has none and AllowUnsignedLogoutResponse is set.
-func (sp *Provider) verifyLogoutResponseSignature(ctx context.Context, el *etree.Element) (*etree.Element, error) {
-	signedEl, err := sp.verifySignature(ctx, el)
-	if err == errSignatureElementNotPresent && sp.Config.GetAllowUnsignedLogoutResponse(ctx) {
-		return el, nil
+// el if it has none and a detached signature, which has verified, covers it or AllowUnsignedLogoutResponse is set. It also
+// returns whether there is a signature of either kind.
+func (sp *Provider) verifyLogoutResponseSignature(ctx context.Context, el *etree.Element, detached bool) (verified *etree.Element, signed bool, err error) {
+	verified, err = sp.verifySignature(ctx, el)
+	if err == errSignatureElementNotPresent && (detached || sp.Config.GetAllowUnsignedLogoutResponse(ctx)) {
+		return el, detached, nil
 	}
 
-	return signedEl, err
+	return verified, err == nil, err
 }
 
 // detachedSigningCertificates returns the certificates which can verify a detachedSignature. A fingerprint
@@ -2561,8 +2562,9 @@ func (sp *Provider) detachedSigningCertificates(ctx context.Context) ([]*x509.Ce
 	}
 }
 
-// validateLogoutResponse validates the LogoutResponse fields. Returns a nil error if the LogoutResponse is valid.
-func (sp *Provider) validateLogoutResponse(ctx context.Context, resp *saml.LogoutResponse, possibleRequestIDs []string) error {
+// validateLogoutResponse validates the LogoutResponse fields. Returns a nil error if the LogoutResponse is valid. A signed
+// one is recorded once every check of the message itself has passed, also if its status is a failure.
+func (sp *Provider) validateLogoutResponse(ctx context.Context, resp *saml.LogoutResponse, signed bool, possibleRequestIDs []string) error {
 	if err := checkAnswerVersion("logout response", resp.Version); err != nil {
 		return err
 	}
@@ -2591,6 +2593,12 @@ func (sp *Provider) validateLogoutResponse(ctx context.Context, resp *saml.Logou
 	// Logout is always in response to a request, so unlike a Response there is no unsolicited form.
 	if !answersRequest(resp.InResponseTo, possibleRequestIDs) {
 		return responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs))
+	}
+
+	if signed {
+		if err := sp.checkLogoutResponseReplay(ctx, resp); err != nil {
+			return replayFailure(err)
+		}
 	}
 
 	if resp.Status.StatusCode.Value != saml.StatusSuccess {

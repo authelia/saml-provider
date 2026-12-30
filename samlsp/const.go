@@ -38,7 +38,10 @@ var (
 	}
 )
 
-const replayKindAssertion = "assertion"
+const (
+	replayKindAssertion      = "assertion"
+	replayKindLogoutResponse = "logoutresponse"
+)
 
 // minimumArtifactMemory is the shortest time that an artifact is remembered for after it was received.
 const minimumArtifactMemory = 10 * time.Minute

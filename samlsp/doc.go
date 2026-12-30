@@ -252,7 +252,8 @@
 // therefore log in again. The default store is a bounded [saml.MemoryReplayStore] that is private to the [Store], so an
 // SP which runs as several instances, or which makes a Store for each request, must set a [saml.ReplayStore] they
 // share, with middleware.Options.ReplayStore for the middleware, and the same MaxClockSkew on each. If the store fails
-// or is full the assertion is refused. Artifacts are recorded too, see the section HTTP Artifact.
+// or is full the assertion is refused. Artifacts are recorded too, see the section HTTP Artifact, and so is every
+// [saml.LogoutRequest] and every [saml.LogoutResponse] with a signature.
 //
 // # When a session ends
 //
