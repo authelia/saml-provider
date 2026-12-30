@@ -194,12 +194,11 @@ func (m *Middleware) RequireAccount(handler http.Handler) http.Handler {
 func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// If we try to redirect when the original request is the ACS URL we'll
-	// end up in a loop. This is a programming error, so we panic here. In
-	// general this means a 500 to the user, which is preferable to a
-	// redirect loop.
+	// The user would return to the ACS after the login, which is a loop. Either the Middleware is wrapped with
+	// RequireAccount, or the user agent escaped a slash in the path, which http.ServeMux takes for another path.
 	if r.URL.Path == m.ServiceProvider.Config.GetAcsURL(ctx).Path {
-		panic("don't wrap Middleware with RequireAccount")
+		internalServerError(w, r, cannotStartAuthFlow, errors.New("the request is for the assertion consumer service: don't wrap Middleware with RequireAccount"))
+		return
 	}
 
 	var binding, bindingLocation string

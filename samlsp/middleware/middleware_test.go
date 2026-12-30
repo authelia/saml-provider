@@ -271,17 +271,32 @@ func TestMiddlewareRequireAccountExpiredCreds(t *testing.T) {
 	golden.Assert(t, strings.Replace(string(decodedRequest), `IssueInstant="2115-12-01T01:31:21Z"`, `IssueInstant="2015-12-01T01:57:09.123Z"`, 1), "expected_authn_request_secure.xml")
 }
 
-func TestMiddlewareRequireAccountPanicOnRequestToACS(t *testing.T) {
-	test := NewMiddlewareTest(t)
-	handler := test.Middleware.RequireAccount(
-		http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-			panic("not reached")
-		}))
+func TestMiddlewareRequireAccountRefusesARequestToTheACS(t *testing.T) {
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{name: "Path", have: "https://15661444.ngrok.io/saml2/acs"},
+		{name: "EscapedPath", have: "https://15661444.ngrok.io/saml2%2Facs"},
+	}
 
-	req, _ := http.NewRequest("POST", "https://15661444.ngrok.io/saml2/acs", nil)
-	resp := httptest.NewRecorder()
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := NewMiddlewareTest(t)
 
-	assert.Panics(t, func() { handler.ServeHTTP(resp, req) })
+			mux := http.NewServeMux()
+			mux.Handle("/", test.Middleware.RequireAccount(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				panic("not reached")
+			})))
+
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, tc.have, nil))
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+			assert.Empty(t, w.Header().Get("Location"))
+			assert.Empty(t, w.Result().Cookies())
+			assert.NotContains(t, w.Body.String(), "RequireAccount")
+		})
+	}
 }
 
 func TestMiddlewareRequireAttribute(t *testing.T) {
