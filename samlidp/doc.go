@@ -1187,8 +1187,8 @@
 //
 // Signature (SDP-MD02): a URL must have a Verifier, a MetadataVerifier with the certificates that may sign the
 // metadata, and only the element that the signature covers is parsed, checked and served. The opt-out is AllowUnsigned,
-// which requires an https URL, as the certificate of the server is then all that authenticates the metadata. A File
-// needs no signature, and is verified if it has a Verifier.
+// which requires an https URL, also after a redirect, as the certificate of the server is then all that authenticates the
+// metadata. A File needs no signature, and is verified if it has a Verifier.
 //
 // Validity (SDP-MD03): metadata whose root element has no validUntil, one that has passed, or one further ahead than
 // [saml.MetadataSource.MaxValidity] is refused, from a URL and from a file. The MaxClockSkew of the options is allowed
@@ -1212,7 +1212,7 @@
 // in it is a failure.
 //
 // Bounds: MaxSize (128 MiB) limits the document that is read, and FetchTimeout (1 minute) the whole request. HTTPClient
-// makes the requests, and decides about redirects and which servers are trusted. [saml.Clock] is a [saml.MetadataClock]
+// makes the requests, and decides about other redirects and which servers are trusted. [saml.Clock] is a [saml.MetadataClock]
 // for tests; without it the time is that of the system.
 //
 // Not supported: keeping the cache across a restart.

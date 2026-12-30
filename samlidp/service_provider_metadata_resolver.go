@@ -20,7 +20,7 @@ type ServiceProviderMetadataResolverOptions struct {
 	Sources []saml.MetadataSource
 
 	// HTTPClient makes the requests. If it is nil, a client with no settings of its own is used. Redirects
-	// are followed as it decides.
+	// are followed as it decides, but never to http for a source with AllowUnsigned.
 	HTTPClient *http.Client
 
 	// Clock gives the time and the timers. If it is nil, they are those of the system. A Verifier whose Clock is nil

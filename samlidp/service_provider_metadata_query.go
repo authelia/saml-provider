@@ -189,10 +189,6 @@ func NewServiceProviderMetadataQuery(opts ServiceProviderMetadataQueryOptions) (
 
 	resolver.Accept = metadataQueryAccept
 
-	if opts.Verifier == nil {
-		resolver.Client = samlcore.HttpsOnlyClient(resolver.Client)
-	}
-
 	return &ServiceProviderMetadataQuery{
 		resolver:    resolver,
 		source:      resolver.Sources[0].MetadataSource,

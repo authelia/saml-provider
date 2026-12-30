@@ -594,7 +594,7 @@ func (r *MetadataLoader) load(ctx context.Context, s *MetadataLoaderSource, now 
 	)
 
 	if s.URL != "" {
-		data, validators, err = r.fetchURL(ctx, s.URL, s.MaxSize, previous)
+		data, validators, err = r.fetchURL(ctx, r.clientOf(s), s.URL, s.MaxSize, previous)
 	} else {
 		data, validators, err = readMetadataFile(s.File, s.MaxSize, previous)
 	}
@@ -622,9 +622,19 @@ func (r *MetadataLoader) load(ctx context.Context, s *MetadataLoaderSource, now 
 	return snapshot, validators, err
 }
 
+// clientOf returns the client that makes the requests for the source. Without a Verifier the certificate of the server is all
+// that authenticates the metadata (SAML2Int SDP-MD02), so it then only follows a redirect to https.
+func (r *MetadataLoader) clientOf(s *MetadataLoaderSource) *http.Client {
+	if s.Verifier == nil {
+		return HttpsOnlyClient(r.Client)
+	}
+
+	return r.Client
+}
+
 // fetchURL returns the document at location, which is no larger than maxSize, and what identifies it, or no document if
 // previous still does.
-func (r *MetadataLoader) fetchURL(ctx context.Context, location string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
+func (r *MetadataLoader) fetchURL(ctx context.Context, client *http.Client, location string, maxSize int64, previous metadataValidators) ([]byte, metadataValidators, error) {
 	none := metadataValidators{}
 
 	// The location is configured, but for the entity ID of a metadata query, which is escaped as one segment of its
@@ -646,7 +656,7 @@ func (r *MetadataLoader) fetchURL(ctx context.Context, location string, maxSize 
 		req.Header.Set("If-Modified-Since", previous.lastModified)
 	}
 
-	resp, err := r.Client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, none, err
 	}
