@@ -35,6 +35,9 @@ const requestFormPolicy = "default-src; " +
 // defaultMaxClockSkew is the clock skew that saml.ServiceProvider allows when its MaxClockSkew is zero.
 const defaultMaxClockSkew = 3 * time.Minute
 
+// DefaultTrackedRequestMaxAge is how long a user has to log in at the identity provider, which may take several steps.
+const DefaultTrackedRequestMaxAge = 10 * time.Minute
+
 const defaultSessionCookieName = "token"
 
 // maxSessionCookieSize is the most bytes that the name and the value of a cookie can have together for browsers to keep

@@ -43,8 +43,9 @@
 // [Middleware.OnPartialLogout] to tell the user if the identity provider could not log them out everywhere.
 //
 // Cookies: a browser doesn't send a SameSite=Lax session cookie with a cross-site POST. The session still ends, but its
-// cookie is not removed, and an HTTP POST LogoutResponse can't be matched to its request. HTTP Redirect is listed first
-// for that reason.
+// cookie is not removed. HTTP Redirect is listed first for that reason. The cookies that match a login or a logout to its
+// response are SameSite=None over https, unless [Options.CookieSameSite] is set: with Lax or Strict, a response that is
+// sent with HTTP POST can't be matched to its request.
 //
 // # Sessions
 //
