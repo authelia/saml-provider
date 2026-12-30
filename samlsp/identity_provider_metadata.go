@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/samlcore"
@@ -31,7 +33,8 @@ type IdentityProviderMetadataProvider interface {
 // also leaves out each AttributeAuthorityDescriptor that has expired, which may leave none. It
 // returns ErrIDPMetadataExpired if the metadata itself has expired or no IDPSSODescriptor is left (SAMLMeta §2.3.2,
 // §2.4.1 and §4.3.1). A validUntil has passed once it is MaxClockSkew ago. With AllowExpiredIDPMetadata the metadata
-// is returned as it is. It must not be changed.
+// is returned as it is. Metadata without an entityID, or with one of more than 1024 characters, is refused
+// (SAMLMeta §2.2.1, §2.3.2). It must not be changed.
 func (sp *Provider) CurrentIDPMetadata(ctx context.Context) (*saml.EntityDescriptor, error) {
 	metadata := sp.metadata
 
@@ -46,11 +49,28 @@ func (sp *Provider) CurrentIDPMetadata(ctx context.Context) (*saml.EntityDescrip
 		return nil, errNoIDPMetadata
 	}
 
+	if err := checkIDPEntityID(metadata.EntityID); err != nil {
+		return nil, err
+	}
+
 	if sp.Config.GetAllowExpiredIDPMetadata(ctx) {
 		return metadata, nil
 	}
 
 	return currentIdentityProvider(metadata, sp.clockSkew(ctx), sp.now(ctx))
+}
+
+// checkIDPEntityID returns an error unless entityID, that of the metadata of the identity provider, isn't blank and is no
+// longer than SAMLMeta §2.2.1 allows. Every error that says which identity provider was expected has it in full.
+func checkIDPEntityID(entityID string) error {
+	switch {
+	case strings.TrimSpace(entityID) == "":
+		return errNoIDPEntityID
+	case utf8.RuneCountInString(entityID) > maxIDPEntityIDLength:
+		return errIDPEntityIDTooLong
+	default:
+		return nil
+	}
 }
 
 // withCurrentIDPMetadata returns a copy of the service provider whose IDPMetadata is what CurrentIDPMetadata returns
@@ -180,7 +200,7 @@ type IdentityProviderMetadataOptions struct {
 
 // ParseIdentityProviderMetadata parses the metadata of an identity provider, which is an EntityDescriptor, or is in an
 // EntitiesDescriptor or a group within it. It returns an error unless there is exactly one entity with an
-// IDPSSODescriptor, and with the EntityID of opts if it is set.
+// IDPSSODescriptor, and with the EntityID of opts if it is set. That entity must have an entityID (SAMLMeta §2.3.2).
 //
 // The entity that is returned has the earliest validUntil, and the shortest cacheDuration, of its own and those of the
 // groups around it (SAMLMeta §2.3.1 and §4.3.1). Metadata that has expired is refused.
@@ -232,6 +252,10 @@ func (opts IdentityProviderMetadataOptions) parse(data []byte, now time.Time) (*
 
 	entity, err := chooseIdentityProvider(entities, opts.EntityID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err = checkIDPEntityID(entity.EntityID); err != nil {
 		return nil, err
 	}
 

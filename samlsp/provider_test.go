@@ -1640,7 +1640,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	reqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c7"
 
 	sp := Provider{Store: &Store{
-		IDPMetadata: &saml.EntityDescriptor{},
+		IDPMetadata: &saml.EntityDescriptor{EntityID: "https://idp.example.com"},
 	}, Config: &Config{
 		Clock:       testClock{},
 		Key:         test.Key,
