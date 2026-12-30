@@ -111,7 +111,7 @@ func TestFetchMetadataWithoutClientHasTimeout(t *testing.T) {
 	u, err := url.Parse(server.URL)
 	require.NoError(t, err)
 
-	options := MetadataOptions{Verifier: &saml.MetadataVerifier{Certificates: []*x509.Certificate{{}}}}
+	options := MetadataOptions{EntityID: idp1, Verifier: &saml.MetadataVerifier{Certificates: []*x509.Certificate{{}}}}
 
 	start := time.Now()
 	_, err = FetchMetadata(context.Background(), nil, *u, options)

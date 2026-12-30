@@ -20,7 +20,7 @@ type MetadataOptions = samlsp.IdentityProviderMetadataOptions
 
 // ParseMetadata parses the metadata of an identity provider, as [saml.ParseIdentityProviderMetadata] does: an
 // EntityDescriptor, or an EntitiesDescriptor that has one with an IDPSSODescriptor. Metadata with several identity
-// providers needs MetadataOptions.EntityID, and metadata that has expired is refused.
+// providers needs MetadataOptions.EntityID, as does a MetadataOptions.Verifier, and metadata that has expired is refused.
 func ParseMetadata(data []byte, opts MetadataOptions) (*saml.EntityDescriptor, error) {
 	return samlsp.ParseIdentityProviderMetadata(data, opts)
 }

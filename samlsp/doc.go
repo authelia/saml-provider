@@ -339,9 +339,10 @@
 // entity ID more than once, or that has no IdP. The order of an aggregate never decides which IdP is trusted.
 //
 // Trust (SDP-MD02): with a Verifier, a [saml.MetadataVerifier], the root element must be signed with one of its
-// certificates, and only what the signature covers is used. Without one a signature is not looked at, so
-// middleware.FetchMetadata and the resolver below then require an https URL, also after a redirect. Anything else that
-// is parsed must come from a source that authenticates it.
+// certificates, and only what the signature covers is used. EntityID must then be set, as a federation signs the metadata
+// of each of its members with the same key, and any of them could otherwise pass as the IdP. Without a Verifier a
+// signature is not looked at, so middleware.FetchMetadata and the resolver below then require an https URL, also after a
+// redirect. Anything else that is parsed must come from a source that authenticates it.
 //
 // Validity: metadata that has expired is refused. The IdP has the earliest validUntil, and the shortest cacheDuration,
 // of its own and those of the groups around it (SAMLMeta §2.3.1). Metadata with no validUntil is accepted, as that of
