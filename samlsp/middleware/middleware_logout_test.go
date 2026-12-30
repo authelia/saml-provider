@@ -444,6 +444,61 @@ func TestSessionThatALogoutCannotNameIsRefused(t *testing.T) {
 	}
 }
 
+func TestHandleStartLogoutPostOnly(t *testing.T) {
+	testCases := []struct {
+		name         string
+		have         string
+		havePostOnly bool
+		haveSite     string
+		expected     int
+	}{
+		{name: "GetByDefault", have: http.MethodGet, expected: http.StatusFound},
+		{name: "Post", have: http.MethodPost, havePostOnly: true, haveSite: "same-origin", expected: http.StatusFound},
+		{name: "Get", have: http.MethodGet, havePostOnly: true, expected: http.StatusMethodNotAllowed},
+		{name: "Head", have: http.MethodHead, havePostOnly: true, expected: http.StatusMethodNotAllowed},
+		{name: "PostOfAnotherSite", have: http.MethodPost, havePostOnly: true, haveSite: "cross-site", expected: http.StatusForbidden},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLogoutFixture(t)
+			f.Middleware.LogoutPostOnly = tc.havePostOnly
+			cookie := f.login(t, "alice", "one")
+
+			r := httptest.NewRequest(tc.have, "https://15661444.ngrok.io/logout", nil)
+			r.AddCookie(cookie)
+
+			if tc.haveSite != "" {
+				r.Header.Set("Sec-Fetch-Site", tc.haveSite)
+			}
+
+			w := httptest.NewRecorder()
+			http.NewCrossOriginProtection().Handler(http.HandlerFunc(f.Middleware.HandleStartLogout)).ServeHTTP(w, r)
+			assert.Equal(t, tc.expected, w.Code)
+
+			ended := tc.expected == http.StatusFound
+			assert.Equal(t, !ended, f.loggedIn(t, cookie))
+			assert.Equal(t, ended, len(w.Result().Cookies()) != 0)
+
+			if tc.expected == http.StatusMethodNotAllowed {
+				assert.Equal(t, http.MethodPost, w.Header().Get("Allow"))
+			}
+		})
+	}
+}
+
+func TestOptionsLogoutPostOnly(t *testing.T) {
+	for _, expected := range []bool{false, true} {
+		test := NewMiddlewareTest(t)
+		m, err := New(Options{
+			URL: mustParseURL("https://sp.example.com/"), Key: test.Key, Certificate: test.Certificate, Clock: testClock{},
+			IDPMetadata: test.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata, LogoutPostOnly: expected,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, expected, m.LogoutPostOnly)
+	}
+}
+
 func TestHandleStartLogoutPrefersTheOtherBindings(t *testing.T) {
 	f := newLogoutFixture(t)
 	f.setIDPLogoutServices(saml.HTTPPostSimpleSignBinding, saml.HTTPPostBinding)

@@ -67,6 +67,11 @@ type Middleware struct {
 	// empty, it is the DefaultRedirectURI of samlsp.Provider.
 	LogoutRedirectURI string
 
+	// LogoutPostOnly has HandleStartLogout answer a request that isn't a POST with 405, and leave the session as it is.
+	// Without it a link or an image of another site logs the user out. A form of another site still can if the browser
+	// sends the session cookie with it: see HandleStartLogout.
+	LogoutPostOnly bool
+
 	// OnPartialLogout answers the browser in place of the redirect to LogoutRedirectURI if the identity provider logged
 	// the user out, but not of every other service provider (SAMLCore §3.7.3.2), such as with a page that tells the user to
 	// close the browser. The error is saml.ErrPartialLogout. If OnPartialLogout is nil, a warning is logged with

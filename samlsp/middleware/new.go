@@ -80,6 +80,10 @@ type Options struct {
 	// DefaultRedirectURI.
 	LogoutRedirectURI string
 
+	// LogoutPostOnly sets the Middleware field of the same name, which has HandleStartLogout refuse a request that isn't a
+	// POST. It is off by default, as an application may log out with a link.
+	LogoutPostOnly bool
+
 	// SessionRevocationStore records the sessions that a logout ended, for the default session provider. Defaults to a
 	// MemorySessionRevocationStore, which is private to the session provider that is made: a service provider that runs as
 	// several instances must set a store that they share.
@@ -529,6 +533,7 @@ func New(opts Options) (*Middleware, error) {
 		AssertionHandler: DefaultAssertionHandler(opts),
 
 		LogoutRedirectURI: opts.LogoutRedirectURI,
+		LogoutPostOnly:    opts.LogoutPostOnly,
 	}
 
 	if err := m.ServiceProvider.CheckSigningKey(ctx); err != nil {
