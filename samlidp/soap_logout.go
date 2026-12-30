@@ -20,9 +20,9 @@ import (
 )
 
 // httpClient returns a client which follows no redirects: a copy of HTTPClient, with the 10 second timeout if its
-// Timeout is 0, or a client with the 10 second timeout.
+// Timeout is 0, or a client with the 10 second timeout that only connects to public addresses.
 func (idp *Provider) httpClient(ctx context.Context) *http.Client {
-	client := &http.Client{}
+	client := &http.Client{Transport: saml.PublicTransport()}
 
 	if idp.Config.GetHTTPClient(ctx) != nil {
 		*client = *idp.Config.GetHTTPClient(ctx)

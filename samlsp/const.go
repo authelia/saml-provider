@@ -44,5 +44,5 @@ const replayKindAssertion = "assertion"
 // the script of the form that Provider.PostForm returns.
 const logoutResponseFormPolicy = "default-src 'none'; script-src 'sha256-ae3F9sw3MnGNUqmT+7gdyojm/I6ukOUOr9mHRkJJvCU='"
 
-// defaultSOAPTimeout is used if neither HTTPClient nor [http.DefaultClient] has a timeout.
+// defaultSOAPTimeout is the timeout of the client that is used if there is no HTTPClient.
 var defaultSOAPTimeout = 30 * time.Second

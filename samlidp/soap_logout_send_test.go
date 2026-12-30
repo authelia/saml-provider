@@ -292,6 +292,7 @@ func TestSendSOAPLogoutRequestFails(t *testing.T) {
 
 func TestHTTPClientDefault(t *testing.T) {
 	client := (&Provider{Store: &Store{}, Config: &Config{Clock: testClock{}}}).httpClient(context.Background())
+	assert.Same(t, saml.PublicTransport(), client.Transport)
 	assert.Equal(t, client.Timeout, 10*time.Second)
 	require.NotNil(t, client.CheckRedirect)
 	assert.True(t, errors.Is(client.CheckRedirect(nil, nil), http.ErrUseLastResponse))

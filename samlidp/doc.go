@@ -220,9 +220,9 @@
 // and saves nothing, and returns the outcome of each participant. One that wasn't logged out can be tried again with
 // [Provider.BackChannelLogoutParticipant].
 //
-// A LogoutRequest over SOAP is sent with [Config.HTTPClient], which defaults to a client with a 10 second timeout. A
-// client that is set is copied, and the copy never follows a redirect and has the 10 second timeout if its Timeout is
-// 0. The SP's LogoutResponse is verified if it is signed, and may be unsigned only when it comes back over TLS on the
+// A LogoutRequest over SOAP is sent with [Config.HTTPClient], which defaults to a client with a 10 second timeout that
+// only connects to public addresses, see [saml.PublicTransport]. A client that is set is copied, and the copy never
+// follows a redirect and has the 10 second timeout if its Timeout is 0. The SP's LogoutResponse is verified if it is signed, and may be unsigned only when it comes back over TLS on the
 // connection the IdP opened; over plain http, with AllowInsecureServiceProviderEndpoints, it must be signed. A client
 // whose transport skips certificate verification removes that authentication. One that is a SOAP fault, not HTTP 200,
 // or not Success counts as not logged out.
@@ -1212,8 +1212,9 @@
 // in it is a failure.
 //
 // Bounds: MaxSize (128 MiB) limits the document that is read, and FetchTimeout (1 minute) the whole request. HTTPClient
-// makes the requests, and decides about other redirects and which servers are trusted. [saml.Clock] is a [saml.MetadataClock]
-// for tests; without it the time is that of the system.
+// makes the requests, and decides about other redirects and which servers are trusted. Without one only public addresses
+// are connected to, see [saml.PublicTransport]. [saml.Clock] is a [saml.MetadataClock] for tests; without it the time is
+// that of the system.
 //
 // Not supported: keeping the cache across a restart.
 //

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/publicnet"
 	"authelia.com/provider/saml/internal/xmlrv"
 )
 
@@ -112,6 +113,14 @@ func TestFetchMetadataWithoutClientHasTimeout(t *testing.T) {
 	require.NoError(t, err)
 
 	options := MetadataOptions{EntityID: idp1, Verifier: &saml.MetadataVerifier{Certificates: []*x509.Certificate{{}}}}
+
+	_, err = FetchMetadata(context.Background(), nil, *u, options)
+	require.ErrorIs(t, err, publicnet.ErrNotPublic)
+
+	public := publicnet.Transport
+	publicnet.Transport = func() http.RoundTripper { return http.DefaultTransport }
+
+	t.Cleanup(func() { publicnet.Transport = public })
 
 	start := time.Now()
 	_, err = FetchMetadata(context.Background(), nil, *u, options)

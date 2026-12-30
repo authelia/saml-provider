@@ -236,6 +236,7 @@ func artifactEndToEnd(t *testing.T, test *IdentityProviderTest, logs *bytes.Buff
 	test.Config().ArtifactResolutionURL = mustParseURL(server.URL + "/saml/artifact")
 	server.Config.Handler = test.IDP.Handler(context.Background())
 	spStore(&test.SP).IDPMetadata = test.IDP.Metadata(context.Background())
+	spConfig(&test.SP).HTTPClient = server.Client()
 
 	require.Equal(t, test.SP.GetArtifactBindingLocation(context.Background(), saml.SOAPBinding), server.URL+"/saml/artifact")
 

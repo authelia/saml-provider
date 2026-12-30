@@ -310,6 +310,14 @@ func TestHTTPClient(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestHTTPClientDefaultOnlyConnectsToPublicAddresses(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+
+	_, err := newHarness(t).HTTPClient(nil).Get(server.URL) //nolint:bodyclose // There is no response.
+	require.ErrorContains(t, err, "the address is not public")
+}
+
 func TestNewReturnsTheErrorOfTheMeter(t *testing.T) {
 	_, err := New(WithMeterProvider(brokenMeterProvider{}))
 	require.EqualError(t, err, secret+"\n"+secret)
@@ -347,7 +355,7 @@ func TestTransportStreamsBody(t *testing.T) {
 		}
 	}()
 
-	response, err := h.HTTPClient(nil).Post(server.URL, "text/plain", reader)
+	response, err := h.HTTPClient(&http.Client{}).Post(server.URL, "text/plain", reader)
 	require.NoError(t, err)
 
 	body, err := io.ReadAll(response.Body)
