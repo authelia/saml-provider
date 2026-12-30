@@ -228,6 +228,9 @@
 // at, and an assertion whose signature isn't valid is skipped. A [SignatureVerifier] is called for each of these
 // signatures.
 //
+// An RSA key of the IdP shorter than 2048 bits, or one on an elliptic curve of fewer than 256, verifies nothing, as SAML2Int
+// requires (SDP-MD06 and SDP-MD07). For an IdP that can't change its key, set [Config.MinimumSigningRSAKeySize].
+//
 // # Multiple assertions in a single Response
 //
 // Only the first valid assertion is returned.

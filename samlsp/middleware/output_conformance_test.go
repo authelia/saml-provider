@@ -108,12 +108,14 @@ func TestOptionsCompatibility(t *testing.T) {
 		acceptedDER  bool
 		sentUnsigned bool
 		noIssuer     bool
+		rsaKeySize   int
 	}{
 		{name: "ShouldBeStrictByDefault"},
 		{name: "ShouldAllowUnsignedLogoutResponse", have: Options{AllowUnsignedLogoutResponse: true}, unsigned: true},
 		{name: "ShouldAcceptDERSignatures", have: Options{AcceptDERSignatures: true}, acceptedDER: true},
 		{name: "ShouldSendUnsignedAuthnRequests", have: Options{SendUnsignedAuthnRequests: true}, sentUnsigned: true},
 		{name: "ShouldAllowMissingResponseIssuer", have: Options{AllowMissingResponseIssuer: true}, noIssuer: true},
+		{name: "ShouldAcceptASmallerRSAKey", have: Options{MinimumSigningRSAKeySize: 1024}, rsaKeySize: 1024},
 	}
 
 	for _, tc := range testCases {
@@ -124,6 +126,7 @@ func TestOptionsCompatibility(t *testing.T) {
 			assert.Equal(t, tc.acceptedDER, actual.Config.(*samlsp.Config).AcceptDERSignatures)
 			assert.Equal(t, tc.sentUnsigned, actual.Config.(*samlsp.Config).SendUnsignedAuthnRequests)
 			assert.Equal(t, tc.noIssuer, actual.Config.(*samlsp.Config).AllowMissingResponseIssuer)
+			assert.Equal(t, tc.rsaKeySize, actual.Config.(*samlsp.Config).MinimumSigningRSAKeySize)
 		})
 	}
 }

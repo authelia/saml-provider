@@ -231,7 +231,7 @@ func testNonZeroValue(t *testing.T, typ reflect.Type) reflect.Value {
 		value.SetBool(true)
 	case reflect.String:
 		value.SetString("value")
-	case reflect.Int64:
+	case reflect.Int, reflect.Int64:
 		value.SetInt(1)
 	case reflect.Slice:
 		value.Set(reflect.MakeSlice(typ, 1, 1))

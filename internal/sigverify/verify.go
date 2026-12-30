@@ -65,6 +65,23 @@ func (policy *Policy) allowedKeys(keys []Key) (allowed []Key, refused error) {
 	return allowed, refused
 }
 
+// AllowedCertificates returns the certificates whose keys may verify a signature. If there are none, the error is that of
+// the first that may not. It is for a caller that doesn't use VerifyEnveloped, which leaves the others out itself, as does
+// VerifyDetached.
+func (policy *Policy) AllowedCertificates(certificates []*x509.Certificate) ([]*x509.Certificate, error) {
+	keys, refused := policy.allowedKeys(CertificateKeys(certificates))
+	if len(keys) == 0 && refused != nil {
+		return nil, refused
+	}
+
+	allowed := make([]*x509.Certificate, 0, len(keys))
+	for _, key := range keys {
+		allowed = append(allowed, key.Certificate)
+	}
+
+	return allowed, nil
+}
+
 // withRefusedKey returns err, the error of a signature that no key verified, with refused, the error of allowedKeys,
 // which is nil if there is none.
 func withRefusedKey(err, refused error) error {

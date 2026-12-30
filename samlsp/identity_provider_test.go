@@ -98,6 +98,7 @@ func NewIdentityProviderTest(t *testing.T, opts ...idpTestOpts) *IdentityProvide
 		AcsURL:                                 mustParseURL("https://sp.example.com/saml2/acs"),
 		SendUnsignedAuthnRequests:              true,
 		IgnoreSigningCertificateValidityPeriod: true,
+		MinimumSigningRSAKeySize:               1024,
 	}}
 
 	test.Certificate = mustParseCertificate(golden.Get(t, "keys/idp_cert.pem"))

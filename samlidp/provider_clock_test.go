@@ -142,6 +142,7 @@ func TestServiceProviderInThePastRefusesAReplay(t *testing.T) {
 				MetadataURL:                            spConfig(&test.SP).MetadataURL,
 				AcsURL:                                 spConfig(&test.SP).AcsURL,
 				IgnoreSigningCertificateValidityPeriod: true,
+				MinimumSigningRSAKeySize:               1024,
 			}}
 
 			_, err := sp.ParseXMLResponse(context.Background(), []byte(body), []string{"id-request"}, spConfig(&sp).AcsURL)

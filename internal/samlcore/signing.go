@@ -5,12 +5,18 @@
 package samlcore
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/mldsa"
+	"crypto/rsa"
+	"errors"
 	"fmt"
 
 	"github.com/beevik/etree"
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/dsig"
+	"authelia.com/provider/saml/internal/rsakey"
 )
 
 // SignableMessage is a protocol message that is signed with an enveloped signature, which is each of those that
@@ -84,4 +90,29 @@ func SignEnveloped(signingContext *dsig.SigningContext, el *etree.Element) (*etr
 	children := signed.ChildElements()
 
 	return children[len(children)-1], nil
+}
+
+// CheckVerificationKey returns an error for a public key that no signature of another entity may be verified with: an RSA
+// key shorter than minimumRSA or longer than rsakey.MaximumSize, an elliptic curve key on a curve smaller than minimumEC,
+// both in bits, or a key of a type that isn't supported. Every parameter set of ML-DSA is accepted, as each is stronger than
+// the smallest RSA key that is.
+func CheckVerificationKey(public crypto.PublicKey, minimumRSA, minimumEC int) error {
+	switch public := public.(type) {
+	case *rsa.PublicKey:
+		if size := public.N.BitLen(); size < minimumRSA {
+			return fmt.Errorf("the RSA key is %d-bit, shorter than the minimum of %d bits", size, minimumRSA)
+		}
+
+		return rsakey.Check(public)
+	case *ecdsa.PublicKey:
+		if size := public.Curve.Params().BitSize; size < minimumEC {
+			return fmt.Errorf("the elliptic curve key is on a %d-bit curve, smaller than the minimum of %d bits", size, minimumEC)
+		}
+
+		return nil
+	case *mldsa.PublicKey:
+		return nil
+	default:
+		return errors.New("the key is not an RSA, elliptic curve or ML-DSA public key")
+	}
 }

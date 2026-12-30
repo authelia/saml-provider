@@ -1370,6 +1370,7 @@ func TestXswPermutationsAreRejected(t *testing.T) {
 			spConfig(&s).SignatureMethods = sha1SignatureFixtureMethods
 			spConfig(&s).DigestMethods = sha1DigestFixtureMethods
 			spConfig(&s).IgnoreSigningCertificateValidityPeriod = tc.haveIgnoreValidity
+			spConfig(&s).MinimumSigningRSAKeySize = 1024
 
 			req := http.Request{PostForm: url.Values{}, URL: &spConfig(&s).AcsURL}
 			req.PostForm.Set("SAMLResponse", string(golden.Get(t, "xsw/"+strings.ToLower(tc.name)+".b64")))
@@ -1439,6 +1440,7 @@ func TestServiceProviderCanHandleSignedAssertionsResponse(t *testing.T) {
 		SignatureMethods:                       sha1SignatureFixtureMethods,
 		DigestMethods:                          sha1DigestFixtureMethods,
 		IgnoreSigningCertificateValidityPeriod: true,
+		MinimumSigningRSAKeySize:               1024,
 	}}
 	err := xml.Unmarshal(test.IDPMetadata, &spStore(&s).IDPMetadata)
 	assert.NoError(t, err)

@@ -3,15 +3,10 @@ package samlidp
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/mldsa"
-	"crypto/rsa"
 	"crypto/x509"
-	"errors"
-	"fmt"
 
 	"authelia.com/provider/saml"
-	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/samlcore"
 )
 
 // ServiceProviderSigningKey is a key of a service provider that the identity provider is about to verify a signature
@@ -64,25 +59,7 @@ type DefaultSigningKeyEnforcer struct {
 
 // EnforceSigningKey implements SigningKeyEnforcer.
 func (e DefaultSigningKeyEnforcer) EnforceSigningKey(_ context.Context, _ *saml.EntityDescriptor, key ServiceProviderSigningKey) error {
-	switch public := key.PublicKey.(type) {
-	case *rsa.PublicKey:
-		if size, minimum := public.N.BitLen(), e.minimumKeySize(x509.RSA); size < minimum {
-			return fmt.Errorf("the RSA key is %d-bit, shorter than the minimum of %d bits", size, minimum)
-		}
-
-		return rsakey.Check(public)
-	case *ecdsa.PublicKey:
-		if size, minimum := public.Curve.Params().BitSize, e.minimumKeySize(x509.ECDSA); size < minimum {
-			return fmt.Errorf("the elliptic curve key is on a %d-bit curve, smaller than the minimum of %d bits", size, minimum)
-		}
-	case *mldsa.PublicKey:
-		// Every parameter set of FIPS 204 is stronger than the smallest RSA key that is trusted.
-		return nil
-	default:
-		return errors.New("the key is not an RSA, elliptic curve or ML-DSA public key")
-	}
-
-	return nil
+	return samlcore.CheckVerificationKey(key.PublicKey, e.minimumKeySize(x509.RSA), e.minimumKeySize(x509.ECDSA))
 }
 
 // minimumKeySize returns the size in bits of the smallest key of the type that is trusted, or 0 for another type.
