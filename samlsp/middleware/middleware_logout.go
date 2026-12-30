@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/internal/xhtml"
@@ -103,9 +104,9 @@ func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request)
 //
 // The user goes to LogoutRedirectURI directly if there is no session, or if the identity provider can't be sent a
 // LogoutRequest, as its metadata has no SingleLogoutService for the HTTP-Redirect, HTTP-POST or HTTP-POST-SimpleSign
-// binding, which are preferred in that order, or its assertion had no NameID. They also do if the LogoutBindings of the
-// service provider have none of those bindings, as the identity provider then has nowhere to return the user to. The
-// session at the identity provider then remains.
+// binding, which are preferred in that order, or its assertion had no NameID, or an empty one. They also do if the
+// LogoutBindings of the service provider have none of those bindings, as the identity provider then has nowhere to
+// return the user to. The session at the identity provider then remains.
 //
 // The application must serve it at a path of its own, and protect it against cross-site request forgery if it matters that
 // another site can log the user out, such as by accepting only a POST with a token.
@@ -134,7 +135,7 @@ func (m *Middleware) HandleStartLogout(w http.ResponseWriter, r *http.Request) {
 		return binding == saml.HTTPRedirectBinding || binding == saml.HTTPPostBinding || binding == saml.HTTPPostSimpleSignBinding
 	})
 
-	if session == nil || !returns {
+	if session == nil || strings.TrimSpace(session.NameID.Value) == "" || !returns {
 		http.Redirect(w, r, m.logoutRedirectURI(ctx), http.StatusFound)
 		return
 	}
