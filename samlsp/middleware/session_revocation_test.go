@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/samlsp"
 )
 
 func TestMemorySessionRevocationStore(t *testing.T) {
@@ -81,10 +82,11 @@ func TestSessionRevocationEnds(t *testing.T) {
 
 func TestLogoutRefersToSession(t *testing.T) {
 	testCases := []struct {
-		name        string
-		haveLogout  func(*SAMLSession)
-		haveSession func(*SAMLSession)
-		expected    bool
+		name           string
+		haveLogout     func(*SAMLSession)
+		haveSession    func(*SAMLSession)
+		haveNoProvider bool
+		expected       bool
 	}{
 		{name: "SameIndex", expected: true},
 		{name: "NoIndexInTheLogout", haveLogout: func(s *SAMLSession) { s.SessionIndexes = nil }, expected: true},
@@ -95,7 +97,22 @@ func TestLogoutRefersToSession(t *testing.T) {
 		{name: "AnotherIssuer", haveSession: func(s *SAMLSession) { s.Issuer = "https://other.example.com" }},
 		{name: "AnotherFormat", haveSession: func(s *SAMLSession) { s.NameID.Format = string(saml.PersistentNameIDFormat) }},
 		{name: "UnspecifiedFormat", haveSession: func(s *SAMLSession) { s.NameID.Format = string(saml.UnspecifiedNameIDFormat) }, expected: true},
-		{name: "QualifiersOmitted", haveLogout: func(s *SAMLSession) { s.NameID.NameQualifier, s.NameID.SPNameQualifier = "", "" }, expected: true},
+		{name: "QualifiersOmittedInTheLogout", haveLogout: func(s *SAMLSession) { s.NameID.NameQualifier, s.NameID.SPNameQualifier = "", "" }, expected: true},
+		{name: "QualifiersOmittedInTheSession", haveSession: func(s *SAMLSession) { s.NameID.NameQualifier, s.NameID.SPNameQualifier = "", "" }, expected: true},
+		{name: "QualifiersOmittedInBoth", haveLogout: func(s *SAMLSession) { s.NameID.NameQualifier = "" }, haveSession: func(s *SAMLSession) { s.NameID.SPNameQualifier = "" }, expected: true},
+		{name: "AnotherNameQualifier", haveLogout: func(s *SAMLSession) { s.NameID.NameQualifier = "https://other.example.com" }},
+		{name: "AnotherSPNameQualifier", haveLogout: func(s *SAMLSession) { s.NameID.SPNameQualifier = "https://affiliation.example.com" }},
+		{name: "AnotherSPNameQualifierWithoutAnIndex", haveLogout: func(s *SAMLSession) {
+			s.NameID.SPNameQualifier, s.SessionIndexes = "https://affiliation.example.com", nil
+		}},
+		{
+			name:        "AffiliationInBoth",
+			haveLogout:  func(s *SAMLSession) { s.NameID.SPNameQualifier = "https://affiliation.example.com" },
+			haveSession: func(s *SAMLSession) { s.NameID.SPNameQualifier = "https://affiliation.example.com" },
+			expected:    true,
+		},
+		{name: "AffiliationOmittedInTheLogout", haveLogout: func(s *SAMLSession) { s.NameID.SPNameQualifier = "" }, haveSession: func(s *SAMLSession) { s.NameID.SPNameQualifier = "https://affiliation.example.com" }},
+		{name: "AnotherSPNameQualifierWithoutAServiceProvider", haveNoProvider: true, haveLogout: func(s *SAMLSession) { s.NameID.SPNameQualifier = "https://affiliation.example.com" }, expected: true},
 		{
 			name:        "ValueSplitDifferently",
 			haveLogout:  func(s *SAMLSession) { s.NameID.Value, s.SessionIndexes = "alic", []string{"eone"} },
@@ -110,6 +127,7 @@ func TestLogoutRefersToSession(t *testing.T) {
 					Issuer:         idp1,
 					NameID:         saml.NameID{Value: "alice", NameQualifier: idp1, SPNameQualifier: "https://sp.example.com"},
 					SessionIndexes: []string{"one"},
+					AssertionID:    "id-assertion",
 				}
 				if mutate != nil {
 					mutate(session)
@@ -118,9 +136,14 @@ func TestLogoutRefersToSession(t *testing.T) {
 				return session
 			}
 
-			logout, session := build(tc.haveLogout), build(tc.haveSession)
+			provider := CookieSessionProvider{ServiceProvider: &samlsp.Provider{Config: &samlsp.Config{EntityID: "https://sp.example.com"}}}
+			if tc.haveNoProvider {
+				provider.ServiceProvider = nil
+			}
+
+			logout, session := provider.qualified(t.Context(), build(tc.haveLogout)), provider.qualified(t.Context(), build(tc.haveSession))
 			assert.Equal(t, tc.expected, logout.refersTo(session))
-			assert.False(t, logout.refersTo(nil))
+			assert.False(t, logout.refersTo(provider.qualified(t.Context(), nil)))
 
 			store := NewMemorySessionRevocationStore(0)
 			require.NoError(t, store.RevokeSessions(t.Context(), logout.revokedKeys(), SessionRevocation{Expires: time.Now().Add(time.Hour)}))

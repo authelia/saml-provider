@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"net/http"
@@ -268,6 +269,36 @@ func TestDefaultLogoutBindings(t *testing.T) {
 	assert.Equal(t, []string{saml.HTTPPostBinding}, DefaultServiceProvider(Options{LogoutBindings: []string{saml.HTTPPostBinding}}).Config.(*samlsp.Config).LogoutBindings)
 }
 
+// SAMLCore §3.7.3.1.
+func TestServeSLOComparesTheNameQualifiers(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     func(nameID *saml.NameID)
+		expected bool
+	}{
+		{name: "Omitted", have: func(*saml.NameID) {}, expected: true},
+		{name: "OfAnotherServiceProvider", have: func(nameID *saml.NameID) { nameID.SPNameQualifier = "https://other.example.com" }},
+		{name: "OfAnotherIdentityProvider", have: func(nameID *saml.NameID) { nameID.NameQualifier = "https://other.example.com" }},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLogoutFixture(t)
+			cookie := f.login(t, "alice", "one")
+
+			nameID := saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: "alice"}
+			tc.have(&nameID)
+
+			request, err := f.idp.MakeSessionLogoutRequest(t.Context(), f.Middleware.ServiceProvider.Config.(*samlsp.Config).SloURL.String(), nameID, "one")
+			require.NoError(t, err)
+
+			f.serve(f.send(t, saml.SOAPBinding, request))
+			assert.Equal(t, tc.expected, !f.loggedIn(t, cookie))
+			assert.Empty(t, f.errs)
+		})
+	}
+}
+
 func TestHandleStartLogout(t *testing.T) {
 	for _, binding := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding, saml.HTTPPostSimpleSignBinding} {
 		t.Run(binding, func(t *testing.T) {
@@ -519,6 +550,50 @@ func TestHandleStartLogoutAllowsAnotherLogin(t *testing.T) {
 	assert.True(t, f.loggedIn(t, w.Result().Cookies()[0]))
 }
 
+func TestHandleStartLogoutLeavesTheOtherSessionsOfTheUser(t *testing.T) {
+	testCases := []struct {
+		name          string
+		haveIndex     string
+		haveOther     string
+		expectedOther bool
+	}{
+		{name: "NoSessionIndex", expectedOther: true},
+		{name: "NoSessionIndexInTheCurrentSession", haveOther: "two", expectedOther: true},
+		{name: "NoSessionIndexInTheOtherSession", haveIndex: "one", expectedOther: true},
+		{name: "AnotherSessionIndex", haveIndex: "one", haveOther: "two", expectedOther: true},
+		{name: "SameSessionIndex", haveIndex: "one", haveOther: "one"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLogoutFixture(t)
+			current, other := f.login(t, "alice", tc.haveIndex), f.login(t, "alice", tc.haveOther)
+
+			f.startLogout(current)
+			assert.False(t, f.loggedIn(t, current))
+			assert.Equal(t, tc.expectedOther, f.loggedIn(t, other))
+			assert.Empty(t, f.errs)
+		})
+	}
+}
+
+func TestEndCurrentSessionReportsASessionThatItCannotTellFromOthers(t *testing.T) {
+	f := newLogoutFixture(t)
+	assertion := f.assertion("alice", "", testNow())
+	assertion.ID = ""
+
+	w := httptest.NewRecorder()
+	require.NoError(t, f.provider.CreateSession(w, httptest.NewRequest(http.MethodPost, "/saml2/acs", nil), verified.NewAssertion(assertion)))
+
+	r := httptest.NewRequest(http.MethodGet, "/logout", nil)
+	r.AddCookie(w.Result().Cookies()[0])
+
+	session, err := f.provider.EndCurrentSession(httptest.NewRecorder(), r)
+	require.ErrorIs(t, err, ErrSessionsNotRevocable)
+	assert.Equal(t, "alice", session.NameID.Value)
+	assert.Empty(t, f.store.expires)
+}
+
 func TestHandleStartLogoutWithoutARequest(t *testing.T) {
 	f := newLogoutFixture(t)
 
@@ -606,6 +681,7 @@ type logoutFixture struct {
 	provider CookieSessionProvider
 	store    *recordingRevocationStore
 	errs     []error
+	issued   int
 }
 
 func newLogoutFixture(t *testing.T) *logoutFixture {
@@ -658,10 +734,16 @@ func (f *logoutFixture) setIDPLogoutServices(bindings ...string) {
 }
 
 func (f *logoutFixture) assertion(name, index string, issued time.Time) *saml.Assertion {
+	f.issued++
+
+	identityProvider := f.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.EntityID
+	serviceProvider := serviceProviderID(context.Background(), &f.Middleware.ServiceProvider)
+
 	return &saml.Assertion{
+		ID:              fmt.Sprintf("id-assertion-%d", f.issued),
 		IssueInstant:    saml.RelaxedTime{Time: issued},
-		Issuer:          saml.Issuer{Value: f.Middleware.ServiceProvider.Store.(*samlsp.Store).IDPMetadata.EntityID},
-		Subject:         &saml.Subject{NameID: &saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: name, NameQualifier: "https://nq.example.com", SPNameQualifier: "https://spnq.example.com", SPProvidedID: "alias"}},
+		Issuer:          saml.Issuer{Value: identityProvider},
+		Subject:         &saml.Subject{NameID: &saml.NameID{Format: string(saml.PersistentNameIDFormat), Value: name, NameQualifier: identityProvider, SPNameQualifier: serviceProvider, SPProvidedID: "alias"}},
 		AuthnStatements: []saml.AuthnStatement{{SessionIndex: index}},
 	}
 }

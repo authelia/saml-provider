@@ -27,9 +27,10 @@
 // compared with the time of the logout. A restart also forgets the logouts. It holds 65536 records
 // ([DefaultMemorySessionRevocationStoreCapacity]), and a logout that finds it full is answered with Responder.
 //
-// Which sessions end: those with the issuer, the NameID Format and value, and one of the SessionIndex values of the
-// request, or all of the principal if it has none. The name qualifiers are not compared, so that a NameID which omits
-// them still ends the session. A session without a SessionIndex is only ended by a request without one. The identity
+// Which sessions end: those with the issuer, the NameID Format, value and qualifiers, and one of the SessionIndex values of
+// the request, or all of the principal if it has none. A NameID that omits the qualifiers has the entity IDs of the
+// identity provider and of the service provider for them, so it still ends a session whose NameID has those. One that omits
+// another qualifier, such as that of an affiliation, doesn't, as it is another identifier (SAMLCore §3.7.3.1). A session without a SessionIndex is only ended by a request without one. The identity
 // provider can't end a session whose assertion had no NameID, as a LogoutRequest must have one. After a logout, an
 // assertion that was issued later than the request starts a new session, also before the request expires.
 //

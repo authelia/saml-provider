@@ -72,6 +72,10 @@ type SAMLSession struct {
 	// SessionIndexes are the SessionIndexes of the AuthnStatements of the assertion.
 	SessionIndexes []string `json:"idx,omitempty"`
 
+	// AssertionID is the ID of the assertion, which no other session is made from. The service provider ends the session by
+	// it if there is no SessionIndex.
+	AssertionID string `json:"aid,omitempty"`
+
 	// IssueInstant is that of the assertion, by the clock of the identity provider.
 	IssueInstant time.Time `json:"iat"`
 
@@ -89,6 +93,7 @@ func NewSAMLSession(assertion *saml.Assertion, createdAt time.Time) *SAMLSession
 	session := &SAMLSession{
 		Issuer:       assertion.Issuer.Value,
 		NameID:       *assertion.Subject.NameID,
+		AssertionID:  assertion.ID,
 		IssueInstant: assertion.IssueInstant.Time,
 		CreatedAt:    createdAt,
 	}
@@ -115,9 +120,10 @@ type LogoutSessionProvider interface {
 	// but must not write to it.
 	EndSessions(w http.ResponseWriter, r *http.Request, request *saml.LogoutRequest) error
 
-	// EndCurrentSession ends the session of r, and returns what the identity provider knows it by, or nil if that isn't
-	// known. The error is ErrNoSession if there is no session. If it returns a session with an error, only the session of
-	// the browser is known to have ended. It may set headers on w but must not write to it.
+	// EndCurrentSession ends the session of r, and not those that the user has in other browsers unless they have the same
+	// SessionIndex. It returns what the identity provider knows it by, or nil if that isn't known. The error is ErrNoSession
+	// if there is no session. If it returns a session with an error, only the session of the browser is known to have ended.
+	// It may set headers on w but must not write to it.
 	EndCurrentSession(w http.ResponseWriter, r *http.Request) (*SAMLSession, error)
 }
 

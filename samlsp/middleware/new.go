@@ -253,6 +253,7 @@ func DefaultSessionProvider(opts Options, serviceProvider *samlsp.Provider) Cook
 		Secure:          opts.URL.Scheme == "https",
 		SameSite:        opts.CookieSameSite,
 		Codec:           DefaultSessionCodec(opts, serviceProvider),
+		ServiceProvider: serviceProvider,
 		Revocations:     revocations,
 		MaxAssertionAge: maxAssertionAge(opts),
 		Clock:           opts.Clock,
