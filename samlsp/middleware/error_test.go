@@ -6,14 +6,19 @@ package middleware
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"errors"
 	"log"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
 	"authelia.com/provider/saml/samlsp"
@@ -26,7 +31,6 @@ func TestDefaultOnErrorDoesNotAllowForgedLogLines(t *testing.T) {
 		name     string
 		expected error
 	}{
-		{name: "Response", expected: &samlsp.InvalidResponseError{Response: forged, Now: time.Unix(0, 0), PrivateErr: errors.New("reason")}},
 		{name: "Private", expected: &samlsp.InvalidResponseError{Response: "response", Now: time.Unix(0, 0), PrivateErr: errors.New(forged)}},
 		{name: "Other", expected: errors.New(forged)},
 	}
@@ -41,25 +45,43 @@ func TestDefaultOnErrorDoesNotAllowForgedLogLines(t *testing.T) {
 	}
 }
 
-func TestDefaultOnErrorLimitsLoggedResponse(t *testing.T) {
+func TestDefaultOnErrorLimitsLoggedReason(t *testing.T) {
 	output := captureDefaultOnError(t, &samlsp.InvalidResponseError{
-		Response:   strings.Repeat("a", 10*1024*1024),
 		Now:        time.Unix(0, 0),
-		PrivateErr: errors.New("the reason"),
+		PrivateErr: errors.New("the reason" + strings.Repeat("a", 10*1024*1024)),
 	})
 	assert.True(t, len(output) < 8192, "logged %d bytes", len(output))
 	assert.True(t, strings.Contains(output, "truncated"))
 	assert.True(t, strings.Contains(output, "the reason"))
 }
 
-func TestDefaultOnErrorKeepsShortResponse(t *testing.T) {
+func TestDefaultOnErrorDoesNotLogTheResponse(t *testing.T) {
 	output := captureDefaultOnError(t, &samlsp.InvalidResponseError{
 		Response:   "<samlp:Response/>",
 		Now:        time.Unix(0, 0),
 		PrivateErr: errors.New("the reason"),
 	})
-	assert.True(t, strings.Contains(output, "<samlp:Response/>"), output)
-	assert.False(t, strings.Contains(output, "truncated"), output)
+	assert.Contains(t, output, "the reason")
+	assert.NotContains(t, output, "samlp:Response")
+}
+
+func TestRefusedResponseThatIsStillUnusedIsNotLogged(t *testing.T) {
+	test := NewMiddlewareTest(t)
+	test.Middleware.ServiceProvider.Config.(*samlsp.Config).AllowIDPInitiated = true
+	test.Middleware.ServiceProvider.Store.(*samlsp.Store).ReplayStore = failingReplayStore{errors.New("the store is down")}
+
+	r := httptest.NewRequest(http.MethodPost, "/saml2/acs", strings.NewReader(url.Values{
+		"SAMLResponse": {base64.StdEncoding.EncodeToString(test.SamlResponse)},
+	}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Cookie", "saml_KCosLjAyNDY4Ojw-QEJERkhKTE5QUlRWWFpcXmBiZGZoamxucHJ0dnh6="+test.makeTrackedRequest("id-9e61753d64e928af5a7a341a97f420c9"))
+
+	recorder := httptest.NewRecorder()
+	output := captureLog(t, func() { test.Middleware.ServeHTTP(recorder, r) })
+
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Contains(t, output, "the store is down")
+	assert.NotContains(t, output, "EncryptedAssertion")
 }
 
 func TestDefaultOnErrorLimitsLoggedStatus(t *testing.T) {
@@ -104,3 +126,19 @@ func captureLog(t *testing.T, run func()) string {
 
 	return output.String()
 }
+
+type failingReplayStore struct {
+	err error
+}
+
+func (s failingReplayStore) Consume(context.Context, string, time.Time) error {
+	return s.err
+}
+
+func (s failingReplayStore) ConsumeAll(context.Context, []saml.ReplayEntry) error {
+	return s.err
+}
+
+var (
+	_ saml.ReplayStore = failingReplayStore{}
+)
