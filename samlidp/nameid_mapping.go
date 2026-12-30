@@ -6,7 +6,6 @@ package samlidp
 
 import (
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
@@ -159,7 +158,7 @@ func (req *NameIDMappingRequest) Validate() error {
 	}
 
 	// The size is limited and the XML validated above, as for a LogoutRequest, into a fixed type.
-	if err = xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
+	if err = samlcore.UnmarshalMessage(req.RequestBuffer, &req.Request); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 

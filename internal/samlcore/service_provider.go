@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/beevik/etree"
@@ -278,6 +279,7 @@ func UnmarshalElement(el *etree.Element, v any) error {
 		return err
 	}
 
+	removeForeignAttributes(doc.Root())
 	doc.SetRoot(removeUnusedNamespaceDeclarations(doc.Root()))
 
 	if buf, err = doc.WriteToBytes(); err != nil {
@@ -285,6 +287,38 @@ func UnmarshalElement(el *etree.Element, v any) error {
 	}
 
 	return xml.Unmarshal(buf, v)
+}
+
+// UnmarshalMessage parses buf, which xmlrv must have validated, into v as UnmarshalElement does.
+func UnmarshalMessage(buf []byte, v any) error {
+	root, err := RootElement(buf)
+	if err != nil {
+		return err
+	}
+
+	return UnmarshalElement(root, v)
+}
+
+// removeForeignAttributes removes the attributes in a namespace from the elements of SAML in el, as those of SAML are in
+// none (Namespaces in XML §6.2), but encoding/xml sets a field whose tag has no namespace from an attribute of that local
+// name in any. It leaves those of XML Schema, such as xsi:type, those of a saml:Attribute, which SAMLCore §2.7.3.1 allows
+// and which reads them itself, and what an Extensions or a StatusDetail holds, which is kept as it is.
+func removeForeignAttributes(el *etree.Element) {
+	namespace := el.NamespaceURI()
+
+	switch {
+	case namespace == xmlutil.SAMLProtocolNamespace && (el.Tag == "Extensions" || el.Tag == "StatusDetail"):
+		return
+	case namespace == xmlutil.SAMLAssertionNamespace && el.Tag == "Attribute":
+	case namespace == xmlutil.SAMLProtocolNamespace, namespace == xmlutil.SAMLAssertionNamespace:
+		el.Attr = slices.DeleteFunc(el.Attr, func(attr etree.Attr) bool {
+			return attr.Space != "" && attr.Space != "xmlns" && attr.NamespaceURI() != xmlutil.XSINamespace
+		})
+	}
+
+	for _, child := range el.ChildElements() {
+		removeForeignAttributes(child)
+	}
 }
 
 // removeUnusedNamespaceDeclarations returns a copy of el without the namespace declarations that its

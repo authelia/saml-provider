@@ -7,7 +7,6 @@ package samlidp
 import (
 	"context"
 	"encoding/base64"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
@@ -973,8 +972,8 @@ func (req *LogoutRequest) Validate() error {
 	if err := xmlrv.Validate(req.RequestBuffer); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
-	//nolint:gosec // G709: the size is limited and the XML validated above, as for an AuthnRequest, into a fixed type.
-	if err := xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
+
+	if err := samlcore.UnmarshalMessage(req.RequestBuffer, &req.Request); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 

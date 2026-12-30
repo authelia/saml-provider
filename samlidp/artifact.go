@@ -7,7 +7,6 @@ package samlidp
 import (
 	"bytes"
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
@@ -706,7 +705,7 @@ func (req *artifactResolveRequest) validate() error {
 		return malformed.WithDebugError(err)
 	}
 
-	if err := xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
+	if err := samlcore.UnmarshalMessage(req.RequestBuffer, &req.Request); err != nil {
 		return malformed.WithDebugError(err)
 	}
 

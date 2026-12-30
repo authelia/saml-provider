@@ -6,7 +6,6 @@ package samlidp
 
 import (
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
@@ -325,7 +324,7 @@ func (req *QueryRequest) validate() error {
 		return err
 	}
 
-	if err := req.unmarshal(func(v any) error { return xml.Unmarshal(req.RequestBuffer, v) }); err != nil {
+	if err := req.unmarshal(func(v any) error { return samlcore.UnmarshalMessage(req.RequestBuffer, v) }); err != nil {
 		return err
 	}
 

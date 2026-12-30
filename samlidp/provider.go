@@ -1609,8 +1609,7 @@ func (req *AuthnRequest) Validate() error {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
-	//nolint:gosec // The request is size limited and passed XML round trip validation above.
-	if err := xml.Unmarshal(req.RequestBuffer, &req.Request); err != nil {
+	if err := samlcore.UnmarshalMessage(req.RequestBuffer, &req.Request); err != nil {
 		return saml.ErrMalformedRequest.WithDebugError(err)
 	}
 
