@@ -149,6 +149,48 @@ func TestSPEmptyPossibleRequestID(t *testing.T) {
 	})
 }
 
+func TestSPConfirmationThatIsNotYetValid(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     []time.Duration
+		expected bool
+	}{
+		{name: "Past", have: []time.Duration{-time.Minute}, expected: true},
+		{name: "Now", have: []time.Duration{0}, expected: true},
+		{name: "Future", have: []time.Duration{time.Hour}},
+		{name: "OneOfTwo", have: []time.Duration{time.Hour, -time.Minute}, expected: true},
+		{name: "BothOfTwo", have: []time.Duration{time.Hour, 2 * time.Hour}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := newLoginResponseTest(t)
+
+			el := test.assertion(t, "id-assertion", loginRequestID)
+			subject := el.FindElement("./Subject")
+			confirmation := subject.FindElement("./SubjectConfirmation")
+			subject.RemoveChild(confirmation)
+
+			for _, offset := range tc.have {
+				another := confirmation.Copy()
+				another.FindElement("./SubjectConfirmationData").CreateAttr("NotBefore", saml.RelaxedTime{Time: testNow().Add(offset)}.String())
+				subject.AddChild(another)
+			}
+
+			assertion, err := test.parse(t, test.response(t, loginRequestID, el), loginRequestID)
+			if tc.expected {
+				require.NoError(t, privateError(err))
+				assert.NotNil(t, assertion)
+
+				return
+			}
+
+			require.ErrorIs(t, err, saml.ErrResponseNotYetValid)
+			assert.Nil(t, assertion)
+		})
+	}
+}
+
 func TestSPResponseAndAssertionAnswerTheSameRequest(t *testing.T) {
 	const other = "id-other-request"
 

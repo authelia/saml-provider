@@ -79,6 +79,25 @@ func TestSPAllowsClockSkewOnAssertion(t *testing.T) {
 			expected: "assertion Conditions is expired",
 		},
 		{
+			name: "SubjectConfirmationDataNotBeforeInThePast",
+			have: func(a *saml.Assertion) {
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotBefore = saml.RelaxedTime{Time: now.Add(-time.Minute)}
+			},
+		},
+		{
+			name: "SubjectConfirmationDataNotBeforeAtTheClockSkew",
+			have: func(a *saml.Assertion) {
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotBefore = saml.RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew)}
+			},
+		},
+		{
+			name: "SubjectConfirmationDataNotBeforeBeyondTheClockSkew",
+			have: func(a *saml.Assertion) {
+				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotBefore = saml.RelaxedTime{Time: now.Add(timeutil.DefaultMaxClockSkew + time.Second)}
+			},
+			expected: "assertion SubjectConfirmationData is not yet valid",
+		},
+		{
 			name: "SubjectConfirmationDataNotOnOrAfterWithinTheClockSkew",
 			have: func(a *saml.Assertion) {
 				a.Subject.SubjectConfirmations[0].SubjectConfirmationData.NotOnOrAfter = saml.RelaxedTime{Time: now.Add(-timeutil.DefaultMaxClockSkew + time.Second)}
