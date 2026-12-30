@@ -64,8 +64,8 @@ func encryptionChoiceOf(issuance Issuance) samlcore.EncryptionChoice {
 // metadata doesn't, or says wrongly.
 //
 // The Metadata Profile for Algorithm Support §2.5 requires a metadata consumer to use the intersection of the
-// algorithms and parameters it and its peer support, and to select the first the peer lists that it supports,
-// for each type of algorithm. If the service provider lists algorithms of a type and none of them can be used,
+// algorithms and parameters it and its peer support, and says that it should select the first the peer lists that
+// it supports, for each type of algorithm, subject to local policy: that is to use GCM before CBC. If the service provider lists algorithms of a type and none of them can be used,
 // this fails rather than choose one the service provider might not support, or send the assertion unencrypted.
 // If it lists none of a type, §2.5 leaves the choice to the identity provider, which uses the first one it allows.
 func (req *AuthnRequest) assertionEncrypter(issuance Issuance, key crypto.PublicKey) (xmlenc.Encrypter, error) {

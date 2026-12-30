@@ -492,10 +492,16 @@ func (policy *EncryptionPolicy) chosenKeyTransport(choice EncryptionChoice) (xml
 	return encrypter, nil
 }
 
-// contentEncryption returns the first block cipher of methods that the policy allows, or the first the policy
-// allows if methods lists none.
+// contentEncryption returns the first block cipher of methods in GCM mode that the policy allows, or else the first in
+// another mode, or the first the policy allows if methods lists none. A mode that doesn't protect the integrity of what
+// it encrypts needs a signature around it (errata E93), and is open to padding oracle attacks at a peer that doesn't
+// check that. A peer that lists GCM can decrypt it, wherever in its order that is, and the Metadata Profile for
+// Algorithm Support §2.5 has the order subject to local policy.
 func (policy *EncryptionPolicy) contentEncryption(methods []saml.EncryptionMethod) (xmlenc.BlockCipher, error) {
-	listed := false
+	var (
+		listed bool
+		other  xmlenc.BlockCipher
+	)
 
 	for _, method := range methods {
 		if !slices.Contains(contentEncryptionIdentifiers, method.Algorithm) {
@@ -506,10 +512,22 @@ func (policy *EncryptionPolicy) contentEncryption(methods []saml.EncryptionMetho
 
 		for _, cipher := range policy.content {
 			// The key size of these ciphers is fixed by the algorithm, so one that lists another can't be met.
-			if cipher.Algorithm() == method.Algorithm && (method.KeySize == 0 || method.KeySize == cipher.KeySize()*8) {
+			if cipher.Algorithm() != method.Algorithm || (method.KeySize != 0 && method.KeySize != cipher.KeySize()*8) {
+				continue
+			}
+
+			if isGCM(cipher) {
 				return cipher, nil
 			}
+
+			if other == nil {
+				other = cipher
+			}
 		}
+	}
+
+	if other != nil {
+		return other, nil
 	}
 
 	if listed {
@@ -517,6 +535,11 @@ func (policy *EncryptionPolicy) contentEncryption(methods []saml.EncryptionMetho
 	}
 
 	return policy.content[0], nil
+}
+
+// isGCM reports whether cipher protects the integrity of what it encrypts.
+func isGCM(cipher xmlenc.BlockCipher) bool {
+	return strings.HasSuffix(cipher.Algorithm(), "-gcm")
 }
 
 // keyTransport returns an encrypter for the first key transport algorithm of methods that the policy allows
@@ -855,7 +878,7 @@ func (policy *EncryptionPolicy) EncryptionMethods(agreesKeys bool) []saml.Encryp
 		method := saml.EncryptionMethod{Algorithm: cipher.Algorithm()}
 
 		switch {
-		case strings.HasSuffix(method.Algorithm, "-gcm"):
+		case isGCM(cipher):
 			gcm = append(gcm, method)
 		case slices.ContainsFunc(legacyContentEncryptionCiphers, func(c xmlenc.BlockCipher) bool { return c.Algorithm() == method.Algorithm }):
 			legacy = append(legacy, method)

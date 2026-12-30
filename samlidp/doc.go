@@ -935,9 +935,10 @@
 //
 // The algorithms are negotiated from the [saml.EncryptionMethod] elements of the SP's encryption key, as the Metadata
 // Profile for Algorithm Support §2.5 requires. For content encryption and for key transport separately, the first
-// algorithm the SP lists that the IdP allows is used, and if the SP lists algorithms of that type but none the IdP
-// allows, the assertion is not sent. Content encryption may use AES-128/192/256-CBC and AES-128/192/256-GCM, and key
-// transport RSA-OAEP-MGF1P or XML Encryption 1.1 RSA-OAEP, with the SHA-1, SHA-256, SHA-384 or SHA-512 digest and MGF1
+// algorithm the SP lists that the IdP allows is used, except that AES-GCM goes before AES-CBC whichever is listed
+// first, as CBC doesn't protect the integrity of what it encrypts (errata E93). If the SP lists algorithms of that type
+// but none the IdP allows, the assertion is not sent. Content encryption may use AES-128/192/256-CBC and
+// AES-128/192/256-GCM, and key transport RSA-OAEP-MGF1P or XML Encryption 1.1 RSA-OAEP, with the SHA-1, SHA-256, SHA-384 or SHA-512 digest and MGF1
 // hash the SP names in ds:DigestMethod and xenc11:MGF. SHA-384 is written with the identifier the SP names,
 // xmldsig-more#sha384 (RFC 9231 §2.1.3) or xmlenc#sha384 (XML Encryption 1.1 §5.8.3). An SP that lists nothing of a
 // type receives the first the IdP allows, which is AES-128-GCM and RSA-OAEP-MGF1P with SHA-1 by default, as SAML2Int

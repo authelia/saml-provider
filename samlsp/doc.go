@@ -319,7 +319,7 @@
 // than one identifier, is refused. One with no identifier is accepted (SAMLCore §2.4.1), and its NameID is then nil.
 // Set [Config.EncryptNameID], or middleware.Options.EncryptNameID, to request the encrypted format and to send the
 // NameID of a [saml.LogoutRequest] as an EncryptedID, encrypted to the IdP's encryption key with the algorithms its
-// [saml.EncryptionMethod] elements list, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. AuthnNameIDFormat is then
+// [saml.EncryptionMethod] elements list, AES-GCM before AES-CBC, or AES-128-GCM and RSA-OAEP-MGF1P if they list none. AuthnNameIDFormat is then
 // only listed in metadata. An assertion that answers a request and has no EncryptedID is refused, unless
 // [Config.AllowPlaintextNameID] is set. [Provider.DecryptNameID] decrypts the EncryptedID of a LogoutRequest, which
 // HandleLogoutRequest does itself.

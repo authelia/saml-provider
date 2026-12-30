@@ -29,7 +29,7 @@ func TestIDPChoosesContentEncryptionFromMetadata(t *testing.T) {
 		{"OnlyKeyTransportAdvertised", []string{rsaOAEP}, aes128GCM},
 		{"GCMAdvertised", []string{aes128GCM, rsaOAEP}, aes128GCM},
 		{"GCMPreferred", []string{aes128GCM, aes128CBC}, aes128GCM},
-		{"CBCPreferredOverGCM", []string{aes128CBC, aes128GCM}, aes128CBC},
+		{"CBCListedBeforeGCM", []string{aes128CBC, aes128GCM}, aes128GCM},
 		{"LargerCBCPreferred", []string{aes256CBC, aes128CBC}, aes256CBC},
 		{"AES192CBC", []string{aes192CBC}, aes192CBC},
 		{"AES256GCM", []string{aes256GCM, aes128GCM}, aes256GCM},

@@ -455,7 +455,7 @@ type Config struct {
 	// ContentEncryptionMethods lists the identifiers of the block ciphers the identity provider may encrypt an
 	// assertion, a NameID or an attribute with, and those it accepts an EncryptedID to be encrypted with. When the
 	// service provider lists content encryption algorithms for its key, the first of them in its order of preference
-	// that is also listed here is used, and when it lists none the first one listed here is used (Metadata Profile for
+	// that is also listed here is used, one in GCM mode before any in CBC mode, and when it lists none the first one listed here is used (Metadata Profile for
 	// Algorithm Support §2.5). The supported ciphers are AES-128-GCM, AES-192-GCM, AES-256-GCM, AES-128-CBC,
 	// AES-192-CBC and AES-256-CBC, and empty means all of them in that order, so that a service provider which lists
 	// none receives AES-128-GCM, one of the two block ciphers that SAML2Int SDP-ALG01 requires to be used. A service
