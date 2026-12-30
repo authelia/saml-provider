@@ -100,6 +100,39 @@ func TestSPSimpleSignResponse(t *testing.T) {
 	}
 }
 
+func TestSPSimpleSignResponseWithASignatureVerifier(t *testing.T) {
+	refuse := errors.New("the certificate is revoked")
+
+	testCases := []struct {
+		name     string
+		have     samlsp.SignatureVerifier
+		expected string
+	}{
+		{name: "OnlyXMLSignatures", have: acceptingVerifier{}, expected: "not a DetachedSignatureVerifier"},
+		{name: "Verifies", have: detachedVerifier{verify: (*samlsp.DetachedSignature).Verify}},
+		{name: "Refuses", have: detachedVerifier{verify: func(*samlsp.DetachedSignature) error { return refuse }}, expected: refuse.Error()},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test, response := responseOfUnsignedAssertion(t)
+			spConfig(&test.SP).SignatureVerifier = tc.have
+			form := simpleSignedForm(t, identityProviderAsPeer(test), "SAMLResponse", string(receivedXML(t, response)), "relay")
+
+			assertion, err := parsePostedResponse(t, &test.SP, form)
+			if tc.expected != "" {
+				requireOnlyResponseError(t, err, saml.ErrInvalidSignature)
+				assert.Contains(t, saml.ToStatusError(privateError(err)).Debug(), tc.expected)
+
+				return
+			}
+
+			require.NoError(t, privateError(err))
+			assert.NotNil(t, assertion.Subject)
+		})
+	}
+}
+
 func TestSPSimpleSignResponseWithContentAfterTheMessage(t *testing.T) {
 	test, response := responseOfUnsignedAssertion(t)
 
@@ -282,4 +315,14 @@ func parsePostedResponse(t *testing.T, sp *samlsp.Provider, form url.Values) (*s
 	assertion, err := sp.ParseResponse(r, []string{"id-request"})
 
 	return assertion.Assertion(), err
+}
+
+type detachedVerifier struct {
+	samlsp.SignatureVerifier
+
+	verify func(signature *samlsp.DetachedSignature) error
+}
+
+func (v detachedVerifier) VerifyDetachedSignature(_ context.Context, signature *samlsp.DetachedSignature) error {
+	return v.verify(signature)
 }

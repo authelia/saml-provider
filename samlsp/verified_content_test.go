@@ -110,7 +110,6 @@ func signedLogoutResponseForOtherDestination(t *testing.T) (*IdentityProviderTes
 
 type recordingVerifier struct{}
 
-func (recordingVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) error {
-	_, err := validationContext.Validate(el)
-	return err
+func (recordingVerifier) VerifySignature(validationContext *ValidationContext, el *etree.Element) (*etree.Element, error) {
+	return validationContext.Validate(el)
 }

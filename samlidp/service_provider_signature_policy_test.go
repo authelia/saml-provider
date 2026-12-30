@@ -124,8 +124,8 @@ type recordingSignatureVerifier struct {
 	calls int
 }
 
-func (v *recordingSignatureVerifier) VerifySignature(_ *samlsp.ValidationContext, _ *etree.Element) error {
+func (v *recordingSignatureVerifier) VerifySignature(_ *samlsp.ValidationContext, el *etree.Element) (*etree.Element, error) {
 	v.calls++
 
-	return nil
+	return el, nil
 }

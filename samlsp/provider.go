@@ -41,9 +41,15 @@ type ValidationContext = dsig.ValidationContext
 
 // SignatureVerifier verifies a signature
 //
-// Can be implemented in order to override Provider's default way of verifying signatures.
+// Can be implemented in order to override Provider's default way of verifying signatures. It is only given XML
+// signatures: see DetachedSignatureVerifier for the others.
 type SignatureVerifier interface {
-	VerifySignature(validationContext *ValidationContext, el *etree.Element) error
+	// VerifySignature returns what the signature in el covers, or an error unless the signature is valid. Nothing else of
+	// el is used, so it must be what the digest was calculated over and not only el again, unless the verifier made sure
+	// that the signature covers all of it. It is what the Validate method of validationContext returns, which a verifier
+	// that adds a restriction to that can call. The element must be el itself or a copy, with the same name and ID, and
+	// is otherwise refused, as another element in el may be signed for something else.
+	VerifySignature(validationContext *ValidationContext, el *etree.Element) (*etree.Element, error)
 }
 
 // Provider implements SAML Service provider.
@@ -676,8 +682,8 @@ func (ivr *InvalidResponseError) Error() string {
 // A posted response with a SigAlg or Signature field is one of the HTTP-POST-SimpleSign binding (SimpleSign §2.10). It
 // is refused if that signature isn't valid, whatever else is signed. As the signature covers the whole message, with
 // the RelayState, the assertions need not be signed themselves, but an XML signature that is present must be valid too.
-// The keys are those for the HTTP-Redirect binding, and a KeyInfo field is ignored. SignatureVerifier does not apply to
-// it.
+// The keys are those for the HTTP-Redirect binding, and a KeyInfo field is ignored. A SignatureVerifier must be a
+// DetachedSignatureVerifier for it.
 func (sp *Provider) ParseResponse(req *http.Request, possibleRequestIDs []string) (*VerifiedAssertion, error) {
 	if artifactID := req.Form.Get("SAMLart"); artifactID != "" {
 		return verifiedAssertion(sp.handleArtifactRequest(req.Context(), artifactID, possibleRequestIDs))
@@ -1824,8 +1830,7 @@ func (sp *Provider) validateSignature(ctx context.Context, el *etree.Element) er
 //
 // That is what the signature covers rather than el, which can differ. For example, exclusive
 // canonicalization omits unused namespace declarations, while encoding/xml matches attributes against
-// xmlns:name. A SignatureVerifier doesn't return this content, so el is returned after it succeeds and
-// unmarshalElement is left to remove those declarations.
+// xmlns:name.
 func (sp *Provider) verifySignature(ctx context.Context, el *etree.Element) (*etree.Element, error) {
 	return sp.verifySignatureOfRole(ctx, el, func() ([]*x509.Certificate, error) { return sp.getIDPSigningCerts(ctx) })
 }
@@ -1903,11 +1908,16 @@ func (sp *Provider) verifySignatureOfRole(ctx context.Context, el *etree.Element
 			return nil, responseFailure(saml.ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
 		}
 
-		if err := sp.Config.GetSignatureVerifier(ctx).VerifySignature(validationContext, detached); err != nil {
+		verified, err := sp.Config.GetSignatureVerifier(ctx).VerifySignature(validationContext, detached)
+		if err != nil {
 			return nil, responseFailure(saml.ErrInvalidSignature, err)
 		}
 
-		return el, nil
+		if err = checkVerifiedElement(el, verified); err != nil {
+			return nil, responseFailure(saml.ErrInvalidSignature, fmt.Errorf("cannot validate signature on %s: %w", el.Tag, err))
+		}
+
+		return verified, nil
 	}
 
 	verified, err := validationContext.Validate(detached)
@@ -1916,6 +1926,20 @@ func (sp *Provider) verifySignatureOfRole(ctx context.Context, el *etree.Element
 	}
 
 	return verified, nil
+}
+
+// checkVerifiedElement returns an error unless verified, which a SignatureVerifier returned for el, is that element.
+func checkVerifiedElement(el, verified *etree.Element) error {
+	switch {
+	case verified == nil:
+		return errors.New("the SignatureVerifier returned no element")
+	case verified.Tag != el.Tag || verified.NamespaceURI() != el.NamespaceURI():
+		return fmt.Errorf("the SignatureVerifier returned another element: %s", verified.Tag)
+	case verified.SelectAttrValue("ID", "") != el.SelectAttrValue("ID", ""):
+		return errors.New("the SignatureVerifier returned an element with another ID")
+	default:
+		return nil
+	}
 }
 
 // SignLogoutRequest adds the `Signature` element to the `LogoutRequest`. It replaces the one that is there, and signs

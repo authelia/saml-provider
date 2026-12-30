@@ -19,3 +19,6 @@ var errSignatureElementNotPresent = responseFailure(saml.ErrSignatureRequired, e
 // errVerifierWithoutEntityID is metadata of an identity provider that is trusted for its signature, without saying whose it
 // must be.
 var errVerifierWithoutEntityID = errors.New("the EntityID of the identity provider must be set with a Verifier")
+
+// errDetachedSignatureNotVerifiable is a signature that the SignatureVerifier isn't able to verify.
+var errDetachedSignatureNotVerifiable = errors.New("the SignatureVerifier does not verify the signatures of the HTTP-Redirect and HTTP-POST-SimpleSign bindings, as it is not a DetachedSignatureVerifier")
