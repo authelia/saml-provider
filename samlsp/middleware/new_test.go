@@ -6,6 +6,7 @@ package middleware
 
 import (
 	"context"
+	"crypto/elliptic"
 	"net/url"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/samlsp"
 )
 
@@ -32,12 +34,50 @@ func TestNewCanAcceptCookieName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := Options{
 				CookieName: tc.cookieName,
+				SessionKey: testcert.ECDSA(t, elliptic.P256()),
 			}
 			sp, err := New(opts)
 			require.NoError(t, err)
 
 			cookieProvider := sp.Session.(CookieSessionProvider)
 			require.Equal(t, tc.expected, cookieProvider.Name)
+		})
+	}
+}
+
+func TestNewRefusesACookieNameThatBrowsersDrop(t *testing.T) {
+	testCases := []struct {
+		name       string
+		have       string
+		haveURL    string
+		haveDomain string
+		expected   string
+	}{
+		{name: "Host", have: "__Host-token", haveURL: "https://sp.example.com/"},
+		{name: "HostWithADomain", have: "__Host-token", haveURL: "https://sp.example.com/", haveDomain: "example.com", expected: "and a CookieDomain"},
+		{name: "LowerCaseHostWithADomain", have: "__host-token", haveURL: "https://sp.example.com/", haveDomain: "example.com", expected: "and a CookieDomain"},
+		{name: "HostOverHTTP", have: "__Host-token", haveURL: "http://sp.example.com/", expected: "isn't https"},
+		{name: "Secure", have: "__Secure-token", haveURL: "https://sp.example.com/", haveDomain: "example.com"},
+		{name: "SecureOverHTTP", have: "__Secure-token", haveURL: "http://sp.example.com/", expected: "isn't https"},
+		{name: "HTTP", have: "__Http-token", haveURL: "https://sp.example.com/", haveDomain: "example.com"},
+		{name: "HTTPOverHTTP", have: "__Http-token", haveURL: "http://sp.example.com/", expected: "isn't https"},
+		{name: "HostHTTPWithADomain", have: "__Host-Http-token", haveURL: "https://sp.example.com/", haveDomain: "example.com", expected: "and a CookieDomain"},
+		{name: "HostHTTPOverHTTP", have: "__Host-Http-token", haveURL: "http://sp.example.com/", expected: "isn't https"},
+		{name: "OverHTTP", have: "session", haveURL: "http://sp.example.com/", haveDomain: "example.com"},
+		{name: "NotAToken", have: "my session", haveURL: "https://sp.example.com/", expected: "invalid Cookie.Name"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := New(Options{
+				URL: mustParseURL(tc.haveURL), SessionKey: testcert.ECDSA(t, elliptic.P256()), CookieName: tc.have, CookieDomain: tc.haveDomain,
+			})
+			if tc.expected != "" {
+				require.ErrorContains(t, err, tc.expected)
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

@@ -9,7 +9,10 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rsa"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -19,6 +22,8 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/rsakey"
+	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/samlsp"
 )
 
@@ -173,6 +178,10 @@ type Options struct {
 	// it ends every session and every login that is in progress.
 	SessionKey crypto.Signer
 
+	// SignatureMethod sets the samlsp.Config field of the same name, the algorithm that Key signs SAML messages with. An
+	// ML-DSA key needs it, and a SessionKey, as it can't sign the cookies.
+	SignatureMethod string
+
 	// RequestAcsByIndex sets the saml.ServiceProvider field of the same name, which requests the response at the index that
 	// the metadata of the service provider gives its AssertionConsumerService, instead of at its URL.
 	RequestAcsByIndex bool
@@ -187,7 +196,7 @@ type Options struct {
 }
 
 func getDefaultSigningMethod(signer crypto.Signer) jose.SignatureAlgorithm {
-	if signer == nil {
+	if samlcore.IsNilPrivateKey(signer) {
 		return jose.RS256
 	}
 
@@ -215,6 +224,61 @@ func cookieKey(opts Options) crypto.Signer {
 	}
 
 	return opts.Key
+}
+
+// checkKeys returns an error if a key is missing: the one that signs the cookies, or that of Certificate. It also does if
+// the cookies can't be signed with the former. CheckSigningKey of the service provider checks the latter. A key that failed
+// to load can be a typed nil, which is not nil as an interface and panics when it is used.
+func checkKeys(opts Options) error {
+	switch noKey := samlcore.IsNilPrivateKey(opts.Key); {
+	case opts.SessionKey != nil && samlcore.IsNilPrivateKey(opts.SessionKey):
+		return fmt.Errorf("saml: Options.SessionKey is a nil %T", opts.SessionKey)
+	case noKey && opts.SessionKey == nil:
+		return errors.New("saml: Options.Key is not set, and neither is a SessionKey to sign the cookies with")
+	case noKey && opts.Certificate != nil:
+		return errors.New("saml: Options.Certificate is set without its Key")
+	}
+
+	switch public := cookieKey(opts).Public().(type) {
+	case *rsa.PublicKey:
+		return rsakey.Check(public)
+	case ed25519.PublicKey:
+		return nil
+	case *ecdsa.PublicKey:
+		// RFC 7518 §3.4 has no algorithm for another curve.
+		if curve := public.Curve; curve == elliptic.P256() || curve == elliptic.P384() || curve == elliptic.P521() {
+			return nil
+		}
+
+		return errors.New("saml: the key that signs the cookies is not on P-256, P-384 or P-521: set another Options.SessionKey")
+	default:
+		return fmt.Errorf("saml: the key that signs the cookies has a %T, which is not an RSA, ECDSA or Ed25519 key: set another Options.SessionKey", public)
+	}
+}
+
+// checkSessionCookie returns an error if browsers would drop the session cookie, and a login would then never end: if its
+// name isn't a token, or starts with a prefix that the other attributes don't allow (RFC 6265bis §4.1.3, and
+// draft-ietf-httpbis-layered-cookies §4.1.3 for __Http-). Browsers ignore the case of a prefix.
+func checkSessionCookie(opts Options) error {
+	if opts.CookieName == "" {
+		return nil
+	}
+
+	if err := (&http.Cookie{Name: opts.CookieName}).Valid(); err != nil { //nolint:gosec // It is only checked.
+		return fmt.Errorf("saml: Options.CookieName is %q: %w", opts.CookieName, err)
+	}
+
+	name := strings.ToLower(opts.CookieName)
+	host := strings.HasPrefix(name, "__host-")
+
+	switch {
+	case host && opts.CookieDomain != "":
+		return fmt.Errorf("saml: Options.CookieName is %q, and browsers refuse a cookie with that prefix and a CookieDomain", opts.CookieName)
+	case (host || strings.HasPrefix(name, "__secure-") || strings.HasPrefix(name, "__http-")) && opts.URL.Scheme != "https":
+		return fmt.Errorf("saml: Options.CookieName is %q, and browsers refuse a cookie with that prefix from a URL that isn't https", opts.CookieName)
+	default:
+		return nil
+	}
 }
 
 // endpointURL returns the URL of the endpoint at path, or at defaultPath if it is empty.
@@ -371,6 +435,7 @@ func DefaultServiceProvider(opts Options) samlsp.Provider {
 		EntityID:                               opts.EntityID,
 		Key:                                    opts.Key,
 		Certificate:                            opts.Certificate,
+		SignatureMethod:                        opts.SignatureMethod,
 		HTTPClient:                             opts.HTTPClient,
 		Intermediates:                          opts.Intermediates,
 		MetadataURL:                            endpointURL(opts, opts.MetadataPath, "saml/metadata"),
@@ -418,10 +483,19 @@ func DefaultAssertionHandler(_ Options) NopAssertionHandler {
 // You can customize the behavior of the middleware in more detail by replacing and/or changing Session, RequestTracker,
 // and samlsp.Provider in the returned Middleware.
 //
-// It returns the error of [saml.ServiceProvider.CheckEncryptionKeys] if the
-// encryption keys are not valid, and an error if two endpoints have the same path,
-// or if that of the ACS or the single logout endpoint has a semicolon.
+// It returns an error if there is no key that can sign the cookies, or a certificate without its key, if two endpoints
+// have the same path, if that of the ACS or the single logout endpoint has a semicolon, or if browsers would drop a
+// cookie with the CookieName. It also returns those of
+// [samlsp.Provider.CheckSigningKey] and [samlsp.Provider.CheckEncryptionKeys].
 func New(opts Options) (*Middleware, error) {
+	if err := checkKeys(opts); err != nil {
+		return nil, err
+	}
+
+	if err := checkSessionCookie(opts); err != nil {
+		return nil, err
+	}
+
 	// The configuration is the samlsp.Config that is made here, which is the same for every context.
 	ctx := context.Background()
 
@@ -433,6 +507,10 @@ func New(opts Options) (*Middleware, error) {
 		AssertionHandler: DefaultAssertionHandler(opts),
 
 		LogoutRedirectURI: opts.LogoutRedirectURI,
+	}
+
+	if err := m.ServiceProvider.CheckSigningKey(ctx); err != nil {
+		return nil, err
 	}
 
 	if err := m.ServiceProvider.CheckEncryptionKeys(ctx); err != nil {

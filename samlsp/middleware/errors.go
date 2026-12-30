@@ -42,5 +42,8 @@ var errRequestOfAnotherProvider = errors.New("the tracked request is of another 
 // errTrackingCookieTooLarge is a tracked request that doesn't fit in a cookie, even without its URI.
 var errTrackingCookieTooLarge = errors.New("saml: the cookie that tracks the request is larger than browsers accept")
 
+// errNoCookieKey is a codec without a key, or with one that is a typed nil.
+var errNoCookieKey = errors.New("saml: there is no key to sign the cookies with")
+
 // errNoSessionResult is a SessionProvider that breaks the contract of GetSession.
 var errNoSessionResult = errors.New("saml: the session provider returned neither a session nor an error")

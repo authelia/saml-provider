@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/testcert"
 	"authelia.com/provider/saml/samlsp"
 )
 
@@ -71,6 +72,8 @@ func TestOptionsPaths(t *testing.T) {
 }
 
 func TestNewRefusesPathsThatAreTheSame(t *testing.T) {
+	sessionKey := testcert.ECDSA(t, elliptic.P256())
+
 	testCases := []struct {
 		name string
 		have Options
@@ -84,7 +87,7 @@ func TestNewRefusesPathsThatAreTheSame(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.have.URL = mustParseURL("https://sp.example.com/")
+			tc.have.URL, tc.have.SessionKey = mustParseURL("https://sp.example.com/"), sessionKey
 
 			_, err := New(tc.have)
 			assert.ErrorContains(t, err, "must differ")
@@ -125,6 +128,8 @@ func TestTrackedRequestCookiesHaveThePathThatABrowserRequests(t *testing.T) {
 }
 
 func TestNewRefusesAPathThatACookieCannotHave(t *testing.T) {
+	pair := newEncryptionPair(t)
+
 	testCases := []struct {
 		name string
 		have Options
@@ -136,12 +141,14 @@ func TestNewRefusesAPathThatACookieCannotHave(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.have.Key, tc.have.Certificate = pair.Key.(crypto.Signer), pair.Certificate
+
 			_, err := New(tc.have)
 			assert.ErrorContains(t, err, "semicolon")
 		})
 	}
 
-	_, err := New(Options{URL: mustParseURL("https://sp.example.com/"), MetadataPath: "/sso;v=1/metadata"})
+	_, err := New(Options{URL: mustParseURL("https://sp.example.com/"), Key: pair.Key.(crypto.Signer), Certificate: pair.Certificate, MetadataPath: "/sso;v=1/metadata"})
 	assert.NoError(t, err)
 }
 

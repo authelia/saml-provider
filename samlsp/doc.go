@@ -273,6 +273,8 @@
 //
 // [Config.SendUnsignedAuthnRequests] sends requests without one.
 //
+// [Provider.CheckSigningKey] checks that Key can sign and is that of Certificate, and middleware.New returns its error.
+//
 // # ECDSA signatures
 //
 // Only the r||s form that XML Signature 1.1 §6.4.3 requires is accepted. For an IdP that writes DER instead, set
