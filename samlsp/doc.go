@@ -151,7 +151,9 @@
 // The [saml.Response], or every assertion in it, must be signed with a key of the role that the request was sent to.
 // Those of another role don't count (SAMLMeta §2.4.1), so for an IdP that lists none for the role, IDPCertificate must
 // be set. If IDPCertificate or IDPCertificateFingerprint is set it is the only one that is trusted, for this as for a
-// login, so an answer signed with another key of the role is then refused.
+// login, so an answer signed with another key of the role is then refused. If the Response isn't signed it may have no
+// more than 32 assertions, or for an AssertionIDRequest no more than were requested, and is otherwise refused before any
+// of them is looked at.
 //
 // Every assertion must be valid, or the answer is refused. For a query its NameID must be the one that was queried
 // (SAMLCore §3.3.4), and for an AuthnQuery it must have an AuthnStatement, at least one of which has the SessionIndex

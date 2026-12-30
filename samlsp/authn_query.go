@@ -139,7 +139,7 @@ func (sp *Provider) ParseXMLAuthnQueryResponse(ctx context.Context, soapResponse
 		id, destination = query.ID, query.Destination
 	}
 
-	assertions, now, err := sp.parseQueryResponse(ctx, authnQueryKind, soapResponseXML, id, destination)
+	assertions, now, err := sp.parseQueryResponse(ctx, authnQueryKind, soapResponseXML, id, destination, maxUnsignedQueryAssertions)
 	if err != nil {
 		return nil, err
 	}

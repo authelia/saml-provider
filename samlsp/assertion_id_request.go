@@ -111,7 +111,8 @@ func (sp *Provider) SignAssertionIDRequest(ctx context.Context, request *saml.As
 //
 // The Response is validated as ParseXMLAttributeQueryResponse describes, with the keys of the role whose
 // AssertionIDRequestService the request was sent to (SAMLMeta §2.4.1). That role must then have signed each assertion
-// that the Response doesn't cover with its signature, also one of single sign-on.
+// that the Response doesn't cover with its signature, also one of single sign-on. A Response that isn't signed may have
+// no more assertions than the request asked for.
 //
 // Every assertion must be valid, or none is returned: one that the request asked for by its ID, and only once, issued
 // by the identity provider, with Conditions that hold now and name the service provider as the audience. Its subject is
@@ -140,7 +141,7 @@ func (sp *Provider) ParseXMLAssertionIDRequestResponse(ctx context.Context, soap
 		}
 	}
 
-	assertions, now, err := sp.parseQueryResponse(ctx, assertionIDRequestKind, soapResponseXML, id, destination)
+	assertions, now, err := sp.parseQueryResponse(ctx, assertionIDRequestKind, soapResponseXML, id, destination, len(requested))
 	if err != nil {
 		return nil, err
 	}
