@@ -642,7 +642,8 @@ type AssertionAttribute struct {
 //   - ErrInvalidSignature: a signature is not valid. It may also match ErrCertificateNotCurrent, or
 //     ErrUntrustedCertificate, which is only a hint.
 //   - ErrDecryptionFailed: the assertion, or a part of it, can't be decrypted.
-//   - ErrIssuerMismatch: it is from another identity provider.
+//   - ErrIssuerMismatch: it is from another identity provider, or its Issuer is not of the entity format, or is
+//     missing where it is required.
 //   - ErrDestinationMismatch: its Destination or Recipient is another one.
 //   - ErrInResponseToMismatch: it is not the response to one of the requests that are possible.
 //   - ErrResponseExpired and ErrResponseNotYetValid: it is too old, or from the future.
@@ -854,8 +855,14 @@ func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseE
 			return nil, retErr
 		}
 
-		if artifactResponse.Issuer != nil && artifactResponse.Issuer.Value != metadata.EntityID {
-			retErr.PrivateErr = responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
+		// SAMLProf §5.4.2 requires the Issuer, and that its Format is that of an entity.
+		if artifactResponse.Issuer == nil || artifactResponse.Issuer.Value != metadata.EntityID {
+			retErr.PrivateErr = responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("artifact response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
+			return nil, retErr
+		}
+
+		if err := checkAnswerIssuerFormat("the artifact response", artifactResponse.Issuer); err != nil {
+			retErr.PrivateErr = err
 			return nil, retErr
 		}
 
@@ -991,6 +998,10 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	// destinationRequired is whether the signature of the Response is what authenticates it, and not that of an
 	// ArtifactResponse.
 	destinationRequired := signatureRequirement == signatureOfBinding
+
+	// signed is whether the Response has a signature of its own, whether or not one of an ArtifactResponse covers it too.
+	signed := signatureRequirement == signatureOfBinding
+
 	if signatureRequirement == signatureOfBinding {
 		signatureRequirement = signatureNotRequired
 	}
@@ -1000,6 +1011,8 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	// of it is used. Without a signature its assertions must be signed, or be covered by that of the ArtifactResponse.
 	switch verifiedEl, err := sp.verifySignature(ctx, receivedEl); err {
 	case nil:
+		signed = true
+
 		if signatureRequirement == signatureRequired {
 			responseEl = verifiedEl
 			signatureRequirement = signatureNotRequired
@@ -1008,6 +1021,11 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	case errSignatureElementNotPresent:
 	default:
 		return nil, err
+	}
+
+	encryptedAssertionEls, err := xmlutil.FindChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
+	if err != nil {
+		return nil, responseFailure(saml.ErrMalformedRequest, err)
 	}
 
 	var response saml.Response
@@ -1041,18 +1059,22 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 			return nil, err
 		}
 
+		// SAMLProf §4.1.4.2, errata E17: only a Response that isn't signed and has no encrypted assertion may omit it.
+		if response.Issuer == nil && (signed || len(encryptedAssertionEls) > 0) && !sp.Config.GetAllowMissingResponseIssuer(ctx) {
+			return nil, responseFailure(saml.ErrIssuerMismatch, errors.New("the response has no Issuer, which it must if it is signed or an assertion in it is encrypted"))
+		}
+
 		if response.Issuer != nil && response.Issuer.Value != metadata.EntityID {
 			return nil, responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("response Issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
+		}
+
+		if err := checkAnswerIssuerFormat("the response", response.Issuer); err != nil {
+			return nil, err
 		}
 
 		if response.Status.StatusCode.Value != saml.StatusSuccess {
 			return nil, saml.StatusErrorFromStatus(response.Status)
 		}
-	}
-
-	encryptedAssertionEls, err := xmlutil.FindChildren(responseEl, "urn:oasis:names:tc:SAML:2.0:assertion", "EncryptedAssertion")
-	if err != nil {
-		return nil, responseFailure(saml.ErrMalformedRequest, err)
 	}
 
 	assertionEls, receivedAssertionEls, err := receivedChildren(responseEl, receivedEl, xmlutil.SAMLAssertionNamespace, "Assertion")
@@ -1731,7 +1753,7 @@ func (sp *Provider) validateAssertionIssuer(ctx context.Context, assertion *saml
 		return responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("issuer is not %q", metadata.EntityID))
 	}
 
-	return nil
+	return checkAnswerIssuerFormat("the assertion", &assertion.Issuer)
 }
 
 // validateConditions checks that the assertion is valid now, and for this service provider.
@@ -2393,6 +2415,11 @@ func (sp *Provider) validateLogoutResponse(ctx context.Context, resp *saml.Logou
 	if resp.Issuer == nil || resp.Issuer.Value != metadata.EntityID {
 		return responseFailure(saml.ErrIssuerMismatch, fmt.Errorf("issuer does not match the IDP metadata (expected %q)", metadata.EntityID))
 	}
+
+	if err := checkAnswerIssuerFormat("the logout response", resp.Issuer); err != nil {
+		return err
+	}
+
 	// Logout is always in response to a request, so unlike a Response there is no unsolicited form.
 	if !answersRequest(resp.InResponseTo, possibleRequestIDs) {
 		return responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match any of the possible request IDs (expected %v)", possibleRequestIDs))

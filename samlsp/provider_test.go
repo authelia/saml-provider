@@ -1502,6 +1502,11 @@ func TestSPResponseWithNoIssuer(t *testing.T) {
 	samlResponse := withGCMEncryptedAssertions(t, golden.Get(t, "responses/testshib/response_without_issuer.xml"), test.Key, test.Certificate)
 	req.PostForm.Set("SAMLResponse", base64.StdEncoding.EncodeToString(samlResponse))
 	_, err := s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
+	require.ErrorIs(t, err, saml.ErrIssuerMismatch)
+
+	spConfig(&s).AllowMissingResponseIssuer = true
+
+	_, err = s.ParseResponse(&req, []string{"id-9e61753d64e928af5a7a341a97f420c9"})
 	assert.NoError(t, err)
 }
 

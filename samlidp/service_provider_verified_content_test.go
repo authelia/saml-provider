@@ -77,6 +77,7 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	artifact.CreateAttr("InResponseTo", "id-artifact")
 	artifact.CreateAttr("Version", "2.0")
 	artifact.CreateAttr("IssueInstant", issued.UTC().Format(time.RFC3339))
+	artifact.CreateElement("saml:Issuer").SetText(spStore(&test.SP).IDPMetadata.EntityID)
 	status := artifact.CreateElement("samlp:Status")
 	status.CreateElement("samlp:StatusCode").CreateAttr("Value", saml.StatusSuccess)
 	artifact.AddChild(inner.Root())

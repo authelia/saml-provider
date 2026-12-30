@@ -105,11 +105,13 @@ func TestOptionsCompatibility(t *testing.T) {
 		unsigned     bool
 		acceptedDER  bool
 		sentUnsigned bool
+		noIssuer     bool
 	}{
 		{name: "ShouldBeStrictByDefault"},
 		{name: "ShouldAllowUnsignedLogoutResponse", have: Options{AllowUnsignedLogoutResponse: true}, unsigned: true},
 		{name: "ShouldAcceptDERSignatures", have: Options{AcceptDERSignatures: true}, acceptedDER: true},
 		{name: "ShouldSendUnsignedAuthnRequests", have: Options{SendUnsignedAuthnRequests: true}, sentUnsigned: true},
+		{name: "ShouldAllowMissingResponseIssuer", have: Options{AllowMissingResponseIssuer: true}, noIssuer: true},
 	}
 
 	for _, tc := range testCases {
@@ -119,6 +121,7 @@ func TestOptionsCompatibility(t *testing.T) {
 			assert.Equal(t, tc.unsigned, actual.Config.(*samlsp.Config).AllowUnsignedLogoutResponse)
 			assert.Equal(t, tc.acceptedDER, actual.Config.(*samlsp.Config).AcceptDERSignatures)
 			assert.Equal(t, tc.sentUnsigned, actual.Config.(*samlsp.Config).SendUnsignedAuthnRequests)
+			assert.Equal(t, tc.noIssuer, actual.Config.(*samlsp.Config).AllowMissingResponseIssuer)
 		})
 	}
 }

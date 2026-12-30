@@ -275,6 +275,11 @@ func artifactResponseOf(response *etree.Element) *etree.Element {
 	el.CreateAttr("InResponseTo", "id-artifact")
 	el.CreateAttr("Version", "2.0")
 	el.CreateAttr("IssueInstant", testClock{}.Now().UTC().Format(time.RFC3339))
+
+	issuer := el.CreateElement("saml:Issuer")
+	issuer.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
+	issuer.SetText(response.FindElement("./Issuer").Text())
+
 	el.CreateElement("samlp:Status").CreateElement("samlp:StatusCode").CreateAttr("Value", saml.StatusSuccess)
 	el.AddChild(response.Copy())
 
