@@ -83,10 +83,8 @@ func (c CookieSessionProvider) CreateSession(w http.ResponseWriter, r *http.Requ
 		return err
 	}
 
-	// The value is written in quotation marks if it has a space or a comma, which count too. The attributes don't.
-	written := (&http.Cookie{Name: c.Name, Value: value}).String() //nolint:gosec // It is only measured.
-	if size := len(written) - len("="); size > maxSessionCookieSize {
-		return fmt.Errorf("%w: it has %d bytes, and they keep one of up to %d", ErrSessionCookieTooLarge, size, maxSessionCookieSize)
+	if size := cookieSize(c.Name, value); size > maxCookieSize {
+		return fmt.Errorf("%w: it has %d bytes, and they keep one of up to %d", ErrSessionCookieTooLarge, size, maxCookieSize)
 	}
 
 	cookie := c.cookie(r) //nolint:gosec // The cookie attributes are configurable by the caller.

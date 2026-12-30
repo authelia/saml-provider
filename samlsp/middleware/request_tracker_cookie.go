@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,13 @@ func (t CookieRequestTracker) bound(ctx context.Context, request TrackedRequest)
 	return request, nil
 }
 
+// name returns the name of the cookie that tracks the request with the index. RelayStateFunc may return anything as an
+// index, and a cookie whose name isn't a token is not sent (RFC 6265 §4.1.1), so what a token can't have is escaped. An
+// index that TrackRequest makes has nothing to escape.
+func (t CookieRequestTracker) name(index string) string {
+	return t.NamePrefix + url.QueryEscape(index)
+}
+
 // cookie returns the cookie that tracks the request of index, without a value. A browser only removes or replaces a cookie
 // for one with the same name, path and domain, and this one has no domain, so that only the host that set it receives it.
 func (t CookieRequestTracker) cookie(ctx context.Context, index string) *http.Cookie {
@@ -83,7 +91,7 @@ func (t CookieRequestTracker) cookie(ctx context.Context, index string) *http.Co
 	}
 
 	return &http.Cookie{ //nolint:gosec // Secure follows the scheme of the endpoint and SameSite is configurable.
-		Name:     t.NamePrefix + index,
+		Name:     t.name(index),
 		HttpOnly: true,
 		SameSite: sameSite,
 		Secure:   secure,
@@ -116,13 +124,26 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	signedTrackedRequest, err := t.Codec.Encode(trackedRequest)
-	if err != nil {
+	cookie := t.cookie(ctx, trackedRequest.Index) //nolint:gosec // The cookie attributes are configurable by the caller.
+
+	if cookie.Value, err = t.Codec.Encode(trackedRequest); err != nil {
 		return "", err
 	}
 
-	cookie := t.cookie(ctx, trackedRequest.Index) //nolint:gosec // The cookie attributes are configurable by the caller.
-	cookie.Value = signedTrackedRequest
+	// A browser drops a cookie that is too large, and the login would then be refused at its end. Where the user was is all
+	// that can be long in it, unless the RelayState is, so the user goes to the DefaultRedirectURI instead.
+	if cookieSize(cookie.Name, cookie.Value) > maxCookieSize {
+		trackedRequest.URI = ""
+
+		if cookie.Value, err = t.Codec.Encode(trackedRequest); err != nil {
+			return "", err
+		}
+
+		if size := cookieSize(cookie.Name, cookie.Value); size > maxCookieSize {
+			return "", fmt.Errorf("%w: it has %d bytes, and they keep one of up to %d", errTrackingCookieTooLarge, size, maxCookieSize)
+		}
+	}
+
 	cookie.MaxAge = int(t.MaxAge.Seconds())
 	http.SetCookie(w, cookie)
 
@@ -130,29 +151,55 @@ func (t CookieRequestTracker) TrackRequest(w http.ResponseWriter, r *http.Reques
 }
 
 // StopTrackingRequest stops tracking the SAML request given by index, which is a string
-// previously returned from TrackRequest.
+// previously returned from TrackRequest. If the browser has more than 32 requests in progress, it also stops tracking the
+// oldest beyond those, which are most likely abandoned.
 func (t CookieRequestTracker) StopTrackingRequest(w http.ResponseWriter, r *http.Request, index string) error {
-	if _, err := r.Cookie(t.NamePrefix + index); err != nil {
+	if _, err := r.Cookie(t.name(index)); err != nil {
 		return err
 	}
 
-	cookie := t.cookie(r.Context(), index) //nolint:gosec // The cookie attributes are configurable by the caller.
-	cookie.Expires = time.Unix(1, 0)       // past time as close to epoch as possible, but not zero time.Time{}.
-	http.SetCookie(w, cookie)
+	t.removeCookie(w, r, t.name(index))
+
+	surplus, _ := t.trackingCookies(r)
+	for _, cookie := range surplus {
+		if cookie.Name != t.name(index) {
+			t.removeCookie(w, r, cookie.Name)
+		}
+	}
 
 	return nil
 }
 
-// GetTrackedRequests returns all the pending tracked requests.
+// removeCookie removes the cookie with the name, which is one of the tracker.
+func (t CookieRequestTracker) removeCookie(w http.ResponseWriter, r *http.Request, name string) {
+	cookie := t.cookie(r.Context(), "") //nolint:gosec // The cookie attributes are configurable by the caller.
+	cookie.Name = name
+	cookie.Expires = time.Unix(1, 0) // past time as close to epoch as possible, but not zero time.Time{}.
+	http.SetCookie(w, cookie)
+}
+
+// trackingCookies returns the cookies of the tracker that r has: the maxTrackedRequests that are used, and the surplus. A
+// browser sends the oldest first (RFC 6265 §5.4), so those are the surplus.
+func (t CookieRequestTracker) trackingCookies(r *http.Request) (surplus, used []*http.Cookie) {
+	cookies := slices.DeleteFunc(r.Cookies(), func(cookie *http.Cookie) bool { return !strings.HasPrefix(cookie.Name, t.NamePrefix) })
+	first := max(0, len(cookies)-maxTrackedRequests)
+
+	return cookies[:first], cookies[first:]
+}
+
+// GetTrackedRequests returns the pending tracked requests, of which it looks at the 32 newest. GetTrackedRequest finds an
+// older one.
 func (t CookieRequestTracker) GetTrackedRequests(r *http.Request) []TrackedRequest {
 	rv := []TrackedRequest{}
 
-	for _, cookie := range r.Cookies() {
-		if !strings.HasPrefix(cookie.Name, t.NamePrefix) {
+	_, cookies := t.trackingCookies(r)
+	for _, cookie := range cookies {
+		index, err := url.QueryUnescape(strings.TrimPrefix(cookie.Name, t.NamePrefix))
+		if err != nil {
 			continue
 		}
 
-		trackedRequest, err := t.decode(r.Context(), cookie.Value, strings.TrimPrefix(cookie.Name, t.NamePrefix))
+		trackedRequest, err := t.decode(r.Context(), cookie.Value, index)
 		if err != nil {
 			continue
 		}
@@ -165,7 +212,7 @@ func (t CookieRequestTracker) GetTrackedRequests(r *http.Request) []TrackedReque
 
 // GetTrackedRequest returns a pending tracked request.
 func (t CookieRequestTracker) GetTrackedRequest(r *http.Request, index string) (*TrackedRequest, error) {
-	cookie, err := r.Cookie(t.NamePrefix + index)
+	cookie, err := r.Cookie(t.name(index))
 	if err != nil {
 		return nil, err
 	}

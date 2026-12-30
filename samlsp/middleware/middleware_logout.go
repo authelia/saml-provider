@@ -66,15 +66,8 @@ func (m *Middleware) ServeSLO(w http.ResponseWriter, r *http.Request) {
 func (m *Middleware) serveLogoutResponse(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	trackedRequests := m.LogoutRequestTracker.GetTrackedRequests(r)
-	possibleRequestIDs := make([]string, 0, len(trackedRequests))
-
-	for _, tracked := range trackedRequests {
-		possibleRequestIDs = append(possibleRequestIDs, tracked.SAMLRequestID)
-	}
-
 	// The request stays tracked if the response is refused, as anyone can send one, and the valid one may still arrive.
-	err := m.ServiceProvider.ValidateLogoutResponseRequest(r, possibleRequestIDs)
+	err := m.ServiceProvider.ValidateLogoutResponseRequest(r, trackedRequestIDs(m.LogoutRequestTracker, r))
 
 	partial := errors.Is(err, saml.ErrPartialLogout)
 	if err != nil && !partial {

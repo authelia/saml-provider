@@ -38,11 +38,15 @@ const defaultMaxClockSkew = 3 * time.Minute
 // DefaultTrackedRequestMaxAge is how long a user has to log in at the identity provider, which may take several steps.
 const DefaultTrackedRequestMaxAge = 10 * time.Minute
 
+// maxTrackedRequests is the most logins, or logouts, that a browser can have in progress. Each cookie has a signature to
+// verify, and a browser sends all of them with a response.
+const maxTrackedRequests = 32
+
 const defaultSessionCookieName = "token"
 
-// maxSessionCookieSize is the most bytes that the name and the value of a cookie can have together for browsers to keep
+// maxCookieSize is the most bytes that the name and the value of a cookie can have together for browsers to keep
 // it. RFC 6265 §6.1 has them keep a cookie of at least 4096 bytes, and they silently drop one that is larger.
-const maxSessionCookieSize = 4096
+const maxCookieSize = 4096
 
 // maxSessionCookies is the most cookies with the name of the session cookie that are looked at in a request.
 const maxSessionCookies = 4
