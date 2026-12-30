@@ -350,7 +350,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 			return err
 		}
 
-		samlcore.SetNoCacheHeaders(w)
+		samlcore.SetMessageHeaders(w)
 		http.Redirect(w, r, u.String(), http.StatusFound)
 
 		return nil
@@ -370,7 +370,7 @@ func (req *receivedLogoutRequest) writeResponse(w http.ResponseWriter, r *http.R
 		return err
 	}
 
-	samlcore.SetNoCacheHeaders(w)
+	samlcore.SetMessageHeaders(w)
 	w.Header().Set("Content-Security-Policy", logoutResponseFormPolicy)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 

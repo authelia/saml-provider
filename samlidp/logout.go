@@ -1319,7 +1319,7 @@ func (req *LogoutRequest) WriteResponse(w http.ResponseWriter, status saml.Statu
 
 		req.IDP.traceSent(req.HTTPRequest, saml.HTTPRedirectBinding, traceEntityID(req.serviceProviderMetadata), el, nil)
 
-		samlcore.SetNoCacheHeaders(w)
+		samlcore.SetMessageHeaders(w)
 		http.Redirect(w, req.HTTPRequest, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 		return nil

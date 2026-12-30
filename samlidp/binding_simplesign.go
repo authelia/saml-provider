@@ -96,7 +96,7 @@ func (idp *Provider) messageFormWriter(r *http.Request, form saml.MessageForm) (
 // headers that stop it from being cached (SAMLBind §3.5.5.1). The MessageObserver is shown el unless write wrote
 // nothing, which its error then wraps ErrResponseNotBuilt to say.
 func (idp *Provider) sendMessageForm(w http.ResponseWriter, r *http.Request, form saml.MessageForm, el *etree.Element, write func(w http.ResponseWriter) error) error {
-	samlcore.SetNoCacheHeaders(w)
+	samlcore.SetMessageHeaders(w)
 
 	err := write(w)
 	if !errors.Is(err, saml.ErrResponseNotBuilt) {

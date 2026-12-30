@@ -244,8 +244,7 @@ func (m *Middleware) HandleStartAuthFlow(w http.ResponseWriter, r *http.Request)
 	}
 
 	// SAMLBind §3.4.5.1 and §3.5.5.1.
-	w.Header().Set("Cache-Control", "no-cache, no-store")
-	w.Header().Set("Pragma", "no-cache")
+	samlcore.SetMessageHeaders(w)
 
 	if binding == saml.HTTPRedirectBinding {
 		redirectURL, err := m.ServiceProvider.RedirectURL(ctx, authReq, relayState)

@@ -54,6 +54,8 @@ func TestStartLogoutVisitsEveryParticipant(t *testing.T) {
 
 			w = serveSLO(f.test, respondAsSP(t, f.b, sentLogoutRequest(t, w)))
 			assert.Equal(t, w.Code, http.StatusNoContent)
+			assert.Equal(t, "strict-origin", w.Header().Get("Referrer-Policy"))
+			assert.Equal(t, "no-cache, no-store", w.Header().Get("Cache-Control"))
 
 			require.NotNil(t, f.provider.result)
 			assert.True(t, f.provider.result.SessionTerminated)

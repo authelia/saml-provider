@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"authelia.com/provider/saml"
+	"authelia.com/provider/saml/internal/samlcore"
 	"authelia.com/provider/saml/internal/xhtml"
 )
 
@@ -171,8 +172,7 @@ func (m *Middleware) sendLogoutRequest(w http.ResponseWriter, r *http.Request, s
 	}
 
 	// SAMLBind §3.4.5.1 and §3.5.5.1.
-	w.Header().Set("Cache-Control", "no-cache, no-store")
-	w.Header().Set("Pragma", "no-cache")
+	samlcore.SetMessageHeaders(w)
 
 	if binding == saml.HTTPRedirectBinding {
 		u, err := m.ServiceProvider.RedirectURL(ctx, request, relayState)

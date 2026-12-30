@@ -127,9 +127,10 @@ func TestMiddlewareRequireAccountNoCredsPostBinding(t *testing.T) {
 	scriptContent := "document.getElementById('SAMLSubmitButton').style.visibility=\"hidden\";document.getElementById('SAMLRequestForm').submit();"
 	scriptSum := sha256.Sum256([]byte(scriptContent))
 	scriptHash := base64.StdEncoding.EncodeToString(scriptSum[:])
-	assert.Equal(t, "default-src; script-src 'sha256-"+scriptHash+"'; reflected-xss block; referrer no-referrer;",
+	assert.Equal(t, "default-src 'none'; script-src 'sha256-"+scriptHash+"'",
 		resp.Header().Get("Content-Security-Policy"))
 
+	assert.Equal(t, "strict-origin", resp.Header().Get("Referrer-Policy"))
 	assert.Equal(t, "text/html", resp.Header().Get("Content-type"))
 }
 

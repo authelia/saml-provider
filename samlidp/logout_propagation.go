@@ -394,7 +394,7 @@ func (idp *Provider) prepareLogoutRequest(w http.ResponseWriter, r *http.Request
 		return func() error {
 			idp.traceSent(r, saml.HTTPRedirectBinding, metadata.EntityID, el, nil)
 
-			samlcore.SetNoCacheHeaders(w)
+			samlcore.SetMessageHeaders(w)
 			http.Redirect(w, r, u.String(), http.StatusFound) //nolint:gosec // G710: the location is from the service provider metadata, not the request.
 
 			return nil
@@ -654,13 +654,15 @@ func (idp *Provider) finishLogout(w http.ResponseWriter, r *http.Request, provid
 
 	idp.observe(r, logoutStatusEvent(state.requestState(), state.status(), nil))
 
+	// The URL may hold the last LogoutResponse, also when it is the handler that writes the page.
+	samlcore.SetMessageHeaders(w)
+
 	if idp.Config.GetLogoutResultHandler(samlcore.RequestContext(r)) != nil {
 		idp.Config.GetLogoutResultHandler(samlcore.RequestContext(r)).FinishLogout(samlcore.RequestContext(r), w, r, state.result())
 
 		return nil
 	}
 
-	samlcore.SetNoCacheHeaders(w)
 	// The return URL is chosen by the application, not the request. The gosec G710 finding here is excluded in
 	// .golangci.yml rather than by a directive, as its taint analysis does not report it on every run.
 	http.Redirect(w, r, state.ReturnURL, http.StatusFound)
