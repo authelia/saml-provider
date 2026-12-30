@@ -182,7 +182,8 @@
 // is held to them, also an unsolicited one. The user delivers the request, and can take them out of it unless the IdP
 // requires it to be signed, so that the IdP was asked is no reason to rely on the answer.
 //
-// At least one [saml.AuthnStatement] of the assertion must satisfy RequestedAuthnContext, or it is refused with
+// An assertion without a [saml.AuthnStatement] is never accepted as a login (SAMLProf §4.1.4.2), whatever these are set to.
+// At least one AuthnStatement of the assertion must satisfy RequestedAuthnContext, or it is refused with
 // ErrAuthnContextMismatch. [Config.AuthnContextEnforcer] decides, and defaults to a [saml.DefaultAuthnContextEnforcer],
 // which compares as that of an IdP does: the minimum and better comparisons need its Strength to accept a stronger
 // context than those listed, and better accepts nothing without it. An IdP that states another context than the one it

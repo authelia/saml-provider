@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -291,6 +292,57 @@ func TestSPRecordsEveryAssertionOfAResponse(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, store.calls())
 	})
+}
+
+func TestSPRequiresAuthnStatement(t *testing.T) {
+	testCases := []struct {
+		name string
+		// have is whether each assertion of the response has an AuthnStatement.
+		have         []bool
+		idpInitiated bool
+		expected     string
+	}{
+		{name: "Present", have: []bool{true}, expected: "id-0"},
+		{name: "Missing", have: []bool{false}},
+		{name: "MissingUnsolicited", have: []bool{false}, idpInitiated: true},
+		{name: "MissingInAll", have: []bool{false, false}},
+		{name: "OnlyInTheFirst", have: []bool{true, false}, expected: "id-0"},
+		{name: "OnlyInTheSecond", have: []bool{false, true}, expected: "id-1"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := newLoginResponseTest(t)
+
+			inResponseTo := loginRequestID
+			if tc.idpInitiated {
+				spConfig(test.sp).AllowIDPInitiated, inResponseTo = true, ""
+			}
+
+			assertions := make([]*etree.Element, 0, len(tc.have))
+
+			for i, authenticated := range tc.have {
+				el := test.assertion(t, "id-"+strconv.Itoa(i), inResponseTo)
+				if !authenticated {
+					el.RemoveChild(el.FindElement("./AuthnStatement"))
+				}
+
+				assertions = append(assertions, el)
+			}
+
+			assertion, err := test.parse(t, test.response(t, inResponseTo, assertions...), loginRequestID)
+			if tc.expected == "" {
+				require.ErrorIs(t, err, saml.ErrInvalidResponse)
+				assert.Nil(t, assertion)
+				assert.EqualError(t, privateError(err), "the assertion has no AuthnStatement")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, assertion.ID)
+		})
+	}
 }
 
 // loginResponseTest makes signed responses to a service provider, with assertions that a test can change first.
