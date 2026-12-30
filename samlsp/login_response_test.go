@@ -407,17 +407,18 @@ func (r *loginResponseTest) response(t *testing.T, inResponseTo string, assertio
 	return r.sign(t, r.unsignedResponse(t, inResponseTo, assertions...))
 }
 
+func (r *loginResponseTest) statusResponse(id, inResponseTo, destination string) saml.StatusResponseType {
+	return saml.StatusResponseType{
+		ID: id, Version: "2.0", InResponseTo: inResponseTo, IssueInstant: saml.RelaxedTime{Time: testNow()}, Destination: destination,
+		Issuer: &saml.Issuer{Value: spStore(r.sp).IDPMetadata.EntityID},
+		Status: saml.Status{StatusCode: saml.StatusCode{Value: saml.StatusSuccess}},
+	}
+}
+
 func (r *loginResponseTest) unsignedResponse(t *testing.T, inResponseTo string, assertions ...*etree.Element) *etree.Element {
 	t.Helper()
 
-	response := &saml.Response{}
-	response.ID = "id-response"
-	response.Version = "2.0"
-	response.InResponseTo = inResponseTo
-	response.IssueInstant = saml.RelaxedTime{Time: testNow()}
-	response.Destination = spConfig(r.sp).AcsURL.String()
-	response.Issuer = &saml.Issuer{Value: spStore(r.sp).IDPMetadata.EntityID}
-	response.Status = saml.Status{StatusCode: saml.StatusCode{Value: saml.StatusSuccess}}
+	response := &saml.Response{StatusResponseType: r.statusResponse("id-response", inResponseTo, spConfig(r.sp).AcsURL.String())}
 
 	el, err := response.Element()
 	require.NoError(t, err)
@@ -435,4 +436,49 @@ func (r *loginResponseTest) parse(t *testing.T, response *etree.Element, possibl
 	verified, err := r.sp.ParseXMLResponse(context.Background(), elementDocument(t, response), possibleRequestIDs, spConfig(r.sp).AcsURL)
 
 	return verified.Assertion(), err
+}
+
+// artifactResponse returns an ArtifactResponse that answers loginRequestID with the response, and isn't signed.
+func (r *loginResponseTest) artifactResponse(t *testing.T, response *etree.Element) *etree.Element {
+	t.Helper()
+
+	message := &saml.ArtifactResponse{StatusResponseType: r.statusResponse("id-artifact-response", artifactResolveID, "")}
+
+	el, err := message.Element()
+	require.NoError(t, err)
+
+	el.AddChild(response)
+
+	return el
+}
+
+// logoutResponse returns a LogoutResponse that answers loginRequestID, and isn't signed.
+func (r *loginResponseTest) logoutResponse(t *testing.T) *etree.Element {
+	t.Helper()
+
+	spConfig(r.sp).SloURL = mustParseURL("https://sp.example.com/slo")
+
+	return (&saml.LogoutResponse{
+		ID: "id-logout-response", Version: "2.0", InResponseTo: loginRequestID, IssueInstant: saml.RelaxedTime{Time: testNow()},
+		Destination: spConfig(r.sp).SloURL.String(), Issuer: &saml.Issuer{Value: spStore(r.sp).IDPMetadata.EntityID},
+		Status: saml.Status{StatusCode: saml.StatusCode{Value: saml.StatusSuccess}},
+	}).Element()
+}
+
+func (r *loginResponseTest) parseArtifact(t *testing.T, artifactResponse *etree.Element) (*saml.Assertion, error) {
+	t.Helper()
+
+	envelope := etree.NewElement("soap:Envelope")
+	envelope.CreateAttr("xmlns:soap", "http://schemas.xmlsoap.org/soap/envelope/")
+	envelope.CreateElement("soap:Body").AddChild(artifactResponse)
+
+	verified, err := r.sp.ParseXMLArtifactResponse(context.Background(), elementDocument(t, envelope), []string{loginRequestID}, artifactResolveID, spConfig(r.sp).AcsURL)
+
+	return verified.Assertion(), err
+}
+
+func (r *loginResponseTest) parseLogout(t *testing.T, logoutResponse *etree.Element) error {
+	t.Helper()
+
+	return r.sp.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString(elementDocument(t, logoutResponse)), []string{loginRequestID})
 }

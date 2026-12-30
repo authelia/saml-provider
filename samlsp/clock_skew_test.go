@@ -161,6 +161,7 @@ func clockSkewAssertion(now time.Time) (*Provider, *saml.Assertion) {
 
 	return sp, &saml.Assertion{
 		ID:           "id-assertion",
+		Version:      "2.0",
 		IssueInstant: saml.RelaxedTime{Time: now},
 		Issuer:       saml.Issuer{Value: spStore(sp).IDPMetadata.EntityID},
 		Subject: &saml.Subject{SubjectConfirmations: []saml.SubjectConfirmation{{

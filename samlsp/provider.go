@@ -637,6 +637,7 @@ type AssertionAttribute struct {
 // Every other failure is a StatusError as well, which [errors.Is] tells apart:
 //
 //   - ErrMalformedRequest: the message can't be read.
+//   - ErrVersionMismatch: it, or its assertion, is not of version 2.0.
 //   - ErrSignatureRequired: there is no signature where one is required.
 //   - ErrInvalidSignature: a signature is not valid. It may also match ErrCertificateNotCurrent, or
 //     ErrUntrustedCertificate, which is only a hint.
@@ -838,6 +839,11 @@ func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseE
 			return nil, retErr
 		}
 
+		if err := checkAnswerVersion("artifact response", artifactResponse.Version); err != nil {
+			retErr.PrivateErr = err
+			return nil, retErr
+		}
+
 		if artifactResponse.InResponseTo != artifactRequestID {
 			retErr.PrivateErr = responseFailure(saml.ErrInResponseToMismatch, fmt.Errorf("`InResponseTo` does not match the artifact request ID (expected %s)", artifactRequestID))
 			return nil, retErr
@@ -1010,6 +1016,10 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	{
 		if err := samlcore.UnmarshalElement(responseEl, &response); err != nil {
 			return nil, responseFailure(saml.ErrMalformedRequest, fmt.Errorf("cannot unmarshal response: %w", err))
+		}
+
+		if err := checkAnswerVersion("response", response.Version); err != nil {
+			return nil, err
 		}
 
 		// If the response is *not* signed, the Destination may be omitted.
@@ -1696,8 +1706,13 @@ func (sp *Provider) maxAuthnAge(ctx context.Context) (maxAge time.Duration, limi
 	}
 }
 
-// validateAssertionIssue checks that the identity provider issued the assertion, and did so recently.
+// validateAssertionIssue checks the version of the assertion, and that the identity provider issued it, and did so
+// recently.
 func (sp *Provider) validateAssertionIssue(ctx context.Context, assertion *saml.Assertion, now time.Time) error {
+	if err := checkAnswerVersion("assertion", assertion.Version); err != nil {
+		return err
+	}
+
 	if err := sp.checkResponseInstant(ctx, "assertion", assertion.IssueInstant.Time, now); err != nil {
 		return err
 	}
@@ -2358,6 +2373,10 @@ func (sp *Provider) detachedSigningCertificates(ctx context.Context) ([]*x509.Ce
 
 // validateLogoutResponse validates the LogoutResponse fields. Returns a nil error if the LogoutResponse is valid.
 func (sp *Provider) validateLogoutResponse(ctx context.Context, resp *saml.LogoutResponse, possibleRequestIDs []string) error {
+	if err := checkAnswerVersion("logout response", resp.Version); err != nil {
+		return err
+	}
+
 	if resp.Destination != samlcore.UrlString(sp.Config.GetSloURL(ctx)) {
 		return responseFailure(saml.ErrDestinationMismatch, fmt.Errorf("`Destination` does not match SloURL (expected %q)", samlcore.UrlString(sp.Config.GetSloURL(ctx))))
 	}
