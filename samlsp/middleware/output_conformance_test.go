@@ -96,6 +96,8 @@ func TestOptionsIgnoreSessionNotOnOrAfter(t *testing.T) {
 
 	assert.False(t, DefaultSessionCodec(Options{Key: key}, nil).IgnoreSessionNotOnOrAfter)
 	assert.True(t, DefaultSessionCodec(Options{Key: key, IgnoreSessionNotOnOrAfter: true}, nil).IgnoreSessionNotOnOrAfter)
+	assert.False(t, DefaultServiceProvider(Options{}).Config.(*samlsp.Config).IgnoreSessionNotOnOrAfter)
+	assert.True(t, DefaultServiceProvider(Options{IgnoreSessionNotOnOrAfter: true}).Config.(*samlsp.Config).IgnoreSessionNotOnOrAfter)
 }
 
 func TestOptionsCompatibility(t *testing.T) {

@@ -824,8 +824,8 @@
 // the validation of a [saml.LogoutResponse] return, wraps a [saml.StatusError] for every failure: ErrInvalidSignature,
 // ErrSignatureRequired, [saml.ErrIssuerMismatch], ErrDestinationMismatch, [saml.ErrInResponseToMismatch],
 // [saml.ErrResponseExpired], [saml.ErrResponseNotYetValid], [saml.ErrAudienceMismatch], [saml.ErrAuthnContextMismatch],
-// [saml.ErrNameIDPolicyNotMet], [saml.ErrAuthnTooOld], [saml.ErrDecryptionFailed], ErrReplayed,
-// [saml.ErrArtifactResolution], ErrMalformedRequest, [saml.ErrInvalidResponse], and ErrServerError for the
+// [saml.ErrNameIDPolicyNotMet], [saml.ErrAuthnTooOld], [saml.ErrAssertedSessionExpired], [saml.ErrDecryptionFailed],
+// ErrReplayed, [saml.ErrArtifactResolution], ErrMalformedRequest, [saml.ErrInvalidResponse], and ErrServerError for the
 // configuration of the SP. The codes of these are not those of the IdP, so check for ErrReceivedStatus first, as above.
 // Error() still says nothing of the reason, and neither should the page that the user gets.
 //

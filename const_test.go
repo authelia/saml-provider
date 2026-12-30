@@ -227,6 +227,7 @@ var packageStatusErrors = map[string]*StatusError{
 	"ErrAuthnContextMismatch":         ErrAuthnContextMismatch,
 	"ErrNameIDPolicyNotMet":           ErrNameIDPolicyNotMet,
 	"ErrAuthnTooOld":                  ErrAuthnTooOld,
+	"ErrAssertedSessionExpired":       ErrAssertedSessionExpired,
 	"ErrDecryptionFailed":             ErrDecryptionFailed,
 	"ErrArtifactResolution":           ErrArtifactResolution,
 	"ErrAttributeQuery":               ErrAttributeQuery,

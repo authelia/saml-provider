@@ -482,6 +482,16 @@ var (
 		HTTPStatusField:    http.StatusForbidden,
 	}
 
+	// ErrAssertedSessionExpired is an assertion for a session at the identity provider that is over: the SessionNotOnOrAfter
+	// of one of its AuthnStatements has passed, with MaxClockSkew allowed for, and
+	// samlsp.Config.IgnoreSessionNotOnOrAfter is not set.
+	ErrAssertedSessionExpired = &StatusError{
+		ErrorField:         "asserted_session_expired",
+		TopLevelField:      StatusResponder,
+		StatusMessageField: "the session at the identity provider has expired",
+		HTTPStatusField:    http.StatusForbidden,
+	}
+
 	// ErrDecryptionFailed is an encrypted assertion, or an encrypted part of one, that the service provider did not
 	// decrypt: none of its keys can, or the algorithm is not one that it accepts.
 	ErrDecryptionFailed = &StatusError{

@@ -372,6 +372,7 @@ var packageStatusErrors = map[string]*saml.StatusError{
 	"ErrAuthnContextMismatch":         saml.ErrAuthnContextMismatch,
 	"ErrNameIDPolicyNotMet":           saml.ErrNameIDPolicyNotMet,
 	"ErrAuthnTooOld":                  saml.ErrAuthnTooOld,
+	"ErrAssertedSessionExpired":       saml.ErrAssertedSessionExpired,
 	"ErrDecryptionFailed":             saml.ErrDecryptionFailed,
 	"ErrArtifactResolution":           saml.ErrArtifactResolution,
 	"ErrAttributeQuery":               saml.ErrAttributeQuery,
