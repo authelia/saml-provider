@@ -17,8 +17,12 @@ import (
 // SessionProvider implementation's GetSession method. Fields here
 // are used to set fields in the SAML assertion.
 type Session struct {
-	ID         string
+	ID string
+
+	// CreateTime is when the user was authenticated, which the assertion states as its AuthnInstant. The identity provider
+	// refuses to answer a request with ForceAuthn with a session for which this is before the request.
 	CreateTime time.Time
+
 	ExpireTime time.Time
 	Index      string
 

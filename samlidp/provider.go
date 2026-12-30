@@ -71,9 +71,13 @@ type PassiveSessionProvider interface {
 // ForceAuthnSessionProvider is an optional interface of a SessionProvider, which is required to serve
 // a request with ForceAuthn set. Without it those requests receive an AuthnFailed status, because
 // GetSession is allowed to rely on an existing session.
+//
+// The CreateTime of the session must not be before the IssueInstant of the request, allowing for MaxClockSkew, or the
+// request receives that status too. This holds for GetPassiveSession and GetECPSession as well, with NoPassive for the
+// former. It doesn't catch an existing session that is as recent as that, so the rules below still matter.
 type ForceAuthnSessionProvider interface {
 	// GetForcedSession authenticates the remote user directly and returns the resulting session. It
-	// must not rely on an existing session. Otherwise it follows the rules of GetSession: if it has
+	// must not rely on an existing session, and its CreateTime is when it did so. Otherwise it follows the rules of GetSession: if it has
 	// no session yet, it completes the HTTP request and returns no session and no error, or returns an
 	// error. That includes when a login form re-presents the request, which arrives here again.
 	GetForcedSession(ctx context.Context, w http.ResponseWriter, r *http.Request, req *AuthnRequest) (*saml.Session, error)
@@ -878,6 +882,12 @@ func (req *AuthnRequest) respond(w http.ResponseWriter, session *saml.Session, k
 
 	req.Session = session
 
+	if err := req.checkForcedSession(session); err != nil {
+		req.fail(w, kind, err)
+
+		return
+	}
+
 	// The request is used up here, once it is about to be answered for a session, and not when it is
 	// validated: a SessionProvider that shows a login form re-presents the same request (SAMLSec §6.1.2).
 	if err := req.CheckReplay(); err != nil {
@@ -908,6 +918,28 @@ func (req *AuthnRequest) respond(w http.ResponseWriter, session *saml.Session, k
 	}
 
 	idp.observe(req.HTTPRequest, req.issued(req.state()).Event(kind, nil))
+}
+
+// checkForcedSession returns an error if the request has ForceAuthn and the user of session was authenticated before it was
+// issued, as the response must then be the result of a new authentication (SAMLCore §3.4.1, SAML2Int SDP-IDP07). The error
+// is NoPassive if the request also has IsPassive, as a new one was then not possible without the user. A session without a
+// CreateTime doesn't say when it was, and is refused as well.
+func (req *AuthnRequest) checkForcedSession(session *saml.Session) error {
+	if req.Request.ForceAuthn == nil || !*req.Request.ForceAuthn {
+		return nil
+	}
+
+	requested := req.Request.IssueInstant.Time
+	if !req.IDP.clockSkew(samlcore.RequestContext(req.HTTPRequest)).BeforeValidity(requested, session.CreateTime) {
+		return nil
+	}
+
+	failure := saml.ErrAuthnFailed
+	if req.Request.IsPassive != nil && *req.Request.IsPassive {
+		failure = saml.ErrNoPassive
+	}
+
+	return failure.WithDebugf("the request has ForceAuthn and was issued at %s, but the CreateTime of the session is %s", requested, session.CreateTime)
 }
 
 // makeAssertion has the AssertionMaker make the assertion for session, and checks that it satisfies the Subject,
