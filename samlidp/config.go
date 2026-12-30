@@ -592,6 +592,14 @@ type Config struct {
 	// the whole identifier (SAMLCore §3.7.3.2).
 	LogoutNameIDValueOnly bool
 
+	// PartialLogoutWhenUntracked answers a LogoutRequest that ended a session with a PartialLogout second-level status if
+	// there is no SessionParticipantProvider, as it isn't known then whether another service provider is still logged in
+	// to it, and SAMLCore §3.7.3.2 requires that status if one is. Without it the answer is a Success, which tells the
+	// service provider that the logout is complete. It is off by default, as a service provider may take a PartialLogout
+	// for a failure. With a SessionParticipantProvider it has no effect: the status is partial if another participant is
+	// known that wasn't logged out, also when there is no LogoutStateProvider to tell it with.
+	PartialLogoutWhenUntracked bool
+
 	// LogoutStateLifetime is how long the state of a logout that is spread over several requests remains valid. It
 	// defaults to 5 minutes.
 	LogoutStateLifetime time.Duration
@@ -824,6 +832,11 @@ func (c *Config) GetParallelLogoutPolicy(_ context.Context) ParallelLogoutPolicy
 // GetLogoutNameIDValueOnly implements LogoutConfigProvider.
 func (c *Config) GetLogoutNameIDValueOnly(_ context.Context) bool {
 	return c.LogoutNameIDValueOnly
+}
+
+// GetPartialLogoutWhenUntracked implements LogoutConfigProvider.
+func (c *Config) GetPartialLogoutWhenUntracked(_ context.Context) bool {
+	return c.PartialLogoutWhenUntracked
 }
 
 // GetLogoutStateLifetime implements LogoutConfigProvider.

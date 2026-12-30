@@ -6,6 +6,9 @@ package samlidp
 
 import (
 	"errors"
+	"fmt"
+
+	"authelia.com/provider/saml"
 )
 
 // errNoAssertion is returned when an assertion element or a response is to be made for an AuthnRequest whose Assertion
@@ -15,6 +18,9 @@ var errNoAssertion = errors.New("the request has no assertion: call MakeAssertio
 // errNoACSEndpoint is returned when a response is to be made for an AuthnRequest whose ACSEndpoint is not set,
 // typically because Validate was not called or failed.
 var errNoACSEndpoint = errors.New("the request has no assertion consumer service endpoint: call Validate first")
+
+// errParticipantsNotTold is why a logout that is answered at once is partial.
+var errParticipantsNotTold = fmt.Errorf("%w: the identity provider can't tell them, without a SessionParticipantProvider and a LogoutStateProvider", saml.ErrPartialLogout)
 
 // errNoArtifactStore is the error of a noArtifactStore.
 var errNoArtifactStore = errors.New("the storage has no ArtifactStore")

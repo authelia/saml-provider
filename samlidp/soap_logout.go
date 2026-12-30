@@ -298,7 +298,14 @@ func (idp *Provider) soapLogoutStatus(r *http.Request, req *LogoutRequest) (saml
 	w := &discardResponseWriter{header: http.Header{}}
 
 	if idp.Store.GetSessionParticipantProvider(samlcore.RequestContext(r)) == nil || len(sessions) == 0 {
-		return idp.terminateSessions(w, r, provider, sessions, req.state()), nil
+		untold := req.mayLeaveParticipants(r, sessions)
+		status := idp.terminateSessions(w, r, provider, sessions, req.state())
+
+		if untold && status.StatusCode.Value == saml.StatusSuccess {
+			return withPartialLogout(status), errParticipantsNotTold
+		}
+
+		return status, nil
 	}
 
 	participants, err := closeSessionParticipants(r, idp.Store.GetSessionParticipantProvider(samlcore.RequestContext(r)), sessions)
