@@ -19,6 +19,85 @@ import (
 	"authelia.com/provider/saml/internal/dsig"
 )
 
+func TestSPConditionsWithoutNotOnOrAfter(t *testing.T) {
+	const notOnOrAfter = "NotOnOrAfter"
+
+	testCases := []struct {
+		name     string
+		have     func(assertion, conditions *etree.Element)
+		expected string
+	}{
+		{name: "Present", have: func(_, _ *etree.Element) {}},
+		{name: "Omitted", have: func(_, conditions *etree.Element) { conditions.RemoveAttr(notOnOrAfter) }},
+		{
+			name: "OmittedWithNotBefore",
+			have: func(_, conditions *etree.Element) {
+				conditions.RemoveAttr(notOnOrAfter)
+				conditions.RemoveAttr("NotBefore")
+			},
+		},
+		{
+			name: "OmittedNotYetValid",
+			have: func(_, conditions *etree.Element) {
+				conditions.RemoveAttr(notOnOrAfter)
+				conditions.CreateAttr("NotBefore", saml.RelaxedTime{Time: testNow().Add(time.Hour)}.String())
+			},
+			expected: "assertion Conditions is not yet valid",
+		},
+		{
+			name: "OmittedWithExpiredSubjectConfirmation",
+			have: func(assertion, conditions *etree.Element) {
+				conditions.RemoveAttr(notOnOrAfter)
+				assertion.FindElement("./Subject/SubjectConfirmation/SubjectConfirmationData").CreateAttr(notOnOrAfter, saml.RelaxedTime{Time: testNow().Add(-time.Hour)}.String())
+			},
+			expected: "assertion SubjectConfirmationData is expired",
+		},
+		{
+			name:     "Empty",
+			have:     func(_, conditions *etree.Element) { conditions.CreateAttr(notOnOrAfter, "") },
+			expected: "assertion Conditions has an empty NotOnOrAfter",
+		},
+		{
+			name:     "ZeroTime",
+			have:     func(_, conditions *etree.Element) { conditions.CreateAttr(notOnOrAfter, "0001-01-01T00:00:00Z") },
+			expected: "assertion Conditions is expired",
+		},
+		{
+			name:     "WhiteSpace",
+			have:     func(_, conditions *etree.Element) { conditions.CreateAttr(notOnOrAfter, " ") },
+			expected: "assertion Conditions has an empty NotOnOrAfter",
+		},
+		{
+			name: "Expired",
+			have: func(_, conditions *etree.Element) {
+				conditions.CreateAttr(notOnOrAfter, saml.RelaxedTime{Time: testNow().Add(-time.Hour)}.String())
+			},
+			expected: "assertion Conditions is expired",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			test := newLoginResponseTest(t)
+
+			el := test.assertion(t, "id-assertion", loginRequestID)
+			tc.have(el, el.FindElement("./Conditions"))
+
+			assertion, err := test.parse(t, test.response(t, loginRequestID, el), loginRequestID)
+			if tc.expected != "" {
+				require.Error(t, err)
+				assert.Nil(t, assertion)
+				assert.ErrorContains(t, privateError(err), tc.expected)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, "id-assertion", assertion.ID)
+		})
+	}
+}
+
 func TestSPEmptyPossibleRequestID(t *testing.T) {
 	testCases := []struct {
 		name         string
