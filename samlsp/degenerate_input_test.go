@@ -101,7 +101,7 @@ func TestSPWithoutIDPMetadataReturnsErrors(t *testing.T) {
 			return err
 		}},
 		{name: "ParseXMLArtifactResponse", have: func() error {
-			_, err := sp.ParseXMLArtifactResponse(context.Background(), []byte(artifactResponse), nil, "id-resolve", spConfig(&sp).AcsURL)
+			_, err := sp.ParseXMLArtifactResponse(context.Background(), []byte(artifactResponse), nil, "id-resolve")
 			return err
 		}},
 		{name: "ParseResponseWithAnArtifact", have: func() error {

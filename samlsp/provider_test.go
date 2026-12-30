@@ -1618,7 +1618,7 @@ func TestParseXMLArtifactResponse(t *testing.T) {
 	possibleReqIDs := []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"}
 	reqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c7"
 
-	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID)
 	assert.NoError(t, err)
 
 	x, err := xml.Marshal(assertion.Assertion())
@@ -1647,7 +1647,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 		AcsURL:      mustParseURL("https://example.com/saml2/acs"),
 	}}
 
-	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err := sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"cannot validate signature on ArtifactResponse: cannot find any signing certificate in the IDP SSO descriptor")
 	assert.Nil(t, assertion)
@@ -1655,7 +1655,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	err = xml.Unmarshal(test.IDPMetadata, &spStore(&sp).IDPMetadata)
 	assert.NoError(t, err)
 
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"`Destination` does not match requested URL or AcsURL (destination \"http://localhost:8000/saml/acs\", requested \"https://example.com/saml2/acs\", acs \"https://example.com/saml2/acs\")")
 	assert.Nil(t, assertion)
@@ -1664,7 +1664,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 
 	setTestNow(t, time.Date(2022, time.August, 17, 10, 26, 57, 0, time.UTC))
 
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"response expired at 2021-08-17 10:28:50.146 +0000 UTC")
 	assert.Nil(t, assertion)
@@ -1673,7 +1673,7 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 
 	spConfig(&sp).MaxClockSkew = 20 * 365 * 24 * time.Hour
 
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"cannot validate signature on ArtifactResponse: Cert is not valid at this time")
 	assert.Nil(t, assertion)
@@ -1683,29 +1683,29 @@ func TestParseBadXMLArtifactResponse(t *testing.T) {
 	spConfig(&sp).MaxClockSkew = 0
 
 	wrongReqID := "id-218eb155248f7db7c85fe4e2709a3f17a70d09c8"
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, wrongReqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, wrongReqID)
 	assert.EqualError(t, privateError(err),
 		"`InResponseTo` does not match the artifact request ID (expected id-218eb155248f7db7c85fe4e2709a3f17a70d09c8)")
 	assert.Nil(t, assertion)
 
 	wrongPossibleReqIDs := []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b95"}
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, wrongPossibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, wrongPossibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"`InResponseTo` does not match any of the possible request IDs (expected [id-f3c7bc7d626a4ededa6028b718e5252c6e770b95])")
 	assert.Nil(t, assertion)
 
 	spConfig(&sp).Key = mustParsePrivateKey(golden.Get(t, "keys/sp_2017_key.pem")).(*rsa.PrivateKey)
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), samlResponse, possibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"failed to decrypt EncryptedAssertion: failed to decrypt key from response: certificate does not match provided key")
 	assert.Nil(t, assertion)
 
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), []byte("<!-- no xml root -->"), possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), []byte("<!-- no xml root -->"), possibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"the root element is not a SOAP 1.1 Envelope")
 	assert.Nil(t, assertion)
 
-	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), []byte("<invalid xml"), possibleReqIDs, reqID, spConfig(&sp).AcsURL)
+	assertion, err = sp.ParseXMLArtifactResponse(context.Background(), []byte("<invalid xml"), possibleReqIDs, reqID)
 	assert.EqualError(t, privateError(err),
 		"the message is not well-formed XML: XML syntax error on line 1: unexpected EOF")
 	assert.Nil(t, assertion)

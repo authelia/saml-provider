@@ -144,7 +144,7 @@ func TestInnerSignaturesAreVerifiedInTheNamespacesTheyWereReceivedWith(t *testin
 	artifactResponse.CreateAttr(declaration, namespace)
 
 	spStore(&test.SP).ReplayStore = saml.NewMemoryReplayStore(0)
-	_, err = test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
+	_, err = test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact")
 	require.NoError(t, privateError(err))
 }
 
@@ -173,7 +173,7 @@ func TestInvalidSignatureIsRefusedBeforeTheMessageIsUsed(t *testing.T) {
 		signed := signedByIDP(t, &test.IDP, artifactResponseOf(response))
 		status(signed)
 
-		_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signed), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
+		_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signed), []string{"id-request"}, "id-artifact")
 		require.ErrorContains(t, privateError(err), "cannot validate signature on ArtifactResponse")
 	})
 }
@@ -291,7 +291,7 @@ func parseSignedArtifactResponse(t *testing.T, test *IdentityProviderTest, respo
 
 	spStore(&test.SP).ReplayStore = saml.NewMemoryReplayStore(0)
 	signed := signedByIDP(t, &test.IDP, artifactResponseOf(response))
-	_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signed), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
+	_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signed), []string{"id-request"}, "id-artifact")
 
 	return privateError(err)
 }

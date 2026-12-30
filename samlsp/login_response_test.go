@@ -470,11 +470,7 @@ func (r *loginResponseTest) logoutResponse(t *testing.T) *etree.Element {
 func (r *loginResponseTest) parseArtifact(t *testing.T, artifactResponse *etree.Element) (*saml.Assertion, error) {
 	t.Helper()
 
-	envelope := etree.NewElement("soap:Envelope")
-	envelope.CreateAttr("xmlns:soap", "http://schemas.xmlsoap.org/soap/envelope/")
-	envelope.CreateElement("soap:Body").AddChild(artifactResponse)
-
-	verified, err := r.sp.ParseXMLArtifactResponse(context.Background(), elementDocument(t, envelope), []string{loginRequestID}, artifactResolveID, spConfig(r.sp).AcsURL)
+	verified, err := r.sp.ParseXMLArtifactResponse(context.Background(), soapEnvelopeOf(t, artifactResponse), []string{loginRequestID}, artifactResolveID)
 
 	return verified.Assertion(), err
 }
@@ -511,4 +507,14 @@ func (r *loginResponseTest) parseLogout(t *testing.T, logoutResponse *etree.Elem
 	t.Helper()
 
 	return r.sp.ValidateLogoutResponseForm(context.Background(), base64.StdEncoding.EncodeToString(elementDocument(t, logoutResponse)), []string{loginRequestID})
+}
+
+func soapEnvelopeOf(t *testing.T, message *etree.Element) []byte {
+	t.Helper()
+
+	envelope := etree.NewElement("soap:Envelope")
+	envelope.CreateAttr("xmlns:soap", "http://schemas.xmlsoap.org/soap/envelope/")
+	envelope.CreateElement("soap:Body").AddChild(message)
+
+	return elementDocument(t, envelope)
 }

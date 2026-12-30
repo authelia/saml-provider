@@ -122,7 +122,7 @@ func TestSPAllowsClockSkewOnArtifactResponse(t *testing.T) {
 
 			setTestNow(t, now)
 
-			_, err := sp.ParseXMLArtifactResponse(context.Background(), mustWriteDocument(t, doc), []string{"id-request"}, "id-resolve", spConfig(sp).AcsURL)
+			_, err := sp.ParseXMLArtifactResponse(context.Background(), mustWriteDocument(t, doc), []string{"id-request"}, "id-resolve")
 
 			if tc.accepted {
 				assert.ErrorContains(t, privateError(err), "response Issuer does not match")

@@ -96,7 +96,7 @@ func TestParseArtifactResponseUsesSignedAttributes(t *testing.T) {
 	parse := func(xml string) error {
 		parsed := etree.NewDocument()
 		require.NoError(t, parsed.ReadFromString(xml))
-		_, err := spParseArtifactResponse(t.Context(), &test.SP, parsed.Root(), []string{"id-request"}, "id-artifact", testNow(), spConfig(&test.SP).AcsURL)
+		_, err := spParseArtifactResponse(t.Context(), &test.SP, parsed.Root(), []string{"id-request"}, "id-artifact", testNow())
 
 		return err
 	}

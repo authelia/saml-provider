@@ -261,7 +261,7 @@ func TestResponseErrorOfAMessageThatIsNotRead(t *testing.T) {
 				buf, err := base64.StdEncoding.DecodeString(tc.have)
 				require.NoError(t, err)
 
-				_, err = test.SP.ParseXMLArtifactResponse(context.Background(), buf, []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
+				_, err = test.SP.ParseXMLArtifactResponse(context.Background(), buf, []string{"id-request"}, "id-artifact")
 				requireOnlyResponseError(t, err, saml.ErrMalformedRequest)
 			}
 		})
@@ -287,7 +287,7 @@ func TestResponseErrorOfAnArtifactResponse(t *testing.T) {
 			artifactResponse := artifactResponseOf(response)
 			tc.change(&test.SP, artifactResponse)
 
-			_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact", spConfig(&test.SP).AcsURL)
+			_, err := test.SP.ParseXMLArtifactResponse(context.Background(), soapMessage(t, signedByIDP(t, &test.IDP, artifactResponse)), []string{"id-request"}, "id-artifact")
 			requireOnlyResponseError(t, err, tc.expected)
 		})
 	}

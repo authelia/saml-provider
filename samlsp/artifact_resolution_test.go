@@ -300,7 +300,7 @@ func TestSPChecksTheEnvelopeOfAnArtifactResponse(t *testing.T) {
 
 			envelope = strings.Replace(envelope, "</soapenv:Body>", tc.haveBody+"</soapenv:Body>", 1)
 
-			assertion, err := test.SP.ParseXMLArtifactResponse(context.Background(), []byte(envelope), []string{id}, resolveID, spConfig(&test.SP).AcsURL)
+			assertion, err := test.SP.ParseXMLArtifactResponse(context.Background(), []byte(envelope), []string{id}, resolveID)
 			if tc.expected != "" {
 				require.ErrorContains(t, privateError(err), tc.expected)
 				assert.Nil(t, assertion)

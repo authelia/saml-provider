@@ -7,7 +7,6 @@ package sphook
 import (
 	"context"
 	"crypto/x509"
-	"net/url"
 	"time"
 
 	"github.com/beevik/etree"
@@ -26,7 +25,7 @@ type API struct {
 	IDPSigningCerts func(ctx context.Context) ([]*x509.Certificate, error)
 
 	// ParseArtifactResponse accepts the assertion of an ArtifactResponse.
-	ParseArtifactResponse func(ctx context.Context, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time, currentURL url.URL) (*saml.Assertion, error)
+	ParseArtifactResponse func(ctx context.Context, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time) (*saml.Assertion, error)
 
 	// PostSOAP sends the envelope to the location and returns what answered.
 	PostSOAP func(ctx context.Context, location string, envelope *etree.Element, kind *saml.StatusError) ([]byte, error)

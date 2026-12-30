@@ -45,7 +45,7 @@ func TestSPArtifactResponseRefusedOverXMLLimits(t *testing.T) {
 			body := m.mutate(t, golden.Get(t, "sp/artifact_response.xml"), "ArtifactResponse")
 
 			_, err := sp.ParseXMLArtifactResponse(context.Background(), body, []string{"id-f3c7bc7d626a4ededa6028b718e5252c6e770b94"},
-				"id-218eb155248f7db7c85fe4e2709a3f17a70d09c7", spConfig(&sp).AcsURL)
+				"id-218eb155248f7db7c85fe4e2709a3f17a70d09c7")
 			require.Error(t, err)
 
 			private := privateError(err)

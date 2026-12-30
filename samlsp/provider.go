@@ -735,13 +735,7 @@ func (sp *Provider) handleArtifactRequest(ctx context.Context, artifactID string
 		return nil, retErr
 	}
 
-	currentURL, err := url.Parse(artifact.location)
-	if err != nil {
-		retErr.PrivateErr = responseFailure(saml.ErrServerError, err)
-		return nil, retErr
-	}
-
-	assertion, err := sp.parseXMLArtifactResponse(ctx, responseBody, possibleRequestIDs, artifactResolveRequest.ID, *currentURL)
+	assertion, err := sp.parseXMLArtifactResponse(ctx, responseBody, possibleRequestIDs, artifactResolveRequest.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -783,13 +777,15 @@ func (sp *Provider) parseResponseHTTP(req *http.Request, possibleRequestIDs []st
 // failed. However, to discourage inadvertent disclosure the diagnostic
 // information, the Error() method returns a static string.
 //
+// The Destination of the Response in it must be AcsURL, and not where the artifact was resolved.
+//
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
 // ErrReplayed, as Store.ReplayStore describes. The store is given ctx.
-func (sp *Provider) ParseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*VerifiedAssertion, error) {
-	return verifiedAssertion(sp.parseXMLArtifactResponse(ctx, soapResponseXML, possibleRequestIDs, artifactRequestID, currentURL))
+func (sp *Provider) ParseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string) (*VerifiedAssertion, error) {
+	return verifiedAssertion(sp.parseXMLArtifactResponse(ctx, soapResponseXML, possibleRequestIDs, artifactRequestID))
 }
 
-func (sp *Provider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string, currentURL url.URL) (*saml.Assertion, error) {
+func (sp *Provider) parseXMLArtifactResponse(ctx context.Context, soapResponseXML []byte, possibleRequestIDs []string, artifactRequestID string) (*saml.Assertion, error) {
 	now := sp.now(ctx)
 	retErr := &InvalidResponseError{
 		Response: string(soapResponseXML),
@@ -802,10 +798,10 @@ func (sp *Provider) parseXMLArtifactResponse(ctx context.Context, soapResponseXM
 		return nil, retErr
 	}
 
-	return sp.parseArtifactResponse(ctx, artifactResponseEl, possibleRequestIDs, artifactRequestID, now, currentURL)
+	return sp.parseArtifactResponse(ctx, artifactResponseEl, possibleRequestIDs, artifactRequestID, now)
 }
 
-func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time, currentURL url.URL) (*saml.Assertion, error) {
+func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseEl *etree.Element, possibleRequestIDs []string, artifactRequestID string, now time.Time) (*saml.Assertion, error) {
 	retErr := &InvalidResponseError{
 		Now:      now,
 		Response: samlcore.ElementToString(artifactResponseEl),
@@ -884,7 +880,9 @@ func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseE
 		return nil, retErr
 	}
 
-	assertion, err := sp.parseResponse(ctx, responseEl, receivedResponseEl, possibleRequestIDs, now, signatureRequirement, currentURL)
+	// SAMLCore §3.2.2: the Destination of the Response is where the user agent was sent to deliver it, with the
+	// artifact in its place, and not the endpoint that the artifact was resolved at.
+	assertion, err := sp.parseResponse(ctx, responseEl, receivedResponseEl, possibleRequestIDs, now, signatureRequirement, sp.Config.GetAcsURL(ctx))
 	if err != nil {
 		retErr.PrivateErr = err
 		return nil, retErr
@@ -904,6 +902,10 @@ func (sp *Provider) parseArtifactResponse(ctx context.Context, artifactResponseE
 // properties are useful in describing which part of the parsing process
 // failed. However, to discourage inadvertent disclosure the diagnostic
 // information, the Error() method returns a static string.
+//
+// currentURL is where the response was received, such as the URL of the request. Its path and query, at the scheme and
+// host of AcsURL, are what the Destination of the response is compared with, and so is AcsURL. Its own scheme and host
+// are not used, as a client may choose those of a request.
 //
 // The assertion is returned once. The same one again, in whatever response, is refused with an error that matches
 // ErrReplayed, as Store.ReplayStore describes. The store is given ctx.
@@ -1042,12 +1044,12 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 
 		// If the response is *not* signed, the Destination may be omitted.
 		if destinationRequired || response.Destination != "" {
-			// Per section 3.4.5.2 of the SAML spec, Destination must match the location at which the response was
-			// received, i.e. currentURL. Historically, we checked against the SP's ACS URL instead of currentURL, which
-			// is usually the same but may differ in query params. To mitigate the risk of switching to comparing
-			// against currentURL, we still allow it if the ACS URL matches, even if the current URL doesn't.
-			if response.Destination != currentURL.String() && response.Destination != samlcore.UrlString(sp.Config.GetAcsURL(ctx)) {
-				return nil, responseFailure(saml.ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", samlcore.UntrustedValue(response.Destination), currentURL.String(), samlcore.UrlString(sp.Config.GetAcsURL(ctx))))
+			// SAMLBind §3.4.5.2, §3.5.5.2: the Destination is the location at which the response was received. That may have
+			// another query than AcsURL, or the same one in another order. AcsURL itself is accepted too, for a request that
+			// has another path or query than the identity provider was given, such as behind a proxy.
+			receivedURL, acsURL := sp.receivedURL(ctx, currentURL), samlcore.UrlString(sp.Config.GetAcsURL(ctx))
+			if response.Destination != receivedURL && response.Destination != acsURL {
+				return nil, responseFailure(saml.ErrDestinationMismatch, fmt.Errorf("`Destination` does not match requested URL or AcsURL (destination %q, requested %q, acs %q)", samlcore.UntrustedValue(response.Destination), receivedURL, acsURL))
 			}
 		}
 
@@ -1154,6 +1156,17 @@ func (sp *Provider) parseResponse(ctx context.Context, responseEl, receivedEl *e
 	}
 
 	return assertion, nil
+}
+
+// receivedURL returns the URL that a response was received at: the path and the query of currentURL, at the scheme and
+// host of AcsURL. Those of a request are what the client says they are: a request line with an absolute URL (RFC 9112
+// §3.2.2) sets both, with which a response for another service provider would match its Destination.
+func (sp *Provider) receivedURL(ctx context.Context, currentURL url.URL) string {
+	received := sp.Config.GetAcsURL(ctx)
+	received.Path, received.RawPath = currentURL.Path, currentURL.RawPath
+	received.RawQuery, received.ForceQuery = currentURL.RawQuery, currentURL.ForceQuery
+
+	return samlcore.UrlString(received)
 }
 
 func (sp *Provider) validateRequestID(ctx context.Context, response saml.Response, possibleRequestIDs []string) error {
