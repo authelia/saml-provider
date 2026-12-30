@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -191,6 +192,12 @@ type Options struct {
 	// SignatureMethod sets the samlsp.Config field of the same name, the algorithm that Key signs SAML messages with. An
 	// ML-DSA key needs it, and a SessionKey, as it can't sign the cookies.
 	SignatureMethod string
+
+	// AssertionConsumerBindings sets the saml.ServiceProvider field of the same name, the bindings that a response is
+	// accepted on and that the metadata lists. Empty means saml.HTTPPostBinding, saml.HTTPArtifactBinding and
+	// saml.HTTPPostSimpleSignBinding. A response is requested on saml.HTTPArtifactBinding with UseArtifactResponse, which
+	// must be here then, and otherwise on saml.HTTPPostBinding, or the first one here if that isn't.
+	AssertionConsumerBindings []string
 
 	// RequestAcsByIndex sets the saml.ServiceProvider field of the same name, which requests the response at the index that
 	// the metadata of the service provider gives its AssertionConsumerService, instead of at its URL.
@@ -469,6 +476,7 @@ func DefaultServiceProvider(opts Options) samlsp.Provider {
 		MaxClockSkew:                           opts.MaxClockSkew,
 		MaxIssueDelay:                          opts.MaxIssueDelay,
 		Clock:                                  opts.Clock,
+		AssertionConsumerBindings:              opts.AssertionConsumerBindings,
 		RequestAcsByIndex:                      opts.RequestAcsByIndex,
 		ScriptNonce:                            opts.ScriptNonce,
 		IDPArtifactSourceID:                    opts.IDPArtifactSourceID,
@@ -499,7 +507,8 @@ func DefaultAssertionHandler(_ Options) NopAssertionHandler {
 // It returns an error if there is no key that can sign the cookies, or a certificate without its key, if two endpoints
 // have the same path, if that of the ACS or the single logout endpoint has a semicolon, or if browsers would drop a
 // cookie with the CookieName. It also returns those of
-// [samlsp.Provider.CheckSigningKey] and [samlsp.Provider.CheckEncryptionKeys].
+// [samlsp.Provider.CheckSigningKey], [samlsp.Provider.CheckEncryptionKeys] and
+// [samlsp.Provider.CheckAssertionConsumerBindings].
 func New(opts Options) (*Middleware, error) {
 	if err := checkKeys(opts); err != nil {
 		return nil, err
@@ -530,6 +539,10 @@ func New(opts Options) (*Middleware, error) {
 		return nil, err
 	}
 
+	if err := m.ServiceProvider.CheckAssertionConsumerBindings(ctx); err != nil {
+		return nil, err
+	}
+
 	metadataPath, acsPath, sloPath := m.ServiceProvider.Config.GetMetadataURL(ctx).Path, m.ServiceProvider.Config.GetAcsURL(ctx).Path, m.ServiceProvider.Config.GetSloURL(ctx).Path
 	if metadataPath == acsPath || metadataPath == sloPath || acsPath == sloPath {
 		return nil, fmt.Errorf("saml: the paths of the metadata, the AssertionConsumerService and the SingleLogoutService must differ: %q, %q and %q", metadataPath, acsPath, sloPath)
@@ -547,6 +560,14 @@ func New(opts Options) (*Middleware, error) {
 	m.LogoutRequestTracker = DefaultLogoutRequestTracker(opts, &m.ServiceProvider)
 	if opts.UseArtifactResponse {
 		m.ResponseBinding = saml.HTTPArtifactBinding
+	}
+
+	if bindings := opts.AssertionConsumerBindings; len(bindings) != 0 && !slices.Contains(bindings, m.ResponseBinding) {
+		if opts.UseArtifactResponse {
+			return nil, errors.New("saml: Options.UseArtifactResponse is set, and Options.AssertionConsumerBindings doesn't have the HTTP-Artifact binding")
+		}
+
+		m.ResponseBinding = bindings[0]
 	}
 
 	return m, nil

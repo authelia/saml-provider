@@ -69,6 +69,9 @@ type EndpointConfigProvider interface {
 	// GetSloURL returns the SloURL, as Config describes.
 	GetSloURL(ctx context.Context) url.URL
 
+	// GetAssertionConsumerBindings returns the AssertionConsumerBindings, as Config describes.
+	GetAssertionConsumerBindings(ctx context.Context) []string
+
 	// GetLogoutBindings returns the LogoutBindings, as Config describes.
 	GetLogoutBindings(ctx context.Context) []string
 
@@ -618,6 +621,20 @@ type Config struct {
 	// messages.
 	SendUnsignedAuthnRequests bool
 
+	// AssertionConsumerBindings are the bindings that ParseResponse accepts a response on, of HTTPPostBinding,
+	// HTTPArtifactBinding and HTTPPostSimpleSignBinding. Empty means all of them. The metadata lists an
+	// AssertionConsumerService at AcsURL for each, and none for another, as it must not for one that isn't supported
+	// (SAML2Int SDP-MD04), and a response isn't requested on another. The index of a binding is the same whichever are
+	// here. Without HTTPArtifactBinding no artifact is resolved, so the service provider makes no request to the
+	// identity provider for a login. See CheckAssertionConsumerBindings.
+	//
+	// With only HTTPPostSimpleSignBinding a form without a SimpleSign signature is accepted too, as that binding also allows
+	// XML signatures (SimpleSign §2.4). It must then have those that a form on HTTPPostBinding needs.
+	//
+	// ParseXMLResponse and ParseXMLArtifactResponse aren't told the binding, so they accept a message all the same. An
+	// application that receives responses itself on another binding, such as PAOS, adds that endpoint to the metadata.
+	AssertionConsumerBindings []string
+
 	// LogoutBindings are the bindings that the metadata lists a SingleLogoutService at SloURL for. If it is empty the
 	// metadata lists none. HandleLogoutRequest serves HTTPRedirectBinding, HTTPPostBinding,
 	// HTTPPostSimpleSignBinding and SOAPBinding.
@@ -732,6 +749,11 @@ func (c *Config) GetAcsURL(_ context.Context) url.URL {
 // GetSloURL implements EndpointConfigProvider.
 func (c *Config) GetSloURL(_ context.Context) url.URL {
 	return c.SloURL
+}
+
+// GetAssertionConsumerBindings implements EndpointConfigProvider.
+func (c *Config) GetAssertionConsumerBindings(_ context.Context) []string {
+	return c.AssertionConsumerBindings
 }
 
 // GetLogoutBindings implements EndpointConfigProvider.

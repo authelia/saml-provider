@@ -110,7 +110,8 @@
 // Only ParseResponse, ValidateLogoutResponseRequest and HandleLogoutRequest see the fields of the form.
 // ParseXMLResponse and ValidateLogoutResponseForm are given the message alone, and verify its XML signatures.
 //
-// The metadata always lists an AssertionConsumerService for it, after those for HTTP POST and HTTP Artifact.
+// The metadata lists an AssertionConsumerService for it, after those for HTTP POST and HTTP Artifact, unless
+// [Config.AssertionConsumerBindings] is set without it.
 // middleware.Middleware asks for a Response on it if ResponseBinding is set to it.
 //
 // [Provider.PostSimpleSignForm] sends a [saml.AuthnRequest], a [saml.LogoutRequest] or a [saml.LogoutResponse] on it.
@@ -341,6 +342,11 @@
 // the SP's metadata, which the IdP must have.
 //
 // # Metadata of the SP
+//
+// The metadata lists an AssertionConsumerService for HTTP POST, HTTP Artifact and HTTP POST "SimpleSign", or for those in
+// [Config.AssertionConsumerBindings], which are also the only ones that ParseResponse then accepts (SAML2Int SDP-MD04).
+// An IdP may choose any that is listed. Leave [saml.HTTPArtifactBinding] out if the SP can't reach the IdP, or shouldn't
+// make a request because of what a browser sends.
 //
 // middleware.Middleware serves the metadata from [Provider.SignedMetadata], whose [saml.EntityDescriptor] has a random
 // ID and an enveloped signature by Key that refers to it, as the first child (SAMLMeta §3), as that of the IdP has. It
