@@ -26,7 +26,7 @@ func TestSaferFlateReaderRejectsMessageOverLimit(t *testing.T) {
 	data := bytes.Repeat([]byte("a"), flateUncompressLimit+1)
 
 	_, err := io.ReadAll(NewSaferFlateReader(bytes.NewReader(deflate(t, data))))
-	require.EqualError(t, err, "flate: uncompress limit exceeded (1048576 bytes)")
+	require.EqualError(t, err, "flate: uncompress limit exceeded (65536 bytes)")
 }
 
 func TestSaferFlateReaderSmallReads(t *testing.T) {
@@ -38,7 +38,7 @@ func TestSaferFlateReaderSmallReads(t *testing.T) {
 	assert.Len(t, inflated, flateUncompressLimit)
 
 	_, err = r.Read(make([]byte, 1))
-	require.EqualError(t, err, "flate: uncompress limit exceeded (1048576 bytes)")
+	require.EqualError(t, err, "flate: uncompress limit exceeded (65536 bytes)")
 }
 
 func deflate(t *testing.T, data []byte) []byte {
